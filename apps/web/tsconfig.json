@@ -29,6 +29,9 @@
       "@/*": [
         "./*"
       ],
+      "@dory/auth-core": [
+        "../../packages/auth-core/src/index.ts"
+      ],
       "react": [
         "./node_modules/@types/react"
       ]
