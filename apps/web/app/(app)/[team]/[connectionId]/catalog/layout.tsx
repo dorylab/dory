@@ -1,21 +1,19 @@
 import type { ReactNode } from 'react';
-import CatalogLayout from './catalog-layout';
+import { ExplorerLayout } from '../explorer/components/explorer-layout';
 
-type CatalogLayoutParams = {
+type CatalogRouteLayoutParams = {
     team: string;
     connectionId: string;
 };
 
-export default async function CatalogLayoutPage({
+export default async function CatalogPageLayout({
     params: _params,
     children,
 }: {
-    params: Promise<CatalogLayoutParams>;
+    params: Promise<CatalogRouteLayoutParams>;
     children: ReactNode;
 }) {
     return (
-        <CatalogLayout>
-            {children}
-        </CatalogLayout>
+        <ExplorerLayout>{children}</ExplorerLayout>
     );
 }
