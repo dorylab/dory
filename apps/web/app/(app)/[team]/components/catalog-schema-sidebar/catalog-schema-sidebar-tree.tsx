@@ -259,7 +259,9 @@ function DatabaseNode({
                     onClick={() => onSelectDatabase(dbName)}
                     className={cn(
                         'flex-1 truncate rounded px-1 py-0.5 text-left text-sm',
-                        selectedDatabase === dbName ? 'text-foreground' : 'text-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+                        selectedDatabase === dbName
+                            ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                            : 'text-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
                     )}
                     title={dbName}
                 >
