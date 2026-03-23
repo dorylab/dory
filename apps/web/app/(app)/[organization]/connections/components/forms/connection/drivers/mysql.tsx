@@ -111,7 +111,7 @@ export function MysqlConnectionFields({ form }: { form: UseFormReturn<any> }) {
                                 <FieldHelp text="Use your MySQL server hostname or IP address." />
                             </FormLabel>
                             <FormControl>
-                                <Input placeholder="db.example.com" {...field} />
+                                <Input placeholder="db.example.com or mysql://db.example.com/app_db" {...field} />
                             </FormControl>
                             <FormMessage />
                         </FormItem>
