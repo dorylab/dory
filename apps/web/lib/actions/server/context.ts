@@ -1,56 +1,20 @@
 import type { NextRequest } from 'next/server';
-import { randomUUID } from 'node:crypto';
 
-import { getDBService } from '@dory/database';
-import type { ActionActorType, ActionContext } from '@dory/actions';
-import { X_CONNECTION_ID_KEY } from '@/app/config/app';
+import type { ActionContext } from '@dory/actions';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
 import { resolveOrganizationAccess } from '@/lib/server/authz';
-import { getRuntimeForServer } from '@dory/shared/runtime';
-import { getApiLocale } from '@/app/api/utils/i18n';
 import type { McpAuthContext } from '@/lib/server/mcp/auth';
-import { createWebActionAuditSink } from './action-audit';
 import type { WebActionServices } from './types';
-
-const TRUSTED_USER_SCOPES = [
-    'connections:read',
-    'connections:write',
-    'schema:read',
-    'query:read',
-    'query:write',
-    'tabs:read',
-    'tabs:write',
-    'saved_queries:read',
-    'saved_queries:write',
-    'analysis:run',
-    'monitoring:read',
-    'action:destructive',
-];
-
-const AGENT_SCOPES = ['connections:read', 'schema:read', 'query:read', 'tabs:write', 'saved_queries:read', 'analysis:run', 'monitoring:read'];
-
-export type ResolvedActionRequest = {
-    ctx: ActionContext<WebActionServices>;
-    body: {
-        actionId?: string;
-        input?: unknown;
-        confirmationToken?: string | null;
-        reason?: string | null;
-    };
-};
-
-function scopesForActor(actorType: ActionActorType, requestedScopes?: string[] | null) {
-    if (requestedScopes?.length) return requestedScopes;
-    if (actorType === 'agent') return AGENT_SCOPES;
-    return TRUSTED_USER_SCOPES;
-}
+import {
+    createMcpActionContextFromAuth,
+    createUserActionContext,
+    parseActionRequestBody,
+    type ResolvedActionRequest,
+} from './context.shared';
 
 export async function resolveActionRequest(req: NextRequest): Promise<ResolvedActionRequest> {
-    const body = (await req.json().catch(() => ({}))) as ResolvedActionRequest['body'] & {
-        organizationId?: string;
-        currentConnectionId?: string | null;
-    };
+    const body = await parseActionRequestBody(req);
     const session = await getSessionFromRequest(req);
     const userId = session?.user?.id ?? null;
 
@@ -68,48 +32,20 @@ export async function resolveActionRequest(req: NextRequest): Promise<ResolvedAc
         throw Object.assign(new Error('Forbidden'), { status: 403, code: 'FORBIDDEN' });
     }
 
-    const actorType: ActionActorType = 'user';
-    const db = await getDBService();
-    const locale = await getApiLocale();
-    const currentConnectionId = body.currentConnectionId ?? req.headers.get(X_CONNECTION_ID_KEY) ?? req.headers.get(X_CONNECTION_ID_KEY.toLowerCase());
-
     return {
         body,
-        ctx: {
+        ctx: await createUserActionContext({
+            req,
+            body,
             organizationId,
             userId,
             access,
-            actor: {
-                type: actorType,
-                scopes: scopesForActor(actorType),
-                id: userId,
-            },
-            runtime: getRuntimeForServer(),
-            locale,
-            currentConnectionId,
-            requestId: req.headers.get('x-request-id') ?? randomUUID(),
-            audit: createWebActionAuditSink(db),
-            services: { db, req },
-        },
+        }),
     };
 }
 
 export async function createMcpActionContext(context: McpAuthContext): Promise<ActionContext<WebActionServices>> {
-    const db = await getDBService();
-    return {
-        organizationId: context.organizationId,
-        userId: context.userId,
-        access: context.access,
-        actor: {
-            type: 'mcp',
-            scopes: context.scopes,
-            id: context.tokenId,
-        },
-        runtime: getRuntimeForServer(),
-        locale: null,
-        currentConnectionId: null,
-        requestId: randomUUID(),
-        audit: createWebActionAuditSink(db),
-        services: { db },
-    };
+    return createMcpActionContextFromAuth(context);
 }
+
+export type { ResolvedActionRequest };
