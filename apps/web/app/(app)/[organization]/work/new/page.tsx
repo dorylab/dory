@@ -1,6 +1,6 @@
-import { NewWorkPageClient } from './page.client';
+import { redirect } from 'next/navigation';
 
 export default async function NewWorkPage({ params }: { params: Promise<{ organization: string }> }) {
     const { organization } = await params;
-    return <NewWorkPageClient organization={organization} />;
+    redirect(`/${organization}/works/new`);
 }
