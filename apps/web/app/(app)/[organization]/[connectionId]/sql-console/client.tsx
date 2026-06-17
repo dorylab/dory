@@ -34,6 +34,7 @@ import type { SQLEditorHandle } from './components/sql-editor';
 import { applyRenamedTableName, buildQueryTableSql } from './table-action-sql';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
 import { currentConnectionAtom } from '@/shared/stores/app.store';
+import { humanSqlWorkspaceScope, sqlWorkspaceScopeAtom } from './workspace-scope';
 
 const INITIAL_LAYOUT = {
     horizontal: {
@@ -98,8 +99,9 @@ export default function SQLConsoleClient({ defaultLayout = INITIAL_LAYOUT.horizo
         handleOpenTableTab,
         handleCloseTab,
         handleCloseOthers,
-    } = useSqlConsoleClient(defaultLayout);
+    } = useSqlConsoleClient(defaultLayout, humanSqlWorkspaceScope);
     const t = useTranslations('SqlConsole');
+    const setWorkspaceScope = useSetAtom(sqlWorkspaceScopeAtom);
 
     const horizontalLayout = useMemo(() => normalizeHorizontalLayout(normalizedLayout), [normalizedLayout]);
     const [showChatbot, setShowChatbot] = useAtom(copilotPanelOpenAtom);
@@ -115,6 +117,10 @@ export default function SQLConsoleClient({ defaultLayout = INITIAL_LAYOUT.horizo
     const [tabHeaderHeight, setTabHeaderHeight] = useState<number>(INITIAL_LAYOUT.tabs.defaultHeaderHeight); // measured from SQLTabs
     const [confirmOpen, setConfirmOpen] = useState(false);
     const [pendingSavedQuery, setPendingSavedQuery] = useState<SavedQueryItem | null>(null);
+
+    useEffect(() => {
+        setWorkspaceScope(humanSqlWorkspaceScope);
+    }, [setWorkspaceScope]);
 
     const sqlTabIds = useMemo(() => tabs.filter(tab => tab.tabType === 'sql').map(tab => tab.tabId), [tabs]);
     const sqlTabIdKey = sqlTabIds.join('\0');
