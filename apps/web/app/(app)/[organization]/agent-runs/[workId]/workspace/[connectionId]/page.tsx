@@ -1,7 +1,4 @@
-import { cookies } from 'next/headers';
-
-import AgentWorkspaceClient from '../../../../[connectionId]/sql-console/agent-workspace-client';
-import SqlConsoleLayout from '../../../../[connectionId]/sql-console/layout';
+import { AgentWorkspaceDrawerPage } from '@/components/agent-runs/agent-workspace-drawer-page';
 
 export default async function AgentRunWorkspacePage({
     params,
@@ -13,16 +10,5 @@ export default async function AgentRunWorkspacePage({
     }>;
 }) {
     const { organization, workId, connectionId } = await params;
-    const layout = (await cookies()).get('react-resizable-panels:layout');
-
-    let defaultLayout;
-    if (layout) {
-        defaultLayout = JSON.parse(layout.value);
-    }
-
-    return (
-        <SqlConsoleLayout>
-            <AgentWorkspaceClient defaultLayout={defaultLayout} organization={organization} workId={workId} connectionId={connectionId} />
-        </SqlConsoleLayout>
-    );
+    return <AgentWorkspaceDrawerPage organization={organization} workId={workId} connectionId={connectionId} />;
 }
