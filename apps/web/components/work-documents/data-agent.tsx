@@ -276,7 +276,7 @@ export function DataAgent() {
                                     if (await navigatePanel('closed')) setSharing(true);
                                 }}
                             >
-                                {workT('Share')}
+                                {workT('Export')}
                             </Button>
                             {currentWork ? <WorkMenu work={currentWork} actions={actions} disabled={editingReport || actions.mutation.isPending} /> : null}
                         </div>

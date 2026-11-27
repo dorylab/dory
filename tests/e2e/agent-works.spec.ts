@@ -211,7 +211,7 @@ test('a running Work keeps its controls available and continues when switching W
     await expect(page.getByText('Still working.')).toBeVisible();
     await expect(composer.getByRole('button', { name: 'Add' })).toBeEnabled();
     await composer.getByRole('textbox').fill('Draft follow-up');
-    await expect(page.getByTestId('work-header').getByRole('button', { name: 'Share' })).toBeEnabled();
+    await expect(page.getByTestId('work-header').getByRole('button', { name: 'Export' })).toBeEnabled();
     const sidebar = page.getByRole('complementary', { name: 'Works' });
     await sidebar.getByRole('button', { name: /Retention analysis/ }).click();
     await expect(page.getByTestId('work-header')).toContainText('Retention analysis');
@@ -222,7 +222,7 @@ test('a running Work keeps its controls available and continues when switching W
     await expect(page.getByText('Still working. Finished.')).toBeVisible();
 });
 
-test('Works shows status and outputs, searches output names, and shares a report without source metadata', async ({ page, appErrors }) => {
+test('Works shows status and outputs, searches output names, and exports a report without source metadata', async ({ page, appErrors }) => {
     await setupWorks(page);
     const header = page.getByTestId('work-header');
     await expect(header.getByRole('heading', { name: 'Monthly revenue analysis' })).toBeVisible();
@@ -233,7 +233,7 @@ test('Works shows status and outputs, searches output names, and shares a report
     await expect(sidebar).toContainText('Order anomaly results');
     await expect(sidebar.getByText('Retention analysis')).toHaveCount(0);
     await sidebar.getByRole('button', { name: /Monthly revenue analysis/ }).click();
-    await header.getByRole('button', { name: 'Share', exact: true }).click();
+    await header.getByRole('button', { name: 'Export', exact: true }).click();
     await chooseOutput(page, 'Revenue report');
     await expect(page.getByTestId('work-share-preview').locator('iframe').contentFrame().getByRole('heading', { name: 'Revenue report' })).toBeVisible();
     const { download, bytes } = await downloadText(page);
@@ -245,7 +245,7 @@ test('Works shows status and outputs, searches output names, and shares a report
     await expect(page.getByTestId('work-share-preview')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Export file', exact: true })).toBeDisabled();
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await header.getByRole('button', { name: 'Share', exact: true }).click();
+    await header.getByRole('button', { name: 'Export', exact: true }).click();
     await chooseOutput(page, 'Draft report');
     await expect(page.getByRole('button', { name: 'Export file', exact: true })).toBeDisabled();
     await expect(page.getByText('This output is a draft', { exact: false })).toBeVisible();
@@ -253,9 +253,9 @@ test('Works shows status and outputs, searches output names, and shares a report
 });
 
 for (const availability of ['full', 'preview-only'])
-    test(`Share exports ${availability} CSV with explicit row scope`, async ({ page, appErrors }) => {
+    test(`Work exports ${availability} CSV with explicit row scope`, async ({ page, appErrors }) => {
         await setupWorks(page, availability);
-        await page.getByTestId('work-header').getByRole('button', { name: 'Share', exact: true }).click();
+        await page.getByTestId('work-header').getByRole('button', { name: 'Export', exact: true }).click();
         await chooseOutput(page, 'Order anomaly results');
         await expect(page.getByTestId('work-share-preview')).toContainText(availability === 'full' ? 'Full saved data · 2 rows' : 'Preview data · 2 saved rows');
         const { download, bytes } = await downloadText(page);
@@ -265,11 +265,11 @@ for (const availability of ['full', 'preview-only'])
         await expectAppHealthy(appErrors);
     });
 
-test('Share exports persisted report and chat charts as PNG and works on mobile in dark theme', async ({ page, appErrors }, testInfo) => {
+test('Work exports persisted report and chat charts as PNG and works on mobile in dark theme', async ({ page, appErrors }, testInfo) => {
     await setupWorks(page);
     await expect(page.getByText('Analysis saved.', { exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('works-light-desktop.png'), animations: 'disabled', fullPage: true });
-    await page.getByTestId('work-header').getByRole('button', { name: 'Share', exact: true }).click();
+    await page.getByTestId('work-header').getByRole('button', { name: 'Export', exact: true }).click();
     for (const [id, title] of [
         ['report-1:trend', 'Revenue trend'],
         ['chart-1', 'Saved chat chart'],
@@ -335,7 +335,7 @@ test('CSV export includes every saved page without rerunning the query', async (
             },
         });
     });
-    await page.getByTestId('work-header').getByRole('button', { name: 'Share', exact: true }).click();
+    await page.getByTestId('work-header').getByRole('button', { name: 'Export', exact: true }).click();
     await chooseOutput(page, 'Order anomaly results');
     await expect(page.getByTestId('work-share-preview')).toContainText('Full saved data · 5,001 rows');
     const { bytes } = await downloadText(page);
@@ -345,7 +345,7 @@ test('CSV export includes every saved page without rerunning the query', async (
     await expectAppHealthy(appErrors);
 });
 
-test('Share retries failed reads and protects unsaved report edits', async ({ page, appErrors }) => {
+test('Work export retries failed reads and protects unsaved report edits', async ({ page, appErrors }) => {
     await setupWorks(page);
     let reads = 0;
     await page.route('**/api/work-documents/report-1', route => {
@@ -354,7 +354,7 @@ test('Share retries failed reads and protects unsaved report edits', async ({ pa
         return reads === 1 ? route.fulfill({ status: 503, json: { error: 'Temporarily unavailable' } }) : route.fulfill({ json: { document, versions: [] } });
     });
     const header = page.getByTestId('work-header');
-    await header.getByRole('button', { name: 'Share', exact: true }).click();
+    await header.getByRole('button', { name: 'Export', exact: true }).click();
     await chooseOutput(page, 'Revenue report');
     await expect(page.getByRole('button', { name: 'Export file', exact: true })).toBeDisabled();
     await page.getByRole('button', { name: 'Retry', exact: true }).click();
@@ -367,7 +367,7 @@ test('Share retries failed reads and protects unsaved report edits', async ({ pa
         .click();
     await chooseReportMode(page, 'Edit');
     await page.getByRole('textbox', { name: 'Title', exact: true }).first().fill('Unsaved revenue review');
-    await header.getByRole('button', { name: 'Share', exact: true }).click();
+    await header.getByRole('button', { name: 'Export', exact: true }).click();
     await expect(page.getByRole('alertdialog')).toBeVisible();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(page.getByTestId('work-share-dialog')).toHaveCount(0);
@@ -376,7 +376,7 @@ test('Share retries failed reads and protects unsaved report edits', async ({ pa
 });
 
 for (const chartType of ['bar', 'heatmap'])
-    test(`Share exports a saved ${chartType} Artifact chart from the saved result data`, async ({ page, appErrors }, testInfo) => {
+    test(`Work exports a saved ${chartType} Artifact chart from the saved result data`, async ({ page, appErrors }, testInfo) => {
         const state = await setupWorks(page);
         state.addOutput({ id: 'saved-chart', type: 'chart', title: 'Saved order chart', available: true, origin: { kind: 'artifact', artifactId: 'saved-chart' } });
         await page.route('**/api/actions/execute', async route => {
@@ -397,7 +397,7 @@ for (const chartType of ['bar', 'heatmap'])
             });
         });
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await page.getByTestId('work-header').getByRole('button', { name: 'Share', exact: true }).click();
+        await page.getByTestId('work-header').getByRole('button', { name: 'Export', exact: true }).click();
         await chooseOutput(page, 'Saved order chart');
         const preview = page.getByTestId('work-share-preview');
         await expect(preview.locator(chartType === 'heatmap' ? '[style*="grid-template-columns"]' : 'svg.recharts-surface')).toBeVisible();
