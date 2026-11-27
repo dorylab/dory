@@ -89,8 +89,8 @@ export function WorkShareDialog({ work, onClose }: { work: AgentWorkSummary; onC
         >
             <DialogContent className="flex max-h-[90dvh] max-w-[calc(100vw-2rem)] flex-col overflow-hidden sm:max-w-4xl" data-testid="work-share-dialog">
                 <DialogHeader>
-                    <DialogTitle>{t('Share')}</DialogTitle>
-                    <DialogDescription>{t('ShareDescription')}</DialogDescription>
+                    <DialogTitle>{t('Export')}</DialogTitle>
+                    <DialogDescription>{t('ExportDescription')}</DialogDescription>
                 </DialogHeader>
                 <label className="space-y-2 text-sm">
                     <span>{t('ChooseOutput')}</span>
@@ -116,7 +116,7 @@ export function WorkShareDialog({ work, onClose }: { work: AgentWorkSummary; onC
                         </SelectContent>
                     </Select>
                 </label>
-                {!work.outputs.length ? <p className="text-sm text-muted-foreground">{t('NoShareableOutputs')}</p> : null}
+                {!work.outputs.length ? <p className="text-sm text-muted-foreground">{t('NoExportableOutputs')}</p> : null}
                 {output && !output.available ? (
                     <p role="status" className="text-sm text-muted-foreground">
                         {t('UnavailableDescription')}
@@ -213,7 +213,7 @@ export function WorkShareDialog({ work, onClose }: { work: AgentWorkSummary; onC
                         {t('Cancel')}
                     </Button>
                     <Button disabled={!data || preview.isFetching || preview.isError || !output?.available || exporting || (chart && !chartReady)} onClick={() => void doExport()}>
-                        {t(exporting ? 'Exporting' : csv && data.previewOnly ? 'ExportPreview' : 'Export')}
+                        {t(exporting ? 'Exporting' : csv && data.previewOnly ? 'ExportPreview' : 'ExportFile')}
                     </Button>
                 </div>
             </DialogContent>
