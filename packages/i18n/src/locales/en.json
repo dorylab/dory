@@ -3263,7 +3263,10 @@
                 "bar": "Bar",
                 "line": "Line",
                 "area": "Area",
-                "pie": "Pie"
+                "pie": "Pie",
+                "scatter": "Scatter",
+                "histogram": "Histogram",
+                "heatmap": "Heatmap"
             },
             "AxisTypes": {
                 "auto": "Automatic",
@@ -3278,6 +3281,25 @@
                 "x-desc": "X descending",
                 "value-asc": "Value ascending",
                 "value-desc": "Value descending"
+            },
+            "Settings": "Settings",
+            "PreviewChart": "Preview",
+            "Common": "Common",
+            "More": "More",
+            "Category": "Category",
+            "BinField": "Bin field",
+            "YAxis": "Y-axis field",
+            "Group": "Group by",
+            "None": "None",
+            "Palette": "Color palette",
+            "Count": "Count",
+            "Colors": {
+                "blue": "Blue",
+                "emerald": "Emerald",
+                "amber": "Amber",
+                "rose": "Rose",
+                "violet": "Violet",
+                "slate": "Slate"
             }
         },
         "Mermaid": {

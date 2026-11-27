@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { chartOptionsSchema } from '@/lib/charts/schema';
+import { chartOptionsSchema, workspaceChartFields } from '@/lib/charts/schema';
 
 export const databaseSelectionsSchema = z.record(z.string().min(1), z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]));
 
@@ -21,11 +21,9 @@ export const analysisScopeSchema = z
     });
 export const workspaceChartSpecSchema = z.object({
     version: z.literal(1),
-    chartType: z.enum(['bar', 'line', 'pie', 'scatter', 'histogram', 'heatmap']),
+    ...workspaceChartFields,
     xKey: z.string().min(1),
     yKey: z.string().min(1),
-    groupKey: z.string(),
-    chartColorPreset: z.enum(['blue', 'emerald', 'amber', 'rose', 'violet', 'slate']).optional(),
     filters: z
         .array(
             z.object({

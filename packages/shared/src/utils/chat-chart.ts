@@ -1,3 +1,4 @@
+import { CHART_TYPES, CHART_PALETTES } from '../types/chat-chart';
 import type { ChartOptions, ChartOverride, ChartPresentation, ChartResultPart, ChartValueFormat } from '../types/chat-chart';
 
 const record = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
@@ -57,7 +58,7 @@ export function chartRows(result: ChartResultPart, normalizeValues = true): Reco
         // Recharts categorical axes accept strings/numbers, not boolean SQL columns.
         ...(normalizeValues && x && typeof row[x] === 'boolean' ? { [x]: String(row[x]) } : {}),
     }));
-    if (!x || result.options?.sortDirection === 'none') return rows;
+    if (!x || result.options?.sortDirection === 'none' || ['scatter', 'histogram', 'heatmap'].includes(result.chartType)) return rows;
     const time = isChartTimeAxis(result, rows);
     if (!time && !result.options?.sortBy) return rows;
     const key = result.options?.sortBy === 'value' ? ys[0]?.key : x;
@@ -82,6 +83,7 @@ export function chartTimeRange(result: ChartResultPart): [string, string] | null
 export function hasDuplicateChartX(result: ChartResultPart) {
     const key = chartAxis(result);
     if (!key) return false;
+    if (['scatter', 'histogram', 'heatmap'].includes(result.chartType)) return false;
     const values = result.data.map(row => String(row[key] ?? ''));
     return new Set(values).size !== values.length;
 }
@@ -105,6 +107,16 @@ export function chartGrainDiagnostic(rows: Record<string, unknown>[], xKey: stri
 export function validateChartPresentation(result: ChartResultPart): 'invalid-fields' | 'duplicate-x' | 'incomplete' | null {
     const x = chartAxis(result);
     const ys = chartSeries(result);
+    if (result.chartType === 'histogram') return x && result.data.some(row => chartNumber(row[x]) !== null) ? null : 'invalid-fields';
+    if (result.chartType === 'scatter') {
+        return x && ys.length === 1 && result.data.some(row => chartNumber(row[x]) !== null && chartNumber(row[ys[0].key]) !== null) ? null : 'invalid-fields';
+    }
+    if (result.chartType === 'heatmap') {
+        const group = result.groupKey;
+        if (!x || !group || group === x || ys.length !== 1 || !result.data.every(row => Object.hasOwn(row, group))) return 'invalid-fields';
+        const cells = result.data.map(row => JSON.stringify([String(row[x] ?? ''), String(row[group] ?? '')]));
+        if (new Set(cells).size !== cells.length) return 'duplicate-x';
+    }
     if (
         !x ||
         !ys.length ||
@@ -148,6 +160,7 @@ export function readChartOptions(value: unknown): ChartOptions | undefined {
         ...(['time', 'category', 'number'].includes(String(input.xKeyType)) ? { xKeyType: input.xKeyType as ChartOptions['xKeyType'] } : {}),
         ...(['x', 'value'].includes(String(input.sortBy)) ? { sortBy: input.sortBy as ChartOptions['sortBy'] } : {}),
         ...(['asc', 'desc', 'none'].includes(String(input.sortDirection)) ? { sortDirection: input.sortDirection as ChartOptions['sortDirection'] } : {}),
+        colorPreset: CHART_PALETTES.find(color => color === input.colorPreset),
         xAxisLabel: text(input.xAxisLabel),
         yAxisLabel: text(input.yAxisLabel),
         ...(input.valueFormat
@@ -170,13 +183,14 @@ export function readStoredChart(value: unknown): ChartResultPart | null {
     const part = record(value);
     const wrapped = record(part.output ?? part.result ?? part.data ?? part.value);
     const candidate = wrapped.type === 'json' ? record(wrapped.value) : wrapped;
-    if (candidate.type !== 'chart' || !['bar', 'line', 'area', 'pie'].includes(String(candidate.chartType))) return null;
+    if (candidate.type !== 'chart' || !CHART_TYPES.some(type => type === candidate.chartType)) return null;
     const source = record(candidate.source);
     const result: ChartResultPart = {
         type: 'chart',
         chartType: candidate.chartType as ChartResultPart['chartType'],
         title: text(candidate.title),
         description: text(candidate.description),
+        groupKey: text(candidate.groupKey),
         xKey: text(candidate.xKey),
         categoryKey: text(candidate.categoryKey),
         valueKey: text(candidate.valueKey),
@@ -207,7 +221,7 @@ export function readStoredChart(value: unknown): ChartResultPart | null {
     // only field mappings; never aggregate, filter, or replace their evidence.
     const x = chartAxis(result) ?? Object.keys(result.data[0] ?? {})[0];
     if (x && !chartAxis(result)) result.xKey = x;
-    if (!chartSeries(result).length) {
+    if (result.chartType !== 'histogram' && !chartSeries(result).length) {
         const y = Object.keys(result.data[0] ?? {}).find(key => key !== x && result.data.some(row => chartNumber(row[key]) !== null));
         if (y) result.yKeys = [{ key: y }];
     }
@@ -221,8 +235,8 @@ export function getChartOverride(metadata: unknown, toolCallId: string): ChartOv
     return { version, presentation: parsed ? chartPresentation(parsed) : null };
 }
 export function chartPresentation(result: ChartPresentation): ChartPresentation {
-    const { chartType, title, description, xKey, yKeys, categoryKey, valueKey, options } = result;
-    return { chartType, title, description, xKey, yKeys, categoryKey, valueKey, options };
+    const { chartType, title, description, groupKey, xKey, yKeys, categoryKey, valueKey, options } = result;
+    return { chartType, title, description, groupKey, xKey, yKeys, categoryKey, valueKey, options };
 }
 export function effectiveChart(result: ChartResultPart, metadata: unknown, toolCallId: string): ChartResultPart {
     const override = getChartOverride(metadata, toolCallId);

@@ -1,7 +1,7 @@
 import { jsonSchema, type ToolSet } from 'ai';
 import { z } from 'zod';
 
-import { chartPresentationSchema } from '@/lib/charts/schema';
+import { chartBuilderPresentationSchema } from '@/lib/charts/schema';
 
 type JsonSchema = Record<string, unknown>;
 
@@ -33,7 +33,7 @@ export const SQL_RUNNER_INPUT_SCHEMA: JsonSchema = {
     },
 };
 
-export const CHART_BUILDER_INPUT_SCHEMA: JsonSchema = z.toJSONSchema(chartPresentationSchema.extend({ artifactId: z.string().min(1).optional() }));
+export const CHART_BUILDER_INPUT_SCHEMA: JsonSchema = z.toJSONSchema(chartBuilderPresentationSchema.extend({ artifactId: z.string().min(1).optional() }));
 
 export function buildCloudToolDeclarations(options: {
     includeSqlRunner: boolean;

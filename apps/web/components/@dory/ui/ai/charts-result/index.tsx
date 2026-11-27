@@ -3,7 +3,10 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import { Button } from '@/registry/new-york-v4/ui/button';
-import { ChartContainer, ChartTooltip, type ChartConfig } from '@/registry/new-york-v4/ui/chart';
+import { ChartCanvas } from '@/components/charts/chart-canvas';
+import { NONE_VALUE, CHART_COLOR_PRESETS } from '@/components/charts/chart-shared';
+import { chartPlot } from '@dory/shared/utils/chart-plot';
+import { useTheme } from 'next-themes';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
 import type { ChartPresentation, ChartResultPart } from '@dory/shared/types/chat-chart';
@@ -12,7 +15,6 @@ import { useQuery } from '@tanstack/react-query';
 import { BarChart3, Code2, Download, Pencil, Table2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { flushSync } from 'react-dom';
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, XAxis, YAxis } from 'recharts';
 
 import { executeActionClient } from '@/lib/actions/client';
 import { shareCsv, shareFilename } from '@/lib/work-documents/share';
@@ -56,14 +58,17 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
     const timeRange = useMemo(() => chartTimeRange(result), [result]);
     const x = chartAxis(result);
     const series = chartSeries(result);
-    const visible = series.filter(item => !hidden.includes(item.key));
-    const colors = Object.fromEntries(series.map((item, index) => [item.key, item.color ?? COLORS[index % COLORS.length]]));
-    const config: ChartConfig = Object.fromEntries(series.map(item => [item.key, { label: item.label ?? item.key, color: colors[item.key] }]));
-    const columns = [...new Set([x, ...series.map(item => item.key)].filter((key): key is string => Boolean(key)))];
+    const { resolvedTheme } = useTheme();
+    const preset = CHART_COLOR_PRESETS.find(item => item.value === result.options?.colorPreset);
+    const palette = preset?.colors[resolvedTheme === 'dark' ? 'dark' : 'light'] ?? COLORS;
+    const plot = useMemo(() => chartPlot(result, t('Count')), [result, t]);
+    const colors = Object.fromEntries(
+        plot.series.map((item, index) => [item.key, (!preset && result.chartType !== 'heatmap' && series[index]?.color) || palette[index % palette.length]]),
+    );
+    const config = Object.fromEntries(plot.series.map(item => [item.key, { label: item.label, color: colors[item.key] }]));
+    const columns = [...new Set([x, result.chartType === 'heatmap' ? result.groupKey : undefined, ...series.map(item => item.key)].filter((key): key is string => Boolean(key)))];
     const format = result.options?.valueFormat;
     const number = (value: unknown, compact = false) => formatChartNumber(value, format, locale, compact);
-    const maxLabel = rows.reduce((longest, row) => Math.max(longest, ...series.map(item => number(row[item.key], true).length)), 5);
-    const yWidth = Math.min(160, Math.max(64, maxLabel * 8 + (result.options?.yAxisLabel ? 22 : 8)));
     const source = useQuery({
         queryKey: ['chart-source', organizationId, result.source?.artifactId],
         enabled: view === 'source' && !result.source?.sql?.trim() && Boolean(organizationId && result.source?.artifactId),
@@ -108,123 +113,33 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
             setExporting(false);
         }
     };
-    const tooltip = (
-        <ChartTooltip
-            content={({ active, payload, label }) =>
-                active && payload?.length ? (
-                    <div className="rounded-lg border bg-background p-3 text-xs shadow-md">
-                        <div className="mb-2 font-medium">{String(label ?? payload[0]?.payload?.[x ?? ''] ?? '')}</div>
-                        {payload.map((item, index) => (
-                            <div key={String(item.dataKey ?? index)} className="flex items-center justify-between gap-4">
-                                <span>{series.find(series => series.key === item.dataKey)?.label ?? String(item.name)}</span>
-                                <span className="font-mono tabular-nums">{number(item.value)}</span>
-                            </div>
-                        ))}
-                    </div>
-                ) : null
-            }
-        />
-    );
-    const axes = (
-        <>
-            <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
-            <XAxis
-                dataKey={x}
-                tick={{ fill: 'var(--muted-foreground)' }}
-                tickLine={false}
-                axisLine={false}
-                tickMargin={8}
-                minTickGap={24}
-                height={result.options?.xAxisLabel ? 52 : 32}
-                label={result.options?.xAxisLabel ? { value: result.options.xAxisLabel, position: 'insideBottom', offset: -4, fill: 'var(--muted-foreground)' } : undefined}
-            />
-            <YAxis
-                tick={{ fill: 'var(--muted-foreground)' }}
-                tickLine={false}
-                axisLine={false}
-                width={yWidth}
-                tickFormatter={value => number(value, true)}
-                label={result.options?.yAxisLabel ? { value: result.options.yAxisLabel, angle: -90, position: 'insideLeft', fill: 'var(--muted-foreground)' } : undefined}
-            />
-            {tooltip}
-        </>
-    );
-    const chart =
-        result.chartType === 'pie' ? (
-            <PieChart accessibilityLayer>
-                {tooltip}
-                <Pie data={rows} dataKey={series[0]?.key ?? ''} nameKey={x} innerRadius={40} outerRadius="75%" isAnimationActive={false}>
-                    {rows.map((_, index) => (
-                        <Cell key={index} fill={COLORS[index % COLORS.length]} />
-                    ))}
-                </Pie>
-            </PieChart>
-        ) : result.chartType === 'bar' ? (
-            <BarChart accessibilityLayer data={rows} margin={{ left: 4, right: 16, top: 12, bottom: 8 }}>
-                {axes}
-                {visible.map(item => (
-                    <Bar
-                        key={item.key}
-                        dataKey={item.key}
-                        name={item.label ?? item.key}
-                        fill={colors[item.key]}
-                        radius={3}
-                        stackId={result.options?.stacked ? 'stack' : undefined}
-                        isAnimationActive={false}
-                    />
-                ))}
-            </BarChart>
-        ) : result.chartType === 'line' ? (
-            <LineChart accessibilityLayer data={rows} margin={{ left: 4, right: 16, top: 12, bottom: 8 }}>
-                {axes}
-                {visible.map(item => (
-                    <Line
-                        key={item.key}
-                        type="linear"
-                        dataKey={item.key}
-                        name={item.label ?? item.key}
-                        stroke={colors[item.key]}
-                        strokeWidth={2}
-                        dot={rows.length <= 12}
-                        connectNulls={false}
-                        isAnimationActive={false}
-                    />
-                ))}
-            </LineChart>
-        ) : (
-            <AreaChart accessibilityLayer data={rows} margin={{ left: 4, right: 16, top: 12, bottom: 8 }}>
-                {axes}
-                {visible.map(item => (
-                    <Area
-                        key={item.key}
-                        type="linear"
-                        dataKey={item.key}
-                        name={item.label ?? item.key}
-                        stroke={colors[item.key]}
-                        fill={colors[item.key]}
-                        fillOpacity={0.16}
-                        stackId={result.options?.stacked ? 'stack' : undefined}
-                        connectNulls={false}
-                        isAnimationActive={false}
-                    />
-                ))}
-            </AreaChart>
-        );
-
     const renderChart = () => (
         <>
-            <ChartContainer config={config} className="mt-3 aspect-auto h-[320px] w-full">
-                {chart}
-            </ChartContainer>
+            <div className="flex h-[var(--chart-editor-plot-height,20rem)] min-w-0 flex-col">
+                <ChartCanvas
+                    presentationOnly
+                    formatValues
+                    options={result.options}
+                    chartType={result.chartType}
+                    chartConfig={config}
+                    chartColors={palette}
+                    aggregated={{ ...plot, series: plot.series.filter(item => !hidden.includes(item.key)) }}
+                    effectiveGroupKey={NONE_VALUE}
+                    xAxisLabel={result.options?.xAxisLabel ?? x ?? ''}
+                    yAxisLabel={result.options?.yAxisLabel ?? plot.series[0]?.label ?? ''}
+                    timelineSliderEnabled={false}
+                    emptyMessage={null}
+                />
+            </div>
             <div className="mt-3 flex flex-wrap justify-center gap-2" aria-label={t('Legend')}>
                 {result.chartType === 'pie'
                     ? rows.map((row, index) => (
                           <span key={index} className="flex items-center gap-2 text-xs">
-                              <span className="size-2 rounded-sm" style={{ backgroundColor: COLORS[index % COLORS.length] }} />
+                              <span className="size-2 rounded-sm" style={{ backgroundColor: palette[index % palette.length] }} />
                               {String(row[x ?? ''])}
                           </span>
                       ))
-                    : series.map(item => (
+                    : plot.series.map(item => (
                           <button
                               type="button"
                               key={item.key}
@@ -367,7 +282,7 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
                                     <tr key={index}>
                                         {columns.map(key => (
                                             <td key={key} className="border-b p-2 tabular-nums" title={String(rawRows[index]?.[key] ?? '—')}>
-                                                {key === x ? String(row[key] ?? '—') : number(row[key])}
+                                                {key === x || key === result.groupKey ? String(row[key] ?? '—') : number(row[key])}
                                             </td>
                                         ))}
                                     </tr>

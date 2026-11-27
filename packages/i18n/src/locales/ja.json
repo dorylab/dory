@@ -3260,7 +3260,10 @@
                 "bar": "棒",
                 "line": "折れ線",
                 "area": "面",
-                "pie": "円"
+                "pie": "円",
+                "scatter": "散布図",
+                "histogram": "ヒストグラム",
+                "heatmap": "ヒートマップ"
             },
             "AxisTypes": {
                 "auto": "自動",
@@ -3275,6 +3278,25 @@
                 "x-desc": "横軸の降順",
                 "value-asc": "値の昇順",
                 "value-desc": "値の降順"
+            },
+            "Settings": "設定",
+            "PreviewChart": "プレビュー",
+            "Common": "基本設定",
+            "More": "その他の設定",
+            "Category": "カテゴリ",
+            "BinField": "ビンのフィールド",
+            "YAxis": "縦軸のフィールド",
+            "Group": "グループ化",
+            "None": "なし",
+            "Palette": "配色",
+            "Count": "件数",
+            "Colors": {
+                "blue": "青",
+                "emerald": "エメラルド",
+                "amber": "アンバー",
+                "rose": "ローズ",
+                "violet": "紫",
+                "slate": "スレート"
             }
         },
         "Mermaid": {

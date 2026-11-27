@@ -3260,7 +3260,10 @@
                 "bar": "Barras",
                 "line": "Líneas",
                 "area": "Área",
-                "pie": "Circular"
+                "pie": "Circular",
+                "scatter": "Dispersión",
+                "histogram": "Histograma",
+                "heatmap": "Mapa de calor"
             },
             "AxisTypes": {
                 "auto": "Automático",
@@ -3275,6 +3278,25 @@
                 "x-desc": "X descendente",
                 "value-asc": "Valor ascendente",
                 "value-desc": "Valor descendente"
+            },
+            "Settings": "Ajustes",
+            "PreviewChart": "Vista previa",
+            "Common": "General",
+            "More": "Más opciones",
+            "Category": "Categoría",
+            "BinField": "Campo de intervalos",
+            "YAxis": "Campo del eje Y",
+            "Group": "Agrupar por",
+            "None": "Ninguno",
+            "Palette": "Paleta de colores",
+            "Count": "Recuento",
+            "Colors": {
+                "blue": "Azul",
+                "emerald": "Esmeralda",
+                "amber": "Ámbar",
+                "rose": "Rosa",
+                "violet": "Violeta",
+                "slate": "Pizarra"
             }
         },
         "Mermaid": {

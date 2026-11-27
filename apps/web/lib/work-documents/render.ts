@@ -226,8 +226,13 @@ function workspaceChartSvg(visual: WorkVisual): string {
     if (!projection) throw new Error('The saved chart projection is unavailable. Reapply the chart before exporting.');
     const palette = (CHART_COLOR_PRESETS.find(preset => preset.value === spec.chartColorPreset) ?? CHART_COLOR_PRESETS[0]).colors.light;
     const color = (index: number) => palette[index % palette.length];
-    const data = projection.data;
-    const series = projection.series;
+    const series = projection.series.map(item => ({ ...item, label: spec.metricLabel && spec.groupKey === '__none__' ? spec.metricLabel : item.label }));
+    const sortable = ['bar', 'line', 'area', 'pie'].includes(spec.chartType);
+    const data =
+        sortable && (spec.options?.sortBy || spec.options?.xKeyType)
+            ? chartRows({ type: 'chart', chartType: spec.chartType, xKey: 'xLabel', yKeys: series, options: spec.options, data: projection.data }, false)
+            : projection.data;
+    const valueLabel = (value: number) => escapeHtml(spec.options?.valueFormat ? formatChartNumber(value, spec.options.valueFormat) : String(value));
     const values = data.flatMap(row => series.map(item => Number(row[item.key])).filter(Number.isFinite));
     const low = Math.min(0, ...values),
         high = Math.max(0, ...values);
@@ -247,12 +252,12 @@ function workspaceChartSvg(visual: WorkVisual): string {
                 const start = [200 + 100 * Math.cos(angle), 150 + 100 * Math.sin(angle)];
                 const end = [200 + 100 * Math.cos(next), 150 + 100 * Math.sin(next)];
                 angle = next;
-                const hint = `<title>${escapeHtml(point.label)}: ${point.value}</title>`;
+                const hint = `<title>${escapeHtml(point.label)}: ${valueLabel(point.value)}</title>`;
                 return (
                     (point.value === total
                         ? `<circle cx="200" cy="150" r="100" fill="${color(index)}">${hint}</circle>`
                         : `<path d="M200,150 L${start.join(',')} A100,100 0 ${point.value / total > 0.5 ? 1 : 0},1 ${end.join(',')} Z" fill="${color(index)}">${hint}</path>`) +
-                    `<text x="330" y="${35 + index * 18}" fill="${color(index)}" font-size="11">${escapeHtml(point.label)}: ${point.value}</text>`
+                    `<text x="330" y="${35 + index * 18}" fill="${color(index)}" font-size="11">${escapeHtml(point.label)}: ${valueLabel(point.value)}</text>`
                 );
             })
             .join('');
@@ -263,7 +268,7 @@ function workspaceChartSvg(visual: WorkVisual): string {
                     const value = Number(row[item.key]);
                     if (row[item.key] == null || !Number.isFinite(value)) return '';
                     const height = 220 / Math.max(1, series.length);
-                    return `<rect x="${65 + i * step}" y="${35 + j * height}" width="${Math.max(1, step - 1)}" height="${Math.max(1, height - 1)}" fill="${color(0)}" opacity="${0.15 + 0.85 * (Number.isFinite(value) ? (value - low) / (high - low || 1) : 0)}"><title>${escapeHtml(row.xLabel)} / ${escapeHtml(item.label)}: ${value}</title></rect>`;
+                    return `<rect x="${65 + i * step}" y="${35 + j * height}" width="${Math.max(1, step - 1)}" height="${Math.max(1, height - 1)}" fill="${color(0)}" opacity="${0.15 + 0.85 * (Number.isFinite(value) ? (value - low) / (high - low || 1) : 0)}"><title>${escapeHtml(row.xLabel)} / ${escapeHtml(item.label)}: ${valueLabel(value)}</title></rect>`;
                 }),
             )
             .join('');
@@ -271,6 +276,21 @@ function workspaceChartSvg(visual: WorkVisual): string {
         shapes = series
             .map((item, j) => {
                 const points = data.map((row, index) => ({ index, value: row[item.key] == null ? NaN : Number(row[item.key]), label: String(row.xLabel ?? index) }));
+                if (spec.chartType === 'area') {
+                    const paths: string[] = [];
+                    let segment: string[] = [];
+                    for (const point of points) {
+                        if (Number.isFinite(point.value)) {
+                            if (!segment.length) segment.push(`M${x(point.index)},${y(0)}`);
+                            segment.push(`L${x(point.index)},${y(point.value)}`);
+                        }
+                        if (segment.length && !Number.isFinite(points[point.index + 1]?.value)) {
+                            paths.push([...segment, `L${x(point.index)},${y(0)} Z`].join(' '));
+                            segment = [];
+                        }
+                    }
+                    return `<path d="${paths.join(' ')}" fill="${color(j)}" fill-opacity="0.2" stroke="${color(j)}"><title>${escapeHtml(item.label)}</title></path>`;
+                }
                 if (spec.chartType === 'line') {
                     const path = points
                         .map((point, index) =>
@@ -282,7 +302,7 @@ function workspaceChartSvg(visual: WorkVisual): string {
                 return points
                     .filter(point => Number.isFinite(point.value))
                     .map(point => {
-                        const hint = `<title>${escapeHtml(point.label)} / ${escapeHtml(item.label)}: ${point.value}</title>`;
+                        const hint = `<title>${escapeHtml(point.label)} / ${escapeHtml(item.label)}: ${valueLabel(point.value)}</title>`;
                         if (spec.chartType === 'scatter') return `<circle cx="${x(point.index)}" cy="${y(point.value)}" r="3" fill="${color(j)}">${hint}</circle>`;
                         const width = (step * 0.8) / Math.max(1, series.length);
                         return `<rect x="${x(point.index) - step * 0.4 + j * width}" y="${Math.min(y(0), y(point.value))}" width="${width}" height="${Math.max(1, Math.abs(y(point.value) - y(0)))}" fill="${color(j)}">${hint}</rect>`;

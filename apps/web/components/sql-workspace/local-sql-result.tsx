@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { SqlResultView, SqlResultTablePane, SqlResultChartPane, type SqlResultViewMode } from './sql-result-view';
 import { VTableSearchBar } from '@/app/(app)/[organization]/[connectionId]/sql-console/components/result-table/components/TableSearchBar';
 import { useVTableFilters, VTableFilters } from '@/app/(app)/[organization]/[connectionId]/sql-console/components/result-table/vtable/VTableFilters';
-import type { ChartState } from '@/app/(app)/[organization]/[connectionId]/sql-console/components/result-table/components/charts/chart-shared';
+import type { ChartState } from '@/components/charts/chart-shared';
 import type { VTableProps } from '@/app/(app)/[organization]/[connectionId]/sql-console/components/result-table/vtable/type';
 
 const NOOP = () => undefined;

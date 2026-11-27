@@ -1,7 +1,10 @@
 'use client';
 
 import React from 'react';
-import { Bar, BarChart, Brush, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, Scatter, ScatterChart, XAxis, YAxis } from 'recharts';
+import { useLocale } from 'next-intl';
+import type { ChartOptions } from '@dory/shared/types/chat-chart';
+import { formatChartNumber, chartNumber } from '@dory/shared/utils/chat-chart';
+import { Area, AreaChart, Bar, BarChart, Brush, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, Scatter, ScatterChart, XAxis, YAxis } from 'recharts';
 
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/registry/new-york-v4/ui/chart';
@@ -23,6 +26,8 @@ function toFiniteNumber(value: unknown) {
 
 export function ChartCanvas(props: {
     presentationOnly?: boolean;
+    options?: ChartOptions;
+    formatValues?: boolean;
     chartType: ChartType;
     chartConfig: ChartConfig;
     aggregated: AggregatedChartData;
@@ -33,7 +38,7 @@ export function ChartCanvas(props: {
     emptyMessage: string | null;
     timelineSliderEnabled: boolean;
     chartRootRef?: React.RefObject<HTMLDivElement | null>;
-    onApplyChartFilter: (
+    onApplyChartFilter?: (
         filters: Array<{ col: string; kind: 'exact'; raw: unknown } | { col: string; kind: 'range'; from: string; to: string; valueType: 'number' | 'date'; label: string }>,
         mode?: { append?: boolean },
     ) => void;
@@ -52,8 +57,18 @@ export function ChartCanvas(props: {
         chartRootRef,
         onApplyChartFilter,
     } = props;
+    const locale = useLocale();
+    const options = props.options;
+    const formatValue = (value: unknown, compact = false) =>
+        props.formatValues || options?.valueFormat ? formatChartNumber(value, options?.valueFormat, locale, compact) : (chartNumber(value)?.toLocaleString(locale) ?? '—');
+    const xAxis = { height: options?.xAxisLabel ? 50 : 32, label: options?.xAxisLabel ? { value: options.xAxisLabel, position: 'insideBottom' as const } : undefined };
+    const yAxis = {
+        width: options?.valueFormat ? 110 : 64,
+        tickFormatter: (value: unknown) => formatValue(value, true),
+        label: options?.yAxisLabel ? { value: options.yAxisLabel, angle: -90, position: 'insideLeft' as const } : undefined,
+    };
     const primaryChartColor = chartColors[0] ?? 'var(--primary)';
-    const clickFilterEnabled = !presentationOnly && chartType !== 'line';
+    const clickFilterEnabled = Boolean(onApplyChartFilter) && !presentationOnly && chartType !== 'line' && chartType !== 'area';
     const supportsTimeline = chartType === 'line' || chartType === 'bar' || chartType === 'histogram';
     const [brushSelection, setBrushSelection] = React.useState<{ startIndex: number; endIndex: number } | null>(null);
     const lastBrushIndex = Math.max(aggregated.data.length - 1, 0);
@@ -86,20 +101,15 @@ export function ChartCanvas(props: {
         [aggregated.data, aggregated.series],
     );
 
+    const categoricalScatter = chartType === 'scatter' && aggregated.data.some(row => chartNumber(row.xLabel) === null);
     const scatterData = React.useMemo(
         () =>
-            aggregated.data
-                .map((datum, index) => {
-                    const yValue = aggregated.series.reduce((sum, series) => sum + (toFiniteNumber(datum[series.key]) ?? 0), 0);
-                    const xValue = String(datum.xLabel ?? index);
-                    return {
-                        ...datum,
-                        xValue,
-                        yValue,
-                    };
-                })
-                .filter(datum => (toFiniteNumber(datum.yValue) ?? 0) > 0),
-        [aggregated.data, aggregated.series],
+            aggregated.data.flatMap(datum => {
+                const xValue = categoricalScatter ? String(datum.xLabel ?? '') : chartNumber(datum.xLabel);
+                const yValue = chartNumber(datum[aggregated.series[0]?.key]);
+                return xValue === null || yValue === null ? [] : [{ ...datum, xValue, yValue }];
+            }),
+        [aggregated.data, aggregated.series, categoricalScatter],
     );
 
     const heatmapStats = React.useMemo(() => {
@@ -118,8 +128,8 @@ export function ChartCanvas(props: {
         }
 
         return {
-            min: Math.min(...values),
-            max: Math.max(...values),
+            min: values.reduce((a, b) => Math.min(a, b), Infinity),
+            max: values.reduce((a, b) => Math.max(a, b), -Infinity),
         };
     }, [aggregated.data, aggregated.series]);
 
@@ -175,7 +185,7 @@ export function ChartCanvas(props: {
             }
 
             if (filters.length > 0) {
-                onApplyChartFilter(filters, { append });
+                onApplyChartFilter?.(filters, { append });
             }
         },
         [clickFilterEnabled, effectiveGroupKey, onApplyChartFilter],
@@ -223,7 +233,7 @@ export function ChartCanvas(props: {
     }, [aggregated.data, brushSelection]);
 
     return (
-        <div className="flex min-h-0 flex-1 items-center justify-center p-4">
+        <div className="flex min-h-64 flex-1 items-center justify-center p-4">
             {emptyMessage ? (
                 <ChartEmptyState message={emptyMessage} />
             ) : (
@@ -244,7 +254,7 @@ export function ChartCanvas(props: {
                                         if (!brushFilter) {
                                             return;
                                         }
-                                        onApplyChartFilter([brushFilter]);
+                                        onApplyChartFilter?.([brushFilter]);
                                     }}
                                     disabled={!brushFilter}
                                 >
@@ -254,19 +264,58 @@ export function ChartCanvas(props: {
                         </div>
                     ) : null}
                     {clickFilterEnabled ? <div className="pb-1 text-right text-[11px] text-muted-foreground">Click chart to filter</div> : null}
+                    {chartType === 'area' && (
+                        <ChartContainer config={chartConfig} className="aspect-auto h-full w-full overflow-hidden">
+                            <AreaChart accessibilityLayer data={aggregated.data}>
+                                <CartesianGrid vertical={false} />
+                                <XAxis {...xAxis} dataKey="xLabel" />
+                                <YAxis {...yAxis} />
+                                <ChartTooltip
+                                    content={<ChartFilterTooltipContent formatValue={formatValue} chartConfig={chartConfig} xAxisLabel={xAxisLabel} yAxisLabel={yAxisLabel} />}
+                                />
+                                {aggregated.series.map(series => (
+                                    <Area
+                                        key={series.key}
+                                        type="linear"
+                                        dataKey={series.key}
+                                        fill={`var(--color-${series.key})`}
+                                        stroke={`var(--color-${series.key})`}
+                                        fillOpacity={0.18}
+                                        stackId={options?.stacked ? 'stack' : undefined}
+                                        isAnimationActive={false}
+                                    />
+                                ))}
+                            </AreaChart>
+                        </ChartContainer>
+                    )}
                     {chartType === 'line' ? (
                         <ChartContainer config={chartConfig} className="aspect-auto h-full w-full overflow-hidden">
                             <LineChart accessibilityLayer data={aggregated.data} margin={{ left: 8, right: 8, top: 8 }}>
                                 <CartesianGrid vertical={false} />
-                                <XAxis dataKey="xLabel" tickLine={false} axisLine={false} tickMargin={10} minTickGap={24} tickFormatter={value => String(value).slice(0, 18)} />
-                                <YAxis tickLine={false} axisLine={false} width={56} />
+                                <XAxis
+                                    {...xAxis}
+                                    dataKey="xLabel"
+                                    tickLine={false}
+                                    axisLine={false}
+                                    tickMargin={10}
+                                    minTickGap={24}
+                                    tickFormatter={value => String(value).slice(0, 18)}
+                                />
+                                <YAxis {...yAxis} tickLine={false} axisLine={false} />
                                 <ChartTooltip
                                     content={
-                                        <ChartFilterTooltipContent filterEnabled={clickFilterEnabled} chartConfig={chartConfig} xAxisLabel={xAxisLabel} yAxisLabel={yAxisLabel} />
+                                        <ChartFilterTooltipContent
+                                            formatValue={formatValue}
+                                            filterEnabled={clickFilterEnabled}
+                                            chartConfig={chartConfig}
+                                            xAxisLabel={xAxisLabel}
+                                            yAxisLabel={yAxisLabel}
+                                        />
                                     }
                                 />
                                 {aggregated.series.map(series => (
                                     <Line
+                                        isAnimationActive={false}
                                         key={series.key}
                                         type="monotone"
                                         dataKey={series.key}
@@ -306,21 +355,36 @@ export function ChartCanvas(props: {
                         <ChartContainer config={chartConfig} className="aspect-auto h-full w-full overflow-hidden">
                             <BarChart accessibilityLayer data={aggregated.data} margin={{ left: 8, right: 8, top: 8 }}>
                                 <CartesianGrid vertical={false} />
-                                <XAxis dataKey="xLabel" tickLine={false} axisLine={false} tickMargin={10} minTickGap={24} tickFormatter={value => String(value).slice(0, 18)} />
-                                <YAxis tickLine={false} axisLine={false} width={56} />
+                                <XAxis
+                                    {...xAxis}
+                                    dataKey="xLabel"
+                                    tickLine={false}
+                                    axisLine={false}
+                                    tickMargin={10}
+                                    minTickGap={24}
+                                    tickFormatter={value => String(value).slice(0, 18)}
+                                />
+                                <YAxis {...yAxis} tickLine={false} axisLine={false} />
                                 <ChartTooltip
                                     cursor={false}
                                     content={
-                                        <ChartFilterTooltipContent filterEnabled={clickFilterEnabled} chartConfig={chartConfig} xAxisLabel={xAxisLabel} yAxisLabel={yAxisLabel} />
+                                        <ChartFilterTooltipContent
+                                            formatValue={formatValue}
+                                            filterEnabled={clickFilterEnabled}
+                                            chartConfig={chartConfig}
+                                            xAxisLabel={xAxisLabel}
+                                            yAxisLabel={yAxisLabel}
+                                        />
                                     }
                                 />
                                 {aggregated.series.map(series => (
                                     <Bar
+                                        isAnimationActive={false}
                                         key={series.key}
                                         dataKey={series.key}
                                         fill={`var(--color-${series.key})`}
                                         radius={4}
-                                        stackId={effectiveGroupKey === NONE_VALUE ? undefined : 'group'}
+                                        stackId={options?.stacked || effectiveGroupKey !== NONE_VALUE ? 'group' : undefined}
                                         activeBar={false}
                                         className="cursor-pointer"
                                         onClick={(data, _index, event) =>
@@ -350,12 +414,26 @@ export function ChartCanvas(props: {
                         <ChartContainer config={chartConfig} className="aspect-auto h-full w-full overflow-hidden">
                             <BarChart accessibilityLayer data={histogramData} margin={{ left: 8, right: 8, top: 8 }}>
                                 <CartesianGrid vertical={false} />
-                                <XAxis dataKey="xLabel" tickLine={false} axisLine={false} tickMargin={10} minTickGap={24} tickFormatter={value => String(value).slice(0, 18)} />
-                                <YAxis tickLine={false} axisLine={false} width={56} />
+                                <XAxis
+                                    {...xAxis}
+                                    dataKey="xLabel"
+                                    tickLine={false}
+                                    axisLine={false}
+                                    tickMargin={10}
+                                    minTickGap={24}
+                                    tickFormatter={value => String(value).slice(0, 18)}
+                                />
+                                <YAxis {...yAxis} tickLine={false} axisLine={false} />
                                 <ChartTooltip
                                     cursor={false}
                                     content={
-                                        <ChartFilterTooltipContent filterEnabled={clickFilterEnabled} chartConfig={chartConfig} xAxisLabel={xAxisLabel} yAxisLabel={yAxisLabel} />
+                                        <ChartFilterTooltipContent
+                                            formatValue={formatValue}
+                                            filterEnabled={clickFilterEnabled}
+                                            chartConfig={chartConfig}
+                                            xAxisLabel={xAxisLabel}
+                                            yAxisLabel={yAxisLabel}
+                                        />
                                     }
                                 />
                                 <Bar
@@ -393,6 +471,7 @@ export function ChartCanvas(props: {
                                     cursor={false}
                                     content={
                                         <ChartFilterTooltipContent
+                                            formatValue={formatValue}
                                             filterEnabled={clickFilterEnabled}
                                             chartConfig={chartConfig}
                                             xAxisLabel={xAxisLabel}
@@ -402,6 +481,7 @@ export function ChartCanvas(props: {
                                     }
                                 />
                                 <Pie
+                                    isAnimationActive={false}
                                     data={pieData}
                                     dataKey="__pieValue"
                                     nameKey="xLabel"
@@ -432,9 +512,18 @@ export function ChartCanvas(props: {
                         <ChartContainer config={chartConfig} className="aspect-auto h-full w-full overflow-hidden">
                             <ScatterChart accessibilityLayer data={scatterData} margin={{ left: 8, right: 8, top: 8 }}>
                                 <CartesianGrid />
-                                <XAxis type="category" dataKey="xValue" tickLine={false} axisLine={false} tickMargin={10} tickFormatter={value => String(value).slice(0, 18)} />
-                                <YAxis type="number" dataKey="yValue" tickLine={false} axisLine={false} width={56} />
-                                <ChartTooltip content={<ScatterTooltipContent yAxisLabel={yAxisLabel} />} />
+                                <XAxis
+                                    {...xAxis}
+                                    type={categoricalScatter ? 'category' : 'number'}
+                                    domain={['auto', 'auto']}
+                                    dataKey="xValue"
+                                    tickLine={false}
+                                    axisLine={false}
+                                    tickMargin={10}
+                                    tickFormatter={value => String(value).slice(0, 18)}
+                                />
+                                <YAxis {...yAxis} type="number" dataKey="yValue" tickLine={false} axisLine={false} />
+                                <ChartTooltip content={<ScatterTooltipContent formatValue={formatValue} yAxisLabel={yAxisLabel} />} />
                                 <Scatter
                                     data={scatterData}
                                     fill={primaryChartColor}
@@ -467,23 +556,23 @@ export function ChartCanvas(props: {
                                             {String(datum.xLabel)}
                                         </div>
                                         {aggregated.series.map(series => {
-                                            const value = toFiniteNumber(datum[series.key]) ?? 0;
+                                            const value = chartNumber(datum[series.key]);
                                             const min = heatmapStats?.min ?? 0;
                                             const max = heatmapStats?.max ?? 0;
-                                            const ratio = max > min ? (value - min) / (max - min) : value > 0 ? 1 : 0;
+                                            const ratio = value === null ? 0 : max > min ? (value - min) / (max - min) : value > 0 ? 1 : 0;
                                             const alpha = 0.15 + ratio * 0.75;
 
                                             return (
                                                 <button
                                                     key={`${String(datum.xLabel)}-${series.key}`}
                                                     type="button"
-                                                    disabled={presentationOnly}
+                                                    disabled={presentationOnly || value === null}
                                                     className="h-8 rounded-sm border border-border/40 text-[11px] tabular-nums text-foreground"
                                                     style={{ backgroundColor: `color-mix(in oklab, ${primaryChartColor} ${Math.round(alpha * 100)}%, transparent)` }}
                                                     onClick={event => handleDatumClick(datum as Record<string, unknown>, series.key, series.label, event.shiftKey)}
-                                                    title={`${series.label}: ${value.toLocaleString()}`}
+                                                    title={`${series.label}: ${formatValue(value)}`}
                                                 >
-                                                    {value.toLocaleString()}
+                                                    {formatValue(value)}
                                                 </button>
                                             );
                                         })}
@@ -499,7 +588,12 @@ export function ChartCanvas(props: {
 }
 
 function ScatterTooltipContent(
-    props: React.ComponentProps<typeof ChartTooltipContent> & { yAxisLabel: string; active?: boolean; payload?: Array<{ payload?: Record<string, unknown> }> },
+    props: React.ComponentProps<typeof ChartTooltipContent> & {
+        formatValue: (value: unknown) => string;
+        yAxisLabel: string;
+        active?: boolean;
+        payload?: Array<{ payload?: Record<string, unknown> }>;
+    },
 ) {
     const { active, payload, yAxisLabel } = props;
     if (!active || !payload?.length) {
@@ -519,7 +613,7 @@ function ScatterTooltipContent(
             <div className="font-medium">{x}</div>
             <div className="flex items-center justify-between gap-3">
                 <span className="text-muted-foreground">{yAxisLabel}</span>
-                <span className="text-foreground font-mono font-medium tabular-nums">{y.toLocaleString()}</span>
+                <span className="text-foreground font-mono font-medium tabular-nums">{props.formatValue(y)}</span>
             </div>
         </div>
     );
@@ -527,6 +621,7 @@ function ScatterTooltipContent(
 
 function ChartFilterTooltipContent(
     props: React.ComponentProps<typeof ChartTooltipContent> & {
+        formatValue: (value: unknown) => string;
         filterEnabled?: boolean;
         chartConfig: ChartConfig;
         xAxisLabel: string;
@@ -563,7 +658,7 @@ function ChartFilterTooltipContent(
                             />
                             <span className="text-muted-foreground">{seriesLabel}</span>
                         </div>
-                        <span className="text-foreground font-mono font-medium tabular-nums">{typeof value === 'number' ? value.toLocaleString() : String(value)}</span>
+                        <span className="text-foreground font-mono font-medium tabular-nums">{props.formatValue(value)}</span>
                     </>
                 );
 

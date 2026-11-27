@@ -3,10 +3,9 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
-import { Input } from '@/registry/new-york-v4/ui/input';
 import type { WorkEvidence, WorkVisual } from '@dory/shared/types/work-document';
 import type { WorkspaceChart, WorkspaceChartSpec } from '@dory/shared/types/workspace-chart';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { GripVertical } from 'lucide-react';
 import { useDraggable } from '@dnd-kit/core';
@@ -14,7 +13,7 @@ import type { ReportCanvasSource } from '@/components/work-documents/report-canv
 import { resultUsedBy, workspaceErrorMessage } from '@/lib/work-documents/workspace-presentation';
 
 import { executeActionClient } from '@/lib/actions/client';
-import type { AggregatedChartData, ChartState } from '@/app/(app)/[organization]/[connectionId]/sql-console/components/result-table/components/charts/chart-shared';
+import type { AggregatedChartData, ChartState } from '@/components/charts/chart-shared';
 import { VTableSearchBar } from '@/app/(app)/[organization]/[connectionId]/sql-console/components/result-table/components/TableSearchBar';
 import type { ColumnFilter, VTableRemoteSource } from '@/app/(app)/[organization]/[connectionId]/sql-console/components/result-table/vtable/type';
 import { VTableFilters } from '@/app/(app)/[organization]/[connectionId]/sql-console/components/result-table/vtable/VTableFilters';
@@ -27,27 +26,20 @@ type Rows = { rows: Record<string, unknown>[]; rowCount: number | null; dataAvai
 
 export function useWorkspaceChartSource(resultSetId: string | undefined, spec?: Pick<WorkspaceChartSpec, 'filters' | 'search'>) {
     const organizationId = useOrganizationId();
-    const client = useQueryClient();
     return useMemo(
         () =>
             resultSetId
                 ? {
-                      cacheKey: JSON.stringify([resultSetId, spec?.filters, spec?.search]),
-                      readChart: (state: ChartState) =>
-                          client.fetchQuery({
-                              queryKey: ['workspace-chart', organizationId, resultSetId, state, spec?.filters, spec?.search],
-                              staleTime: Infinity,
-                              retry: false,
-                              queryFn: ({ signal: querySignal }) =>
-                                  executeActionClient<AggregatedChartData>(
-                                      'resultSet.chart.read',
-                                      { resultSetId, ...state, filters: spec?.filters, search: spec?.search },
-                                      { organizationId, signal: querySignal },
-                                  ),
-                          }),
+                      cacheKey: JSON.stringify([organizationId, resultSetId, spec?.filters, spec?.search]),
+                      readChart: (state: ChartState, signal?: AbortSignal) =>
+                          executeActionClient<AggregatedChartData>(
+                              'resultSet.chart.read',
+                              { resultSetId, ...state, filters: spec?.filters, search: spec?.search },
+                              { organizationId, signal },
+                          ),
                   }
                 : null,
-        [client, organizationId, resultSetId, spec?.filters, spec?.search],
+        [organizationId, resultSetId, spec?.filters, spec?.search],
     );
 }
 
@@ -86,7 +78,8 @@ export function WorkspaceResult({
     const [query, setQuery] = useState('');
     const [filters, setFilters] = useState<ColumnFilter[]>([]);
     const [chartId, setChartId] = useState<string>();
-    const [title, setTitle] = useState(evidence.title);
+    const [newChartRevision, setNewChartRevision] = useState(0);
+
     const [chart, setChart] = useState<ChartState>();
     const [error, setError] = useState<string>();
     const operations = useMemo(() => ({ filters, search: query ? { text: query } : undefined }), [filters, query]);
@@ -126,11 +119,12 @@ export function WorkspaceResult({
     const upsertFilter = useCallback((filter: ColumnFilter) => setFilters(previous => [...previous.filter(item => item.col !== filter.col), filter]), []);
     const spec = chart ? { version: 1 as const, ...chart, ...operations } : undefined;
     const selectedChart = charts.find(item => item.id === chartId);
+    const title = chart?.title?.trim() || selectedChart?.title || evidence.title;
     const currentSpec = view === 'charts' ? spec : undefined;
     const adopted = view === 'charts' && !spec ? [] : resultUsedBy(adoptedVisuals, evidence, currentSpec);
     const baseline = view === 'charts' && !spec ? [] : resultUsedBy(baselineVisuals, evidence, currentSpec);
     const unavailable = disabled || !resultSetId || Boolean(rowsQuery.error) || (view === 'charts' && !spec);
-    const canvasSource: ReportCanvasSource = { ...reportSource, title: view === 'charts' ? title.trim() || evidence.title : evidence.title, chartSpec: currentSpec };
+    const canvasSource: ReportCanvasSource = { ...reportSource, title: view === 'charts' ? title : evidence.title, chartSpec: currentSpec };
     const drag = useDraggable({ id: `result:${resultSetId}:${view}:${chartId ?? 'new'}`, data: { item: { kind: 'result', source: canvasSource } }, disabled: unavailable });
     return (
         <div ref={drag.setNodeRef} className={`flex h-full min-h-0 flex-col ${objectSelected ? 'ring-1 ring-inset ring-primary/40' : ''}`}>
@@ -188,8 +182,9 @@ export function WorkspaceResult({
                         size="sm"
                         variant="outline"
                         onClick={() => {
+                            setNewChartRevision(revision => revision + 1);
                             setChartId(undefined);
-                            setTitle(evidence.title);
+                            setChart(undefined);
                         }}
                     >
                         {t('NewChart')}
@@ -201,7 +196,6 @@ export function WorkspaceResult({
                             variant={chartId === item.id ? 'secondary' : 'ghost'}
                             onClick={() => {
                                 setChartId(item.id);
-                                setTitle(item.title);
                                 setChart(item.spec);
                                 setFilters((item.spec.filters ?? []) as ColumnFilter[]);
                                 setQuery(item.spec.search?.text ?? '');
@@ -210,7 +204,6 @@ export function WorkspaceResult({
                             {item.title}
                         </Button>
                     ))}
-                    <Input aria-label={t('ChartTitle')} className="h-8 w-48" value={title} onChange={event => setTitle(event.target.value)} />
                     <Button
                         size="sm"
                         variant="outline"
@@ -287,12 +280,14 @@ export function WorkspaceResult({
                 }
                 charts={
                     <SqlResultChartPane
-                        key={chartId ?? 'new'}
+                        key={chartId ?? `new-${newChartRevision}`}
                         visible={view === 'charts'}
                         rows={rows}
                         columnsRaw={columns}
                         remoteSource={chartSource}
+                        truncated={!chartSource && evidence.truncated}
                         initialState={selectedChart?.spec}
+                        defaultTitle={selectedChart?.title ?? evidence.title}
                         onStateChange={setChart}
                         stateSyncEnabled
                         onApplyFilters={next => next.forEach(upsertFilter)}

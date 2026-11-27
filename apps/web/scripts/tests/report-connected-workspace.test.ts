@@ -200,14 +200,14 @@ test('temporary runs expire normally; adopted results and undo baseline are reta
     }
 });
 
-test('all six charts compute from full retained data and freeze a reusable report projection', async () => {
+test('all seven charts compute from full retained data and freeze a reusable report projection', async () => {
     const f = await reportRetentionFixture();
     try {
         const rows = Array.from({ length: 1200 }, (_, index) => ({ index, bucket: index % 10, value: 1, category: index % 2 }));
         const evidence = await f.seedEvidence('full-chart', rows);
         const artifact = await f.catalog.get({ organizationId: 'org', userId: 'alice', artifactId: evidence.artifactId });
         assert.equal(evidence.rows.length, 500);
-        for (const chartType of ['bar', 'line', 'pie', 'scatter', 'histogram', 'heatmap'] as const) {
+        for (const chartType of ['bar', 'line', 'area', 'pie', 'scatter', 'histogram', 'heatmap'] as const) {
             const spec: WorkspaceChartSpec = {
                 version: 1,
                 chartType,

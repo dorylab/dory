@@ -1,7 +1,17 @@
+import { chartPlot } from '@dory/shared/utils/chart-plot';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ChartResultPart } from '@dory/shared/types/chat-chart';
-import { chartRows, chartTime, chartTimeRange, effectiveChart, formatChartNumber, getChartOverride, readStoredChart } from '@dory/shared/utils/chat-chart';
+import {
+    chartRows,
+    chartTime,
+    chartTimeRange,
+    effectiveChart,
+    formatChartNumber,
+    getChartOverride,
+    readStoredChart,
+    validateChartPresentation,
+} from '@dory/shared/utils/chat-chart';
 
 import { CHART_BUILDER_INPUT_SCHEMA } from '@/lib/ai/cloud-tools';
 import { chartPresentationSchema } from '@/lib/charts/schema';
@@ -166,4 +176,41 @@ test('raw data exports retain numeric string precision, invalid dates stay inval
     assert.equal(chartRows(value, false)[1].value, '1234567890123456789.0123');
     assert.equal(chartTime('2025-02-30'), null);
     assert.ok(chartTime('FY24-Q4')! < chartTime('FY25-Q1')!);
+});
+
+test('distribution charts validate their own grain and preserve raw evidence through saved overrides', () => {
+    const data = [
+        { year: 2024, region: 'A', value: -2 },
+        { year: 2024, region: 'B', value: 0 },
+        { year: 2025, region: 'A', value: 7 },
+    ];
+    for (const chartType of ['histogram', 'heatmap', 'scatter'] as const) {
+        const draft = { chartType, xKey: 'year', groupKey: chartType === 'heatmap' ? 'region' : undefined, yKeys: chartType === 'histogram' ? undefined : [{ key: 'value' }] };
+        const result = effectiveChart({ ...base, data }, { chartOverrides: { id: { version: 1, presentation: draft } } }, 'id');
+        assert.equal(validateChartPresentation(result), null);
+        assert.equal(result.chartType, chartType);
+        assert.equal(result.data, data);
+        const plot = chartPlot(result, 'Count');
+        if (chartType === 'heatmap') {
+            assert.deepEqual(
+                plot.series.map(s => s.label),
+                ['A', 'B'],
+            );
+            assert.deepEqual(plot.data, [
+                { xLabel: '2024', group_0: -2, group_1: 0 },
+                { xLabel: '2025', group_0: 7 },
+            ]);
+            assert.equal(validateChartPresentation({ ...result, data: [...data, data[0]] }), 'duplicate-x');
+        } else if (chartType === 'scatter') {
+            assert.deepEqual(
+                plot.data.map(row => row[plot.series[0].key as keyof typeof row]),
+                [-2, 0, 7],
+            );
+        } else {
+            assert.deepEqual(
+                plot.data.map(row => row[plot.series[0].key as keyof typeof row]),
+                [2, 1],
+            );
+        }
+    }
 });
