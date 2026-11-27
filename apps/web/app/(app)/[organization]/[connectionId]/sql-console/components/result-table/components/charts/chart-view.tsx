@@ -5,21 +5,18 @@ import { toast } from 'sonner';
 
 import { ChartConfig } from '@/registry/new-york-v4/ui/chart';
 
-import { ChartCanvas } from './chart-canvas';
+import { ChartCanvas } from '@/components/charts/chart-canvas';
 import { ChartControlBar } from './chart-control-bar';
-import { AggregatedChartData, ChartState, MetricOption } from './chart-shared';
+import { AggregatedChartData, ChartState } from '@/components/charts/chart-shared';
 
 export function ChartView(props: {
     presentationOnly?: boolean;
     chartState: ChartState;
     chartStateIsAuto: boolean;
-    columnNames: string[];
-    metricOptions: MetricOption[];
+    onEdit: () => void;
     effectiveXKey: string;
     effectiveYLabel: string;
     effectiveGroupKey: string;
-    chartColorPreset: string;
-    chartColorPresetOptions: Array<{ value: string; label: string; preview: string[] }>;
     chartColors: string[];
     aggregated: AggregatedChartData;
     chartConfig: ChartConfig;
@@ -29,11 +26,6 @@ export function ChartView(props: {
         filters: Array<{ col: string; kind: 'exact'; raw: unknown } | { col: string; kind: 'range'; from: string; to: string; valueType: 'number' | 'date'; label: string }>,
         mode?: { append?: boolean },
     ) => void;
-    onChartTypeChange: (value: string) => void;
-    onXKeyChange: (value: string) => void;
-    onYKeyChange: (value: string) => void;
-    onGroupKeyChange: (value: string) => void;
-    onChartColorPresetChange: (value: string) => void;
     onTimelineSliderEnabledChange: (value: boolean) => void;
     onResetAuto: () => void;
     onSaveArtifact?: () => void;
@@ -46,24 +38,16 @@ export function ChartView(props: {
         presentationOnly = false,
         chartState,
         chartStateIsAuto,
-        columnNames,
-        metricOptions,
+        onEdit,
         effectiveXKey,
         effectiveYLabel,
         effectiveGroupKey,
-        chartColorPreset,
-        chartColorPresetOptions,
         chartColors,
         aggregated,
         chartConfig,
         emptyMessage,
         timelineSliderEnabled,
         onApplyChartFilter,
-        onChartTypeChange,
-        onXKeyChange,
-        onYKeyChange,
-        onGroupKeyChange,
-        onChartColorPresetChange,
         onTimelineSliderEnabledChange,
         onResetAuto,
         onSaveArtifact,
@@ -245,23 +229,14 @@ export function ChartView(props: {
     }, [getSerializedSvg]);
 
     return (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg bg-muted/10">
+        <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto rounded-lg bg-muted/10">
             {!presentationOnly ? (
                 <ChartControlBar
                     chartState={chartState}
                     chartStateIsAuto={chartStateIsAuto}
-                    columnNames={columnNames}
-                    metricOptions={metricOptions}
-                    effectiveXKey={effectiveXKey}
+                    onEdit={onEdit}
                     bucketHint={aggregated.bucketHint}
-                    chartColorPreset={chartColorPreset}
-                    chartColorPresetOptions={chartColorPresetOptions}
                     timelineSliderEnabled={timelineSliderEnabled}
-                    onChartTypeChange={onChartTypeChange}
-                    onXKeyChange={onXKeyChange}
-                    onYKeyChange={onYKeyChange}
-                    onGroupKeyChange={onGroupKeyChange}
-                    onChartColorPresetChange={onChartColorPresetChange}
                     onTimelineSliderEnabledChange={onTimelineSliderEnabledChange}
                     onResetAuto={onResetAuto}
                     canExportChart={canExportChart}
@@ -279,15 +254,18 @@ export function ChartView(props: {
                     saveArtifactPlacement={saveArtifactPlacement}
                 />
             ) : null}
+            {chartState.title && <h3 className="px-4 pt-3 text-sm font-semibold">{chartState.title}</h3>}
+            {chartState.description && <p className="px-4 text-xs text-muted-foreground">{chartState.description}</p>}
             <ChartCanvas
+                options={chartState.options}
                 presentationOnly={presentationOnly}
                 chartType={chartState.chartType}
                 chartConfig={chartConfig}
                 aggregated={aggregated}
                 effectiveGroupKey={effectiveGroupKey}
                 chartColors={chartColors}
-                xAxisLabel={effectiveXKey}
-                yAxisLabel={effectiveYLabel}
+                xAxisLabel={chartState.options?.xAxisLabel ?? effectiveXKey}
+                yAxisLabel={chartState.options?.yAxisLabel ?? chartState.metricLabel ?? effectiveYLabel}
                 emptyMessage={emptyMessage}
                 timelineSliderEnabled={timelineSliderEnabled}
                 chartRootRef={chartRootRef}

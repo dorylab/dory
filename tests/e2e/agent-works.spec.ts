@@ -485,8 +485,54 @@ test('chat charts sort periods, expose data and sources, persist edits and expor
     await expect(card.locator('pre')).toContainText('SELECT private_secret');
     await card.getByRole('button', { name: 'Edit chart', exact: true }).click();
     let editor = page.getByRole('dialog');
+    await expect(editor.getByRole('textbox', { name: 'Description' })).toBeHidden();
+    await editor.screenshot({ path: testInfo.outputPath('chart-editor-desktop.png') });
+    const previewBounds = await editor.getByRole('region', { name: 'Annual performance', exact: true }).boundingBox();
+    const common = editor.getByRole('group', { name: 'Common', exact: true });
+    const settingsBounds = (await common.boundingBox())!;
+    expect(settingsBounds.x + settingsBounds.width).toBeLessThanOrEqual(previewBounds!.x);
+    const dialogHeight = (await editor.boundingBox())!.height;
+    await editor.getByRole('button', { name: 'More', exact: true }).click();
+    await expect(editor.getByRole('textbox', { name: 'Description' })).toBeVisible();
+    await expect(common.getByRole('combobox', { name: 'Chart type' })).toBeInViewport();
+    expect((await editor.boundingBox())!.height).toBe(dialogHeight);
+    expect(await editor.getByRole('region', { name: 'Annual performance', exact: true }).boundingBox()).toEqual(previewBounds);
+    await editor.screenshot({ path: testInfo.outputPath('chart-editor-more.png') });
+    await editor.getByRole('button', { name: 'More', exact: true }).click();
+    await expect(editor.getByRole('textbox', { name: 'Description' })).toBeHidden();
+    await editor.getByRole('combobox', { name: 'Chart type' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('option')).toHaveCount(7);
+    await page.getByRole('option', { name: 'Histogram', exact: true }).click();
+    await expect(editor.getByRole('combobox', { name: 'Bin field' })).toBeVisible();
+    await expect(editor.locator('.recharts-bar')).toBeVisible();
+    for (const [type, selector] of [
+        ['Scatter', '.recharts-scatter'],
+        ['Heatmap', '[style*="grid-template-columns"]'],
+        ['Pie', '.recharts-pie'],
+        ['Area', '.recharts-area'],
+        ['Line', '.recharts-line'],
+        ['Bar', '.recharts-bar'],
+    ]) {
+        await editor.getByRole('combobox', { name: 'Chart type' }).click();
+        await page.getByRole('option', { name: type, exact: true }).click();
+        if (type === 'Pie') {
+            // Profit contains a loss; select the non-negative revenue series for proportions.
+            await editor.getByRole('combobox', { name: 'Metrics', exact: true }).click();
+            await page.getByRole('option', { name: 'revenue', exact: true }).click();
+        }
+        await expect(editor.locator(selector).first()).toBeVisible();
+    }
+    await page.setViewportSize({ width: 390, height: 680 });
+    await expect(editor.getByRole('button', { name: 'Save', exact: true })).toBeInViewport();
+    await editor.screenshot({ path: testInfo.outputPath('chart-editor-mobile.png') });
+    await editor.getByRole('button', { name: 'Preview', exact: true }).click();
+    await expect(editor.getByRole('combobox', { name: 'Chart type' })).toBeHidden();
+    await expect(editor.getByRole('region', { name: 'Annual performance', exact: true })).toBeInViewport();
+    await editor.getByRole('button', { name: 'Settings', exact: true }).click();
     await editor.getByRole('textbox', { name: 'Chart', exact: true }).fill('Unsaved draft');
     await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.setViewportSize({ width: 1280, height: 920 });
     await expect(card.getByRole('heading', { name: 'Annual performance' })).toBeVisible();
     await card.getByRole('button', { name: 'Edit chart', exact: true }).click();
     editor = page.getByRole('dialog');

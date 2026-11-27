@@ -1,6 +1,12 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { useQuery } from '@tanstack/react-query';
+import { useTranslations } from 'next-intl';
+import type { ChartPresentation } from '@dory/shared/types/chat-chart';
+import { chartRows, chartNumber } from '@dory/shared/utils/chat-chart';
+import { histogramPlot } from '@dory/shared/utils/chart-plot';
 import { useTheme } from 'next-themes';
 
 import {
@@ -9,9 +15,7 @@ import {
     getAutoChartEmptyReason,
     getResultAutoChartColumnNames,
     getResultAutoChartColumnType,
-    RESULT_AUTO_CHART_NONE_VALUE,
     type ResultAutoChartFilterSpec,
-    type ResultAutoChartState,
 } from '@dory/analysis/core/result-chart-profile';
 import type { ResultSetStatsV1 } from '@/lib/client/type';
 import { cn } from '@/registry/new-york-v4/lib/utils';
@@ -20,16 +24,7 @@ import { type ChartConfig } from '@/registry/new-york-v4/ui/chart';
 import { buildEqualsFilterFromCell } from '../../vtable/filter';
 import { type ColumnFilter } from '../../vtable/type';
 import { ChartView } from './chart-view';
-import {
-    type AggregatedChartData,
-    ALL_SERIES_KEY,
-    CHART_COLOR_PRESETS,
-    type ChartColorPreset,
-    type ChartRow,
-    type ChartState,
-    type MetricOption,
-    NONE_VALUE,
-} from './chart-shared';
+import { type AggregatedChartData, ALL_SERIES_KEY, CHART_COLOR_PRESETS, type ChartRow, type ChartState, NONE_VALUE } from '@/components/charts/chart-shared';
 
 type ChartsProps = {
     rows: ChartRow[];
@@ -44,9 +39,11 @@ type ChartsProps = {
     onResetState?: () => void;
     stateKey?: string;
     initialState?: Partial<ChartState>;
+    defaultTitle?: string;
     onStateChange?: (state: ChartState) => void;
     stateSyncEnabled?: boolean;
     presentationOnly?: boolean;
+    truncated?: boolean;
     onSaveArtifact?: (state: ChartState) => void;
     saveArtifactLabel?: string;
     saveArtifactPending?: boolean;
@@ -58,76 +55,50 @@ type ChartApplyMode = {
     append?: boolean;
 };
 
-function toUiChartType(chartType: ResultAutoChartState['chartType']): ChartState['chartType'] {
-    return chartType;
-}
+const ChartEditorDialog = dynamic(() => import('@/components/charts/chart-editor-dialog').then(module => module.ChartEditorDialog));
 
-function toEngineChartType(chartType: ChartState['chartType']): ResultAutoChartState['chartType'] {
-    return chartType;
-}
-
-function toUiState(state: ResultAutoChartState, colorPreset?: ChartColorPreset): ChartState {
+function fromPresentation(draft: ChartPresentation): ChartState {
+    const { colorPreset, ...options } = draft.options ?? {};
     return {
-        chartType: toUiChartType(state.chartType),
-        xKey: state.xKey,
-        yKey: state.yKey,
-        groupKey: state.groupKey === RESULT_AUTO_CHART_NONE_VALUE ? NONE_VALUE : state.groupKey,
-        chartColorPreset: colorPreset,
+        chartType: draft.chartType,
+        xKey: draft.xKey ?? '',
+        yKey: draft.chartType === 'histogram' ? 'count' : (draft.yKeys?.[0]?.key ?? 'count'),
+        groupKey: draft.groupKey ?? NONE_VALUE,
+        title: draft.title,
+        description: draft.description,
+        metricLabel: draft.yKeys?.[0]?.label,
+        chartColorPreset: colorPreset ?? 'blue',
+        options: Object.keys(options).length ? options : undefined,
     };
 }
 
-function toEngineState(state: ChartState): ResultAutoChartState {
-    return {
-        chartType: toEngineChartType(state.chartType),
-        xKey: state.xKey,
-        yKey: state.yKey,
-        groupKey: state.groupKey === NONE_VALUE ? RESULT_AUTO_CHART_NONE_VALUE : state.groupKey,
-    };
+export function Charts(props: ChartsProps) {
+    return <WorkspaceChartView key={props.stateKey} {...props} />;
 }
 
-function mergeChartState(suggestedState: ChartState, initialState?: Partial<ChartState>): ChartState {
-    return {
-        chartType: initialState?.chartType ?? suggestedState.chartType,
-        xKey: initialState?.xKey ?? suggestedState.xKey,
-        yKey: initialState?.yKey ?? suggestedState.yKey,
-        groupKey: initialState?.groupKey ?? suggestedState.groupKey,
-        chartColorPreset: initialState?.chartColorPreset ?? 'blue',
-    };
-}
-
-function isMetricKeyCompatibleWithColumns(metricKey: string, columnNames: string[]) {
-    if (metricKey === 'count') {
-        return true;
-    }
-
-    const separatorIndex = metricKey.indexOf(':');
-    if (separatorIndex < 0) {
-        return true;
-    }
-
-    const column = metricKey.slice(separatorIndex + 1);
-    return column ? columnNames.includes(column) : true;
-}
-
-export function Charts({
-    rows,
-    columnsRaw,
-    resultStats,
-    remoteSource,
-    className,
-    onApplyFilters,
-    onResetState,
-    stateKey,
-    initialState,
-    onStateChange,
-    stateSyncEnabled = true,
-    presentationOnly = false,
-    onSaveArtifact,
-    saveArtifactLabel,
-    saveArtifactPending,
-    saveArtifactDisabled,
-    saveArtifactPlacement,
-}: ChartsProps) {
+function WorkspaceChartView(props: ChartsProps) {
+    const {
+        rows,
+        columnsRaw,
+        resultStats,
+        remoteSource,
+        className,
+        onApplyFilters,
+        onResetState,
+        initialState,
+        onStateChange,
+        stateSyncEnabled = true,
+        presentationOnly = false,
+        onSaveArtifact,
+        saveArtifactLabel,
+        saveArtifactPending,
+        saveArtifactDisabled,
+        saveArtifactPlacement,
+    } = props;
+    const t = useTranslations('DoryUI.ChartResult');
+    const [editing, setEditing] = useState(false);
+    const [committed, setCommitted] = useState(initialState);
+    const [timelineSliderEnabled, setTimelineSliderEnabled] = useState(false);
     const { resolvedTheme } = useTheme();
     const autoChartProfile = useMemo(() => {
         if (resultStats?.autoChartProfile) {
@@ -144,177 +115,84 @@ export function Charts({
         if (autoChartProfile.columnNames.length) return autoChartProfile.columnNames;
         return getResultAutoChartColumnNames(columnsRaw, rows);
     }, [autoChartProfile.columnNames, columnsRaw, rows]);
-    const suggestedState = useMemo(() => toUiState(autoChartProfile.chartState), [autoChartProfile.chartState]);
-    const mergedInitialState = useMemo(() => mergeChartState(suggestedState, initialState), [initialState, suggestedState]);
-    const hasPersistedState = Boolean(initialState && (initialState.xKey || initialState.yKey || initialState.groupKey || initialState.chartType));
-    const lastAppliedStateKeyRef = React.useRef<string | undefined>(stateKey);
-    const previousStateKeyRef = React.useRef<string | undefined>(stateKey);
-    const skipNextStateEmitRef = React.useRef(false);
-
-    const [chartType, setChartType] = useState<ChartState['chartType']>(() => mergedInitialState.chartType);
-    const [xKey, setXKey] = useState(() => mergedInitialState.xKey);
-    const [yKey, setYKey] = useState(() => mergedInitialState.yKey);
-    const [groupKey, setGroupKey] = useState(() => mergedInitialState.groupKey);
-    const [timelineSliderEnabled, setTimelineSliderEnabled] = useState(false);
-    const [chartColorPreset, setChartColorPreset] = useState<ChartColorPreset>(() => (mergedInitialState.chartColorPreset as ChartColorPreset | undefined) ?? 'blue');
-
-    const metricOptions = autoChartProfile.metricOptions as MetricOption[];
-    const selectedMetric = useMemo(
-        () => metricOptions.find(option => option.key === yKey) ?? metricOptions.find(option => option.key === suggestedState.yKey) ?? metricOptions[0] ?? null,
-        [metricOptions, suggestedState.yKey, yKey],
-    );
-
-    const effectiveYKey = selectedMetric?.key ?? yKey;
-    const effectiveXKey = columnNames.includes(xKey) ? xKey : suggestedState.xKey;
-    const effectiveGroupKey = groupKey !== NONE_VALUE && columnNames.includes(groupKey) ? groupKey : NONE_VALUE;
-
-    useEffect(() => {
-        if (previousStateKeyRef.current !== stateKey) {
-            skipNextStateEmitRef.current = true;
-            previousStateKeyRef.current = stateKey;
-        }
-    }, [stateKey]);
-
-    useEffect(() => {
-        if (lastAppliedStateKeyRef.current === stateKey) {
-            return;
-        }
-
-        lastAppliedStateKeyRef.current = stateKey;
-        setChartType(mergedInitialState.chartType);
-        setXKey(mergedInitialState.xKey);
-        setYKey(mergedInitialState.yKey);
-        setGroupKey(mergedInitialState.groupKey);
-        setChartColorPreset((mergedInitialState.chartColorPreset as ChartColorPreset | undefined) ?? 'blue');
-        setTimelineSliderEnabled(false);
-    }, [mergedInitialState.chartColorPreset, mergedInitialState.chartType, mergedInitialState.groupKey, mergedInitialState.xKey, mergedInitialState.yKey, stateKey]);
-
-    useEffect(() => {
-        if (!stateSyncEnabled || hasPersistedState) {
-            return;
-        }
-        if (columnNames.length === 0) {
-            return;
-        }
-        if (!columnNames.includes(xKey)) {
-            setXKey(suggestedState.xKey);
-        }
-    }, [columnNames, hasPersistedState, stateSyncEnabled, suggestedState.xKey, xKey]);
-
-    useEffect(() => {
-        if (!stateSyncEnabled || hasPersistedState) {
-            return;
-        }
-        if (columnNames.length === 0) {
-            return;
-        }
-        if (!isMetricKeyCompatibleWithColumns(yKey, columnNames)) {
-            setYKey(suggestedState.yKey);
-        }
-    }, [columnNames, hasPersistedState, stateSyncEnabled, suggestedState.yKey, yKey]);
-
-    useEffect(() => {
-        if (!stateSyncEnabled || hasPersistedState) {
-            return;
-        }
-        if (columnNames.length === 0) {
-            return;
-        }
-        if (groupKey !== NONE_VALUE && !columnNames.includes(groupKey)) {
-            setGroupKey(suggestedState.groupKey);
-        }
-    }, [columnNames, groupKey, hasPersistedState, stateSyncEnabled, suggestedState.groupKey]);
-
-    useEffect(() => {
-        if (!stateSyncEnabled || !columnNames.length) {
-            return;
-        }
-        if (skipNextStateEmitRef.current) {
-            skipNextStateEmitRef.current = false;
-            return;
-        }
-        onStateChange?.({
+    const suggestedState = autoChartProfile.chartState;
+    const selected = presentationOnly ? initialState : committed;
+    const metricOptions = autoChartProfile.metricOptions;
+    const chartType = selected?.chartType ?? suggestedState.chartType;
+    const effectiveXKey = selected?.xKey && columnNames.includes(selected.xKey) ? selected.xKey : suggestedState.xKey;
+    const selectedMetric = metricOptions.find(option => option.key === (selected?.yKey ?? suggestedState.yKey)) ?? metricOptions[0];
+    const effectiveYKey = selectedMetric?.key ?? suggestedState.yKey;
+    const group = selected?.groupKey ?? suggestedState.groupKey;
+    const effectiveGroupKey = columnNames.includes(group) ? group : NONE_VALUE;
+    const chartColorPreset = selected?.chartColorPreset ?? 'blue';
+    const chartState = useMemo<ChartState>(
+        () => ({
             chartType,
             xKey: effectiveXKey,
             yKey: effectiveYKey,
             groupKey: effectiveGroupKey,
             chartColorPreset,
-        });
-    }, [chartColorPreset, chartType, columnNames.length, effectiveGroupKey, effectiveXKey, effectiveYKey, onStateChange, stateSyncEnabled]);
-
-    const chartStateIsAuto =
-        chartType === suggestedState.chartType && effectiveXKey === suggestedState.xKey && effectiveYKey === suggestedState.yKey && effectiveGroupKey === suggestedState.groupKey;
-
-    const localAggregated = useMemo<AggregatedChartData>(() => {
-        if (!effectiveXKey || !selectedMetric) {
-            return { data: [], series: [], bucketHint: null };
-        }
-
-        return aggregateAutoChart({
-            rows,
-            profile: {
-                chartState: autoChartProfile.chartState,
-                columnProfiles: autoChartProfile.columnProfiles,
-                metricOptions: autoChartProfile.metricOptions,
-            },
-            overrides: toEngineState({
-                chartType,
-                xKey: effectiveXKey,
-                yKey: effectiveYKey,
-                groupKey: effectiveGroupKey,
-            }),
-        }) as AggregatedChartData;
-    }, [
-        autoChartProfile.chartState,
-        autoChartProfile.columnProfiles,
-        autoChartProfile.metricOptions,
-        chartType,
-        effectiveGroupKey,
-        effectiveXKey,
-        rows,
-        selectedMetric,
-        effectiveYKey,
-    ]);
-    const [remoteAggregated, setRemoteAggregated] = useState<AggregatedChartData | null>(null);
+            title: selected?.title,
+            description: selected?.description,
+            metricLabel: selected?.metricLabel,
+            options: selected?.options,
+        }),
+        [chartType, effectiveXKey, effectiveYKey, effectiveGroupKey, chartColorPreset, selected?.title, selected?.description, selected?.metricLabel, selected?.options],
+    );
 
     useEffect(() => {
-        if (!remoteSource || !effectiveXKey || !selectedMetric) {
-            setRemoteAggregated(null);
-            return;
+        if (!presentationOnly && stateSyncEnabled && columnNames.length) onStateChange?.(chartState);
+    }, [presentationOnly, stateSyncEnabled, columnNames.length, onStateChange, chartState]);
+
+    const chartStateIsAuto =
+        chartType === suggestedState.chartType &&
+        effectiveXKey === suggestedState.xKey &&
+        effectiveYKey === suggestedState.yKey &&
+        effectiveGroupKey === suggestedState.groupKey &&
+        !chartState.options &&
+        !chartState.metricLabel &&
+        !chartState.title &&
+        !chartState.description &&
+        chartColorPreset === 'blue';
+    const mapping = useMemo(
+        () => ({ chartType, xKey: effectiveXKey, yKey: effectiveYKey, groupKey: effectiveGroupKey }),
+        [chartType, effectiveXKey, effectiveYKey, effectiveGroupKey],
+    );
+    const remote = useQuery({
+        queryKey: ['result-chart-plot', remoteSource?.cacheKey, mapping],
+        enabled: Boolean(remoteSource && effectiveXKey && selectedMetric),
+        queryFn: ({ signal }) => remoteSource!.readChart(mapping, signal),
+        staleTime: Infinity,
+        retry: false,
+    });
+    const numericX = autoChartProfile.columnProfiles.some(column => column.name === effectiveXKey && column.kind === 'numeric');
+    const aggregated = useMemo<AggregatedChartData>(() => {
+        let plot: AggregatedChartData;
+        if (remoteSource) plot = remote.data ?? { data: [], series: [] };
+        else if (!effectiveXKey || !selectedMetric) return { data: [], series: [] };
+        else if (chartType === 'histogram' && numericX)
+            plot = histogramPlot(
+                rows.map(row => row.rowData),
+                effectiveXKey,
+                t('Count'),
+            );
+        else if (chartType === 'scatter' && numericX && selectedMetric.column) {
+            const col = selectedMetric.column;
+            plot = {
+                series: [{ key: ALL_SERIES_KEY, label: col }],
+                data: rows.flatMap(({ rowData }) => {
+                    const x = chartNumber(rowData[effectiveXKey]),
+                        y = chartNumber(rowData[col]);
+                    return x === null || y === null ? [] : [{ xLabel: x, [ALL_SERIES_KEY]: y, __xFilter: { col: effectiveXKey, kind: 'exact', raw: rowData[effectiveXKey] } }];
+                }),
+            };
+        } else plot = aggregateAutoChart({ rows, profile: autoChartProfile, overrides: mapping });
+        const options = chartState.options;
+        if ((chartType === 'bar' || chartType === 'line' || chartType === 'area' || chartType === 'pie') && (options?.sortBy || options?.xKeyType)) {
+            return { ...plot, data: chartRows({ type: 'chart', chartType, xKey: 'xLabel', yKeys: plot.series, data: plot.data, options }, false) };
         }
-
-        const controller = new AbortController();
-        setRemoteAggregated(null);
-        remoteSource
-            .readChart(
-                {
-                    chartType,
-                    xKey: effectiveXKey,
-                    yKey: effectiveYKey,
-                    groupKey: effectiveGroupKey,
-                    chartColorPreset,
-                },
-                controller.signal,
-            )
-            .then(next => {
-                if (!controller.signal.aborted) {
-                    setRemoteAggregated(next);
-                }
-            })
-            .catch(error => {
-                if (!controller.signal.aborted) {
-                    console.warn('[Charts] remote chart read failed', error);
-                    setRemoteAggregated({ data: [], series: [], bucketHint: null });
-                }
-            });
-
-        return () => {
-            controller.abort();
-        };
-    }, [chartColorPreset, chartType, effectiveGroupKey, effectiveXKey, remoteSource, remoteSource?.cacheKey, selectedMetric, effectiveYKey]);
-
-    const aggregated = remoteSource ? (remoteAggregated ?? { data: [], series: [], bucketHint: null }) : localAggregated;
-
+        return plot;
+    }, [remoteSource, remote.data, effectiveXKey, selectedMetric, chartType, rows, t, autoChartProfile, mapping, chartState.options, numericX]);
     const activeColorPreset = useMemo(() => CHART_COLOR_PRESETS.find(preset => preset.value === chartColorPreset) ?? CHART_COLOR_PRESETS[0], [chartColorPreset]);
     const chartColors = useMemo(() => {
         const isDark = resolvedTheme === 'dark';
@@ -326,26 +204,18 @@ export function Charts({
 
         aggregated.series.forEach((series, index) => {
             config[series.key] = {
-                label: series.label === ALL_SERIES_KEY ? (selectedMetric?.label ?? 'Value') : series.label,
+                label:
+                    effectiveGroupKey === NONE_VALUE && chartState.metricLabel
+                        ? chartState.metricLabel
+                        : series.label === ALL_SERIES_KEY
+                          ? (selectedMetric?.label ?? 'Value')
+                          : series.label,
                 color: chartColors[index % chartColors.length],
             };
         });
 
         return config;
-    }, [aggregated.series, chartColors, selectedMetric]);
-
-    const pickFallbackGroupKey = React.useCallback(
-        (nextXKey: string) => {
-            const category = autoChartProfile.columnProfiles.find(profile => profile.kind === 'category' && profile.name !== nextXKey);
-            if (category) {
-                return category.name;
-            }
-
-            const fallback = columnNames.find(columnName => columnName !== nextXKey);
-            return fallback ?? NONE_VALUE;
-        },
-        [autoChartProfile.columnProfiles, columnNames],
-    );
+    }, [aggregated.series, chartColors, selectedMetric, effectiveGroupKey, chartState.metricLabel]);
 
     const handleChartFilter = (filters: ResultAutoChartFilterSpec[], mode?: ChartApplyMode) => {
         if (!onApplyFilters) {
@@ -390,78 +260,75 @@ export function Charts({
         selectedMetric,
     });
 
+    const reset = () => {
+        setCommitted(undefined);
+        onResetState?.();
+    };
     return (
         <div className={cn('flex min-h-0 flex-1 flex-col', className)}>
+            {props.truncated && (
+                <p role="status" className="px-4 pt-2 text-xs text-muted-foreground">
+                    {t('Preview')}
+                </p>
+            )}
             <div className="flex min-h-0 flex-1 flex-col px-3 py-3">
                 <ChartView
                     presentationOnly={presentationOnly}
-                    chartState={{ chartType, xKey: effectiveXKey, yKey: effectiveYKey, groupKey: effectiveGroupKey }}
+                    chartState={chartState}
                     chartStateIsAuto={chartStateIsAuto}
-                    columnNames={columnNames}
-                    metricOptions={metricOptions}
+                    onEdit={() => setEditing(true)}
                     effectiveXKey={effectiveXKey}
-                    effectiveYLabel={selectedMetric?.label ?? yKey}
+                    effectiveYLabel={selectedMetric?.label ?? effectiveYKey}
                     effectiveGroupKey={effectiveGroupKey}
-                    chartColorPreset={chartColorPreset}
-                    chartColorPresetOptions={CHART_COLOR_PRESETS.map(option => ({
-                        value: option.value,
-                        label: option.label,
-                        preview: (resolvedTheme === 'dark' ? option.colors.dark : option.colors.light).slice(0, 3),
-                    }))}
                     chartColors={chartColors}
                     aggregated={aggregated}
                     chartConfig={chartConfig}
-                    emptyMessage={emptyMessage}
+                    emptyMessage={remote.error?.message ?? emptyMessage}
                     timelineSliderEnabled={timelineSliderEnabled}
                     onApplyChartFilter={handleChartFilter}
-                    onChartTypeChange={value => {
-                        if (value === 'bar' || value === 'line' || value === 'pie' || value === 'scatter' || value === 'histogram' || value === 'heatmap') {
-                            setChartType(value);
-                            if (value === 'pie' || value === 'scatter' || value === 'histogram') {
-                                setGroupKey(NONE_VALUE);
-                            }
-                            if (value === 'histogram') {
-                                setYKey('count');
-                            }
-                            if (value === 'heatmap') {
-                                setGroupKey(previous => {
-                                    if (previous !== NONE_VALUE && columnNames.includes(previous) && previous !== effectiveXKey) {
-                                        return previous;
-                                    }
-                                    return pickFallbackGroupKey(effectiveXKey);
-                                });
-                            }
-                        }
-                    }}
-                    onXKeyChange={setXKey}
-                    onYKeyChange={setYKey}
-                    onGroupKeyChange={setGroupKey}
-                    onChartColorPresetChange={value => {
-                        const matched = CHART_COLOR_PRESETS.find(option => option.value === value);
-                        if (matched) {
-                            setChartColorPreset(matched.value);
-                        }
-                    }}
                     onTimelineSliderEnabledChange={setTimelineSliderEnabled}
-                    onResetAuto={() => {
-                        if (onResetState) {
-                            onResetState();
-                            return;
-                        }
-                        setChartType(suggestedState.chartType);
-                        setXKey(suggestedState.xKey);
-                        setYKey(suggestedState.yKey);
-                        setGroupKey(suggestedState.groupKey);
-                    }}
-                    onSaveArtifact={
-                        onSaveArtifact ? () => onSaveArtifact({ chartType, xKey: effectiveXKey, yKey: effectiveYKey, groupKey: effectiveGroupKey, chartColorPreset }) : undefined
-                    }
+                    onResetAuto={reset}
+                    onSaveArtifact={onSaveArtifact ? () => onSaveArtifact(chartState) : undefined}
                     saveArtifactLabel={saveArtifactLabel}
                     saveArtifactPending={saveArtifactPending}
                     saveArtifactDisabled={saveArtifactDisabled}
                     saveArtifactPlacement={saveArtifactPlacement}
                 />
             </div>
+            {editing && (
+                <ChartEditorDialog
+                    initial={{
+                        chartType,
+                        xKey: effectiveXKey,
+                        groupKey: effectiveGroupKey === NONE_VALUE ? undefined : effectiveGroupKey,
+                        yKeys: chartType === 'histogram' ? undefined : [{ key: effectiveYKey, label: chartState.metricLabel }],
+                        title: chartState.title ?? props.defaultTitle,
+                        description: chartState.description,
+                        options: { ...chartState.options, colorPreset: chartColorPreset },
+                    }}
+                    columns={columnNames}
+                    numericColumns={autoChartProfile.columnProfiles.filter(col => col.kind === 'numeric').map(col => col.name)}
+                    aggregateMetrics={metricOptions}
+                    preview={draft => (
+                        <div className="flex h-96 flex-col">
+                            <WorkspaceChartView
+                                rows={rows}
+                                columnsRaw={columnsRaw}
+                                resultStats={resultStats}
+                                remoteSource={remoteSource}
+                                initialState={fromPresentation(draft)}
+                                truncated={props.truncated}
+                                presentationOnly
+                            />
+                        </div>
+                    )}
+                    onClose={() => setEditing(false)}
+                    onSave={draft => {
+                        if (draft) setCommitted(fromPresentation(draft));
+                        else reset();
+                    }}
+                />
+            )}
         </div>
     );
 }

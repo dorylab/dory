@@ -638,6 +638,17 @@ test('Report block editing preserves source through mode switches, saves prose, 
         { width: 390, height: 844 },
     ]) {
         await page.setViewportSize(viewport);
+        const report = (await page.getByTestId('work-report').boundingBox())!;
+        const source = (await sourceEditor.boundingBox())!;
+        const preview = (await page.getByTestId('report-editor').getByTestId('work-markdown').boundingBox())!;
+        expect(source.x - report.x).toBeLessThanOrEqual(25);
+        expect(report.x + report.width - (preview.x + preview.width)).toBeLessThanOrEqual(25);
+        if (viewport.width >= 960) {
+            expect(source.x + source.width).toBeLessThan(preview.x);
+            expect(source.width).toBeCloseTo(preview.width, 0);
+        } else {
+            expect(preview.y).toBeGreaterThanOrEqual(source.y + source.height);
+        }
         await expect
             .poll(() =>
                 sourceEditor.evaluate(element => {

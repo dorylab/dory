@@ -1,7 +1,13 @@
+export const CHART_TYPES = ['bar', 'line', 'area', 'pie', 'scatter', 'histogram', 'heatmap'] as const;
+export type ChartType = (typeof CHART_TYPES)[number];
+export const CHART_PALETTES = ['blue', 'emerald', 'amber', 'rose', 'violet', 'slate'] as const;
+export type ChartPalette = (typeof CHART_PALETTES)[number];
+
 /** Presentation only. Query rows and provenance are never editable. */
 export type ChartValueFormat = { scale?: number; precision?: number; prefix?: string; suffix?: string };
 export type ChartSeries = { key: string; label?: string; color?: string };
 export type ChartOptions = {
+    colorPreset?: ChartPalette;
     stacked?: boolean;
     xKeyType?: 'time' | 'category' | 'number';
     sortBy?: 'x' | 'value';
@@ -11,7 +17,8 @@ export type ChartOptions = {
     valueFormat?: ChartValueFormat;
 };
 export type ChartPresentation = {
-    chartType: 'bar' | 'line' | 'area' | 'pie';
+    chartType: ChartType;
+    groupKey?: string;
     title?: string;
     description?: string;
     xKey?: string;

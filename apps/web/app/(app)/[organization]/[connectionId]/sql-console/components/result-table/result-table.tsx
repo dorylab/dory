@@ -1174,6 +1174,7 @@ export function ResultTable({ tabId: tabIdProp, onActiveResultChange, onOpenCopi
                                     columnsRaw={snapshot.columns}
                                     resultStats={isActiveSet ? sessionMetas.stats : undefined}
                                     remoteSource={visible ? remoteChartSource : null}
+                                    truncated={!isRemoteFullResult && Boolean(execMetaBySet[setIndex]?.truncated)}
                                     stateKey={setChartStateKey}
                                     initialState={setInitialState}
                                     stateSyncEnabled={visible}
@@ -1195,13 +1196,7 @@ export function ResultTable({ tabId: tabIdProp, onActiveResultChange, onOpenCopi
                                     onStateChange={nextState => {
                                         setChartStatesByKey(prev => {
                                             const current = prev[setChartStateKey];
-                                            if (
-                                                current?.chartType === nextState.chartType &&
-                                                current?.xKey === nextState.xKey &&
-                                                current?.yKey === nextState.yKey &&
-                                                current?.groupKey === nextState.groupKey &&
-                                                current?.chartColorPreset === nextState.chartColorPreset
-                                            ) {
+                                            if (JSON.stringify(current) === JSON.stringify(nextState)) {
                                                 return prev;
                                             }
 
@@ -1216,7 +1211,11 @@ export function ResultTable({ tabId: tabIdProp, onActiveResultChange, onOpenCopi
                                             ? nextState => {
                                                   void executeActionClient<{ id: string }>(
                                                       'artifact.chart.create',
-                                                      { sourceArtifactId: `artifact_${remoteResultSetId}`, chartState: nextState },
+                                                      {
+                                                          sourceArtifactId: `artifact_${remoteResultSetId}`,
+                                                          title: nextState.title?.trim().slice(0, 160) || undefined,
+                                                          chartState: nextState,
+                                                      },
                                                       { organizationId },
                                                   )
                                                       .then(() => toast.success('Chart saved to Artifacts.'))

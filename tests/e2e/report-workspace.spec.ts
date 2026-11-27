@@ -200,7 +200,12 @@ for (const kind of ['database', 'attachment'] as const) {
         await expect.poll(() => executions).toBe(2);
         await page.getByRole('tab', { name: 'Charts', exact: true }).click();
         await expect(page.getByRole('button', { name: 'Save chart', exact: true })).toBeEnabled();
-        await page.getByRole('textbox', { name: 'Chart title', exact: true }).fill('Error Trend');
+        await page.getByRole('button', { name: 'Edit chart', exact: true }).click();
+        const chartEditor = page.getByRole('dialog');
+        await chartEditor.getByRole('textbox', { name: 'Chart', exact: true }).fill('Error Trend');
+        await chartEditor.getByRole('combobox', { name: 'Chart type' }).click();
+        await page.getByRole('option', { name: 'Area', exact: true }).click();
+        await chartEditor.getByRole('button', { name: 'Save', exact: true }).click();
         // No Save chart step is required. Dragging freezes the current valid spec.
         await dragTo(page, page.getByRole('button', { name: 'Drag result or chart to report', exact: true }), page.locator('[data-drop-gap="before:copy"]'));
         await expect.poll(() => draft.state.content.visuals.length).toBe(3);
@@ -227,9 +232,10 @@ for (const kind of ['database', 'attachment'] as const) {
         await page.getByRole('button', { name: 'Save chart', exact: true }).click();
         await expect.poll(() => draft.state.charts?.length).toBe(1);
         expect(draft.state.content.visuals.find(item => item.id === added.id)?.chartSpec).toEqual(added.chartSpec);
-        await page.getByRole('button', { name: 'Review & Save New Version', exact: true }).click();
+        expect(added.chartSpec?.chartType).toBe('area');
+        await page.getByRole('button', { name: 'Update report', exact: true }).click();
         await page.getByRole('checkbox', { name: /I have checked/ }).check();
-        await page.getByRole('button', { name: 'Save new version', exact: true }).click();
+        await page.getByRole('dialog').getByRole('button', { name: 'Update report', exact: true }).click();
         await expect.poll(() => saves).toBe(1);
         await page.reload();
         await expect(page.getByRole('button', { name: '0 changes', exact: true })).toBeVisible();

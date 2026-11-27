@@ -1,13 +1,8 @@
+import { workspaceChartFields } from '@/lib/charts/schema';
 import { z } from 'zod';
 
 export const artifactTypeSchema = z.enum(['result_set', 'chart', 'file']);
-export const artifactChartStateSchema = z.object({
-    chartType: z.enum(['bar', 'line', 'pie', 'scatter', 'histogram', 'heatmap']),
-    xKey: z.string(),
-    yKey: z.string(),
-    groupKey: z.string(),
-    chartColorPreset: z.enum(['blue', 'emerald', 'amber', 'rose', 'violet', 'slate']).optional(),
-});
+export const artifactChartStateSchema = z.object(workspaceChartFields);
 
 const dateSchema = z.union([z.date(), z.string()]);
 const artifactWorkspaceTargetSchema = z.discriminatedUnion('mode', [

@@ -1,11 +1,17 @@
+import type { ChartOptions, ChartPalette, ChartType } from './chat-chart';
+
 /** Immutable presentation over a query result; no copied result rows. */
 export type WorkspaceChartSpec = {
     version: 1;
-    chartType: 'bar' | 'line' | 'pie' | 'scatter' | 'histogram' | 'heatmap';
+    chartType: ChartType;
+    title?: string;
+    description?: string;
+    metricLabel?: string;
+    options?: ChartOptions;
     xKey: string;
     yKey: string;
     groupKey: string;
-    chartColorPreset?: 'blue' | 'emerald' | 'amber' | 'rose' | 'violet' | 'slate';
+    chartColorPreset?: ChartPalette;
     filters?: Array<{
         col: string;
         kind: 'string' | 'number' | 'range';

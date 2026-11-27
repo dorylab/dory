@@ -22,6 +22,8 @@ function sameVisual(left: WorkVisual, right: WorkVisual) {
 /** Recover original axes only when the automatic chart is a lossless view of the verified snapshot. */
 export function reportChatChartAxes(source: ChatChart, evidence: WorkEvidence): WorkVisual['chart'] | undefined {
     const { chart, input, presentation } = source;
+    // The legacy report visual encodes only category/metric charts.
+    if (chart.chartType !== 'bar' && chart.chartType !== 'line' && chart.chartType !== 'area' && chart.chartType !== 'pie') return;
     if (chart.source?.artifactId !== evidence.artifactId || chart.xKey !== 'xLabel' || chart.yKeys?.length !== 1 || chart.yKeys[0].key !== '__value__' || evidence.truncated)
         return;
     if (presentation && (presentation.xKey !== 'xLabel' || presentation.yKeys?.length !== 1 || presentation.yKeys[0].key !== '__value__')) return;

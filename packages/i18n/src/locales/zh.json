@@ -3267,7 +3267,10 @@
                 "bar": "柱状图",
                 "line": "折线图",
                 "area": "面积图",
-                "pie": "饼图"
+                "pie": "饼图",
+                "scatter": "散点图",
+                "histogram": "直方图",
+                "heatmap": "热力图"
             },
             "AxisTypes": {
                 "auto": "自动",
@@ -3282,6 +3285,25 @@
                 "x-desc": "横轴降序",
                 "value-asc": "数值升序",
                 "value-desc": "数值降序"
+            },
+            "Settings": "设置",
+            "PreviewChart": "预览",
+            "Common": "常用",
+            "More": "更多",
+            "Category": "分类字段",
+            "BinField": "分桶字段",
+            "YAxis": "纵轴字段",
+            "Group": "分组字段",
+            "None": "无",
+            "Palette": "配色",
+            "Count": "计数",
+            "Colors": {
+                "blue": "蓝色",
+                "emerald": "翠绿",
+                "amber": "琥珀",
+                "rose": "玫红",
+                "violet": "紫色",
+                "slate": "青灰"
             }
         },
         "Mermaid": {

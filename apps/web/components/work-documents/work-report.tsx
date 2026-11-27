@@ -543,7 +543,7 @@ export function WorkReport({
                     editorReady={editorReady}
                     onInsert={type => editorRef.current?.insert(type)}
                 />
-                <div className={cn('mx-auto w-full max-w-[960px] px-4 sm:px-6', sourceMode ? 'flex min-h-0 flex-1 flex-col pb-4' : 'pb-8')} data-testid="report-content">
+                <div className={cn('w-full px-4 sm:px-6', sourceMode ? 'flex min-h-0 flex-1 flex-col pb-4' : 'mx-auto max-w-[960px] pb-8')} data-testid="report-content">
                     <AlertDialog
                         open={restoreOpen}
                         onOpenChange={open => {
