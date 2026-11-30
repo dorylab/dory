@@ -51,12 +51,12 @@ test('OAuth binds the grant to the user and model, verifies PKCE and queues a fi
     const { decrypt } = await import('@dory/web-utils/crypto');
     const { PostgresKnowledgeRepository } = await import('@dory/database/postgres/impl/knowledge');
     const { knowledgeModels, knowledgeConnectors } = await import('@dory/database/postgres/schemas');
-    const { beginDriveAuthorization, finishDriveAuthorization } = await import('../../lib/server/google-drive');
+    const { beginDriveAuthorization, finishDriveAuthorization, resumeDriveAuthorization, drivePickerAccess } = await import('../../lib/server/google-drive');
     const client = new PGlite();
     try {
         const database = drizzle(client);
         await migrate(database, { migrationsFolder: new URL('../../../../packages/database/src/pglite/migrations', import.meta.url).pathname });
-        const owner = { organizationId: 'org', knowledgeModelId: 'model', userId: 'owner' };
+        const owner = { organizationId: 'org', knowledgeModelId: 'model', userId: 'owner', browserId: 'browser' };
         const knowledge = new PostgresKnowledgeRepository();
         await knowledge.init(database as unknown as import('@dory/shared').PostgresDBClient);
         await database.insert(knowledgeModels).values({ id: 'model', name: 'Drive', organizationId: 'org' });
@@ -64,14 +64,22 @@ test('OAuth binds the grant to the user and model, verifies PKCE and queues a fi
         process.env.GOOGLE_DRIVE_CLIENT_SECRET = 'test-secret';
         process.env.GOOGLE_DRIVE_REDIRECT_URI = 'http://localhost/api/knowledge/connectors/drive/callback';
         process.env.DS_SECRET_KEY = Buffer.alloc(32, 1).toString('base64');
+        assert.equal(await resumeDriveAuthorization({ knowledge }, owner), null);
+        let refresh: 'ok' | 'offline' | 'revoked' = 'ok';
         const flow = await beginDriveAuthorization({ knowledge }, owner);
-        const params = new URL(flow.url).searchParams;
+        let params = new URL(flow.url).searchParams;
         assert.equal(params.get('scope'), 'https://www.googleapis.com/auth/drive.readonly');
         const state = params.get('state')!;
         assert.notEqual(flow.id, state);
         t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
             assert.equal(url, 'https://oauth2.googleapis.com/token');
             const form = new URLSearchParams(String(init.body));
+            if (form.get('grant_type') === 'refresh_token') {
+                assert.equal(form.get('refresh_token'), 'sample-refresh');
+                if (refresh === 'offline') throw new TypeError('offline');
+                if (refresh === 'revoked') return Response.json({ error: 'invalid_grant' }, { status: 400 });
+                return Response.json({ access_token: 'reused-access' });
+            }
             assert.equal(form.get('redirect_uri'), params.get('redirect_uri'));
             assert.equal(createHash('sha256').update(form.get('code_verifier')!).digest('base64url'), params.get('code_challenge'));
             return Response.json({ access_token: 'sample-access', refresh_token: 'sample-refresh' });
@@ -96,7 +104,80 @@ test('OAuth binds the grant to the user and model, verifies PKCE and queues a fi
         const cancelled = await beginDriveAuthorization({ knowledge }, owner);
         await assert.rejects(finishDriveAuthorization({ knowledge }, new URL(cancelled.url).searchParams.get('state')!, null));
         assert.equal((await knowledge.getDriveAuthorization({ ...owner, id: cancelled.id })).refreshTokenEncrypted, null);
+        await database.insert(knowledgeModels).values([
+            { id: 'other-model', name: 'Second', organizationId: 'org' },
+            { id: 'elsewhere', name: 'Third', organizationId: 'other' },
+        ]);
+        assert.equal(await resumeDriveAuthorization({ knowledge }, { ...owner, organizationId: 'other', knowledgeModelId: 'elsewhere' }), null);
+        assert.equal(await resumeDriveAuthorization({ knowledge }, { ...owner, userId: 'other' }), null);
+        assert.equal(await resumeDriveAuthorization({ knowledge }, { ...owner, browserId: 'other-browser' }), null);
+        const secondOwner = { ...owner, knowledgeModelId: 'other-model' };
+        const resumed = await resumeDriveAuthorization({ knowledge }, secondOwner);
+        assert.ok(resumed);
+        const picker = { ...secondOwner, id: resumed };
+        await assert.rejects(knowledge.getDriveAuthorization({ ...picker, knowledgeModelId: 'model' }));
+        refresh = 'offline';
+        await assert.rejects(drivePickerAccess({ knowledge }, picker), /offline/);
+        refresh = 'ok';
+        assert.equal(await drivePickerAccess({ knowledge }, picker), 'reused-access');
+        const second = await knowledge.connectDriveFolder({ ...picker, folderId: 'second-folder', name: 'Reports' });
+        assert.notEqual(second.id, connector.id);
+        assert.equal((await knowledge.getConnectorById(connector.id)).driveFolderId, 'remote-root');
+        await assert.rejects(knowledge.getDriveAuthorization(picker));
+        const third = await resumeDriveAuthorization({ knowledge }, owner);
+        assert.ok(third);
+        refresh = 'revoked';
+        await assert.rejects(drivePickerAccess({ knowledge }, { ...owner, id: third }), DriveGrantRevoked);
+        assert.equal(await resumeDriveAuthorization({ knowledge }, owner), null);
+
+        // A still-open picker from before the migration can remember its verified grant.
+        const legacy = await beginDriveAuthorization({ knowledge }, { ...owner, browserId: undefined });
+        params = new URL(legacy.url).searchParams;
+        await finishDriveAuthorization({ knowledge }, params.get('state')!, 'legacy-code');
+        refresh = 'ok';
+        await drivePickerAccess({ knowledge }, { ...owner, id: legacy.id }, async () => owner.browserId);
+        assert.ok(await resumeDriveAuthorization({ knowledge }, owner));
+        await knowledge.forgetRevokedDriveGrant(await knowledge.getDriveAuthorization({ ...owner, id: third }));
+        assert.ok(await resumeDriveAuthorization({ knowledge }, owner), 'A stale token failure must preserve the replacement grant');
     } finally {
         await client.close();
     }
+});
+
+test('Drive follows a selected document moved inside the root and never reads excluded content', async t => {
+    process.env.GOOGLE_DRIVE_CLIENT_ID = 'test';
+    process.env.GOOGLE_DRIVE_CLIENT_SECRET = 'test';
+    process.env.GOOGLE_DRIVE_REDIRECT_URI = 'http://localhost/callback';
+    process.env.DS_SECRET_KEY = randomBytes(32).toString('base64');
+    const encrypted = await encrypt('test-refresh');
+    const folder = (id: string, parent: string) => ({ id, name: id, mimeType: 'application/vnd.google-apps.folder', parents: [parent] });
+    const root = folder('start', 'outside');
+    const a = folder('a', 'start');
+    const b = folder('b', 'start');
+    const doc = { id: 'doc', name: 'notes.md', mimeType: 'text/markdown', parents: ['b'] };
+    const unrelated = { ...doc, id: 'other' };
+    const reads: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (input: string) => {
+        const url = new URL(input);
+        if (url.hostname === 'oauth2.googleapis.com') return Response.json({ access_token: 'access' });
+        const id = url.pathname.split('/').pop();
+        if (url.searchParams.get('alt') === 'media') {
+            reads.push(id!);
+            return new Response('notes');
+        }
+        if (id === 'files') {
+            const parent = url.searchParams.get('q')?.split("'")[1];
+            if (parent === 'a') assert.fail('Excluded subtree was listed');
+            return Response.json({ files: parent === 'start' ? [a, b] : [doc, unrelated] });
+        }
+        return Response.json([a, b, root, doc].find(item => item.id === id) ?? folder('outside', ''));
+    });
+    const selection = [{ id: 'doc', kind: 'file' as const, include: true, ancestors: ['', 'a'] }];
+    const snapshot = await readDriveSnapshot(encrypted, 'start', selection);
+    assert.deepEqual(reads, ['doc']);
+    assert.deepEqual(snapshot.files[0].folderTrail, [{ id: 'b', name: 'b' }]);
+    doc.parents = [];
+    const movedOutside = await readDriveSnapshot(encrypted, 'start', selection);
+    assert.deepEqual(movedOutside.files, []);
+    assert.deepEqual(reads, ['doc']);
 });

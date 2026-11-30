@@ -333,11 +333,11 @@ test('0033 preserves OAuth connector content, scope and sync history, pauses old
             INSERT INTO knowledge_connector_items (connector_id, remote_path, knowledge_source_id, remote_sha, source_url) VALUES ('linear', 'document/stable.md', 'old-source', 'v1', 'https://linear.app/dory/document/stable');
             INSERT INTO knowledge_connector_sync_jobs (id, connector_id, status, lease_token) VALUES ('running', 'linear', 'running', 'old-lease'), ('queued', 'linear', 'queued', NULL), ('github-job', 'github', 'queued', NULL);`);
         for (const statement of pg.split('--> statement-breakpoint')) if (statement.trim()) await execute(statement);
-        // The repository reads the current schema; advance past the additive extraction migration too.
+        // Match the migrator's transaction boundary for temporary tables with ON COMMIT DROP.
         const journal = JSON.parse(await readFile(new URL('../../src/postgres/migrations/meta/_journal.json', import.meta.url), 'utf8'));
         for (const entry of journal.entries.filter((entry: { idx: number }) => entry.idx >= 33)) {
             const migration = await readFile(new URL(`../../src/postgres/migrations/${entry.tag}.sql`, import.meta.url), 'utf8');
-            for (const statement of migration.split('--> statement-breakpoint')) if (statement.trim()) await execute(statement);
+            await execute(migration);
         }
         const [linear] = await db.select().from(knowledgeConnectors).where(eq(knowledgeConnectors.id, 'linear'));
         assert.equal(linear.status, 'disabled');
@@ -488,6 +488,21 @@ test('folder snapshots isolate same-named files, reject stale writes and preserv
         const file = { ...files[0], path: 'google-id', title: 'Original', folderTrail: [{ id: 'A', name: 'Before' }] };
         await repository.applyConnectorSnapshot({ connectorId: drive.id, files: [file] });
         const original = (await repository.listKnowledgeSources(owner)).find(s => s.connectorId === drive.id)!;
+        const other = { ...owner, userId: 'another-writer', id: 'other-session', state: 'other-state', verifier: 'v', expiresAt: new Date(Date.now() + 60000) };
+        await repository.beginDriveAuthorization(other);
+        await repository.claimDriveCallback(other.state);
+        await repository.finishDriveCallback(other.id, 'other-token');
+        await assert.rejects(
+            repository.connectDriveFolder({
+                ...other,
+                connectorId: drive.id,
+                folderId: 'drive-root',
+                name: 'Docs',
+                revision: 0,
+                syncSelection: [{ id: '', include: true, kind: 'folder', ancestors: [] }],
+            }),
+        );
+        assert.equal((await repository.getConnectorById(drive.id)).driveRefreshTokenEncrypted, 'encrypted');
         await repository.applyConnectorSnapshot({ connectorId: drive.id, files: [{ ...file, title: 'Renamed', folderTrail: [{ id: 'B', name: 'After' }] }] });
         const moved = await repository.getKnowledgeSource({ ...owner, id: original.id });
         assert.equal(moved.fileName, 'Renamed');
@@ -497,6 +512,43 @@ test('folder snapshots isolate same-named files, reject stale writes and preserv
             (await repository.listKnowledgeSources(owner)).map(s => s.id),
             [original.id],
         );
+    } finally {
+        await client.close();
+    }
+});
+
+test('editing a GitHub selection preserves copies until a complete matching revision commits', async () => {
+    const { client, repository } = await fixture();
+    const scope = { organizationId: 'org', knowledgeModelId: 'model' };
+    const syncSelection = [{ id: 'keep.md', ancestors: [''], kind: 'file' as const, include: true }];
+    try {
+        const github = await repository.createConnector({
+            ...scope,
+            installationId: '10',
+            repositoryId: '20',
+            repositoryFullName: 'org/test',
+            defaultBranch: 'main',
+            rootPath: '',
+            createdBy: 'user',
+        });
+        const files = ['keep.md', 'remove.md'].map(path => ({ path, sha: 'v1', contentText: '# test' }));
+        await repository.applyConnectorSnapshot({ connectorId: github.id, files });
+        const before = await repository.listKnowledgeSources(scope);
+        const edit = { ...scope, connectorId: github.id, syncSelection, revision: 0 };
+        await repository.editGitHubSelection(edit);
+        await assert.rejects(repository.editGitHubSelection(edit));
+        await assert.rejects(repository.applyConnectorSnapshot({ connectorId: github.id, configRevision: 0, files: [] }));
+        assert.deepEqual(
+            (await repository.listKnowledgeSources(scope)).map(s => s.id),
+            before.map(s => s.id),
+        );
+        await repository.applyConnectorSnapshot({ connectorId: github.id, configRevision: 1, files: [files[0]] });
+        const after = await repository.listKnowledgeSources(scope);
+        assert.deepEqual(
+            after.map(s => s.id),
+            [before.find(s => s.remotePath === 'keep.md')!.id],
+        );
+        assert.deepEqual((await repository.getConnectorById(github.id)).syncSelection, syncSelection);
     } finally {
         await client.close();
     }

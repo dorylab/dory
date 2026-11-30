@@ -53,6 +53,7 @@ export function KnowledgeSourcesPanel({
     const [url, setUrl] = useQueryStates(parsers);
     const [setup, setSetup] = useState<Provider | null>(action?.provider ?? null);
     const [editing, setEditing] = useState<KnowledgeConnectorView>();
+    const [localSyncOnly, setLocalSyncOnly] = useState(false);
     const [removing, setRemoving] = useState<KnowledgeConnectorView>();
     const options = { organizationId: organization };
     const prefix = ['knowledge-model', knowledgeModelId];
@@ -76,6 +77,7 @@ export function KnowledgeSourcesPanel({
     const returned = Boolean(url.githubInstallationId && url.githubConnectionState);
     const closeSetup = () => {
         setSetup(null);
+        setLocalSyncOnly(false);
         setEditing(undefined);
         if (action?.provider) onDone?.();
         if (returned) void setUrl({ githubInstallationId: null, githubConnectionState: null });
@@ -164,22 +166,23 @@ export function KnowledgeSourcesPanel({
                             onClick={() => {
                                 if (c.provider === 'local') {
                                     setEditing(c);
+                                    setLocalSyncOnly(true);
                                     setSetup('local');
                                 } else sync.mutate(c.id);
                             }}
                         >
                             {sources('GitHubSyncNow')}
                         </Button>
-                        {c.provider === 'drive' && (
+                        {(c.provider === 'github' || c.provider === 'local' || (c.provider === 'drive' && c.canReconnect)) && (
                             <Button
                                 size="sm"
                                 variant="outline"
                                 onClick={() => {
                                     setEditing(c);
-                                    setSetup('drive');
+                                    setSetup(c.provider);
                                 }}
                             >
-                                {t('Authorize')}
+                                {t(c.provider === 'drive' && !c.canEditScope ? 'Authorize' : 'EditRange')}
                             </Button>
                         )}
                         {c.provider === 'linear' && (
@@ -319,6 +322,7 @@ export function KnowledgeSourcesPanel({
                     open
                     organization={organization}
                     knowledgeModelId={knowledgeModelId}
+                    connector={editing?.provider === 'github' ? editing : undefined}
                     installationId={url.githubInstallationId ?? ''}
                     connectionState={url.githubConnectionState ?? ''}
                     onConnected={connected}
@@ -326,8 +330,17 @@ export function KnowledgeSourcesPanel({
                 />
             )}
             {setup === 'linear' && <LinearConnectorDialog {...dialogProps} connector={editing?.provider === 'linear' ? editing : undefined} onClose={connected} />}
-            {setup === 'drive' && <DriveFolderDialog {...dialogProps} connector={editing?.provider === 'drive' ? editing : undefined} onConnected={connected} />}
-            {setup === 'local' && <LocalFolderDialog {...dialogProps} connector={editing?.provider === 'local' ? editing : undefined} onConnected={connected} />}
+            {setup === 'drive' && (
+                <DriveFolderDialog
+                    key={JSON.stringify([organization, knowledgeModelId, editing?.id])}
+                    {...dialogProps}
+                    connector={editing?.provider === 'drive' ? editing : undefined}
+                    onConnected={connected}
+                />
+            )}
+            {setup === 'local' && (
+                <LocalFolderDialog {...dialogProps} syncOnly={localSyncOnly} connector={editing?.provider === 'local' ? editing : undefined} onConnected={connected} />
+            )}
         </>
     );
 }

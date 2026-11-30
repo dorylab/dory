@@ -57,11 +57,31 @@ export const knowledgeVerifiedQuerySchema = z.object({
     updatedAt: z.union([z.date(), z.string()]),
 });
 
+const nodeId = z.string().max(4000);
+export const syncRuleSchema = z.object({ id: nodeId, kind: z.enum(['folder', 'file']), include: z.boolean(), ancestors: z.array(nodeId).max(256) });
+export const syncSelectionSchema = z
+    .array(syncRuleSchema)
+    .min(1)
+    .max(5000)
+    .refine(
+        rules =>
+            rules.some(rule => rule.include) &&
+            new Set(rules.map(rule => rule.id)).size === rules.length &&
+            rules.every(rule =>
+                rule.id === ''
+                    ? rule.kind === 'folder' && rule.ancestors.length === 0
+                    : rule.ancestors[0] === '' && !rule.ancestors.includes(rule.id) && new Set(rule.ancestors).size === rule.ancestors.length,
+            ),
+        'Invalid sync selection.',
+    );
+export const syncEntrySchema = z.object({ id: z.string(), name: z.string(), kind: z.enum(['folder', 'file']) });
 const knowledgeConnectorCommonSchema = z.object({
     id: z.string(),
     organizationId: z.string(),
     knowledgeModelId: z.string(),
     status: z.enum(['pending', 'syncing', 'ready', 'error', 'disabled']),
+    configRevision: z.number(),
+    syncSelection: z.array(syncRuleSchema).nullable(),
     lastCommitSha: z.string().nullable(),
     lastSyncedAt: z.union([z.date(), z.string()]).nullable(),
     lastError: z.string().nullable(),
@@ -71,7 +91,13 @@ const knowledgeConnectorCommonSchema = z.object({
 });
 
 export const knowledgeConnectorSchema = z.discriminatedUnion('provider', [
-    knowledgeConnectorCommonSchema.extend({ provider: z.literal('drive'), displayName: z.string(), driveFolderId: z.string() }),
+    knowledgeConnectorCommonSchema.extend({
+        provider: z.literal('drive'),
+        displayName: z.string(),
+        driveFolderId: z.string(),
+        canEditScope: z.boolean().optional(),
+        canReconnect: z.boolean().optional(),
+    }),
     knowledgeConnectorCommonSchema.extend({ provider: z.literal('local'), displayName: z.string(), configRevision: z.number() }),
     knowledgeConnectorCommonSchema.extend({
         provider: z.literal('github'),

@@ -6,7 +6,7 @@ import { isDesktopRuntime } from '@dory/shared/runtime';
 import { z } from 'zod';
 
 import { createGitHubInstallationUrl, githubAppConfigured, signGitHubConnectorState, verifyGitHubConnectorState } from '@/lib/server/github-app';
-import { listGitHubDirectories, listGitHubRepositories } from '@/lib/server/github-connector';
+import { gitHubCatalogue, validateGitHubSelection, listGitHubDirectories, listGitHubRepositories } from '@/lib/server/github-connector';
 import { getKnowledgeConnectorSyncRunner } from '@/lib/server/knowledge-connector-sync';
 import { assertLinearAdmin, assertLinearAvailable } from '@/lib/server/linear-credentials';
 
@@ -19,6 +19,8 @@ import { unifiedQueryActions } from './unified-queries';
 import { linearKnowledgeActions } from './linear';
 import {
     knowledgeConnectorSchema,
+    syncSelectionSchema,
+    syncEntrySchema,
     knowledgeModelOutputSchema,
     knowledgeSourceRelationTypeSchema,
     knowledgeSourceSchema,
@@ -675,13 +677,61 @@ export const knowledgeListGitHubDirectoriesAction = defineWebAction({
     },
 });
 
+const githubEditInput = modelIdInput.extend({ connectorId: z.string().min(1) });
+
+async function existingGitHub(ctx: ActionContext<WebActionServices>, input: z.infer<typeof githubEditInput>) {
+    const c = await ctx.services.db.knowledge.getConnector({ organizationId: ctx.organizationId, connectorId: input.connectorId });
+    if (c.knowledgeModelId !== input.knowledgeModelId || c.provider !== 'github' || !c.installationId || !c.repositoryFullName || !c.defaultBranch)
+        throw new Error('GitHub connector unavailable.');
+    return { entries: await gitHubCatalogue(c.installationId, c.repositoryFullName, c.defaultBranch, c.rootPath), previous: c.syncSelection };
+}
+
+const githubCatalogueAction = defineWebAction({
+    id: 'knowledge.listGitHubEntries',
+    domain: 'knowledge',
+    kind: 'query',
+    risk: 'read',
+    permissions: writeWorkspace,
+    scopes: ['knowledge:write'],
+    actors: ['user'],
+    inputSchema: z.union([githubEditInput, githubSessionInput.extend({ repositoryId: z.string().min(1) })]),
+    outputSchema: z.object({ entries: z.array(syncEntrySchema) }),
+    handler: async (ctx, input) => {
+        if ('connectorId' in input) return { entries: (await existingGitHub(ctx, input)).entries };
+        assertGitHubSession(ctx, input);
+        const repo = (await listGitHubRepositories(input.installationId)).find(r => r.id === input.repositoryId);
+        if (!repo) throw new Error('GitHub repository unavailable.');
+        return { entries: await gitHubCatalogue(input.installationId, repo.fullName, repo.defaultBranch, '') };
+    },
+});
+
+const editGitHubSelectionAction = defineWebAction({
+    id: 'knowledge.editGitHubSelection',
+    domain: 'knowledge',
+    kind: 'command',
+    risk: 'write',
+    requiresConfirmation: false,
+    permissions: writeWorkspace,
+    scopes: ['knowledge:write'],
+    actors: ['user'],
+    inputSchema: githubEditInput.extend({ revision: z.number().int().nonnegative(), syncSelection: syncSelectionSchema }),
+    outputSchema: z.object({ id: z.string() }),
+    handler: async (ctx, input) => {
+        const { entries, previous } = await existingGitHub(ctx, input);
+        const syncSelection = validateGitHubSelection(entries, input.syncSelection, previous);
+        const result = await ctx.services.db.knowledge.editGitHubSelection({ ...input, organizationId: ctx.organizationId, syncSelection });
+        getKnowledgeConnectorSyncRunner(ctx.services.db).wake();
+        return result;
+    },
+});
+
 export const knowledgeCreateGitHubConnectorAction = defineWebAction({
     id: 'knowledge.createGitHubConnector',
     domain: 'knowledge',
     kind: 'command',
     risk: 'write',
     requiresConfirmation: false,
-    inputSchema: githubSessionInput.extend({ repositoryId: z.string().min(1), rootPath: z.string().max(2000) }),
+    inputSchema: githubSessionInput.extend({ repositoryId: z.string().min(1), rootPath: z.string().max(2000), syncSelection: syncSelectionSchema.optional() }),
     outputSchema: knowledgeConnectorSchema,
     permissions: writeWorkspace,
     scopes: ['knowledge:write'],
@@ -691,8 +741,8 @@ export const knowledgeCreateGitHubConnectorAction = defineWebAction({
         const repository = (await listGitHubRepositories(input.installationId)).find(item => item.id === input.repositoryId);
         if (!repository) throw new Error('The selected repository is not available to this GitHub App installation.');
         const rootPath = input.rootPath.replace(/^\/+|\/+$/g, '');
-        const directories = await listGitHubDirectories(input.installationId, repository.fullName, repository.defaultBranch);
-        if (!directories.includes(rootPath)) throw new Error('The selected GitHub directory is unavailable.');
+        const entries = await gitHubCatalogue(input.installationId, repository.fullName, repository.defaultBranch, rootPath);
+        const syncSelection = input.syncSelection && validateGitHubSelection(entries, input.syncSelection);
         const connector = await ctx.services.db.knowledge.createConnector({
             organizationId: ctx.organizationId,
             knowledgeModelId: input.knowledgeModelId,
@@ -701,9 +751,9 @@ export const knowledgeCreateGitHubConnectorAction = defineWebAction({
             repositoryFullName: repository.fullName,
             defaultBranch: repository.defaultBranch,
             rootPath,
+            syncSelection,
             createdBy: ctx.userId,
         });
-        await ctx.services.db.knowledge.queueConnectorSync({ connectorId: connector.id });
         getKnowledgeConnectorSyncRunner(ctx.services.db).wake();
         return knowledgeConnectorSchema.parse(connector);
     },
@@ -723,7 +773,13 @@ export const knowledgeListConnectorsAction = defineWebAction({
         const connectors = await ctx.services.db.knowledge.listConnectors({ organizationId: ctx.organizationId, ...input });
         if (githubAppConfigured()) getKnowledgeConnectorSyncRunner(ctx.services.db).wake();
         return {
-            connectors: connectors.map(connector => knowledgeConnectorSchema.parse(connector)),
+            connectors: connectors.map(connector => {
+                if (connector.provider !== 'drive') return knowledgeConnectorSchema.parse(connector);
+                const writer = ctx.actor.type === 'user' && Boolean(ctx.access.permissions.workspace.write);
+                const canEditScope = writer && connector.driveAuthorizedBy === ctx.userId;
+                const canReconnect = writer && (connector.driveAuthorizedBy ?? connector.createdBy) === ctx.userId;
+                return knowledgeConnectorSchema.parse({ ...connector, canEditScope, canReconnect, syncSelection: canEditScope ? connector.syncSelection : null });
+            }),
             canWrite: Boolean(ctx.access.permissions.workspace.write),
             canManageLinear: ctx.access.role === 'owner' || ctx.access.role === 'admin',
         };
@@ -779,6 +835,8 @@ export const knowledgeActions = [
     ...documentGenerationTaskActions,
     ...linearKnowledgeActions,
     ...folderConnectorActions,
+    githubCatalogueAction,
+    editGitHubSelectionAction,
     knowledgeListAction,
     knowledgeGetAction,
     knowledgeCreateAction,

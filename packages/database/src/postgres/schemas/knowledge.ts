@@ -8,6 +8,7 @@ import type {
 } from '@dory/shared/types/knowledge-document-draft';
 import { newEntityId } from '@dory/shared/id';
 import { sql } from 'drizzle-orm';
+import type { SyncRule } from '@dory/shared/utils/knowledge-sync-selection';
 import { type AnyPgColumn, check, index, integer, jsonb, pgTable, pgView, foreignKey, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 
 import { savedQueries } from './saved-queries';
@@ -100,6 +101,8 @@ export const knowledgeConnectors = pgTable(
         linearWorkspaceId: text('linear_workspace_id'),
         linearWorkspaceName: text('linear_workspace_name'),
         projectIds: jsonb('project_ids').$type<string[]>().notNull().default([]),
+        syncSelection: jsonb('sync_selection').$type<SyncRule[]>(),
+        driveAuthorizedBy: text('drive_authorized_by'),
         configRevision: integer('config_revision').notNull().default(0),
         nextSyncAt: timestamp('next_sync_at', { withTimezone: true }).notNull().defaultNow(),
         status: text('status').$type<KnowledgeConnectorStatus>().notNull().default('pending'),
@@ -114,16 +117,30 @@ export const knowledgeConnectors = pgTable(
             .$onUpdateFn(() => new Date()),
     },
     table => [
-        uniqueIndex('uidx_knowledge_connectors_model_repo_path').on(table.knowledgeModelId, table.provider, table.repositoryId, table.rootPath),
+        uniqueIndex('uidx_knowledge_connectors_model_repo_path')
+            .on(table.knowledgeModelId, table.provider, table.repositoryId, table.rootPath)
+            .where(sql`${table.syncSelection} is null`),
         uniqueIndex('uidx_knowledge_connectors_model_linear_workspace').on(table.knowledgeModelId, table.provider, table.linearWorkspaceId),
         index('idx_knowledge_connectors_org_model').on(table.organizationId, table.knowledgeModelId),
         index('idx_knowledge_connectors_installation_repo').on(table.installationId, table.repositoryId),
     ],
 );
 
+export const knowledgeDriveGrants = pgTable(
+    'knowledge_drive_grants',
+    {
+        organizationId: text('organization_id').notNull(),
+        userId: text('user_id').notNull(),
+        browserId: text('browser_id').notNull(),
+        refreshTokenEncrypted: text('refresh_token_encrypted').notNull(),
+    },
+    table => [primaryKey({ columns: [table.organizationId, table.userId, table.browserId] })],
+);
+
 export const knowledgeDriveAuthorizations = pgTable('knowledge_drive_authorizations', {
     id: text('id').primaryKey(),
     state: text('state').unique(),
+    browserId: text('browser_id'),
     organizationId: text('organization_id').notNull(),
     knowledgeModelId: text('knowledge_model_id')
         .notNull()

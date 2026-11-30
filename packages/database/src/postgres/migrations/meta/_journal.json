@@ -365,6 +365,20 @@
             "when": 1795651200002,
             "tag": "0052_drop_ai_schema_cache",
             "breakpoints": true
+        },
+        {
+            "idx": 52,
+            "version": "7",
+            "when": 1795996800000,
+            "tag": "0053_drive_grants",
+            "breakpoints": true
+        },
+        {
+            "idx": 53,
+            "version": "7",
+            "when": 1796083200000,
+            "tag": "0054_sync_selection",
+            "breakpoints": true
         }
     ]
 }

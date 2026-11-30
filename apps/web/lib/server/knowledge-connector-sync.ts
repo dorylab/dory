@@ -44,7 +44,7 @@ export class KnowledgeConnectorSyncRunner {
                                       readLinearConnectorSnapshot(token, connector.projectIds),
                                   )
                                 : connector.provider === 'drive'
-                                  ? await readDriveSnapshot(connector.driveRefreshTokenEncrypted!, connector.driveFolderId!)
+                                  ? await readDriveSnapshot(connector.driveRefreshTokenEncrypted!, connector.driveFolderId!, connector.syncSelection)
                                   : await readGitHubConnectorSnapshot(connector);
                         await this.db.knowledge.applyConnectorSnapshot({
                             connectorId: connector.id,

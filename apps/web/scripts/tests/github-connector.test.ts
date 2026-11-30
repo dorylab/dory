@@ -28,6 +28,8 @@ const connector: KnowledgeConnector = {
     lastCommitSha: null,
     lastSyncedAt: null,
     lastError: null,
+    syncSelection: null,
+    driveAuthorizedBy: null,
     createdBy: 'user-1',
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -86,4 +88,24 @@ test('GitHub provider browses folders and recursively reads only supported docum
         mock.requests.some(request => request.url.includes('blob-png') || request.url.includes('blob-outside')),
         false,
     );
+});
+
+test('GitHub skips excluded blobs even when syncing a legacy directory root', async () => {
+    const mock = mockClient();
+    const snapshot = await readGitHubConnectorSnapshot(
+        {
+            ...connector,
+            syncSelection: [
+                { id: '', kind: 'folder', ancestors: [], include: true },
+                { id: 'readme.md', kind: 'file', ancestors: [''], include: false },
+            ],
+        },
+        mock.options,
+    );
+    assert.deepEqual(
+        snapshot.files.map(f => f.path),
+        ['docs/guides/model.yaml'],
+    );
+    assert.deepEqual(snapshot.folders, [{ id: 'guides', name: 'guides', parent: '' }]);
+    assert.ok(!mock.requests.some(r => r.url.endsWith('/blob-md')));
 });

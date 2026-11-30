@@ -812,5 +812,26 @@
     "bps": true,
     "folderMillis": 1795651200002,
     "hash": "161d2c251d6c3e6047dd8b14590a00b52be1521e4c9ee1c844f136aa328082e0"
+  },
+  {
+    "sql": [
+      "ALTER TABLE knowledge_drive_authorizations ADD COLUMN browser_id text;\n",
+      "\nCREATE TABLE knowledge_drive_grants (\n    organization_id text NOT NULL,\n    user_id text NOT NULL,\n    browser_id text NOT NULL,\n    refresh_token_encrypted text NOT NULL,\n    PRIMARY KEY (organization_id, user_id, browser_id)\n);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1795996800000,
+    "hash": "d5e7f3773a29a75154a704de465c3a9d6b2fdb866cd5d14d32d5547a16d8c8e2"
+  },
+  {
+    "sql": [
+      "ALTER TABLE \"knowledge_connectors\" ADD COLUMN \"sync_selection\" jsonb;\n",
+      "\nALTER TABLE \"knowledge_connectors\" ADD COLUMN \"drive_authorized_by\" text;\n",
+      "\nUPDATE \"knowledge_connectors\" SET \"drive_authorized_by\" = \"created_by\" WHERE \"provider\" = 'drive' AND \"config_revision\" = 0;\n",
+      "\nDROP INDEX \"uidx_knowledge_connectors_model_repo_path\";\n",
+      "\nCREATE UNIQUE INDEX \"uidx_knowledge_connectors_model_repo_path\" ON \"knowledge_connectors\" (\"knowledge_model_id\", \"provider\", \"repository_id\", \"root_path\") WHERE \"sync_selection\" IS NULL;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1796083200000,
+    "hash": "e1178a9018a50f3de1b51da2a2907e0c39e023bf7a0c72db3c26104ae849f610"
   }
 ]

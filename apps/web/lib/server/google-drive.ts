@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { createHash, randomBytes } from 'node:crypto';
+import { selectionIndex, wholeFolder, type SyncEntry, type SyncRule } from '@dory/shared/utils/knowledge-sync-selection';
 import type { DBService } from '@dory/database';
 import type { KnowledgeConnectorSnapshot } from '@dory/database/postgres/impl/knowledge';
 import { isDesktopRuntime } from '@dory/shared/runtime';
@@ -27,12 +28,20 @@ function config() {
 
 type DriveScope = { organizationId: string; knowledgeModelId: string; userId: string };
 
-export async function beginDriveAuthorization(db: Pick<DBService, 'knowledge'>, owner: DriveScope) {
+function driveSession() {
+    return { id: randomBytes(32).toString('base64url'), expiresAt: new Date(Date.now() + 15 * 60_000) };
+}
+
+export function resumeDriveAuthorization(db: Pick<DBService, 'knowledge'>, owner: DriveScope & { browserId: string }) {
+    return db.knowledge.resumeDriveAuthorization({ ...owner, ...driveSession() });
+}
+
+export async function beginDriveAuthorization(db: Pick<DBService, 'knowledge'>, owner: DriveScope & { browserId?: string }) {
     const { clientId, redirectUri } = config();
-    const id = randomBytes(32).toString('base64url');
+    const { id, expiresAt } = driveSession();
     const state = randomBytes(32).toString('base64url');
     const verifier = randomBytes(48).toString('base64url');
-    await db.knowledge.beginDriveAuthorization({ ...owner, id, state, verifier, expiresAt: new Date(Date.now() + 15 * 60_000) });
+    await db.knowledge.beginDriveAuthorization({ ...owner, id, state, verifier, expiresAt });
     const params = new URLSearchParams({
         client_id: clientId,
         redirect_uri: redirectUri,
@@ -83,13 +92,38 @@ export async function driveAccess(encrypted: string) {
     return (await exchange({ grant_type: 'refresh_token', refresh_token: await decrypt(encrypted) })).access_token;
 }
 
+export async function drivePickerAccess(db: Pick<DBService, 'knowledge'>, owner: DriveScope & { id: string }, legacyBrowserId?: () => Promise<string>) {
+    const session = await db.knowledge.getDriveAuthorization(owner);
+    if (!session.refreshTokenEncrypted) throw new Error('Authorize Google Drive first.');
+    try {
+        const access = await driveAccess(session.refreshTokenEncrypted);
+        if (!session.browserId && legacyBrowserId) await db.knowledge.rememberLegacyDriveAuthorization(session, await legacyBrowserId());
+        return access;
+    } catch (error) {
+        if (error instanceof DriveGrantRevoked) await db.knowledge.forgetRevokedDriveGrant(session);
+        throw error;
+    }
+}
+
+class DriveItemMissing extends Error {}
+
 async function driveFetch(token: string, path: string, params: Record<string, string>) {
     const response = await fetch('https://www.googleapis.com/drive/v3/files' + path + '?' + new URLSearchParams(params), {
         headers: { Authorization: 'Bearer ' + token },
         cache: 'no-store',
         signal: AbortSignal.timeout(60000),
+    }).catch((cause: unknown) => {
+        throw new Error('Dory could not reach the Google Drive API (www.googleapis.com). Check the server’s network connection and retry.', { cause });
     });
-    if (!response.ok) throw new Error(`Google Drive request failed (${response.status}). Check access to the selected folder.`);
+    if (!response.ok) {
+        if (response.status === 404) throw new DriveItemMissing('Google Drive item is unavailable.');
+        if (response.status === 403) {
+            const body = await response.json().catch(() => null);
+            if (body?.error?.details?.some((detail: { reason?: string }) => detail?.reason === 'SERVICE_DISABLED'))
+                throw new Error('Enable the Google Drive API in the OAuth client’s Google Cloud project, then retry.');
+        }
+        throw new Error(`Google Drive request failed (${response.status}). Check access to the selected folder.`);
+    }
     return response;
 }
 
@@ -127,6 +161,66 @@ export async function listDriveFolders(token: string, parent: string) {
     return folders.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function driveKind(item: z.infer<typeof metadata>): SyncEntry['kind'] | null {
+    if (item.mimeType === folderMime) return 'folder';
+    if (item.mimeType === docMime || (!item.mimeType.startsWith('application/vnd.google-apps.') && (/\.(md|markdown)$/i.test(item.name) || item.mimeType === 'text/markdown')))
+        return 'file';
+    return null;
+}
+
+export async function listDriveEntries(token: string, parent: string) {
+    const entries: SyncEntry[] = [];
+    for await (const item of children(token, parent)) {
+        const kind = driveKind(item);
+        if (kind) entries.push({ id: item.id, name: item.name, kind });
+    }
+    return entries;
+}
+
+// Resolve positive and negative rules against current Drive ancestry. A moved ID
+// follows its document within this root, but can never expand the root's scope.
+export async function resolveDriveSelection(token: string, rootId: string, rules: SyncRule[], saving = false) {
+    const info = metadata.extend({ parents: z.array(fileId).optional() });
+    const cache = new Map<string, Promise<z.infer<typeof info>>>();
+    function inspect(id: string) {
+        let request = cache.get(id);
+        if (!request) {
+            request = driveFetch(token, '/' + fileId.parse(id), { fields: 'id,name,mimeType,parents,trashed', supportsAllDrives: 'true' }).then(async response =>
+                info.parse(await response.json()),
+            );
+            cache.set(id, request);
+        }
+        return request;
+    }
+    async function resolve(rule: SyncRule) {
+        if (!rule.id) return rule;
+        try {
+            const item = await inspect(rule.id);
+            let parent = item.parents?.[0];
+            const ancestors: string[] = [];
+            while (parent && parent !== rootId) {
+                if (ancestors.includes(parent) || ancestors.length >= 256) throw new Error('Invalid Drive folder ancestry.');
+                ancestors.unshift(parent);
+                const folder = await inspect(parent);
+                parent = folder.trashed ? undefined : folder.parents?.[0];
+            }
+            if (parent === rootId && !item.trashed && driveKind(item) === rule.kind) {
+                return { ...rule, ancestors: ['', ...ancestors] };
+            }
+        } catch (error) {
+            if (!(error instanceof DriveItemMissing)) throw error;
+        }
+        if (saving) throw new Error('A selected Drive item is no longer available in this folder. Reopen the picker.');
+        return null;
+    }
+    const resolved: SyncRule[] = [];
+    for (let start = 0; start < rules.length; start += 8) {
+        const batch = await Promise.all(rules.slice(start, start + 8).map(resolve));
+        for (const rule of batch) if (rule) resolved.push(rule);
+    }
+    return resolved;
+}
+
 async function readMarkdown(response: Response, remainingBytes: number) {
     const reader = response.body?.getReader();
     if (!reader) throw new Error('Google Drive returned an incomplete document.');
@@ -149,9 +243,10 @@ async function readMarkdown(response: Response, remainingBytes: number) {
     return { contentText: new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)), size };
 }
 
-export async function readDriveSnapshot(encrypted: string, folderId: string): Promise<KnowledgeConnectorSnapshot> {
+export async function readDriveSnapshot(encrypted: string, folderId: string, rules?: SyncRule[] | null): Promise<KnowledgeConnectorSnapshot> {
     const token = await driveAccess(encrypted);
     const root = await getDriveFolder(token, folderId);
+    const selected = selectionIndex(rules ? await resolveDriveSelection(token, root.id, rules) : wholeFolder);
     const queue: { id: string; trail: { id: string; name: string }[] }[] = [{ id: root.id, trail: [] }];
     const seen = new Set<string>();
     const files: KnowledgeConnectorSnapshot['files'] = [];
@@ -160,7 +255,10 @@ export async function readDriveSnapshot(encrypted: string, folderId: string): Pr
     for (const folder of queue) {
         if (seen.has(folder.id)) throw new Error('Google Drive folder listing changed. Retry synchronization.');
         seen.add(folder.id);
+        const ancestors = ['', ...folder.trail.map(part => part.id)];
         for await (const item of children(token, folder.id)) {
+            const included = selected.included(item.id, ancestors, item.mimeType === folderMime ? 'folder' : 'file');
+            if (!included && !(item.mimeType === folderMime && selected.includedBranches.has(item.id))) continue;
             if (item.mimeType === folderMime) {
                 if (folders.length >= 10000) throw new Error('Folder exceeds the 10,000 directory limit.');
                 folders.push({ id: item.id, name: item.name, parent: folder.id === root.id ? '' : folder.id });
@@ -168,7 +266,7 @@ export async function readDriveSnapshot(encrypted: string, folderId: string): Pr
                 continue;
             }
             const doc = item.mimeType === docMime;
-            if (!doc && (item.mimeType.startsWith('application/vnd.google-apps.') || !(/\.(md|markdown)$/i.test(item.name) || item.mimeType === 'text/markdown'))) continue;
+            if (driveKind(item) !== 'file') continue;
             if (Number(item.size) > 10_000_000 || files.length >= 5000) throw new Error('Google Drive folder exceeds the sync limit.');
             const response = doc
                 ? await driveFetch(token, '/' + item.id + '/export', { mimeType: 'text/markdown' })
