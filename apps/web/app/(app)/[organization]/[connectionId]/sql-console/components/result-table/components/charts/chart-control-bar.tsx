@@ -22,6 +22,7 @@ import { useTranslations } from 'next-intl';
 export function ChartControlBar(props: {
     chartState: ChartState;
     chartStateIsAuto: boolean;
+    quickControls?: React.ReactNode;
     onEdit: () => void;
     bucketHint?: string | null;
     timelineSliderEnabled: boolean;
@@ -40,6 +41,7 @@ export function ChartControlBar(props: {
     const {
         chartState,
         chartStateIsAuto,
+        quickControls,
         onEdit,
         bucketHint,
         timelineSliderEnabled,
@@ -62,11 +64,15 @@ export function ChartControlBar(props: {
         <div className="@container/chart-control shrink-0 px-3 pb-2 pt-2">
             <div className="flex items-start gap-x-2 gap-y-2">
                 <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-2 @[720px]/chart-control:flex-nowrap">
-                    <Button size="sm" variant="outline" onClick={onEdit} aria-label={t('Edit')}>
-                        <Pencil className="size-3.5" />
-                        {t('Edit')}
-                    </Button>
-                    <span className="text-xs text-muted-foreground">{t(`Types.${chartState.chartType}`)}</span>
+                    {quickControls || (
+                        <>
+                            <Button size="sm" variant="outline" onClick={onEdit} aria-label={t('Edit')}>
+                                <Pencil className="size-3.5" />
+                                {t('Edit')}
+                            </Button>
+                            <span className="text-xs text-muted-foreground">{t(`Types.${chartState.chartType}`)}</span>
+                        </>
+                    )}
                 </div>
                 <TooltipProvider delayDuration={150}>
                     <div className="flex shrink-0 items-center gap-0.5 pt-0.5">
@@ -143,6 +149,12 @@ export function ChartControlBar(props: {
                                 <TooltipContent side="top">More</TooltipContent>
                             </Tooltip>
                             <DropdownMenuContent align="end">
+                                {quickControls && (
+                                    <DropdownMenuItem onSelect={onEdit}>
+                                        <Pencil />
+                                        {t('Edit')}
+                                    </DropdownMenuItem>
+                                )}
                                 {onSaveArtifact && saveArtifactPlacement === 'menu' ? (
                                     <DropdownMenuItem onSelect={onSaveArtifact}>
                                         <Archive />

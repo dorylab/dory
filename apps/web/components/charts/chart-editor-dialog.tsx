@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { ChartColumn, Eye, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/registry/new-york-v4/ui/accordion';
 import { cn } from '@/registry/new-york-v4/lib/utils';
-import { CHART_TYPES, CHART_PALETTES, type ChartPresentation, type ChartOptions, type ChartType } from '@dory/shared/types/chat-chart';
+import { CHART_TYPES, CHART_PALETTES, type ChartPresentation, type ChartOptions } from '@dory/shared/types/chat-chart';
 import { chartAxis, chartSeries } from '@dory/shared/utils/chat-chart';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Checkbox } from '@/registry/new-york-v4/ui/checkbox';
@@ -13,20 +13,21 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/registry/new
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 
-type Choice<Key extends string = string> = { key: Key; label: string; column?: string };
+import { chartFieldMapping, choices, multiSeries, type ChartFieldChoice } from './chart-field-mapping';
+
 type ErrorKey = 'DuplicateX' | 'InvalidFields' | 'Preview';
 type Props = {
     initial: ChartPresentation;
     columns: string[];
     numericColumns: string[];
-    aggregateMetrics?: Choice[];
+    aggregateMetrics?: ChartFieldChoice[];
     preview: (draft: ChartPresentation) => ReactNode;
     validate?: (draft: ChartPresentation) => ErrorKey | undefined;
     onSave: (draft: ChartPresentation | null) => void | Promise<void>;
     onClose: () => void;
 };
 
-function FieldSelect<Key extends string>({ label, value, items, onChange }: { label: string; value?: string; items: Choice<Key>[]; onChange: (key: Key) => void }) {
+function FieldSelect<Key extends string>({ label, value, items, onChange }: { label: string; value?: string; items: ChartFieldChoice<Key>[]; onChange: (key: Key) => void }) {
     // Index values also support optional choices and SQL columns with arbitrary names.
     const index = items.findIndex(item => item.key === value);
     return (
@@ -48,9 +49,6 @@ function FieldSelect<Key extends string>({ label, value, items, onChange }: { la
     );
 }
 
-const choices = (keys: readonly string[]) => keys.map(key => ({ key, label: key }));
-const multiSeries = (type: ChartType) => type === 'bar' || type === 'line' || type === 'area';
-
 export function ChartEditorDialog({ initial, columns, numericColumns, aggregateMetrics, preview, validate, onSave, onClose }: Props) {
     const t = useTranslations('DoryUI.ChartResult');
     const titleRef = useRef<HTMLHeadingElement>(null);
@@ -68,54 +66,7 @@ export function ChartEditorDialog({ initial, columns, numericColumns, aggregateM
     const hasGroup = type === 'heatmap' || (aggregateMetrics && multiSeries(type));
     const axes = type !== 'pie' && type !== 'heatmap';
     const sortable = multiSeries(type) || type === 'pie';
-    function fields(chartType: ChartType) {
-        if (chartType !== 'scatter' && chartType !== 'histogram') return columns;
-        // Retained workspace charts may already use a categorical bucket or scatter axis.
-        if (aggregateMetrics && chartType === initial.chartType && initial.xKey && columns.includes(initial.xKey) && !numericColumns.includes(initial.xKey))
-            return [initial.xKey, ...numericColumns];
-        return numericColumns;
-    }
-    function metrics(chartType: ChartType, x?: string, group?: string) {
-        if (aggregateMetrics && chartType === 'scatter') {
-            const points = numericColumns.flatMap(column => {
-                const metric = aggregateMetrics.find(item => item.column === column && item.key === draft.yKeys?.[0]?.key) ?? aggregateMetrics.find(item => item.column === column);
-                return metric ? [{ key: metric.key, label: column }] : [];
-            });
-            const original = initial.chartType === 'scatter' && aggregateMetrics.find(metric => metric.key === initial.yKeys?.[0]?.key);
-            return original && !points.some(metric => metric.key === original.key) ? [original, ...points] : points;
-        }
-        if (aggregateMetrics) return aggregateMetrics;
-        return choices(numericColumns.filter(key => key !== x && (chartType !== 'heatmap' || key !== group)));
-    }
-    const metricChoices = metrics(type, axis, draft.groupKey);
-    function mapFields(chartType: ChartType, x: string | undefined, group: string | undefined, selected = series) {
-        const validMetrics = metrics(chartType, x, group);
-        const available = selected.filter(item => validMetrics.some(metric => metric.key === item.key));
-        if (!available.length && validMetrics[0]) available.push({ key: validMetrics[0].key });
-        const next = chartType === 'histogram' ? [] : multiSeries(chartType) && !aggregateMetrics ? available : available.slice(0, 1);
-        setDraft({
-            ...draft,
-            chartType,
-            xKey: x,
-            groupKey: group,
-            yKeys: next.length ? next : undefined,
-            categoryKey: chartType === 'pie' ? x : undefined,
-            valueKey: chartType === 'pie' ? next[0]?.key : undefined,
-        });
-    }
-    function changeAxes(chartType: ChartType, x?: string) {
-        const available = fields(chartType);
-        const nextX = x && available.includes(x) ? x : available[0];
-        const groupChoices = columns.filter(key => key !== nextX);
-        const previousGroup = groupChoices.find(key => key === draft.groupKey);
-        const group =
-            chartType === 'heatmap'
-                ? (previousGroup ?? groupChoices.find(key => !numericColumns.includes(key)) ?? groupChoices[0])
-                : aggregateMetrics && multiSeries(chartType)
-                  ? previousGroup
-                  : undefined;
-        mapFields(chartType, nextX, group);
-    }
+    const { fields, metricChoices, mapFields, changeAxes } = chartFieldMapping(initial, draft, columns, numericColumns, aggregateMetrics, setDraft);
     function setOptions(patch: Partial<ChartOptions>) {
         setDraft({ ...draft, options: { ...options, ...patch } });
     }

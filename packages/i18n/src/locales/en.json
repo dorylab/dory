@@ -3292,6 +3292,16 @@
             "Category": "Category",
             "BinField": "Bin field",
             "YAxis": "Y-axis field",
+            "ChooseAggregation": "Choose a field, then pick an aggregation.",
+            "Aggregations": {
+                "sum": "Sum",
+                "avg": "Avg",
+                "min": "Min",
+                "max": "Max",
+                "count_distinct": "Count Distinct",
+                "count_true": "Count True"
+            },
+            "GroupLabel": "Group",
             "Group": "Group by",
             "None": "None",
             "Palette": "Color palette",

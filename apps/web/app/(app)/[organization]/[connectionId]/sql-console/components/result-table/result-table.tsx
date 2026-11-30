@@ -1168,6 +1168,7 @@ export function ResultTable({ tabId: tabIdProp, onActiveResultChange, onOpenCopi
 
                             return (
                                 <SqlResultChartPane
+                                    quickEdit
                                     visible={visible}
                                     key={`${snapshot.sessionId}:${setChartStateKey}:${setVersion}`}
                                     rows={snapshot.rows}

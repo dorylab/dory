@@ -23,6 +23,7 @@ import { type ChartConfig } from '@/registry/new-york-v4/ui/chart';
 
 import { buildEqualsFilterFromCell } from '../../vtable/filter';
 import { type ColumnFilter } from '../../vtable/type';
+import { ChartQuickControls } from './chart-quick-controls';
 import { ChartView } from './chart-view';
 import { type AggregatedChartData, ALL_SERIES_KEY, CHART_COLOR_PRESETS, type ChartRow, type ChartState, NONE_VALUE } from '@/components/charts/chart-shared';
 
@@ -40,6 +41,7 @@ type ChartsProps = {
     stateKey?: string;
     initialState?: Partial<ChartState>;
     defaultTitle?: string;
+    quickEdit?: boolean;
     onStateChange?: (state: ChartState) => void;
     stateSyncEnabled?: boolean;
     presentationOnly?: boolean;
@@ -260,6 +262,16 @@ function WorkspaceChartView(props: ChartsProps) {
         selectedMetric,
     });
 
+    const presentation: ChartPresentation = {
+        chartType,
+        xKey: effectiveXKey,
+        groupKey: effectiveGroupKey === NONE_VALUE ? undefined : effectiveGroupKey,
+        yKeys: chartType === 'histogram' ? undefined : [{ key: effectiveYKey, label: chartState.metricLabel }],
+        title: chartState.title,
+        description: chartState.description,
+        options: { ...chartState.options, colorPreset: chartColorPreset },
+    };
+    const numericColumns = autoChartProfile.columnProfiles.filter(column => column.kind === 'numeric').map(column => column.name);
     const reset = () => {
         setCommitted(undefined);
         onResetState?.();
@@ -276,6 +288,17 @@ function WorkspaceChartView(props: ChartsProps) {
                     presentationOnly={presentationOnly}
                     chartState={chartState}
                     chartStateIsAuto={chartStateIsAuto}
+                    quickControls={
+                        props.quickEdit && (
+                            <ChartQuickControls
+                                chart={presentation}
+                                columns={columnNames}
+                                numericColumns={numericColumns}
+                                metrics={metricOptions}
+                                onChange={next => setCommitted(fromPresentation(next))}
+                            />
+                        )
+                    }
                     onEdit={() => setEditing(true)}
                     effectiveXKey={effectiveXKey}
                     effectiveYLabel={selectedMetric?.label ?? effectiveYKey}
@@ -297,17 +320,9 @@ function WorkspaceChartView(props: ChartsProps) {
             </div>
             {editing && (
                 <ChartEditorDialog
-                    initial={{
-                        chartType,
-                        xKey: effectiveXKey,
-                        groupKey: effectiveGroupKey === NONE_VALUE ? undefined : effectiveGroupKey,
-                        yKeys: chartType === 'histogram' ? undefined : [{ key: effectiveYKey, label: chartState.metricLabel }],
-                        title: chartState.title ?? props.defaultTitle,
-                        description: chartState.description,
-                        options: { ...chartState.options, colorPreset: chartColorPreset },
-                    }}
+                    initial={{ ...presentation, title: presentation.title ?? props.defaultTitle }}
                     columns={columnNames}
-                    numericColumns={autoChartProfile.columnProfiles.filter(col => col.kind === 'numeric').map(col => col.name)}
+                    numericColumns={numericColumns}
                     aggregateMetrics={metricOptions}
                     preview={draft => (
                         <div className="flex h-96 flex-col">

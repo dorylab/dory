@@ -6,6 +6,7 @@ import type { ChartOptions } from '@dory/shared/types/chat-chart';
 import { formatChartNumber, chartNumber } from '@dory/shared/utils/chat-chart';
 import { Area, AreaChart, Bar, BarChart, Brush, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, Scatter, ScatterChart, XAxis, YAxis } from 'recharts';
 
+import { cn } from '@/registry/new-york-v4/lib/utils';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/registry/new-york-v4/ui/chart';
 
@@ -233,11 +234,11 @@ export function ChartCanvas(props: {
     }, [aggregated.data, brushSelection]);
 
     return (
-        <div className="flex min-h-64 flex-1 items-center justify-center p-4">
+        <div className={cn('flex min-w-0 flex-1 items-center justify-center p-4', chartType === 'heatmap' ? 'min-h-0' : 'min-h-64')}>
             {emptyMessage ? (
                 <ChartEmptyState message={emptyMessage} />
             ) : (
-                <div ref={chartRootRef} className="flex h-full min-h-[220px] w-full flex-col">
+                <div ref={chartRootRef} className={cn('flex h-full w-full min-w-0 flex-col', chartType === 'heatmap' ? 'min-h-0' : 'min-h-[220px]')}>
                     {timelineSliderEnabled && supportsTimeline ? (
                         <div className="flex items-center justify-between gap-2 pb-1">
                             <span className="text-[11px] text-muted-foreground">DataZoom timeline</span>
@@ -542,11 +543,11 @@ export function ChartCanvas(props: {
                         </ChartContainer>
                     ) : null}
                     {chartType === 'heatmap' ? (
-                        <div className="min-h-0 flex-1 overflow-auto rounded-md border border-border/50 bg-background/60 p-3">
+                        <div className="isolate min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain rounded-md border border-border/50 bg-background/60">
                             <div className="grid min-w-max gap-1" style={{ gridTemplateColumns: `minmax(130px, 180px) repeat(${aggregated.series.length}, minmax(72px, 1fr))` }}>
-                                <div className="sticky left-0 z-10 bg-background px-2 py-1 text-[11px] font-medium text-muted-foreground">X</div>
+                                <div className="sticky top-0 left-0 z-20 bg-background px-2 py-1 text-[11px] font-medium text-muted-foreground">X</div>
                                 {aggregated.series.map(series => (
-                                    <div key={series.key} className="px-2 py-1 text-center text-[11px] font-medium text-muted-foreground" title={series.label}>
+                                    <div key={series.key} className="sticky top-0 z-10 min-w-0 bg-background px-2 py-1 text-center text-[11px] font-medium text-muted-foreground" title={series.label}>
                                         <span className="block truncate">{series.label}</span>
                                     </div>
                                 ))}
