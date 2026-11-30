@@ -30,6 +30,7 @@ export async function executeOptimizePerformance(ctx: ActionContext): Promise<Ac
             context: {
                 organizationId: ctx.organizationId,
                 userId: ctx.userId,
+                req: ctx.req,
                 feature: 'copilot_action_optimize_performance',
             },
         });
@@ -49,11 +50,7 @@ export async function executeOptimizePerformance(ctx: ActionContext): Promise<Ac
         }
         return {
             title: translate(locale, 'SqlConsole.Copilot.ActionResults.OptimizePerformance.FailedTitle'),
-            explanation: translate(
-                locale,
-                'SqlConsole.Copilot.ActionResults.OptimizePerformance.FailedDescription',
-                { message: e?.message ?? 'unknown error' },
-            ),
+            explanation: translate(locale, 'SqlConsole.Copilot.ActionResults.OptimizePerformance.FailedDescription', { message: e?.message ?? 'unknown error' }),
             fixedSql: ctx.sql,
             risk: 'high',
         };

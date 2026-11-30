@@ -283,14 +283,14 @@ export function UploadSourcesDialog({
 }
 
 export function SourceViewer({
-    source,
+    source: initialSource,
     organization,
     knowledgeModelId,
     onClose,
     onEdit,
     title: requestedTitle,
 }: {
-    source: KnowledgeSourceSummary;
+    source: KnowledgeSourceSummary | Pick<KnowledgeSourceSummary, 'id' | 'fileName'>;
     organization: string;
     knowledgeModelId: string;
     onClose?: () => void;
@@ -299,24 +299,26 @@ export function SourceViewer({
 }) {
     const t = useTranslations('Knowledge.KnowledgeSources');
     const docs = useTranslations('Knowledge.Documents');
-    const rules = source.systemRole === 'analysis_rules';
-    const title = requestedTitle ?? knowledgeSourceDisplayName(source);
+    const summary = 'updatedAt' in initialSource ? initialSource : undefined;
     const detail = useQuery({
-        queryKey: [...knowledgeSourcesKey(knowledgeModelId), source.id, source.updatedAt, 'viewer'],
-        queryFn: () => executeActionClient<KnowledgeSource>('knowledge.getKnowledgeSource', { knowledgeModelId, id: source.id, viewed: true }, { organizationId: organization }),
+        queryKey: [...knowledgeSourcesKey(knowledgeModelId), initialSource.id, summary?.updatedAt, 'viewer'],
+        queryFn: () => executeActionClient<KnowledgeSource>('knowledge.getKnowledgeSource', { knowledgeModelId, id: initialSource.id, viewed: true }, { organizationId: organization }),
         refetchOnMount: 'always',
         retry: false,
     });
 
+    const source = detail.data ?? summary;
+    const title = requestedTitle ?? knowledgeSourceDisplayName(source ?? initialSource);
+    const rules = source?.systemRole === 'analysis_rules';
     const actions = (
         <>
-            {onEdit && !source.connectorId && source.format === 'markdown' && (
+            {onEdit && source && !source.connectorId && source.format === 'markdown' && (
                 <Button variant="outline" size="sm" onClick={onEdit}>
                     <Pencil />
                     {t('Edit')}
                 </Button>
             )}
-            {source.sourceUrl ? (
+            {source?.sourceUrl ? (
                 <Button variant="outline" size="sm" asChild>
                     <a href={source.sourceUrl} target="_blank" rel="noopener noreferrer">
                         <ExternalLink /> {t('OpenOriginal')}
@@ -327,21 +329,23 @@ export function SourceViewer({
     );
     const content = (
         <>
-            <div className="flex shrink-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                {source.format !== 'markdown' && <Badge variant="outline">{source.format}</Badge>}
-                <span>
-                    {source.connectorProvider === 'github'
-                        ? 'GitHub'
-                        : source.connectorProvider === 'linear'
-                          ? 'Linear'
-                          : source.connectorProvider === 'drive'
-                            ? 'Google Drive'
-                            : t('ViewerLocalSource')}
-                </span>
-                <span aria-hidden="true">·</span>
-                <time dateTime={source.updatedAt}>{new Date(source.updatedAt).toLocaleString()}</time>
-                {detail.data?.remoteRevision ? <span className="break-all">{t('SyncedRevision', { revision: detail.data.remoteRevision })}</span> : null}
-            </div>
+            {source && (
+                <div className="flex shrink-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    {source.format !== 'markdown' && <Badge variant="outline">{source.format}</Badge>}
+                    <span>
+                        {source.connectorProvider === 'github'
+                            ? 'GitHub'
+                            : source.connectorProvider === 'linear'
+                              ? 'Linear'
+                              : source.connectorProvider === 'drive'
+                                ? 'Google Drive'
+                                : t('ViewerLocalSource')}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <time dateTime={source.updatedAt}>{new Date(source.updatedAt).toLocaleString()}</time>
+                    {detail.data?.remoteRevision ? <span className="break-all">{t('SyncedRevision', { revision: detail.data.remoteRevision })}</span> : null}
+                </div>
+            )}
             <div className="min-h-0 flex-1 overflow-y-auto rounded-md border bg-card p-4">
                 {detail.isFetching || detail.isPending ? (
                     <div className="space-y-3" role="status" aria-label={t('ViewerLoading')}>

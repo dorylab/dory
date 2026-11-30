@@ -3,6 +3,7 @@ import type { CopilotEnvelopeMeta } from './copilot-envelope';
 
 export type CopilotFixInput = {
     surface: 'sql';
+    instruction?: string;
     meta?: CopilotEnvelopeMeta;
     model?: string | null;
     activeSchema?: string | null;

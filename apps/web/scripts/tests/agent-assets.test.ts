@@ -311,3 +311,30 @@ test('follow-ups can reuse a full read at the current revision', async () => {
     assert.ok(!hasKnowledgeRead([message('next')], ref, 'original'));
     assert.ok(!hasKnowledgeRead([message(null, 100)], ref, 'original'));
 });
+
+test('workbench evidence is connection scoped, bounded, and only reports citations selected from reads', async () => {
+    const { loadWorkbenchKnowledge, usedKnowledgeCitations } = await import('@/lib/server/workbench-knowledge');
+    const db = dbMock();
+    Object.assign(db, { connections: { getById: async () => ({ id: 'conn-1' }) } });
+    const scope = { db, organizationId: 'org-1', userId: 'member', connectionId: 'conn-1', access: { disabled: false, connectionIds: ['conn-1'] } };
+    const evidence = await loadWorkbenchKnowledge(scope, 'mrr');
+    assert.ok(evidence.length > 0 && evidence.length <= 6);
+    const ref = evidence[0]!.citation.ref;
+    assert.deepEqual(usedKnowledgeCitations(evidence, [ref, ref, 'dory://unknown']), [evidence[0]!.citation]);
+    assert.deepEqual(usedKnowledgeCitations(evidence), []);
+    for (const forbidden of [{ connectionId: null }, { connectionId: 'elsewhere' }, { access: { disabled: true, connectionIds: null } }]) {
+        assert.deepEqual(await loadWorkbenchKnowledge({ ...scope, ...forbidden }, 'mrr'), []);
+    }
+});
+
+test('Copilot searches referenced SQL context and keeps independent metric questions scoped to the new question', async () => {
+    const { resolveSemanticModelContext } = await import('@/lib/server/semantic-model-context');
+    const db = dbMock();
+    db.knowledge.listAnalysisRuleCandidates = async () => [];
+    const search = test.mock.method(db.knowledge, 'searchCatalog');
+    const input = { organizationId: 'org-1', scope: { connectionIds: ['conn-1'] }, searchTerms: 'ledger recognized_revenue' };
+    await resolveSemanticModelContext(db, { ...input, question: '解释这条 SQL' });
+    await resolveSemanticModelContext(db, { ...input, question: 'How many accounts signed up?' });
+    assert.match(search.mock.calls[0]!.arguments[0].query, /recognized_revenue/);
+    assert.equal(search.mock.calls[1]!.arguments[0].query, 'How many accounts signed up?');
+});

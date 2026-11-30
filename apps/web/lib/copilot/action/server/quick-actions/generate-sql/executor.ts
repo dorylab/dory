@@ -1,4 +1,5 @@
 import 'server-only';
+import { usedKnowledgeCitations, workbenchKnowledgePrompt } from '@/lib/server/workbench-knowledge';
 
 import { buildGenerateSqlPrompt } from '@/lib/ai/prompts';
 import { ActionContext, ActionResult } from '../../../types';
@@ -6,7 +7,7 @@ import { runLLMJson } from '../../llm-json';
 import { GenerateSqlOutputSchema } from './schema';
 
 export async function executeGenerateSql(ctx: ActionContext): Promise<ActionResult> {
-    const prompt = buildGenerateSqlPrompt(ctx);
+    const prompt = buildGenerateSqlPrompt(ctx) + workbenchKnowledgePrompt(ctx.knowledge ?? [], 'generate');
 
     const out = await runLLMJson({
         prompt,
@@ -17,6 +18,7 @@ export async function executeGenerateSql(ctx: ActionContext): Promise<ActionResu
         context: {
             organizationId: ctx.organizationId,
             userId: ctx.userId,
+            req: ctx.req,
             feature: 'copilot_action_generate_sql',
         },
     });
@@ -24,7 +26,9 @@ export async function executeGenerateSql(ctx: ActionContext): Promise<ActionResu
     return {
         title: out.title,
         explanation: out.explanation,
-        fixedSql: out.fixedSql.trim(),
+        knowledgeCitations: usedKnowledgeCitations(ctx.knowledge ?? [], out.usedKnowledgeRefs),
+        fixedSql: out.needsClarification ? ctx.sql : out.fixedSql.trim(),
+        needsClarification: out.needsClarification,
         risk: out.risk,
     };
 }

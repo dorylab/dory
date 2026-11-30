@@ -11,13 +11,14 @@ type InlineAskOverlayProps = {
     open: boolean;
     promptDraft: string;
     isGenerating: boolean;
+    clarification?: string;
     errorMessage?: string | null;
     onPromptChange: (value: string) => void;
     onSubmit: () => void;
     onCancel: () => void;
 };
 
-export function InlineAskOverlay({ open, promptDraft, isGenerating, errorMessage, onPromptChange, onSubmit, onCancel }: InlineAskOverlayProps) {
+export function InlineAskOverlay({ open, promptDraft, isGenerating, clarification, errorMessage, onPromptChange, onSubmit, onCancel }: InlineAskOverlayProps) {
     const t = useTranslations('SqlConsole');
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     const promptDraftLengthRef = useRef(promptDraft.length);
@@ -84,6 +85,11 @@ export function InlineAskOverlay({ open, promptDraft, isGenerating, errorMessage
                         </div>
                     ) : null}
 
+                    {clarification && (
+                        <p role="status" className="mt-4 text-sm text-muted-foreground">
+                            {clarification}
+                        </p>
+                    )}
                     {errorMessage ? <div className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{errorMessage}</div> : null}
                 </div>
             </div>

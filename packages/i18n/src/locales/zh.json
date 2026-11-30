@@ -1456,6 +1456,7 @@
                 "SqlTitle": "SQL 动作",
                 "SqlDescription": "修复、优化或改写当前 SQL。",
                 "Empty": "暂无操作",
+                "RequestedChange": "重写或聚合要求（可选）",
                 "RequiresLastRun": "需要最近一次运行",
                 "RequiresError": "需要一次执行错误",
                 "NotApplicable": "当前上下文不适用",
@@ -1482,6 +1483,7 @@
                 }
             },
             "ActionResults": {
+                "KnowledgeReviewExcerpt": "与当前 SQL 核对时，可参照《{title}》中的原文：“{excerpt}”。",
                 "FixSqlError": {
                     "MissingErrorTitle": "缺少错误信息",
                     "MissingErrorDescription": "当前没有检测到 SQL 执行错误，无法进行修复。",
@@ -1493,6 +1495,7 @@
                 "OptimizePerformance": {
                     "MissingSqlTitle": "缺少可优化的 SQL",
                     "MissingSqlDescription": "当前没有可用的 SQL 文本，无法进行性能优化。",
+                    "KeptOriginal": "建议的优化可能改变查询结果，已保留原 SQL。",
                     "FailedTitle": "自动优化失败",
                     "FailedDescription": "未能生成可靠的优化方案：{message}"
                 },

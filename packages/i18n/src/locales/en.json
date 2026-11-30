@@ -1452,6 +1452,7 @@
                 "SqlTitle": "SQL Actions",
                 "SqlDescription": "Fix, optimize, or rewrite the current SQL.",
                 "Empty": "No actions available",
+                "RequestedChange": "Optional change for rewrite or aggregation",
                 "RequiresLastRun": "Requires the last SQL run",
                 "RequiresError": "Requires an execution error",
                 "NotApplicable": "Not applicable to the current context",
@@ -1478,6 +1479,7 @@
                 }
             },
             "ActionResults": {
+                "KnowledgeReviewExcerpt": "For comparison with the SQL, {title} states “{excerpt}”.",
                 "FixSqlError": {
                     "MissingErrorTitle": "Missing error info",
                     "MissingErrorDescription": "No SQL execution error detected; unable to fix.",
@@ -1489,6 +1491,7 @@
                 "OptimizePerformance": {
                     "MissingSqlTitle": "Missing SQL to optimize",
                     "MissingSqlDescription": "No SQL text available to optimize.",
+                    "KeptOriginal": "The original SQL was retained because the proposed optimization could change the result.",
                     "FailedTitle": "Auto-optimization failed",
                     "FailedDescription": "Failed to generate a reliable optimization: {message}"
                 },

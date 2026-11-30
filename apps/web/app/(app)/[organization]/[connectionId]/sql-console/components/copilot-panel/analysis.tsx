@@ -1,5 +1,6 @@
 'use client';
 
+import { KnowledgeCitations } from '@/components/knowledge-citations';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { ArrowLeft, Clipboard, FileText, Loader2, Play, Sparkles } from 'lucide-react';
@@ -7,8 +8,8 @@ import { useLocale, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { notifySqlConsoleResultDataUpdated, useSqlConsoleResultStore } from '@/lib/client/sql-console-result-store';
-import { buildInsightDraft, buildInsightRewriteRequest, buildInsights, buildStructuredInsightView, type InsightRewriteResponse } from '@/lib/client/result-set-insights';
-import { fetchInsightRewrite, makeInsightRewriteCacheKey } from '@/lib/client/result-insight-rewrite';
+import { buildInsightDraft, buildInsightRewriteRequest, buildInsights, buildStructuredInsightView } from '@/lib/client/result-set-insights';
+import { useResultInsightRewrite } from '@/lib/client/result-insight-rewrite';
 import { buildAnalysisSuggestions, buildAnalysisSummaryFromDraft } from '@/lib/analysis/suggestions';
 import { buildResultContext } from '@dory/analysis/result-context';
 import { runAnalysisRequest } from '@/lib/analysis/client';
@@ -294,7 +295,6 @@ export default function AnalysisActions(props: AnalysisActionsProps) {
     const [sampleRowsReady, setSampleRowsReady] = useState(false);
     const [analysisRows, setAnalysisRows] = useState<AnalysisRow[]>([]);
     const [runningSuggestionId, setRunningSuggestionId] = useState<string | null>(null);
-    const [rewritten, setRewritten] = useState<InsightRewriteResponse | null>(null);
     const handledRequestIdsRef = useRef<Set<string>>(new Set());
 
     const workspaceKey = analysisWorkspaceKeyFor(tabId, activeSessionId, activeSet);
@@ -350,25 +350,7 @@ export default function AnalysisActions(props: AnalysisActionsProps) {
             t: translate,
         });
     }, [effectiveStats, locale, sampleRows, sampleRowsReady, sessionMetas, translate]);
-    const insightRewriteCacheKey = useMemo(() => makeInsightRewriteCacheKey(insightRewriteRequest), [insightRewriteRequest]);
-
-    useEffect(() => {
-        if (!insightRewriteCacheKey) {
-            setRewritten(null);
-            return;
-        }
-
-        let canceled = false;
-
-        void (async () => {
-            const payload = await fetchInsightRewrite(insightRewriteCacheKey);
-            if (!canceled) setRewritten(payload);
-        })();
-
-        return () => {
-            canceled = true;
-        };
-    }, [insightRewriteCacheKey]);
+    const { rewritten } = useResultInsightRewrite(insightRewriteRequest, connectionId);
 
     const insightBundle = useMemo(() => {
         if (!activeSessionId || activeSet == null || activeSet < 0) return null;
@@ -819,6 +801,7 @@ export default function AnalysisActions(props: AnalysisActionsProps) {
                                 headline={selectedSession.outcome?.headline ?? selectedSession.title}
                                 summary={selectedSession.outcome?.summary ?? insightBundle.structured.narrative}
                             />
+                            <KnowledgeCitations citations={selectedSession.outcome?.knowledgeCitations} />
                         </PanelSection>
 
                         <PanelSection

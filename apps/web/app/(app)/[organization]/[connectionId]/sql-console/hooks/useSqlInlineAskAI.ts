@@ -52,13 +52,17 @@ export function useSqlInlineAskAI() {
             throw new Error(text || errorMessage);
         }
 
-        const data = (await res.json().catch(() => null)) as { sql?: string | null } | null;
+        const data = (await res.json().catch(() => null)) as {
+            sql?: string | null;
+            explanation?: string;
+            needsClarification?: boolean;
+        } | null;
         const sql = data?.sql;
 
-        if (!sql?.trim()) {
+        if (!data || (!sql?.trim() && !data.needsClarification)) {
             throw new Error(errorMessage);
         }
 
-        return sql.trim();
+        return { ...data, sql: sql?.trim() ?? '' };
     }, []);
 }

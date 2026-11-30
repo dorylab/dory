@@ -49,6 +49,7 @@ interface SQLEditorProps {
     inlineAskMode?: boolean;
     inlineAskPromptDraft?: string;
     inlineAskGenerating?: boolean;
+    inlineAskClarification?: string;
     inlineAskErrorMessage?: string | null;
     onInlineAskPromptChange?: (value: string) => void;
     onInlineAskSubmit?: () => void;
@@ -78,6 +79,7 @@ const SQLEditor = forwardRef<SQLEditorHandle, SQLEditorProps>(
             inlineAskMode = false,
             inlineAskPromptDraft = '',
             inlineAskGenerating = false,
+            inlineAskClarification,
             inlineAskErrorMessage = null,
             onInlineAskPromptChange,
             onInlineAskSubmit,
@@ -275,6 +277,7 @@ const SQLEditor = forwardRef<SQLEditorHandle, SQLEditorProps>(
                         open={inlineAskMode}
                         promptDraft={inlineAskPromptDraft}
                         isGenerating={inlineAskGenerating}
+                        clarification={inlineAskClarification}
                         errorMessage={inlineAskErrorMessage}
                         onPromptChange={value => onInlineAskPromptChange?.(value)}
                         onSubmit={() => onInlineAskSubmit?.()}

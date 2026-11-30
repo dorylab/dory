@@ -20,6 +20,9 @@ type AnalysisSummaryCore = Omit<AnalysisOutcome, 'artifacts' | 'followups'>;
 
 async function enhanceAnalysisSummary(params: {
     locale: Locale;
+    req?: import('next/server').NextRequest;
+    knowledgeAccess?: import('@/lib/server/knowledge-access').KnowledgeAccess;
+    connectionId: string;
     organizationId?: string | null;
     userId?: string | null;
     sql: string;
@@ -926,6 +929,9 @@ function markStep(steps: AnalysisStep[], stepId: string, patch: Partial<Analysis
 export async function runAnalysis(params: {
     request: RunAnalysisRequest;
     connection: BaseConnection;
+    driverType?: import('@dory/drivers/types').DriverType;
+    req?: import('next/server').NextRequest;
+    knowledgeAccess?: import('@/lib/server/knowledge-access').KnowledgeAccess;
     connectionId: string;
     tabId?: string | null;
     locale?: Locale;
@@ -1008,6 +1014,11 @@ export async function runAnalysis(params: {
             data: { sql, suggestionId: spec.suggestionId },
         });
 
+        if (params.driverType) {
+            const { getReadonlySqlStatements } = await import('@/lib/server/mcp/sql-safety');
+            const statements = await getReadonlySqlStatements(sql, params.driverType);
+            if (statements.length !== 1) throw new Error('Analysis requires one read-only statement.');
+        }
         const executionStartedAt = new Date();
         const perfStart = performance.now();
         const result = await params.connection.queryWithContext(sql, {
@@ -1044,6 +1055,9 @@ export async function runAnalysis(params: {
         });
         const rowCount = result.rowCount ?? rows.length;
         const outcomeCore = await enhanceAnalysisSummary({
+            connectionId: params.connectionId,
+            req: params.req,
+            knowledgeAccess: params.knowledgeAccess,
             locale,
             organizationId: params.organizationId ?? null,
             userId: params.userId ?? null,

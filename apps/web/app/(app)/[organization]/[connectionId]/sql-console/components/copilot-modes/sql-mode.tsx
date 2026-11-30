@@ -60,11 +60,6 @@ const isEditableShortcutTarget = (target: EventTarget | null) => {
     );
 };
 
-const buildInlineAskSqlComment = (prompt: string) => {
-    const commentText = prompt.replace(/\s+/g, ' ').replace(/--/g, '-').trim();
-    return commentText ? `-- ${commentText}` : '';
-};
-
 const DEFAULT_EDITOR_RESULT_LAYOUT = [20, 80] as const;
 const LEGACY_DEFAULT_EDITOR_RESULT_LAYOUT = [25, 75] as const;
 const MIN_EDITOR_PANEL_SIZE = 15;
@@ -348,6 +343,7 @@ export function SqlMode({
         updateInlineAskState({
             mode: 'ask-ai',
             promptDraft: '',
+            clarification: undefined,
             errorMessage: null,
         });
     }, [updateInlineAskState]);
@@ -377,6 +373,7 @@ export function SqlMode({
 
         updateInlineAskState({
             mode: 'sql',
+            clarification: undefined,
             errorMessage: null,
         });
 
@@ -393,6 +390,7 @@ export function SqlMode({
 
         updateInlineAskState({
             isGenerating: true,
+            clarification: undefined,
             errorMessage: null,
         });
 
@@ -411,7 +409,7 @@ export function SqlMode({
                 updatedAt: Date.now(),
             });
 
-            const generatedSql = await generateSqlFromPrompt({
+            const generated = await generateSqlFromPrompt({
                 prompt,
                 connectionId,
                 connectionType: currentConnection?.connection?.type ?? null,
@@ -423,8 +421,11 @@ export function SqlMode({
                 errorMessage: t('InlineAsk.Errors.GenerateFailed'),
             });
 
-            const promptComment = buildInlineAskSqlComment(prompt);
-            const generatedBlock = [promptComment, generatedSql].filter(Boolean).join('\n');
+            if (generated.needsClarification) {
+                updateInlineAskState({ isGenerating: false, clarification: generated.explanation });
+                return;
+            }
+            const generatedBlock = generated.sql;
             const nextSql = editorRef.current?.insertContentWithUndo(generatedBlock, activeTab.tabId) ?? `${getSqlText()}${generatedBlock}`;
             editorRef.current?.flushSave(activeTab.tabId);
             updateTab(activeTab.tabId, { content: nextSql }, { immediate: true });
@@ -434,6 +435,7 @@ export function SqlMode({
                 isGenerating: false,
                 lastPrompt: prompt,
                 lastGeneratedSql: generatedBlock,
+                clarification: undefined,
                 errorMessage: null,
             });
 
@@ -568,9 +570,11 @@ export function SqlMode({
                             inlineAskPromptDraft: inlineAskState.promptDraft,
                             inlineAskGenerating: inlineAskState.isGenerating,
                             inlineAskErrorMessage: inlineAskState.errorMessage,
+                            inlineAskClarification: inlineAskState.clarification,
                             onInlineAskPromptChange: value => {
                                 updateInlineAskState({
                                     promptDraft: value,
+                                    clarification: undefined,
                                     errorMessage: null,
                                 });
                             },

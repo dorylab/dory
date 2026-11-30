@@ -4,7 +4,16 @@ import { inferSqlDraftContext } from '@/app/(app)/[organization]/[connectionId]/
 import { buildSchemaContext, buildSchemaContextForTables, getDefaultSchemaSampleLimits } from '@/lib/ai/prompts';
 import type { ActionContext } from '../types';
 
-export async function hydrateActionContext(ctx: ActionContext): Promise<ActionContext> {
+import { loadWorkbenchKnowledge } from '@/lib/server/workbench-knowledge';
+import type { KnowledgeAccess } from '@/lib/server/knowledge-access';
+
+export async function hydrateActionContext(ctx: ActionContext, access?: KnowledgeAccess): Promise<ActionContext> {
+    const question = [ctx.instruction, ...(ctx.candidateTables ?? []).map(table => table.name), ctx.sql].filter(Boolean).join(' ');
+    const knowledge = await loadWorkbenchKnowledge({ ...ctx, access }, question);
+    return hydrateSchemaAndTables({ ...ctx, knowledge });
+}
+
+async function hydrateSchemaAndTables(ctx: ActionContext): Promise<ActionContext> {
     if (!ctx.organizationId || !ctx.userId || !ctx.connectionId) {
         return ctx;
     }

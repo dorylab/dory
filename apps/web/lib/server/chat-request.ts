@@ -420,6 +420,16 @@ export async function handleChatRequest(req: Request) {
                   organizationId,
                   scope: knowledgeScope,
                   question: currentUserText,
+                  searchTerms:
+                      copilotEnvelope?.meta?.connectionId === connectionId && copilotEnvelope?.surface === 'sql'
+                          ? [
+                                ...(copilotEnvelope.context.draft.inferred?.tables ?? []).map(t => t.name),
+                                ...(copilotEnvelope.context.resultSet?.columns ?? []).map(c => c.name),
+                                copilotEnvelope.context.draft.editorText,
+                            ]
+                                .filter(Boolean)
+                                .join(' ')
+                          : (table ?? undefined),
                   allowedConnectionIds:
                       ambientAccess && !ambientAccess.permissions.connection.read ? [] : analysisScope?.connectionMode === 'auto' ? analysisScope.connectionIds : undefined,
                   review: progressCheckpoints,
