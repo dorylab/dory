@@ -249,6 +249,7 @@
         "zod": "^4.3.6"
     },
     "devDependencies": {
+        "@ai-sdk/mcp": "2.0.45",
         "@eslint/eslintrc": "^3",
         "@ianvs/prettier-plugin-sort-imports": "^4.7.1",
         "@opennextjs/cloudflare": "^1.18.0",

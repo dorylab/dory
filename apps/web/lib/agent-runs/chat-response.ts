@@ -59,3 +59,17 @@ export function prepareChatHistory(messages: UIMessage[]): UIMessage[] {
         }))
         .filter(message => message.parts.length > 0);
 }
+
+/** Reuse only complete tool content still present in the model's conversation. */
+export function hasKnowledgeRead(messages: UIMessage[], ref: string, revision: string) {
+    return messages.some(
+        message =>
+            message.role === 'assistant' &&
+            message.parts.some(part => {
+                if (part.type !== 'tool-read_asset' && !(part.type === 'dynamic-tool' && part.toolName === 'read_asset')) return false;
+                if (!('output' in part) || part.state !== 'output-available') return false;
+                const read = part.output as { citation?: { ref?: string; revision?: string }; content?: { offset?: number; nextCursor?: string | null } } | null;
+                return read?.citation?.ref === ref && read.citation.revision === revision && !!read.content && !read.content.offset && !read.content.nextCursor;
+            }),
+    );
+}

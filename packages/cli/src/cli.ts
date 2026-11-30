@@ -833,6 +833,7 @@ async function run() {
         const runtime = await serverCore.bootstrapDoryRuntime(bootstrapOptions(args.options));
         try {
             const auth = await ensureServeAuth(runtime, args.options.token ?? null);
+            const workspaceOrigin = dataMode(args.options) === 'self-hosted' && process.env.BETTER_AUTH_URL ? new URL(process.env.BETTER_AUTH_URL).origin : null;
 
             if (args.options.transport === 'http') {
                 if (args.options.host === '0.0.0.0' && !args.options.token) {
@@ -852,6 +853,7 @@ async function run() {
                     context: {
                         db: runtime.db,
                         tokenAuthFallback: auth,
+                        workspaceOrigin,
                     },
                 });
                 return;
@@ -861,6 +863,7 @@ async function run() {
                 db: runtime.db,
                 auth,
                 requestOrigin: args.options.origin ?? null,
+                workspaceOrigin,
             });
         } finally {
             if (args.options.transport === 'stdio') {

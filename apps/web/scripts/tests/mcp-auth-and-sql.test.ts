@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
+import type { DBService } from '@dory/database';
 import type { McpAccessTokenRecord, McpAuthorizationRequestRecord } from '@dory/database/postgres/impl/mcp';
 import { resolveMcpAuthorizationPollState } from '@dory/database/postgres/impl/mcp';
 import type { OrganizationAccess } from '../../lib/server/authz';
@@ -205,6 +206,21 @@ test('MCP auth supports read-only service principals and rejects expired tokens'
     const expired = await buildMcpAuthContextForToken(createTokenRecord({ expiresAt: new Date('2026-01-02T00:00:00.000Z') }));
     assert.equal(expired.ok, false);
     if (!expired.ok) assert.equal(expired.status, 401);
+});
+
+test('headless MCP carries service connection restrictions into catalog actions', async () => {
+    const { buildDoryMcpAuthContextForTokenRecord } = await import('../../../../packages/server-core/src/tokens');
+    const { createHeadlessActionContext } = await import('../../../../packages/server-core/src/runtime');
+    let enabled = true;
+    const db = { mcp: { getAgentPrincipal: async () => ({ enabled, allowedConnectionIds: ['finance'] }) } } as unknown as DBService;
+    const record = createTokenRecord({ principalType: 'service', principalId: 'finance-agent', scopes: ['read'] });
+    const auth = await buildDoryMcpAuthContextForTokenRecord(db, record);
+    const context = createHeadlessActionContext({ db, auth });
+    assert.equal(context.userId, 'finance-agent');
+    assert.deepEqual(context.actor.metadata, { principalType: 'service', principalId: 'finance-agent', allowedConnectionIds: ['finance'] });
+    enabled = false;
+    await assert.rejects(buildDoryMcpAuthContextForTokenRecord(db, record), { status: 403 });
+    await assert.rejects(buildDoryMcpAuthContextForTokenRecord(db, { ...record, expiresAt: new Date(0) }), { status: 401 });
 });
 
 test('MCP auth context rejects tokens whose owner no longer has organization access', async () => {

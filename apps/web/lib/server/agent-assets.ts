@@ -74,6 +74,11 @@ export function assetRevision(value: unknown) {
     return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
+// SQL edits increment the shared saved-query revision; the question belongs to its membership.
+export function verifiedQueryRevision(query: { savedQueryId?: unknown; revision?: unknown; question?: unknown }) {
+    return assetRevision({ savedQueryId: query.savedQueryId, revision: query.revision, question: query.question });
+}
+
 function compactText(value: string | null | undefined, max = 500) {
     const normalized = (value ?? '').replace(/\s+/g, ' ').trim();
     return normalized.length > max ? `${normalized.slice(0, max - 1)}…` : normalized;
@@ -157,14 +162,21 @@ export async function searchAgentAssets(db: DBService, input: SearchAgentAssetsI
     const limit = Math.max(1, Math.min(input.limit ?? DEFAULT_LIMIT, MAX_LIMIT));
 
     const searchKnowledge = !access.disabled && (!input.connectionId || !access.connectionIds || access.connectionIds.includes(input.connectionId));
-    const [artifactsResult, models] = await Promise.all([
-        // Artifact titles can be derived from their SQL when they are read. Fetch the
-        // organization slice first so the shared lexical scorer evaluates that same
-        // public title instead of filtering against the stored fallback title.
+    const modelId = access.modelId ?? input.knowledgeModelId;
+    const [artifactsResult, catalog] = await Promise.all([
         kinds.has('artifact') ? db.artifacts.list({ organizationId: input.organizationId, limit: 100 }) : Promise.resolve({ rows: [], total: 0 }),
-        searchKnowledge && (kinds.has('verified_query') || kinds.has('knowledge_source'))
-            ? db.knowledge.listModels({ organizationId: input.organizationId, connectionId: input.connectionId ?? undefined })
-            : Promise.resolve([]),
+        searchKnowledge &&
+        (!input.knowledgeModelId || !access.modelId || input.knowledgeModelId === access.modelId) &&
+        (kinds.has('verified_query') || kinds.has('knowledge_source'))
+            ? db.knowledge.searchCatalog({
+                  organizationId: input.organizationId,
+                  knowledgeModelId: modelId,
+                  connectionIds: input.connectionId ? [input.connectionId] : access.connectionIds,
+                  query,
+                  documents: kinds.has('knowledge_source'),
+                  queries: kinds.has('verified_query'),
+              })
+            : null,
     ]);
 
     for (const artifact of artifactsResult.rows) {
@@ -194,101 +206,75 @@ export async function searchAgentAssets(db: DBService, input: SearchAgentAssetsI
         });
     }
 
-    await Promise.all(
-        models
-            .filter(
-                model =>
-                    (!input.knowledgeModelId || model.id === input.knowledgeModelId) &&
-                    allowsKnowledge(
-                        access,
-                        model.id,
-                        model.dataSources.map(source => source.connectionId),
-                    ),
-            )
-            .map(async model => {
-                const rulesRef = model.analysisRulesSourceId ? knowledgeSourceAgentAssetRef(model.id, model.analysisRulesSourceId) : null;
-                if (kinds.has('knowledge_source') && model.businessContextMd?.trim()) {
-                    const guide = guideSummary(input, model, access);
-                    const score = matchKnowledge(terms, guide.title, model.name + ' ' + model.businessContextMd).score;
-                    if (score) candidates.push({ ...guide, rulesRef, score });
-                }
-                const [queries, sources, sourceMatches] = await Promise.all([
-                    kinds.has('verified_query')
-                        ? db.knowledge.listVerifiedQueries({
-                              organizationId: input.organizationId,
-                              knowledgeModelId: model.id,
-                              connectionId: input.connectionId ?? undefined,
-                              query: query || undefined,
-                          })
-                        : Promise.resolve([]),
-                    kinds.has('knowledge_source') ? db.knowledge.listKnowledgeSources({ organizationId: input.organizationId, knowledgeModelId: model.id }) : Promise.resolve([]),
-                    kinds.has('knowledge_source') && query
-                        ? db.knowledge.searchKnowledgeSources({
-                              organizationId: input.organizationId,
-                              knowledgeModelId: model.id,
-                              connectionId: input.connectionId ?? undefined,
-                              query,
-                              limit: null, // Apply pagination after ranking across all authorized bases.
-                          })
-                        : Promise.resolve([]),
-                ]);
-                const sourceExcerptById = new Map(sourceMatches.map(source => [source.id, source.excerpt]));
-
-                for (const verifiedQuery of queries) {
-                    const connectionIds = [verifiedQuery.sourceConnectionId];
-                    if (!allowsKnowledge(access, model.id, connectionIds)) continue;
-                    const score = matchKnowledge(terms, verifiedQuery.title, [verifiedQuery.question, verifiedQuery.description].filter(Boolean).join(' ')).score;
-                    if (!score) continue;
-                    candidates.push({
-                        ref: verifiedQueryAgentAssetRef(model.id, verifiedQuery.id),
-                        kind: 'verified_query',
-                        title: verifiedQuery.title,
-                        summary: compactText(verifiedQuery.description ?? verifiedQuery.question),
-                        connectionIds,
-                        knowledgeModelId: model.id,
-                        knowledgeModelName: model.name,
-                        rulesRef,
-                        trustLevel: 'verified',
-                        updatedAt: iso(verifiedQuery.updatedAt),
-                        revision: assetRevision(verifiedQuery),
-                        deepLink: makeDeepLink(
-                            input.workspaceOrigin,
-                            `/${pathPart(input.organizationId)}/knowledge/${pathPart(model.id)}?tab=queries&query=${pathPart(verifiedQuery.id)}`,
-                        ),
-                        score,
-                    });
-                }
-
-                for (const source of sources) {
-                    const connectionIds = source.connectionId ? [source.connectionId] : model.dataSources.map(item => item.connectionId);
-                    if (input.connectionId && !connectionIds.includes(input.connectionId)) continue;
-                    if (!allowsKnowledge(access, model.id, connectionIds)) continue;
-                    const excerpt = sourceExcerptById.get(source.id);
-                    const readablePath = source.connectorProvider === 'linear' ? null : source.remotePath;
-                    const score = matchKnowledge(terms, source.fileName, [readablePath, source.format, source.connectorProvider, excerpt].filter(Boolean).join(' ')).score;
-                    if (!score) continue;
-                    candidates.push({
-                        ref: knowledgeSourceAgentAssetRef(model.id, source.id),
-                        kind: 'knowledge_source',
-                        sourceUrl: source.sourceUrl,
-                        title: source.fileName,
-                        summary: compactText(excerpt || [source.format, readablePath, source.connectorProvider].filter(Boolean).join(' · ')),
-                        connectionIds: connectionIds.filter(id => !access.connectionIds || access.connectionIds.includes(id)),
-                        knowledgeModelId: model.id,
-                        knowledgeModelName: model.name,
-                        rulesRef,
-                        trustLevel: 'source',
-                        updatedAt: iso(source.updatedAt),
-                        revision: assetRevision({ id: source.id, updatedAt: iso(source.updatedAt), byteSize: source.byteSize }),
-                        deepLink: makeDeepLink(
-                            input.workspaceOrigin,
-                            `/${pathPart(input.organizationId)}/knowledge/${pathPart(model.id)}?${source.format === 'markdown' ? 'tab=documents&file' : 'tab=sources&source'}=${pathPart(source.id)}`,
-                        ),
-                        score,
-                    });
-                }
-            }),
-    );
+    if (catalog) {
+        const bases = new Map(catalog.bases.map(base => [base.id, base]));
+        for (const base of catalog.bases) {
+            if (!base.guideExcerpt.trim()) continue;
+            const title = base.name + ' · Guide';
+            const score = matchKnowledge(terms, title, base.name + ' ' + base.guideExcerpt).score;
+            if (!score) continue;
+            candidates.push({
+                ...knowledgeSummary(input, base, {
+                    ref: `dory://knowledge/${pathPart(base.id)}/guide`,
+                    kind: 'knowledge_source',
+                    title,
+                    summary: base.description ?? base.name,
+                    connectionIds: base.connectionIds,
+                    updatedAt: base.updatedAt,
+                    revision: base.guideRevision,
+                    tab: 'documents',
+                    parameter: 'file',
+                    id: 'guide',
+                    trustLevel: 'source',
+                }),
+                rulesRef: base.rulesId ? knowledgeSourceAgentAssetRef(base.id, base.rulesId) : null,
+                score,
+            });
+        }
+        for (const query of catalog.verified) {
+            const base = bases.get(query.knowledgeModelId)!;
+            // The database already matched the SQL body. Prefer any business metadata match.
+            const score = matchKnowledge(terms, query.title, [query.question, query.description].filter(Boolean).join(' ')).score || 0.5;
+            candidates.push({
+                ...knowledgeSummary(input, base, {
+                    ref: verifiedQueryAgentAssetRef(base.id, query.id),
+                    kind: 'verified_query',
+                    title: query.title,
+                    summary: query.description || query.question,
+                    connectionIds: [query.sourceConnectionId],
+                    updatedAt: query.updatedAt,
+                    revision: verifiedQueryRevision(query),
+                    tab: 'queries',
+                    parameter: 'query',
+                    id: query.id,
+                    trustLevel: 'verified',
+                }),
+                rulesRef: base.rulesId ? knowledgeSourceAgentAssetRef(base.id, base.rulesId) : null,
+                score,
+            });
+        }
+        for (const source of catalog.documents) {
+            const base = bases.get(source.knowledgeModelId)!;
+            candidates.push({
+                ...knowledgeSummary(input, base, {
+                    ref: knowledgeSourceAgentAssetRef(base.id, source.id),
+                    kind: 'knowledge_source',
+                    title: source.fileName,
+                    summary: source.excerpt || source.format,
+                    connectionIds: source.connectionId ? [source.connectionId] : base.connectionIds,
+                    updatedAt: source.updatedAt,
+                    revision: source.revision,
+                    tab: source.format === 'markdown' ? 'documents' : 'sources',
+                    parameter: source.format === 'markdown' ? 'file' : 'source',
+                    id: source.id,
+                    trustLevel: 'source',
+                }),
+                rulesRef: base.rulesId ? knowledgeSourceAgentAssetRef(base.id, base.rulesId) : null,
+                sourceUrl: source.sourceUrl,
+                score: source.score,
+            });
+        }
+    }
 
     candidates.sort((left, right) => right.score - left.score || right.updatedAt.localeCompare(left.updatedAt) || left.ref.localeCompare(right.ref));
     const offset = decodeCursor(input.cursor);
@@ -358,7 +344,7 @@ export async function readAgentAsset(db: DBService, input: ReadAgentAssetInput) 
             summary: verifiedQuery.description ?? verifiedQuery.question,
             connectionIds: [verifiedQuery.sourceConnectionId],
             updatedAt: verifiedQuery.updatedAt,
-            revisionValue: verifiedQuery,
+            revision: verifiedQueryRevision(verifiedQuery),
             tab: 'queries',
             parameter: 'query',
             id: verifiedQuery.id,
@@ -381,7 +367,7 @@ export async function readAgentAsset(db: DBService, input: ReadAgentAssetInput) 
         summary: [source.format, source.connectorProvider === 'linear' ? null : source.remotePath, source.connectorProvider].filter(Boolean).join(' · '),
         connectionIds: connectionIds.filter(id => !access.connectionIds || access.connectionIds.includes(id)),
         updatedAt: source.updatedAt,
-        revisionValue: { id: source.id, contentText: source.contentText },
+        revision: assetRevision({ id: source.id, contentText: source.contentText }),
         tab: source.format === 'markdown' ? 'documents' : 'sources',
         parameter: source.format === 'markdown' ? 'file' : 'source',
         id: source.id,
@@ -431,7 +417,7 @@ function guideSummary(
         summary: model.description ?? model.name,
         connectionIds: model.dataSources.map(source => source.connectionId).filter(id => !access.connectionIds || access.connectionIds.includes(id)),
         updatedAt: model.updatedAt,
-        revisionValue: model.businessContextMd,
+        revision: assetRevision(model.businessContextMd),
         tab: 'documents',
         parameter: 'file',
         id: 'guide',
@@ -440,7 +426,13 @@ function guideSummary(
 }
 
 function citation(asset: AgentAssetSummary) {
+    const title = asset.title
+        .replace(/[\\\[\]]/g, '\\$&')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const href = asset.deepLink.replace(/[()<>\s]/g, char => '%' + char.charCodeAt(0).toString(16).padStart(2, '0'));
     return {
+        markdown: `[${title} · ${asset.revision.slice(0, 12)}](${href})`,
         ref: asset.ref,
         title: asset.title,
         revision: asset.revision,
@@ -460,7 +452,7 @@ function knowledgeSummary(
         summary: string;
         connectionIds: string[];
         updatedAt: Date | string;
-        revisionValue: unknown;
+        revision: string;
         tab: string;
         parameter: string;
         id: string;
@@ -477,7 +469,7 @@ function knowledgeSummary(
         knowledgeModelName: model.name,
         trustLevel: value.trustLevel,
         updatedAt: iso(value.updatedAt),
-        revision: assetRevision(value.revisionValue),
+        revision: value.revision,
         deepLink: makeDeepLink(
             input.workspaceOrigin,
             `/${pathPart(input.organizationId)}/knowledge/${pathPart(model.id)}?tab=${pathPart(value.tab)}&${pathPart(value.parameter)}=${pathPart(value.id)}`,
