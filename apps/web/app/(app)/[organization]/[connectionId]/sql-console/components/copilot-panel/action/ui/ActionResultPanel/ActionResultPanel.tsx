@@ -1,5 +1,6 @@
 'use client';
 
+import { KnowledgeCitations } from '@/components/knowledge-citations';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 
 import { Button } from '@/registry/new-york-v4/ui/button';
@@ -27,19 +28,21 @@ type ActionHeaderProps = {
 };
 
 type ActionSummaryProps = {
-  title: string;
-  explanation: string;
+    title: string;
+    explanation: string;
+    citations?: ActionResult['knowledgeCitations'];
 };
 
 type ActionSqlPreviewProps = {
   sql: string;
 };
 
-export function ActionSummary({ title, explanation }: ActionSummaryProps) {
+export function ActionSummary({ title, explanation, citations }: ActionSummaryProps) {
     return (
         <div className="flex flex-col gap-2 px-4 pt-4">
             <div className="text-sm font-medium text-foreground">{title}</div>
             <div className="text-xs text-muted-foreground">{explanation}</div>
+            <KnowledgeCitations citations={citations} />
         </div>
     );
 }
@@ -123,7 +126,7 @@ export function ActionResultPanel({
                     </div>
                 ) : result ? (
                     <>
-                        <ActionSummary title={result.title} explanation={result.explanation} />
+                        <ActionSummary title={result.title} explanation={result.explanation} citations={result.knowledgeCitations} />
                         <ActionReview
                             original={originalSql ?? ''}
                             modified={result.fixedSql}
@@ -131,7 +134,7 @@ export function ActionResultPanel({
                             onCopy={() => onCopy?.()}
                             onApply={() => onApply?.()}
                             copyDisabled={isActionDisabled}
-                            applyDisabled={isActionDisabled}
+                            applyDisabled={isActionDisabled || result.needsClarification}
                             headerRightSlot={undoButton}
                         />
                     </>

@@ -1,4 +1,5 @@
 import 'server-only';
+import { usedKnowledgeCitations, workbenchKnowledgePrompt } from '@/lib/server/workbench-knowledge';
 
 import { buildToAggregationPrompt } from '@/lib/ai/prompts';
 import { ToAggregationOutputSchema } from './schema';
@@ -18,7 +19,7 @@ export async function executeToAggregation(ctx: ActionContext): Promise<ActionRe
         };
     }
 
-    const prompt = buildToAggregationPrompt(ctx);
+    const prompt = buildToAggregationPrompt(ctx) + workbenchKnowledgePrompt(ctx.knowledge ?? [], 'generate');
 
     try {
         const out = await runLLMJson({
@@ -30,6 +31,7 @@ export async function executeToAggregation(ctx: ActionContext): Promise<ActionRe
             context: {
                 organizationId: ctx.organizationId,
                 userId: ctx.userId,
+                req: ctx.req,
                 feature: 'copilot_action_to_aggregation',
             },
         });
@@ -40,7 +42,9 @@ export async function executeToAggregation(ctx: ActionContext): Promise<ActionRe
         return {
             title: out.title,
             explanation: out.explanation,
-            fixedSql,
+            knowledgeCitations: usedKnowledgeCitations(ctx.knowledge ?? [], out.usedKnowledgeRefs),
+            fixedSql: out.needsClarification ? ctx.sql : fixedSql,
+            needsClarification: out.needsClarification,
             risk: changed ? out.risk : 'high',
         };
     } catch (e: any) {
@@ -49,11 +53,7 @@ export async function executeToAggregation(ctx: ActionContext): Promise<ActionRe
         }
         return {
             title: translate(locale, 'SqlConsole.Copilot.ActionResults.ToAggregation.FailedTitle'),
-            explanation: translate(
-                locale,
-                'SqlConsole.Copilot.ActionResults.ToAggregation.FailedDescription',
-                { message: e?.message ?? 'unknown error' },
-            ),
+            explanation: translate(locale, 'SqlConsole.Copilot.ActionResults.ToAggregation.FailedDescription', { message: e?.message ?? 'unknown error' }),
             fixedSql: ctx.sql,
             risk: 'high',
         };

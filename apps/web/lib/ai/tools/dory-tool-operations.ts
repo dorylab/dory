@@ -47,6 +47,8 @@ export const MAX_DORY_TOOL_RESULT_ROWS = 100;
 export const MAX_TABLE_PREVIEW_ROWS = 1000;
 
 export type DoryToolOperationContext = {
+    knowledgeAccess?: import('@/lib/server/knowledge-access').KnowledgeAccess;
+    req?: import('next/server').NextRequest;
     organizationId: string;
     userId: string;
     currentConnectionId?: string | null;
@@ -660,6 +662,9 @@ export async function runAnalysisOperation(
                     trigger: input.trigger as AnalysisTrigger,
                 },
                 connection: entry.instance,
+                req: context.req,
+                knowledgeAccess: context.knowledgeAccess,
+                driverType: entry.instance.config.type,
                 connectionId,
                 tabId: input.tabId ?? null,
                 locale: context.locale ?? routing.defaultLocale,

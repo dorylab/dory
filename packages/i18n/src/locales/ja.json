@@ -1452,6 +1452,7 @@
                 "SqlTitle": "SQL アクション",
                 "SqlDescription": "現在の SQL を修正、最適化、または書き換えます。",
                 "Empty": "利用可能なアクションがありません",
+                "RequestedChange": "書き換え・集計の要望（任意）",
                 "RequiresLastRun": "直前の SQL 実行結果が必要です",
                 "RequiresError": "実行エラーが必要です",
                 "NotApplicable": "現在のコンテキストでは適用できません",
@@ -1478,6 +1479,7 @@
                 }
             },
             "ActionResults": {
+                "KnowledgeReviewExcerpt": "SQL と照合する際は、「{title}」の記述を参照してください。「{excerpt}」",
                 "FixSqlError": {
                     "MissingErrorTitle": "エラー情報がありません",
                     "MissingErrorDescription": "SQL 実行エラーが検出されなかったため、修正できませんでした。",
@@ -1489,6 +1491,7 @@
                 "OptimizePerformance": {
                     "MissingSqlTitle": "最適化する SQL がありません",
                     "MissingSqlDescription": "最適化できる SQL テキストがありません。",
+                    "KeptOriginal": "最適化によって結果が変わる可能性があるため、元の SQL を保持しました。",
                     "FailedTitle": "自動最適化に失敗しました",
                     "FailedDescription": "信頼できる最適化を生成できませんでした: {message}"
                 },

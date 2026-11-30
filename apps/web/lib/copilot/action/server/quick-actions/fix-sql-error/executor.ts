@@ -34,6 +34,7 @@ export async function executeFixSqlError(ctx: ActionContext): Promise<ActionResu
             context: {
                 organizationId: ctx.organizationId,
                 userId: ctx.userId,
+                req: ctx.req,
                 feature: 'copilot_action_fix_sql_error',
             },
         });
@@ -53,11 +54,7 @@ export async function executeFixSqlError(ctx: ActionContext): Promise<ActionResu
         }
         return {
             title: translate(locale, 'SqlConsole.Copilot.ActionResults.FixSqlError.FailedTitle'),
-            explanation: translate(
-                locale,
-                'SqlConsole.Copilot.ActionResults.FixSqlError.FailedDescription',
-                { message: e?.message ?? 'unknown error' },
-            ),
+            explanation: translate(locale, 'SqlConsole.Copilot.ActionResults.FixSqlError.FailedDescription', { message: e?.message ?? 'unknown error' }),
             fixedSql: ctx.sql,
             risk: 'high',
         };

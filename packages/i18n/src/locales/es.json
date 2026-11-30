@@ -1452,6 +1452,7 @@
                 "SqlTitle": "Acciones SQL",
                 "SqlDescription": "Corrige, optimiza o reescribe el SQL actual.",
                 "Empty": "No hay acciones disponibles",
+                "RequestedChange": "Cambio opcional para reescritura o agregación",
                 "RequiresLastRun": "Requiere la última ejecución SQL",
                 "RequiresError": "Requiere un error de ejecución",
                 "NotApplicable": "No aplica al contexto actual",
@@ -1478,6 +1479,7 @@
                 }
             },
             "ActionResults": {
+                "KnowledgeReviewExcerpt": "Para comparar con el SQL, {title} indica «{excerpt}».",
                 "FixSqlError": {
                     "MissingErrorTitle": "Falta información del error",
                     "MissingErrorDescription": "No se detectó un error de ejecución SQL; no se pudo corregir.",
@@ -1489,6 +1491,7 @@
                 "OptimizePerformance": {
                     "MissingSqlTitle": "Falta SQL para optimizar",
                     "MissingSqlDescription": "No hay texto SQL disponible para optimizar.",
+                    "KeptOriginal": "Se conservó el SQL original porque la optimización propuesta podría cambiar el resultado.",
                     "FailedTitle": "La optimización automática falló",
                     "FailedDescription": "No se pudo generar una optimización fiable: {message}"
                 },

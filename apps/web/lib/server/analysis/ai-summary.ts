@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { loadWorkbenchKnowledge, usedKnowledgeCitations, workbenchKnowledgePrompt } from '@/lib/server/workbench-knowledge';
 import { z } from 'zod';
 import type { AnalysisOutcome, ResultContext } from '@dory/analysis/types';
 import { runLLMJson } from '@/lib/copilot/action/server/llm-json';
@@ -12,6 +13,7 @@ const optionalAiTextSchema = z
     .transform(value => (value == null ? undefined : String(value)));
 
 const aiOutcomeSchema = z.object({
+    usedKnowledgeRefs: z.array(z.string()).optional(),
     analysisState: z.enum(['invalid', 'weak', 'good', 'actionable']).optional(),
     summary: aiTextSchema.pipe(z.string().min(1)),
     headline: aiTextSchema.pipe(z.string().min(1)),
@@ -144,6 +146,9 @@ function normalizeAiOutcome(candidate: z.infer<typeof aiOutcomeSchema>, fallback
 
 export async function enhanceAnalysisSummaryWithAi(params: {
     locale: Locale;
+    connectionId: string;
+    req?: import('next/server').NextRequest;
+    knowledgeAccess?: import('@/lib/server/knowledge-access').KnowledgeAccess;
     organizationId?: string | null;
     userId?: string | null;
     sql: string;
@@ -160,6 +165,7 @@ export async function enhanceAnalysisSummaryWithAi(params: {
     fallback: AnalysisSummaryCore;
 }): Promise<AnalysisSummaryCore> {
     try {
+        const evidence = await loadWorkbenchKnowledge({ ...params, access: params.knowledgeAccess }, [params.suggestion.title, params.sql, ...params.columns.map(c => c.name)].join(' '));
         const result = await runLLMJson({
             prompt: buildPrompt({
                 locale: params.locale,
@@ -170,7 +176,7 @@ export async function enhanceAnalysisSummaryWithAi(params: {
                 rows: params.rows,
                 rowCount: params.rowCount,
                 ruleSummary: params.fallback,
-            }),
+            }) + workbenchKnowledgePrompt(evidence, 'insight'),
             schema: aiOutcomeSchema,
             temperature: 0.2,
             maxRetries: 1,
@@ -178,10 +184,11 @@ export async function enhanceAnalysisSummaryWithAi(params: {
                 organizationId: params.organizationId ?? null,
                 userId: params.userId ?? null,
                 feature: 'analysis_action_summary',
+                req: params.req,
             },
         });
 
-        return normalizeAiOutcome(result, params.fallback);
+        return { ...normalizeAiOutcome(result, params.fallback), knowledgeCitations: usedKnowledgeCitations(evidence, result.usedKnowledgeRefs) };
     } catch (error) {
         console.error('[analysis] AI summary enhancement failed; using rule summary.', error);
         return params.fallback;

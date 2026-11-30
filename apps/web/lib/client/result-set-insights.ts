@@ -166,6 +166,9 @@ export type InsightRewriteRequest = {
 };
 
 export type InsightRewriteResponse = {
+    revision?: string;
+    followupQuestion?: string | null;
+    knowledgeCitations?: import('@dory/shared/types/knowledge-citation').KnowledgeCitation[];
     quickSummary: {
         title: string;
         subtitle?: string;
