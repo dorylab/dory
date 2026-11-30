@@ -249,6 +249,40 @@ async function expandActionGroups(page: Page) {
     }
 }
 
+test('chat loads suggestions only for databases listed by the current connection', async ({ page }) => {
+    const duckdb = { ...connection, connection: { ...connection.connection, type: 'duckdb', engine: 'duckdb', database: null } };
+    const requested: string[] = [];
+    await page.route('**/api/actions/execute', async route => {
+        const { actionId, input } = route.request().postDataJSON();
+        switch (actionId) {
+            case 'connection.list':
+                return route.fulfill({ json: { ok: true, data: { connections: [duckdb] } } });
+            case 'connection.connect':
+                return route.fulfill({ json: { ok: true, data: { connectionId: duckdb.connection.id, status: 'Connected' } } });
+            case 'schema.listDatabases':
+                return route.fulfill({ json: { ok: true, data: { databases: ['sec_financials', 'attached'].map(value => ({ label: value, value })) } } });
+            case 'schema.get':
+                requested.push(input.database);
+                return route.fulfill({ json: { ok: true, data: { schema: {} } } });
+            default:
+                return route.fallback();
+        }
+    });
+    await page.route('**/api/chat/sessions*', route => route.fulfill({ json: { code: 0, data: { sessions: [] } } }));
+    await page.goto('/');
+    await openDataSources(page);
+    const organization = new URL(page.url()).pathname.split('/')[1];
+    await page.evaluate(record => {
+        localStorage.setItem('currentConnection', JSON.stringify(record));
+        localStorage.setItem('activeDatabaseByConnection', JSON.stringify({ [record.connection.id]: 'main' }));
+    }, duckdb);
+    await page.goto(`/${organization}/${duckdb.connection.id}/chatbot`);
+    await expect.poll(() => requested).toEqual(['sec_financials']);
+    await page.getByRole('combobox').filter({ hasText: 'sec_financials' }).click();
+    await page.getByRole('option', { name: 'attached' }).click();
+    await expect.poll(() => requested).toEqual(['sec_financials', 'attached']);
+});
+
 test('a saved chat without run history can send a suggested follow-up', async ({ page }) => {
     await openAnalysis(page);
     await page.unroute('**/api/chat/run-activity*');

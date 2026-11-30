@@ -1,13 +1,13 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
-import { useAtom, useAtomValue } from 'jotai';
+import { useAtomValue } from 'jotai';
 import { useTranslations } from 'next-intl';
 import { useParams } from 'next/navigation';
 import { Sparkles } from 'lucide-react';
 
 import { Suggestions, Suggestion } from '@/components/ai-elements/suggestion';
-import { activeDatabaseAtom, activeSchemaAtom, currentConnectionAtom } from '@/shared/stores/app.store';
+import { activeDatabaseAtom, activeSchemaAtom, currentConnectionAtom, databasesAtom } from '@/shared/stores/app.store';
 
 import { useSchema } from '@/hooks/use-schema';
 import { getSidebarConfig } from '../../../components/sql-console-sidebar/sidebar-config';
@@ -28,13 +28,17 @@ export default function ChatWelcome({ onSend, disabled = false }: ChatWelcomePro
     const t = useTranslations('Chatbot');
     const [input, setInput] = useState('');
     const sendLockRef = useRef(false);
-    const [activeDatabase] = useAtom(activeDatabaseAtom);
+    const savedDatabase = useAtomValue(activeDatabaseAtom);
+    const databases = useAtomValue(databasesAtom);
     const activeSchema = useAtomValue(activeSchemaAtom);
     const currentConnection = useAtomValue(currentConnectionAtom);
 
-    const params = useParams();
-    const connectionId = params.connectionId as string | undefined;
-    const { schema } = useSchema(connectionId, activeDatabase);
+    const { connectionId } = useParams<{ connectionId: string }>();
+    const activeDatabase =
+        currentConnection?.connection.id === connectionId && databases.connectionId === connectionId && databases.items.some(item => item.value === savedDatabase)
+            ? savedDatabase
+            : undefined;
+    const { schema } = useSchema(activeDatabase ? connectionId : undefined, activeDatabase);
     const sidebarConfig = useMemo(() => getSidebarConfig(currentConnection?.connection?.type), [currentConnection?.connection?.type]);
 
     const suggestions = useMemo(() => {
