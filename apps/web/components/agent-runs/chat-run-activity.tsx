@@ -13,6 +13,7 @@ import { canonicalChatToolName, chatToolActivityState, type ChatToolActivity } f
 import { type AgentRunEventLike, type AgentRunWorkLike } from '@/lib/agent-runs/summary';
 import type { SqlResultBodyProps } from '@/components/@dory/ui/ai/sql-result/type';
 import { MessageResponse } from '@/components/ai-elements/message';
+import { workRequest } from '@/lib/work-documents/client';
 import { ChatToolActivityList, getChatToolActivityTitle, type ChatMessageToolRow } from './chat-tool-activity';
 
 type Activity = {
@@ -179,6 +180,7 @@ export function ChatRunActivity({
     tools,
     timeline,
     answer,
+    renderFinalText,
     inlineResults = false,
     failed = false,
     responseError,
@@ -194,6 +196,7 @@ export function ChatRunActivity({
     tools: ChatMessageToolRow[];
     timeline: ChatTimelineItem[];
     answer: ReactNode;
+    renderFinalText: (text: string) => ReactNode;
     inlineResults?: boolean;
     children?: ReactNode;
     failed?: boolean;
@@ -206,11 +209,8 @@ export function ChatRunActivity({
     const t = useTranslations('AgentRuns');
     const { data, isError } = useQuery({
         queryKey: ['chat-run-activity', workId, requestId],
-        queryFn: async ({ signal }): Promise<Activity> => {
-            const response = await fetch(`/api/chat/run-activity?workId=${encodeURIComponent(workId)}&requestId=${encodeURIComponent(requestId)}`, { signal });
-            if (!response.ok) throw new Error('Unable to load analysis activity');
-            return response.json();
-        },
+        queryFn: ({ signal }) =>
+            workRequest<Activity | null>(`/api/chat/run-activity?workId=${encodeURIComponent(workId)}&requestId=${encodeURIComponent(requestId)}`, undefined, signal),
         refetchInterval: query =>
             streaming || (query.state.data?.work?.status === 'active' && (query.state.data.work.metadata?.chatTurn as { requestId?: string } | undefined)?.requestId === requestId)
                 ? 750
@@ -218,7 +218,7 @@ export function ChatRunActivity({
     });
     const events = (data?.events ?? []).filter(event => event.toolName !== 'chat_progress');
     const turn = data?.work?.metadata?.chatTurn as { requestId?: string; summarySaved?: boolean; responseSaved?: boolean; startedAt?: string; finishedAt?: string } | undefined;
-    const ended = !streaming && Boolean(data?.work && (data.work.status !== 'active' || turn?.requestId !== requestId));
+    const ended = !streaming && (!data?.work || data.work.status !== 'active' || turn?.requestId !== requestId);
     const saveFailed = summarySave?.status === 'failed' || events.some(event => event.toolName === 'dory_finish_work' && event.status === 'error' && !event.inputSummary?.report);
     const incomplete = saveFailed || (data?.work?.status === 'error' && turn?.requestId === requestId && turn.summarySaved === true && !turn.responseSaved);
     const interrupted = failed || incomplete || (turn?.requestId === requestId && data?.work?.status === 'error');
@@ -281,7 +281,7 @@ export function ChatRunActivity({
                               )
                             : undefined;
                     })()}
-                    ended={ended || (!data && !streaming)}
+                    ended={ended}
                     failed={interrupted}
                     durationMs={chatTurnDuration(durationMs, turn, requestId)}
                     startedAt={turn?.requestId === requestId && turn.startedAt ? Date.parse(turn.startedAt) : undefined}
@@ -308,7 +308,7 @@ export function ChatRunActivity({
                 </div>
             )}
             {ended && incomplete && <p className="mb-3 text-sm text-muted-foreground">{t('Chat.Incomplete')}</p>}
-            {finalText && !hasCompletion && !(inlineResults && fromMessages) ? <MessageResponse>{finalText}</MessageResponse> : answer}
+            {finalText && !hasCompletion && !(inlineResults && fromMessages) ? renderFinalText(finalText) : answer}
             {finalText && responseError && !hasCompletion && (
                 <p role="alert" className="text-sm text-destructive">
                     {responseError}

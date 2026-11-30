@@ -770,9 +770,13 @@ export async function handleChatRequest(req: Request) {
 
         const firstRead = knowledge?.candidates?.find(candidate => candidate.ref === knowledge.firstReadRef);
         const alreadyRead = firstRead && hasKnowledgeRead(historyMessagesForAgent, firstRead.ref, firstRead.revision);
+        // Read the ranked reference before inference so the first model step has both its result and the normal tools.
+        const initialRead = analysis && knowledge?.firstReadRef && !alreadyRead ? await analysis.readInitialKnowledge(knowledge.firstReadRef) : null;
+        const agentMessages: UIMessage[] = initialRead
+            ? [...historyMessagesForAgent, { id: `msg_${requestId}`, role: 'assistant', parts: [initialRead] }]
+            : historyMessagesForAgent;
         const agent = buildDoryChatAgent({
             hasAttachments,
-            firstReadRef: alreadyRead ? undefined : knowledge?.firstReadRef,
             model,
             tools,
             instructions: agentInstructions,
@@ -813,8 +817,7 @@ export async function handleChatRequest(req: Request) {
         const stream = await createAgentUIStream({
             agent,
             abortSignal: req.signal,
-            uiMessages: historyMessagesForAgent as any,
-            originalMessages: historyMessagesForAgent as any,
+            uiMessages: agentMessages,
             generateMessageId: () => `msg_${requestId}`,
             messageMetadata: () => ({
                 agentRunId: work?.workId ?? null,
@@ -996,6 +999,15 @@ export async function handleChatRequest(req: Request) {
                 new TransformStream({
                     transform(chunk, controller) {
                         controller.enqueue(chunk);
+                        if (chunk.type === 'start' && initialRead) {
+                            const { toolCallId, input } = initialRead;
+                            controller.enqueue({ type: 'tool-input-available', toolCallId, toolName: 'read_asset', input });
+                            controller.enqueue(
+                                initialRead.state === 'output-available'
+                                    ? { type: 'tool-output-available', toolCallId, output: initialRead.output }
+                                    : { type: 'tool-output-error', toolCallId, errorText: initialRead.errorText },
+                            );
+                        }
                     },
                     flush(controller) {
                         if (completionMetadata) controller.enqueue({ type: 'message-metadata', messageMetadata: completionMetadata });

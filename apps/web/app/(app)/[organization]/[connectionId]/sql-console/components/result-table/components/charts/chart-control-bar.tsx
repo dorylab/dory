@@ -17,6 +17,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/regi
 import { Archive, CircleDotDashed, Copy, Download, EllipsisVertical, FileImage, Loader2, RotateCcw, Settings2, Pencil } from 'lucide-react';
 
 import type { ChartState } from '@/components/charts/chart-shared';
+import { chartBucketHint } from '@/components/charts/result-chart-labels';
 import { useTranslations } from 'next-intl';
 
 export function ChartControlBar(props: {
@@ -60,6 +61,7 @@ export function ChartControlBar(props: {
 
     const supportsTimelineSlider = chartState.chartType === 'line' || chartState.chartType === 'bar' || chartState.chartType === 'histogram';
     const t = useTranslations('DoryUI.ChartResult');
+    const hint = chartBucketHint(bucketHint, t);
     return (
         <div className="@container/chart-control shrink-0 px-3 pb-2 pt-2">
             <div className="flex items-start gap-x-2 gap-y-2">
@@ -79,13 +81,13 @@ export function ChartControlBar(props: {
                         {onSaveArtifact && saveArtifactPlacement === 'inline' ? (
                             <Button type="button" size="sm" className="mr-1 h-7 gap-1.5" onClick={onSaveArtifact} disabled={saveArtifactPending || saveArtifactDisabled}>
                                 {saveArtifactPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Archive className="h-3.5 w-3.5" />}
-                                {saveArtifactLabel ?? 'Save chart'}
+                                {saveArtifactLabel ?? t('SaveChart')}
                             </Button>
                         ) : null}
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <span
-                                    aria-label={bucketHint ? 'Auto-bucketed enabled' : 'Auto-bucketed disabled'}
+                                    aria-label={hint}
                                     className={cn(
                                         'flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/45',
                                         bucketHint && 'text-muted-foreground/65',
@@ -95,7 +97,7 @@ export function ChartControlBar(props: {
                                     <CircleDotDashed className="h-3.5 w-3.5" />
                                 </span>
                             </TooltipTrigger>
-                            <TooltipContent side="top">{bucketHint ?? 'Auto-bucketed disabled'}</TooltipContent>
+                            <TooltipContent side="top">{hint}</TooltipContent>
                         </Tooltip>
                         <Popover>
                             <Tooltip>
@@ -105,28 +107,28 @@ export function ChartControlBar(props: {
                                             type="button"
                                             size="icon"
                                             variant="ghost"
-                                            aria-label="Chart settings"
+                                            aria-label={t('ChartSettings')}
                                             className="h-6 w-6 cursor-pointer text-muted-foreground hover:text-foreground"
                                         >
                                             <Settings2 className="h-3.5 w-3.5" />
                                         </Button>
                                     </PopoverTrigger>
                                 </TooltipTrigger>
-                                <TooltipContent side="top">Settings</TooltipContent>
+                                <TooltipContent side="top">{t('Settings')}</TooltipContent>
                             </Tooltip>
                             <PopoverContent align="end" className="w-[300px]">
                                 {supportsTimelineSlider ? (
                                     <div className="flex items-start justify-between gap-3">
                                         <div className="space-y-0.5">
-                                            <p className="text-xs font-medium">Enable timeline slider</p>
-                                            <p className="text-[11px] text-muted-foreground">Show DataZoom timeline, Reset Zoom, and Apply Brush Filter.</p>
+                                            <p className="text-xs font-medium">{t('EnableTimeline')}</p>
+                                            <p className="text-[11px] text-muted-foreground">{t('TimelineHelp')}</p>
                                         </div>
-                                        <Switch checked={timelineSliderEnabled} onCheckedChange={onTimelineSliderEnabledChange} />
+                                        <Switch aria-label={t('EnableTimeline')} checked={timelineSliderEnabled} onCheckedChange={onTimelineSliderEnabledChange} />
                                     </div>
                                 ) : (
                                     <div className="space-y-0.5">
-                                        <p className="text-xs font-medium">Timeline slider unavailable</p>
-                                        <p className="text-[11px] text-muted-foreground">This chart type does not support DataZoom timeline.</p>
+                                        <p className="text-xs font-medium">{t('TimelineUnavailable')}</p>
+                                        <p className="text-[11px] text-muted-foreground">{t('TimelineUnsupported')}</p>
                                     </div>
                                 )}
                             </PopoverContent>
@@ -139,14 +141,14 @@ export function ChartControlBar(props: {
                                             type="button"
                                             size="icon"
                                             variant="ghost"
-                                            aria-label="More chart actions"
+                                            aria-label={t('MoreActions')}
                                             className="h-6 w-6 cursor-pointer text-muted-foreground hover:text-foreground"
                                         >
                                             <EllipsisVertical className="h-3.5 w-3.5" />
                                         </Button>
                                     </DropdownMenuTrigger>
                                 </TooltipTrigger>
-                                <TooltipContent side="top">More</TooltipContent>
+                                <TooltipContent side="top">{t('More')}</TooltipContent>
                             </Tooltip>
                             <DropdownMenuContent align="end">
                                 {quickControls && (
@@ -158,18 +160,18 @@ export function ChartControlBar(props: {
                                 {onSaveArtifact && saveArtifactPlacement === 'menu' ? (
                                     <DropdownMenuItem onSelect={onSaveArtifact}>
                                         <Archive />
-                                        Save to Artifacts
+                                        {t('SaveArtifact')}
                                     </DropdownMenuItem>
                                 ) : null}
                                 <DropdownMenuSub>
                                     <DropdownMenuSubTrigger>
                                         <Download />
-                                        Download
+                                        {t('Download')}
                                     </DropdownMenuSubTrigger>
                                     <DropdownMenuSubContent>
                                         <DropdownMenuItem onSelect={onCopyPng} disabled={!canExportChart}>
                                             <Copy />
-                                            Copy PNG
+                                            {t('CopyPng')}
                                         </DropdownMenuItem>
                                         <DropdownMenuItem onSelect={onExportPng} disabled={!canExportChart}>
                                             <FileImage />
@@ -183,7 +185,7 @@ export function ChartControlBar(props: {
                                 </DropdownMenuSub>
                                 <DropdownMenuItem onSelect={onResetAuto} disabled={chartStateIsAuto}>
                                     <RotateCcw />
-                                    Reset chart
+                                    {t('ResetChart')}
                                 </DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>

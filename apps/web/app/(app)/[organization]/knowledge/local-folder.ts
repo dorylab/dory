@@ -68,14 +68,16 @@ export async function readDirectory(handle?: DirectoryHandle): Promise<LocalTree
     };
 }
 
-export async function readDirectoryInput(list: File[]): Promise<LocalTree> {
+type TranslateFolderError = (key: 'Errors.ReadableDirectory' | 'Errors.SingleDirectory' | 'Errors.DirectoryLimit' | 'Errors.LocalSyncLimit') => string;
+
+export async function readDirectoryInput(list: File[], t: TranslateFolderError): Promise<LocalTree> {
     const name = list[0]?.webkitRelativePath.split('/')[0];
-    if (!name) throw new Error('Select a readable directory.');
+    if (!name) throw new Error(t('Errors.ReadableDirectory'));
     const children = new Map<string, SyncEntry[]>();
     const directories = new Set<string>();
     const files = new Map<string, File>();
     for (const file of list) {
-        if (!file.webkitRelativePath.startsWith(name + '/')) throw new Error('Select a single directory.');
+        if (!file.webkitRelativePath.startsWith(name + '/')) throw new Error(t('Errors.SingleDirectory'));
         let parent = '';
         const parts = file.webkitRelativePath.slice(name.length + 1).split('/');
         for (const [i, part] of parts.entries()) {
@@ -94,7 +96,7 @@ export async function readDirectoryInput(list: File[]): Promise<LocalTree> {
     return { name, list: async parent => children.get(parent) ?? [], file: async path => files.get(path)! };
 }
 
-export async function readLocalSnapshot(tree: LocalTree, rules: SyncRule[]): Promise<FolderSelection> {
+export async function readLocalSnapshot(tree: LocalTree, rules: SyncRule[], t: TranslateFolderError): Promise<FolderSelection> {
     const index = selectionIndex(rules);
     const directories: string[] = [];
     const files: FolderSelection['files'] = [];
@@ -104,14 +106,13 @@ export async function readLocalSnapshot(tree: LocalTree, rules: SyncRule[]): Pro
         for (const entry of await tree.list(parent)) {
             const included = index.included(entry.id, pathAncestors(entry.id), entry.kind);
             if (entry.kind === 'folder' && (included || index.includedBranches.has(entry.id))) {
-                if (directories.length >= 10000) throw new Error('Folder exceeds the 10,000 directory limit.');
+                if (directories.length >= 10000) throw new Error(t('Errors.DirectoryLimit'));
                 directories.push(entry.id);
                 pending.push(entry.id);
             } else if (entry.kind === 'file' && included) {
                 const file = await tree.file(entry.id);
                 bytes += file.size;
-                if (bytes > 50_000_000 || file.size > 10_000_000 || files.length >= 5000)
-                    throw new Error('Folder exceeds the sync limit (5,000 files, 10 MB per file, 50 MB total).');
+                if (bytes > 50_000_000 || file.size > 10_000_000 || files.length >= 5000) throw new Error(t('Errors.LocalSyncLimit'));
                 files.push({ path: entry.id, contentText: await file.text() });
             }
         }
