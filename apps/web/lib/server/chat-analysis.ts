@@ -213,7 +213,10 @@ export function createChatAnalysis(options: {
         const sql = definitions.find(item => item.name === 'dory_run_readonly_sql')!;
         tools.sqlRunner = tool({
             description: 'Execute a read-only query on one explicitly selected data source. Never join different connections. Returns saved Artifact IDs for reports.',
-            inputSchema: sql.inputSchema instanceof z.ZodObject ? sql.inputSchema.omit({ workId: true, externalSessionId: true, requestId: true }) : sql.inputSchema,
+            inputSchema:
+                sql.inputSchema instanceof z.ZodObject
+                    ? sql.inputSchema.omit({ workId: true, externalSessionId: true, requestId: true, ...(scopedConnection ? { connectionId: true as const } : {}) })
+                    : sql.inputSchema,
             execute: (input, call) => execute('dory_run_readonly_sql', input, call),
         });
     } else if (options.connectionId) {
@@ -349,6 +352,18 @@ export function createChatAnalysis(options: {
     }
     return {
         tools,
+        async readInitialKnowledge(ref: string) {
+            const input = { ref };
+            const toolCallId = options.requestId;
+            const part = { type: 'tool-read_asset' as const, toolCallId, input };
+            try {
+                const output = await execute('dory_read_asset', input, { toolCallId });
+                return { ...part, state: 'output-available' as const, output: { ok: !isCheckpointControl(output), ...asRecord(output) } };
+            } catch (error) {
+                options.signal.throwIfAborted();
+                return { ...part, state: 'output-error' as const, errorText: error instanceof Error ? error.message : String(error) };
+            }
+        },
         inspectCheckpoint: async () => (await checkpoint()).inspect(),
         invalidProgress: async () => (await checkpoint()).publish({}),
         recordToolInputError: async (call: { toolName: string; toolCallId: string; input: string }, error: unknown) => {

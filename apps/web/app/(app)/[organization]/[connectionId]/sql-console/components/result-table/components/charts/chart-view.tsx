@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 
 import { ChartConfig } from '@/registry/new-york-v4/ui/chart';
@@ -58,6 +59,7 @@ export function ChartView(props: {
         saveArtifactDisabled,
         saveArtifactPlacement,
     } = props;
+    const t = useTranslations('DoryUI.ChartResult');
     const chartRootRef = React.useRef<HTMLDivElement | null>(null);
 
     const downloadBlob = React.useCallback((blob: Blob, filename: string) => {
@@ -222,13 +224,13 @@ export function ChartView(props: {
                     'image/png': pngBlob,
                 }),
             ]);
-            toast.success('PNG copied to clipboard');
+            toast.success(t('PngCopied'));
         } catch {
             // Ignore copy failures when clipboard APIs are unavailable or blocked.
         } finally {
             URL.revokeObjectURL(objectUrl);
         }
-    }, [getSerializedSvg]);
+    }, [getSerializedSvg, t]);
 
     return (
         <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto rounded-lg bg-muted/10">

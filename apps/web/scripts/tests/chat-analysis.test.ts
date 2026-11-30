@@ -175,7 +175,7 @@ test('built-in analysis closes the Knowledge → SQL → chart → Findings loop
         asset,
         content: { definition: 'SUM(amount - refunded_amount)', checkedAt: new Date('2026-10-23T00:00:00Z') },
         relatedRefs: [],
-        citation: { ref: asset.ref, title: asset.title, revision: 'v1', deepLink: asset.deepLink },
+        citation: { markdown: `[${asset.title}](${asset.deepLink})`, ref: asset.ref, title: asset.title, revision: 'v1', deepLink: asset.deepLink },
     }));
     let sqlCalls = 0;
     let failNextSql = false;
@@ -223,13 +223,18 @@ test('built-in analysis closes the Knowledge → SQL → chart → Findings loop
         const work = await f.start('turn-1');
         const analysis = f.makeAnalysis('turn-1');
         assert.match(JSON.stringify(await analysis.tools.search_assets!.execute!({ query: '月度净收入与订单数' }, call('knowledge-search'))), /net-revenue/);
+        const initialRead = await analysis.readInitialKnowledge(asset.ref);
+        if (initialRead.state === 'output-error') assert.fail(initialRead.errorText);
         let step = 0;
         const answer = 'February net revenue was 160,000; orders were 350. Revenue fell from January. Currency is not established.';
         const model = new MockLanguageModelV4({
-            doGenerate: async (): Promise<LanguageModelV4GenerateResult> => {
+            doGenerate: async options => {
+                if (step === 0) {
+                    assert.ok(options.tools?.some(tool => tool.name === 'sqlRunner'));
+                    assert.match(JSON.stringify(options.prompt.at(-1)), /SUM\(amount - refunded_amount\)/);
+                }
                 const outputs = await f.database.select().from(schema.artifacts);
                 const actions = [
-                    ['read_asset', { ref: asset.ref }],
                     ['sqlRunner', { sql: 'SELECT month, revenue, orders FROM monthly', database: 'main' }],
                     ['chartBuilder', { chartType: 'line', xKey: 'month', yKeys: [{ key: 'revenue' }] }],
                     [
@@ -249,7 +254,7 @@ test('built-in analysis closes the Knowledge → SQL → chart → Findings loop
                     finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
                     usage,
                     warnings: [],
-                };
+                } satisfies LanguageModelV4GenerateResult;
             },
         });
         const agent = buildDoryChatAgent({
@@ -276,9 +281,13 @@ test('built-in analysis closes the Knowledge → SQL → chart → Findings loop
         };
         const stream = await createAgentUIStream({
             agent,
-            uiMessages: [{ id: 'question', role: 'user', parts: [{ type: 'text', text: 'Analyze monthly revenue' }] }],
+            uiMessages: [
+                { id: 'question', role: 'user', parts: [{ type: 'text', text: 'Analyze monthly revenue' }] },
+                { id: 'msg_turn-1', role: 'assistant', parts: [initialRead] },
+            ],
             generateMessageId: () => 'msg_turn-1',
             onEnd: async event => {
+                assert.deepEqual(event.responseMessage.parts[0], initialRead);
                 await f.chat.appendMessage({
                     ...scope,
                     sessionId: 'chat',
@@ -298,8 +307,8 @@ test('built-in analysis closes the Knowledge → SQL → chart → Findings loop
         for await (const chunk of stream) chunks.push(chunk);
         assert.ok(chunks.some(chunk => chunk.type === 'tool-output-available'));
         assert.ok(!chunks.some(chunk => chunk.type === 'error'));
-        assert.equal(step, 4, 'chart generation must not stop the loop');
-        const chartOutput = chunks.find(chunk => chunk.type === 'tool-output-available' && chunk.toolCallId === 'call-3');
+        assert.equal(step, 3, 'chart generation must not stop the loop');
+        const chartOutput = chunks.find(chunk => chunk.type === 'tool-output-available' && chunk.toolCallId === 'call-2');
         assert.ok(chartOutput && chartOutput.type === 'tool-output-available');
         assert.deepEqual((chartOutput.output as { data: unknown[] }).data, [
             { month: '2026-01', revenue: 180000, orders: 400 },
@@ -324,10 +333,10 @@ test('built-in analysis closes the Knowledge → SQL → chart → Findings loop
         const events = await f.works.listEvents({ ...scope, workId: work.workId });
         assert.equal(events.find(event => event.toolName === 'dory_search_assets')?.inputSummary?.activitySource, 'tool');
         for (const [toolName, toolCallId] of [
-            ['dory_read_asset', 'call-1'],
-            ['dory_run_readonly_sql', 'call-2'],
-            ['chartBuilder', 'call-3'],
-            ['dory_finish_work', 'call-4'],
+            ['dory_read_asset', 'turn-1'],
+            ['dory_run_readonly_sql', 'call-1'],
+            ['chartBuilder', 'call-2'],
+            ['dory_finish_work', 'call-3'],
         ]) {
             assert.equal(events.find(event => event.toolName === toolName)?.inputSummary?.toolCallId, toolCallId);
         }
@@ -992,7 +1001,7 @@ test('SDK monthly analysis advances from three schema actions to SQL with host-o
             // Reproduce the erroneous ID from the original session. It is no longer
             // part of the SDK schema and cannot override the host's current ID.
             { toolName: 'publishProgress', input: { ...progress, checkpointId: 'monthly:2' } },
-            { toolName: 'sqlRunner', input: { connectionId: 'connection', database: 'main', sql: 'SELECT COUNT(order_id) AS orders FROM orders' } },
+            { toolName: 'sqlRunner', input: { database: 'main', sql: 'SELECT COUNT(order_id) AS orders FROM orders' } },
         ];
         let step = 0;
         const agent = buildDoryChatAgent({

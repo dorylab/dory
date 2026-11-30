@@ -8,6 +8,8 @@ import { selectionIndex, selectionShrank, toggleSelection, type SyncEntry, type 
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Checkbox } from '@/registry/new-york-v4/ui/checkbox';
 
+import { useConnectorError } from './use-connector-error';
+
 type Props = {
     rootName: string;
     list: (parent: string, signal: AbortSignal) => Promise<SyncEntry[]>;
@@ -96,6 +98,7 @@ function TreeRow(props: RowProps) {
 
 function TreeChildren(props: RowProps & { groupId: string }) {
     const { entry, ancestors, groupId } = props;
+    const connectorError = useConnectorError();
     const t = useTranslations('Knowledge.Connections');
     const children = useQuery({
         queryKey: ['knowledge-sync-tree', props.cacheId, entry.id],
@@ -121,7 +124,7 @@ function TreeChildren(props: RowProps & { groupId: string }) {
             {children.isError && (
                 <div className="px-4 py-2 text-sm">
                     <p role="alert" className="break-words text-destructive">
-                        {children.error.message}
+                        {connectorError(children.error)}
                     </p>
                     <Button type="button" variant="outline" size="sm" disabled={children.isFetching} onClick={() => void children.refetch()}>
                         {t('RetryDriveFolders')}

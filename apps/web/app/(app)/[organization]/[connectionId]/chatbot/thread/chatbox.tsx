@@ -504,6 +504,8 @@ const ChatBotComp = ({
                                 status={status}
                                 mode={mode}
                                 onCopySql={handleCopySql}
+                                onSelectSuggestion={text => void submitPrompt({ text, files: [] })}
+                                suggestionsDisabled={busy || editingReport}
                                 onManualExecute={handleManualExecute}
                                 onExecuteAction={onExecuteAction}
                                 onOpenReport={(id, revision) => {

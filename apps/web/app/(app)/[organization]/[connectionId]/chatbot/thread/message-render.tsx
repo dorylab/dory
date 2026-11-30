@@ -21,6 +21,7 @@ import { SqlResultBody, SqlStatementBlock } from '@/components/@dory/ui/ai/sql-r
 import { SqlResultManualExecutionMode, SqlResultPart } from '@/components/@dory/ui/ai/sql-result/type';
 import { buildAutoChartFromSql } from '@/components/@dory/ui/ai/utils/auto-charts';
 import { ChatCompletionCard } from '@/components/agent-runs/chat-completion';
+import { ChatAnswer } from '@/components/agent-runs/chat-answer';
 import { ChatAnalysisProcess, ChatRunActivity, ChatTimeline } from '@/components/agent-runs/chat-run-activity';
 import { type ChatMessageToolRow } from '@/components/agent-runs/chat-tool-activity';
 import { Message, MessageContent, MessageResponse } from '@/components/ai-elements/message';
@@ -69,6 +70,8 @@ type MessageRendererProps = {
     onManualExecute?: (payload: { sql: string; database: string | null; mode?: SqlResultManualExecutionMode }) => void;
 
     showRunLinks?: boolean;
+    onSelectSuggestion: (text: string) => void;
+    suggestionsDisabled: boolean;
     onContinue?: (messageId: string) => void;
     onOpenReport?: (documentId: string, revision?: number) => void;
     mode?: ChatMode;
@@ -87,6 +90,8 @@ const MessageRenderer = ({
     mode = 'global',
     onExecuteAction,
     showRunLinks = true,
+    onSelectSuggestion,
+    suggestionsDisabled,
     onContinue,
     onOpenReport,
 }: MessageRendererProps) => {
@@ -243,7 +248,7 @@ const MessageRenderer = ({
             );
         }
 
-        return <MessageResponse key={key}>{displayText}</MessageResponse>;
+        return <ChatAnswer key={key} text={displayText} onSelect={onSelectSuggestion} disabled={suggestionsDisabled} />;
     };
     const renderSources = (key: string) => {
         if (sourceParts.length === 0 || didRenderSources) return null;
@@ -621,6 +626,7 @@ const MessageRenderer = ({
                             tools={toolRows}
                             timeline={timeline}
                             answer={contentItems}
+                            renderFinalText={text => renderTextPart(text, `${message.id}-final-progress`)}
                             inlineResults={hasInlineCharts}
                             hasCompletion={Boolean(completion)}
                             responseError={getAssistantResponseError(message)}

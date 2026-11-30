@@ -249,6 +249,53 @@ async function expandActionGroups(page: Page) {
     }
 }
 
+test('a saved chat without run history can send a suggested follow-up', async ({ page }) => {
+    await openAnalysis(page);
+    await page.unroute('**/api/chat/run-activity*');
+    const question = '想对比百度 vs 阿里/腾讯 2024 年 Q2 盈利能力？';
+    const suggestion = `🆚 ${question} → 支持多公司横向分析；`;
+    await page.route('**/api/chat/session/*', route =>
+        route.fulfill({
+            json: {
+                code: 0,
+                data: {
+                    session,
+                    messages: [
+                        {
+                            id: 'historical-answer',
+                            role: 'assistant',
+                            metadata: { agentRunId: 'absent-historical-run', requestId: 'historical-turn' },
+                            parts: [
+                                { type: 'reasoning', text: 'Read the financial statements.' },
+                                { type: 'text', text: `### 结果\n- 普通列表项\n\n### 下一步行动建议（请直接选择）：\n- 🆚 **${question}** → 支持多公司横向分析；\n- 比较两家公司` },
+                            ],
+                        },
+                    ],
+                },
+            },
+        }),
+    );
+    const activity = page.waitForResponse(response => response.url().includes('/api/chat/run-activity?workId=absent-historical-run'));
+    await page.reload();
+    expect((await activity).status()).toBe(200);
+    const process = page.getByTestId('chat-analysis-process');
+    await process.locator('summary').first().click();
+    await expect(process).not.toContainText('Could not load analysis activity');
+    await expect(page.getByRole('link', { name: 'View Agent Run' })).toHaveCount(0);
+    await expect(page.getByText('普通列表项', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '普通列表项' })).toHaveCount(0);
+
+    await page.route('**/api/chat', route => route.fulfill({ contentType: 'text/event-stream', body: 'data: [DONE]\n\n' }));
+    const sent = page.waitForRequest(request => request.url().endsWith('/api/chat') && request.method() === 'POST');
+    await page.getByRole('button', { name: suggestion }).click();
+    const payload = (await sent).postDataJSON();
+    expect(payload.chatId).toBe(session.id);
+    expect(payload.connectionId).toBe(connection.connection.id);
+    const prompt = '我想对比百度 vs 阿里/腾讯 2024 年 Q2 盈利能力。';
+    expect(payload.messages.at(-1).parts[0].text).toBe(prompt);
+    await expect(page.getByText(prompt, { exact: true })).toBeVisible();
+});
+
 test('chat replays Knowledge activities and the saved final answer after refresh', async ({ page, appErrors }, testInfo) => {
     await openAnalysis(page);
     await expect(page.getByText(answer, { exact: true })).toBeVisible();

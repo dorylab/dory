@@ -23,6 +23,7 @@ import { type ChartConfig } from '@/registry/new-york-v4/ui/chart';
 
 import { buildEqualsFilterFromCell } from '../../vtable/filter';
 import { type ColumnFilter } from '../../vtable/type';
+import { localizeChartMetric, chartEmptyMessage } from '@/components/charts/result-chart-labels';
 import { ChartQuickControls } from './chart-quick-controls';
 import { ChartView } from './chart-view';
 import { type AggregatedChartData, ALL_SERIES_KEY, CHART_COLOR_PRESETS, type ChartRow, type ChartState, NONE_VALUE } from '@/components/charts/chart-shared';
@@ -119,7 +120,7 @@ function WorkspaceChartView(props: ChartsProps) {
     }, [autoChartProfile.columnNames, columnsRaw, rows]);
     const suggestedState = autoChartProfile.chartState;
     const selected = presentationOnly ? initialState : committed;
-    const metricOptions = autoChartProfile.metricOptions;
+    const metricOptions = useMemo(() => autoChartProfile.metricOptions.map(metric => localizeChartMetric(metric, t)), [autoChartProfile.metricOptions, t]);
     const chartType = selected?.chartType ?? suggestedState.chartType;
     const effectiveXKey = selected?.xKey && columnNames.includes(selected.xKey) ? selected.xKey : suggestedState.xKey;
     const selectedMetric = metricOptions.find(option => option.key === (selected?.yKey ?? suggestedState.yKey)) ?? metricOptions[0];
@@ -201,23 +202,20 @@ function WorkspaceChartView(props: ChartsProps) {
         return isDark ? activeColorPreset.colors.dark : activeColorPreset.colors.light;
     }, [activeColorPreset, resolvedTheme]);
 
+    const effectiveYLabel =
+        chartType === 'histogram' ? t('Count') : chartType === 'scatter' && numericX && selectedMetric?.column ? selectedMetric.column : (selectedMetric?.label ?? effectiveYKey);
     const chartConfig = useMemo<ChartConfig>(() => {
         const config: ChartConfig = {};
 
         aggregated.series.forEach((series, index) => {
             config[series.key] = {
-                label:
-                    effectiveGroupKey === NONE_VALUE && chartState.metricLabel
-                        ? chartState.metricLabel
-                        : series.label === ALL_SERIES_KEY
-                          ? (selectedMetric?.label ?? 'Value')
-                          : series.label,
+                label: effectiveGroupKey === NONE_VALUE && chartState.metricLabel ? chartState.metricLabel : series.key === ALL_SERIES_KEY ? effectiveYLabel : series.label,
                 color: chartColors[index % chartColors.length],
             };
         });
 
         return config;
-    }, [aggregated.series, chartColors, selectedMetric, effectiveGroupKey, chartState.metricLabel]);
+    }, [aggregated.series, chartColors, effectiveYLabel, effectiveGroupKey, chartState.metricLabel]);
 
     const handleChartFilter = (filters: ResultAutoChartFilterSpec[], mode?: ChartApplyMode) => {
         if (!onApplyFilters) {
@@ -301,12 +299,12 @@ function WorkspaceChartView(props: ChartsProps) {
                     }
                     onEdit={() => setEditing(true)}
                     effectiveXKey={effectiveXKey}
-                    effectiveYLabel={selectedMetric?.label ?? effectiveYKey}
+                    effectiveYLabel={effectiveYLabel}
                     effectiveGroupKey={effectiveGroupKey}
                     chartColors={chartColors}
                     aggregated={aggregated}
                     chartConfig={chartConfig}
-                    emptyMessage={remote.error?.message ?? emptyMessage}
+                    emptyMessage={remote.error?.message ?? chartEmptyMessage(emptyMessage, t)}
                     timelineSliderEnabled={timelineSliderEnabled}
                     onApplyChartFilter={handleChartFilter}
                     onTimelineSliderEnabledChange={setTimelineSliderEnabled}

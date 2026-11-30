@@ -13,6 +13,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { hasDirectoryPicker, readDirectory, readDirectoryInput, rememberedDirectory, saveDirectoryHandle, readLocalSnapshot, type LocalTree } from './local-folder';
 import type { KnowledgeConnectorView } from './linear-connector-dialog';
 
+import { useConnectorError } from './use-connector-error';
+
 type Props = { organization: string; knowledgeModelId: string; onClose: () => void; onConnected: () => void };
 
 export function LocalFolderDialog({
@@ -24,6 +26,7 @@ export function LocalFolderDialog({
     onConnected,
 }: Props & { syncOnly?: boolean; connector?: Extract<KnowledgeConnectorView, { provider: 'local' }> }) {
     const t = useTranslations('Knowledge.Connections');
+    const connectorError = useConnectorError();
     const input = useRef<HTMLInputElement>(null);
     const previous = connector ? (connector.syncSelection ?? wholeFolder) : undefined;
     const [rules, setRules] = useState<SyncRule[]>(previous ?? []);
@@ -48,7 +51,7 @@ export function LocalFolderDialog({
     const sync = useMutation({
         mutationFn: async () => {
             if (!tree) throw new Error(t('ChooseFolder'));
-            const data = await readLocalSnapshot(tree, rules);
+            const data = await readLocalSnapshot(tree, rules, t);
             if (connector && data.name !== connector.displayName) throw new Error(t('WrongFolder', { name: connector.displayName }));
             const { id } = await executeActionClient<{ id: string }>(
                 'knowledge.syncLocalFolder',
@@ -70,6 +73,7 @@ export function LocalFolderDialog({
             if (connector && ['NotAllowedError', 'NotFoundError'].includes(error.name)) void saved.refetch();
         },
     });
+    const error = choose.error ?? sync.error;
     return (
         <Dialog open onOpenChange={v => !v && !sync.isPending && onClose()}>
             <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
@@ -86,12 +90,12 @@ export function LocalFolderDialog({
                     onChange={e => {
                         const files = Array.from(e.target.files ?? []);
                         e.target.value = '';
-                        if (files.length) choose.mutate(readDirectoryInput(files));
+                        if (files.length) choose.mutate(readDirectoryInput(files, t));
                     }}
                 />
-                {(choose.error ?? sync.error) && (choose.error ?? sync.error)?.name !== 'AbortError' && (
+                {error && error.name !== 'AbortError' && (
                     <p role="alert" className="text-sm text-destructive">
-                        {(choose.error ?? sync.error)?.message}
+                        {connectorError(error)}
                     </p>
                 )}
                 {tree && !syncOnly && (
@@ -128,6 +132,7 @@ export function DriveFolderDialog({
     connector,
 }: Props & { connector?: Extract<KnowledgeConnectorView, { provider: 'drive' }> }) {
     const t = useTranslations('Knowledge.Connections');
+    const connectorError = useConnectorError();
     const [draft, setRules] = useState<SyncRule[]>();
     const rootId = connector?.driveFolderId ?? 'root';
     const reconnectOnly = Boolean(connector && !connector.canEditScope);
@@ -223,7 +228,7 @@ export function DriveFolderDialog({
                             (scope.isError ? (
                                 <div>
                                     <p role="alert" className="text-sm text-destructive">
-                                        {scope.error.message}
+                                        {connectorError(scope.error)}
                                     </p>
                                     <Button variant="outline" size="sm" onClick={() => void scope.refetch()}>
                                         {t('RetryDriveFolders')}
@@ -282,7 +287,7 @@ export function DriveFolderDialog({
                 )}
                 {error && (
                     <p role="alert" className="text-sm text-destructive">
-                        {error.message}
+                        {connectorError(error)}
                     </p>
                 )}
             </DialogContent>

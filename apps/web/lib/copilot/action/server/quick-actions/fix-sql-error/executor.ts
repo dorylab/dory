@@ -5,6 +5,7 @@ import { buildFixSqlErrorPrompt } from '@/lib/ai/prompts';
 import { FixSqlErrorOutputSchema } from './schema';
 import { isMissingAiEnvError, runLLMJson } from '../../llm-json';
 import { ActionContext, ActionResult } from '../../../types';
+import { copilotErrorMessage } from '../../copilot-error-message';
 import { translate } from '@dory/i18n/translate';
 import { routing } from '@dory/i18n/routing';
 
@@ -48,13 +49,13 @@ export async function executeFixSqlError(ctx: ActionContext): Promise<ActionResu
             fixedSql,
             risk: changed ? out.risk : 'high',
         };
-    } catch (e: any) {
+    } catch (e) {
         if (isMissingAiEnvError(e)) {
             throw e;
         }
         return {
             title: translate(locale, 'SqlConsole.Copilot.ActionResults.FixSqlError.FailedTitle'),
-            explanation: translate(locale, 'SqlConsole.Copilot.ActionResults.FixSqlError.FailedDescription', { message: e?.message ?? 'unknown error' }),
+            explanation: translate(locale, 'SqlConsole.Copilot.ActionResults.FixSqlError.FailedDescription', { message: copilotErrorMessage(e, locale) }),
             fixedSql: ctx.sql,
             risk: 'high',
         };

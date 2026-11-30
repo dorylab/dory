@@ -27,6 +27,7 @@ import { toast } from 'sonner';
 import { executeActionClient } from '@/lib/actions/client';
 
 import { wholeFolder, type SyncRule, type SyncEntry } from '@dory/shared/utils/knowledge-sync-selection';
+import { useConnectorError } from './use-connector-error';
 import { SyncSelectionTree } from './sync-selection-tree';
 import { knowledgeSourceDisplayName } from './knowledge-source-display';
 import type { KnowledgeConnectorView } from './linear-connector-dialog';
@@ -302,7 +303,8 @@ export function SourceViewer({
     const summary = 'updatedAt' in initialSource ? initialSource : undefined;
     const detail = useQuery({
         queryKey: [...knowledgeSourcesKey(knowledgeModelId), initialSource.id, summary?.updatedAt, 'viewer'],
-        queryFn: () => executeActionClient<KnowledgeSource>('knowledge.getKnowledgeSource', { knowledgeModelId, id: initialSource.id, viewed: true }, { organizationId: organization }),
+        queryFn: () =>
+            executeActionClient<KnowledgeSource>('knowledge.getKnowledgeSource', { knowledgeModelId, id: initialSource.id, viewed: true }, { organizationId: organization }),
         refetchOnMount: 'always',
         retry: false,
     });
@@ -633,6 +635,7 @@ export function GitHubConnectorDialog({
     connectionState: string;
     onConnected: () => void;
 }) {
+    const connectorError = useConnectorError();
     const t = useTranslations('Knowledge.KnowledgeSources');
     const [repositoryId, setRepositoryId] = useState('');
     const previous = connector ? (connector.syncSelection ?? wholeFolder) : undefined;
@@ -691,9 +694,10 @@ export function GitHubConnectorDialog({
             onConnected();
             onOpenChange(false);
         },
-        onError: error => toast.error(error instanceof Error ? error.message : t('GitHubCreateFailed')),
+        onError: error => toast.error(error instanceof Error ? connectorError(error) : t('GitHubCreateFailed')),
     });
 
+    const loadError = setup.error ?? repositories.error;
     const hasInstallation = Boolean(connector || (installationId && connectionState));
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -704,6 +708,11 @@ export function GitHubConnectorDialog({
                     </DialogTitle>
                     <DialogDescription>{t('GitHubDescription')}</DialogDescription>
                 </DialogHeader>
+                {loadError && (
+                    <p role="alert" className="text-sm text-destructive">
+                        {connectorError(loadError)}
+                    </p>
+                )}
                 {setup.isLoading ? <div className="h-28 animate-pulse rounded-md bg-muted" /> : null}
                 {setup.data && !setup.data.configured ? (
                     <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">

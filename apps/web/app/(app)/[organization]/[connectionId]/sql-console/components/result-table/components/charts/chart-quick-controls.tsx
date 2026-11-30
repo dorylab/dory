@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Check, ChevronsUpDown } from 'lucide-react';
-import type { ResultAutoChartMetricOption } from '@dory/analysis/core/result-chart-profile';
+import type { LocalizedChartMetric } from '@/components/charts/result-chart-labels';
 import { CHART_TYPES, type ChartPresentation } from '@dory/shared/types/chat-chart';
 import { chartFieldMapping, multiSeries } from '@/components/charts/chart-field-mapping';
 import { NONE_VALUE } from '@/components/charts/chart-shared';
@@ -69,21 +69,14 @@ function ChartCombobox(props: { label: string; value: string; onValueChange: (va
     );
 }
 
-function MetricComboboxSubmenu(props: {
-    value: string;
-    columnNames: string[];
-    metricOptions: ResultAutoChartMetricOption[];
-    onValueChange: (value: string) => void;
-    disabled?: boolean;
-}) {
+function MetricComboboxSubmenu(props: { value: string; columnNames: string[]; metricOptions: LocalizedChartMetric[]; onValueChange: (value: string) => void; disabled?: boolean }) {
     const { value, columnNames, metricOptions, onValueChange, disabled = false } = props;
     const t = useTranslations('DoryUI');
-    const metricLabel = (option: ResultAutoChartMetricOption) => (option.kind === 'count' ? t('ChartResult.Count') : t(`ChartResult.Aggregations.${option.kind}`));
     const standaloneOptions = metricOptions
         .filter(option => !option.column)
         .map<ComboboxSubmenuOption>(option => ({
             value: option.key,
-            label: metricLabel(option),
+            label: option.aggregation,
             keywords: [option.key, option.label],
         }));
 
@@ -93,8 +86,8 @@ function MetricComboboxSubmenu(props: {
                 .filter(option => option.column === columnName)
                 .map<ComboboxSubmenuOption>(option => ({
                     value: option.key,
-                    label: metricLabel(option),
-                    keywords: [option.key, option.label, metricLabel(option)],
+                    label: option.aggregation,
+                    keywords: [option.key, option.label, option.aggregation],
                 }));
 
             if (children.length === 0) {
@@ -114,6 +107,7 @@ function MetricComboboxSubmenu(props: {
         <ComboboxSubmenu
             label="Y"
             value={value}
+            selectedLabel={metricOptions.find(option => option.key === value)?.label}
             standaloneOptions={standaloneOptions}
             groupOptions={groupOptions}
             onValueChange={onValueChange}
@@ -137,7 +131,7 @@ export function ChartQuickControls({
     chart: ChartPresentation;
     columns: string[];
     numericColumns: string[];
-    metrics: ResultAutoChartMetricOption[];
+    metrics: LocalizedChartMetric[];
     onChange: (next: ChartPresentation) => void;
 }) {
     const t = useTranslations('DoryUI.ChartResult');

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { translate } from '@dory/i18n/translate';
 import { pathAncestors, selectionIndex, selectionShrank, toggleSelection, wholeFolder, type SyncEntry } from '@dory/shared/utils/knowledge-sync-selection';
 import { readLocalSnapshot, type LocalTree } from '../../app/(app)/[organization]/knowledge/local-folder';
 
@@ -26,7 +27,7 @@ test('local sync reads content only for included files, including future sibling
             return new File(['# test'], path);
         },
     };
-    const snapshot = await readLocalSnapshot(tree, rules);
+    const snapshot = await readLocalSnapshot(tree, rules, key => translate('en', `Knowledge.Connections.${key}`));
     assert.deepEqual(read, ['future.md', 'drafts/public.md']);
     assert.deepEqual(listed, ['', 'drafts']);
     assert.deepEqual(snapshot.directories, ['drafts']);

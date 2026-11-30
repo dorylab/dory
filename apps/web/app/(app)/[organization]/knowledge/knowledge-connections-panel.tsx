@@ -18,6 +18,8 @@ import { providers, type Provider } from './document-directory';
 import { SourceLogo } from './source-logo';
 import { saveDirectoryHandle } from './local-folder';
 
+import { useConnectorError } from './use-connector-error';
+
 const brands = { github: 'GitHub', linear: 'Linear', drive: 'Google Drive' };
 const parsers = {
     source: parseAsString,
@@ -48,6 +50,7 @@ export function KnowledgeSourcesPanel({
 }) {
     const locale = useLocale();
     const t = useTranslations('Knowledge.Connections');
+    const connectorError = useConnectorError();
     const sources = useTranslations('Knowledge.KnowledgeSources');
     const client = useQueryClient();
     const [url, setUrl] = useQueryStates(parsers);
@@ -93,7 +96,7 @@ export function KnowledgeSourcesPanel({
             void refresh();
             toast.success(sources('ConnectorSyncQueued'));
         },
-        onError: e => toast.error(e.message),
+        onError: e => toast.error(connectorError(e)),
     });
     const disconnect = useMutation({
         mutationFn: (id: string) => executeActionClient('knowledge.deleteConnector', { connectorId: id }, { ...options, confirmationToken: 'knowledge.deleteConnector' }),
@@ -103,7 +106,7 @@ export function KnowledgeSourcesPanel({
             onDone?.();
             void refresh();
         },
-        onError: e => toast.error(e.message),
+        onError: e => toast.error(connectorError(e)),
     });
     const label = (provider: Provider) => (provider === 'local' ? t('Local') : brands[provider]);
     const rows = (connections.data?.connectors ?? [])
@@ -137,7 +140,7 @@ export function KnowledgeSourcesPanel({
                         ? sources('GitHubLastSynced', { date: new Date(c.lastSyncedAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }) })
                         : sources('GitHubNotSynced')}
                 </p>
-                {c.lastError && <p className="text-sm text-destructive [overflow-wrap:anywhere]">{c.lastError}</p>}
+                {c.lastError && <p className="text-sm text-destructive [overflow-wrap:anywhere]">{connectorError(c.lastError)}</p>}
             </div>
         );
     }

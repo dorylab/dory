@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { useLocale } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import type { ChartOptions } from '@dory/shared/types/chat-chart';
 import { formatChartNumber, chartNumber } from '@dory/shared/utils/chat-chart';
 import { Area, AreaChart, Bar, BarChart, Brush, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, Scatter, ScatterChart, XAxis, YAxis } from 'recharts';
@@ -59,6 +59,7 @@ export function ChartCanvas(props: {
         onApplyChartFilter,
     } = props;
     const locale = useLocale();
+    const t = useTranslations('DoryUI.ChartResult');
     const options = props.options;
     const formatValue = (value: unknown, compact = false) =>
         props.formatValues || options?.valueFormat ? formatChartNumber(value, options?.valueFormat, locale, compact) : (chartNumber(value)?.toLocaleString(locale) ?? '—');
@@ -241,10 +242,10 @@ export function ChartCanvas(props: {
                 <div ref={chartRootRef} className={cn('flex h-full w-full min-w-0 flex-col', chartType === 'heatmap' ? 'min-h-0' : 'min-h-[220px]')}>
                     {timelineSliderEnabled && supportsTimeline ? (
                         <div className="flex items-center justify-between gap-2 pb-1">
-                            <span className="text-[11px] text-muted-foreground">DataZoom timeline</span>
+                            <span className="text-[11px] text-muted-foreground">{t('Timeline')}</span>
                             <div className="flex gap-2">
                                 <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => setBrushSelection(null)} disabled={!isZoomed}>
-                                    Reset Zoom
+                                    {t('ResetZoom')}
                                 </Button>
                                 <Button
                                     type="button"
@@ -259,12 +260,12 @@ export function ChartCanvas(props: {
                                     }}
                                     disabled={!brushFilter}
                                 >
-                                    Apply Brush Filter
+                                    {t('ApplyRange')}
                                 </Button>
                             </div>
                         </div>
                     ) : null}
-                    {clickFilterEnabled ? <div className="pb-1 text-right text-[11px] text-muted-foreground">Click chart to filter</div> : null}
+                    {clickFilterEnabled ? <div className="pb-1 text-right text-[11px] text-muted-foreground">{t('ClickToFilter')}</div> : null}
                     {chartType === 'area' && (
                         <ChartContainer config={chartConfig} className="aspect-auto h-full w-full overflow-hidden">
                             <AreaChart accessibilityLayer data={aggregated.data}>
@@ -547,8 +548,12 @@ export function ChartCanvas(props: {
                             <div className="grid min-w-max gap-1" style={{ gridTemplateColumns: `minmax(130px, 180px) repeat(${aggregated.series.length}, minmax(72px, 1fr))` }}>
                                 <div className="sticky top-0 left-0 z-20 bg-background px-2 py-1 text-[11px] font-medium text-muted-foreground">X</div>
                                 {aggregated.series.map(series => (
-                                    <div key={series.key} className="sticky top-0 z-10 min-w-0 bg-background px-2 py-1 text-center text-[11px] font-medium text-muted-foreground" title={series.label}>
-                                        <span className="block truncate">{series.label}</span>
+                                    <div
+                                        key={series.key}
+                                        className="sticky top-0 z-10 min-w-0 bg-background px-2 py-1 text-center text-[11px] font-medium text-muted-foreground"
+                                        title={series.key === ALL_SERIES_KEY ? yAxisLabel : series.label}
+                                    >
+                                        <span className="block truncate">{series.key === ALL_SERIES_KEY ? yAxisLabel : series.label}</span>
                                     </div>
                                 ))}
                                 {aggregated.data.map((datum, rowIndex) => (
@@ -571,7 +576,7 @@ export function ChartCanvas(props: {
                                                     className="h-8 rounded-sm border border-border/40 text-[11px] tabular-nums text-foreground"
                                                     style={{ backgroundColor: `color-mix(in oklab, ${primaryChartColor} ${Math.round(alpha * 100)}%, transparent)` }}
                                                     onClick={event => handleDatumClick(datum as Record<string, unknown>, series.key, series.label, event.shiftKey)}
-                                                    title={`${series.label}: ${formatValue(value)}`}
+                                                    title={`${series.key === ALL_SERIES_KEY ? yAxisLabel : series.label}: ${formatValue(value)}`}
                                                 >
                                                     {formatValue(value)}
                                                 </button>

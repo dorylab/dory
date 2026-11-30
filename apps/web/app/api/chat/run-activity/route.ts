@@ -8,7 +8,11 @@ export const GET = withUserAndOrganizationHandler(async ({ req, db, userId, orga
     if (!workId) return Response.json({ error: 'Missing workId' }, { status: 400 });
     const scope = { organizationId, userId, workId };
     const work = await db.works.getById(scope);
-    if (!work) return Response.json({ error: 'Run not found' }, { status: 404 });
+    if (!work) {
+        // A saved chat turn can outlive its optional run history.
+        if (requestId) return Response.json(null, { headers: { 'Cache-Control': 'no-store' } });
+        return Response.json({ error: 'Run not found' }, { status: 404 });
+    }
     const events = await db.works.listEvents(scope);
     return Response.json(
         {

@@ -6,7 +6,7 @@ import { DEFAULT_MAX_RESULT_ROWS } from '@dory/drivers/types';
 import { compileParams } from '@dory/drivers/core';
 import type { DriverQueryParams } from '@dory/drivers/core';
 import { enforceSelectLimit } from '@dory/drivers/core';
-import type { BaseConfig, DriverQueryContext, DriverRowCursor, HealthInfo, QueryResult, TableColumnInfo, TablePreviewOptions } from '@dory/drivers/types';
+import type { BaseConfig, ConnectionSchemaMap, DriverQueryContext, DriverRowCursor, HealthInfo, QueryResult, TableColumnInfo, TablePreviewOptions } from '@dory/drivers/types';
 import type { TableIndexInfo, TablePropertiesRow } from '@dory/drivers/types';
 import { buildTablePreviewClauses, buildTableProjection, normalizeTablePreviewLimit, normalizeTablePreviewOffset } from '../shared/table-preview-query';
 
@@ -257,6 +257,31 @@ export async function getDuckDbDatabases(handle: DuckDbConnectionHandle) {
         .map(name => ({ label: name, value: name }));
 }
 
+function duckDbObjectName(schema: string, table: string) {
+    return schema === 'main' ? table : `${schema}.${table}`;
+}
+
+export async function getDuckDbSchema(handle: DuckDbConnectionHandle, database?: string, schema?: string | null): Promise<ConnectionSchemaMap> {
+    const { connection, close } = await duckDbQueryConnection(handle, { database });
+    try {
+        const reader = await connection.runAndReadAll(
+            `
+                SELECT table_schema, table_name, list(column_name ORDER BY ordinal_position) AS columns
+                FROM information_schema.columns
+                WHERE table_catalog = current_database()
+                  ${schema ? 'AND table_schema = ?' : ''}
+                GROUP BY table_schema, table_name
+                ORDER BY table_schema, table_name
+            `,
+            schema ? [schema] : [],
+        );
+        const rows = toRows<{ table_schema: string; table_name: string; columns: string[] }>(reader);
+        return Object.fromEntries(rows.map(row => [duckDbObjectName(row.table_schema, row.table_name), row.columns]));
+    } finally {
+        close();
+    }
+}
+
 export async function getDuckDbTables(handle: DuckDbConnectionHandle, database?: string | null, tableType?: 'BASE TABLE' | 'VIEW', schema?: string | null) {
     const clauses: string[] = [];
     if (database?.trim()) {
@@ -280,7 +305,7 @@ export async function getDuckDbTables(handle: DuckDbConnectionHandle, database?:
     );
 
     return result.rows.map(row => ({
-        name: row.table_schema && row.table_schema !== 'main' ? `${row.table_schema}.${row.table_name}` : row.table_name,
+        name: duckDbObjectName(row.table_schema, row.table_name),
         database: row.table_catalog,
         schema: row.table_schema,
         comment: null,

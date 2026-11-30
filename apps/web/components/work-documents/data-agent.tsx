@@ -562,6 +562,8 @@ function AgentConversation({
                                     messages={messages}
                                     status={status}
                                     showRunLinks={false}
+                                    onSelectSuggestion={text => void submit({ text, files: [] })}
+                                    suggestionsDisabled={busy || blocked || !ready}
                                     onOpenReport={onOpenReport}
                                     onContinue={messageId => {
                                         if (busy || blocked || !ready || sendLock.current) return;
