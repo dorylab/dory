@@ -3296,6 +3296,16 @@
             "Category": "分类字段",
             "BinField": "分桶字段",
             "YAxis": "纵轴字段",
+            "ChooseAggregation": "先选择字段，再选择聚合方式。",
+            "Aggregations": {
+                "sum": "求和",
+                "avg": "平均值",
+                "min": "最小值",
+                "max": "最大值",
+                "count_distinct": "去重计数",
+                "count_true": "真值计数"
+            },
+            "GroupLabel": "分组",
             "Group": "分组字段",
             "None": "无",
             "Palette": "配色",

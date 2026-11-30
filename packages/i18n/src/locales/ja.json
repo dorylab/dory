@@ -3289,6 +3289,16 @@
             "Category": "カテゴリ",
             "BinField": "ビンのフィールド",
             "YAxis": "縦軸のフィールド",
+            "ChooseAggregation": "フィールドを選択してから集計方法を選んでください。",
+            "Aggregations": {
+                "sum": "合計",
+                "avg": "平均",
+                "min": "最小",
+                "max": "最大",
+                "count_distinct": "重複を除いた件数",
+                "count_true": "真の件数"
+            },
+            "GroupLabel": "グループ",
             "Group": "グループ化",
             "None": "なし",
             "Palette": "配色",

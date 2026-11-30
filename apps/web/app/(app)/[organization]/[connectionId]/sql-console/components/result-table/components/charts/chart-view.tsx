@@ -13,6 +13,7 @@ export function ChartView(props: {
     presentationOnly?: boolean;
     chartState: ChartState;
     chartStateIsAuto: boolean;
+    quickControls?: React.ReactNode;
     onEdit: () => void;
     effectiveXKey: string;
     effectiveYLabel: string;
@@ -38,6 +39,7 @@ export function ChartView(props: {
         presentationOnly = false,
         chartState,
         chartStateIsAuto,
+        quickControls,
         onEdit,
         effectiveXKey,
         effectiveYLabel,
@@ -234,6 +236,7 @@ export function ChartView(props: {
                 <ChartControlBar
                     chartState={chartState}
                     chartStateIsAuto={chartStateIsAuto}
+                    quickControls={quickControls}
                     onEdit={onEdit}
                     bucketHint={aggregated.bucketHint}
                     timelineSliderEnabled={timelineSliderEnabled}
@@ -254,7 +257,7 @@ export function ChartView(props: {
                     saveArtifactPlacement={saveArtifactPlacement}
                 />
             ) : null}
-            {chartState.title && <h3 className="px-4 pt-3 text-sm font-semibold">{chartState.title}</h3>}
+            {!quickControls && chartState.title && <h3 className="px-4 pt-3 text-sm font-semibold">{chartState.title}</h3>}
             {chartState.description && <p className="px-4 text-xs text-muted-foreground">{chartState.description}</p>}
             <ChartCanvas
                 options={chartState.options}

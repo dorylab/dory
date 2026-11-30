@@ -3289,6 +3289,16 @@
             "Category": "Categoría",
             "BinField": "Campo de intervalos",
             "YAxis": "Campo del eje Y",
+            "ChooseAggregation": "Elige un campo y después una agregación.",
+            "Aggregations": {
+                "sum": "Suma",
+                "avg": "Promedio",
+                "min": "Mínimo",
+                "max": "Máximo",
+                "count_distinct": "Recuento distinto",
+                "count_true": "Recuento de verdaderos"
+            },
+            "GroupLabel": "Grupo",
             "Group": "Agrupar por",
             "None": "Ninguno",
             "Palette": "Paleta de colores",

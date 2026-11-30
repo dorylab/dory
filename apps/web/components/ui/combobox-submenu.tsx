@@ -250,6 +250,7 @@ export function ComboboxSubmenu({
                         variant="outline"
                         size="control"
                         role="combobox"
+                        aria-label={label}
                         aria-expanded={open}
                         disabled={disabled}
                         className={cn('min-w-[104px] justify-between border bg-background/50 text-muted-foreground shadow-none hover:bg-background/70', triggerClassName)}

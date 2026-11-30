@@ -131,7 +131,7 @@ export function SqlResultTablePane({ visible, testId, ...props }: ComponentProps
 export function SqlResultChartPane({ visible, ...props }: ComponentProps<typeof Charts> & { visible: boolean }) {
     return (
         <Activity mode={visible ? 'visible' : 'hidden'}>
-            <div className={`flex min-h-0 flex-1 flex-col ${visible ? '' : 'hidden'}`}>
+            <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${visible ? '' : 'hidden'}`}>
                 <Charts {...props} />
             </div>
         </Activity>
