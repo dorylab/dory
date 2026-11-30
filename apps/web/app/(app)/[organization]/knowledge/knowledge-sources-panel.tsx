@@ -26,6 +26,8 @@ import { toast } from 'sonner';
 
 import { executeActionClient } from '@/lib/actions/client';
 
+import { wholeFolder, type SyncRule, type SyncEntry } from '@dory/shared/utils/knowledge-sync-selection';
+import { SyncSelectionTree } from './sync-selection-tree';
 import { knowledgeSourceDisplayName } from './knowledge-source-display';
 import type { KnowledgeConnectorView } from './linear-connector-dialog';
 
@@ -613,6 +615,7 @@ export function GitHubConnectorDialog({
     onOpenChange,
     organization,
     knowledgeModelId,
+    connector,
     installationId,
     connectionState,
     onConnected,
@@ -621,13 +624,16 @@ export function GitHubConnectorDialog({
     onOpenChange: (open: boolean) => void;
     organization: string;
     knowledgeModelId: string;
+    connector?: Extract<KnowledgeConnectorView, { provider: 'github' }>;
     installationId: string;
     connectionState: string;
     onConnected: () => void;
 }) {
     const t = useTranslations('Knowledge.KnowledgeSources');
     const [repositoryId, setRepositoryId] = useState('');
-    const [rootPath, setRootPath] = useState('');
+    const previous = connector ? (connector.syncSelection ?? wholeFolder) : undefined;
+    const [rules, setRules] = useState<SyncRule[]>(previous ?? []);
+    const client = useQueryClient();
     const setup = useQuery({
         queryKey: ['github-connector-setup', knowledgeModelId],
         queryFn: () =>
@@ -636,7 +642,7 @@ export function GitHubConnectorDialog({
                 { knowledgeModelId },
                 { organizationId: organization },
             ),
-        enabled: open,
+        enabled: open && !connector,
     });
     const repositories = useQuery({
         queryKey: ['github-connector-repositories', installationId, connectionState],
@@ -649,24 +655,31 @@ export function GitHubConnectorDialog({
         enabled: open && Boolean(installationId && connectionState),
     });
     const selectedRepository = repositories.data?.repositories.find(repository => repository.id === repositoryId);
-    const directories = useQuery({
-        queryKey: ['github-connector-directories', installationId, repositoryId],
-        queryFn: () =>
-            executeActionClient<{ directories: string[] }>(
-                'knowledge.listGitHubDirectories',
-                { knowledgeModelId, installationId, connectionState, repositoryId },
-                { organizationId: organization },
-            ),
-        enabled: open && Boolean(installationId && connectionState && repositoryId),
-    });
-    useEffect(() => {
-        setRootPath('');
-    }, [repositoryId]);
+    const source = connector ? { knowledgeModelId, connectorId: connector.id } : { knowledgeModelId, installationId, connectionState, repositoryId };
+    async function list(parent: string) {
+        const children = await client.fetchQuery({
+            queryKey: ['github-sync-catalogue', organization, source, connector?.configRevision],
+            staleTime: 60_000,
+            queryFn: async ({ signal }) => {
+                const { entries } = await executeActionClient<{ entries: SyncEntry[] }>('knowledge.listGitHubEntries', source, { organizationId: organization, signal });
+                const groups = new Map<string, SyncEntry[]>();
+                for (const entry of entries) {
+                    const split = entry.id.lastIndexOf('/');
+                    const parentId = split < 0 ? '' : entry.id.slice(0, split);
+                    const siblings = groups.get(parentId) ?? [];
+                    siblings.push(entry);
+                    groups.set(parentId, siblings);
+                }
+                return groups;
+            },
+        });
+        return children.get(parent) ?? [];
+    }
     const create = useMutation({
         mutationFn: () =>
             executeActionClient<KnowledgeConnector>(
-                'knowledge.createGitHubConnector',
-                { knowledgeModelId, installationId, connectionState, repositoryId, rootPath },
+                connector ? 'knowledge.editGitHubSelection' : 'knowledge.createGitHubConnector',
+                { ...source, revision: connector?.configRevision, syncSelection: rules, rootPath: '' },
                 { organizationId: organization },
             ),
         onSuccess: () => {
@@ -677,10 +690,10 @@ export function GitHubConnectorDialog({
         onError: error => toast.error(error instanceof Error ? error.message : t('GitHubCreateFailed')),
     });
 
-    const hasInstallation = Boolean(installationId && connectionState);
+    const hasInstallation = Boolean(connector || (installationId && connectionState));
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-xl">
+            <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         <IconBrandGithub className="size-5" /> {t('GitHubTitle')}
@@ -704,41 +717,43 @@ export function GitHubConnectorDialog({
                         </Button>
                     </div>
                 ) : null}
-                {setup.data?.configured && hasInstallation ? (
+                {(connector || setup.data?.configured) && hasInstallation ? (
                     <div className="space-y-4">
-                        <div className="space-y-2">
-                            <label className="text-sm font-medium">{t('GitHubRepository')}</label>
-                            <Select value={repositoryId} onValueChange={setRepositoryId} disabled={repositories.isLoading}>
-                                <SelectTrigger className="w-full">
-                                    <SelectValue placeholder={repositories.isLoading ? t('GitHubLoadingRepositories') : t('GitHubSelectRepository')} />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {repositories.data?.repositories.map(repository => (
-                                        <SelectItem key={repository.id} value={repository.id}>
-                                            {repository.fullName} · {repository.defaultBranch}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
-                        {selectedRepository ? (
+                        {!connector && (
                             <div className="space-y-2">
-                                <label className="text-sm font-medium">{t('GitHubFolder')}</label>
-                                <Select value={rootPath || '__root__'} onValueChange={value => setRootPath(value === '__root__' ? '' : value)} disabled={directories.isLoading}>
+                                <label className="text-sm font-medium">{t('GitHubRepository')}</label>
+                                <Select
+                                    value={repositoryId}
+                                    onValueChange={value => {
+                                        setRepositoryId(value);
+                                        setRules([]);
+                                    }}
+                                    disabled={repositories.isLoading}
+                                >
                                     <SelectTrigger className="w-full">
-                                        <SelectValue placeholder={directories.isLoading ? t('GitHubLoadingFolders') : t('GitHubSelectFolder')} />
+                                        <SelectValue placeholder={repositories.isLoading ? t('GitHubLoadingRepositories') : t('GitHubSelectRepository')} />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        {directories.data?.directories.map(directory => (
-                                            <SelectItem key={directory || '__root__'} value={directory || '__root__'}>
-                                                {directory || t('GitHubRepositoryRoot')}
+                                        {repositories.data?.repositories.map(repository => (
+                                            <SelectItem key={repository.id} value={repository.id}>
+                                                {repository.fullName} · {repository.defaultBranch}
                                             </SelectItem>
                                         ))}
                                     </SelectContent>
                                 </Select>
-                                <p className="text-xs text-muted-foreground">{t('GitHubFolderDescription')}</p>
                             </div>
-                        ) : null}
+                        )}
+                        {(connector || selectedRepository) && (
+                            <SyncSelectionTree
+                                key={connector?.id ?? repositoryId}
+                                rootName={connector?.rootPath || connector?.repositoryFullName || selectedRepository!.fullName}
+                                list={list}
+                                previous={previous}
+                                rules={rules}
+                                onChange={setRules}
+                                disabled={create.isPending}
+                            />
+                        )}
                     </div>
                 ) : null}
                 <DialogFooter>
@@ -746,7 +761,7 @@ export function GitHubConnectorDialog({
                         {t('Cancel')}
                     </Button>
                     {hasInstallation ? (
-                        <Button onClick={() => create.mutate()} disabled={!repositoryId || !directories.data || create.isPending}>
+                        <Button onClick={() => create.mutate()} disabled={!rules.some(r => r.include) || create.isPending}>
                             {create.isPending ? t('GitHubConnecting') : t('GitHubConnectAndSync')}
                         </Button>
                     ) : null}

@@ -1,6 +1,8 @@
 # Google Drive knowledge connections
 
-Open **Knowledge sources → Google Drive**, authorize a Google account, browse to the folder to share and confirm its name. Each connection creates a read-only folder in **Documents**. Everyone who can read the knowledge base can read its synced content. **View in documents** opens that connection's folder.
+Open **Knowledge sources → Google Drive**, authorize a Google account, expand the file tree, check the folders or individual documents to share and choose **Sync selected items**. Each connection creates a read-only folder in **Documents**. Everyone who can read the knowledge base can read its synced content. **View in documents** opens that connection's folder.
+
+After the first authorization, opening Google Drive again goes directly to the folder picker for the same Dory user, workspace and browser. One selection can include items from several branches. Selecting a folder includes future descendants. Expand it to exclude specific items or include a file inside an excluded folder. Use **Edit sync selection** on the connection to change its scope. Deselecting items removes their knowledge-base copies after the next successful sync. Use **Reconnect or change Google account** to renew access or choose another account.
 
 ## Deployment
 
@@ -15,7 +17,7 @@ Enable the Google Drive API in a Google Cloud project, configure the OAuth conse
 
 Run database migrations and restart Dory. Desktop opens Google in the system browser. The Dory window shows the folder selector once authorization succeeds. Refresh tokens are encrypted in application storage.
 
-Google classifies `https://www.googleapis.com/auth/drive.readonly` as a restricted scope. This scope grants read access across Drive. Dory reads the chosen folder recursively for synchronization. Public external deployments must meet Google's verification requirements, including the security assessment when restricted data is stored or transmitted on a server. Confirm the requirements and exceptions for your deployment in [Google's Drive scope documentation](https://developers.google.com/workspace/drive/api/guides/api-specific-auth).
+Google classifies `https://www.googleapis.com/auth/drive.readonly` as a restricted scope. This scope grants read access across Drive. Dory reads document content within the saved selection for synchronization. Public external deployments must meet Google's verification requirements, including the security assessment when restricted data is stored or transmitted on a server. Confirm the requirements and exceptions for your deployment in [Google's Drive scope documentation](https://developers.google.com/workspace/drive/api/guides/api-specific-auth).
 
 ## Synchronization
 

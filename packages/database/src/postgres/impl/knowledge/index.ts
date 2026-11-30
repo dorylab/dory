@@ -1,3 +1,4 @@
+import type { SyncRule } from '@dory/shared/utils/knowledge-sync-selection';
 import { createHash } from 'node:crypto';
 import type { CreatedDocument, DocumentTopic } from '@dory/shared/types/knowledge-document-draft';
 import { getClient } from '@dory/database/postgres/client';
@@ -11,6 +12,7 @@ import {
     knowledgeDocumentGenerationTasks,
     knowledgeFolders,
     knowledgeDriveAuthorizations,
+    knowledgeDriveGrants,
     knowledgeLinearCredentials,
     knowledgeModels,
     knowledgeModelSources,
@@ -816,7 +818,60 @@ export class PostgresKnowledgeRepository {
     }
 
     async finishDriveCallback(id: string, refreshTokenEncrypted: string | null) {
-        await this.db.update(knowledgeDriveAuthorizations).set({ refreshTokenEncrypted, verifier: '' }).where(eq(knowledgeDriveAuthorizations.id, id));
+        await this.db.transaction(async tx => {
+            const [session] = await tx.update(knowledgeDriveAuthorizations).set({ refreshTokenEncrypted, verifier: '' }).where(eq(knowledgeDriveAuthorizations.id, id)).returning();
+            if (session?.browserId && refreshTokenEncrypted) {
+                const { organizationId, userId, browserId } = session;
+                const grants = knowledgeDriveGrants;
+                await tx
+                    .insert(grants)
+                    .values({ organizationId, userId, browserId, refreshTokenEncrypted })
+                    .onConflictDoUpdate({ target: [grants.organizationId, grants.userId, grants.browserId], set: { refreshTokenEncrypted } });
+            }
+        });
+    }
+
+    async rememberLegacyDriveAuthorization(session: typeof knowledgeDriveAuthorizations.$inferSelect, browserId: string) {
+        if (session.browserId || !session.refreshTokenEncrypted) return;
+        const { id, organizationId, userId, refreshTokenEncrypted } = session;
+        const table = knowledgeDriveAuthorizations;
+        await this.db.transaction(async tx => {
+            const [claimed] = await tx
+                .update(table)
+                .set({ browserId })
+                .where(and(eq(table.id, id), isNull(table.browserId), sql`${table.expiresAt} > now()`))
+                .returning({ id: table.id });
+            if (claimed) await tx.insert(knowledgeDriveGrants).values({ organizationId, userId, browserId, refreshTokenEncrypted }).onConflictDoNothing();
+        });
+    }
+
+    async resumeDriveAuthorization(input: { organizationId: string; userId: string; browserId: string; knowledgeModelId: string; id: string; expiresAt: Date }) {
+        await this.getModel(input);
+        const grants = knowledgeDriveGrants;
+        return this.db.transaction(async tx => {
+            const [grant] = await tx
+                .select({ token: grants.refreshTokenEncrypted })
+                .from(grants)
+                .where(and(eq(grants.organizationId, input.organizationId), eq(grants.userId, input.userId), eq(grants.browserId, input.browserId)));
+            if (!grant) return null;
+            await tx.insert(knowledgeDriveAuthorizations).values({ ...input, verifier: '', refreshTokenEncrypted: grant.token });
+            return input.id;
+        });
+    }
+
+    async forgetRevokedDriveGrant(session: typeof knowledgeDriveAuthorizations.$inferSelect) {
+        if (!session.browserId || !session.refreshTokenEncrypted) return;
+        const grants = knowledgeDriveGrants;
+        await this.db
+            .delete(grants)
+            .where(
+                and(
+                    eq(grants.organizationId, session.organizationId),
+                    eq(grants.userId, session.userId),
+                    eq(grants.browserId, session.browserId),
+                    eq(grants.refreshTokenEncrypted, session.refreshTokenEncrypted),
+                ),
+            );
     }
 
     async getDriveAuthorization(input: { id: string; organizationId: string; knowledgeModelId: string; userId: string }) {
@@ -837,7 +892,17 @@ export class PostgresKnowledgeRepository {
         return session;
     }
 
-    async connectDriveFolder(input: { id: string; organizationId: string; knowledgeModelId: string; userId: string; folderId: string; name: string; connectorId?: string }) {
+    async connectDriveFolder(input: {
+        id: string;
+        organizationId: string;
+        knowledgeModelId: string;
+        userId: string;
+        folderId: string;
+        name: string;
+        connectorId?: string;
+        syncSelection?: SyncRule[];
+        revision?: number;
+    }) {
         const table = knowledgeDriveAuthorizations;
         return this.db.transaction(async tx => {
             const [session] = await tx
@@ -858,6 +923,8 @@ export class PostgresKnowledgeRepository {
                     .update(knowledgeConnectors)
                     .set({
                         driveRefreshTokenEncrypted: session.refreshTokenEncrypted,
+                        driveAuthorizedBy: input.userId,
+                        syncSelection: input.syncSelection,
                         displayName: input.name,
                         configRevision: sql`${knowledgeConnectors.configRevision} + 1`,
                         status: 'pending',
@@ -870,6 +937,9 @@ export class PostgresKnowledgeRepository {
                             eq(knowledgeConnectors.knowledgeModelId, input.knowledgeModelId),
                             eq(knowledgeConnectors.provider, 'drive'),
                             eq(knowledgeConnectors.driveFolderId, input.folderId),
+                            sql`coalesce(${knowledgeConnectors.driveAuthorizedBy}, ${knowledgeConnectors.createdBy}) = ${input.userId}`,
+                            input.syncSelection ? eq(knowledgeConnectors.driveAuthorizedBy, input.userId) : undefined,
+                            input.revision === undefined ? undefined : eq(knowledgeConnectors.configRevision, input.revision),
                         ),
                     )
                     .returning({ id: knowledgeConnectors.id });
@@ -887,6 +957,8 @@ export class PostgresKnowledgeRepository {
                     provider: 'drive',
                     nextSyncAt: new Date(Date.now() + LINEAR_SYNC_INTERVAL_MS),
                     driveFolderId: input.folderId,
+                    driveAuthorizedBy: input.userId,
+                    syncSelection: input.syncSelection,
                     displayName: input.name,
                     driveRefreshTokenEncrypted: session.refreshTokenEncrypted,
                     knowledgeModelId: input.knowledgeModelId,
@@ -940,15 +1012,45 @@ export class PostgresKnowledgeRepository {
         repositoryId: string;
         repositoryFullName: string;
         defaultBranch: string;
+        syncSelection?: SyncRule[];
         rootPath: string;
         createdBy: string;
     }) {
         await this.getModel(input);
-        const [connector] = await this.db
-            .insert(knowledgeConnectors)
-            .values({ ...input, provider: 'github', rootPath: input.rootPath.replace(/^\/+|\/+$/g, '') })
-            .returning();
-        return connector!;
+        return this.db.transaction(async tx => {
+            const [connector] = await tx
+                .insert(knowledgeConnectors)
+                .values({ ...input, provider: 'github', rootPath: input.rootPath.replace(/^\/+|\/+$/g, '') })
+                .returning();
+            await tx.insert(knowledgeConnectorSyncJobs).values({ connectorId: connector.id });
+            return connector;
+        });
+    }
+
+    async editGitHubSelection(input: { connectorId: string; organizationId: string; knowledgeModelId: string; revision: number; syncSelection: SyncRule[] }) {
+        return this.db.transaction(async tx => {
+            const [row] = await tx
+                .update(knowledgeConnectors)
+                .set({ syncSelection: input.syncSelection, configRevision: input.revision + 1, status: 'pending', lastError: null, lastCommitSha: null })
+                .where(
+                    and(
+                        eq(knowledgeConnectors.id, input.connectorId),
+                        eq(knowledgeConnectors.organizationId, input.organizationId),
+                        eq(knowledgeConnectors.knowledgeModelId, input.knowledgeModelId),
+                        eq(knowledgeConnectors.provider, 'github'),
+                        ne(knowledgeConnectors.status, 'disabled'),
+                        eq(knowledgeConnectors.configRevision, input.revision),
+                    ),
+                )
+                .returning({ id: knowledgeConnectors.id });
+            if (!row) throw new Error('Connector selection changed or is unavailable. Reopen the picker.');
+            await tx
+                .update(knowledgeConnectorSyncJobs)
+                .set({ status: 'failed', leaseToken: null, error: 'Selection changed.' })
+                .where(and(eq(knowledgeConnectorSyncJobs.connectorId, row.id), inArray(knowledgeConnectorSyncJobs.status, ['queued', 'running'])));
+            await tx.insert(knowledgeConnectorSyncJobs).values({ connectorId: row.id });
+            return row;
+        });
     }
 
     async deleteConnector(input: { organizationId: string; connectorId: string }) {
@@ -1219,6 +1321,7 @@ export class PostgresKnowledgeRepository {
             configRevision?: number;
             jobId?: string;
             leaseToken?: string;
+            localSelection?: SyncRule[];
             newLocal?: { organizationId: string; knowledgeModelId: string; displayName: string; createdBy: string };
         },
     ) {
@@ -1324,7 +1427,7 @@ export class PostgresKnowledgeRepository {
                     ...(input.folders ? { syncedFolders: input.folders } : {}),
                     ...(input.rootName ? { displayName: input.rootName } : {}),
                     lastCommitSha: input.commitSha ?? null,
-                    ...(connector.provider === 'local' ? { configRevision: connector.configRevision + 1 } : {}),
+                    ...(connector.provider === 'local' ? { configRevision: connector.configRevision + 1, syncSelection: input.localSelection } : {}),
                     ...(connector.provider === 'linear' || connector.provider === 'drive' ? { nextSyncAt: new Date(Date.now() + LINEAR_SYNC_INTERVAL_MS) } : {}),
                     lastSyncedAt: new Date(),
                     lastError: null,

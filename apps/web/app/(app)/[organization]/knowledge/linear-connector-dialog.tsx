@@ -14,14 +14,18 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 
+import type { SyncRule } from '@dory/shared/utils/knowledge-sync-selection';
+
 export type KnowledgeConnectorView = {
     id: string;
     status: 'pending' | 'syncing' | 'ready' | 'error' | 'disabled';
     lastSyncedAt: string | null;
     lastError: string | null;
+    configRevision: number;
+    syncSelection: SyncRule[] | null;
 } & (
     | { provider: 'local'; displayName: string; configRevision: number }
-    | { provider: 'drive'; displayName: string; driveFolderId: string }
+    | { provider: 'drive'; displayName: string; driveFolderId: string; canEditScope?: boolean; canReconnect?: boolean }
     | { provider: 'github'; repositoryFullName: string; defaultBranch: string; rootPath: string }
     | {
           provider: 'linear';
