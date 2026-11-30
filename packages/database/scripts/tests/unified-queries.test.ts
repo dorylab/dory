@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import type { PostgresDBClient } from '@dory/shared';
@@ -248,5 +248,58 @@ test('Desktop startup upgrades a local workspace and reopens the same query afte
         if (previous === undefined) delete process.env.PGLITE_DB_PATH;
         else process.env.PGLITE_DB_PATH = previous;
         await rm(directory, { recursive: true, force: true });
+    }
+});
+
+test('Agent catalog scopes candidates before searching documents and shared SQL and preserves citation revisions', async () => {
+    const f = await fixture();
+    try {
+        for (const migration of readMigrationFiles({ migrationsFolder: new URL('../../src/' + f.provider + '/migrations', import.meta.url).pathname })) {
+            await f.exec(migration.sql.join('\n'));
+        }
+        await f.exec(`
+            INSERT INTO connections(id, organization_id, name, type, engine, updated_at) VALUES
+                ('public','org','Public','sqlite','sqlite',now()),('restricted','org','Restricted','sqlite','sqlite',now()),('foreign','other','Foreign','sqlite','sqlite',now());
+            INSERT INTO knowledge_models(id,organization_id,name) VALUES ('base','org','Finance'), ('outside','other','Finance');
+            INSERT INTO knowledge_model_sources(knowledge_model_id,connection_id) VALUES ('base','public'),('base','restricted'),('outside','foreign');
+            INSERT INTO knowledge_sources(id,organization_id,knowledge_model_id,connection_id,file_name,format,content_text,byte_size)
+                VALUES ('doc','org','base',NULL,'policy.md','markdown',repeat('x',1200) || E'退款\\n"revenue"💸',1300),
+                    ('hidden','org','base','restricted','hidden.md','markdown','revenue',7),
+                    ('foreign-doc','other','outside',NULL,'other.md','markdown','revenue',7);
+            INSERT INTO saved_queries(id,organization_id,connection_id,title,sql_text) VALUES
+                ('team','org','public','Totals','select net_revenue from ledger'), ('personal','org','public','Personal','select net_revenue'),
+                ('hidden-query','org','restricted','Restricted','select net_revenue');
+            INSERT INTO knowledge_query_memberships(id,saved_query_id,knowledge_model_id,source_connection_id,question)
+                VALUES ('team-ref','team','base','public',''),('private-ref','hidden-query','base','restricted','');
+        `);
+        const kb = new PostgresKnowledgeRepository();
+        await kb.init(f.db);
+        const input = { organizationId: 'org', query: 'net_revenue', connectionIds: ['public'], documents: true, queries: true };
+        const hits = await kb.searchCatalog(input);
+        assert.deepEqual(
+            hits.verified.map(row => row.id),
+            ['team-ref'],
+        );
+        assert.ok(!('sql' in hits.verified[0]!));
+        const read = await kb.getKnowledgeSource({ organizationId: 'org', knowledgeModelId: 'base', id: 'doc' });
+        const documents = (await kb.searchCatalog({ ...input, query: 'revenue' })).documents;
+        assert.deepEqual(
+            documents.map(row => row.id),
+            ['doc'],
+        );
+        assert.ok(documents[0]!.excerpt.includes('退款') && documents[0]!.excerpt.length <= 800);
+        assert.ok(!('contentText' in documents[0]!));
+        assert.equal(
+            documents[0]!.revision,
+            createHash('sha256')
+                .update(JSON.stringify({ id: read.id, contentText: read.contentText }))
+                .digest('hex'),
+        );
+        await kb.updateKnowledgeSource({ organizationId: 'org', knowledgeModelId: 'base', id: 'doc', contentText: 'Updated revenue policy' });
+        assert.notEqual((await kb.searchCatalog({ ...input, query: 'revenue' })).documents[0]!.revision, documents[0]!.revision);
+        assert.equal((await kb.searchCatalog({ ...input, knowledgeModelId: 'outside' })).bases.length, 0);
+        assert.equal((await kb.searchCatalog({ ...input, connectionIds: [] })).bases.length, 0);
+    } finally {
+        await f.close();
     }
 });

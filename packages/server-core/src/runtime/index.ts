@@ -194,6 +194,11 @@ export function createHeadlessActionContext(input: {
             type: 'mcp',
             scopes: input.auth.scopes,
             id: input.auth.tokenId,
+            metadata: {
+                principalType: input.auth.principalType ?? 'user',
+                principalId: input.auth.principalId ?? input.auth.userId,
+                allowedConnectionIds: input.auth.allowedConnectionIds ?? null,
+            },
         },
         runtime: 'headless',
         locale: null,

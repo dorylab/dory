@@ -29,12 +29,13 @@ import { PostgresSavedQueriesRepository, updateQueryBody, type QueryDatabase } f
 import type { PostgresDBClient } from '@dory/shared';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { newEntityId } from '@dory/shared/id';
-import { knowledgeSearchTokens, matchKnowledge } from '@dory/shared/utils/knowledge-search';
+import { knowledgeSearchTokens } from '@dory/shared/utils/knowledge-search';
 import { knowledgeSourceDisplayName } from '@dory/shared/utils/knowledge-source-name';
 import { and, asc, desc, eq, getTableColumns, getViewSelectedFields, exists, inArray, isNotNull, isNull, lt, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 
 import { assertDestination, KnowledgeDirectory, localDocument, lockDirectory } from './directory';
 import { KnowledgeDocumentGenerationStore } from './document-generation';
+import { searchDocuments, searchKnowledgeCatalog, type KnowledgeCatalogInput } from './search';
 import { LinearKnowledgeStore } from './linear';
 
 export const KNOWLEDGE_SOURCE_MAX_BYTES = 10_000_000;
@@ -158,9 +159,13 @@ export class PostgresKnowledgeRepository {
         await this.db.update(knowledgeModels).set({ updatedAt: new Date() }).where(eq(knowledgeModels.id, knowledgeModelId));
     }
 
-    async listModels(input: { organizationId: string; query?: string | null; connectionId?: string | null }): Promise<KnowledgeModelDetail[]> {
+    async listModels(input: { organizationId: string; knowledgeModelId?: string; query?: string | null; connectionId?: string | null }): Promise<KnowledgeModelDetail[]> {
         this.assertInited();
-        let rows = await this.db.select().from(knowledgeModels).where(eq(knowledgeModels.organizationId, input.organizationId)).orderBy(desc(knowledgeModels.updatedAt));
+        let rows = await this.db
+            .select()
+            .from(knowledgeModels)
+            .where(and(eq(knowledgeModels.organizationId, input.organizationId), input.knowledgeModelId !== undefined ? eq(knowledgeModels.id, input.knowledgeModelId) : undefined))
+            .orderBy(desc(knowledgeModels.updatedAt));
         const dataSources = await this.sourceDetails(rows.map(row => row.id));
         if (input.connectionId) {
             const allowed = new Set(dataSources.filter(source => source.connectionId === input.connectionId).map(source => source.knowledgeModelId));
@@ -203,8 +208,7 @@ export class PostgresKnowledgeRepository {
     }
 
     async getModel(input: { organizationId: string; knowledgeModelId: string }) {
-        const models = await this.listModels({ organizationId: input.organizationId });
-        const found = models.find(item => item.id === input.knowledgeModelId);
+        const [found] = await this.listModels({ organizationId: input.organizationId, knowledgeModelId: input.knowledgeModelId });
         if (!found) throw new Error('Knowledge base not found.');
         return found;
     }
@@ -474,42 +478,21 @@ export class PostgresKnowledgeRepository {
         const model = await this.getModel(input);
         if (input.connectionId && !model.dataSources.some(source => source.connectionId === input.connectionId))
             throw new Error('This data source is not linked to the selected knowledge base.');
-        const conditions = [eq(knowledgeSources.organizationId, input.organizationId), eq(knowledgeSources.knowledgeModelId, input.knowledgeModelId)];
-        if (input.connectionId) conditions.push(or(isNull(knowledgeSources.connectionId), eq(knowledgeSources.connectionId, input.connectionId))!);
-        const rows = await this.db
-            .select({
-                ...getTableColumns(knowledgeSources),
-                sourceUrl: knowledgeConnectorItems.sourceUrl,
-                connectorId: knowledgeConnectorItems.connectorId,
-                connectorProvider: knowledgeConnectors.provider,
-                remotePath: knowledgeConnectorItems.remotePath,
-                remoteTitle: knowledgeConnectorItems.remoteTitle,
-                folderTrail: knowledgeConnectorItems.folderTrail,
-            })
-            .from(knowledgeSources)
-            .leftJoin(knowledgeConnectorItems, eq(knowledgeSources.id, knowledgeConnectorItems.knowledgeSourceId))
-            .leftJoin(knowledgeConnectors, eq(knowledgeConnectors.id, knowledgeConnectorItems.connectorId))
-            .where(and(...conditions))
-            .orderBy(desc(knowledgeSources.updatedAt));
-        const terms = knowledgeSearchTokens(input.query);
+        const rows = await searchDocuments(
+            this.db,
+            input.organizationId,
+            [input.knowledgeModelId],
+            input.connectionId ? [input.connectionId] : null,
+            knowledgeSearchTokens(input.query),
+        );
         return rows
-            .map(source => {
-                const fileName = knowledgeSourceDisplayName(source);
-                const { score, offset } = matchKnowledge(terms, fileName, source.contentText);
-                const start = Math.max(0, offset - 180);
-                return {
-                    id: source.id,
-                    fileName,
-                    format: source.format,
-                    connectionId: source.connectionId,
-                    sourceUrl: source.sourceUrl,
-                    excerpt: source.contentText.slice(start, start + 800).trim(),
-                    score,
-                };
-            })
-            .filter(source => source.score > 0)
             .sort((left, right) => right.score - left.score || left.id.localeCompare(right.id))
-            .slice(0, input.limit === null ? undefined : (input.limit ?? 10));
+            .slice(0, input.limit === null ? undefined : (input.limit ?? 10))
+            .map(({ id, fileName, format, connectionId, sourceUrl, excerpt, score }) => ({ id, fileName, format, connectionId, sourceUrl, excerpt: excerpt.trim(), score }));
+    }
+
+    searchCatalog(input: KnowledgeCatalogInput) {
+        return searchKnowledgeCatalog(this.db, input);
     }
 
     async getKnowledgeSource(input: { organizationId: string; knowledgeModelId: string; id: string }) {
@@ -1463,7 +1446,7 @@ export class PostgresKnowledgeRepository {
         const terms = knowledgeSearchTokens(input.query ?? '');
         if (terms.length) {
             const patterns = terms.map(term => sql`${'%' + term.replace(/[\\%_]/g, '\\$&') + '%'}`);
-            const text = sql`concat_ws(' ', ${knowledgeVerifiedQueries.title}, ${knowledgeVerifiedQueries.question}, ${knowledgeVerifiedQueries.description})`;
+            const text = sql`concat_ws(' ', ${knowledgeVerifiedQueries.title}, ${knowledgeVerifiedQueries.question}, ${knowledgeVerifiedQueries.description}, ${knowledgeVerifiedQueries.sql})`;
             conditions.push(sql`${text} ilike any(array[${sql.join(patterns, sql`, `)}]::text[])`);
         }
         return this.db

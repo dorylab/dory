@@ -299,7 +299,10 @@ Dory MCP exposes workflow tools plus read/write Action transports:
 - `dory_explore_schema`
 - `dory_run_readonly_sql`
 - `dory_workspace_tabs`
+- `dory_search_assets` and `dory_read_asset`
 - `dory_saved_queries`
+
+For knowledge-only questions, search and read assets directly. For new SQL, supply the user question as `userQuestion`, read the returned `firstReadRef` and relevant `knowledgeCandidates`, and confirm shared SQL against its linked documents and the current schema. Cite used sources using `citation.markdown`. When running the CLI with `--data self-hosted`, set `BETTER_AUTH_URL` to the Web workspace origin so citation links open the document or query in Dory.
 
 For database analysis, call `dory_create_work` first with a stable `externalSessionId` for the external conversation; reuse it for retries and later turns. To continue a Run from Chat or another Agent, pass its existing `workId` instead. An explicit `workId` takes precedence and must identify an accessible, unarchived Run compatible with the requested connection; invalid continuation fails without creating a replacement. Session-only reuse is scoped to the authenticated organization, user, and MCP token. Without either identifier each call creates an independent Run, even for the same question. Pass the returned `work.workId` to work-scoped tools such as `dory_list_connections`, `dory_explore_schema`, and `dory_run_readonly_sql`. Use `dory_finish_work` to save findings and execution steps.
 

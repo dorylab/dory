@@ -24735,6 +24735,7 @@ __metadata:
   dependencies:
     "@ai-sdk/anthropic": "npm:^4.0.49"
     "@ai-sdk/google": "npm:^4.0.64"
+    "@ai-sdk/mcp": "npm:2.0.45"
     "@ai-sdk/openai": "npm:^4.0.60"
     "@ai-sdk/openai-compatible": "npm:^3.0.44"
     "@ai-sdk/provider": "npm:^4.0.10"

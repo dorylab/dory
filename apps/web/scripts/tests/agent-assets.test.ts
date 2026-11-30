@@ -6,7 +6,7 @@ const require = createRequire(import.meta.url);
 const serverOnlyPath = require.resolve('server-only');
 require.cache[serverOnlyPath] = { id: serverOnlyPath, filename: serverOnlyPath, loaded: true, exports: {} } as NodeJS.Module;
 
-const { artifactAgentAssetRef, knowledgeSourceAgentAssetRef, parseAgentAssetRef, readAgentAsset, searchAgentAssets } = await import('@/lib/server/agent-assets');
+const { assetRevision, artifactAgentAssetRef, knowledgeSourceAgentAssetRef, parseAgentAssetRef, readAgentAsset, searchAgentAssets } = await import('@/lib/server/agent-assets');
 
 const now = new Date('2026-09-17T00:00:00.000Z');
 const model = {
@@ -15,6 +15,7 @@ const model = {
     name: 'Revenue knowledge',
     description: null,
     businessContextMd: '',
+    analysisRulesSourceId: null as string | null,
     dataSources: [{ connectionId: 'conn-1', name: 'Warehouse', type: 'postgres', engine: 'postgres' }],
     verifiedQueryCount: 1,
     knowledgeSourceCount: 1,
@@ -86,6 +87,35 @@ function dbMock() {
         },
         knowledge: {
             listModels: async () => [model],
+            async searchCatalog(input: { connectionIds: string[] | null; knowledgeModelId?: string; query: string; documents: boolean; queries: boolean }) {
+                const [base] = await this.listModels();
+                const allowed = (id: string) => !input.connectionIds || input.connectionIds.includes(id);
+                if ((input.knowledgeModelId && input.knowledgeModelId !== base.id) || !allowed('conn-1')) return { bases: [], documents: [], verified: [] };
+                const sources = await this.listKnowledgeSources();
+                const matches = await this.searchKnowledgeSources();
+                return {
+                    bases: [
+                        {
+                            ...base,
+                            rulesId: base.analysisRulesSourceId,
+                            connectionIds: ['conn-1'],
+                            guideExcerpt: base.businessContextMd,
+                            guideRevision: assetRevision(base.businessContextMd),
+                        },
+                    ],
+                    documents: input.documents
+                        ? sources
+                              .filter((source: { connectionId: string }) => allowed(source.connectionId))
+                              .map((source: { id: string }) => ({
+                                  ...source,
+                                  excerpt: matches.find((match: { id: string }) => match.id === source.id)?.excerpt ?? '',
+                                  score: 10,
+                                  revision: assetRevision({ id: source.id, contentText: sourceText }),
+                              }))
+                        : [],
+                    verified: input.queries && /mrr|select/i.test(input.query) ? await this.listVerifiedQueries() : [],
+                };
+            },
             getModel: async () => model,
             listVerifiedQueries: async () => [
                 {
@@ -235,9 +265,49 @@ test('question context suggests scoped Knowledge refs and does not count candida
     assert.deepEqual(result.models, []);
     const none = await resolveSemanticModelContext(db, { ...input, scope: { ...input.scope, knowledgeMode: 'none' } });
     assert.equal(none.context, null);
+    db.knowledge.listModels = async () => [{ ...model, dataSources: [...model.dataSources, { connectionId: 'private' }] }];
     const page = await searchAgentAssets(db, { organizationId: input.organizationId, query: input.question, limit: 1 });
     assert.ok(page.nextCursor);
     const next = await searchAgentAssets(db, { organizationId: input.organizationId, query: input.question, limit: 1, cursor: page.nextCursor });
     assert.ok(next.assets.length);
     assert.notEqual(page.assets[0]?.ref, next.assets[0]?.ref);
+});
+
+test('unscoped questions and changed metrics suggest reads; presentation-only turns and disabled Knowledge skip discovery', async () => {
+    const { resolveSemanticModelContext } = await import('@/lib/server/semantic-model-context');
+    const db = dbMock();
+    db.knowledge.listModels = async () => [{ ...model, analysisRulesSourceId: 'rules' }];
+    const input = { organizationId: 'org-1', scope: {}, question: 'How is revenue calculated?' };
+    const context = await resolveSemanticModelContext(db, input);
+    assert.equal(context.firstReadRef, knowledgeSourceAgentAssetRef(model.id, 'rules'));
+    assert.equal(context.candidates?.[0]?.ref, knowledgeSourceAgentAssetRef(model.id, 'source-1'));
+    assert.deepEqual(context.models, []);
+    assert.equal((await resolveSemanticModelContext(db, { ...input, reuseEvidence: true, question: '改成统计净收入' })).firstReadRef, context.firstReadRef);
+    const search = test.mock.method(db.knowledge, 'searchCatalog');
+    assert.equal((await resolveSemanticModelContext(db, { ...input, reuseEvidence: true, question: '帮我把上面的结果画成柱状图' })).firstReadRef, undefined);
+    assert.equal((await resolveSemanticModelContext(db, { ...input, scope: { knowledgeMode: 'none' } })).context, null);
+    assert.equal(search.mock.callCount(), 0);
+});
+
+test('follow-ups can reuse a full read at the current revision', async () => {
+    const { hasKnowledgeRead } = await import('@/lib/agent-runs/chat-response');
+    const ref = knowledgeSourceAgentAssetRef('base', 'doc');
+    const message = (nextCursor: string | null, offset = 0): import('ai').UIMessage => ({
+        id: 'earlier',
+        role: 'assistant',
+        parts: [
+            {
+                type: 'dynamic-tool',
+                toolName: 'read_asset',
+                toolCallId: 'read',
+                state: 'output-available',
+                input: { ref },
+                output: { citation: { ref, revision: 'original' }, content: { text: 'policy', offset, nextCursor } },
+            },
+        ],
+    });
+    assert.ok(hasKnowledgeRead([message(null)], ref, 'original'));
+    assert.ok(!hasKnowledgeRead([message(null)], ref, 'updated'));
+    assert.ok(!hasKnowledgeRead([message('next')], ref, 'original'));
+    assert.ok(!hasKnowledgeRead([message(null, 100)], ref, 'original'));
 });

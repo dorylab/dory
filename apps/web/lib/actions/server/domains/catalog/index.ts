@@ -83,6 +83,7 @@ export const catalogReadAction = defineWebAction({
         content: z.record(z.string(), z.unknown()),
         relatedRefs: z.array(z.string()),
         citation: z.object({
+            markdown: z.string(),
             ref: z.string(),
             title: z.string(),
             revision: z.string(),

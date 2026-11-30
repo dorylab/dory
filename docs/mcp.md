@@ -256,9 +256,11 @@ Use `dory_search_assets` when an Agent needs business definitions, reviewed SQL,
 
 When creating a Run, set `knowledgeMode` to `auto` (default), `manual` with a `knowledgeModelId`, or `none`. Reusing the Run preserves the choice until explicitly changed. Selecting a knowledge base preserves the Run's SQL connection. In automatic mode, a Run with a connection can consult all accessible linked bases. Without a connection, search across accessible bases. Disabling Knowledge still allows Artifact reads.
 
+For each new analytical question, send the original `userQuestion` when creating or continuing the Run. When there are matches, the response includes up to six `knowledgeCandidates` (title, kind, ref, rulesRef, connectionIds, revision and excerpt) and a `firstReadRef`. Open the suggested rule or reference with `dory_read_asset`, then read the relevant candidate. Follow `relatedRefs` to documents governing shared SQL, verify its connection, dialect, filters and period, and cite the read revisions and deep links actually used. With no relevant match, continue with schema inspection or clarify a material missing definition. Presentation-only follow-ups can reuse existing evidence.
+
 The `semanticContext` returned by `dory_create_work` includes applicable analysis rules. Read any rules marked for pagination before analysis. For bases discovered by search, follow the result's `rulesRef` before using the source. Compatible definitions can be combined. Ask the user to choose when applicable definitions would change the answer. Guides can also be searched and paged using `dory://knowledge/{knowledgeModelId}/guide`.
 
-Search results are summaries. Call `dory_read_asset` with the returned `dory://` reference before using the content. The read response includes a revision and citation deep link that should be retained in the Agent's answer.
+Search results are summaries. Call `dory_read_asset` with the returned `dory://` reference before using the content. The read response includes a revision, citation deep link, and ready-to-use `citation.markdown`. Include it for each source used in the answer.
 
 ```json
 {

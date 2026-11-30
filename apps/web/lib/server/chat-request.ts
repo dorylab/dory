@@ -24,7 +24,7 @@ import { isDesktopRuntime } from '@dory/shared/runtime';
 import type { ConnectionType } from '@dory/shared/types/connections';
 import { consumeStream, createAgentUIStream, createUIMessageStream, createUIMessageStreamResponse, type UIMessage } from 'ai';
 
-import { getChatResponseText, prepareChatHistory } from '@/lib/agent-runs/chat-response';
+import { getChatResponseText, hasKnowledgeRead, prepareChatHistory } from '@/lib/agent-runs/chat-response';
 import { buildDoryChatAgent } from '@/lib/ai/agents/chat-agent';
 import { buildDoryAgentContext, type DoryAgentSchemaTableRef } from '@/lib/ai/agents/context';
 import { resolveDoryAgentModel } from '@/lib/ai/agents/model';
@@ -423,7 +423,9 @@ export async function handleChatRequest(req: Request) {
                   allowedConnectionIds:
                       ambientAccess && !ambientAccess.permissions.connection.read ? [] : analysisScope?.connectionMode === 'auto' ? analysisScope.connectionIds : undefined,
                   review: progressCheckpoints,
-                  deferRules: Boolean(targetReportId || contextInput.references.some(ref => ref.kind === 'artifact')),
+                  reuseEvidence: Boolean(
+                      targetReportId || contextInput.references.some(ref => ref.kind === 'artifact') || modelHistoryMessages.some(message => message.role === 'assistant'),
+                  ),
               })
             : undefined;
     const chatRun =
@@ -589,7 +591,7 @@ export async function handleChatRequest(req: Request) {
                 : null,
             currentTurnExecutionInstruction,
             analysisScope?.knowledgeMode !== 'none'
-                ? 'Search Knowledge when the user explicitly requests it, or when a business metric, rule, filter or join requires a definition that is not already established by reliable in-scope context. Read relevant search results before using them. For formatting, adding a chart to an existing report, or other work adequately supported by the existing report and evidence, do not search merely because Knowledge is enabled. If Knowledge is needed but unavailable or inconclusive, explain the limitation and ask for clarification when the definition is material; never invent it.'
+                ? 'For a knowledge question, a new business metric or new SQL, use the ranked Knowledge candidates or search Knowledge before planning SQL. Open applicable rules and the relevant document or shared query. If lookup finds no relevant source, continue with schema; clarify a missing definition when it would change the answer. Read relevant search results before using them. For formatting, adding a chart to an existing report, or other work adequately supported by the existing report and evidence, do not search merely because Knowledge is enabled. If Knowledge is needed but unavailable or inconclusive, explain the limitation and ask for clarification when the definition is material; never invent it.'
                 : null,
             analysisScope?.knowledgeMode === 'none'
                 ? 'Knowledge documents and verified queries are disabled. Selected database connections remain available. Resolve identifiers, amounts and dates through the selected database tools. If a lookup fails, report exactly what could be verified. Never fill a missing database result from memory or public sources.'
@@ -756,9 +758,11 @@ export async function handleChatRequest(req: Request) {
             await db.works.setChatDefinitionReview({ organizationId, userId, workId: work.workId, requestId, review: null, awaitingChoice: false });
         }
 
+        const firstRead = knowledge?.candidates?.find(candidate => candidate.ref === knowledge.firstReadRef);
+        const alreadyRead = firstRead && hasKnowledgeRead(historyMessagesForAgent, firstRead.ref, firstRead.revision);
         const agent = buildDoryChatAgent({
             hasAttachments,
-            firstReadRef: !hasAttachments && !body.documentId && !contextInput.references.length && modelHistoryMessages.length === 1 ? knowledge?.firstReadRef : undefined,
+            firstReadRef: alreadyRead ? undefined : knowledge?.firstReadRef,
             model,
             tools,
             instructions: agentInstructions,

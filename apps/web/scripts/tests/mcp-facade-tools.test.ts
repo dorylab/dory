@@ -830,6 +830,11 @@ test('dory_create_work returns and records relevant semantic model context', asy
             db: {
                 works,
                 knowledge: {
+                    searchCatalog: async () => ({
+                        bases: [{ id: 'model-1', name: 'Commerce', connectionIds: ['conn-1'], rulesId: 'rules', guideExcerpt: '' }],
+                        verified: [{ id: 'q', knowledgeModelId: 'model-1', sourceConnectionId: 'conn-1', title: 'Show sales', question: 'Sales', savedQueryId: 'sq', revision: 1 }],
+                        documents: [],
+                    }),
                     getAnalysisRules: async () => ({ id: 'rules', contentText: 'Revenue uses SUM(orders.amount)' }),
                     listAnalysisRuleCandidates: async () => [{ modelId: 'model-1', name: 'Commerce', sourceId: 'rules', connectionId: 'conn-1' }],
                 },
@@ -840,6 +845,9 @@ test('dory_create_work returns and records relevant semantic model context', asy
 
     const output = (await getTool('dory_create_work').execute(ctx, { connectionId: 'conn-1', userQuestion: 'Show sales' })) as any;
     assert.match(output.semanticContext, /SUM\(orders\.amount\)/);
+    assert.equal(output.firstReadRef, 'dory://knowledge/model-1/queries/q');
+    assert.equal(output.knowledgeCandidates[0].ref, output.firstReadRef);
+    assert.equal(works.knowledgeUsage.length, 1);
     assert.deepEqual(
         output.semanticModelsUsed.map((item: any) => item.modelRevision),
         [works.knowledgeUsage[0].revision],

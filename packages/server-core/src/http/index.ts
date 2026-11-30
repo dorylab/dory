@@ -161,7 +161,7 @@ export async function startDoryMcpHttpServer(options: DoryMcpHttpOptions) {
                     db: options.context.db,
                     auth: auth.auth,
                     requestOrigin: baseUrl,
-                    workspaceOrigin: baseUrl,
+                    workspaceOrigin: options.context.workspaceOrigin ?? baseUrl,
                 }),
             );
         })().catch(async error => {

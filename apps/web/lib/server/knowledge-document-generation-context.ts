@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { encrypt, decrypt } from '@dory/shared/utils/crypto';
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 
 // Request credentials are encrypted at rest and never included in task summaries or drafts.
 export async function captureDocumentGenerationRequest(req: NextRequest): Promise<string> {
@@ -20,6 +20,7 @@ export async function restoreDocumentGenerationRequest(context: string | null): 
     if (!context) return undefined;
     try {
         const value = JSON.parse(await decrypt(context)) as { origin: string; headers: Record<string, string> };
+        const { NextRequest } = await import('next/server');
         return new NextRequest(new URL('/api/actions/execute', value.origin), { headers: value.headers });
     } catch {
         throw new Error('AUTH_REQUIRED');
