@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { writeDataStreamToArrowIpcFile, type DataStream } from '@dory/data-plane';
-import pl from 'nodejs-polars';
 
 import type { ExportFormat, ExportProgress, ExportWriter, ExportWriteResult } from './types';
 
@@ -66,6 +65,7 @@ class PolarsExportWriter implements ExportWriter {
             const staged = await writeDataStreamToArrowIpcFile(observedStream(input.stream, input.signal, input.onProgress), arrowPath);
             throwIfAborted(input.signal);
             await input.onProgress?.({ phase: 'converting', rows: staged.rowCount, batches: staged.batchCount, bytes: staged.byteSize });
+            const { default: pl } = await import('nodejs-polars');
             const frame = pl.scanIPC(arrowPath, { rechunk: false });
             if (this.format === 'csv') {
                 await frame
