@@ -166,11 +166,13 @@ async function getWorkspaceConnection(ctx: LocalFilesContext, connectionId: stri
 
 async function loadDuckDbExtensions(connection: BaseConnection) {
     try {
-        await connection.command('INSTALL excel');
+        await connection.command('LOAD excel');
+        return;
     } catch {
-        // Extension may already be installed or unavailable in offline deployments.
+        // Builds without linked or previously installed Excel need to install it first.
     }
     try {
+        await connection.command('INSTALL excel');
         await connection.command('LOAD excel');
     } catch {
         // CSV/JSON/Parquet still work without the Excel extension.
