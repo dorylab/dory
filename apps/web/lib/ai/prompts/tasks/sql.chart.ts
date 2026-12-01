@@ -18,16 +18,18 @@ ${languageLine}
 
 Constraints (must follow):
 - Keep the original filters, time range, and JOIN logic; do not introduce non-existent tables/columns/functions
-- Prefer 1-3 group dimensions: time fields bucketed by day/week/month; categorical fields like status/region
+- An explicitly requested grand total must return exactly one row and one numeric measure without GROUP BY. Only add dimensions for a requested breakdown. For a breakdown prefer 1-3 group dimensions: time fields bucketed by day/week/month; categorical fields like status/region
 - Metrics must be numeric/countable; use SUM/COUNT/AVG/MAX/MIN; if no suitable metric, return the original SQL and set risk to "high"
 - Do not generate DML/DDL or add EXPLAIN/ANALYZE
 - Result row count should be manageable; keep reasonable LIMIT/ORDER BY if needed
-- If the original query is already aggregated, you may do a light normalization if semantics stay equivalent; if unsure, return the original SQL and explain with risk set to "high"
+- For an already aggregated query preserve its grain, except for explicit changes requested by the user. Apply the requested metric to base rows before aggregation.
 
 Engine/Dialect: ${dialect}
 Database: ${db}
 ${referencedTables ? `\nReferenced tables:\n${referencedTables}\n` : ''}
 ${ctx.schemaContext ? `\nReal schema context:\n${ctx.schemaContext}\n` : ''}
+
+User requested change: ${ctx.instruction?.trim() || 'Use the default action and preserve the existing business definition.'}
 
 Original SQL:
 \`\`\`sql

@@ -2,11 +2,11 @@ import type { ConnectionMetadataAPI, DatabaseObjectRow, SchemaGraphOptions, Sche
 import { buildSchemaGraphResult, type SchemaGraphRelationshipInput, type SchemaGraphTableInput } from '@dory/drivers/core';
 
 import type { DuckDbDatasource } from '../datasource';
-import { getDuckDbDatabases, getDuckDbTableColumns, getDuckDbTables } from '../runtime';
+import { getDuckDbDatabases, getDuckDbSchema, getDuckDbTableColumns, getDuckDbTables } from '../runtime';
 import { getDuckDbSchemaSnapshot } from './schema-snapshot';
 
 export type DuckDbMetadataAPI = Required<
-    Pick<ConnectionMetadataAPI, 'getDatabases' | 'getSchemaGraph' | 'getSchemaSnapshot' | 'getTableColumns' | 'getTables' | 'getTablesOnly' | 'getViews'>
+    Pick<ConnectionMetadataAPI, 'getDatabases' | 'getSchema' | 'getSchemaGraph' | 'getSchemaSnapshot' | 'getTableColumns' | 'getTables' | 'getTablesOnly' | 'getViews'>
 >;
 
 type SchemaGraphColumnRow = {
@@ -180,6 +180,9 @@ export function createDuckDbMetadataCapability(datasource: DuckDbDatasource): Du
     return {
         async getDatabases() {
             return getDuckDbDatabases(datasource.getHandle());
+        },
+        async getSchema(database) {
+            return getDuckDbSchema(datasource.getHandle(), database, getLocalFilesSchema(datasource));
         },
         async getTableColumns(database, table): Promise<TableColumnInfo[]> {
             return getDuckDbTableColumns(datasource.getHandle(), database, table);

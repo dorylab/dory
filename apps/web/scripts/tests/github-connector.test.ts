@@ -9,6 +9,16 @@ const connector: KnowledgeConnector = {
     organizationId: 'org-1',
     knowledgeModelId: 'model-1',
     provider: 'github',
+    displayName: null,
+    syncedFolders: null,
+    driveFolderId: null,
+    driveRefreshTokenEncrypted: null,
+    credentialId: null,
+    linearWorkspaceId: null,
+    linearWorkspaceName: null,
+    projectIds: [],
+    configRevision: 0,
+    nextSyncAt: new Date(),
     installationId: '10',
     repositoryId: '20',
     repositoryFullName: 'dorylab/docs',
@@ -18,6 +28,8 @@ const connector: KnowledgeConnector = {
     lastCommitSha: null,
     lastSyncedAt: null,
     lastError: null,
+    syncSelection: null,
+    driveAuthorizedBy: null,
     createdBy: 'user-1',
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -46,7 +58,7 @@ function mockClient() {
             });
         }
         if (url.endsWith('/blob-md')) return Response.json({ encoding: 'base64', content: Buffer.from('# Dory\n').toString('base64') });
-        if (url.endsWith('/blob-yaml')) return Response.json({ encoding: 'base64', content: Buffer.from('name: Dory\n').toString('base64') });
+        if (url.endsWith('/blob-yaml')) return Response.json({ encoding: 'base64', content: Buffer.from('name: [draft\n').toString('base64') });
         throw new Error(`Unexpected request: ${url}`);
     };
     return { requests, options: { fetch: mockFetch, tokenProvider: async () => ({ token: 'installation-token' }) } };
@@ -69,11 +81,31 @@ test('GitHub provider browses folders and recursively reads only supported docum
         snapshot.files.map(file => [file.path, file.sha, file.contentText]),
         [
             ['docs/readme.md', 'blob-md', '# Dory\n'],
-            ['docs/guides/model.yaml', 'blob-yaml', 'name: Dory\n'],
+            ['docs/guides/model.yaml', 'blob-yaml', 'name: [draft\n'],
         ],
     );
     assert.equal(
         mock.requests.some(request => request.url.includes('blob-png') || request.url.includes('blob-outside')),
         false,
     );
+});
+
+test('GitHub skips excluded blobs even when syncing a legacy directory root', async () => {
+    const mock = mockClient();
+    const snapshot = await readGitHubConnectorSnapshot(
+        {
+            ...connector,
+            syncSelection: [
+                { id: '', kind: 'folder', ancestors: [], include: true },
+                { id: 'readme.md', kind: 'file', ancestors: [''], include: false },
+            ],
+        },
+        mock.options,
+    );
+    assert.deepEqual(
+        snapshot.files.map(f => f.path),
+        ['docs/guides/model.yaml'],
+    );
+    assert.deepEqual(snapshot.folders, [{ id: 'guides', name: 'guides', parent: '' }]);
+    assert.ok(!mock.requests.some(r => r.url.endsWith('/blob-md')));
 });

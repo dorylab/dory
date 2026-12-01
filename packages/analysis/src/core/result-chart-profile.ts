@@ -16,7 +16,7 @@ export type ResultAutoChartStatsInput = {
     } | null;
 } | null;
 
-export type ResultAutoChartType = 'bar' | 'line' | 'pie' | 'scatter' | 'histogram' | 'heatmap';
+export type ResultAutoChartType = import('@dory/shared/types/chat-chart').ChartType;
 export type ResultAutoChartMetricKind = 'count' | 'count_true' | 'sum' | 'avg' | 'max' | 'min' | 'count_distinct';
 export type ResultAutoChartRow = { rowData: Record<string, unknown> };
 export type ResultAutoChartColumnKind = 'date' | 'numeric' | 'category';
@@ -83,28 +83,13 @@ export type ResultAutoChartProfile = {
 };
 
 export type ResultAutoChartOverrides = Omit<Partial<ResultAutoChartState>, 'chartType'> & {
-    chartType?: ResultAutoChartType | 'area';
+    chartType?: ResultAutoChartType;
     yKeys?: Array<{ key: string; label?: string; color?: string }>;
     valueKey?: string;
     categoryKey?: string;
 };
 
-export type ResultAutoChartPart = {
-    type: 'chart';
-    chartType: 'bar' | 'line' | 'area' | 'pie';
-    title?: string;
-    description?: string;
-    data: Array<Record<string, unknown>>;
-    xKey?: string;
-    yKeys?: Array<{ key: string; label?: string; color?: string }>;
-    categoryKey?: string;
-    valueKey?: string;
-    options?: {
-        stacked?: boolean;
-        xKeyType?: 'time' | 'category' | 'number';
-        sortBy?: 'x' | 'value';
-    };
-};
+export type ResultAutoChartPart = import('@dory/shared/types/chat-chart').ChartResultPart;
 
 type RawColumn = Partial<ResultAutoChartColumnInput> & {
     normalizedType?: unknown;
@@ -623,11 +608,8 @@ function isMetricKeyCompatibleWithColumns(metricKey: string, columnNames: string
 }
 
 function normalizeChartType(value: unknown): ResultAutoChartType | null {
-    if (value === 'bar' || value === 'line' || value === 'pie' || value === 'scatter' || value === 'histogram' || value === 'heatmap') {
+    if (value === 'area' || value === 'bar' || value === 'line' || value === 'pie' || value === 'scatter' || value === 'histogram' || value === 'heatmap') {
         return value;
-    }
-    if (value === 'area') {
-        return 'line';
     }
     return null;
 }
@@ -1079,7 +1061,7 @@ export function getAutoChartEmptyReason(props: { columnNames: string[]; effectiv
 }
 
 function chartResultType(chartType: ResultAutoChartType): ResultAutoChartPart['chartType'] {
-    if (chartType === 'line') return 'line';
+    if (chartType === 'area' || chartType === 'line') return chartType;
     if (chartType === 'pie') return 'pie';
     return 'bar';
 }

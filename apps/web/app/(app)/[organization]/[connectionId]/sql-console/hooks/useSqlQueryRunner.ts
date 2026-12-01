@@ -1,5 +1,6 @@
 'use client';
 
+import { useReportUpdates } from '@/components/work-documents/report-update-context';
 import { useCallback, useMemo, useRef } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { executeActionClient } from '@/lib/actions/client';
@@ -14,7 +15,6 @@ import { columnsCacheAtom, currentConnectionAtom, schemaMetadataRefreshAtom } fr
 import { getSessionStorageKey, normalizeSqlWorkspaceScope, type SqlWorkspaceScope } from '../workspace-scope';
 import { clearQueryHistoryRestoredSession } from '../query-history-result-restore';
 
-type RequestAITabTitle = (tab: SQLTab, options?: { force?: boolean; sqlTextOverride?: string }) => Promise<void> | void;
 type QueryResultSetSummary = {
     sqlOp?: unknown;
     status?: unknown;
@@ -44,17 +44,18 @@ function notifyQueryHistoryUpdated(connectionId?: string | null) {
 
 export function useSqlQueryRunner({
     activeDatabase,
-    tabs,
+    activeSchema,
     userId,
-    requestAITabTitle,
+    prepareTab,
     workspaceScope,
 }: {
     activeDatabase: string | null | undefined;
-    tabs: SQLTab[];
+    activeSchema?: string | null;
     userId: string | undefined;
-    requestAITabTitle: RequestAITabTitle;
+    prepareTab: (tabId: string, content: string) => Promise<unknown>;
     workspaceScope?: SqlWorkspaceScope;
 }) {
+    const report = useReportUpdates();
     const userReady = !!userId;
     const t = useTranslations('SqlConsole');
     const currentConnection = useAtomValue(currentConnectionAtom);
@@ -90,8 +91,9 @@ export function useSqlQueryRunner({
 
             const stopOnError = false;
             const source = tab.tabType === 'table' ? 'data-preview' : 'sql-console';
-            const queryConnectionId = tab.connectionId ?? currentConnection?.connection?.id ?? null;
+            const queryConnectionId = tab.connectionId ?? normalizedWorkspaceScope.connectionId ?? currentConnection?.connection?.id ?? null;
 
+            if (tab.tabType === 'sql') report?.onRunStart(tabId);
             setRunningTabs(p => ({ ...p, [tabId]: 'running' }));
             const controller = new AbortController();
             abortControllersRef.current[tabId] = controller;
@@ -121,10 +123,13 @@ export function useSqlQueryRunner({
                     payload = isQueryExecutePayload(res.data) ? res.data : null;
                     notifySqlConsoleResultDataUpdated(payload);
                 } else {
+                    await prepareTab(tabId, sql);
                     await runSqlQueryStream({
                         input: {
                             sql: sqlText,
+                            ...(report ? { reportWorkId: report.workId } : {}),
                             database,
+                            schema: database === activeDatabase ? activeSchema : undefined,
                             limit: options?.limit,
                             stopOnError,
                             sessionId,
@@ -175,12 +180,15 @@ export function useSqlQueryRunner({
                     ...p,
                     [tabId]: finalStatus,
                 }));
+                if (
+                    report &&
+                    finalPayload.session.status === 'success' &&
+                    !controller.signal.aborted &&
+                    abortControllersRef.current[tabId] === controller &&
+                    sqlText === sql.trim()
+                )
+                    report.onExecution(finalPayload, sql);
                 notifyQueryHistoryUpdated(queryConnectionId);
-
-                const latestTab = tabs.find(t => t.tabId === tabId);
-                if (latestTab && latestTab.tabType === 'sql') {
-                    void requestAITabTitle(latestTab, { sqlTextOverride: sqlText });
-                }
             } catch (e: unknown) {
                 console.error('[SQLConsoleClient.runQuery] error:', e);
                 if (e instanceof Error && e.name === 'AbortError') {
@@ -198,15 +206,16 @@ export function useSqlQueryRunner({
             }
         },
         [
+            report,
             userReady,
             activeDatabase,
+            activeSchema,
             setRunningTabs,
             setSessionIdMap,
             setSchemaMetadataRefresh,
             setColumnsCache,
             userId,
-            tabs,
-            requestAITabTitle,
+            prepareTab,
             t,
             currentConnection?.connection?.id,
             normalizedWorkspaceScope,
@@ -228,7 +237,10 @@ export function useSqlQueryRunner({
                 try {
                     sessionId =
                         (localStorage.getItem(
-                            getSessionStorageKey(tabId, { ...normalizedWorkspaceScope, connectionId: tab.connectionId ?? currentConnection?.connection?.id ?? null }),
+                            getSessionStorageKey(tabId, {
+                                ...normalizedWorkspaceScope,
+                                connectionId: tab.connectionId ?? normalizedWorkspaceScope.connectionId ?? currentConnection?.connection?.id ?? null,
+                            }),
                         ) as string) ?? undefined;
                 } catch {
                     // ignore

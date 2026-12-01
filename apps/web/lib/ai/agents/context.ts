@@ -1,13 +1,12 @@
 import 'server-only';
 
-import { buildSchemaContext, buildSchemaContextForTables, getDefaultSchemaSampleLimits } from '@/lib/ai/prompts';
-import { buildDialectSqlPrompt, SYSTEM_PROMPT } from '@/lib/ai/prompts';
-import type { CopilotEnvelopeV1 } from '@/app/(app)/[organization]/[connectionId]/chatbot/copilot/types/copilot-envelope';
-import { toPromptContext } from '@/app/(app)/[organization]/[connectionId]/chatbot/copilot/copilot-envelope';
 import type { Locale } from '@dory/i18n/routing';
 import type { ConnectionType } from '@dory/shared/types/connections';
-import { getDBService } from '@dory/database';
-import { resolveSemanticModelContext, type SemanticModelUsage } from '@/lib/server/semantic-model-context';
+
+import { buildDialectSqlPrompt, buildSchemaContext, buildSchemaContextForTables, CHART_BUILDER_GUIDE, getDefaultSchemaSampleLimits, SYSTEM_PROMPT } from '@/lib/ai/prompts';
+import type { SemanticModelUsage, SemanticModelContextResult } from '@/lib/server/semantic-model-context';
+import { toPromptContext } from '@/app/(app)/[organization]/[connectionId]/chatbot/copilot/copilot-envelope';
+import type { CopilotEnvelopeV1 } from '@/app/(app)/[organization]/[connectionId]/chatbot/copilot/types/copilot-envelope';
 
 export type DoryAgentSchemaTableRef = {
     database?: string | null;
@@ -35,10 +34,12 @@ type BuildDoryAgentContextOptions = {
     tableSchema?: string | null;
     connectionType?: ConnectionType | null;
     sqlToolEnabled?: boolean;
+    chartToolEnabled?: boolean;
     candidateTables?: DoryAgentSchemaTableRef[] | null;
     copilotEnvelope?: CopilotEnvelopeV1 | null;
     locale?: Locale;
     question?: string | null;
+    knowledge?: SemanticModelContextResult;
 };
 
 function normalizeSchemaTableRef(value: unknown): DoryAgentSchemaTableRef | null {
@@ -92,8 +93,8 @@ function collectSchemaContextTables(candidateTables?: DoryAgentSchemaTableRef[] 
 export async function buildDoryAgentContext(options: BuildDoryAgentContextOptions): Promise<DoryAgentContext> {
     const schemaContextTables = collectSchemaContextTables(options.candidateTables, options.copilotEnvelope);
     let schemaContext: string | null = null;
-    let semanticContext: string | null = null;
-    let semanticModelsUsed: SemanticModelUsage[] = [];
+    const semanticContext = options.knowledge?.context ?? null;
+    const semanticModelsUsed = options.knowledge?.models ?? [];
 
     if (options.userId && options.organizationId && options.connectionId) {
         const defaults = getDefaultSchemaSampleLimits();
@@ -120,21 +121,6 @@ export async function buildDoryAgentContext(options: BuildDoryAgentContextOption
             tableSampleLimit: defaults.table,
             columnSampleLimit: defaults.column,
         });
-
-        try {
-            const resolved = await resolveSemanticModelContext(await getDBService(), {
-                organizationId: options.organizationId,
-                connectionId: options.connectionId,
-                question: options.question,
-                table: options.table,
-                candidateTables: schemaContextTables,
-                dialect: options.connectionType === 'snowflake' ? 'SNOWFLAKE' : 'ANSI_SQL',
-            });
-            semanticContext = resolved.context;
-            semanticModelsUsed = resolved.models;
-        } catch (error) {
-            console.error('[chat] failed to build semantic model context', error);
-        }
     }
 
     const schemaSection = schemaContext
@@ -147,7 +133,16 @@ export async function buildDoryAgentContext(options: BuildDoryAgentContextOption
     const sqlToolSection = options.sqlToolEnabled ? buildDialectSqlPrompt(options.connectionType ?? null) : '';
 
     return {
-        instructions: [options.baseSystem, options.userLanguageInstruction, SYSTEM_PROMPT, sqlToolSection, copilotContextSection, semanticContext, schemaSection]
+        instructions: [
+            options.baseSystem,
+            options.userLanguageInstruction,
+            SYSTEM_PROMPT,
+            sqlToolSection,
+            options.chartToolEnabled ? CHART_BUILDER_GUIDE : '',
+            copilotContextSection,
+            semanticContext,
+            schemaSection,
+        ]
             .filter(Boolean)
             .join('\n\n'),
         schemaContext,

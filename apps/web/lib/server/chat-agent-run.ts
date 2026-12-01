@@ -1,4 +1,5 @@
 import type { DBService } from '@dory/database';
+import type { AnalysisScope } from '@dory/shared/types/work-document';
 
 type ChatRunEnd = {
     isAborted?: boolean;
@@ -15,6 +16,16 @@ export function createChatAgentRunLifecycle(options: {
     connectionId?: string | null;
     title?: string | null;
     signal: AbortSignal;
+    requireSummary?: boolean;
+    reviewDefinitions?: boolean;
+    progressCheckpoints?: boolean;
+    reportCreationKey?: string;
+    reportReadOnly?: boolean;
+    reportRequirements?: { requireChart: boolean; chartType?: string; visualTypes?: Array<'chart' | 'metric' | 'table'> };
+    outputIntent?: 'answer' | 'report';
+    reportTarget?: { documentId: string; chartType?: string; requireChart?: boolean };
+    analysisScope?: AnalysisScope;
+    knowledgeScope?: import('./knowledge-access').KnowledgeScope;
 }) {
     let workPromise: ReturnType<typeof options.works.startChatTurn> | undefined;
     let finishPromise: Promise<void> | undefined;
@@ -40,6 +51,7 @@ export function createChatAgentRunLifecycle(options: {
                 workId: work.workId,
                 requestId: options.requestId,
                 outcome,
+                requireSummary: options.requireSummary,
             });
         });
         return finishPromise;
@@ -54,7 +66,19 @@ export function createChatAgentRunLifecycle(options: {
                 tokenId: null,
                 externalSessionId: `chat:${options.chatId}`,
                 title: options.title ?? 'Chat Agent Run',
-                metadata: { chatId: options.chatId, source: 'internal_chat' },
+                metadata: {
+                    reviewDefinitions: options.reviewDefinitions,
+                    reportCreationKey: options.reportCreationKey,
+                    reportReadOnly: options.reportReadOnly,
+                    reportRequirements: options.reportRequirements,
+                    outputIntent: options.outputIntent,
+                    reportTarget: options.reportTarget,
+                    knowledgeScope: options.knowledgeScope,
+                    chatId: options.chatId,
+                    source: 'internal_chat',
+                    progressCheckpoints: options.progressCheckpoints,
+                    ...(options.analysisScope ? { analysisScope: options.analysisScope } : {}),
+                },
                 requestId: options.requestId,
             });
             return workPromise;

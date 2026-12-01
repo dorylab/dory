@@ -2,6 +2,8 @@
 
 @import 'tw-animate-css';
 
+@source '../../../node_modules/@blocknote/shadcn/src';
+
 @import 'react-day-picker/dist/style.css';
 
 @custom-variant dark (&:is(.dark *));
@@ -649,4 +651,146 @@ body {
         color: var(--primary) !important;
         font-weight: 500;
     }
+}
+
+/* Work documents share the product's existing semantic theme tokens. */
+.work-prose { overflow-wrap: anywhere; font-size: .875rem; line-height: 1.6; }
+.work-prose h1 { font-size: 1.5rem; font-weight: 650; margin: 1.5rem 0 .75rem; }
+.work-prose h2 { font-size: 1.25rem; font-weight: 600; margin: 1.5rem 0 .75rem; }
+.work-prose h3 { font-size: 1.125rem; font-weight: 600; margin: 1.25rem 0 .5rem; }
+.work-prose p { margin: .75rem 0; }
+.work-prose ul { list-style: disc; padding-left: 1.5rem; }
+.work-prose ol { list-style: decimal; padding-left: 1.5rem; }
+.work-prose blockquote { border-left: 3px solid var(--border); padding-left: 1rem; color: var(--muted-foreground); }
+.work-prose a { color: var(--primary); text-decoration: underline; cursor: pointer; }
+.work-prose pre { background: var(--muted); padding: 1rem; border-radius: var(--radius); white-space: pre-wrap; }
+.work-prose code { background: var(--muted); border-radius: .2rem; padding: .1rem .25rem; }
+.work-prose .work-table-scroll, .work-prose .tableWrapper { max-width: 100%; overflow-x: auto; margin: 1.25rem 0; }
+.work-prose .work-table-scroll:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.work-prose table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.work-prose th, .work-prose td { border: 1px solid var(--border); padding: .625rem .75rem; }
+.work-prose th { background: var(--muted); text-align: start; }
+.work-prose [align="right"] { text-align: right; }
+.work-prose [align="center"] { text-align: center; }
+.work-prose [align="left"] { text-align: left; }
+.work-prose figure { margin: 1.5rem 0; }
+.work-prose figcaption { font-weight: 600; }
+.work-prose svg[data-chart-type] { width: 100%; max-height: 400px; }
+.work-prose svg[data-multiple-series] { max-height: none; }
+.work-prose .metric { font-size: 2rem; }
+.work-prose .source { color: var(--muted-foreground); font-size: .75rem; }
+
+/* Reports share the application's typography and theme tokens. */
+.work-prose .report-prose, .work-prose .report-wide { width: 100%; max-width: 100%; margin-inline: auto; }
+.work-prose .report-wide { line-height: 1.5; }
+.work-prose .report-wide p { margin: 0; }
+.work-prose .report-wide th, .work-prose .report-wide td { white-space: nowrap; }
+
+/* BlockNote shares application theme tokens, including portalled menus. */
+.bn-root.bn-shadcn[data-color-scheme] {
+    /* BlockNote also adds .dark to its root. Keep the workspace accent on that nested root. */
+    --primary: inherit;
+    --primary-foreground: inherit;
+    --bn-colors-editor-text: var(--foreground);
+    --bn-colors-editor-background: var(--background);
+    --bn-colors-menu-text: var(--popover-foreground);
+    --bn-colors-menu-background: var(--popover);
+    --bn-colors-tooltip-text: var(--popover-foreground);
+    --bn-colors-tooltip-background: var(--popover);
+    --bn-colors-hovered-text: var(--accent-foreground);
+    --bn-colors-hovered-background: var(--accent);
+    --bn-colors-selected-text: var(--primary-foreground);
+    --bn-colors-selected-background: var(--primary);
+    --bn-colors-disabled-text: var(--muted-foreground);
+    --bn-colors-disabled-background: var(--muted);
+    --bn-colors-border: var(--border);
+    --bn-colors-side-menu: var(--muted-foreground);
+    --bn-font-family: var(--font-sans);
+    --bn-border-radius: var(--radius);
+}
+.report-blocknote .bn-editor { padding: 0 36px; min-height: 15rem; }
+.report-blocknote .bn-block-content { min-width: 0; }
+.report-blocknote .bn-block-content[data-content-type='codeBlock'] {
+    color: var(--code-foreground);
+    background-color: var(--code);
+
+    > pre, > pre > code { background: transparent; }
+    > pre > code { padding: 0; }
+}
+/* BlockNote draws its own block highlight over a transparent native selection. */
+.report-blocknote .ProseMirror-hideselection *::selection { color: currentColor; }
+.report-blocknote :is(.bn-block-content.ProseMirror-selectednode > *, .ProseMirror-selectednode > .bn-block-content > *, .bn-block-content .ProseMirror-selectednode)::after {
+    background-color: color-mix(in oklab, var(--primary) 6%, transparent);
+    box-shadow: inset 0 0 0 2px var(--primary);
+}
+/* Embedded snapshots size columns by content inside their horizontal scroll area. */
+.report-blocknote .work-table-scroll > table { table-layout: auto; width: max-content; min-width: 100%; }
+.report-blocknote .bn-shadcn .bn-editor a { color: var(--primary); text-decoration: underline; }
+.report-blocknote .bn-editor [data-content-type='table'] .tableWrapper { overflow-x: auto; }
+.report-blocknote .bn-editor [data-content-type='table'] th,
+.report-blocknote .bn-editor [data-content-type='table'] td { border-color: var(--border); }
+.bn-root.bn-shadcn .bn-side-menu .bn-button,
+.bn-root.bn-shadcn .bn-table-handle { color: var(--muted-foreground); }
+
+/* Report controls respond to the report pane, including embedded Work panels. */
+.report-surface { container: report / inline-size; }
+.report-editor-columns { display: flex; flex-direction: column; overflow-y: auto; }
+.report-toolbar .report-save-error { max-width: 5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.report-component-dialog { container: report-dialog / inline-size; }
+.report-dialog-columns { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); }
+.report-dialog-tabs { display: none; }
+.report-dialog-config { border-inline-end: 1px solid var(--border); }
+.report-component-dialog .report-wide { margin-top: 0; }
+@container report (min-width: 960px) {
+    .report-editor-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+}
+@container report (max-width: 719px) {
+    .report-toolbar-secondary { display: none; }
+    .report-toolbar { padding-inline: .5rem; gap: .25rem; }
+    .report-toolbar .report-status { max-width: 7.5rem; }
+}
+@container report-dialog (max-width: 699px) {
+    .report-dialog-tabs { display: block; }
+    .report-dialog-columns { display: flex; flex-direction: column; }
+    .report-dialog-columns > div { flex: 1; min-height: 0; }
+    .report-dialog-columns[data-tab="configuration"] .report-dialog-preview,
+    .report-dialog-columns[data-tab="preview"] .report-dialog-config { display: none; }
+    .report-dialog-config { border-inline-end: 0; }
+}
+@media (hover: hover) and (pointer: fine) {
+    .report-component-edit { opacity: 0; }
+    .group:hover > [data-slot="tooltip-trigger"].report-component-edit,
+    .report-component-edit:focus-visible, .group:focus-within > .report-component-edit { opacity: 1; }
+}
+@media print { .report-toolbar, .report-component-edit { display: none !important; } }
+
+.report-surface [data-testid="work-markdown"] > .report-prose:first-child > :first-child,
+.report-surface [data-testid="work-markdown"].report-prose > :first-child,
+.report-surface [data-testid="work-markdown"] > .report-wide:first-child { margin-top: 0; }
+
+.report-component-dialog [data-slot="dialog-close"] { display: flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; top: .75rem; right: .75rem; }
+
+.report-metric-grid { grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); }
+
+/* Report canvas: keep the report typography, with compact space between draggable blocks. */
+.report-canvas [data-canvas-block] .report-prose > :first-child { margin-top: 0; }
+.report-canvas [data-canvas-block] .report-prose > :last-child { margin-bottom: 0; }
+.report-canvas [data-canvas-block] figure { margin-block: 0; }
+.report-canvas [data-canvas-block] .work-table-scroll { margin-block: .75rem; }
+.report-canvas [data-canvas-block] th, .report-canvas [data-canvas-block] td { padding: .375rem .5rem; }
+
+/* Knowledge controls, including menus and dialogs rendered through portals. */
+body:has([data-knowledge-workspace]) :is(
+    button,
+    a[href],
+    summary,
+    [role='button'],
+    [role='menuitem'],
+    [role='menuitemcheckbox'],
+    [role='menuitemradio'],
+    [role='option'],
+    input[type='checkbox'],
+    label:has(input[type='checkbox']:not(:disabled))
+):not(:disabled):not([data-disabled]):not([aria-disabled='true']) {
+    cursor: pointer;
 }

@@ -21,7 +21,7 @@ Constraints (must follow):
 - Do not introduce non-existent tables, columns, or functions
 - Prefer explicit columns over SELECT * unless the user explicitly asks for every column
 - Generate read-only SQL by default; do not generate DML/DDL unless the user explicitly asks for it
-- If the request is ambiguous, produce the safest reasonable SQL and mention assumptions in "explanation"
+- If a missing or conflicting definition changes the result, set needsClarification to true and ask which definition to use in explanation.
 
 Engine/Dialect: ${dialect}
 Database: ${db}

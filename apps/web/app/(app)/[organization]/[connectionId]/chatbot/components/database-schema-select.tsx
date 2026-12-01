@@ -23,7 +23,6 @@ export function DatabaseSchemaSelect({ className, onDatabaseChange, onSchemaChan
     const currentConnection = useAtomValue(currentConnectionAtom);
     const { databases } = useDatabases();
     const sidebarConfig = useMemo(() => getSidebarConfig(currentConnection?.connection?.type), [currentConnection?.connection?.type]);
-    const { schemas } = useSchemas(activeDatabase, sidebarConfig.supportsSchemas);
 
     const databaseOptions = useMemo(
         () =>
@@ -33,6 +32,8 @@ export function DatabaseSchemaSelect({ className, onDatabaseChange, onSchemaChan
                 .filter(database => !isHiddenDatabase(database.value, sidebarConfig)),
         [databases, sidebarConfig],
     );
+    const hasActiveDatabase = databaseOptions.some(database => database.value === activeDatabase);
+    const { schemas } = useSchemas(activeDatabase, sidebarConfig.supportsSchemas && hasActiveDatabase);
 
     useEffect(() => {
         if (!databaseOptions.length) return;
@@ -40,12 +41,11 @@ export function DatabaseSchemaSelect({ className, onDatabaseChange, onSchemaChan
         const initialDatabase = getInitialDatabase(databaseOptions, currentConnection?.connection?.database);
         if (!initialDatabase) return;
 
-        const hasActiveDatabase = activeDatabase && databaseOptions.some(database => database.value === activeDatabase);
         if (hasActiveDatabase) return;
 
         setActiveDatabase(initialDatabase);
         onDatabaseChange?.(initialDatabase);
-    }, [activeDatabase, currentConnection?.connection?.database, databaseOptions, onDatabaseChange, setActiveDatabase]);
+    }, [hasActiveDatabase, currentConnection?.connection?.database, databaseOptions, onDatabaseChange, setActiveDatabase]);
 
     const schemaOptions = useMemo(() => schemas.toSorted((left, right) => left.label.localeCompare(right.label)), [schemas]);
 

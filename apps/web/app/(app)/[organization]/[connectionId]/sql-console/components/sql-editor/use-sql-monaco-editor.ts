@@ -40,6 +40,8 @@ interface UseSqlMonacoEditorProps {
     editorTheme: string;
     editorSettings: SqlEditorSettings;
     currentConnectionId?: string;
+    scopedDatabase?: string;
+    disableOccurrenceHighlight?: boolean;
     currentConnectionType?: ConnectionType;
     containerRef: RefObject<HTMLDivElement | null>;
     onContentChange: ContentChangeHandler;
@@ -445,6 +447,8 @@ export function useSqlMonacoEditor({
     editorTheme,
     editorSettings,
     currentConnectionId,
+    scopedDatabase,
+    disableOccurrenceHighlight = false,
     currentConnectionType,
     containerRef,
     onContentChange,
@@ -474,12 +478,14 @@ export function useSqlMonacoEditor({
     const editorThemeRef = useRef(editorTheme);
     const editorSettingsRef = useRef(editorSettings);
 
-    const activeDatabase = useAtomValue(activeDatabaseAtom);
+    const globalDatabase = useAtomValue(activeDatabaseAtom);
+    const activeDatabase = scopedDatabase ?? globalDatabase;
+    const metadataConnectionId = scopedDatabase === undefined ? undefined : currentConnectionId;
     const setSelectionByTab = useSetAtom(editorSelectionByTabAtom);
-    const { databases } = useDatabases();
-    const { tables } = useTables(activeDatabase);
-    const { schemas } = useSchemas(activeDatabase, isPostgresFamilyConnectionType(currentConnectionType));
-    const { refresh: refreshColumns } = useColumns();
+    const { databases } = useDatabases(metadataConnectionId);
+    const { tables } = useTables(activeDatabase, metadataConnectionId);
+    const { schemas } = useSchemas(activeDatabase, isPostgresFamilyConnectionType(currentConnectionType), metadataConnectionId);
+    const { refresh: refreshColumns } = useColumns(metadataConnectionId);
     const refreshColumnsRef = useRef(refreshColumns);
     const t = useTranslations('SqlConsole');
 
@@ -593,6 +599,8 @@ export function useSqlMonacoEditor({
                     showVariables: true,
                 },
                 ...editorOptions,
+                // Monaco's delayed word highlighter rejects on rapid model/source switches.
+                ...(disableOccurrenceHighlight ? { occurrencesHighlight: 'off' as const } : {}),
             });
 
             void parserPromise
@@ -754,7 +762,7 @@ export function useSqlMonacoEditor({
             editorRef.current = null;
             monacoRef.current = null;
         };
-    }, [containerRef, currentConnectionId, currentConnectionType, fetchColumnsForCompletion, setSelectionByTab, t]);
+    }, [containerRef, currentConnectionId, currentConnectionType, disableOccurrenceHighlight, fetchColumnsForCompletion, setSelectionByTab, t]);
 
     useEffect(() => {
         const editor = editorRef.current;

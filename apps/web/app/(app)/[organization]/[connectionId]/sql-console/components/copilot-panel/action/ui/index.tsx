@@ -6,6 +6,7 @@ import type { ActionIntent, ActionResult, ActionContext } from '@/lib/copilot/ac
 import { getLocalizedQuickActions, getQuickActionAvailability } from '@/lib/copilot/action/registry';
 import { runQuickActionClient } from '@/lib/copilot/action/client/runQuickActionClient';
 
+import { Input } from '@/registry/new-york-v4/ui/input';
 import { QuickActionList, type QuickActionListItem } from './QuickActionList';
 import { ActionResultPanel } from './ActionResultPanel/ActionResultPanel';
 import { CopilotFixInput } from '@/app/(app)/[organization]/[connectionId]/chatbot/copilot/types/copilot-fix-input';
@@ -41,6 +42,8 @@ export function ActionTab({ input, onApplySql, onExecuted, autoRun, onAutoRunHan
     const t = useTranslations('SqlConsole') as any;
     const suppressMissingAiEnv = USE_CLOUD_AI;
     const [result, setResult] = useState<ActionResult | null>(null);
+    const [instruction, setInstruction] = useState('');
+    useEffect(() => setInstruction(''), [tabId, connectionId]);
     const [running, setRunning] = useState(false);
     const [runError, setRunError] = useState<string | null>(null);
     const [lastIntent, setLastIntent] = useState<ActionIntent | null>(null);
@@ -97,7 +100,8 @@ export function ActionTab({ input, onApplySql, onExecuted, autoRun, onAutoRunHan
 
             setRunning(true);
             try {
-                const r = await runQuickActionClient(action.intent, input);
+                const change = action.intent === 'rewrite-sql' || action.intent === 'to-aggregation' ? instruction.trim() : '';
+                const r = await runQuickActionClient(action.intent, change ? { ...input, instruction: change } : input);
                 setResult(r);
                 onExecuted?.({ intent: action.intent, result: r });
             } catch (e: any) {
@@ -110,7 +114,7 @@ export function ActionTab({ input, onApplySql, onExecuted, autoRun, onAutoRunHan
                 setRunning(false);
             }
         },
-        [input, onExecuted, t],
+        [input, instruction, onExecuted, suppressMissingAiEnv, t],
     );
 
     useEffect(() => {
@@ -215,6 +219,14 @@ export function ActionTab({ input, onApplySql, onExecuted, autoRun, onAutoRunHan
     return (
         <div className="flex h-full min-h-0 flex-col overflow-auto">
             <div className={analysisDetailOpen ? 'hidden' : 'shrink-0 border-b'}>
+                <div className="px-3 pt-3">
+                    <Input
+                        aria-label={t('Copilot.Actions.RequestedChange')}
+                        placeholder={t('Copilot.Actions.RequestedChange')}
+                        value={instruction}
+                        onChange={event => setInstruction(event.target.value)}
+                    />
+                </div>
                 <QuickActionList
                     items={quickActions}
                     onSelect={handleSelect}

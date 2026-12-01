@@ -1,12 +1,6 @@
+import { translateDatabase } from '@dory/database/i18n';
 import { getClient } from '@dory/database/postgres/client';
 import { chatMessages, chatSessions } from '@dory/database/postgres/schemas';
-import { DatabaseError } from '@dory/shared/errors/DatabaseError';
-import { and, asc, desc, eq, isNull } from 'drizzle-orm';
-import { sql } from 'drizzle-orm';
-import { translateDatabase } from '@dory/database/i18n';
-
-import { newEntityId } from '@dory/shared/id';
-
 import type {
     ChatMessageInsert,
     ChatMessageRecord,
@@ -18,6 +12,13 @@ import type {
     ChatSessionUpdate,
     PostgresDBClient,
 } from '@dory/shared';
+import { DatabaseError } from '@dory/shared/errors/DatabaseError';
+import { newEntityId } from '@dory/shared/id';
+import type { ChartOverride, ChatChartUpdate } from '@dory/shared/types/chat-chart';
+import { getChartOverride, readStoredChart, validateChartPresentation } from '@dory/shared/utils/chat-chart';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+
+import { readWorkSources } from './work-sources';
 
 type DBLike = PostgresDBClient;
 
@@ -64,15 +65,10 @@ export class PostgresChatRepository implements ChatRepository {
                 archivedAt: chatSessions.archivedAt,
                 type: chatSessions.type,
                 title: chatSessions.title,
+                metadata: chatSessions.metadata,
             })
             .from(chatSessions)
-            .where(
-                and(
-                    eq(chatSessions.id, params.sessionId),
-                    eq(chatSessions.organizationId, params.organizationId),
-                    eq(chatSessions.userId, params.userId),
-                ),
-            );
+            .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), eq(chatSessions.userId, params.userId)));
 
         if (!session) throw new DatabaseError(translateDatabase('Database.Errors.ChatSessionNotFound'), 404);
         if (!params.allowArchived && session.archivedAt) {
@@ -85,9 +81,7 @@ export class PostgresChatRepository implements ChatRepository {
     /**
      * ✅ createOrGet Copilot Session (concurrency-safe)
      */
-    async createOrGetCopilotSession(
-        input: ChatSessionCreateOrGetCopilot,
-    ): Promise<ChatSessionRecord> {
+    async createOrGetCopilotSession(input: ChatSessionCreateOrGetCopilot): Promise<ChatSessionRecord> {
         this.assertInited();
 
         const now = new Date();
@@ -176,16 +170,11 @@ export class PostgresChatRepository implements ChatRepository {
         return row as ChatSessionRecord;
     }
 
-    async listSessions(params: {
-        organizationId: string;
-        userId: string;
-        connectionId: string;
-        includeArchived?: boolean;
-        type?: ChatSessionType;
-    }) {
+    async listSessions(params: { organizationId: string; userId: string; connectionId?: string; includeArchived?: boolean; type?: ChatSessionType }) {
         this.assertInited();
 
-        const conds = [eq(chatSessions.organizationId, params.organizationId), eq(chatSessions.userId, params.userId), eq(chatSessions.connectionId, params.connectionId)];
+        const conds = [eq(chatSessions.organizationId, params.organizationId), eq(chatSessions.userId, params.userId)];
+        if (params.connectionId) conds.push(eq(chatSessions.connectionId, params.connectionId));
         if (!params.includeArchived) conds.push(isNull(chatSessions.archivedAt));
         if (params.type) conds.push(eq(chatSessions.type, params.type));
 
@@ -198,32 +187,62 @@ export class PostgresChatRepository implements ChatRepository {
         return rows as ChatSessionRecord[];
     }
 
-    async readSession(params: {
-        organizationId: string;
-        sessionId: string;
-        userId: string;
-    }) {
+    async readSession(params: { organizationId: string; sessionId: string; userId: string }) {
         this.assertInited();
         const [record] = await this.db
             .select()
             .from(chatSessions)
-            .where(
-                and(
-                    eq(chatSessions.id, params.sessionId),
-                    eq(chatSessions.organizationId, params.organizationId),
-                    eq(chatSessions.userId, params.userId),
-                ),
-            );
+            .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), eq(chatSessions.userId, params.userId)));
 
         return (record as ChatSessionRecord | undefined) ?? null;
     }
 
-    async updateSession(params: {
-        organizationId: string;
-        sessionId: string;
-        userId: string;
-        patch: ChatSessionUpdate;
-    }) {
+    async listWorkSources(owner: { organizationId: string; userId: string }, chatIds: string[]) {
+        this.assertInited();
+        return readWorkSources(this.db, owner, chatIds);
+    }
+
+    async claimWorkTitle(owner: { organizationId: string; userId: string; sessionId: string }) {
+        this.assertInited();
+        const [row] = await this.db
+            .update(chatSessions)
+            .set({
+                metadata: sql`coalesce(${chatSessions.metadata}, '{}'::jsonb) || '{"workTitleSource":"generating"}'::jsonb`,
+            })
+            .where(
+                and(
+                    eq(chatSessions.id, owner.sessionId),
+                    eq(chatSessions.organizationId, owner.organizationId),
+                    eq(chatSessions.userId, owner.userId),
+                    isNull(chatSessions.archivedAt),
+                    sql`${chatSessions.metadata}->>'workTitleSource' = 'pending'`,
+                ),
+            )
+            .returning({ id: chatSessions.id });
+        return Boolean(row);
+    }
+
+    async finishWorkTitle(owner: { organizationId: string; userId: string; sessionId: string }, title: string | null) {
+        this.assertInited();
+        await this.db
+            .update(chatSessions)
+            .set({
+                title,
+                updatedAt: new Date(),
+                metadata: sql`coalesce(${chatSessions.metadata}, '{}'::jsonb) || ${JSON.stringify({ workTitleSource: title ? 'agent' : 'failed' })}::jsonb`,
+            })
+            .where(
+                and(
+                    eq(chatSessions.id, owner.sessionId),
+                    eq(chatSessions.organizationId, owner.organizationId),
+                    eq(chatSessions.userId, owner.userId),
+                    isNull(chatSessions.archivedAt),
+                    sql`${chatSessions.metadata}->>'workTitleSource' = 'generating'`,
+                ),
+            );
+    }
+
+    async updateSession(params: { organizationId: string; sessionId: string; userId: string; patch: ChatSessionUpdate }) {
         this.assertInited();
         await this.getScopedSessionOn(this.db, params);
 
@@ -237,7 +256,20 @@ export class PostgresChatRepository implements ChatRepository {
         };
 
         if (data.title !== undefined) assign('title', data.title);
-        if (data.metadata !== undefined) assign('metadata', data.metadata);
+        if (data.metadata !== undefined) {
+            const metadata = data.metadata === null ? null : JSON.stringify(data.metadata);
+            // Preserve the title claim atomically while retaining metadata replacement semantics.
+            assign(
+                'metadata',
+                sql`case when ${chatSessions.metadata} ? 'workTitleSource'
+                then coalesce(${metadata}::jsonb, '{}'::jsonb) || jsonb_build_object('workTitleSource', ${chatSessions.metadata}->'workTitleSource')
+                else ${metadata}::jsonb end`,
+            );
+        }
+        if (data.title !== undefined) {
+            const metadata = data.metadata === undefined ? sql`coalesce(${chatSessions.metadata}, '{}'::jsonb)` : sql`${JSON.stringify(data.metadata ?? {})}::jsonb`;
+            assign('metadata', sql`${metadata} || '{"workTitleSource":"user"}'::jsonb`);
+        }
         if ((data as any).settings !== undefined) assign('settings', (data as any).settings);
         if ((data as any).connectionId !== undefined) assign('connectionId', (data as any).connectionId);
         if ((data as any).activeDatabase !== undefined) assign('activeDatabase', (data as any).activeDatabase);
@@ -248,48 +280,26 @@ export class PostgresChatRepository implements ChatRepository {
             await this.db
                 .update(chatSessions)
                 .set({ ...updatePayload, updatedAt: new Date() } as any)
-                .where(
-                    and(
-                        eq(chatSessions.id, params.sessionId),
-                        eq(chatSessions.organizationId, params.organizationId),
-                        eq(chatSessions.userId, params.userId),
-                    ),
-                );
+                .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), eq(chatSessions.userId, params.userId)));
         }
 
         const [updated] = await this.db
             .select()
             .from(chatSessions)
-            .where(
-                and(
-                    eq(chatSessions.id, params.sessionId),
-                    eq(chatSessions.organizationId, params.organizationId),
-                    eq(chatSessions.userId, params.userId),
-                ),
-            );
+            .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), eq(chatSessions.userId, params.userId)));
 
         if (!updated) throw new DatabaseError(translateDatabase('Database.Errors.ChatUpdateSessionNotFound'), 404);
         return updated as ChatSessionRecord;
     }
 
-    async archiveSession(params: {
-        organizationId: string;
-        sessionId: string;
-        userId: string;
-    }) {
+    async archiveSession(params: { organizationId: string; sessionId: string; userId: string }) {
         this.assertInited();
         await this.getScopedSessionOn(this.db, { ...params, allowArchived: true });
 
         await this.db
             .update(chatSessions)
             .set({ archivedAt: new Date(), updatedAt: new Date() } as any)
-            .where(
-                and(
-                    eq(chatSessions.id, params.sessionId),
-                    eq(chatSessions.organizationId, params.organizationId),
-                    eq(chatSessions.userId, params.userId),
-                ),
-            );
+            .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), eq(chatSessions.userId, params.userId)));
     }
 
     /**
@@ -298,11 +308,49 @@ export class PostgresChatRepository implements ChatRepository {
      * - archived not allowed
      * - lastMessageAt is monotonic (avoid rollback)
      */
+    async updateChartPresentation(params: ChatChartUpdate & { organizationId: string; userId: string }): Promise<ChartOverride> {
+        this.assertInited();
+        return this.db.transaction(async tx => {
+            await this.getScopedSessionOn(tx as unknown as DBLike, { ...params, allowArchived: false });
+            // Use the same lock order as message persistence.
+            await tx.select({ id: chatSessions.id }).from(chatSessions).where(eq(chatSessions.id, params.sessionId)).for('update');
+            const [message] = await tx
+                .select()
+                .from(chatMessages)
+                .where(and(eq(chatMessages.id, params.messageId), eq(chatMessages.sessionId, params.sessionId), eq(chatMessages.organizationId, params.organizationId)))
+                .for('update');
+            if (!message || message.role !== 'assistant') throw new DatabaseError('Chart message not found', 404);
+            if (message.metadata?.responseStatus && message.metadata.responseStatus !== 'completed')
+                throw new DatabaseError('Wait for the response to complete before editing its charts', 409);
+            const parts = Array.isArray(message.parts) ? (message.parts as Array<Record<string, unknown>>) : [];
+            const part = parts.find(part => (part.toolCallId ?? part.callId) === params.toolCallId && readStoredChart(part));
+            const chart = part && readStoredChart(part);
+            if (!chart || !chart.data.length || (chart.dataState && chart.dataState !== 'ready')) throw new DatabaseError('Chart not found or unavailable', 404);
+            const current = getChartOverride(message.metadata, params.toolCallId);
+            if (current.version !== params.expectedVersion) throw new DatabaseError('This chart changed in another window. Reload before saving.', 409);
+            if (params.presentation) {
+                const problem = validateChartPresentation({ ...chart, ...params.presentation });
+                if (problem) throw new DatabaseError(`Invalid chart presentation: ${problem}`, 400);
+            }
+            // Retain the revision on reset to prevent an old editor overwriting a newer edit.
+            const entry: ChartOverride = { version: current.version + 1, presentation: params.presentation };
+            const previous = message.metadata?.chartOverrides;
+            const overrides = previous && typeof previous === 'object' && !Array.isArray(previous) ? previous : {};
+            await tx
+                .update(chatMessages)
+                .set({ metadata: { ...message.metadata, chartOverrides: { ...overrides, [params.toolCallId]: entry } } })
+                .where(eq(chatMessages.id, params.messageId));
+            await tx.update(chatSessions).set({ updatedAt: new Date() }).where(eq(chatSessions.id, params.sessionId));
+            return entry;
+        });
+    }
+
     async appendMessage(params: {
         organizationId: string;
         sessionId: string;
         userId: string;
         message: ChatMessageInsert;
+        updateExistingAssistant?: boolean;
     }): Promise<ChatMessageRecord> {
         this.assertInited();
 
@@ -317,15 +365,38 @@ export class PostgresChatRepository implements ChatRepository {
                 allowArchived: false,
             });
 
-            const normalizedUserId =
-                params.message.role === 'user'
-                    ? params.userId
-                    : params.message.userId ?? null;
+            await tx.select({ id: chatSessions.id }).from(chatSessions).where(eq(chatSessions.id, params.sessionId)).for('update');
+            const [existing] = await tx
+                .select()
+                .from(chatMessages)
+                .where(and(eq(chatMessages.id, messageId), eq(chatMessages.sessionId, params.sessionId), eq(chatMessages.organizationId, params.organizationId)));
+            if (existing) {
+                if (
+                    params.updateExistingAssistant &&
+                    existing.role === 'assistant' &&
+                    params.message.role === 'assistant' &&
+                    existing.metadata?.requestId === params.message.metadata?.requestId
+                ) {
+                    const [updated] = await tx
+                        .update(chatMessages)
+                        .set({
+                            parts: params.message.parts,
+                            metadata: {
+                                ...params.message.metadata,
+                                ...(existing.metadata?.chartOverrides ? { chartOverrides: existing.metadata.chartOverrides } : {}),
+                                summarySaved: existing.metadata?.summarySaved === true || params.message.metadata?.summarySaved === true,
+                            },
+                        })
+                        .where(and(eq(chatMessages.id, messageId), eq(chatMessages.organizationId, params.organizationId)))
+                        .returning();
+                    return updated as ChatMessageRecord;
+                }
+                return existing as ChatMessageRecord;
+            }
 
-            const shouldAutoTitle =
-                session.type === 'global' &&
-                params.message.role === 'user' &&
-                (!session.title || !session.title.trim());
+            const normalizedUserId = params.message.role === 'user' ? params.userId : (params.message.userId ?? null);
+
+            const shouldAutoTitle = session.type === 'global' && !session.metadata?.workTitleSource && params.message.role === 'user' && (!session.title || !session.title.trim());
             const autoTitle = shouldAutoTitle ? this.deriveTitleFromParts(params.message.parts) : null;
 
             const [inserted] = await (tx as any)
@@ -350,25 +421,14 @@ export class PostgresChatRepository implements ChatRepository {
                     updatedAt: now,
                     ...(autoTitle ? { title: autoTitle } : {}),
                 } as any)
-                .where(
-                    and(
-                        eq(chatSessions.id, params.sessionId),
-                        eq(chatSessions.organizationId, params.organizationId),
-                        eq(chatSessions.userId, params.userId),
-                    ),
-                );
+                .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), eq(chatSessions.userId, params.userId)));
 
             if (!inserted) throw new DatabaseError(translateDatabase('Database.Errors.ChatInsertMessageFailed'), 500);
             return inserted as ChatMessageRecord;
         });
     }
 
-    async listMessages(params: {
-        organizationId: string;
-        sessionId: string;
-        userId: string;
-        limit?: number;
-    }) {
+    async listMessages(params: { organizationId: string; sessionId: string; userId: string; limit?: number }) {
         this.assertInited();
         await this.getScopedSessionOn(this.db, { ...params, allowArchived: true });
 

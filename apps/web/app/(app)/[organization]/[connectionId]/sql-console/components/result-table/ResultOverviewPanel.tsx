@@ -1,5 +1,6 @@
 'use client';
 
+import { KnowledgeCitations } from '@/components/knowledge-citations';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSetAtom } from 'jotai';
 import { useLocale, useTranslations } from 'next-intl';
@@ -9,16 +10,12 @@ import { Skeleton } from '@/registry/new-york-v4/ui/skeleton';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import type { ResultColumnMeta, ResultSetStatsV1 } from '@/lib/client/type';
 import { cn } from '@dory/web-utils';
-import {
-    buildInsights,
-    buildInsightRewriteRequest,
-    buildStructuredInsightView,
-    type InsightAction,
-    type InsightItem,
-    type InsightLevel,
-    type InsightRewriteResponse,
-} from '@/lib/client/result-set-insights';
-import { fetchInsightRewrite, getCachedInsightRewrite, invalidateCachedInsightRewrite, makeInsightRewriteCacheKey } from '@/lib/client/result-insight-rewrite';
+import { buildInsights, buildInsightRewriteRequest, buildStructuredInsightView, type InsightAction, type InsightItem, type InsightLevel } from '@/lib/client/result-set-insights';
+import { useQuery } from '@tanstack/react-query';
+import { useSqlConsoleResultStore } from '@/lib/client/sql-console-result-store';
+import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
+import { profileResultSet } from '@/lib/client/result-set-ai';
+import { useResultInsightRewrite } from '@/lib/client/result-insight-rewrite';
 import { useAtomValue } from 'jotai';
 import { activeSessionIdAtom, copilotAnalysisRequestAtom, copilotPanelOpenAtom, copilotPanelTabAtom } from '../../sql-console.store';
 import { copilotPromptRequestAtom } from './stores/copilot-prompt.atoms';
@@ -243,13 +240,36 @@ function InsightLoadingState(props: { t: ReturnType<typeof useTranslations>; sce
 }
 
 export function ResultOverviewPanel(props: {
+    connectionId?: string | null;
+    resultSetId?: string | null;
     stats?: ResultSetStatsV1 | null;
     columns?: ResultColumnMeta[] | null;
     rowCount?: number;
     sqlText?: string | null;
     rows?: Array<Record<string, unknown>> | null;
 }) {
-    const { stats, columns, sqlText, rows } = props;
+    const { columns, sqlText } = props;
+    const organizationId = useOrganizationId();
+    const { readResultSetProfile } = useSqlConsoleResultStore();
+    const profile = useQuery({
+        queryKey: ['result-insight-profile', organizationId, props.connectionId, props.resultSetId],
+        enabled: Boolean(props.resultSetId && !props.stats?.summary),
+        queryFn: ({ signal }) => readResultSetProfile({ resultSetId: props.resultSetId!, sampleRows: 200, signal }),
+    });
+    const rows = profile.data?.sampleRows ?? props.rows;
+    const stats = useMemo(() => {
+        if (props.stats?.summary) return props.stats;
+        if (profile.data?.stats?.summary) return profile.data.stats;
+        if (!rows?.length) return null;
+        return profileResultSet({
+            sqlText: sqlText ?? '',
+            rawColumns: columns,
+            rows,
+            rowCount: props.rowCount ?? rows.length,
+            limited: (props.rowCount ?? rows.length) > rows.length,
+            limit: null,
+        }).stats;
+    }, [props.stats, profile.data, rows, columns, sqlText, props.rowCount]);
     const t = useTranslations('SqlConsole');
     const locale = useLocale();
     const setCopilotPanelOpen = useSetAtom(copilotPanelOpenAtom);
@@ -259,10 +279,6 @@ export function ResultOverviewPanel(props: {
     const activeTabId = useAtomValue(activeTabIdAtom);
     const activeSessionId = useAtomValue(activeSessionIdAtom);
     const activeSet = useAtomValue(useMemo(() => makeActiveSetAtom(activeTabId, activeSessionId), [activeSessionId, activeTabId]));
-    const [rewritten, setRewritten] = useState<InsightRewriteResponse | null>(null);
-    const [rewriteSettledKey, setRewriteSettledKey] = useState<string | null>(null);
-    const [refreshVersion, setRefreshVersion] = useState(0);
-
     const rewriteRequest = useMemo(
         () =>
             buildInsightRewriteRequest({
@@ -275,8 +291,7 @@ export function ResultOverviewPanel(props: {
             }),
         [columns, locale, rows, sqlText, stats, t],
     );
-    const rewriteCacheKey = useMemo(() => makeInsightRewriteCacheKey(rewriteRequest), [rewriteRequest]);
-    const isInsightLoading = !!rewriteCacheKey && rewriteSettledKey !== rewriteCacheKey;
+    const { rewritten, loading: isInsightLoading, refresh: handleRefreshInsights } = useResultInsightRewrite(rewriteRequest, props.connectionId);
     const insightLoadingScenario = useMemo(() => resolveInsightLoadingScenario({ columns, stats, sqlText }), [columns, sqlText, stats]);
 
     const insightView = useMemo(
@@ -351,49 +366,20 @@ export function ResultOverviewPanel(props: {
         });
     };
 
-    const handleRefreshInsights = () => {
-        if (!rewriteCacheKey || isInsightLoading) return;
-
-        invalidateCachedInsightRewrite(rewriteCacheKey);
-        setRewritten(null);
-        setRewriteSettledKey(null);
-        setRefreshVersion(current => current + 1);
-    };
-
-    useEffect(() => {
-        if (!rewriteCacheKey) {
-            setRewritten(null);
-            setRewriteSettledKey(null);
-            return;
-        }
-
-        const cached = getCachedInsightRewrite(rewriteCacheKey);
-        if (cached !== undefined) {
-            setRewritten(cached ?? null);
-            setRewriteSettledKey(rewriteCacheKey);
-            return;
-        }
-
-        setRewriteSettledKey(null);
-        let cancelled = false;
-
-        void (async () => {
-            const payload = await fetchInsightRewrite(rewriteCacheKey);
-            if (!cancelled) {
-                setRewritten(payload);
-                setRewriteSettledKey(rewriteCacheKey);
-            }
-        })();
-
-        return () => {
-            cancelled = true;
-        };
-    }, [refreshVersion, rewriteCacheKey]);
-
     return (
         <div className="flex h-full min-h-0 w-full">
             <ScrollArea className="h-full w-full">
                 <div className="flex flex-col gap-4 p-4">
+                    <KnowledgeCitations citations={rewritten?.knowledgeCitations} />
+                    {rewritten?.followupQuestion && (
+                        <Button
+                            className="h-auto justify-start whitespace-normal text-left"
+                            variant="outline"
+                            onClick={() => handleAction({ id: 'explain-result', label: rewritten.followupQuestion!, kind: 'copilot-prompt', prompt: rewritten.followupQuestion! })}
+                        >
+                            {rewritten.followupQuestion}
+                        </Button>
+                    )}
                     <Section
                         title={t('Insights.KeyInsights.SectionTitle')}
                         icon={<Sparkles className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
@@ -403,7 +389,7 @@ export function ResultOverviewPanel(props: {
                                 variant="ghost"
                                 size="icon"
                                 className="h-7 w-7 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                disabled={!rewriteCacheKey || isInsightLoading}
+                                disabled={!rewriteRequest || isInsightLoading}
                                 aria-label={t('Insights.KeyInsights.Refresh')}
                                 title={t('Insights.KeyInsights.Refresh')}
                                 onClick={handleRefreshInsights}

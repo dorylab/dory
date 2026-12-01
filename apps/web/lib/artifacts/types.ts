@@ -1,13 +1,10 @@
+import type { WorkspaceChartSpec } from '@dory/shared/types/workspace-chart';
+import type { NamingMetadata } from '@dory/shared/utils/sql-name';
+
 export type ArtifactType = 'result_set' | 'chart' | 'file';
 export type ArtifactStatus = 'ready' | 'unavailable';
 
-export type ArtifactChartState = {
-    chartType: 'bar' | 'line' | 'pie' | 'scatter' | 'histogram' | 'heatmap';
-    xKey: string;
-    yKey: string;
-    groupKey: string;
-    chartColorPreset?: 'blue' | 'emerald' | 'amber' | 'rose' | 'violet' | 'slate';
-};
+export type ArtifactChartState = Omit<WorkspaceChartSpec, 'version' | 'filters' | 'search'>;
 
 export type ArtifactWorkspaceTarget =
     | {
@@ -29,7 +26,7 @@ export type ArtifactWorkspaceTarget =
           sql: string | null;
       };
 
-type ArtifactSummaryBase = {
+type ArtifactSummaryBase = NamingMetadata & {
     id: string;
     title: string;
     status: ArtifactStatus;
@@ -69,6 +66,8 @@ type ResultSetContext = {
         id: string;
         columns: unknown[];
         dataAvailability: string;
+        status?: string;
+        limited?: boolean;
         sql: string | null;
         previewRowCount: number;
     } | null;

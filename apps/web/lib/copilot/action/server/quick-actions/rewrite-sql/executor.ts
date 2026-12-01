@@ -1,9 +1,11 @@
 import 'server-only';
+import { usedKnowledgeCitations, workbenchKnowledgePrompt } from '@/lib/server/workbench-knowledge';
 
 import { buildRewriteSqlPrompt } from '@/lib/ai/prompts';
 import { RewriteSqlOutputSchema } from './schema';
 import { isMissingAiEnvError, runLLMJson } from '../../llm-json';
 import { ActionContext, ActionResult } from '../../../types';
+import { copilotErrorMessage } from '../../copilot-error-message';
 import { translate } from '@dory/i18n/translate';
 import { routing } from '@dory/i18n/routing';
 
@@ -18,7 +20,7 @@ export async function executeRewriteSql(ctx: ActionContext): Promise<ActionResul
         };
     }
 
-    const prompt = buildRewriteSqlPrompt(ctx);
+    const prompt = buildRewriteSqlPrompt(ctx) + workbenchKnowledgePrompt(ctx.knowledge ?? [], 'generate');
 
     try {
         const out = await runLLMJson({
@@ -30,6 +32,7 @@ export async function executeRewriteSql(ctx: ActionContext): Promise<ActionResul
             context: {
                 organizationId: ctx.organizationId,
                 userId: ctx.userId,
+                req: ctx.req,
                 feature: 'copilot_action_rewrite_sql',
             },
         });
@@ -40,20 +43,18 @@ export async function executeRewriteSql(ctx: ActionContext): Promise<ActionResul
         return {
             title: out.title,
             explanation: out.explanation,
-            fixedSql,
+            knowledgeCitations: usedKnowledgeCitations(ctx.knowledge ?? [], out.usedKnowledgeRefs),
+            fixedSql: out.needsClarification ? ctx.sql : fixedSql,
+            needsClarification: out.needsClarification,
             risk: changed ? out.risk : 'high',
         };
-    } catch (e: any) {
+    } catch (e) {
         if (isMissingAiEnvError(e)) {
             throw e;
         }
         return {
             title: translate(locale, 'SqlConsole.Copilot.ActionResults.RewriteSql.FailedTitle'),
-            explanation: translate(
-                locale,
-                'SqlConsole.Copilot.ActionResults.RewriteSql.FailedDescription',
-                { message: e?.message ?? 'unknown error' },
-            ),
+            explanation: translate(locale, 'SqlConsole.Copilot.ActionResults.RewriteSql.FailedDescription', { message: copilotErrorMessage(e, locale) }),
             fixedSql: ctx.sql,
             risk: 'high',
         };

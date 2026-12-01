@@ -7,6 +7,7 @@ import { executeActionClient, type ExecuteActionClientOptions } from '@/lib/acti
 import type { ResultSetMeta, ResultSetRemoteFilter, ResultSetRemoteSearch, ResultSetRemoteSort, ResultSetStatsV1, ResultSetViewState } from './type';
 import { normalizeSqlConsoleResultSnapshot, type SqlConsoleResultSnapshot, type SqlConsoleResultUpdatePayload } from './sql-console-result-snapshot';
 
+export const SQL_CONSOLE_NAMES_UPDATED_EVENT = 'sql-console-names-updated';
 export const SQL_CONSOLE_RESULT_DATA_UPDATED_EVENT = 'sql-console-result-data-updated';
 
 export function notifySqlConsoleResultDataUpdated(payload?: SqlConsoleResultUpdatePayload | null) {
@@ -55,6 +56,7 @@ type ChartInput = {
     chartType?: string | null;
     filters?: ResultSetRemoteFilter[];
     search?: ResultSetRemoteSearch | null;
+    signal?: AbortSignal;
 };
 type ChartOutput = {
     data: Array<Record<string, unknown>>;
@@ -117,8 +119,31 @@ export function useSqlConsoleResultStore() {
             }
             setDataVersion(version => version + 1);
         };
+        const updateNames = (event: Event) => {
+            if (!(event instanceof CustomEvent)) return;
+            const payload = event.detail as { sessionId: string; resultSets: ResultSetMeta[] };
+            setSnapshotsBySession(previous => {
+                const snapshot = previous[payload.sessionId];
+                if (!snapshot) return previous;
+                return {
+                    ...previous,
+                    [payload.sessionId]: {
+                        ...snapshot,
+                        resultSets: snapshot.resultSets.map(set => {
+                            const named = payload.resultSets.find(item => item.setIndex === set.setIndex);
+                            return named ? { ...set, title: named.title, namingSource: named.namingSource, namingRequestId: named.namingRequestId } : set;
+                        }),
+                    },
+                };
+            });
+            setDataVersion(version => version + 1);
+        };
         window.addEventListener(SQL_CONSOLE_RESULT_DATA_UPDATED_EVENT, bump);
-        return () => window.removeEventListener(SQL_CONSOLE_RESULT_DATA_UPDATED_EVENT, bump);
+        window.addEventListener(SQL_CONSOLE_NAMES_UPDATED_EVENT, updateNames);
+        return () => {
+            window.removeEventListener(SQL_CONSOLE_RESULT_DATA_UPDATED_EVENT, bump);
+            window.removeEventListener(SQL_CONSOLE_NAMES_UPDATED_EVENT, updateNames);
+        };
     }, []);
 
     const getSession = useCallback(
@@ -177,8 +202,8 @@ export function useSqlConsoleResultStore() {
         return executeActionClient<ExportOutput>('resultSet.export.create', params);
     }, []);
 
-    const readResultSetChart = useCallback((params: ChartInput) => {
-        return executeActionClient<ChartOutput>('resultSet.chart.read', params);
+    const readResultSetChart = useCallback(({ signal, ...input }: ChartInput) => {
+        return executeActionClient<ChartOutput>('resultSet.chart.read', input, actionOptions(signal));
     }, []);
 
     const readResultSetProfile = useCallback((params: { resultSetId: string; sampleRows?: number; signal?: AbortSignal }) => {

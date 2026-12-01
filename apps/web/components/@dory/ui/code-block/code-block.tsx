@@ -1,19 +1,22 @@
 'use client';
 
 import * as React from 'react';
-import { Copy, Check } from 'lucide-react';
+import dynamic from 'next/dynamic';
+import { Button } from '@/registry/new-york-v4/ui/button';
+import { cn } from '@dory/web-utils';
+import { Check, Copy } from 'lucide-react';
+import { useTheme } from 'next-themes';
 import { PrismLight as SyntaxHighlighter } from 'react-syntax-highlighter';
 import type { SyntaxHighlighterProps } from 'react-syntax-highlighter';
-import sql from 'react-syntax-highlighter/dist/esm/languages/prism/sql';
 import json from 'react-syntax-highlighter/dist/esm/languages/prism/json';
-import { useTheme } from 'next-themes';
+import sql from 'react-syntax-highlighter/dist/esm/languages/prism/sql';
 
-import { cn } from '@dory/web-utils';
-import { Button } from '@/registry/new-york-v4/ui/button';
 import { studioPrismDarkTheme, studioPrismLightTheme } from './studio-prism-theme';
 
 SyntaxHighlighter.registerLanguage('sql', sql);
 SyntaxHighlighter.registerLanguage('json', json);
+
+const CodeEditor = dynamic(() => import('@/components/@dory/ui/monaco-editor'), { ssr: false });
 
 type ContentType = 'text' | 'sql' | 'json' | 'auto';
 
@@ -28,7 +31,9 @@ interface SmartCodeBlockProps {
     variant?: 'default' | 'soft' | 'bare' | 'codex';
     forceThemeMode?: 'light' | 'dark';
     onCopy?: () => void;
+    copyLabel?: string;
     actions?: React.ReactNode;
+    onValueChange?: (value: string) => void;
 }
 
 export function SmartCodeBlock({
@@ -42,7 +47,9 @@ export function SmartCodeBlock({
     variant = 'default',
     forceThemeMode,
     onCopy,
+    copyLabel,
     actions,
+    onValueChange,
 }: SmartCodeBlockProps) {
     const [copied, setCopied] = React.useState(false);
     const { resolvedTheme } = useTheme();
@@ -157,13 +164,14 @@ export function SmartCodeBlock({
                           : variant === 'bare'
                             ? 'rounded-lg bg-transparent'
                             : 'rounded-lg border bg-muted/40',
+                    onValueChange && 'p-3',
                     maxHeightClassName,
                 )}
             >
                 <div
                     className={cn(
                         'absolute right-1 top-1 z-10 flex items-center gap-1.5',
-                        'opacity-0 transition-opacity group-hover:opacity-100',
+                        'opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100',
                         (copied || actions) && 'opacity-100',
                     )}
                 >
@@ -177,6 +185,7 @@ export function SmartCodeBlock({
                                 : 'h-6 w-6 rounded-full bg-background/68 shadow-sm backdrop-blur-[2px]',
                             variant === 'soft' || variant === 'bare' || variant === 'codex' ? 'border-0' : 'border',
                         )}
+                        aria-label={copyLabel}
                         onClick={handleCopy}
                     >
                         {copied ? (
@@ -188,21 +197,42 @@ export function SmartCodeBlock({
                     {actions}
                 </div>
 
-                <div
-                    className={cn(
-                        'relative overflow-auto',
-                        variant === 'codex'
-                            ? 'rounded-none bg-transparent px-5 py-4'
-                            : variant === 'soft'
-                              ? 'rounded-xl bg-transparent p-4'
-                              : variant === 'bare'
-                                ? 'rounded-lg bg-transparent px-2 py-1.5'
-                                : 'rounded-lg bg-card p-3',
-                        maxHeightClassName,
-                    )}
-                >
-                    {contentNode}
-                </div>
+                {onValueChange ? (
+                    <CodeEditor
+                        height="10rem"
+                        language={language ?? 'plaintext'}
+                        value={value}
+                        onChange={next => onValueChange(next ?? '')}
+                        options={{
+                            ariaLabel: label,
+                            automaticLayout: true,
+                            editContext: false,
+                            minimap: { enabled: false },
+                            lineNumbers: showLineNumbers ? 'on' : 'off',
+                            folding: showLineNumbers,
+                            lineDecorationsWidth: showLineNumbers ? undefined : 0,
+                            scrollBeyondLastLine: false,
+                            wordWrap: 'on',
+                            tabFocusMode: true,
+                        }}
+                    />
+                ) : (
+                    <div
+                        className={cn(
+                            'relative overflow-auto',
+                            variant === 'codex'
+                                ? 'rounded-none bg-transparent px-5 py-4'
+                                : variant === 'soft'
+                                  ? 'rounded-xl bg-transparent p-4'
+                                  : variant === 'bare'
+                                    ? 'rounded-lg bg-transparent px-2 py-1.5'
+                                    : 'rounded-lg bg-card p-3',
+                            maxHeightClassName,
+                        )}
+                    >
+                        {contentNode}
+                    </div>
+                )}
             </div>
         </div>
     );

@@ -1,3 +1,5 @@
+import { attachmentMediaType } from '../../../apps/web/lib/chat-context/attachments';
+import { openDataSources } from './navigation';
 import { expect, type Page, type Route } from '@playwright/test';
 
 type ConnectionRecord = {
@@ -127,6 +129,14 @@ async function collectOpenConsoleDiagnostics(page: Page) {
 }
 
 export async function mockWorkbenchApis(page: Page, options: MockWorkbenchOptions = {}) {
+    await page.route('**/api/chat/attachments', async route => {
+        const filename = decodeURIComponent(route.request().headers()['x-dory-filename']);
+        const bytes = route.request().postDataBuffer()!;
+        const id = crypto.randomUUID();
+        return route.fulfill({
+            json: { file: { type: 'file', filename, mediaType: attachmentMediaType(filename), byteSize: bytes.length, url: `/api/chat/attachments/${id}` } },
+        });
+    });
     const connections: ConnectionRecord[] = [...(options.initialConnections ?? [])];
     const tabs = new Map<string, any>();
 
@@ -411,7 +421,7 @@ export async function createConnectionAndOpenConsole(page: Page) {
     const connection = createWorkbenchConnection();
 
     await page.goto('/');
-    await page.waitForURL(/\/[^/]+\/connections$/);
+    await openDataSources(page);
 
     await page.getByRole('button', { name: /add connection/i }).click();
     const dialog = page.getByRole('dialog', { name: /create connection/i });
@@ -433,13 +443,9 @@ export async function createConnectionAndOpenConsole(page: Page) {
     await expect(connectionCard).toBeVisible();
 }
 
-export async function openMockConnectionConsole(
-    page: Page,
-    connection: ConnectionRecord = createWorkbenchConnection(),
-    options: { requireInteractiveReady?: boolean } = {},
-) {
+export async function openMockConnectionConsole(page: Page, connection: ConnectionRecord = createWorkbenchConnection(), options: { requireInteractiveReady?: boolean } = {}) {
     await page.goto('/');
-    await page.waitForURL(/\/[^/]+\/connections$/);
+    await openDataSources(page);
 
     const match = page.url().match(/\/([^/]+)\/connections$/);
     const organizationId = match?.[1];

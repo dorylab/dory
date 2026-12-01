@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { buildMcpAuthContextForToken, type McpAuthContext } from '../../../../apps/web/lib/server/mcp/auth';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -24,15 +25,7 @@ export type DoryOrganizationAccess = {
     } | null;
 };
 
-export type DoryMcpAuthContext = {
-    userId: string;
-    organizationId: string;
-    tokenId: string | null;
-    scopes: string[];
-    access: DoryOrganizationAccess;
-    requestOrigin?: string | null;
-    workspaceOrigin?: string | null;
-};
+export type DoryMcpAuthContext = Omit<McpAuthContext, 'tokenId'> & { tokenId: string | null };
 
 const ROLE_PERMISSIONS: Record<OrganizationRole, OrganizationPermissionMap> = {
     owner: {
@@ -203,23 +196,12 @@ export async function buildDoryMcpAuthContextForTokenRecord(
     record: McpAccessTokenRecord,
     options: { requestOrigin?: string | null; workspaceOrigin?: string | null } = {},
 ): Promise<DoryMcpAuthContext> {
-    const access = await resolveDoryOrganizationAccess(db, record.organizationId, record.createdByUserId);
-    if (!access.permissions.workspace.read || !access.permissions.connection.read) {
-        throw Object.assign(new Error('MCP token owner no longer has MCP access to this organization.'), {
-            status: 403,
-            code: 'MCP_FORBIDDEN',
-        });
-    }
-
-    return {
-        userId: record.createdByUserId,
-        organizationId: record.organizationId,
-        tokenId: record.id,
-        scopes: Array.isArray(record.scopes) ? record.scopes : [],
-        access,
-        requestOrigin: options.requestOrigin ?? null,
-        workspaceOrigin: options.workspaceOrigin ?? null,
-    };
+    const result = await buildMcpAuthContextForToken(record, {
+        resolveAccess: (organizationId, userId) => resolveDoryOrganizationAccess(db, organizationId, userId),
+        resolvePrincipal: (organizationId, principalId) => db.mcp.getAgentPrincipal(organizationId, principalId),
+    });
+    if (!result.ok) throw Object.assign(new Error(result.message), { status: result.status, code: result.status === 401 ? 'MCP_INVALID_TOKEN' : 'MCP_FORBIDDEN' });
+    return { ...result.context, ...options };
 }
 
 export async function authenticateDoryMcpToken(

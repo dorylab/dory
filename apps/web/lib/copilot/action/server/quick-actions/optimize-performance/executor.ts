@@ -4,6 +4,7 @@ import { buildOptimizePerformancePrompt } from '@/lib/ai/prompts';
 import { OptimizePerformanceOutputSchema } from './schema';
 import { isMissingAiEnvError, runLLMJson } from '../../llm-json';
 import { ActionContext, ActionResult } from '../../../types';
+import { copilotErrorMessage } from '../../copilot-error-message';
 import { translate } from '@dory/i18n/translate';
 import { routing } from '@dory/i18n/routing';
 
@@ -30,6 +31,7 @@ export async function executeOptimizePerformance(ctx: ActionContext): Promise<Ac
             context: {
                 organizationId: ctx.organizationId,
                 userId: ctx.userId,
+                req: ctx.req,
                 feature: 'copilot_action_optimize_performance',
             },
         });
@@ -43,17 +45,13 @@ export async function executeOptimizePerformance(ctx: ActionContext): Promise<Ac
             fixedSql,
             risk: changed ? out.risk : 'high',
         };
-    } catch (e: any) {
+    } catch (e) {
         if (isMissingAiEnvError(e)) {
             throw e;
         }
         return {
             title: translate(locale, 'SqlConsole.Copilot.ActionResults.OptimizePerformance.FailedTitle'),
-            explanation: translate(
-                locale,
-                'SqlConsole.Copilot.ActionResults.OptimizePerformance.FailedDescription',
-                { message: e?.message ?? 'unknown error' },
-            ),
+            explanation: translate(locale, 'SqlConsole.Copilot.ActionResults.OptimizePerformance.FailedDescription', { message: copilotErrorMessage(e, locale) }),
             fixedSql: ctx.sql,
             risk: 'high',
         };

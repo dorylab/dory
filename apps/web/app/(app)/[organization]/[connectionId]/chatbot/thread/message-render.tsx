@@ -1,24 +1,47 @@
 'use client';
 
 import { ReactNode } from 'react';
-import type { UIMessage } from 'ai';
-
-import { Message, MessageContent, MessageResponse } from '@/components/ai-elements/message';
-import { Source, Sources, SourcesContent, SourcesTrigger } from '@/components/ai-elements/sources';
-import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
-import { Tool, ToolContent, ToolHeader } from '@/components/ai-elements/tool';
-import { ChartResultPart, ChartResultCard } from '@/components/@dory/ui/ai/charts-result';
-import { SqlResultBody, SqlStatementBlock } from '@/components/@dory/ui/ai/sql-result';
-import { AssistantFallbackCard } from '@/components/@dory/ui/ai/assistant-fallback';
+import Image from 'next/image';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { DropdownMenuItem } from '@/registry/new-york-v4/ui/dropdown-menu';
-import { buildAutoChartFromSql } from '@/components/@dory/ui/ai/utils/auto-charts';
+import type { ChartOverride } from '@dory/shared/types/chat-chart';
+import type { UIMessage } from 'ai';
 import { useTranslations } from 'next-intl';
 
+import { buildChatChartLayout } from '@/lib/agent-runs/chat-chart-layout';
+import { getChatResponseText } from '@/lib/agent-runs/chat-response';
+import type { ChatTimelineItem } from '@/lib/agent-runs/chat-timeline';
+import { getAgentActivityTitleKey } from '@/lib/agent-runs/summary';
+import { getAssistantResponseError, getChatCompletion, getReportSaveError, hasLaterAssistantResponse } from '@/lib/ai/chat-response-state';
+import { chatReferenceSchema, referenceKey } from '@/lib/chat-context/types';
+import { AssistantFallbackCard } from '@/components/@dory/ui/ai/assistant-fallback';
+import { ChartResultCard, ChartResultPart } from '@/components/@dory/ui/ai/charts-result';
+import { ChatChart } from '@/components/@dory/ui/ai/charts-result/chat-chart';
+import { SqlResultBody, SqlStatementBlock } from '@/components/@dory/ui/ai/sql-result';
+import { SqlResultManualExecutionMode, SqlResultPart } from '@/components/@dory/ui/ai/sql-result/type';
+import { buildAutoChartFromSql } from '@/components/@dory/ui/ai/utils/auto-charts';
+import { ChatCompletionCard } from '@/components/agent-runs/chat-completion';
+import { ChatAnswer } from '@/components/agent-runs/chat-answer';
+import { ChatAnalysisProcess, ChatRunActivity, ChatTimeline } from '@/components/agent-runs/chat-run-activity';
+import { type ChatMessageToolRow } from '@/components/agent-runs/chat-tool-activity';
+import { Message, MessageContent, MessageResponse } from '@/components/ai-elements/message';
+import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
+import { Source, Sources, SourcesContent, SourcesTrigger } from '@/components/ai-elements/sources';
+import { inlineMessageMentions } from '@/components/work-documents/inline-message-mentions';
+
 import type { CopilotActionExecutor } from '../copilot/action-bridge';
-import { SqlResultPart, SqlResultManualExecutionMode } from '@/components/@dory/ui/ai/sql-result/type';
 import { ChatMode } from '../core/types';
 import { DoryToolContent } from './dory-tool-content';
+import {
+    didUserRequestChart,
+    extractStandaloneSqlText,
+    formatToolName,
+    getChartResultFromPart,
+    getSqlResultFromPart,
+    getSqlStepLabel,
+    removeUnavailableImageMarkdown,
+    summarizeSqlStep,
+} from './message-render-utils';
 import {
     buildToolCompatibilityIndex,
     buildTypedToolPreferredIndex,
@@ -34,43 +57,118 @@ import {
     isTypedToolPart,
     mergeLegacyToolResult,
 } from './message-tool-compat';
-import {
-    didUserRequestChart,
-    extractStandaloneSqlText,
-    formatToolName,
-    getChartResultFromPart,
-    getSqlResultFromPart,
-    getSqlStepLabel,
-    removeUnavailableImageMarkdown,
-    summarizeSqlStep,
-} from './message-render-utils';
 
 type MessageRendererProps = {
+    sessionId?: string | null;
+    onChartUpdated?: (toolCallId: string, entry: ChartOverride) => void;
     message: UIMessage;
     messageIndex: number;
     messages: UIMessage[];
     status: string;
 
     onCopySql: (sql: string) => Promise<void> | void;
-    onManualExecute: (payload: { sql: string; database: string | null; mode?: SqlResultManualExecutionMode }) => void;
+    onManualExecute?: (payload: { sql: string; database: string | null; mode?: SqlResultManualExecutionMode }) => void;
 
+    showRunLinks?: boolean;
+    onSelectSuggestion: (text: string) => void;
+    suggestionsDisabled: boolean;
+    onContinue?: (messageId: string) => void;
+    onOpenReport?: (documentId: string, revision?: number) => void;
     mode?: ChatMode;
     onExecuteAction?: CopilotActionExecutor;
 };
 
-const MessageRenderer = ({ message, messageIndex, messages, status, onCopySql, onManualExecute, mode = 'global', onExecuteAction }: MessageRendererProps) => {
+const MessageRenderer = ({
+    message,
+    sessionId,
+    onChartUpdated,
+    messageIndex,
+    messages,
+    status,
+    onCopySql,
+    onManualExecute,
+    mode = 'global',
+    onExecuteAction,
+    showRunLinks = true,
+    onSelectSuggestion,
+    suggestionsDisabled,
+    onContinue,
+    onOpenReport,
+}: MessageRendererProps) => {
     const t = useTranslations('Chatbot');
+    const composerT = useTranslations('ChatComposer');
+    const runsT = useTranslations('AgentRuns');
+    const metadata = message.metadata as
+        | { agentRunId?: string; requestId?: string; summarySave?: { status: string; error?: string }; responseStatus?: string; analysisDurationMs?: number }
+        | undefined;
+    const completion = getChatCompletion(message);
     const assistantMessage = message.role === 'assistant';
     const isLatestAssistant = assistantMessage && messageIndex === messages.length - 1;
-    const isStreaming = status !== 'ready';
+    const isStreaming = status === 'streaming' || status === 'submitted';
     const showCopilotSqlActions = mode === 'copilot' && typeof onExecuteAction === 'function';
     const sourceParts = assistantMessage ? (message.parts ?? []).filter((part: any) => part?.type === 'source-url') : [];
     const sqlResults: SqlResultPart[] = [];
     const chartResults: ChartResultPart[] = [];
+    const processItems: ReactNode[] = [];
+    const timeline: ChatTimelineItem[] = [];
+    const toolRows: ChatMessageToolRow[] = [];
+    const finishParts = (message.parts ?? []).filter(part => getToolName(part) === 'finishAnalysis');
+    const savedAnswer = finishParts.find(part => getToolOutput(part)?.ok === true);
+    const hasReplyAfterSave = (message.parts ?? [])
+        .slice((message.parts ?? []).findLastIndex(part => getToolName(part) === 'finishAnalysis') + 1)
+        .some(part => part.type === 'text' && part.text.trim());
+    const finalAnswer = savedAnswer ? getChatResponseText([savedAnswer]) : !hasReplyAfterSave && (!isLatestAssistant || !isStreaming) ? getChatResponseText(finishParts) : '';
+    const unsavedAnswer = !savedAnswer && !hasReplyAfterSave && (!isLatestAssistant || !isStreaming) ? getChatResponseText(finishParts) : '';
+    const unsavedAnswerKey = `${message.id}-unsaved-answer`;
+    const hasProcess =
+        assistantMessage &&
+        Boolean(
+            metadata?.agentRunId ||
+            (message.parts ?? []).some(
+                part => isTypedToolPart(part) || isLegacyToolCallPart(part) || isLegacyToolResultPart(part) || part.type === 'reasoning' || part.type === 'reasoning-file',
+            ),
+        );
+    const lastTextIndex = (message.parts ?? []).findLastIndex(part => part.type === 'text' && part.text.trim());
+    const hasMessageTools = message.parts.some(part => isTypedToolPart(part) || isLegacyToolCallPart(part) || isLegacyToolResultPart(part));
     const renderedLegacyResultIds = new Set<string>();
     let didRenderSources = false;
     const { toolResultById, toolCallLocationById } = buildToolCompatibilityIndex(messages);
     const typedToolPreferredIndexById = buildTypedToolPreferredIndex((message.parts ?? []) as any[]);
+    const inlineCharts = new Map<string, ChartResultPart>();
+    const chartByPartIndex = new Map<number, { id: string; result: ChartResultPart }>();
+    message.parts.forEach((part, index) => {
+        const callId = getToolCallId(part);
+        const merged = mergeLegacyToolResult(part, callId ? toolResultById.get(callId) : undefined);
+        let result = getChartResultFromPart(merged);
+        if (!result) return;
+        if (!result.data.length && !result.dataState) {
+            result = getChartResultFromPart(merged, [...messages.slice(0, messageIndex), { ...message, parts: message.parts.slice(0, index) }])!;
+        }
+        const id = callId ?? `part-${index}`;
+        inlineCharts.set(id, result);
+        chartByPartIndex.set(index, { id, result });
+    });
+    const hasInlineCharts = inlineCharts.size > 0;
+    const lastActionIndex = message.parts.findLastIndex(part => isTypedToolPart(part) || isLegacyToolCallPart(part) || isLegacyToolResultPart(part));
+    const chartTexts =
+        assistantMessage && hasInlineCharts
+            ? message.parts.flatMap((part, index) => {
+                  if (part.type === 'text' && !(finalAnswer && part.text.trim() === finalAnswer.trim())) return [{ id: `${message.id}-text-${index}`, text: part.text }];
+                  if (getToolName(part) === 'finishAnalysis' && getToolOutput(part)?.ok === true && typeof getToolOutput(part).finalAnswer === 'string') {
+                      return [{ id: `${message.id}-tool-${getToolCallId(part) ?? index}`, text: getToolOutput(part).finalAnswer as string }];
+                  }
+                  return [];
+              })
+            : [];
+    if (unsavedAnswer) chartTexts.push({ id: unsavedAnswerKey, text: unsavedAnswer });
+    const fallbackChartTextId = savedAnswer
+        ? `${message.id}-tool-${getToolCallId(savedAnswer) ?? message.parts.indexOf(savedAnswer)}`
+        : lastTextIndex > lastActionIndex
+          ? `${message.id}-text-${lastTextIndex}`
+          : unsavedAnswer
+            ? unsavedAnswerKey
+            : undefined;
+    const chartLayout = buildChatChartLayout([...inlineCharts.keys()], chartTexts, isLatestAssistant && isStreaming ? undefined : fallbackChartTextId);
 
     const getToolStepSummary = (part: any) => {
         const toolName = getToolName(part);
@@ -86,19 +184,50 @@ const MessageRenderer = ({ message, messageIndex, messages, status, onCopySql, o
             return chartType ? t('Tools.Steps.BuildChartWithType', { chartType }) : t('Tools.Steps.BuildChart');
         }
 
+        const activityKey = getAgentActivityTitleKey(toolName);
+        if (activityKey) return runsT(`Timeline.Titles.${activityKey}`);
         return toolName ? formatToolName(toolName, t) : t('Tools.Steps.RunTool');
     };
 
     const getToolDisplayTitle = (part: any) => {
         const summary = getToolStepSummary(part);
         const toolName = getToolName(part);
-        if (toolName === 'sqlRunner' || toolName === 'chartBuilder') return summary;
+        if (toolName === 'sqlRunner' || getAgentActivityTitleKey(toolName)) return summary;
 
         const toolLabel = formatToolName(toolName, t);
         return summary === toolLabel ? summary : `${summary} · ${toolLabel}`;
     };
 
-    const renderTextPart = (text: string, key: string) => {
+    const renderTextPart = (text: string, key: string, resolveCharts = true): ReactNode => {
+        const layout = resolveCharts ? chartLayout.layouts.get(key) : undefined;
+        if (layout?.some(part => part.type === 'chart')) {
+            return (
+                <div key={key} className="space-y-3" data-testid="chat-answer-body">
+                    {layout.map((part, index) =>
+                        part.type === 'text' ? (
+                            renderTextPart(part.text, `${key}-prose-${index}`, false)
+                        ) : (
+                            <ChatChart
+                                key={`${key}-chart-${part.chartId}`}
+                                result={inlineCharts.get(part.chartId)!}
+                                metadata={message.metadata}
+                                toolCallId={part.chartId}
+                                messageId={message.id}
+                                sessionId={sessionId}
+                                editable={!isStreaming}
+                                onUpdated={onChartUpdated}
+                            />
+                        ),
+                    )}
+                </div>
+            );
+        }
+        // The layout also removes duplicate or unavailable chart references.
+        if (layout)
+            text = layout
+                .filter(part => part.type === 'text')
+                .map(part => part.text)
+                .join('\n');
         const displayText = assistantMessage ? removeUnavailableImageMarkdown(text) : text;
         if (!displayText.trim()) return null;
 
@@ -119,7 +248,7 @@ const MessageRenderer = ({ message, messageIndex, messages, status, onCopySql, o
             );
         }
 
-        return <MessageResponse key={key}>{displayText}</MessageResponse>;
+        return <ChatAnswer key={key} text={displayText} onSelect={onSelectSuggestion} disabled={suggestionsDisabled} />;
     };
     const renderSources = (key: string) => {
         if (sourceParts.length === 0 || didRenderSources) return null;
@@ -140,10 +269,12 @@ const MessageRenderer = ({ message, messageIndex, messages, status, onCopySql, o
         <SqlResultBody
             key={key}
             result={sqlResult}
-            onManualExecute={onManualExecute}
+            onManualExecute={onManualExecute ?? (() => undefined)}
             mode={mode}
             manualPrimaryAction={
-                showCopilotSqlActions && sqlResult.manualExecution?.required && sqlResult.sql?.trim() ? (
+                !onManualExecute ? (
+                    <></>
+                ) : showCopilotSqlActions && sqlResult.manualExecution?.required && sqlResult.sql?.trim() ? (
                     <Button
                         type="button"
                         size="sm"
@@ -155,7 +286,9 @@ const MessageRenderer = ({ message, messageIndex, messages, status, onCopySql, o
                 ) : undefined
             }
             manualMenuActions={
-                showCopilotSqlActions && sqlResult.manualExecution?.required && sqlResult.sql?.trim() ? (
+                !onManualExecute ? (
+                    <></>
+                ) : showCopilotSqlActions && sqlResult.manualExecution?.required && sqlResult.sql?.trim() ? (
                     <DropdownMenuItem onClick={() => onExecuteAction?.({ type: 'sql.newTab', sql: sqlResult.sql })}>{t('Tools.NewTab')}</DropdownMenuItem>
                 ) : undefined
             }
@@ -197,156 +330,240 @@ const MessageRenderer = ({ message, messageIndex, messages, status, onCopySql, o
         const output = getToolOutput(part);
         const errorText = getToolErrorText(part);
 
-        return (
-            <Tool key={`${key}-${state}`} defaultOpen={false} className="mb-0 border-border/60 shadow-none">
-                <ToolHeader type="dynamic-tool" state={state} toolName={getToolDisplayTitle(part)} title={getToolDisplayTitle(part)} />
-                <ToolContent>
-                    {resultContent ? (
-                        <div className="space-y-3 pt-3">
-                            {inputContent}
-                            {resultContent}
-                        </div>
-                    ) : (
-                        <div className="pt-3">
-                            <DoryToolContent part={part} state={state} input={input} output={output} errorText={errorText} />
-                        </div>
-                    )}
-                </ToolContent>
-            </Tool>
-        );
+        toolRows.push({
+            toolCallId: getToolCallId(part) ?? key,
+            toolName: getToolName(part) ?? '',
+            title: getToolDisplayTitle(part),
+            state,
+            input,
+            output,
+            errorText,
+            noResults: getToolName(part) === 'search_assets' && Array.isArray(output?.assets) && output.assets.length === 0,
+            content: resultContent ? (
+                <div className="space-y-3">
+                    {inputContent}
+                    {resultContent}
+                </div>
+            ) : (
+                <DoryToolContent part={part} state={state} input={input} output={output} errorText={errorText} />
+            ),
+        });
+        return null;
     };
     const renderToolPart = (part: any, index: number) => {
         const key = `${message.id}-tool-${getToolCallId(part) ?? index}`;
         const toolName = getToolName(part);
+        const output = getToolOutput(part);
+        if (output?.control) return null;
+        if (toolName === 'publishProgress') {
+            const text = part.input?.text;
+            return output?.published && !output.duplicate && typeof text === 'string' && text.trim() ? <MessageResponse key={key}>{text}</MessageResponse> : null;
+        }
+        if (toolName === 'finishAnalysis' && output?.ok === true && typeof output.finalAnswer === 'string') {
+            renderToolStateCard({ part, key });
+            return renderTextPart(output.finalAnswer, key);
+        }
         const sqlResult = getSqlResultFromPart(part, t('Errors.SqlExecutionFailed'));
 
         if (sqlResult) {
             sqlResults.push(sqlResult);
-            return (
-                <div key={key} className="py-1.5">
-                    {renderToolStateCard({
-                        part,
-                        key: `${key}-card`,
-                        fallbackInput: inferToolArgsFromResult(part),
-                        inputContent: sqlResult.sql ? <SqlStatementBlock sql={sqlResult.sql} onCopy={onCopySql} /> : undefined,
-                        resultContent: renderSqlResultBody(sqlResult, `${key}-result`),
-                    })}
-                </div>
-            );
+            return renderToolStateCard({
+                part,
+                key,
+                fallbackInput: inferToolArgsFromResult(part),
+                inputContent: sqlResult.sql ? <SqlStatementBlock sql={sqlResult.sql} onCopy={onCopySql} /> : undefined,
+                resultContent: renderSqlResultBody(sqlResult, `${key}-result`),
+            });
         }
-
-        const chartResult = getChartResultFromPart(part);
-        if (chartResult) {
+        const chart = chartByPartIndex.get(index);
+        if (chart) {
+            const chartResult = chart.result;
             chartResults.push(chartResult);
+            renderToolStateCard({ part, key, fallbackInput: inferToolArgsFromResult(part) });
+            if (chartLayout.placed.has(chart.id) || (isLatestAssistant && isStreaming)) return null;
             return (
-                <div key={key} className="space-y-2 py-1.5">
-                    {renderToolStateCard({
-                        part,
-                        key: `${key}-card`,
-                        fallbackInput: inferToolArgsFromResult(part),
-                    })}
-                    <ChartResultCard key={`${key}-chart`} result={chartResult} source="tool" />
-                </div>
+                <ChatChart
+                    key={`${key}-chart`}
+                    result={chartResult}
+                    metadata={message.metadata}
+                    toolCallId={getToolCallId(part) ?? `part-${index}`}
+                    messageId={message.id}
+                    sessionId={sessionId}
+                    editable={!isStreaming}
+                    onUpdated={onChartUpdated}
+                />
             );
         }
-
         if (!toolName) return null;
-
-        return (
-            <div key={key} className="py-1.5">
-                {renderToolStateCard({
-                    part,
-                    key: `${key}-card`,
-                    fallbackInput: inferToolArgsFromResult(part),
-                })}
-            </div>
-        );
+        return renderToolStateCard({ part, key, fallbackInput: inferToolArgsFromResult(part) });
     };
 
-    const contentItems = (message.parts ?? [])
-        .map((part: any, index: number) => {
-            if (!part || typeof part !== 'object') return null;
+    const renderPart = (part: any, index: number) => {
+        if (!part || typeof part !== 'object') return null;
 
-            if (part.type === 'text') {
-                return renderTextPart(part.text ?? '', `${message.id}-text-${index}`);
-            }
+        if (part.type === 'text') {
+            return renderTextPart(part.text ?? '', `${message.id}-text-${index}`);
+        }
 
-            if (part.type === 'reasoning') {
-                const reasoningText = typeof part.text === 'string' ? part.text.trim() : '';
-                if (!reasoningText) return null;
+        if (part.type === 'reasoning') {
+            const reasoningText = typeof part.text === 'string' ? part.text.trim() : '';
+            if (!reasoningText) return null;
 
-                return (
-                    <Reasoning
-                        key={`${message.id}-reasoning-${index}`}
-                        className="w-full"
-                        isStreaming={status === 'streaming' && index === message.parts.length - 1 && message.id === messages.at(-1)?.id}
-                    >
-                        <ReasoningTrigger />
-                        <ReasoningContent>{reasoningText}</ReasoningContent>
-                    </Reasoning>
-                );
-            }
+            return (
+                <Reasoning
+                    key={`${message.id}-reasoning-${index}`}
+                    className="w-full"
+                    isStreaming={status === 'streaming' && index === message.parts.length - 1 && message.id === messages.at(-1)?.id}
+                >
+                    <ReasoningTrigger />
+                    <ReasoningContent>{reasoningText}</ReasoningContent>
+                </Reasoning>
+            );
+        }
 
-            if (part.type === 'source-url') {
-                return renderSources(`${message.id}-sources`);
-            }
+        if (part.type === 'source-url') {
+            return renderSources(`${message.id}-sources`);
+        }
 
-            if (part.type === 'reasoning-file') {
-                if (typeof part.url !== 'string' || !part.url) return null;
-                return (
-                    <a
-                        key={`${message.id}-reasoning-file-${index}`}
-                        className="text-sm text-muted-foreground underline underline-offset-4"
-                        href={part.url}
-                        rel="noreferrer"
-                        target="_blank"
-                    >
-                        {part.mediaType || 'Reasoning attachment'}
-                    </a>
-                );
-            }
+        if (part.type === 'reasoning-file') {
+            if (typeof part.url !== 'string' || !part.url) return null;
+            return (
+                <a
+                    key={`${message.id}-reasoning-file-${index}`}
+                    className="text-sm text-muted-foreground underline underline-offset-4"
+                    href={part.url}
+                    rel="noreferrer"
+                    target="_blank"
+                >
+                    {part.mediaType || 'Reasoning attachment'}
+                </a>
+            );
+        }
 
-            if (part.type === 'source-document' || part.type === 'file' || part.type === 'step-start') {
+        if (part.type === 'file') {
+            const safeImage =
+                /^data:image\/(png|jpeg|webp);base64,/.test(part.url) ||
+                (/^image\/(png|jpeg|webp)$/.test(part.mediaType) && /^\/api\/chat\/attachments\/[a-f0-9-]{36}$/.test(part.url));
+            return (
+                <div key={`${message.id}-file-${index}`} className="my-2 max-w-sm rounded-md border p-2 text-sm">
+                    {safeImage && <Image unoptimized width={384} height={192} src={part.url} alt={part.filename ?? ''} className="mb-2 max-h-48 rounded object-contain" />}
+                    <span className="break-all">{part.filename ?? part.mediaType}</span>
+                </div>
+            );
+        }
+        if (part.type === 'source-document' || part.type === 'step-start') {
+            return null;
+        }
+
+        if (isTypedToolPart(part)) {
+            const id = getToolCallId(part);
+            if (id && typedToolPreferredIndexById.get(id) !== index) {
                 return null;
             }
+            const pairedResult = id && !isFinalToolState(part) ? toolResultById.get(id) : null;
+            return renderToolPart(mergeLegacyToolResult(part, pairedResult), index);
+        }
 
-            if (isTypedToolPart(part)) {
-                const id = getToolCallId(part);
-                if (id && typedToolPreferredIndexById.get(id) !== index) {
-                    return null;
-                }
-                const pairedResult = id && !isFinalToolState(part) ? toolResultById.get(id) : null;
-                return renderToolPart(mergeLegacyToolResult(part, pairedResult), index);
+        if (isLegacyToolCallPart(part)) {
+            const id = getToolCallId(part);
+            const pairedResult = id ? toolResultById.get(id) : null;
+            if (id && pairedResult) {
+                renderedLegacyResultIds.add(id);
             }
+            return renderToolPart(mergeLegacyToolResult(part, pairedResult), index);
+        }
 
-            if (isLegacyToolCallPart(part)) {
-                const id = getToolCallId(part);
-                const pairedResult = id ? toolResultById.get(id) : null;
-                if (id && pairedResult) {
-                    renderedLegacyResultIds.add(id);
-                }
-                return renderToolPart(mergeLegacyToolResult(part, pairedResult), index);
+        if (isLegacyToolResultPart(part)) {
+            const id = getToolCallId(part);
+            const pairedCallLocation = id ? toolCallLocationById.get(id) : null;
+            if (id && (renderedLegacyResultIds.has(id) || (pairedCallLocation && pairedCallLocation.messageIndex <= messageIndex))) {
+                return null;
             }
+            return renderToolPart(part, index);
+        }
 
-            if (isLegacyToolResultPart(part)) {
-                const id = getToolCallId(part);
-                const pairedCallLocation = id ? toolCallLocationById.get(id) : null;
-                if (id && (renderedLegacyResultIds.has(id) || (pairedCallLocation && pairedCallLocation.messageIndex <= messageIndex))) {
-                    return null;
-                }
-                return renderToolPart(part, index);
-            }
-
-            return null;
-        })
-        .filter(Boolean) as ReactNode[];
+        return null;
+    };
+    const contentItems: ReactNode[] = [];
+    const userText =
+        message.parts
+            ?.filter(part => part.type === 'text')
+            .map(part => part.text)
+            .join('\n') ?? '';
+    const inlineMentions = message.role === 'user' ? inlineMessageMentions(userText, message.metadata) : null;
+    let renderedInlineMentions = false;
+    if (message.role === 'user') {
+        if ((message.metadata as { outputIntent?: string } | undefined)?.outputIntent === 'report')
+            contentItems.push(
+                <span key="report-intent" className="mb-2 inline-block rounded-md border px-2 py-1 text-xs">
+                    {composerT('ReportMode')}
+                </span>,
+            );
+        const rawReferences = (message.metadata as { references?: unknown } | undefined)?.references;
+        const references = chatReferenceSchema.array().safeParse(rawReferences);
+        if (!inlineMentions && references.success && references.data.length)
+            contentItems.push(
+                <div key="references" className="mb-2 flex flex-wrap gap-1">
+                    {references.data.map(reference => (
+                        <span
+                            key={referenceKey(reference)}
+                            title={reference.kind === 'table' ? `${reference.connectionId} / ${reference.database} / ${reference.table}` : reference.kind}
+                            className="rounded-md border px-2 py-1 text-xs"
+                        >
+                            @{reference.title}
+                            {reference.kind === 'report' && reference.revision ? ` · v${reference.revision}` : ''}
+                        </span>
+                    ))}
+                </div>,
+            );
+    }
+    (message.parts ?? []).forEach((part, index) => {
+        if (inlineMentions && part.type === 'text') {
+            if (!renderedInlineMentions) contentItems.push(<div key="inline-mentions">{inlineMentions}</div>);
+            renderedInlineMentions = true;
+            return;
+        }
+        const before = toolRows.length;
+        const chartsBefore = chartResults.length;
+        const item = renderPart(part, index);
+        for (const row of toolRows.slice(before)) timeline.push({ id: `tool:${row.toolCallId}`, kind: 'tool', toolCallId: row.toolCallId });
+        if (!item) return;
+        const completedAnswer = getToolName(part) === 'finishAnalysis' && getToolOutput(part)?.ok === true;
+        if (part.type === 'text' && finalAnswer && part.text.trim() === finalAnswer.trim()) return;
+        if (hasInlineCharts) {
+            // Keep prose and charts under stable, ordered parents throughout the
+            // stream. Only explicit progress, reasoning and tool rows collapse.
+            processItems.push(item);
+            timeline.push({
+                id: `part:${index}`,
+                kind: 'content',
+                content: item,
+                relatedToolCallId: getToolCallId(part) ?? undefined,
+                persistent: part.type === 'text' || completedAnswer || chartResults.length > chartsBefore || part.type === 'source-url' || part.type === 'file',
+            });
+            return;
+        }
+        const intermediate =
+            hasProcess &&
+            !completedAnswer &&
+            (part.type === 'reasoning' ||
+                part.type === 'reasoning-file' ||
+                (part.type === 'text' && ((isLatestAssistant && isStreaming && hasMessageTools) || Boolean(finalAnswer) || index < lastActionIndex || index !== lastTextIndex)) ||
+                isTypedToolPart(part) ||
+                isLegacyToolCallPart(part) ||
+                isLegacyToolResultPart(part));
+        if (intermediate) {
+            processItems.push(item);
+            timeline.push({ id: `part:${index}`, kind: 'content', content: item, relatedToolCallId: getToolCallId(part) ?? undefined });
+        } else contentItems.push(item);
+    });
 
     if (!didRenderSources) {
         const sources = renderSources(`${message.id}-sources`);
         if (sources) contentItems.unshift(sources);
     }
 
-    if (didUserRequestChart(messages, messageIndex) && chartResults.length === 0 && sqlResults.length > 0) {
+    if ((!isLatestAssistant || !isStreaming) && didUserRequestChart(messages, messageIndex) && chartResults.length === 0 && sqlResults.length > 0) {
         const autoChart = buildAutoChartFromSql(sqlResults[0]);
         if (autoChart) {
             contentItems.push(
@@ -357,18 +574,108 @@ const MessageRenderer = ({ message, messageIndex, messages, status, onCopySql, o
         }
     }
 
-    if (assistantMessage && contentItems.length === 0 && (!isLatestAssistant || !isStreaming)) {
-        contentItems.push(<AssistantFallbackCard key={`${message.id}-fallback`} />);
+    if (assistantMessage && unsavedAnswer) {
+        contentItems.push(renderTextPart(unsavedAnswer, unsavedAnswerKey));
     }
 
-    if (contentItems.length === 0) return null;
+    if (
+        assistantMessage &&
+        !completion &&
+        (getReportSaveError(message) || getAssistantResponseError(message) || (contentItems.length === 0 && processItems.length === 0 && toolRows.length === 0)) &&
+        (!isLatestAssistant || !isStreaming)
+    ) {
+        contentItems.push(
+            <AssistantFallbackCard
+                key={`${message.id}-fallback`}
+                reason={getReportSaveError(message) ?? getAssistantResponseError(message)}
+                reportSaveFailed={Boolean(getReportSaveError(message))}
+                hasContent={message.parts.some(part => part.type === 'text' && Boolean(part.text.trim()))}
+                historical={hasLaterAssistantResponse(messages, messageIndex, status)}
+            />,
+        );
+    }
+
+    if (assistantMessage && completion && (!isLatestAssistant || !isStreaming)) {
+        contentItems.push(
+            <ChatCompletionCard
+                key={`${message.id}-completion`}
+                completion={completion}
+                onContinue={isLatestAssistant && onContinue ? () => onContinue(message.id) : undefined}
+                onOpenReport={onOpenReport}
+                disabled={isStreaming}
+            />,
+        );
+    }
+
+    if (contentItems.length === 0 && processItems.length === 0 && toolRows.length === 0 && !hasProcess) return null;
 
     const isAssistant = message.role === 'assistant';
 
     return (
         <div key={message.id} className="w-full space-y-1.5">
             <Message from={message.role} className={isAssistant ? 'w-full' : undefined}>
-                <MessageContent className={isAssistant ? 'w-full max-w-none bg-transparent' : undefined}>{contentItems}</MessageContent>
+                <MessageContent className={isAssistant ? 'w-full max-w-none bg-transparent' : undefined}>
+                    {isAssistant && metadata?.agentRunId && metadata.requestId ? (
+                        <ChatRunActivity
+                            showLinks={showRunLinks}
+                            summarySave={metadata.summarySave}
+                            durationMs={metadata.analysisDurationMs}
+                            workId={metadata.agentRunId}
+                            requestId={metadata.requestId}
+                            streaming={isLatestAssistant && isStreaming}
+                            tools={toolRows}
+                            timeline={timeline}
+                            answer={contentItems}
+                            renderFinalText={text => renderTextPart(text, `${message.id}-final-progress`)}
+                            inlineResults={hasInlineCharts}
+                            hasCompletion={Boolean(completion)}
+                            responseError={getAssistantResponseError(message)}
+                            failed={
+                                completion
+                                    ? completion.status !== 'completed'
+                                    : Boolean(getAssistantResponseError(message)) ||
+                                      (isLatestAssistant && status === 'error') ||
+                                      metadata.summarySave?.status === 'failed' ||
+                                      metadata.responseStatus === 'aborted' ||
+                                      metadata.responseStatus === 'failed'
+                            }
+                            onCopySql={onCopySql}
+                            onManualExecute={onManualExecute}
+                        >
+                            {processItems}
+                        </ChatRunActivity>
+                    ) : processItems.length || toolRows.length ? (
+                        <ChatAnalysisProcess
+                            streaming={isLatestAssistant && isStreaming}
+                            failed={Boolean(getAssistantResponseError(message)) || metadata?.responseStatus === 'aborted' || metadata?.responseStatus === 'failed'}
+                            renderTimeline={
+                                hasInlineCharts
+                                    ? expanded => (
+                                          <ChatTimeline
+                                              items={timeline}
+                                              tools={toolRows}
+                                              events={[]}
+                                              ended={!isLatestAssistant || !isStreaming}
+                                              collapsed={!expanded}
+                                              onCopySql={onCopySql}
+                                              onManualExecute={onManualExecute}
+                                          />
+                                      )
+                                    : undefined
+                            }
+                        >
+                            <ChatTimeline
+                                items={timeline}
+                                tools={toolRows}
+                                events={[]}
+                                ended={!isLatestAssistant || !isStreaming}
+                                onCopySql={onCopySql}
+                                onManualExecute={onManualExecute}
+                            />
+                        </ChatAnalysisProcess>
+                    ) : null}
+                    {!(isAssistant && metadata?.agentRunId && metadata.requestId) && contentItems}
+                </MessageContent>
             </Message>
         </div>
     );
