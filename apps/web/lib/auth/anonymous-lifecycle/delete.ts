@@ -5,11 +5,12 @@ import { findOwnedOrganizationIdsForUser, getDb } from './common';
 
 export const anonymousDeleteCleanupTableCoverage = {
     connectionIdentityScoped: ['connectionIdentitySecrets'],
-    connectionScoped: ['connectionSsh', 'tabs', 'aiSchemaCache', 'syncOperations'],
+    connectionScoped: ['connectionSsh', 'tabs', 'syncOperations'],
     organizationScoped: [
         'chatMessages',
         'chatSessionState',
         'chatSessions',
+        'querySaveRequests',
         'savedQueries',
         'savedQueryFolders',
         'queryAudit',
@@ -24,7 +25,7 @@ export const anonymousDeleteCleanupTableCoverage = {
 } as const;
 
 export const anonymousMergeCleanupTableCoverage = {
-    organizationScoped: ['queryAudit', 'aiUsageEvents', 'aiUsageTraces', 'invitation'],
+    organizationScoped: ['queryAudit', 'aiUsageEvents', 'aiUsageTraces', 'invitation', 'querySaveRequests'],
 } as const;
 
 type DeleteAnonymousUserResult = {
@@ -40,6 +41,7 @@ export async function cleanupNonMigratedAnonymousOrganizations(
         return;
     }
 
+    await tx.delete(schema.querySaveRequests).where(inArray(schema.querySaveRequests.organizationId, organizationIds));
     await tx.delete(schema.queryAudit).where(inArray(schema.queryAudit.organizationId, organizationIds));
     await tx.delete(schema.aiUsageEvents).where(inArray(schema.aiUsageEvents.organizationId, organizationIds));
     await tx.delete(schema.aiUsageTraces).where(inArray(schema.aiUsageTraces.organizationId, organizationIds));
@@ -71,7 +73,6 @@ async function cleanupAnonymousOrganizationsWithTx(
     if (connectionIds.length > 0) {
         await tx.delete(schema.connectionSsh).where(inArray(schema.connectionSsh.connectionId, connectionIds));
         await tx.delete(schema.tabs).where(inArray(schema.tabs.connectionId, connectionIds));
-        await tx.delete(schema.aiSchemaCache).where(inArray(schema.aiSchemaCache.connectionId, connectionIds));
         await tx.delete(schema.syncOperations).where(and(eq(schema.syncOperations.entityType, 'connection'), inArray(schema.syncOperations.entityId, connectionIds)));
     }
 

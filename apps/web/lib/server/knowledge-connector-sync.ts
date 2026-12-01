@@ -2,7 +2,10 @@ import 'server-only';
 
 import type { DBService } from '@dory/database';
 import { isDesktopRuntime } from '@dory/shared/runtime';
+import { DriveGrantRevoked, readDriveSnapshot } from './google-drive';
 import { readGitHubConnectorSnapshot } from './github-connector';
+import { readLinearConnectorSnapshot, LinearApiError } from './linear-client';
+import { withLinearAccess, linearConfigured } from './linear-credentials';
 
 const runners = new WeakMap<DBService, KnowledgeConnectorSyncRunner>();
 
@@ -16,7 +19,7 @@ export class KnowledgeConnectorSyncRunner {
         this.wakeRequested = true;
         if (this.running) return;
         this.running = true;
-        void this.drain();
+        void this.drain().catch(() => console.error('[knowledge-sync] Worker failed; it will retry on the next scan.'));
     }
 
     private async drain() {
@@ -26,14 +29,47 @@ export class KnowledgeConnectorSyncRunner {
                 for (;;) {
                     const job = await this.db.knowledge.claimConnectorSyncJob();
                     if (!job) break;
+                    const heartbeat = setInterval(() => {
+                        void this.db.knowledge.heartbeatConnectorSyncJob(job.id, job.connectorId, job.leaseToken!).catch(() => undefined);
+                    }, 30_000);
+                    heartbeat.unref?.();
                     try {
                         const connector = await this.db.knowledge.getConnectorById(job.connectorId);
-                        const snapshot = await readGitHubConnectorSnapshot(connector);
-                        await this.db.knowledge.applyConnectorSnapshot({ connectorId: connector.id, ...snapshot });
-                        await this.db.knowledge.finishConnectorSyncJob({ jobId: job.id, connectorId: connector.id });
+                        if (connector.provider === 'linear' && (!linearConfigured() || !connector.credentialId))
+                            throw new Error('Linear is not configured or unavailable in this runtime.');
+                        if (connector.provider === 'local') throw new Error('Sync this folder from the device that selected it.');
+                        const snapshot =
+                            connector.provider === 'linear'
+                                ? await withLinearAccess(this.db, connector.organizationId, connector.credentialId!, token =>
+                                      readLinearConnectorSnapshot(token, connector.projectIds),
+                                  )
+                                : connector.provider === 'drive'
+                                  ? await readDriveSnapshot(connector.driveRefreshTokenEncrypted!, connector.driveFolderId!, connector.syncSelection)
+                                  : await readGitHubConnectorSnapshot(connector);
+                        await this.db.knowledge.applyConnectorSnapshot({
+                            connectorId: connector.id,
+                            configRevision: job.configRevision,
+                            jobId: job.id,
+                            leaseToken: job.leaseToken!,
+                            ...snapshot,
+                        });
+                        await this.db.knowledge.finishConnectorSyncJob({ jobId: job.id, connectorId: connector.id, leaseToken: job.leaseToken! });
                     } catch (error) {
-                        const message = error instanceof Error ? error.message : 'GitHub synchronization failed.';
-                        await this.db.knowledge.finishConnectorSyncJob({ jobId: job.id, connectorId: job.connectorId, error: message });
+                        const message = error instanceof Error ? error.message : 'Knowledge synchronization failed.';
+                        const retryAt =
+                            error instanceof LinearApiError && error.retryable && job.attempts < 5
+                                ? new Date(Math.max(Date.now() + Math.min(3600_000, 30_000 * 2 ** (job.attempts - 1)), error.retryAt?.getTime() ?? 0))
+                                : undefined;
+                        await this.db.knowledge.finishConnectorSyncJob({
+                            jobId: job.id,
+                            connectorId: job.connectorId,
+                            leaseToken: job.leaseToken!,
+                            error: message,
+                            retryAt,
+                            authorizationRevoked: error instanceof DriveGrantRevoked,
+                        });
+                    } finally {
+                        clearInterval(heartbeat);
                     }
                 }
             } while (this.wakeRequested);

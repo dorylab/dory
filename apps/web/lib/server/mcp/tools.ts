@@ -1,3 +1,4 @@
+import { CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { McpAuthContext } from './auth';
 import { getPublicDoryMcpTools, structuredMcpFacadeError, structuredMcpFacadeResult } from './facade-tools';
@@ -29,9 +30,29 @@ export function registerDoryMcpTools(server: McpServer, context: McpAuthContext)
         );
     }
 
+    // Keep the advertised schemas strict, but reserve a bound summary attempt before
+    // validating its payload. SDK pre-validation would otherwise bypass the turn guard.
+    server.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+        try {
+            const tool = tools.find(item => item.name === request.params.name);
+            if (!tool) throw new Error('Unknown Dory tool.');
+            const { createMcpActionContext } = await import('@/lib/actions/server/context');
+            const ctx = await createMcpActionContext(context);
+            // The shared execution wrapper validates after reserving the action, so
+            // malformed MCP arguments consume the same recovery budget as SDK calls.
+            if (extra.sessionId) ctx.services.agentToolCallId = `mcp:${extra.sessionId}:${extra.requestId}`;
+            const input = request.params.arguments ?? {};
+            const output = await tool.execute(ctx, input);
+            return structuredMcpFacadeResult(tool.outputSchema.parse(output));
+        } catch (error) {
+            return structuredMcpFacadeError(error);
+        }
+    });
+
     const templates = [
         ['dory-artifact', 'dory://artifacts/{artifactId}', 'Dory Artifact'],
         ['dory-knowledge-definition', 'dory://knowledge/{knowledgeModelId}/definitions/{definitionId}', 'Dory Knowledge definition'],
+        ['dory-knowledge-guide', 'dory://knowledge/{knowledgeModelId}/guide', 'Dory Knowledge guide'],
         ['dory-verified-query', 'dory://knowledge/{knowledgeModelId}/queries/{queryId}', 'Dory verified query'],
         ['dory-knowledge-source', 'dory://knowledge/{knowledgeModelId}/sources/{sourceId}', 'Dory Knowledge source'],
     ] as const;

@@ -1,13 +1,8 @@
+import { workspaceChartFields } from '@/lib/charts/schema';
 import { z } from 'zod';
 
 export const artifactTypeSchema = z.enum(['result_set', 'chart', 'file']);
-export const artifactChartStateSchema = z.object({
-    chartType: z.enum(['bar', 'line', 'pie', 'scatter', 'histogram', 'heatmap']),
-    xKey: z.string(),
-    yKey: z.string(),
-    groupKey: z.string(),
-    chartColorPreset: z.enum(['blue', 'emerald', 'amber', 'rose', 'violet', 'slate']).optional(),
-});
+export const artifactChartStateSchema = z.object(workspaceChartFields);
 
 const dateSchema = z.union([z.date(), z.string()]);
 const artifactWorkspaceTargetSchema = z.discriminatedUnion('mode', [
@@ -34,6 +29,8 @@ const artifactSummarySchema = z.object({
     id: z.string(),
     type: artifactTypeSchema,
     title: z.string(),
+    namingSource: z.enum(['default', 'rule', 'pending', 'ai', 'manual']).optional(),
+    namingRequestId: z.string().nullable().optional(),
     status: z.string(),
     resourceId: z.string(),
     parentArtifactId: z.string().nullable(),
@@ -67,9 +64,19 @@ export const artifactDetailOutputSchema = artifactSummarySchema.extend({
     chartState: artifactChartStateSchema.nullable(),
     resultSet: z
         .object({
+            attachmentSource: z
+                .object({
+                    chatId: z.string(),
+                    userId: z.string(),
+                    files: z.array(z.object({ attachmentId: z.string(), filename: z.string(), sha256: z.string(), table: z.string(), sheet: z.string().optional() })),
+                })
+                .nullable()
+                .optional(),
             id: z.string(),
             columns: z.array(z.unknown()),
             dataAvailability: z.string(),
+            status: z.string().optional(),
+            limited: z.boolean().optional(),
             sql: z.string().nullable(),
             previewRowCount: z.number().int().nonnegative(),
         })

@@ -536,5 +536,302 @@
     "bps": true,
     "folderMillis": 1792022400000,
     "hash": "ea71ddd3b51ac6d57a2f7ed3a9bdba12e5f90e9e78edcaa0995a6596a42c8ed8"
+  },
+  {
+    "sql": [
+      "ALTER TABLE knowledge_connectors ALTER COLUMN installation_id DROP NOT NULL;\n",
+      "\nALTER TABLE knowledge_connectors ALTER COLUMN repository_id DROP NOT NULL;\n",
+      "\nALTER TABLE knowledge_connectors ALTER COLUMN repository_full_name DROP NOT NULL;\n",
+      "\nALTER TABLE knowledge_connectors ALTER COLUMN default_branch DROP NOT NULL;\n",
+      "\nCREATE TABLE knowledge_linear_authorizations (\n    id text PRIMARY KEY NOT NULL,\n    organization_id text NOT NULL,\n    workspace_id text NOT NULL,\n    workspace_name text NOT NULL,\n    access_token_encrypted text NOT NULL,\n    refresh_token_encrypted text NOT NULL,\n    expires_at timestamptz NOT NULL,\n    authorized_at timestamptz DEFAULT now() NOT NULL,\n    status text DEFAULT 'active' NOT NULL,\n    refresh_lease text,\n    refresh_lease_until timestamptz,\n    updated_at timestamptz DEFAULT now() NOT NULL\n);\n",
+      "\nCREATE UNIQUE INDEX uidx_knowledge_linear_authorizations_org_workspace ON knowledge_linear_authorizations (organization_id, workspace_id);\n",
+      "\nCREATE TABLE knowledge_linear_oauth_states (\n    state_hash text PRIMARY KEY NOT NULL,\n    organization_id text NOT NULL,\n    user_id text NOT NULL,\n    knowledge_model_id text NOT NULL REFERENCES knowledge_models(id) ON DELETE CASCADE,\n    return_path text NOT NULL,\n    expected_workspace_id text,\n    expires_at timestamptz NOT NULL\n);\n",
+      "\nCREATE TABLE knowledge_linear_deliveries (delivery_id text PRIMARY KEY NOT NULL, created_at timestamptz DEFAULT now() NOT NULL);\n",
+      "\nALTER TABLE knowledge_connectors ADD COLUMN authorization_id text REFERENCES knowledge_linear_authorizations(id),\n    ADD COLUMN linear_workspace_id text, ADD COLUMN linear_workspace_name text,\n    ADD COLUMN project_ids jsonb DEFAULT '[]'::jsonb NOT NULL,\n    ADD COLUMN config_revision integer DEFAULT 0 NOT NULL,\n    ADD COLUMN next_sync_at timestamptz DEFAULT now() NOT NULL;\n",
+      "\nCREATE UNIQUE INDEX uidx_knowledge_connectors_model_linear_workspace ON knowledge_connectors (knowledge_model_id, provider, linear_workspace_id);\n",
+      "\nALTER TABLE knowledge_connector_items ADD COLUMN source_url text;\n",
+      "\nALTER TABLE knowledge_connector_sync_jobs ADD COLUMN lease_token text, ADD COLUMN available_at timestamptz DEFAULT now() NOT NULL;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1792454400000,
+    "hash": "adefd41aad271a4a59c480da12acc9d091e9ad8e3becb1c98c5e2bb5a6e202b0"
+  },
+  {
+    "sql": [
+      "CREATE TABLE \"knowledge_linear_credentials\" (\n    \"id\" text PRIMARY KEY NOT NULL,\n    \"organization_id\" text NOT NULL,\n    \"workspace_id\" text NOT NULL,\n    \"workspace_name\" text NOT NULL,\n    \"api_key_encrypted\" text NOT NULL,\n    \"status\" text DEFAULT 'active' NOT NULL,\n    \"version\" integer DEFAULT 1 NOT NULL,\n    \"updated_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n",
+      "\nCREATE UNIQUE INDEX \"uidx_knowledge_linear_credentials_org_workspace\" ON \"knowledge_linear_credentials\" (\"organization_id\", \"workspace_id\");\n",
+      "\nALTER TABLE \"knowledge_connectors\" ADD COLUMN \"credential_id\" text REFERENCES \"knowledge_linear_credentials\"(\"id\");\n",
+      "\nUPDATE \"knowledge_connector_sync_jobs\" SET \"status\" = 'failed', \"lease_token\" = NULL, \"error\" = 'Update the Linear API Key to resume synchronization.', \"updated_at\" = now()\nWHERE \"connector_id\" IN (SELECT \"id\" FROM \"knowledge_connectors\" WHERE \"provider\" = 'linear') AND \"status\" IN ('queued', 'running');\n",
+      "\nUPDATE \"knowledge_connectors\" SET \"status\" = 'disabled', \"last_error\" = 'Update the Linear API Key to resume synchronization.', \"config_revision\" = \"config_revision\" + 1, \"updated_at\" = now() WHERE \"provider\" = 'linear';\n",
+      "\nALTER TABLE \"knowledge_connectors\" DROP COLUMN \"authorization_id\";\n",
+      "\nDROP TABLE \"knowledge_linear_oauth_states\";\n",
+      "\nDROP TABLE \"knowledge_linear_deliveries\";\n",
+      "\nDROP TABLE \"knowledge_linear_authorizations\";\n"
+    ],
+    "bps": true,
+    "folderMillis": 1792483200000,
+    "hash": "d37af12006ac533da9fb455502778c0c634113bd8f96efd5fd3aa6b60d423d5a"
+  },
+  {
+    "sql": [
+      "ALTER TABLE knowledge_connectors ADD COLUMN auto_extract boolean NOT NULL DEFAULT false;\n",
+      "\nCREATE TABLE knowledge_extraction_jobs (\n id text PRIMARY KEY, organization_id text NOT NULL, knowledge_model_id text NOT NULL REFERENCES knowledge_models(id) ON DELETE CASCADE,\n connector_id text NOT NULL REFERENCES knowledge_connectors(id) ON DELETE CASCADE, source_id text REFERENCES knowledge_sources(id) ON DELETE SET NULL,\n original_source_id text NOT NULL, source_hash text NOT NULL, extraction_version integer NOT NULL DEFAULT 1,\n status text NOT NULL DEFAULT 'queued', attempts integer NOT NULL DEFAULT 0, completed_chunks integer NOT NULL DEFAULT 0, total_chunks integer NOT NULL DEFAULT 0,\n lease_token text, lease_expires_at timestamptz, available_at timestamptz NOT NULL DEFAULT now(), error text, created_by text,\n created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()\n);\n",
+      "\nCREATE UNIQUE INDEX uidx_extraction_source_version ON knowledge_extraction_jobs(original_source_id, source_hash, extraction_version);\n",
+      "\nCREATE INDEX idx_extraction_queue ON knowledge_extraction_jobs(status, available_at);\n",
+      "\nCREATE INDEX idx_extraction_model ON knowledge_extraction_jobs(organization_id, knowledge_model_id);\n",
+      "\nCREATE TABLE knowledge_candidates (\n id text PRIMARY KEY, organization_id text NOT NULL, knowledge_model_id text NOT NULL REFERENCES knowledge_models(id) ON DELETE CASCADE,\n job_id text REFERENCES knowledge_extraction_jobs(id) ON DELETE SET NULL, item_key text NOT NULL, payload_hash text NOT NULL, payload jsonb NOT NULL,\n action text NOT NULL DEFAULT 'add', status text NOT NULL DEFAULT 'pending', target_asset_id text, target_revision text,\n reviewed_by text, reviewed_at timestamptz, review_note text, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()\n);\n",
+      "\nCREATE INDEX idx_candidates_model_status ON knowledge_candidates(organization_id, knowledge_model_id, status);\n",
+      "\nCREATE TABLE knowledge_business_rules (\n id text PRIMARY KEY, organization_id text NOT NULL, knowledge_model_id text NOT NULL REFERENCES knowledge_models(id) ON DELETE CASCADE,\n payload jsonb NOT NULL, status text NOT NULL DEFAULT 'active', revision integer NOT NULL DEFAULT 1, updated_by text,\n created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()\n);\n",
+      "\nCREATE INDEX idx_business_rules_model ON knowledge_business_rules(organization_id, knowledge_model_id);\n",
+      "\nCREATE TABLE knowledge_evidence (\n id text PRIMARY KEY, organization_id text NOT NULL, knowledge_model_id text NOT NULL REFERENCES knowledge_models(id) ON DELETE CASCADE,\n candidate_id text NOT NULL REFERENCES knowledge_candidates(id) ON DELETE CASCADE, asset_type text, asset_id text,\n source_id text REFERENCES knowledge_sources(id) ON DELETE SET NULL, original_source_id text NOT NULL, source_hash text NOT NULL,\n source_title text NOT NULL, source_url text, quote text NOT NULL, state text NOT NULL DEFAULT 'current', created_at timestamptz NOT NULL DEFAULT now()\n);\n",
+      "\nCREATE INDEX idx_evidence_asset ON knowledge_evidence(knowledge_model_id, asset_type, asset_id);\n",
+      "\nCREATE INDEX idx_evidence_source ON knowledge_evidence(original_source_id);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1792483200001,
+    "hash": "c1befa899837b24a2056b3d316236f26b1bf9d43dc1193ebf5b5d4fc1ab39604"
+  },
+  {
+    "sql": [
+      "ALTER TABLE knowledge_business_rules ADD COLUMN application_scope text NOT NULL DEFAULT 'model';\n",
+      "\nUPDATE knowledge_business_rules SET application_scope = CASE WHEN payload->>'sourceConnectionId' IS NULL THEN 'model' ELSE 'data_source' END;\n",
+      "\nALTER TABLE knowledge_extraction_jobs ADD COLUMN staged_output jsonb;\n",
+      "\nCREATE TABLE knowledge_metric_rules (\n    organization_id text NOT NULL,\n    knowledge_model_id text NOT NULL REFERENCES knowledge_models(id) ON DELETE CASCADE,\n    metric_id text NOT NULL,\n    rule_id text NOT NULL REFERENCES knowledge_business_rules(id) ON DELETE CASCADE\n);\n",
+      "\nCREATE UNIQUE INDEX uidx_metric_rules ON knowledge_metric_rules(knowledge_model_id, metric_id, rule_id);\n",
+      "\nCREATE TABLE knowledge_organization_jobs (\n    id text PRIMARY KEY,\n    organization_id text NOT NULL,\n    knowledge_model_id text NOT NULL REFERENCES knowledge_models(id) ON DELETE CASCADE,\n    status text NOT NULL DEFAULT 'queued',\n    generation integer NOT NULL DEFAULT 1,\n    attempts integer NOT NULL DEFAULT 0,\n    lease_token text,\n    lease_expires_at timestamptz,\n    available_at timestamptz NOT NULL DEFAULT now(),\n    error text,\n    updated_at timestamptz NOT NULL DEFAULT now()\n);\n",
+      "\nCREATE UNIQUE INDEX uidx_knowledge_organization_model ON knowledge_organization_jobs(knowledge_model_id);\n",
+      "\nCREATE INDEX idx_knowledge_organization_queue ON knowledge_organization_jobs(status, available_at);\n",
+      "\nINSERT INTO knowledge_organization_jobs(id, organization_id, knowledge_model_id)\nSELECT 'koj_upgrade_' || knowledge_model_id, organization_id, knowledge_model_id FROM knowledge_candidates WHERE status = 'pending' AND action NOT IN ('source_changed', 'remove') GROUP BY organization_id, knowledge_model_id;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1792483200002,
+    "hash": "a6fb43e79a8876e8e125b9d9d1a2946bdcf038fb7c039760d27c382ab5b43ca6"
+  },
+  {
+    "sql": [
+      "ALTER TABLE knowledge_organization_jobs ADD COLUMN last_completed_at timestamp with time zone;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1792483200003,
+    "hash": "1801a1e673f8071d350cd2fe3688073af2f90c7000a65948edcecb82ceda6ba0"
+  },
+  {
+    "sql": [
+      "ALTER TABLE knowledge_models ADD COLUMN publication_mode text NOT NULL DEFAULT 'review';\n",
+      "\nALTER TABLE knowledge_models ADD COLUMN publication_epoch integer NOT NULL DEFAULT 0;\n",
+      "\nALTER TABLE knowledge_extraction_jobs ADD COLUMN publication_epoch integer;\n",
+      "\nALTER TABLE knowledge_candidates ADD COLUMN publication_epoch integer;\n",
+      "\nALTER TABLE knowledge_candidates ADD COLUMN manual_only integer NOT NULL DEFAULT 0;\n",
+      "\nALTER TABLE knowledge_candidates ADD COLUMN classification_reason text;\n",
+      "\nALTER TABLE knowledge_business_rules ADD COLUMN publication_method text NOT NULL DEFAULT 'human';\n",
+      "\nCREATE TABLE knowledge_publication_jobs (\n id text PRIMARY KEY, organization_id text NOT NULL,\n knowledge_model_id text NOT NULL REFERENCES knowledge_models(id) ON DELETE CASCADE,\n candidate_id text NOT NULL REFERENCES knowledge_candidates(id) ON DELETE CASCADE,\n publication_epoch integer NOT NULL, status text NOT NULL DEFAULT 'queued', attempts integer NOT NULL DEFAULT 0,\n lease_token text, lease_expires_at timestamptz, available_at timestamptz NOT NULL DEFAULT now(), error text,\n updated_at timestamptz NOT NULL DEFAULT now()\n);\n",
+      "\nCREATE UNIQUE INDEX uidx_publication_candidate ON knowledge_publication_jobs(candidate_id);\n",
+      "\nCREATE INDEX idx_publication_queue ON knowledge_publication_jobs(status, available_at);\n",
+      "\nCREATE TABLE knowledge_processing_history (\n id text PRIMARY KEY, organization_id text NOT NULL,\n knowledge_model_id text NOT NULL REFERENCES knowledge_models(id) ON DELETE CASCADE,\n candidate_id text REFERENCES knowledge_candidates(id) ON DELETE SET NULL,\n kind text NOT NULL, asset_id text, asset_revision text, publication_epoch integer, actor_id text, reason text,\n payload jsonb NOT NULL, evidence jsonb NOT NULL DEFAULT '[]'::jsonb, created_at timestamptz NOT NULL DEFAULT now()\n);\n",
+      "\nCREATE INDEX idx_processing_history_model ON knowledge_processing_history(organization_id, knowledge_model_id);\n",
+      "\nINSERT INTO knowledge_organization_jobs(id, organization_id, knowledge_model_id)\nSELECT 'koj_classification_' || knowledge_model_id, organization_id, knowledge_model_id\nFROM knowledge_candidates WHERE status = 'pending' AND action NOT IN ('source_changed', 'remove') GROUP BY organization_id, knowledge_model_id\nON CONFLICT (knowledge_model_id) DO UPDATE SET status = 'queued', attempts = 0, generation = knowledge_organization_jobs.generation + 1, lease_token = NULL, error = NULL, available_at = now();\n"
+    ],
+    "bps": true,
+    "folderMillis": 1792483200004,
+    "hash": "8aa939aa8076c6a1b38c0b576c2a9cf056fdbd9ee160960d781f3f01ebef07c0"
+  },
+  {
+    "sql": [
+      "CREATE TABLE \"work_documents\" (\n    \"id\" text PRIMARY KEY NOT NULL,\n    \"organization_id\" text NOT NULL,\n    \"user_id\" text NOT NULL,\n    \"creation_key\" text NOT NULL,\n    \"chat_id\" text,\n    \"title\" text NOT NULL,\n    \"scope\" jsonb NOT NULL,\n    \"content\" jsonb NOT NULL,\n    \"revision\" integer DEFAULT 1 NOT NULL,\n    \"status\" text DEFAULT 'draft' NOT NULL,\n    \"archived_at\" timestamptz,\n    \"created_at\" timestamptz DEFAULT now() NOT NULL,\n    \"updated_at\" timestamptz DEFAULT now() NOT NULL\n);\n",
+      "\nCREATE UNIQUE INDEX \"work_documents_creation_key\" ON \"work_documents\" (\"organization_id\", \"user_id\", \"creation_key\");\n",
+      "\nCREATE INDEX \"work_documents_owner_updated\" ON \"work_documents\" (\"organization_id\", \"user_id\", \"updated_at\");\n",
+      "\nCREATE TABLE \"work_document_versions\" (\n    \"document_id\" text NOT NULL REFERENCES \"work_documents\"(\"id\") ON DELETE CASCADE,\n    \"revision\" integer NOT NULL,\n    \"title\" text NOT NULL,\n    \"content\" jsonb NOT NULL,\n    \"scope\" jsonb NOT NULL,\n    \"status\" text NOT NULL,\n    \"source\" text NOT NULL,\n    \"created_at\" timestamptz DEFAULT now() NOT NULL,\n    PRIMARY KEY (\"document_id\", \"revision\")\n);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1792627200000,
+    "hash": "57e0c06ec9bcd871a7de756684400ec8a32b15345fc202d970c4d477c602b60c"
+  },
+  {
+    "sql": [
+      "ALTER TABLE \"result_sets\" ADD COLUMN \"attachment_source\" jsonb;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1793059200000,
+    "hash": "09aec25ffb656662f233b941f81b5f37e5d8d9f928469cf70977fb67364bd068"
+  },
+  {
+    "sql": [
+      "ALTER TABLE \"tabs\" ADD COLUMN \"naming_source\" text DEFAULT 'manual' NOT NULL;\n",
+      "\nALTER TABLE \"tabs\" ADD COLUMN \"naming_request_id\" text;\n",
+      "\nALTER TABLE \"saved_queries\" ADD COLUMN \"naming_source\" text DEFAULT 'manual' NOT NULL;\n",
+      "\nALTER TABLE \"saved_queries\" ADD COLUMN \"naming_request_id\" text;\n",
+      "\nALTER TABLE \"artifacts\" ADD COLUMN \"naming_source\" text DEFAULT 'manual' NOT NULL;\n",
+      "\nALTER TABLE \"artifacts\" ADD COLUMN \"naming_request_id\" text;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1793145600000,
+    "hash": "3dd80692da7c705ebd0f45fa6b1791739107a546c9c8b0f48e28c859f1ec6524"
+  },
+  {
+    "sql": [
+      "ALTER TABLE \"work_documents\" ADD COLUMN \"published_version_id\" text;\n",
+      "\nCREATE TABLE \"report_snapshots\" (\n    \"id\" text PRIMARY KEY NOT NULL,\n    \"document_id\" text NOT NULL REFERENCES \"work_documents\"(\"id\") ON DELETE CASCADE,\n    \"evidence\" jsonb NOT NULL,\n    \"created_at\" timestamptz DEFAULT now() NOT NULL\n);\n",
+      "\nCREATE INDEX \"report_snapshots_document\" ON \"report_snapshots\" (\"document_id\");\n",
+      "\nCREATE TABLE \"report_publications\" (\n    \"id\" text PRIMARY KEY NOT NULL,\n    \"document_id\" text NOT NULL REFERENCES \"work_documents\"(\"id\") ON DELETE CASCADE,\n    \"number\" integer NOT NULL,\n    \"revision\" integer NOT NULL,\n    \"request_id\" text NOT NULL,\n    \"title\" text NOT NULL,\n    \"content\" jsonb NOT NULL,\n    \"scope\" jsonb NOT NULL,\n    \"chat_id\" text,\n    \"published_at\" timestamptz DEFAULT now() NOT NULL\n);\n",
+      "\nCREATE UNIQUE INDEX \"report_publications_number\" ON \"report_publications\" (\"document_id\", \"number\");\n",
+      "\nCREATE UNIQUE INDEX \"report_publications_request\" ON \"report_publications\" (\"document_id\", \"request_id\");\n",
+      "\nCREATE UNIQUE INDEX \"report_publications_revision\" ON \"report_publications\" (\"document_id\", \"revision\");\n"
+    ],
+    "bps": true,
+    "folderMillis": 1793232000000,
+    "hash": "4fe5c33c9f159d6715e8034075bbdabb95204a636720354c2f722a5ac89774c2"
+  },
+  {
+    "sql": [
+      "CREATE TABLE \"report_working_drafts\" (\n    \"document_id\" text NOT NULL REFERENCES \"work_documents\"(\"id\") ON DELETE CASCADE,\n    \"organization_id\" text NOT NULL,\n    \"user_id\" text NOT NULL,\n    \"base_revision\" integer NOT NULL,\n    \"expected_report_revision\" integer NOT NULL,\n    \"revision\" integer NOT NULL DEFAULT 1,\n    \"state\" jsonb NOT NULL,\n    \"results\" jsonb NOT NULL DEFAULT '{}'::jsonb,\n    \"updated_at\" timestamp with time zone NOT NULL DEFAULT now(),\n    PRIMARY KEY (\"document_id\", \"user_id\", \"base_revision\")\n);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1793318400000,
+    "hash": "e794a85a25f69f8893fe4da85c220673be6a22587802bcb7509048e66f8e25a6"
+  },
+  {
+    "sql": [
+      "ALTER TABLE \"report_working_drafts\" ADD COLUMN \"id\" text;\n",
+      "\nUPDATE \"report_working_drafts\" SET \"id\" = 'draft_' || md5(\"document_id\" || ':' || \"user_id\" || ':' || \"base_revision\"::text);\n",
+      "\nALTER TABLE \"report_working_drafts\" ALTER COLUMN \"id\" SET NOT NULL;\n",
+      "\nCREATE UNIQUE INDEX \"report_working_drafts_id\" ON \"report_working_drafts\" (\"id\");\n",
+      "\nALTER TABLE \"artifacts\" ADD COLUMN \"visibility\" text NOT NULL DEFAULT 'catalog';\n"
+    ],
+    "bps": true,
+    "folderMillis": 1793577600000,
+    "hash": "3fdb5689ccadcc8dc499b2eea2b971552b4414418c068de80f55d8dc62d0d030"
+  },
+  {
+    "sql": [
+      "CREATE TABLE knowledge_folders (\n    id text PRIMARY KEY,\n    knowledge_model_id text NOT NULL REFERENCES knowledge_models(id) ON DELETE CASCADE,\n    parent_id text REFERENCES knowledge_folders(id),\n    name text NOT NULL\n);\n",
+      "\nCREATE UNIQUE INDEX uidx_knowledge_folders_sibling ON knowledge_folders (knowledge_model_id, coalesce(parent_id, ''), name);\n",
+      "\nALTER TABLE knowledge_sources ADD COLUMN folder_id text REFERENCES knowledge_folders(id);\n",
+      "\nDROP INDEX uidx_knowledge_sources_model_file;\n",
+      "\nCREATE UNIQUE INDEX uidx_knowledge_sources_folder_file ON knowledge_sources (knowledge_model_id, coalesce(folder_id, ''), file_name);\n",
+      "\nALTER TABLE knowledge_connector_items ADD COLUMN project_id text, ADD COLUMN project_name text;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1795132800000,
+    "hash": "14aaf8baf4983d8c9859ca1225d15e5adde8c21a8d479773f5a9447819485f2e"
+  },
+  {
+    "sql": [
+      "ALTER TABLE knowledge_connectors ADD COLUMN display_name text, ADD COLUMN synced_folders jsonb, ADD COLUMN drive_folder_id text, ADD COLUMN drive_refresh_token_encrypted text;\n",
+      "\nALTER TABLE knowledge_connector_items ADD COLUMN remote_title text, ADD COLUMN folder_trail jsonb;\n",
+      "\nCREATE TABLE knowledge_drive_authorizations (\n    id text PRIMARY KEY,\n    state text UNIQUE,\n    organization_id text NOT NULL,\n    knowledge_model_id text NOT NULL REFERENCES knowledge_models(id) ON DELETE CASCADE,\n    user_id text NOT NULL,\n    verifier text NOT NULL,\n    refresh_token_encrypted text,\n    expires_at timestamptz NOT NULL\n);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1795219200000,
+    "hash": "46c43b6dcae584dbea6068c8bd1e47eceddbfd2e947415cec9ec5ee6e8a951fc"
+  },
+  {
+    "sql": [
+      "ALTER TABLE \"knowledge_sources\" ADD COLUMN \"system_role\" text;\n",
+      "\nALTER TABLE \"knowledge_sources\" ADD CONSTRAINT \"knowledge_sources_system_role_check\" CHECK (\n    \"system_role\" IS NULL OR (\"system_role\" = 'analysis_rules' AND \"file_name\" = 'RULES.md' AND \"format\" = 'markdown' AND \"folder_id\" IS NULL AND \"connection_id\" IS NULL)\n);\n",
+      "\nCREATE UNIQUE INDEX \"uidx_knowledge_sources_analysis_rules\" ON \"knowledge_sources\" (\"knowledge_model_id\") WHERE \"system_role\" = 'analysis_rules';\n"
+    ],
+    "bps": true,
+    "folderMillis": 1795305600000,
+    "hash": "4afe7e6b968cbaab60bea8e57941af19de2da7b3d2a42f973decab325c999ab8"
+  },
+  {
+    "sql": [
+      "CREATE TABLE \"knowledge_document_batches\" (\n    \"id\" text PRIMARY KEY,\n    \"knowledge_model_id\" text NOT NULL REFERENCES \"knowledge_models\" (\"id\") ON DELETE CASCADE,\n    \"created_by\" text NOT NULL,\n    \"elapsed_ms\" integer NOT NULL,\n    \"created_at\" timestamptz NOT NULL DEFAULT now(),\n    \"first_peer_use_at\" timestamptz,\n    \"documents\" jsonb NOT NULL DEFAULT '[]'::jsonb\n);\n",
+      "\nALTER TABLE \"knowledge_sources\" ADD COLUMN \"generation_batch_id\" text REFERENCES \"knowledge_document_batches\" (\"id\"), ADD COLUMN \"schema_evidence\" jsonb;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1795392000000,
+    "hash": "fa93b39cb0d09997f819d2d20136fbc9f352bc22efb547bf93424fb35d9313c6"
+  },
+  {
+    "sql": [
+      "DO $story$\nBEGIN\n    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'work_documents' AND column_name = 'published_version_id') THEN\n        LOCK TABLE work_documents, work_document_versions, report_publications, report_working_drafts IN ACCESS EXCLUSIVE MODE;\n        IF EXISTS (\n            SELECT 1 FROM work_documents d\n            WHERE jsonb_typeof(d.content->'markdown') IS DISTINCT FROM 'string'\n               OR jsonb_typeof(d.content->'visuals') IS DISTINCT FROM 'array'\n               OR (d.content->>'format' = 'restricted-mdx' AND jsonb_typeof(d.content->'body') IS DISTINCT FROM 'string')\n               OR jsonb_typeof(d.content->'evidence') IS DISTINCT FROM 'array'\n               OR EXISTS (\n                   SELECT 1 FROM jsonb_array_elements(d.content->'evidence') e\n                   WHERE nullif(e->>'artifactId', '') IS NULL OR jsonb_typeof(e->'columns') IS DISTINCT FROM 'array' OR jsonb_typeof(e->'rows') IS DISTINCT FROM 'array'\n                      OR e->>'snapshotId' IS NOT NULL AND NOT EXISTS (\n                       SELECT 1 FROM report_snapshots s WHERE s.document_id = d.id AND s.id = e->>'snapshotId' AND s.evidence->>'artifactId' = e->>'artifactId'\n                   )\n               ) OR EXISTS (\n                   SELECT 1 FROM jsonb_array_elements(d.content->'visuals') v WHERE NOT EXISTS (\n                       SELECT 1 FROM jsonb_array_elements(d.content->'evidence') e WHERE e->>'artifactId' = v->>'evidenceId')\n               ) OR EXISTS (\n                   SELECT 1 FROM jsonb_array_elements(d.content->'evidenceGroups') g, jsonb_array_elements(g->'references') r WHERE NOT EXISTS (\n                       SELECT 1 FROM jsonb_array_elements(d.content->'evidence') e WHERE e->>'artifactId' = r->>'artifactId')\n               ) OR EXISTS (\n                   SELECT 1 FROM jsonb_each(d.content->'embeds') pair\n                   WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(d.content->'evidence') e\n                       WHERE e->>'snapshotId' = pair.value->>'snapshotId' AND e->>'artifactId' = pair.value->>'artifactId')\n               )\n        ) THEN RAISE EXCEPTION 'Cannot reset report history: invalid current content or evidence'; END IF;\n        ALTER TABLE work_document_versions ADD COLUMN request_key text, ADD COLUMN source_chat_id text;\n        WITH anchors AS (\n            SELECT d.id, d.revision, greatest(d.revision, coalesce(max(v.revision), 0)) + 1 AS next_revision\n            FROM work_documents d LEFT JOIN work_document_versions v ON v.document_id = d.id\n            GROUP BY d.id, d.revision\n        ), active_drafts AS (\n            SELECT DISTINCT ON (w.document_id, w.user_id) w.document_id, w.user_id, w.base_revision, a.next_revision\n            FROM report_working_drafts w JOIN anchors a ON a.id = w.document_id AND a.revision = w.expected_report_revision\n            ORDER BY w.document_id, w.user_id, (w.base_revision = a.revision) DESC, w.updated_at DESC, w.base_revision DESC\n        )\n        UPDATE report_working_drafts w\n        SET base_revision = a.next_revision, expected_report_revision = a.next_revision, revision = w.revision + 1,\n            state = w.state\n                || CASE WHEN jsonb_typeof(w.state->'baseline') = 'object'\n                        THEN jsonb_build_object('baseline', (w.state->'baseline') || jsonb_build_object('revision', a.next_revision, 'version', 1))\n                        ELSE '{}'::jsonb END\n                || CASE WHEN jsonb_typeof(w.state->'canvas') = 'object'\n                        THEN jsonb_build_object('canvas', (w.state->'canvas') || jsonb_build_object('baselineRevision', a.next_revision))\n                        ELSE '{}'::jsonb END\n        FROM active_drafts a WHERE w.document_id = a.document_id AND w.user_id = a.user_id AND w.base_revision = a.base_revision;\n        UPDATE work_documents d SET revision = greatest(d.revision, coalesce((SELECT max(v.revision) FROM work_document_versions v WHERE v.document_id = d.id), 0)) + 1;\n        DELETE FROM work_document_versions;\n        INSERT INTO work_document_versions(document_id, revision, title, content, scope, status, source, created_at)\n            SELECT id, revision, title, content, scope, status, 'baseline', updated_at FROM work_documents;\n        DROP TABLE report_publications;\n        ALTER TABLE work_documents DROP COLUMN published_version_id;\n    END IF;\nEND\n$story$;\n",
+      "\nCREATE UNIQUE INDEX IF NOT EXISTS work_document_versions_request ON work_document_versions(document_id, request_key);\n",
+      "\nCREATE TABLE IF NOT EXISTS report_agent_drafts (\n    document_id text NOT NULL REFERENCES work_documents(id) ON DELETE CASCADE,\n    request_id text NOT NULL, completed_revision integer, base_revision integer NOT NULL, revision integer NOT NULL,\n    title text NOT NULL, content jsonb NOT NULL, scope jsonb NOT NULL, status text NOT NULL,\n    source_chat_id text, PRIMARY KEY(document_id, request_id)\n);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1795478400000,
+    "hash": "218b2985d145c6cdb6a8b39825629a5be020ee97789056e9c19e8498ef898196"
+  },
+  {
+    "sql": [
+      "CREATE TABLE \"knowledge_document_generation_tasks\" (\n    \"id\" text PRIMARY KEY,\n    \"organization_id\" text NOT NULL,\n    \"knowledge_model_id\" text NOT NULL REFERENCES \"knowledge_models\" (\"id\") ON DELETE CASCADE,\n    \"created_by\" text NOT NULL,\n    \"input\" jsonb NOT NULL,\n    \"folder_id\" text,\n    \"status\" text NOT NULL DEFAULT 'queued',\n    \"phase\" text NOT NULL DEFAULT 'queued',\n    \"completed_tables\" integer NOT NULL DEFAULT 0,\n    \"total_tables\" integer NOT NULL,\n    \"draft\" jsonb,\n    \"error\" text,\n    \"execution_context\" text,\n    \"submission_id\" text NOT NULL,\n    \"attempts\" integer NOT NULL DEFAULT 0,\n    \"lease_token\" text,\n    \"lease_expires_at\" timestamptz,\n    \"created_at\" timestamptz NOT NULL DEFAULT now(),\n    \"updated_at\" timestamptz NOT NULL DEFAULT now(),\n    \"documents\" jsonb NOT NULL DEFAULT '[]'::jsonb\n);\n",
+      "\nCREATE INDEX \"idx_document_generation_owner\" ON \"knowledge_document_generation_tasks\" (\"organization_id\", \"created_by\", \"created_at\");\n",
+      "\nCREATE INDEX \"idx_document_generation_queue\" ON \"knowledge_document_generation_tasks\" (\"status\", \"created_at\");\n"
+    ],
+    "bps": true,
+    "folderMillis": 1795564800000,
+    "hash": "916a5474385215bda4ddd85272c2220137acc05affb882012bda8e7ddccdb526"
+  },
+  {
+    "sql": [
+      "UPDATE knowledge_models\nSET business_context_md = COALESCE(\n    model_json #>> '{ai_context,instructions}',\n    CASE WHEN jsonb_typeof(model_json->'ai_context') = 'string' THEN model_json->>'ai_context' END,\n    model_json #>> '{semantic_model,0,ai_context,instructions}',\n    CASE WHEN jsonb_typeof(model_json #> '{semantic_model,0,ai_context}') = 'string' THEN model_json #>> '{semantic_model,0,ai_context}' END,\n    business_context_md);\n",
+      "\nCREATE TABLE knowledge_query_sources (\n    knowledge_source_id text NOT NULL REFERENCES knowledge_sources(id) ON DELETE CASCADE,\n    query_id text NOT NULL REFERENCES knowledge_verified_queries(id) ON DELETE CASCADE,\n    relation_type text NOT NULL,\n    created_by text,\n    created_at timestamptz NOT NULL DEFAULT now(),\n    CONSTRAINT pk_knowledge_query_sources PRIMARY KEY (knowledge_source_id, query_id)\n);\n",
+      "\nCREATE INDEX idx_knowledge_query_sources_query ON knowledge_query_sources(query_id);\n",
+      "\nINSERT INTO knowledge_query_sources (knowledge_source_id, query_id, relation_type, created_by, created_at)\nSELECT s.id, q.id, a.relation_type, a.created_by, a.created_at\nFROM knowledge_asset_sources a\nJOIN knowledge_sources s ON s.id = a.knowledge_source_id AND s.knowledge_model_id = a.knowledge_model_id\nJOIN knowledge_verified_queries q ON q.id = a.asset_id AND q.knowledge_model_id = a.knowledge_model_id\nWHERE a.asset_type = 'verified_query';\n",
+      "\nDROP TABLE knowledge_asset_sources, knowledge_evidence, knowledge_metric_rules, knowledge_processing_history, knowledge_publication_jobs, knowledge_candidates, knowledge_business_rules, knowledge_organization_jobs, knowledge_extraction_jobs;\n",
+      "\nALTER TABLE knowledge_models DROP COLUMN model_json, DROP COLUMN model_yaml, DROP COLUMN publication_mode, DROP COLUMN publication_epoch;\n",
+      "\nALTER TABLE knowledge_verified_queries DROP COLUMN definition_ids;\n",
+      "\nALTER TABLE knowledge_connectors DROP COLUMN auto_extract;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1795651200000,
+    "hash": "09f97a254d344f7bacec51394f126b17b1c1eaed340c52da11321c4586d80e50"
+  },
+  {
+    "sql": [
+      "CREATE TABLE saved_query_collections (\n    query_id text NOT NULL REFERENCES saved_queries(id) ON DELETE CASCADE,\n    user_id text NOT NULL,\n    folder_id text,\n    position integer NOT NULL DEFAULT 0,\n    context jsonb NOT NULL DEFAULT '{}',\n    tags text[] NOT NULL DEFAULT '{}',\n    work_id uuid,\n    archived_at timestamptz,\n    PRIMARY KEY (query_id, user_id)\n);\n",
+      "\nCREATE INDEX idx_query_collections_user_folder ON saved_query_collections(user_id, folder_id, position);\n",
+      "\nINSERT INTO saved_query_collections (query_id, user_id, folder_id, position, context, tags, work_id, archived_at)\nSELECT id, user_id, folder_id, position, context, tags, work_id, archived_at FROM saved_queries;\n",
+      "\nALTER TABLE saved_queries DROP COLUMN user_id, DROP COLUMN folder_id, DROP COLUMN position, DROP COLUMN context,\n    DROP COLUMN tags, DROP COLUMN work_id, DROP COLUMN archived_at, ADD COLUMN revision integer NOT NULL DEFAULT 1;\n",
+      "\nCREATE INDEX idx_saved_queries_org_connection ON saved_queries(organization_id, connection_id);\n",
+      "\nCREATE TABLE knowledge_query_memberships (\n    knowledge_model_id text NOT NULL REFERENCES knowledge_models(id) ON DELETE CASCADE,\n    id text NOT NULL,\n    saved_query_id text NOT NULL REFERENCES saved_queries(id) ON DELETE CASCADE,\n    source_connection_id text NOT NULL REFERENCES connections(id) ON DELETE CASCADE,\n    question text NOT NULL,\n    source_type text NOT NULL DEFAULT 'manual',\n    source_id text,\n    created_by text,\n    updated_by text,\n    created_at timestamptz NOT NULL DEFAULT now(),\n    updated_at timestamptz NOT NULL DEFAULT now(),\n    PRIMARY KEY (knowledge_model_id, id),\n    CONSTRAINT uq_memberships_model_query UNIQUE (knowledge_model_id, saved_query_id)\n);\n",
+      "\nCREATE INDEX idx_memberships_saved_query ON knowledge_query_memberships(saved_query_id);\n",
+      "\nCREATE TEMP TABLE unified_query_map ON COMMIT DROP AS\nSELECT k.id, CASE\n    WHEN s.id IS NOT NULL AND count(s.id) OVER (PARTITION BY k.knowledge_model_id, s.id) = 1 THEN s.id\n    WHEN collision.id IS NULL THEN k.id\n    ELSE 'kb_' || gen_random_uuid()::text END AS query_id\nFROM knowledge_verified_queries k JOIN knowledge_models m ON m.id = k.knowledge_model_id\nLEFT JOIN saved_queries s ON k.source_type = 'saved_query' AND s.id = k.source_id\n    AND s.organization_id = m.organization_id AND s.connection_id = k.source_connection_id\n    AND s.sql_text = k.sql AND s.title = k.title AND s.description IS NOT DISTINCT FROM k.description\nLEFT JOIN saved_queries collision ON collision.id = k.id;\n",
+      "\nINSERT INTO saved_queries (id, organization_id, connection_id, title, description, sql_text, created_at, updated_at)\nSELECT map.query_id, m.organization_id, k.source_connection_id, k.title, k.description, k.sql, k.created_at, k.updated_at\nFROM knowledge_verified_queries k JOIN unified_query_map map ON map.id = k.id JOIN knowledge_models m ON m.id = k.knowledge_model_id\nWHERE NOT EXISTS (SELECT 1 FROM saved_queries s WHERE s.id = map.query_id);\n",
+      "\nINSERT INTO knowledge_query_memberships (knowledge_model_id, id, saved_query_id, source_connection_id, question, source_type, source_id, created_by, updated_by, created_at, updated_at)\nSELECT k.knowledge_model_id, k.id, map.query_id, k.source_connection_id, k.question, k.source_type, k.source_id, k.created_by, k.updated_by, k.created_at, k.updated_at\nFROM knowledge_verified_queries k JOIN unified_query_map map ON map.id = k.id;\n",
+      "\nALTER TABLE knowledge_query_sources ADD COLUMN knowledge_model_id text;\n",
+      "\nUPDATE knowledge_query_sources l SET knowledge_model_id = k.knowledge_model_id FROM knowledge_verified_queries k WHERE k.id = l.query_id;\n",
+      "\nALTER TABLE knowledge_query_sources ALTER COLUMN knowledge_model_id SET NOT NULL,\n    DROP CONSTRAINT knowledge_query_sources_query_id_fkey,\n    ADD FOREIGN KEY (knowledge_model_id, query_id) REFERENCES knowledge_query_memberships(knowledge_model_id, id) ON DELETE CASCADE;\n",
+      "\nDO $$\nBEGIN\n    IF EXISTS (\n        SELECT FROM knowledge_verified_queries old\n        JOIN knowledge_models kb ON kb.id = old.knowledge_model_id\n        LEFT JOIN knowledge_query_memberships m ON m.id = old.id AND m.knowledge_model_id = old.knowledge_model_id\n        LEFT JOIN saved_queries q ON q.id = m.saved_query_id\n        WHERE q.id IS NULL OR q.organization_id <> kb.organization_id OR q.connection_id <> old.source_connection_id\n            OR q.sql_text <> old.sql OR q.title <> old.title OR q.description IS DISTINCT FROM old.description\n    ) THEN RAISE EXCEPTION 'Verified SQL migration reconciliation failed'; END IF;\nEND $$;\n",
+      "\nDROP TABLE knowledge_verified_queries;\n",
+      "\nCREATE VIEW knowledge_verified_query_details AS\nSELECT m.id, m.saved_query_id, m.knowledge_model_id, m.source_connection_id, q.title, m.question, q.sql_text AS sql,\n    q.description, q.revision, m.source_type, m.source_id, m.created_by, m.updated_by, m.created_at,\n    greatest(q.updated_at, m.updated_at) AS updated_at\nFROM knowledge_query_memberships m JOIN saved_queries q ON q.id = m.saved_query_id;\n",
+      "\nCREATE FUNCTION collect_unreferenced_query() RETURNS trigger LANGUAGE plpgsql AS $$\nDECLARE target text;\nBEGIN\n    IF TG_TABLE_NAME = 'saved_query_collections' THEN target := OLD.query_id; ELSE target := OLD.saved_query_id; END IF;\n    PERFORM 1 FROM saved_queries WHERE id = target FOR UPDATE;\n    DELETE FROM saved_queries WHERE id = target\n        AND NOT EXISTS (SELECT FROM saved_query_collections WHERE query_id = target)\n        AND NOT EXISTS (SELECT FROM knowledge_query_memberships WHERE saved_query_id = target);\n    RETURN NULL;\nEND $$;\n",
+      "\nCREATE TRIGGER collect_after_uncollect AFTER DELETE ON saved_query_collections FOR EACH ROW EXECUTE FUNCTION collect_unreferenced_query();\n",
+      "\nCREATE TRIGGER collect_after_unlink AFTER DELETE ON knowledge_query_memberships FOR EACH ROW EXECUTE FUNCTION collect_unreferenced_query();\n",
+      "\nCREATE TABLE query_save_requests (\n    organization_id text NOT NULL, user_id text NOT NULL, request_id text NOT NULL, fingerprint text NOT NULL,\n    knowledge_model_id text, query_id text, PRIMARY KEY (organization_id, user_id, request_id),\n    FOREIGN KEY (knowledge_model_id, query_id) REFERENCES knowledge_query_memberships(knowledge_model_id, id) ON DELETE CASCADE\n);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1795651200001,
+    "hash": "b26f20cc2b47e33e1b3e9e5f499929b140d836df93b6c30ab2f22df97496da5a"
+  },
+  {
+    "sql": [
+      "DROP TABLE IF EXISTS \"ai_schema_cache\";\n"
+    ],
+    "bps": true,
+    "folderMillis": 1795651200002,
+    "hash": "161d2c251d6c3e6047dd8b14590a00b52be1521e4c9ee1c844f136aa328082e0"
+  },
+  {
+    "sql": [
+      "ALTER TABLE knowledge_drive_authorizations ADD COLUMN browser_id text;\n",
+      "\nCREATE TABLE knowledge_drive_grants (\n    organization_id text NOT NULL,\n    user_id text NOT NULL,\n    browser_id text NOT NULL,\n    refresh_token_encrypted text NOT NULL,\n    PRIMARY KEY (organization_id, user_id, browser_id)\n);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1795996800000,
+    "hash": "d5e7f3773a29a75154a704de465c3a9d6b2fdb866cd5d14d32d5547a16d8c8e2"
+  },
+  {
+    "sql": [
+      "ALTER TABLE \"knowledge_connectors\" ADD COLUMN \"sync_selection\" jsonb;\n",
+      "\nALTER TABLE \"knowledge_connectors\" ADD COLUMN \"drive_authorized_by\" text;\n",
+      "\nUPDATE \"knowledge_connectors\" SET \"drive_authorized_by\" = \"created_by\" WHERE \"provider\" = 'drive' AND \"config_revision\" = 0;\n",
+      "\nDROP INDEX \"uidx_knowledge_connectors_model_repo_path\";\n",
+      "\nCREATE UNIQUE INDEX \"uidx_knowledge_connectors_model_repo_path\" ON \"knowledge_connectors\" (\"knowledge_model_id\", \"provider\", \"repository_id\", \"root_path\") WHERE \"sync_selection\" IS NULL;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1796083200000,
+    "hash": "e1178a9018a50f3de1b51da2a2907e0c39e023bf7a0c72db3c26104ae849f610"
   }
 ]

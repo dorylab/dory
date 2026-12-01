@@ -19,6 +19,7 @@ export function toActionContext(input: CopilotFixInput, locale?: Locale, identit
         connectionId: input.meta?.connectionId,
         dialect: exec.dialect ?? 'unknown',
         sql: exec.sql,
+        instruction: input.instruction,
         database: exec.database ?? undefined,
         activeSchema: input.activeSchema ?? undefined,
         candidateTables: input.candidateTables ?? undefined,

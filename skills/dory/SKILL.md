@@ -11,12 +11,14 @@ Most database agents return text. Dory gives them a workspace.
 
 ## Core Workflow
 
-For database, schema, SQL, workspace tab, or saved-query work, use one Dory Agent Run per user task.
+For knowledge-only questions, call `dory_search_assets` and `dory_read_asset` directly. Answer from the relevant Markdown or shared SQL with its citation.
 
-1. Call `dory_create_work` first. Use a short human-readable title based on the user request.
+For database analysis, use one Dory Agent Run per conversation.
+
+1. Call `dory_create_work` with the original `userQuestion`, a short title, the connection if known, and a stable `externalSessionId`. On a changed metric, pass the new question and existing `workId`.
 2. Pass the returned `work.workId` as `workId` to all work-scoped tools.
 3. Call `dory_list_connections` unless the user already provided a valid `connectionId`.
-4. Explore schema with `dory_explore_schema` before writing SQL.
+4. Before planning new SQL, read the applicable rules in `semanticContext`. Open `firstReadRef` and the relevant `knowledgeCandidates` with `dory_read_asset`. If needed, search `knowledge_source` and `verified_query`. Follow rule pagination and open linked documents that define a query’s applicability. Then verify the schema, connection, dialect, filters and time range. Check that the SQL implements each inclusion, exclusion and deduction in the applicable definition.
 5. Run SQL through `dory_run_readonly_sql` by default.
 6. Preserve useful SQL/results in the Dory workspace.
 7. Finish with `dory_finish_work`, including user-facing `findings` and `steps`.
@@ -29,6 +31,8 @@ Prefer Dory MCP tools over ad hoc local database scripts.
 
 - `dory_create_work`: create or reuse the Agent Run work context.
 - `dory_finish_work`: save final findings and execution steps.
+- `dory_search_assets`: discover accessible Markdown guides, documents and knowledge-base queries. Results are candidate summaries.
+- `dory_read_asset`: open a selected ref. Follow `relatedRefs` to supporting documents or SQL and copy each used source’s `citation.markdown` into the final answer. This contains its title, revision and clickable Dory link.
 - `dory_list_connections`: list available Dory database connections.
 - `dory_explore_schema`: search/list databases and tables, describe tables, preview rows, get profiles, or fetch DDL.
 - `dory_run_readonly_sql`: run read-only SQL, persist result snapshots, and optionally create/append/replace SQL tabs.
@@ -38,6 +42,8 @@ Prefer Dory MCP tools over ad hoc local database scripts.
 - `dory_write`: run write-capable Dory Actions such as connection setup only when the user explicitly requested the change and the tool permits it.
 
 For connection setup, call `dory_write` with `operation: "describe"` and the target `actionId` before building a payload. Report missing scopes or permissions instead of guessing.
+
+Reuse sufficient evidence for presentation edits. For a new metric or period, check the applicable references again. If search finds nothing relevant, continue with schema inspection. Ask the user to resolve a material missing or conflicting definition before dependent SQL.
 
 ## Schema First
 
@@ -93,7 +99,7 @@ Answer from Dory tool results, not from assumptions.
 Include:
 
 - what connection/tables were inspected;
-- the key query result or finding;
+- the key query result or finding, followed by the exact `citation.markdown` links for the knowledge sources used;
 - the Dory workspace URL, work ID, or tab ID when available;
 - assumptions about time ranges, metrics, schemas, or filters;
 - caveats such as truncated results or sampled previews.

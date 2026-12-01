@@ -4,8 +4,8 @@ Use this pattern when the user asks to understand an unfamiliar database or find
 
 ## Workflow
 
-1. Call `dory_create_work` with a short title such as `Explore customer schema`.
-2. Call `dory_list_connections` and choose the relevant connection.
+1. Call `dory_create_work` with the original `userQuestion`, a stable `externalSessionId`, and a short title such as `Explore customer schema`.
+2. For business definitions or new SQL, open the returned `firstReadRef` with `dory_read_asset` and read the relevant documents or shared SQL. Pass `workId` to record each read. Choose the relevant connection with `dory_list_connections`.
 3. Use `dory_explore_schema` with `list_databases`, `list_tables`, and `search` to identify candidate tables.
 4. For promising tables, call `describe_table`, then `preview_table` or `table_profile` with bounded limits.
 5. Summarize likely entities, join keys, and date columns.

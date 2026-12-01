@@ -6,7 +6,7 @@ import { DEFAULT_MAX_RESULT_ROWS } from '@dory/drivers/types';
 import { compileParams } from '@dory/drivers/core';
 import type { DriverQueryParams } from '@dory/drivers/core';
 import { enforceSelectLimit } from '@dory/drivers/core';
-import type { BaseConfig, DriverRowCursor, HealthInfo, QueryResult, TableColumnInfo, TablePreviewOptions } from '@dory/drivers/types';
+import type { BaseConfig, ConnectionSchemaMap, DriverQueryContext, DriverRowCursor, HealthInfo, QueryResult, TableColumnInfo, TablePreviewOptions } from '@dory/drivers/types';
 import type { TableIndexInfo, TablePropertiesRow } from '@dory/drivers/types';
 import { buildTablePreviewClauses, buildTableProjection, normalizeTablePreviewLimit, normalizeTablePreviewOffset } from '../shared/table-preview-query';
 
@@ -168,45 +168,85 @@ export async function pingDuckDb(handle: DuckDbConnectionHandle): Promise<Health
     };
 }
 
-export async function executeDuckDbQuery<Row = any>(handle: DuckDbConnectionHandle, sql: string, params?: DriverQueryParams): Promise<QueryResult<Row>> {
-    const { sql: compiledSql, params: compiledParams } = normalizeParams(sql, params);
-    const limitedSql = isReadStatement(compiledSql) ? enforceSelectLimit(compiledSql, DEFAULT_MAX_RESULT_ROWS) : compiledSql;
-    const started = Date.now();
-    const reader = await handle.connection.runAndReadAll(limitedSql, compiledParams as any);
-    const rows = toRows<Row>(reader);
-    const rowCount = rows.length || reader.rowsChanged || 0;
+async function duckDbQueryConnection(handle: DuckDbConnectionHandle, context?: DriverQueryContext) {
+    const configuredDatabase = context?.database?.trim();
+    const database = (handle.mode === 'motherduck' ? configuredDatabase?.replace(/^md:/i, '') : configuredDatabase) || undefined;
+    const schema = context?.schema?.trim();
+    if (!database && !schema) return { connection: handle.connection, close: () => {} };
 
+    const current = (await handle.connection.runAndReadAll('SELECT current_database() AS catalog, current_schema() AS schema')).getRowObjects()[0];
+    const currentCatalog = String(current.catalog);
+    const sameCatalog = !database || database.toLowerCase() === currentCatalog.toLowerCase();
+    if (sameCatalog && (!schema || schema.toLowerCase() === String(current.schema).toLowerCase())) return { connection: handle.connection, close: () => {} };
+
+    // A different namespace must not change the pooled connection used by other queries.
+    const connection = await handle.instance.connect();
+    try {
+        await connection.run(`USE ${quoteIdentifier(database ?? currentCatalog)}.${quoteIdentifier(schema || 'main')}`);
+    } catch (error) {
+        connection.closeSync();
+        throw error;
+    }
+    let closed = false;
     return {
-        rows,
-        rowCount,
-        columns: toColumns(reader),
-        limited: isReadStatement(compiledSql) && rows.length >= DEFAULT_MAX_RESULT_ROWS,
-        limit: isReadStatement(compiledSql) ? DEFAULT_MAX_RESULT_ROWS : undefined,
-        tookMs: Date.now() - started,
+        connection,
+        close: () => {
+            if (closed) return;
+            closed = true;
+            connection.closeSync();
+        },
     };
 }
 
-export async function executeDuckDbQueryRowStream<Row = any>(handle: DuckDbConnectionHandle, sql: string, params?: DriverQueryParams): Promise<DriverRowCursor<Row>> {
+export async function executeDuckDbQuery<Row = any>(
+    handle: DuckDbConnectionHandle,
+    sql: string,
+    params?: DriverQueryParams,
+    context?: DriverQueryContext,
+): Promise<QueryResult<Row>> {
+    const { sql: compiledSql, params: compiledParams } = normalizeParams(sql, params);
+    const limitedSql = isReadStatement(compiledSql) ? enforceSelectLimit(compiledSql, DEFAULT_MAX_RESULT_ROWS) : compiledSql;
+    const started = Date.now();
+    const { connection, close } = await duckDbQueryConnection(handle, context);
+    try {
+        const reader = await connection.runAndReadAll(limitedSql, compiledParams as any);
+        const rows = toRows<Row>(reader);
+        return {
+            rows,
+            rowCount: rows.length || reader.rowsChanged || 0,
+            columns: toColumns(reader),
+            limited: isReadStatement(compiledSql) && rows.length >= DEFAULT_MAX_RESULT_ROWS,
+            limit: isReadStatement(compiledSql) ? DEFAULT_MAX_RESULT_ROWS : undefined,
+            tookMs: Date.now() - started,
+        };
+    } finally {
+        close();
+    }
+}
+
+export async function executeDuckDbQueryRowStream<Row = any>(
+    handle: DuckDbConnectionHandle,
+    sql: string,
+    params?: DriverQueryParams,
+    context?: DriverQueryContext,
+): Promise<DriverRowCursor<Row>> {
     const { sql: compiledSql, params: compiledParams } = normalizeParams(sql, params);
     const started = Date.now();
-    const result = await handle.connection.stream(compiledSql, compiledParams as any);
-
-    const rows = (async function* () {
-        for await (const chunk of result.yieldRowsJson()) {
-            for (const row of chunk) {
-                yield row as Row;
+    const { connection, close } = await duckDbQueryConnection(handle, context);
+    try {
+        const result = await connection.stream(compiledSql, compiledParams as any);
+        const rows = (async function* () {
+            try {
+                for await (const chunk of result.yieldRowsJson()) for (const row of chunk) yield row as Row;
+            } finally {
+                close();
             }
-        }
-    })();
-
-    return {
-        rows,
-        rowCount: null,
-        columns: toResultColumns(result),
-        limited: false,
-        tookMs: Date.now() - started,
-        close: () => undefined,
-    };
+        })();
+        return { rows, rowCount: null, columns: toResultColumns(result), limited: false, tookMs: Date.now() - started, close };
+    } catch (error) {
+        close();
+        throw error;
+    }
 }
 
 export async function getDuckDbDatabases(handle: DuckDbConnectionHandle) {
@@ -215,6 +255,31 @@ export async function getDuckDbDatabases(handle: DuckDbConnectionHandle) {
         .map(row => row.database_name ?? row.name)
         .filter((name): name is string => Boolean(name))
         .map(name => ({ label: name, value: name }));
+}
+
+function duckDbObjectName(schema: string, table: string) {
+    return schema === 'main' ? table : `${schema}.${table}`;
+}
+
+export async function getDuckDbSchema(handle: DuckDbConnectionHandle, database?: string, schema?: string | null): Promise<ConnectionSchemaMap> {
+    const { connection, close } = await duckDbQueryConnection(handle, { database });
+    try {
+        const reader = await connection.runAndReadAll(
+            `
+                SELECT table_schema, table_name, list(column_name ORDER BY ordinal_position) AS columns
+                FROM information_schema.columns
+                WHERE table_catalog = current_database()
+                  ${schema ? 'AND table_schema = ?' : ''}
+                GROUP BY table_schema, table_name
+                ORDER BY table_schema, table_name
+            `,
+            schema ? [schema] : [],
+        );
+        const rows = toRows<{ table_schema: string; table_name: string; columns: string[] }>(reader);
+        return Object.fromEntries(rows.map(row => [duckDbObjectName(row.table_schema, row.table_name), row.columns]));
+    } finally {
+        close();
+    }
 }
 
 export async function getDuckDbTables(handle: DuckDbConnectionHandle, database?: string | null, tableType?: 'BASE TABLE' | 'VIEW', schema?: string | null) {
@@ -240,7 +305,7 @@ export async function getDuckDbTables(handle: DuckDbConnectionHandle, database?:
     );
 
     return result.rows.map(row => ({
-        name: row.table_schema && row.table_schema !== 'main' ? `${row.table_schema}.${row.table_name}` : row.table_name,
+        name: duckDbObjectName(row.table_schema, row.table_name),
         database: row.table_catalog,
         schema: row.table_schema,
         comment: null,

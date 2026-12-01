@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { buildSqlFallbackName } from '@dory/shared/utils/sql-name';
 
 import { getDBService } from '@dory/database';
 import { buildResultAutoChartProfile } from '@dory/analysis/core/result-chart-profile';
@@ -46,6 +47,8 @@ export const MAX_DORY_TOOL_RESULT_ROWS = 100;
 export const MAX_TABLE_PREVIEW_ROWS = 1000;
 
 export type DoryToolOperationContext = {
+    knowledgeAccess?: import('@/lib/server/knowledge-access').KnowledgeAccess;
+    req?: import('next/server').NextRequest;
     organizationId: string;
     userId: string;
     currentConnectionId?: string | null;
@@ -543,7 +546,8 @@ export async function runReadonlySqlOperation(
             setIndex: index,
             sqlText: statement,
             sqlOp: statement.trim().split(/\s+/)[0]?.toUpperCase() ?? 'SQL',
-            title: statement.trim().slice(0, 80),
+            title: buildSqlFallbackName(statement, context.locale),
+            namingSource: 'rule',
             columns: result.columns ?? null,
             rowCount: result.rowCount ?? rows.length,
             limited: rows.length < (result.rows?.length ?? rows.length) || (result.limited ?? false),
@@ -658,6 +662,9 @@ export async function runAnalysisOperation(
                     trigger: input.trigger as AnalysisTrigger,
                 },
                 connection: entry.instance,
+                req: context.req,
+                knowledgeAccess: context.knowledgeAccess,
+                driverType: entry.instance.config.type,
                 connectionId,
                 tabId: input.tabId ?? null,
                 locale: context.locale ?? routing.defaultLocale,

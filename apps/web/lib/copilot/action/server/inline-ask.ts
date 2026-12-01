@@ -28,6 +28,7 @@ type InlineAskIdentity = {
     organizationId: string;
     userId: string;
     locale?: Locale;
+    req?: ActionContext['req'];
 };
 
 function toInlineAskActionContext(input: InlineAskInput, options: InlineAskIdentity): ActionContext {
@@ -38,24 +39,13 @@ function toInlineAskActionContext(input: InlineAskInput, options: InlineAskIdent
         dialect: input.dialect,
         sql: input.editorSql,
         instruction: input.prompt,
+        req: options.req,
         database: input.database ?? undefined,
         activeSchema: input.activeSchema ?? undefined,
         candidateTables: input.candidateTables ?? undefined,
         schemaContext: input.schemaContext ?? undefined,
         locale: options.locale,
         model: input.model ?? null,
-    };
-}
-
-export async function hydrateInlineAskInputForForwarding(input: InlineAskInput, options: InlineAskIdentity): Promise<InlineAskInput> {
-    const ctx = await hydrateActionContext(toInlineAskActionContext(input, options));
-
-    return {
-        ...input,
-        database: ctx.database ?? input.database ?? null,
-        activeSchema: ctx.activeSchema ?? input.activeSchema ?? null,
-        candidateTables: ctx.candidateTables ?? input.candidateTables ?? null,
-        schemaContext: ctx.schemaContext ?? input.schemaContext ?? null,
     };
 }
 

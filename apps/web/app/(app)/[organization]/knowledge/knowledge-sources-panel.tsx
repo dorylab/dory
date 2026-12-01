@@ -1,16 +1,7 @@
 'use client';
 
+import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import NextLink from 'next/link';
-import { useTranslations } from 'next-intl';
-import { parseAsString, useQueryStates } from 'nuqs';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { IconBrandGithub } from '@tabler/icons-react';
-import { FileCode2, FileText, Link as LinkIcon, MoreHorizontal, Pencil, Plus, RefreshCw, Trash2, Unplug, Upload } from 'lucide-react';
-import { toast } from 'sonner';
-
-import { executeActionClient } from '@/lib/actions/client';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -24,32 +15,33 @@ import {
 import { Badge } from '@/registry/new-york-v4/ui/badge';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
+import { Input } from '@/registry/new-york-v4/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { Textarea } from '@/registry/new-york-v4/ui/textarea';
+import { IconBrandGithub } from '@tabler/icons-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ExternalLink, FileText, Pencil, Trash2, Upload } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { toast } from 'sonner';
+
+import { executeActionClient } from '@/lib/actions/client';
+
+import { wholeFolder, type SyncRule, type SyncEntry } from '@dory/shared/utils/knowledge-sync-selection';
+import { useConnectorError } from './use-connector-error';
+import { SyncSelectionTree } from './sync-selection-tree';
+import { knowledgeSourceDisplayName } from './knowledge-source-display';
+import type { KnowledgeConnectorView } from './linear-connector-dialog';
 
 type DataSource = { connectionId: string; name: string; type: string; engine: string };
-type Definition = {
-    id: string;
-    name: string;
-    kind: 'entity' | 'metric' | 'measure' | 'dimension' | 'relationship';
-    status: 'verified' | 'unverified';
-    sourceConnectionId: string;
-    description?: string;
-    aliases?: string[];
-    source?: string;
-    expression?: string;
-    filters?: string[];
-    timeDimension?: string;
-    dimensions?: string[];
-    from?: string;
-    to?: string;
-};
-type KnowledgeSourceSummary = {
+export type KnowledgeSourceSummary = {
+    systemRole?: 'analysis_rules' | null;
     id: string;
     organizationId: string;
     knowledgeModelId: string;
     connectionId: string | null;
+    folderId: string | null;
+    projectId: string | null;
+    projectName: string | null;
     fileName: string;
     format: 'markdown' | 'yaml' | 'text';
     byteSize: number;
@@ -57,42 +49,15 @@ type KnowledgeSourceSummary = {
     createdAt: string;
     updatedAt: string;
     connectorId: string | null;
-    connectorProvider: 'github' | null;
+    connectorProvider: 'github' | 'linear' | 'local' | 'drive' | null;
+    sourceUrl: string | null;
     remotePath: string | null;
+    folderTrail?: { id: string; name: string }[] | null;
 };
-type KnowledgeSource = KnowledgeSourceSummary & { contentText: string };
-type PendingFile = { key: string; fileName: string; contentText: string; byteSize: number; connectionId: string | null };
-type ImportSuggestion = Omit<Definition, 'sourceConnectionId'> & { sourceConnectionId?: string };
-type ImportVerifiedQuery = {
-    id?: string;
-    sourceConnectionId?: string;
-    title: string;
-    question: string;
-    sql: string;
-    description?: string;
-    definitionIds: string[];
-};
-type KnowledgeConnector = {
-    id: string;
-    repositoryFullName: string;
-    defaultBranch: string;
-    rootPath: string;
-    status: 'pending' | 'syncing' | 'ready' | 'error' | 'disabled';
-    lastSyncedAt: string | null;
-    lastError: string | null;
-};
+type KnowledgeSource = KnowledgeSourceSummary & { contentText: string; remoteRevision: string | null };
+type PendingFile = { file: File; connectionId: string | null };
+type KnowledgeConnector = KnowledgeConnectorView;
 type GitHubRepository = { id: string; fullName: string; defaultBranch: string; private: boolean };
-type VerifiedQuery = { id: string; title: string };
-type KnowledgeGraph = {
-    queryDefinitionEdges: Array<{ queryId: string; definitionId: string }>;
-    sourceAssetEdges: Array<{
-        sourceId: string;
-        assetType: 'definition' | 'verified_query';
-        assetId: string;
-        relationType: 'provided' | 'generated';
-    }>;
-};
-
 const MAX_FILE_BYTES = 10_000_000;
 const MAX_FILES_PER_UPLOAD = 20;
 const SUPPORTED_FILE_NAME = /\.(md|markdown|ya?ml|txt)$/i;
@@ -100,9 +65,9 @@ const MonacoYamlEditor = dynamic(() => import('@/components/@dory/ui/monaco-edit
     ssr: false,
     loading: () => <div className="h-full animate-pulse bg-muted" />,
 });
+export const MarkdownViewer = dynamic(() => import('@/components/ai-elements/message').then(module => module.MessageResponse), { ssr: false });
 
 const knowledgeSourcesKey = (knowledgeModelId: string) => ['knowledge-model', knowledgeModelId, 'knowledge-sources'] as const;
-const knowledgeConnectorsKey = (knowledgeModelId: string) => ['knowledge-model', knowledgeModelId, 'knowledge-connectors'] as const;
 
 function formatBytes(bytes: number) {
     if (bytes < 1_000) return `${bytes} B`;
@@ -114,16 +79,18 @@ function ScopeSelect({
     value,
     dataSources,
     onChange,
+    disabled,
     className = 'w-full',
 }: {
     value: string | null;
     dataSources: DataSource[];
     onChange: (value: string | null) => void;
+    disabled?: boolean;
     className?: string;
 }) {
     const t = useTranslations('Knowledge.KnowledgeSources');
     return (
-        <Select value={value ?? '__shared__'} onValueChange={selected => onChange(selected === '__shared__' ? null : selected)}>
+        <Select disabled={disabled} value={value ?? '__shared__'} onValueChange={selected => onChange(selected === '__shared__' ? null : selected)}>
             <SelectTrigger className={className}>
                 <SelectValue />
             </SelectTrigger>
@@ -139,27 +106,13 @@ function ScopeSelect({
     );
 }
 
-function UploadSourcesDialog({
-    open,
-    onOpenChange,
-    organization,
-    knowledgeModelId,
-    dataSources,
-}: {
-    open: boolean;
-    onOpenChange: (open: boolean) => void;
-    organization: string;
-    knowledgeModelId: string;
-    dataSources: DataSource[];
-}) {
-    const t = useTranslations('Knowledge.KnowledgeSources');
-    const queryClient = useQueryClient();
-    const inputRef = useRef<HTMLInputElement | null>(null);
-    const [files, setFiles] = useState<PendingFile[]>([]);
+export const markdownFileAccept = '.md,.markdown,text/markdown';
 
-    const addFiles = async (selected: File[]) => {
-        const accepted = selected.slice(0, MAX_FILES_PER_UPLOAD).filter(file => {
-            if (!SUPPORTED_FILE_NAME.test(file.name)) {
+export function useAcceptedUploadFiles(markdownOnly: boolean) {
+    const t = useTranslations('Knowledge.KnowledgeSources');
+    return (selected: File[]) => {
+        return selected.slice(0, MAX_FILES_PER_UPLOAD).filter(file => {
+            if (!(markdownOnly ? /\.(md|markdown)$/i : SUPPORTED_FILE_NAME).test(file.name)) {
                 toast.error(t('Unsupported', { name: file.name }));
                 return false;
             }
@@ -169,44 +122,79 @@ function UploadSourcesDialog({
             }
             return true;
         });
-        const next = await Promise.all(
-            accepted.map(async file => ({
-                key: `${file.name}:${file.size}:${file.lastModified}`,
-                fileName: file.name,
-                contentText: await file.text(),
-                byteSize: file.size,
-                connectionId: null,
-            })),
-        );
-        setFiles(current => [...current, ...next.filter(item => !current.some(existing => existing.fileName === item.fileName))].slice(0, MAX_FILES_PER_UPLOAD));
+    };
+}
+
+function mergeUploadFiles(current: PendingFile[], selected: File[]) {
+    const byName = new Map(current.map(item => [item.file.name, item]));
+    for (const file of selected) {
+        if (!byName.has(file.name)) byName.set(file.name, { file, connectionId: null });
+    }
+    return [...byName.values()].slice(0, MAX_FILES_PER_UPLOAD);
+}
+
+export function UploadSourcesDialog({
+    open,
+    onOpenChange,
+    organization,
+    knowledgeModelId,
+    dataSources,
+    folderId,
+    targetPath,
+    onUploaded,
+    markdownOnly = false,
+    initialFiles = [],
+}: {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    organization: string;
+    knowledgeModelId: string;
+    dataSources: DataSource[];
+    folderId?: string | null;
+    targetPath?: string;
+    onUploaded?: () => void;
+    markdownOnly?: boolean;
+    initialFiles?: File[];
+}) {
+    const t = useTranslations('Knowledge.KnowledgeSources');
+    const docs = useTranslations('Knowledge.Documents');
+    const queryClient = useQueryClient();
+    const inputRef = useRef<HTMLInputElement | null>(null);
+    const acceptFiles = useAcceptedUploadFiles(markdownOnly);
+    const [files, setFiles] = useState<PendingFile[]>(() => mergeUploadFiles([], initialFiles));
+
+    const addFiles = (selected: File[]) => {
+        const accepted = acceptFiles(selected);
+        setFiles(current => mergeUploadFiles(current, accepted));
     };
 
     const upload = useMutation({
         mutationFn: async () => {
             const results = await Promise.allSettled(
-                files.map(file =>
+                files.map(async ({ file, connectionId }) =>
                     executeActionClient<KnowledgeSource>(
                         'knowledge.createKnowledgeSource',
-                        { knowledgeModelId, fileName: file.fileName, contentText: file.contentText, connectionId: file.connectionId },
+                        { knowledgeModelId, folderId, fileName: file.name, contentText: await file.text(), connectionId },
                         { organizationId: organization },
                     ),
                 ),
             );
             return {
-                uploadedNames: results.flatMap((result, index) => (result.status === 'fulfilled' ? [files[index]!.fileName] : [])),
+                uploadedNames: results.flatMap((result, index) => (result.status === 'fulfilled' ? [files[index]!.file.name] : [])),
                 errors: results.filter((result): result is PromiseRejectedResult => result.status === 'rejected').map(result => String(result.reason)),
             };
         },
-        onSuccess: result => {
-            void queryClient.invalidateQueries({ queryKey: knowledgeSourcesKey(knowledgeModelId) });
+        onSuccess: async result => {
+            if (result.uploadedNames.length) await queryClient.invalidateQueries({ queryKey: knowledgeSourcesKey(knowledgeModelId), exact: true });
             if (result.uploadedNames.length) toast.success(t('Uploaded', { count: result.uploadedNames.length }));
             result.errors.forEach(error => toast.error(error));
-            if (result.uploadedNames.length === files.length) {
+            if (!result.errors.length) {
                 setFiles([]);
+                onUploaded?.();
                 onOpenChange(false);
             } else {
                 const uploadedNames = new Set(result.uploadedNames);
-                setFiles(current => current.filter(file => !uploadedNames.has(file.fileName)));
+                setFiles(current => current.filter(file => !uploadedNames.has(file.file.name)));
             }
         },
     });
@@ -215,61 +203,66 @@ function UploadSourcesDialog({
         <Dialog
             open={open}
             onOpenChange={next => {
+                if (upload.isPending) return;
                 onOpenChange(next);
-                if (!next && !upload.isPending) setFiles([]);
             }}
         >
             <DialogContent className="sm:max-w-2xl">
                 <DialogHeader>
                     <DialogTitle>{t('UploadTitle')}</DialogTitle>
-                    <DialogDescription>{t('UploadDescription')}</DialogDescription>
+                    <DialogDescription className="break-words">
+                        {targetPath !== undefined ? docs('TargetFolder', { path: targetPath }) : markdownOnly ? docs('Upload') : t('UploadDescription')}
+                    </DialogDescription>
                 </DialogHeader>
                 <button
                     type="button"
                     className="flex min-h-36 w-full flex-col items-center justify-center rounded-md border border-dashed bg-muted/20 px-6 text-center transition-colors hover:bg-muted/35"
+                    disabled={upload.isPending}
                     onClick={() => inputRef.current?.click()}
                     onDragOver={event => event.preventDefault()}
                     onDrop={event => {
                         event.preventDefault();
-                        void addFiles(Array.from(event.dataTransfer.files));
+                        if (!upload.isPending) addFiles(Array.from(event.dataTransfer.files));
                     }}
                 >
                     <Upload className="size-5" />
                     <span className="mt-3 text-sm font-medium">{t('Drop')}</span>
-                    <span className="mt-1 text-xs text-muted-foreground">{t('Limits')}</span>
+                    <span className="mt-1 text-xs text-muted-foreground">{markdownOnly ? docs('UploadLimits') : t('Limits')}</span>
                     <input
                         ref={inputRef}
                         type="file"
                         multiple
-                        accept=".md,.markdown,.yaml,.yml,.txt,text/markdown,text/plain,application/yaml,text/yaml"
+                        accept={markdownOnly ? markdownFileAccept : '.md,.markdown,.yaml,.yml,.txt,text/markdown,text/plain,application/yaml,text/yaml'}
                         className="hidden"
                         onChange={event => {
                             const selected = Array.from(event.target.files ?? []);
                             event.target.value = '';
-                            void addFiles(selected);
+                            addFiles(selected);
                         }}
                     />
                 </button>
                 {files.length ? (
                     <div className="max-h-64 divide-y overflow-y-auto rounded-md border">
-                        {files.map(file => (
-                            <div key={file.key} className="flex items-center gap-3 p-3">
+                        {files.map(({ file, connectionId }) => (
+                            <div key={file.name} className="flex items-center gap-3 p-3">
                                 <FileText className="size-4 shrink-0 text-muted-foreground" />
                                 <div className="min-w-0 flex-1">
-                                    <div className="truncate text-sm font-medium">{file.fileName}</div>
-                                    <div className="text-xs text-muted-foreground">{formatBytes(file.byteSize)}</div>
+                                    <div className="truncate text-sm font-medium">{file.name}</div>
+                                    <div className="text-xs text-muted-foreground">{formatBytes(file.size)}</div>
                                 </div>
                                 <ScopeSelect
-                                    value={file.connectionId}
+                                    disabled={upload.isPending}
+                                    value={connectionId}
                                     dataSources={dataSources}
-                                    onChange={connectionId => setFiles(current => current.map(item => (item.key === file.key ? { ...item, connectionId } : item)))}
+                                    onChange={connectionId => setFiles(current => current.map(item => (item.file.name === file.name ? { ...item, connectionId } : item)))}
                                     className="w-48 shrink-0"
                                 />
                                 <Button
                                     variant="ghost"
                                     size="icon-sm"
-                                    aria-label={t('RemoveFile', { name: file.fileName })}
-                                    onClick={() => setFiles(current => current.filter(item => item.key !== file.key))}
+                                    disabled={upload.isPending}
+                                    aria-label={t('RemoveFile', { name: file.name })}
+                                    onClick={() => setFiles(current => current.filter(item => item.file.name !== file.name))}
                                 >
                                     <Trash2 />
                                 </Button>
@@ -290,13 +283,142 @@ function UploadSourcesDialog({
     );
 }
 
-function SourceEditorDialog({
+export function SourceViewer({
+    source: initialSource,
+    organization,
+    knowledgeModelId,
+    onClose,
+    onEdit,
+    title: requestedTitle,
+}: {
+    source: KnowledgeSourceSummary | Pick<KnowledgeSourceSummary, 'id' | 'fileName'>;
+    organization: string;
+    knowledgeModelId: string;
+    onClose?: () => void;
+    onEdit?: () => void;
+    title?: string;
+}) {
+    const t = useTranslations('Knowledge.KnowledgeSources');
+    const docs = useTranslations('Knowledge.Documents');
+    const summary = 'updatedAt' in initialSource ? initialSource : undefined;
+    const detail = useQuery({
+        queryKey: [...knowledgeSourcesKey(knowledgeModelId), initialSource.id, summary?.updatedAt, 'viewer'],
+        queryFn: () =>
+            executeActionClient<KnowledgeSource>('knowledge.getKnowledgeSource', { knowledgeModelId, id: initialSource.id, viewed: true }, { organizationId: organization }),
+        refetchOnMount: 'always',
+        retry: false,
+    });
+
+    const source = detail.data ?? summary;
+    const title = requestedTitle ?? knowledgeSourceDisplayName(source ?? initialSource);
+    const rules = source?.systemRole === 'analysis_rules';
+    const actions = (
+        <>
+            {onEdit && source && !source.connectorId && source.format === 'markdown' && (
+                <Button variant="outline" size="sm" onClick={onEdit}>
+                    <Pencil />
+                    {t('Edit')}
+                </Button>
+            )}
+            {source?.sourceUrl ? (
+                <Button variant="outline" size="sm" asChild>
+                    <a href={source.sourceUrl} target="_blank" rel="noopener noreferrer">
+                        <ExternalLink /> {t('OpenOriginal')}
+                    </a>
+                </Button>
+            ) : null}
+        </>
+    );
+    const content = (
+        <>
+            {source && (
+                <div className="flex shrink-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    {source.format !== 'markdown' && <Badge variant="outline">{source.format}</Badge>}
+                    <span>
+                        {source.connectorProvider === 'github'
+                            ? 'GitHub'
+                            : source.connectorProvider === 'linear'
+                              ? 'Linear'
+                              : source.connectorProvider === 'drive'
+                                ? 'Google Drive'
+                                : t('ViewerLocalSource')}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <time dateTime={source.updatedAt}>{new Date(source.updatedAt).toLocaleString()}</time>
+                    {detail.data?.remoteRevision ? <span className="break-all">{t('SyncedRevision', { revision: detail.data.remoteRevision })}</span> : null}
+                </div>
+            )}
+            <div className="min-h-0 flex-1 overflow-y-auto rounded-md border bg-card p-4">
+                {detail.isFetching || detail.isPending ? (
+                    <div className="space-y-3" role="status" aria-label={t('ViewerLoading')}>
+                        <div className="h-4 w-3/4 animate-pulse rounded bg-muted" />
+                        <div className="h-4 w-full animate-pulse rounded bg-muted" />
+                        <div className="h-4 w-2/3 animate-pulse rounded bg-muted" />
+                    </div>
+                ) : detail.isError ? (
+                    <div className="flex flex-col items-start gap-3 text-sm" role="alert">
+                        <p>{t('ViewerLoadFailed')}</p>
+                        <Button variant="outline" size="sm" onClick={() => void detail.refetch()}>
+                            {t('ViewerRetry')}
+                        </Button>
+                    </div>
+                ) : !detail.data?.contentText ? (
+                    <p className="text-sm text-muted-foreground">{t('ViewerEmpty')}</p>
+                ) : detail.data.format === 'markdown' ? (
+                    <MarkdownViewer mode="static">{detail.data.contentText}</MarkdownViewer>
+                ) : (
+                    <pre className="whitespace-pre-wrap break-words font-mono text-sm">{detail.data.contentText}</pre>
+                )}
+            </div>
+        </>
+    );
+    if (!onClose)
+        return (
+            <section aria-label={title} className="min-w-0 space-y-4">
+                <header className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                        <h3 className="break-words text-lg font-semibold">{title}</h3>
+                        {rules && <p className="text-xs text-muted-foreground">{docs('RulesScope')}</p>}
+                    </div>
+                    <div className="flex flex-wrap gap-2">{actions}</div>
+                </header>
+                {content}
+            </section>
+        );
+    return (
+        <Dialog open onOpenChange={open => !open && onClose()}>
+            <DialogContent className="flex h-[min(48rem,calc(100dvh-2rem))] w-[calc(100vw-2rem)] flex-col sm:max-w-4xl">
+                <DialogHeader className="shrink-0">
+                    <DialogTitle className="break-words pr-8">{title}</DialogTitle>
+                    <DialogDescription>{t('ViewerDescription')}</DialogDescription>
+                </DialogHeader>
+                {content}
+                <DialogFooter className="shrink-0">
+                    {actions}
+                    <Button variant="outline" size="sm" onClick={onClose}>
+                        {t('ViewerClose')}
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+const documentTemplates = ['blank', 'readme', 'metric', 'glossary'] as const;
+type DocumentTemplate = (typeof documentTemplates)[number];
+
+export function SourceEditor({
     source,
     open,
     onOpenChange,
     organization,
     knowledgeModelId,
     dataSources,
+    folderId,
+    targetPath,
+    onSaved,
+    inline = false,
+    onDirtyChange,
 }: {
     source: KnowledgeSourceSummary | null;
     open: boolean;
@@ -304,226 +426,202 @@ function SourceEditorDialog({
     organization: string;
     knowledgeModelId: string;
     dataSources: DataSource[];
+    folderId?: string | null;
+    targetPath?: string;
+    onSaved?: () => void;
+    inline?: boolean;
+    onDirtyChange?: (dirty: boolean) => void;
 }) {
     const t = useTranslations('Knowledge.KnowledgeSources');
+    const docs = useTranslations('Knowledge.Documents');
+    const [title, setTitle] = useState('');
     const queryClient = useQueryClient();
     const detail = useQuery({
         queryKey: [...knowledgeSourcesKey(knowledgeModelId), source?.id],
         queryFn: () => executeActionClient<KnowledgeSource>('knowledge.getKnowledgeSource', { knowledgeModelId, id: source!.id }, { organizationId: organization }),
         enabled: Boolean(source && open),
     });
-    const [contentText, setContentText] = useState('');
-    const [connectionId, setConnectionId] = useState<string | null>(null);
+    const [draft, setContentText] = useState<string>();
+    const [newDocumentConnectionId, setNewDocumentConnectionId] = useState<string | null>(null);
+    const contentText = draft ?? detail.data?.contentText ?? '';
+    const [template, setTemplate] = useState<DocumentTemplate>('blank');
+    const [replacement, setReplacement] = useState<DocumentTemplate | null>(null);
+    const rules = source?.systemRole === 'analysis_rules';
+    const editorTitle = source ? knowledgeSourceDisplayName(source) : docs('Create');
+    function templateContent(key: DocumentTemplate) {
+        if (key === 'blank') return { name: '', body: '' };
+        return { name: docs(`Templates.${key}.file`), body: docs(`Templates.${key}.body`) };
+    }
+    function applyTemplate(key: DocumentTemplate) {
+        const { name, body } = templateContent(key);
+        setTitle(name);
+        setContentText(body);
+        setTemplate(key);
+        setReplacement(null);
+    }
+    const dirty = !!detail.data && contentText !== detail.data.contentText;
     useEffect(() => {
-        if (!detail.data) return;
-        setContentText(detail.data.contentText);
-        setConnectionId(detail.data.connectionId);
-    }, [detail.data]);
+        onDirtyChange?.(dirty);
+    }, [dirty, onDirtyChange]);
     const save = useMutation({
         mutationFn: () =>
             executeActionClient<KnowledgeSource>(
-                'knowledge.updateKnowledgeSource',
-                { knowledgeModelId, id: source!.id, contentText, connectionId },
+                source ? 'knowledge.updateKnowledgeSource' : 'knowledge.createKnowledgeSource',
+                source
+                    ? { knowledgeModelId, id: source.id, contentText, connectionId: detail.data?.connectionId ?? null }
+                    : {
+                          knowledgeModelId,
+                          folderId,
+                          fileName: /\.(md|markdown)$/i.test(title.trim()) ? title.trim() : title.trim() + '.md',
+                          contentText,
+                          connectionId: newDocumentConnectionId,
+                      },
                 { organizationId: organization },
             ),
         onSuccess: updated => {
-            queryClient.setQueryData([...knowledgeSourcesKey(knowledgeModelId), updated.id], updated);
-            void queryClient.invalidateQueries({ queryKey: knowledgeSourcesKey(knowledgeModelId) });
-            onOpenChange(false);
+            const key = knowledgeSourcesKey(knowledgeModelId);
+            queryClient.setQueryData([...key, updated.id], updated);
+            queryClient.setQueryData([...key, updated.id, updated.updatedAt, 'viewer'], updated);
+            const { contentText: _body, remoteRevision: _revision, ...summary } = updated;
+            queryClient.setQueryData<{ sources: KnowledgeSourceSummary[] }>(
+                key,
+                previous => previous && { sources: [summary, ...previous.sources.filter(item => item.id !== updated.id)] },
+            );
+            void queryClient.invalidateQueries({ queryKey: ['knowledge-model', knowledgeModelId] });
             toast.success(t('Saved'));
         },
         onError: error => toast.error(error instanceof Error ? error.message : t('SaveFailed')),
     });
 
+    const form = (
+        <>
+            {!source && (
+                <label className="grid gap-1.5 text-sm font-medium">
+                    {docs('Template')}
+                    <Select
+                        value={template}
+                        disabled={save.isPending}
+                        onValueChange={value => {
+                            const key = documentTemplates.find(item => item === value);
+                            if (!key || key === template) return;
+                            const previous = templateContent(template);
+                            if (title !== previous.name || contentText !== previous.body) setReplacement(key);
+                            else applyTemplate(key);
+                        }}
+                    >
+                        <SelectTrigger aria-label={docs('Template')}>
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            {documentTemplates.map(key => (
+                                <SelectItem key={key} value={key}>
+                                    {docs(`Templates.${key}.label`)}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                </label>
+            )}
+            <AlertDialog open={replacement !== null} onOpenChange={open => !open && setReplacement(null)}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{docs('ReplaceTemplate')}</AlertDialogTitle>
+                        <AlertDialogDescription>{docs('ReplaceDraft')}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>{t('Cancel')}</AlertDialogCancel>
+                        <AlertDialogAction onClick={() => replacement && applyTemplate(replacement)}>{docs('Replace')}</AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+            {!source ? <Input aria-label={docs('Title')} placeholder={docs('Title')} value={title} maxLength={237} onChange={event => setTitle(event.target.value)} /> : null}
+            {!source && <ScopeSelect disabled={save.isPending} value={newDocumentConnectionId} dataSources={dataSources} onChange={setNewDocumentConnectionId} />}
+            <div className="min-h-0 flex-1 overflow-hidden rounded-md border">
+                {detail.isLoading ? (
+                    <div className="h-full animate-pulse bg-muted" />
+                ) : detail.isError && !detail.data ? (
+                    <div role="alert" className="space-y-2 p-4 text-sm">
+                        <p>{t('ViewerLoadFailed')}</p>
+                        <Button variant="outline" size="sm" onClick={() => void detail.refetch()}>
+                            {t('ViewerRetry')}
+                        </Button>
+                    </div>
+                ) : source?.format === 'yaml' ? (
+                    <MonacoYamlEditor
+                        height="100%"
+                        language="yaml"
+                        value={contentText}
+                        onChange={value => setContentText(value ?? '')}
+                        options={{
+                            automaticLayout: true,
+                            minimap: { enabled: false },
+                            fontSize: 13,
+                            lineNumbers: 'off',
+                            lineNumbersMinChars: 0,
+                            scrollBeyondLastLine: false,
+                            tabSize: 2,
+                            wordWrap: 'on',
+                        }}
+                    />
+                ) : (
+                    <Textarea
+                        disabled={save.isPending}
+                        aria-label={source?.format === 'text' ? knowledgeSourceDisplayName(source) : docs('Body')}
+                        className="h-full resize-none rounded-none border-0 font-mono focus-visible:ring-0"
+                        value={contentText}
+                        onChange={event => setContentText(event.target.value)}
+                    />
+                )}
+            </div>
+            <DialogFooter className="shrink-0">
+                <Button variant="outline" disabled={save.isPending} onClick={() => onOpenChange(false)}>
+                    {t('Cancel')}
+                </Button>
+                <Button
+                    onClick={() =>
+                        save.mutate(undefined, {
+                            onSuccess: () => {
+                                onSaved?.();
+                                onOpenChange(false);
+                            },
+                        })
+                    }
+                    disabled={(source ? !detail.data : !title.trim() || !contentText.trim()) || save.isPending || new TextEncoder().encode(contentText).byteLength > MAX_FILE_BYTES}
+                >
+                    {save.isPending ? t('Saving') : t('Save')}
+                </Button>
+            </DialogFooter>
+        </>
+    );
+    if (inline && source)
+        return (
+            <section aria-label={editorTitle} className="flex min-h-80 h-[min(42rem,70dvh)] min-w-0 flex-col gap-4">
+                <div>
+                    <h3 className="break-words text-lg font-semibold">{editorTitle}</h3>
+                    {rules && <p className="text-xs text-muted-foreground">{docs('RulesScope')}</p>}
+                </div>
+                {form}
+            </section>
+        );
     return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
+        <Dialog open={open} onOpenChange={next => !save.isPending && onOpenChange(next)}>
             <DialogContent className="flex h-[min(42rem,calc(100dvh-2rem))] flex-col sm:max-w-3xl">
                 <DialogHeader className="shrink-0">
-                    <DialogTitle>{source?.fileName ?? t('Title')}</DialogTitle>
-                    <DialogDescription>{t('EditorDescription')}</DialogDescription>
+                    <DialogTitle>{editorTitle}</DialogTitle>
+                    <DialogDescription className="break-words">{targetPath !== undefined ? docs('TargetFolder', { path: targetPath }) : t('EditorDescription')}</DialogDescription>
                 </DialogHeader>
-                <div className="flex shrink-0 items-center gap-3">
-                    <ScopeSelect value={connectionId} dataSources={dataSources} onChange={setConnectionId} />
-                    {source ? <Badge variant="outline">{source.format}</Badge> : null}
-                    {source ? <span className="text-xs text-muted-foreground">{formatBytes(new TextEncoder().encode(contentText).byteLength)}</span> : null}
-                </div>
-                <div className="min-h-0 flex-1 overflow-hidden rounded-md border">
-                    {detail.isLoading ? (
-                        <div className="h-full animate-pulse bg-muted" />
-                    ) : source?.format === 'yaml' ? (
-                        <MonacoYamlEditor
-                            height="100%"
-                            language="yaml"
-                            value={contentText}
-                            onChange={value => setContentText(value ?? '')}
-                            options={{
-                                automaticLayout: true,
-                                minimap: { enabled: false },
-                                fontSize: 13,
-                                lineNumbers: 'off',
-                                lineNumbersMinChars: 0,
-                                scrollBeyondLastLine: false,
-                                tabSize: 2,
-                                wordWrap: 'on',
-                            }}
-                        />
-                    ) : (
-                        <Textarea
-                            className="h-full resize-none rounded-none border-0 font-mono focus-visible:ring-0"
-                            value={contentText}
-                            onChange={event => setContentText(event.target.value)}
-                        />
-                    )}
-                </div>
-                <DialogFooter className="shrink-0">
-                    <Button variant="outline" onClick={() => onOpenChange(false)}>
-                        {t('Cancel')}
-                    </Button>
-                    <Button onClick={() => save.mutate()} disabled={!detail.data || save.isPending || new TextEncoder().encode(contentText).byteLength > MAX_FILE_BYTES}>
-                        {save.isPending ? t('Saving') : t('Save')}
-                    </Button>
-                </DialogFooter>
+                {form}
             </DialogContent>
         </Dialog>
     );
 }
 
-function ImportReviewDialog({
-    source,
-    suggestions,
-    verifiedQueries,
-    existingDefinitions,
-    dataSources,
-    onOpenChange,
-    onImport,
-}: {
-    source: KnowledgeSourceSummary | null;
-    suggestions: ImportSuggestion[];
-    existingDefinitions: Definition[];
-    dataSources: DataSource[];
-    onOpenChange: (open: boolean) => void;
-    verifiedQueries: ImportVerifiedQuery[];
-    onImport: (definitions: Definition[], importedIds: string[], sourceId: string, queries: ImportVerifiedQuery[]) => void;
-}) {
-    const t = useTranslations('Knowledge.KnowledgeSources');
-    const existingIds = new Set(existingDefinitions.map(item => item.id));
-    const [drafts, setDrafts] = useState<ImportSuggestion[]>([]);
-    const [selectedIds, setSelectedIds] = useState<string[]>([]);
-    const [selectedQueryIndexes, setSelectedQueryIndexes] = useState<number[]>([]);
-    useEffect(() => {
-        setDrafts(suggestions);
-        setSelectedIds(suggestions.filter(item => !existingIds.has(item.id)).map(item => item.id));
-        setSelectedQueryIndexes(verifiedQueries.map((_, index) => index));
-        // The existing definition set is fixed while the review dialog is open.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [suggestions, verifiedQueries]);
-    const selected = drafts.filter(item => selectedIds.includes(item.id));
-    const selectedQueries = verifiedQueries.filter((_, index) => selectedQueryIndexes.includes(index));
-    const canImport =
-        (selected.length > 0 || selectedQueries.length > 0) &&
-        selected.every(item => Boolean(item.sourceConnectionId)) &&
-        selectedQueries.every(item => Boolean(item.sourceConnectionId));
-    const accept = () => {
-        if (!canImport) return;
-        const selectedIdSet = new Set(selected.map(item => item.id));
-        onImport(
-            [
-                ...existingDefinitions.filter(item => !selectedIdSet.has(item.id)),
-                ...selected.map(item => ({ ...item, sourceConnectionId: item.sourceConnectionId!, status: 'unverified' as const })),
-            ],
-            selected.map(item => item.id),
-            source!.id,
-            selectedQueries,
-        );
-        onOpenChange(false);
-    };
-    return (
-        <Dialog open={Boolean(source && suggestions.length)} onOpenChange={onOpenChange}>
-            <DialogContent className="flex h-[min(42rem,calc(100dvh-2rem))] flex-col sm:max-w-3xl">
-                <DialogHeader>
-                    <DialogTitle>{t('ReviewTitle', { name: source?.fileName ?? '' })}</DialogTitle>
-                    <DialogDescription>{t('ReviewDescription')}</DialogDescription>
-                </DialogHeader>
-                <div className="min-h-0 flex-1 divide-y overflow-y-auto rounded-md border">
-                    {drafts.map(item => {
-                        const conflict = existingIds.has(item.id);
-                        const checked = selectedIds.includes(item.id);
-                        return (
-                            <div key={item.id} className="grid gap-3 p-3 sm:grid-cols-[1fr_14rem]">
-                                <label className="flex min-w-0 items-start gap-3">
-                                    <input
-                                        type="checkbox"
-                                        className="mt-1 cursor-pointer"
-                                        checked={checked}
-                                        onChange={() => setSelectedIds(current => (checked ? current.filter(id => id !== item.id) : [...current, item.id]))}
-                                    />
-                                    <span className="min-w-0">
-                                        <span className="flex items-center gap-2 font-medium">
-                                            {item.name}
-                                            <Badge variant="outline">{item.kind}</Badge>
-                                            {conflict ? <Badge variant="secondary">{t('ExistingReplace')}</Badge> : null}
-                                        </span>
-                                        {item.description ? <span className="mt-1 block text-xs text-muted-foreground">{item.description}</span> : null}
-                                    </span>
-                                </label>
-                                <Select
-                                    value={item.sourceConnectionId ?? '__unassigned__'}
-                                    onValueChange={value =>
-                                        setDrafts(current =>
-                                            current.map(draft => (draft.id === item.id ? { ...draft, sourceConnectionId: value === '__unassigned__' ? undefined : value } : draft)),
-                                        )
-                                    }
-                                >
-                                    <SelectTrigger className="w-full">
-                                        <SelectValue placeholder={t('SelectDataSource')} />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="__unassigned__">{t('SelectDataSource')}</SelectItem>
-                                        {dataSources.map(dataSource => (
-                                            <SelectItem key={dataSource.connectionId} value={dataSource.connectionId}>
-                                                {dataSource.name}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                        );
-                    })}
-                    {verifiedQueries.map((query, index) => (
-                        <label key={`${query.id ?? query.title}:${index}`} className="flex items-start gap-3 p-3">
-                            <input
-                                type="checkbox"
-                                className="mt-1 cursor-pointer"
-                                checked={selectedQueryIndexes.includes(index)}
-                                onChange={() => setSelectedQueryIndexes(current => (current.includes(index) ? current.filter(value => value !== index) : [...current, index]))}
-                            />
-                            <span className="min-w-0">
-                                <span className="flex items-center gap-2 font-medium">
-                                    {query.title} <Badge variant="outline">{t('VerifiedQuery')}</Badge>
-                                </span>
-                                <span className="mt-1 block text-xs text-muted-foreground">{query.question}</span>
-                            </span>
-                        </label>
-                    ))}
-                </div>
-                <DialogFooter>
-                    <Button variant="outline" onClick={() => onOpenChange(false)}>
-                        {t('Cancel')}
-                    </Button>
-                    <Button onClick={accept} disabled={!canImport}>
-                        {t('ImportCount', { count: selected.length + selectedQueries.length })}
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
-    );
-}
-
-function GitHubConnectorDialog({
+export function GitHubConnectorDialog({
     open,
     onOpenChange,
     organization,
     knowledgeModelId,
+    connector,
     installationId,
     connectionState,
     onConnected,
@@ -532,13 +630,17 @@ function GitHubConnectorDialog({
     onOpenChange: (open: boolean) => void;
     organization: string;
     knowledgeModelId: string;
+    connector?: Extract<KnowledgeConnectorView, { provider: 'github' }>;
     installationId: string;
     connectionState: string;
     onConnected: () => void;
 }) {
+    const connectorError = useConnectorError();
     const t = useTranslations('Knowledge.KnowledgeSources');
     const [repositoryId, setRepositoryId] = useState('');
-    const [rootPath, setRootPath] = useState('');
+    const previous = connector ? (connector.syncSelection ?? wholeFolder) : undefined;
+    const [rules, setRules] = useState<SyncRule[]>(previous ?? []);
+    const client = useQueryClient();
     const setup = useQuery({
         queryKey: ['github-connector-setup', knowledgeModelId],
         queryFn: () =>
@@ -547,7 +649,7 @@ function GitHubConnectorDialog({
                 { knowledgeModelId },
                 { organizationId: organization },
             ),
-        enabled: open,
+        enabled: open && !connector,
     });
     const repositories = useQuery({
         queryKey: ['github-connector-repositories', installationId, connectionState],
@@ -560,44 +662,57 @@ function GitHubConnectorDialog({
         enabled: open && Boolean(installationId && connectionState),
     });
     const selectedRepository = repositories.data?.repositories.find(repository => repository.id === repositoryId);
-    const directories = useQuery({
-        queryKey: ['github-connector-directories', installationId, repositoryId],
-        queryFn: () =>
-            executeActionClient<{ directories: string[] }>(
-                'knowledge.listGitHubDirectories',
-                { knowledgeModelId, installationId, connectionState, repositoryId },
-                { organizationId: organization },
-            ),
-        enabled: open && Boolean(installationId && connectionState && repositoryId),
-    });
-    useEffect(() => {
-        setRootPath('');
-    }, [repositoryId]);
+    const source = connector ? { knowledgeModelId, connectorId: connector.id } : { knowledgeModelId, installationId, connectionState, repositoryId };
+    async function list(parent: string) {
+        const children = await client.fetchQuery({
+            queryKey: ['github-sync-catalogue', organization, source, connector?.configRevision],
+            staleTime: 60_000,
+            queryFn: async ({ signal }) => {
+                const { entries } = await executeActionClient<{ entries: SyncEntry[] }>('knowledge.listGitHubEntries', source, { organizationId: organization, signal });
+                const groups = new Map<string, SyncEntry[]>();
+                for (const entry of entries) {
+                    const split = entry.id.lastIndexOf('/');
+                    const parentId = split < 0 ? '' : entry.id.slice(0, split);
+                    const siblings = groups.get(parentId) ?? [];
+                    siblings.push(entry);
+                    groups.set(parentId, siblings);
+                }
+                return groups;
+            },
+        });
+        return children.get(parent) ?? [];
+    }
     const create = useMutation({
         mutationFn: () =>
             executeActionClient<KnowledgeConnector>(
-                'knowledge.createGitHubConnector',
-                { knowledgeModelId, installationId, connectionState, repositoryId, rootPath },
+                connector ? 'knowledge.editGitHubSelection' : 'knowledge.createGitHubConnector',
+                { ...source, revision: connector?.configRevision, syncSelection: rules, rootPath: '' },
                 { organizationId: organization },
             ),
         onSuccess: () => {
-            toast.success(t('GitHubSyncQueued'));
+            toast.success(t('ConnectorSyncQueued'));
             onConnected();
             onOpenChange(false);
         },
-        onError: error => toast.error(error instanceof Error ? error.message : t('GitHubCreateFailed')),
+        onError: error => toast.error(error instanceof Error ? connectorError(error) : t('GitHubCreateFailed')),
     });
 
-    const hasInstallation = Boolean(installationId && connectionState);
+    const loadError = setup.error ?? repositories.error;
+    const hasInstallation = Boolean(connector || (installationId && connectionState));
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-xl">
+            <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         <IconBrandGithub className="size-5" /> {t('GitHubTitle')}
                     </DialogTitle>
                     <DialogDescription>{t('GitHubDescription')}</DialogDescription>
                 </DialogHeader>
+                {loadError && (
+                    <p role="alert" className="text-sm text-destructive">
+                        {connectorError(loadError)}
+                    </p>
+                )}
                 {setup.isLoading ? <div className="h-28 animate-pulse rounded-md bg-muted" /> : null}
                 {setup.data && !setup.data.configured ? (
                     <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
@@ -615,41 +730,43 @@ function GitHubConnectorDialog({
                         </Button>
                     </div>
                 ) : null}
-                {setup.data?.configured && hasInstallation ? (
+                {(connector || setup.data?.configured) && hasInstallation ? (
                     <div className="space-y-4">
-                        <div className="space-y-2">
-                            <label className="text-sm font-medium">{t('GitHubRepository')}</label>
-                            <Select value={repositoryId} onValueChange={setRepositoryId} disabled={repositories.isLoading}>
-                                <SelectTrigger className="w-full">
-                                    <SelectValue placeholder={repositories.isLoading ? t('GitHubLoadingRepositories') : t('GitHubSelectRepository')} />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {repositories.data?.repositories.map(repository => (
-                                        <SelectItem key={repository.id} value={repository.id}>
-                                            {repository.fullName} · {repository.defaultBranch}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
-                        {selectedRepository ? (
+                        {!connector && (
                             <div className="space-y-2">
-                                <label className="text-sm font-medium">{t('GitHubFolder')}</label>
-                                <Select value={rootPath || '__root__'} onValueChange={value => setRootPath(value === '__root__' ? '' : value)} disabled={directories.isLoading}>
+                                <label className="text-sm font-medium">{t('GitHubRepository')}</label>
+                                <Select
+                                    value={repositoryId}
+                                    onValueChange={value => {
+                                        setRepositoryId(value);
+                                        setRules([]);
+                                    }}
+                                    disabled={repositories.isLoading}
+                                >
                                     <SelectTrigger className="w-full">
-                                        <SelectValue placeholder={directories.isLoading ? t('GitHubLoadingFolders') : t('GitHubSelectFolder')} />
+                                        <SelectValue placeholder={repositories.isLoading ? t('GitHubLoadingRepositories') : t('GitHubSelectRepository')} />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        {directories.data?.directories.map(directory => (
-                                            <SelectItem key={directory || '__root__'} value={directory || '__root__'}>
-                                                {directory || t('GitHubRepositoryRoot')}
+                                        {repositories.data?.repositories.map(repository => (
+                                            <SelectItem key={repository.id} value={repository.id}>
+                                                {repository.fullName} · {repository.defaultBranch}
                                             </SelectItem>
                                         ))}
                                     </SelectContent>
                                 </Select>
-                                <p className="text-xs text-muted-foreground">{t('GitHubFolderDescription')}</p>
                             </div>
-                        ) : null}
+                        )}
+                        {(connector || selectedRepository) && (
+                            <SyncSelectionTree
+                                key={connector?.id ?? repositoryId}
+                                rootName={connector?.rootPath || connector?.repositoryFullName || selectedRepository!.fullName}
+                                list={list}
+                                previous={previous}
+                                rules={rules}
+                                onChange={setRules}
+                                disabled={create.isPending}
+                            />
+                        )}
                     </div>
                 ) : null}
                 <DialogFooter>
@@ -657,418 +774,12 @@ function GitHubConnectorDialog({
                         {t('Cancel')}
                     </Button>
                     {hasInstallation ? (
-                        <Button onClick={() => create.mutate()} disabled={!repositoryId || !directories.data || create.isPending}>
+                        <Button onClick={() => create.mutate()} disabled={!rules.some(r => r.include) || create.isPending}>
                             {create.isPending ? t('GitHubConnecting') : t('GitHubConnectAndSync')}
                         </Button>
                     ) : null}
                 </DialogFooter>
             </DialogContent>
         </Dialog>
-    );
-}
-
-export function KnowledgeSourcesPanel({
-    organization,
-    knowledgeModelId,
-    dataSources,
-    definitions,
-    queries,
-    graph,
-    onImportDefinitions,
-}: {
-    organization: string;
-    knowledgeModelId: string;
-    dataSources: DataSource[];
-    definitions: Definition[];
-    queries: VerifiedQuery[];
-    graph: KnowledgeGraph;
-    onImportDefinitions: (definitions: Definition[], importedIds: string[], sourceId: string) => Promise<void>;
-}) {
-    const t = useTranslations('Knowledge.KnowledgeSources');
-    const queryClient = useQueryClient();
-    const [githubEntry, setGitHubEntry] = useQueryStates(
-        { githubInstallationId: parseAsString.withDefault(''), githubConnectionState: parseAsString.withDefault('') },
-        { history: 'replace' },
-    );
-    const [selectedSourceId, setSelectedSourceId] = useQueryStates({ source: parseAsString.withDefault('') }, { history: 'replace' });
-    const [uploadOpen, setUploadOpen] = useState(false);
-    const [connectorOpen, setConnectorOpen] = useState(Boolean(githubEntry.githubInstallationId && githubEntry.githubConnectionState));
-    const [editing, setEditing] = useState<KnowledgeSourceSummary | null>(null);
-    const [deleting, setDeleting] = useState<KnowledgeSourceSummary | null>(null);
-    const [reviewing, setReviewing] = useState<KnowledgeSourceSummary | null>(null);
-    const [suggestions, setSuggestions] = useState<ImportSuggestion[]>([]);
-    const [querySuggestions, setQuerySuggestions] = useState<ImportVerifiedQuery[]>([]);
-    const [disconnecting, setDisconnecting] = useState<KnowledgeConnector | null>(null);
-    const sourceAssets = useMemo(() => {
-        const bySource = new Map<string, KnowledgeGraph['sourceAssetEdges']>();
-        for (const edge of graph.sourceAssetEdges) bySource.set(edge.sourceId, [...(bySource.get(edge.sourceId) ?? []), edge]);
-        return bySource;
-    }, [graph.sourceAssetEdges]);
-    const sources = useQuery({
-        queryKey: knowledgeSourcesKey(knowledgeModelId),
-        queryFn: () => executeActionClient<{ sources: KnowledgeSourceSummary[] }>('knowledge.listKnowledgeSources', { knowledgeModelId }, { organizationId: organization }),
-    });
-    const connectors = useQuery({
-        queryKey: knowledgeConnectorsKey(knowledgeModelId),
-        queryFn: () => executeActionClient<{ connectors: KnowledgeConnector[] }>('knowledge.listConnectors', { knowledgeModelId }, { organizationId: organization }),
-        refetchInterval: query => (query.state.data?.connectors.some(connector => connector.status === 'pending' || connector.status === 'syncing') ? 2_000 : 15_000),
-    });
-    useEffect(() => {
-        if (githubEntry.githubInstallationId && githubEntry.githubConnectionState) setConnectorOpen(true);
-    }, [githubEntry.githubConnectionState, githubEntry.githubInstallationId]);
-    const previewImport = useMutation({
-        mutationFn: (source: KnowledgeSourceSummary) =>
-            executeActionClient<{ suggestions: ImportSuggestion[]; verifiedQueries: ImportVerifiedQuery[] }>(
-                'knowledge.previewKnowledgeSourceImport',
-                { knowledgeModelId, id: source.id },
-                { organizationId: organization },
-            ),
-        onSuccess: (result, source) => {
-            if (!result.suggestions.length && !result.verifiedQueries.length) {
-                toast.error(t('NoImportable'));
-                return;
-            }
-            setReviewing(source);
-            setSuggestions(result.suggestions);
-            setQuerySuggestions(result.verifiedQueries);
-        },
-        onError: error => toast.error(error instanceof Error ? error.message : t('ParseFailed')),
-    });
-    const remove = useMutation({
-        mutationFn: (source: KnowledgeSourceSummary) =>
-            executeActionClient(
-                'knowledge.deleteKnowledgeSource',
-                { knowledgeModelId, id: source.id },
-                { organizationId: organization, confirmationToken: 'knowledge.deleteKnowledgeSource' },
-            ),
-        onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: knowledgeSourcesKey(knowledgeModelId) });
-            setDeleting(null);
-            toast.success(t('Deleted'));
-        },
-        onError: error => toast.error(error instanceof Error ? error.message : t('DeleteFailed')),
-    });
-    const sync = useMutation({
-        mutationFn: (connector: KnowledgeConnector) => executeActionClient('knowledge.syncConnector', { connectorId: connector.id }, { organizationId: organization }),
-        onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: knowledgeConnectorsKey(knowledgeModelId) });
-            toast.success(t('GitHubSyncQueued'));
-        },
-        onError: error => toast.error(error instanceof Error ? error.message : t('GitHubSyncFailed')),
-    });
-    const disconnect = useMutation({
-        mutationFn: (connector: KnowledgeConnector) =>
-            executeActionClient('knowledge.deleteConnector', { connectorId: connector.id }, { organizationId: organization, confirmationToken: 'knowledge.deleteConnector' }),
-        onSuccess: () => {
-            void Promise.all([
-                queryClient.invalidateQueries({ queryKey: knowledgeConnectorsKey(knowledgeModelId) }),
-                queryClient.invalidateQueries({ queryKey: knowledgeSourcesKey(knowledgeModelId) }),
-            ]);
-            setDisconnecting(null);
-            toast.success(t('GitHubDisconnected'));
-        },
-        onError: error => toast.error(error instanceof Error ? error.message : t('GitHubDisconnectFailed')),
-    });
-    const scopeName = (source: KnowledgeSourceSummary) =>
-        source.connectionId ? (dataSources.find(item => item.connectionId === source.connectionId)?.name ?? t('UnavailableDataSource')) : t('Shared');
-    const connectKnowledgeBase = () => setConnectorOpen(true);
-
-    return (
-        <div className="space-y-4">
-            <div className="flex items-start justify-between gap-4">
-                <p className="max-w-2xl text-sm text-muted-foreground">{t('Description')}</p>
-                <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                        <Button>
-                            <Plus />
-                            {t('AddSource')}
-                        </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                        <DropdownMenuItem onSelect={() => setUploadOpen(true)}>
-                            <Upload />
-                            {t('UploadFile')}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={connectKnowledgeBase}>
-                            <LinkIcon />
-                            {t('ConnectKnowledgeBase')}
-                        </DropdownMenuItem>
-                    </DropdownMenuContent>
-                </DropdownMenu>
-            </div>
-            {connectors.data?.connectors.length ? (
-                <div className="grid gap-3 lg:grid-cols-2">
-                    {connectors.data.connectors.map(connector => (
-                        <div key={connector.id} className="rounded-md border bg-card p-4">
-                            <div className="flex items-start justify-between gap-3">
-                                <div className="min-w-0">
-                                    <div className="flex items-center gap-2 font-medium">
-                                        <IconBrandGithub className="size-4" /> <span className="truncate">{connector.repositoryFullName}</span>
-                                    </div>
-                                    <div className="mt-1 truncate text-xs text-muted-foreground">
-                                        {connector.defaultBranch} · {connector.rootPath || t('GitHubRepositoryRoot')}
-                                    </div>
-                                </div>
-                                <Badge variant={connector.status === 'error' || connector.status === 'disabled' ? 'destructive' : 'outline'}>
-                                    {t(`GitHubStatus.${connector.status}`)}
-                                </Badge>
-                            </div>
-                            {connector.lastError ? <p className="mt-3 line-clamp-2 text-xs text-destructive">{connector.lastError}</p> : null}
-                            <div className="mt-3 flex items-center justify-between gap-3">
-                                <span className="text-xs text-muted-foreground">
-                                    {connector.lastSyncedAt ? t('GitHubLastSynced', { date: new Date(connector.lastSyncedAt).toLocaleString() }) : t('GitHubNotSynced')}
-                                </span>
-                                <div className="flex gap-1">
-                                    <Button variant="ghost" size="sm" onClick={() => sync.mutate(connector)} disabled={sync.isPending || connector.status === 'disabled'}>
-                                        <RefreshCw className={connector.status === 'syncing' ? 'animate-spin' : ''} /> {t('GitHubSyncNow')}
-                                    </Button>
-                                    <Button variant="ghost" size="icon-sm" aria-label={t('GitHubDisconnect')} onClick={() => setDisconnecting(connector)}>
-                                        <Unplug />
-                                    </Button>
-                                </div>
-                            </div>
-                        </div>
-                    ))}
-                </div>
-            ) : null}
-            {sources.isLoading ? <p className="text-sm text-muted-foreground">{t('Loading')}</p> : null}
-            {sources.data?.sources.length ? (
-                <div className="overflow-hidden rounded-md border bg-card">
-                    <table className="w-full text-sm">
-                        <thead className="bg-muted/50 text-left text-muted-foreground">
-                            <tr>
-                                <th className="px-4 py-3 font-medium">{t('Name')}</th>
-                                <th className="px-4 py-3 font-medium">{t('Type')}</th>
-                                <th className="px-4 py-3 font-medium">{t('Scope')}</th>
-                                <th className="px-4 py-3 font-medium">{t('Size')}</th>
-                                <th className="px-4 py-3 font-medium">{t('Updated')}</th>
-                                <th className="px-4 py-3 font-medium">{t('Assets')}</th>
-                                <th className="w-14" />
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {sources.data.sources.flatMap(source => {
-                                const assets = sourceAssets.get(source.id) ?? [];
-                                const definitionCount = assets.filter(asset => asset.assetType === 'definition').length;
-                                const queryCount = assets.filter(asset => asset.assetType === 'verified_query').length;
-                                const selected = selectedSourceId.source === source.id;
-                                return [
-                                    <tr
-                                        key={source.id}
-                                        className="cursor-pointer border-t hover:bg-muted/30"
-                                        onClick={() => void setSelectedSourceId({ source: selected ? '' : source.id })}
-                                    >
-                                        <td className="px-4 py-3">
-                                            <span className="flex items-center gap-2 font-medium">
-                                                {source.format === 'yaml' ? (
-                                                    <FileCode2 className="size-4 text-muted-foreground" />
-                                                ) : (
-                                                    <FileText className="size-4 text-muted-foreground" />
-                                                )}
-                                                {source.fileName}
-                                                {source.connectorProvider === 'github' ? <Badge variant="outline">GitHub · {t('ReadOnly')}</Badge> : null}
-                                            </span>
-                                        </td>
-                                        <td className="px-4 py-3 capitalize text-muted-foreground">{source.format}</td>
-                                        <td className="px-4 py-3 text-muted-foreground">{scopeName(source)}</td>
-                                        <td className="px-4 py-3 text-muted-foreground">{formatBytes(source.byteSize)}</td>
-                                        <td className="px-4 py-3 text-muted-foreground">{new Date(source.updatedAt).toLocaleDateString()}</td>
-                                        <td className="px-4 py-3 text-muted-foreground">{t('AssetCounts', { definitions: definitionCount, queries: queryCount })}</td>
-                                        <td className="px-4 py-3 text-right">
-                                            <DropdownMenu>
-                                                <DropdownMenuTrigger asChild>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon-sm"
-                                                        aria-label={t('ActionsFor', { name: source.fileName })}
-                                                        onClick={event => event.stopPropagation()}
-                                                    >
-                                                        <MoreHorizontal />
-                                                    </Button>
-                                                </DropdownMenuTrigger>
-                                                <DropdownMenuContent align="end" onClick={event => event.stopPropagation()}>
-                                                    {!source.connectorId ? (
-                                                        <DropdownMenuItem onSelect={() => setEditing(source)}>
-                                                            <Pencil /> {t('Edit')}
-                                                        </DropdownMenuItem>
-                                                    ) : null}
-                                                    {source.format === 'yaml' ? (
-                                                        <DropdownMenuItem onSelect={() => previewImport.mutate(source)}>
-                                                            <FileCode2 /> {t('ReviewImport')}
-                                                        </DropdownMenuItem>
-                                                    ) : null}
-                                                    {!source.connectorId ? (
-                                                        <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(source)}>
-                                                            <Trash2 /> {t('Delete')}
-                                                        </DropdownMenuItem>
-                                                    ) : null}
-                                                </DropdownMenuContent>
-                                            </DropdownMenu>
-                                        </td>
-                                    </tr>,
-                                    ...(selected
-                                        ? [
-                                              <tr key={`${source.id}:assets`} className="border-t bg-muted/10">
-                                                  <td colSpan={7} className="p-5">
-                                                      <div className="grid gap-5 md:grid-cols-2">
-                                                          {(['provided', 'generated'] as const).map(relationType => (
-                                                              <section key={relationType}>
-                                                                  <h4 className="text-xs font-medium uppercase text-muted-foreground">{t(`RelationTypes.${relationType}`)}</h4>
-                                                                  <div className="mt-2 flex flex-wrap gap-2">
-                                                                      {assets
-                                                                          .filter(asset => asset.relationType === relationType)
-                                                                          .map(asset => {
-                                                                              const label =
-                                                                                  asset.assetType === 'definition'
-                                                                                      ? definitions.find(item => item.id === asset.assetId)?.name
-                                                                                      : queries.find(item => item.id === asset.assetId)?.title;
-                                                                              return (
-                                                                                  <Button key={`${asset.assetType}:${asset.assetId}`} variant="outline" size="sm" asChild>
-                                                                                      <NextLink
-                                                                                          href={`?tab=${asset.assetType === 'definition' ? 'definitions' : 'queries'}&${asset.assetType === 'definition' ? 'definition' : 'query'}=${encodeURIComponent(asset.assetId)}`}
-                                                                                      >
-                                                                                          {label ?? asset.assetId}
-                                                                                      </NextLink>
-                                                                                  </Button>
-                                                                              );
-                                                                          })}
-                                                                      {!assets.some(asset => asset.relationType === relationType) ? (
-                                                                          <span className="text-sm text-muted-foreground">{t('NoLinkedAssets')}</span>
-                                                                      ) : null}
-                                                                  </div>
-                                                              </section>
-                                                          ))}
-                                                      </div>
-                                                  </td>
-                                              </tr>,
-                                          ]
-                                        : []),
-                                ];
-                            })}
-                        </tbody>
-                    </table>
-                </div>
-            ) : sources.data ? (
-                <div className="flex min-h-64 flex-col items-center justify-center rounded-md border border-dashed px-6 text-center">
-                    <FileText className="size-8 text-muted-foreground" />
-                    <h3 className="mt-4 font-medium">{t('EmptyTitle')}</h3>
-                    <p className="mt-1 max-w-md text-sm text-muted-foreground">{t('EmptyDescription')}</p>
-                    <div className="mt-4 flex flex-wrap justify-center gap-2">
-                        <Button onClick={() => setUploadOpen(true)}>
-                            <Upload />
-                            {t('UploadFile')}
-                        </Button>
-                        <Button variant="outline" onClick={connectKnowledgeBase}>
-                            <LinkIcon />
-                            {t('ConnectKnowledgeBase')}
-                        </Button>
-                    </div>
-                </div>
-            ) : null}
-            <UploadSourcesDialog open={uploadOpen} onOpenChange={setUploadOpen} organization={organization} knowledgeModelId={knowledgeModelId} dataSources={dataSources} />
-            <GitHubConnectorDialog
-                open={connectorOpen}
-                onOpenChange={setConnectorOpen}
-                organization={organization}
-                knowledgeModelId={knowledgeModelId}
-                installationId={githubEntry.githubInstallationId}
-                connectionState={githubEntry.githubConnectionState}
-                onConnected={() => {
-                    void setGitHubEntry({ githubInstallationId: null, githubConnectionState: null });
-                    void Promise.all([
-                        queryClient.invalidateQueries({ queryKey: knowledgeConnectorsKey(knowledgeModelId) }),
-                        queryClient.invalidateQueries({ queryKey: knowledgeSourcesKey(knowledgeModelId) }),
-                    ]);
-                }}
-            />
-            <SourceEditorDialog
-                source={editing}
-                open={Boolean(editing)}
-                onOpenChange={open => !open && setEditing(null)}
-                organization={organization}
-                knowledgeModelId={knowledgeModelId}
-                dataSources={dataSources}
-            />
-            <ImportReviewDialog
-                source={reviewing}
-                suggestions={suggestions}
-                verifiedQueries={querySuggestions}
-                existingDefinitions={definitions}
-                dataSources={dataSources}
-                onOpenChange={open => {
-                    if (!open) {
-                        setReviewing(null);
-                        setSuggestions([]);
-                        setQuerySuggestions([]);
-                    }
-                }}
-                onImport={(definitions, importedIds, sourceId, importedQueries) => {
-                    void (async () => {
-                        await onImportDefinitions(definitions, importedIds, sourceId);
-                        await Promise.all(
-                            importedQueries.map(query =>
-                                executeActionClient(
-                                    'knowledge.createVerifiedQuery',
-                                    {
-                                        knowledgeModelId,
-                                        sourceConnectionId: query.sourceConnectionId,
-                                        title: query.title,
-                                        question: query.question,
-                                        sql: query.sql,
-                                        description: query.description,
-                                        definitionIds: query.definitionIds,
-                                        knowledgeSourceIds: [sourceId],
-                                        sourceType: 'knowledge_source',
-                                        sourceId,
-                                    },
-                                    { organizationId: organization },
-                                ),
-                            ),
-                        );
-                        await Promise.all([
-                            queryClient.invalidateQueries({ queryKey: ['knowledge-model', knowledgeModelId, 'verified-queries'] }),
-                            queryClient.invalidateQueries({ queryKey: ['knowledge-model', knowledgeModelId, 'graph'] }),
-                            queryClient.invalidateQueries({ queryKey: ['knowledge-model', knowledgeModelId] }),
-                        ]);
-                    })().catch(error => toast.error(error instanceof Error ? error.message : t('ParseFailed')));
-                }}
-            />
-            <AlertDialog open={Boolean(deleting)} onOpenChange={open => !open && !remove.isPending && setDeleting(null)}>
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>{t('DeleteTitle')}</AlertDialogTitle>
-                        <AlertDialogDescription>{t('DeleteDescription', { name: deleting?.fileName ?? '' })}</AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={remove.isPending}>{t('Cancel')}</AlertDialogCancel>
-                        <AlertDialogAction
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                            disabled={remove.isPending}
-                            onClick={() => deleting && remove.mutate(deleting)}
-                        >
-                            {remove.isPending ? t('Deleting') : t('Delete')}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-            <AlertDialog open={Boolean(disconnecting)} onOpenChange={open => !open && !disconnect.isPending && setDisconnecting(null)}>
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>{t('GitHubDisconnectTitle')}</AlertDialogTitle>
-                        <AlertDialogDescription>{t('GitHubDisconnectDescription', { repository: disconnecting?.repositoryFullName ?? '' })}</AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel disabled={disconnect.isPending}>{t('Cancel')}</AlertDialogCancel>
-                        <AlertDialogAction
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                            disabled={disconnect.isPending}
-                            onClick={() => disconnecting && disconnect.mutate(disconnecting)}
-                        >
-                            {disconnect.isPending ? t('Deleting') : t('GitHubDisconnect')}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-        </div>
     );
 }
