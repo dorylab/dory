@@ -1726,6 +1726,7 @@
                 "Line": "Apto para líneas",
                 "Pie": "Apto para pastel",
                 "Metric": "Apto para métricas",
+                "Histogram": "Histograma",
                 "Scatter": "Apto para dispersión",
                 "Unknown": "Apto para explorar"
             },

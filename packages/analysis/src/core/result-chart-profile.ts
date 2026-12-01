@@ -1,3 +1,5 @@
+import { chartTimeBucketWidth, MAX_TIME_BUCKETS } from '@dory/shared/utils/chart-time-buckets';
+
 export type ResultAutoChartColumnInput = {
     name?: unknown;
     normalizedType?: unknown;
@@ -112,7 +114,7 @@ export const RESULT_AUTO_CHART_ALL_SERIES_KEY = '__value__';
 
 const MAX_GROUP_SERIES = 5;
 const OTHERS_SERIES_LABEL = 'Others';
-const MAX_BUCKETS = 30;
+const MAX_BUCKETS = MAX_TIME_BUCKETS;
 const TOP_CATEGORY_BUCKETS = 20;
 const NUMERIC_BIN_COUNT = 20;
 
@@ -204,58 +206,6 @@ function formatNumberLabel(value: number) {
     return String(Number(value.toFixed(2)));
 }
 
-function startOfWeek(timestamp: number) {
-    const date = new Date(timestamp);
-    const day = date.getUTCDay();
-    const diff = day === 0 ? -6 : 1 - day;
-    date.setUTCDate(date.getUTCDate() + diff);
-    date.setUTCHours(0, 0, 0, 0);
-    return date.getTime();
-}
-
-function startOfMonth(timestamp: number) {
-    const date = new Date(timestamp);
-    date.setUTCDate(1);
-    date.setUTCHours(0, 0, 0, 0);
-    return date.getTime();
-}
-
-function formatDateBucketLabel(timestamp: number, granularity: 'minute' | 'hour' | 'day' | 'week' | 'month') {
-    const date = new Date(timestamp);
-    const year = date.getUTCFullYear();
-    const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-    const day = String(date.getUTCDate()).padStart(2, '0');
-    const hour = String(date.getUTCHours()).padStart(2, '0');
-    const minute = String(date.getUTCMinutes()).padStart(2, '0');
-
-    if (granularity === 'minute') return `${year}-${month}-${day} ${hour}:${minute}`;
-    if (granularity === 'hour') return `${year}-${month}-${day} ${hour}:00`;
-    if (granularity === 'day') return `${year}-${month}-${day}`;
-    if (granularity === 'week') return `Week of ${year}-${month}-${day}`;
-    return `${year}-${month}`;
-}
-
-function getDateBucketStart(timestamp: number, granularity: 'minute' | 'hour' | 'day' | 'week' | 'month') {
-    const date = new Date(timestamp);
-
-    if (granularity === 'minute') {
-        date.setUTCSeconds(0, 0);
-        return date.getTime();
-    }
-    if (granularity === 'hour') {
-        date.setUTCMinutes(0, 0, 0);
-        return date.getTime();
-    }
-    if (granularity === 'day') {
-        date.setUTCHours(0, 0, 0, 0);
-        return date.getTime();
-    }
-    if (granularity === 'week') {
-        return startOfWeek(timestamp);
-    }
-    return startOfMonth(timestamp);
-}
-
 function getMetricContribution(value: unknown, metric: ResultAutoChartMetricOption) {
     if (metric.kind === 'count') {
         return 1;
@@ -282,6 +232,7 @@ function getRawDistinctCount(rows: ResultAutoChartRow[], key: string) {
             continue;
         }
         values.add(toDimensionLabel(value));
+        if (values.size > MAX_BUCKETS) break;
     }
 
     return values.size;
@@ -472,7 +423,8 @@ export function analyzeResultAutoChartColumns(columnNames: string[], rows: Resul
         const semanticRole = matched?.semanticRole == null ? undefined : String(matched.semanticRole);
 
         let kind: ResultAutoChartColumnKind = 'category';
-        if (semanticRole === 'time' || normalizedType === 'date' || normalizedType === 'datetime' || (dateNameHint && dateRatio >= 0.4) || dateRatio >= 0.8) {
+        const dateHint = semanticRole === 'time' || normalizedType === 'date' || normalizedType === 'datetime' || dateNameHint;
+        if ((dateHint && dateRatio >= 0.4) || dateRatio >= 0.8) {
             kind = 'date';
         } else if (semanticRole === 'measure' || normalizedType === 'integer' || normalizedType === 'number' || numericRatio >= 0.8) {
             kind = 'numeric';
@@ -483,8 +435,8 @@ export function analyzeResultAutoChartColumns(columnNames: string[], rows: Resul
             kind,
             distinctCount: distinctValues.size,
             metricScore: (metricNameHint ? 10 : 0) + (kind === 'numeric' ? 1 : 0) - (idNameHint ? 5 : 0),
-            isBooleanLike: kind === 'numeric' && booleanRatio >= 0.95,
-            isIdLike: semanticRole === 'identifier' || (kind === 'numeric' && idNameHint),
+            isBooleanLike: kind === 'numeric' && booleanRatio >= 0.95 && !/(duration|latency|elapsed)/i.test(columnName),
+            isIdLike: semanticRole === 'identifier' || idNameHint,
             semanticRole,
         };
     });
@@ -492,13 +444,13 @@ export function analyzeResultAutoChartColumns(columnNames: string[], rows: Resul
 
 function pickBestMetricColumn(columnProfiles: ResultAutoChartColumnProfile[]) {
     return [...columnProfiles]
-        .filter(profile => profile.kind === 'numeric' && !profile.isIdLike)
+        .filter(profile => profile.kind === 'numeric' && !profile.isIdLike && profile.distinctCount > 0)
         .sort((left, right) => right.metricScore - left.metricScore || left.distinctCount - right.distinctCount)[0];
 }
 
 function pickBestCategoryColumn(columnProfiles: ResultAutoChartColumnProfile[]) {
     return [...columnProfiles]
-        .filter(profile => profile.kind === 'category')
+        .filter(profile => profile.kind === 'category' && !profile.isIdLike && profile.distinctCount > 0)
         .sort((left, right) => {
             const leftFits = left.distinctCount > 0 && left.distinctCount <= 24 ? 1 : 0;
             const rightFits = right.distinctCount > 0 && right.distinctCount <= 24 ? 1 : 0;
@@ -508,81 +460,36 @@ function pickBestCategoryColumn(columnProfiles: ResultAutoChartColumnProfile[]) 
 
 function pickBestMetricKey(metricColumn: ResultAutoChartColumnProfile | undefined) {
     if (!metricColumn) return 'count';
+    if (!metricColumn.isBooleanLike && /(duration|latency|elapsed)/i.test(metricColumn.name)) return `avg:${metricColumn.name}`;
     return metricColumn.isBooleanLike ? `count_true:${metricColumn.name}` : `sum:${metricColumn.name}`;
 }
 
-function getSuggestedState(columnProfiles: ResultAutoChartColumnProfile[], resultStats?: ResultAutoChartStatsInput): ResultAutoChartState {
+export function suggestResultChartState(columnProfiles: ResultAutoChartColumnProfile[], resultStats?: ResultAutoChartStatsInput): ResultAutoChartState {
     const summary = resultStats?.summary;
-    const primaryTimeColumn = summary?.primaryTimeColumn ?? undefined;
-    const primaryMeasureColumn = summary?.primaryMeasureColumns?.[0];
-    const primaryDimensionColumn = summary?.primaryDimensionColumns?.[0];
-
-    if (summary?.recommendedChart === 'line' && primaryTimeColumn) {
-        return {
-            chartType: 'line',
-            xKey: primaryTimeColumn,
-            yKey: primaryMeasureColumn ? `sum:${primaryMeasureColumn}` : 'count',
-            groupKey: RESULT_AUTO_CHART_NONE_VALUE,
-        };
-    }
-
-    if ((summary?.recommendedChart === 'bar' || summary?.recommendedChart === 'pie') && primaryDimensionColumn) {
-        return {
-            chartType: summary.recommendedChart === 'pie' ? 'pie' : 'bar',
-            xKey: primaryDimensionColumn,
-            yKey: primaryMeasureColumn ? `sum:${primaryMeasureColumn}` : 'count',
-            groupKey: RESULT_AUTO_CHART_NONE_VALUE,
-        };
-    }
-
-    const dateColumn = columnProfiles.find(profile => profile.kind === 'date');
-    const metricColumn = pickBestMetricColumn(columnProfiles);
-    const categoryColumn = pickBestCategoryColumn(columnProfiles);
+    const dateColumn =
+        columnProfiles.find(profile => profile.kind === 'date' && profile.distinctCount > 0 && profile.name === summary?.primaryTimeColumn) ??
+        columnProfiles.find(profile => profile.kind === 'date' && profile.distinctCount > 0);
+    const metricColumn =
+        columnProfiles.find(profile => profile.name === summary?.primaryMeasureColumns?.[0] && profile.kind === 'numeric' && !profile.isIdLike && profile.distinctCount > 0) ??
+        pickBestMetricColumn(columnProfiles);
+    const categoryColumn =
+        columnProfiles.find(profile => profile.name === summary?.primaryDimensionColumns?.[0] && profile.kind === 'category' && !profile.isIdLike && profile.distinctCount > 0) ??
+        pickBestCategoryColumn(columnProfiles);
     const metricKey = pickBestMetricKey(metricColumn);
 
-    if (dateColumn && metricColumn) {
-        return {
-            chartType: 'line',
-            xKey: dateColumn.name,
-            yKey: metricKey,
-            groupKey: RESULT_AUTO_CHART_NONE_VALUE,
-        };
-    }
-
     if (dateColumn) {
-        return {
-            chartType: 'line',
-            xKey: dateColumn.name,
-            yKey: 'count',
-            groupKey: RESULT_AUTO_CHART_NONE_VALUE,
-        };
+        return { chartType: 'line', xKey: dateColumn.name, yKey: metricKey, groupKey: RESULT_AUTO_CHART_NONE_VALUE };
     }
-
-    if (categoryColumn && metricColumn) {
-        return {
-            chartType: 'bar',
-            xKey: categoryColumn.name,
-            yKey: metricKey,
-            groupKey: RESULT_AUTO_CHART_NONE_VALUE,
-        };
-    }
-
     if (categoryColumn) {
         return {
-            chartType: 'bar',
+            chartType: summary?.recommendedChart === 'pie' && summary.primaryDimensionColumns?.[0] === categoryColumn.name ? 'pie' : 'bar',
             xKey: categoryColumn.name,
-            yKey: 'count',
+            yKey: metricKey,
             groupKey: RESULT_AUTO_CHART_NONE_VALUE,
         };
     }
-
     if (metricColumn) {
-        return {
-            chartType: 'bar',
-            xKey: metricColumn.name,
-            yKey: 'count',
-            groupKey: RESULT_AUTO_CHART_NONE_VALUE,
-        };
+        return { chartType: 'histogram', xKey: metricColumn.name, yKey: 'count', groupKey: RESULT_AUTO_CHART_NONE_VALUE };
     }
 
     return {
@@ -691,66 +598,36 @@ function buildBucketStrategy(props: {
     }
 
     if (xProfile.kind === 'date') {
-        const timestamps = rows.map(row => parseDateValue(row.rowData?.[effectiveXKey])).filter((value): value is number => value != null);
-        const granularities: Array<'minute' | 'hour' | 'day' | 'week' | 'month'> = ['minute', 'hour', 'day', 'week', 'month'];
-        const granularity =
-            granularities.find(candidate => {
-                const buckets = new Set(timestamps.map(timestamp => getDateBucketStart(timestamp, candidate)));
-                return buckets.size <= MAX_BUCKETS;
-            }) ?? 'month';
-        const bucketStarts = new Set(timestamps.map(timestamp => getDateBucketStart(timestamp, granularity)));
-
+        let first = Infinity;
+        let last = -Infinity;
+        for (const { rowData } of rows) {
+            const time = parseDateValue(rowData[effectiveXKey]);
+            if (time === null) continue;
+            first = Math.min(first, time);
+            last = Math.max(last, time);
+        }
+        const width = chartTimeBucketWidth(first, last);
+        const bucketStart = (value: unknown) => {
+            const time = parseDateValue(value);
+            return time === null ? null : Math.floor(time / width) * width;
+        };
+        const range = (value: unknown) => {
+            const start = bucketStart(value);
+            if (start === null) return null;
+            const from = new Date(start).toISOString();
+            return { col: effectiveXKey, kind: 'range' as const, from, to: new Date(start + width).toISOString(), valueType: 'date' as const, label: from };
+        };
         return {
             getBucketLabel: value => {
-                const timestamp = parseDateValue(value);
-                if (timestamp == null) return toDimensionLabel(value);
-                return formatDateBucketLabel(getDateBucketStart(timestamp, granularity), granularity);
+                const start = bucketStart(value);
+                if (start === null) return toDimensionLabel(value);
+                const iso = new Date(start).toISOString();
+                return width % 86_400_000 === 0 ? iso.slice(0, 10) : iso;
             },
-            getSortValue: value => {
-                const timestamp = parseDateValue(value);
-                return timestamp == null ? Number.MAX_SAFE_INTEGER : getDateBucketStart(timestamp, granularity);
-            },
-            getFilterSpec: value => {
-                const timestamp = parseDateValue(value);
-                if (timestamp == null) return null;
-                const from = getDateBucketStart(timestamp, granularity);
-                const next = new Date(from);
-
-                if (granularity === 'minute') next.setUTCMinutes(next.getUTCMinutes() + 1);
-                else if (granularity === 'hour') next.setUTCHours(next.getUTCHours() + 1);
-                else if (granularity === 'day') next.setUTCDate(next.getUTCDate() + 1);
-                else if (granularity === 'week') next.setUTCDate(next.getUTCDate() + 7);
-                else next.setUTCMonth(next.getUTCMonth() + 1);
-
-                return {
-                    col: effectiveXKey,
-                    kind: 'range',
-                    from: new Date(from).toISOString(),
-                    to: next.toISOString(),
-                    valueType: 'date',
-                    label: formatDateBucketLabel(from, granularity),
-                };
-            },
-            getBrushFilterSpec: value => {
-                const timestamp = parseDateValue(value);
-                if (timestamp == null) return null;
-                const from = getDateBucketStart(timestamp, granularity);
-                const next = new Date(from);
-                if (granularity === 'minute') next.setUTCMinutes(next.getUTCMinutes() + 1);
-                else if (granularity === 'hour') next.setUTCHours(next.getUTCHours() + 1);
-                else if (granularity === 'day') next.setUTCDate(next.getUTCDate() + 1);
-                else if (granularity === 'week') next.setUTCDate(next.getUTCDate() + 7);
-                else next.setUTCMonth(next.getUTCMonth() + 1);
-                return {
-                    col: effectiveXKey,
-                    kind: 'range',
-                    from: new Date(from).toISOString(),
-                    to: next.toISOString(),
-                    valueType: 'date',
-                    label: formatDateBucketLabel(from, granularity),
-                };
-            },
-            bucketHint: `Auto-bucketed to ${bucketStarts.size} groups`,
+            getSortValue: value => bucketStart(value) ?? Number.MAX_SAFE_INTEGER,
+            getFilterSpec: range,
+            getBrushFilterSpec: range,
+            bucketHint: `Auto-bucketed to ${MAX_BUCKETS} groups`,
         };
     }
 
@@ -766,8 +643,8 @@ function buildBucketStrategy(props: {
             };
         }
 
-        const min = Math.min(...numericValues);
-        const max = Math.max(...numericValues);
+        const min = numericValues.reduce((min, value) => Math.min(min, value), Infinity);
+        const max = numericValues.reduce((max, value) => Math.max(max, value), -Infinity);
         const binCount = Math.min(NUMERIC_BIN_COUNT, MAX_BUCKETS);
         const binSize = min === max ? 1 : (max - min) / binCount;
 
@@ -925,6 +802,7 @@ export function aggregateAutoChart(params: {
     for (const row of rows) {
         const rowData = row.rowData ?? {};
         const rawXValue = rowData[effectiveXKey];
+        if (xProfile?.kind === 'date' && parseDateValue(rawXValue) === null) continue;
         const xLabel = bucketStrategy.getBucketLabel(rawXValue);
         const rawSeriesLabel = effectiveGroupKey === RESULT_AUTO_CHART_NONE_VALUE ? RESULT_AUTO_CHART_ALL_SERIES_KEY : toDimensionLabel(rowData[effectiveGroupKey]);
         const seriesLabel = effectiveGroupKey !== RESULT_AUTO_CHART_NONE_VALUE && allowedGroups && !allowedGroups.has(rawSeriesLabel) ? OTHERS_SERIES_LABEL : rawSeriesLabel;
@@ -1000,7 +878,7 @@ export function aggregateAutoChart(params: {
             })
             .slice(0, MAX_BUCKETS),
         series: Array.from(seriesMap.entries()).map(([key, label]) => ({ key, label })),
-        bucketHint: bucketStrategy.bucketHint,
+        bucketHint: xProfile?.kind === 'date' && bucketStrategy.bucketHint ? `Auto-bucketed to ${dataMap.size} groups` : bucketStrategy.bucketHint,
     };
 }
 
@@ -1014,7 +892,7 @@ export function buildResultAutoChartProfile(params: {
     const columnNames = getResultAutoChartColumnNames(params.columns, rows);
     const columnProfiles = analyzeResultAutoChartColumns(columnNames, rows, params.columns);
     const metricOptions = buildResultAutoChartMetricOptions(columnProfiles);
-    const suggestedState = getSuggestedState(columnProfiles, params.stats);
+    const suggestedState = suggestResultChartState(columnProfiles, params.stats);
     const chartState = applyOverrides(suggestedState, columnNames, metricOptions, params.overrides);
     const profileBase = {
         version: RESULT_AUTO_CHART_PROFILE_VERSION,

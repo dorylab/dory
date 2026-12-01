@@ -113,20 +113,22 @@ export default async function AgentRunDetailPage({
                                 ].join(' · ')}
                             </p>
                         </div>
-                        {hasWorkspace ? (
-                            <Button asChild className="w-full justify-self-start sm:w-auto">
-                                <Link href={workspaceHref}>
+                        <div className="flex flex-wrap items-start gap-2">
+                            <GenerateWorkFromRun runId={workId} />
+                            {hasWorkspace ? (
+                                <Button asChild className="w-full justify-self-start sm:w-auto">
+                                    <Link href={workspaceHref}>
+                                        {t('Report.ContinueWorkspace')}
+                                        <ArrowUpRight className="h-4 w-4" />
+                                    </Link>
+                                </Button>
+                            ) : (
+                                <Button disabled className="w-full justify-self-start sm:w-auto">
                                     {t('Report.ContinueWorkspace')}
-                                    <ArrowUpRight className="h-4 w-4" />
-                                </Link>
-                            </Button>
-                        ) : (
-                            <Button disabled className="w-full justify-self-start sm:w-auto">
-                                {t('Report.ContinueWorkspace')}
-                            </Button>
-                        )}
+                                </Button>
+                            )}
+                        </div>
                     </div>
-                    <GenerateWorkFromRun runId={workId} />
                     <p className="text-xs text-muted-foreground">{t(hasWorkspace ? 'Report.WorkspaceHint' : 'Report.WorkspaceUnavailable')}</p>
                 </header>
 

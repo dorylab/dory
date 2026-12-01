@@ -11,7 +11,9 @@ import { useTheme } from 'next-themes';
 
 import {
     aggregateAutoChart,
-    buildResultAutoChartProfile,
+    analyzeResultAutoChartColumns,
+    buildResultAutoChartMetricOptions,
+    suggestResultChartState,
     getAutoChartEmptyReason,
     getResultAutoChartColumnNames,
     getResultAutoChartColumnType,
@@ -34,7 +36,7 @@ type ChartsProps = {
     resultStats?: ResultSetStatsV1 | null;
     remoteSource?: {
         cacheKey: string;
-        readChart: (state: ChartState, signal?: AbortSignal) => Promise<AggregatedChartData>;
+        readChart: (state: ChartState & { timeAxis?: boolean }, signal?: AbortSignal) => Promise<AggregatedChartData>;
     } | null;
     className?: string;
     onApplyFilters?: (filters: ColumnFilter[], options?: { append?: boolean }) => void;
@@ -44,6 +46,7 @@ type ChartsProps = {
     defaultTitle?: string;
     quickEdit?: boolean;
     onStateChange?: (state: ChartState) => void;
+    onCommitState?: (state: ChartState) => void;
     stateSyncEnabled?: boolean;
     presentationOnly?: boolean;
     truncated?: boolean;
@@ -104,21 +107,20 @@ function WorkspaceChartView(props: ChartsProps) {
     const [timelineSliderEnabled, setTimelineSliderEnabled] = useState(false);
     const { resolvedTheme } = useTheme();
     const autoChartProfile = useMemo(() => {
-        if (resultStats?.autoChartProfile) {
-            return resultStats.autoChartProfile;
-        }
-
-        return buildResultAutoChartProfile({
-            rows,
-            columns: columnsRaw,
-            stats: resultStats,
-        });
+        const stored = resultStats?.autoChartProfile?.columnProfiles.length ? resultStats.autoChartProfile : null;
+        const columnNames = stored?.columnNames ?? getResultAutoChartColumnNames(columnsRaw, rows);
+        // Use a bounded sample for choosing axes. The plot aggregates all matching rows.
+        const sampleSize = 256;
+        const sample = rows.length <= sampleSize ? rows : Array.from({ length: sampleSize }, (_, i) => rows[Math.round((i * (rows.length - 1)) / (sampleSize - 1))]);
+        const columnProfiles = stored?.columnProfiles ?? analyzeResultAutoChartColumns(columnNames, sample, columnsRaw);
+        return {
+            columnNames,
+            columnProfiles,
+            metricOptions: stored?.metricOptions ?? buildResultAutoChartMetricOptions(columnProfiles),
+            chartState: suggestResultChartState(columnProfiles, resultStats),
+        };
     }, [columnsRaw, resultStats, rows]);
-    const columnNames = useMemo(() => {
-        if (autoChartProfile.columnNames.length) return autoChartProfile.columnNames;
-        return getResultAutoChartColumnNames(columnsRaw, rows);
-    }, [autoChartProfile.columnNames, columnsRaw, rows]);
-    const suggestedState = autoChartProfile.chartState;
+    const { columnNames, chartState: suggestedState } = autoChartProfile;
     const selected = presentationOnly ? initialState : committed;
     const metricOptions = useMemo(() => autoChartProfile.metricOptions.map(metric => localizeChartMetric(metric, t)), [autoChartProfile.metricOptions, t]);
     const chartType = selected?.chartType ?? suggestedState.chartType;
@@ -161,14 +163,17 @@ function WorkspaceChartView(props: ChartsProps) {
         () => ({ chartType, xKey: effectiveXKey, yKey: effectiveYKey, groupKey: effectiveGroupKey }),
         [chartType, effectiveXKey, effectiveYKey, effectiveGroupKey],
     );
+    const xKind = autoChartProfile.columnProfiles.find(column => column.name === effectiveXKey)?.kind;
+    const timeAxis = chartState.options?.xKeyType ? chartState.options.xKeyType === 'time' : xKind === 'date' || undefined;
+    const remoteEnabled = Boolean(remoteSource && effectiveXKey && selectedMetric);
     const remote = useQuery({
-        queryKey: ['result-chart-plot', remoteSource?.cacheKey, mapping],
-        enabled: Boolean(remoteSource && effectiveXKey && selectedMetric),
-        queryFn: ({ signal }) => remoteSource!.readChart(mapping, signal),
+        queryKey: ['result-chart-plot', remoteSource?.cacheKey, mapping, timeAxis],
+        enabled: remoteEnabled,
+        queryFn: ({ signal }) => remoteSource!.readChart({ ...mapping, timeAxis }, signal),
         staleTime: Infinity,
         retry: false,
     });
-    const numericX = autoChartProfile.columnProfiles.some(column => column.name === effectiveXKey && column.kind === 'numeric');
+    const numericX = xKind === 'numeric';
     const aggregated = useMemo<AggregatedChartData>(() => {
         let plot: AggregatedChartData;
         if (remoteSource) plot = remote.data ?? { data: [], series: [] };
@@ -181,14 +186,15 @@ function WorkspaceChartView(props: ChartsProps) {
             );
         else if (chartType === 'scatter' && numericX && selectedMetric.column) {
             const col = selectedMetric.column;
-            plot = {
-                series: [{ key: ALL_SERIES_KEY, label: col }],
-                data: rows.flatMap(({ rowData }) => {
-                    const x = chartNumber(rowData[effectiveXKey]),
-                        y = chartNumber(rowData[col]);
-                    return x === null || y === null ? [] : [{ xLabel: x, [ALL_SERIES_KEY]: y, __xFilter: { col: effectiveXKey, kind: 'exact', raw: rowData[effectiveXKey] } }];
-                }),
-            };
+            const data: AggregatedChartData['data'] = [];
+            for (const { rowData } of rows) {
+                const x = chartNumber(rowData[effectiveXKey]);
+                const y = chartNumber(rowData[col]);
+                if (x === null || y === null) continue;
+                data.push({ xLabel: x, [ALL_SERIES_KEY]: y, __xFilter: { col: effectiveXKey, kind: 'exact', raw: rowData[effectiveXKey] } });
+                if (data.length === 1000) break;
+            }
+            plot = { series: [{ key: ALL_SERIES_KEY, label: col }], data, bucketHint: data.length === 1000 ? 'Limited to first 1,000 points' : null };
         } else plot = aggregateAutoChart({ rows, profile: autoChartProfile, overrides: mapping });
         const options = chartState.options;
         if ((chartType === 'bar' || chartType === 'line' || chartType === 'area' || chartType === 'pie') && (options?.sortBy || options?.xKeyType)) {
@@ -270,6 +276,11 @@ function WorkspaceChartView(props: ChartsProps) {
         options: { ...chartState.options, colorPreset: chartColorPreset },
     };
     const numericColumns = autoChartProfile.columnProfiles.filter(column => column.kind === 'numeric').map(column => column.name);
+    const commit = (draft: ChartPresentation) => {
+        const next = fromPresentation(draft);
+        setCommitted(next);
+        props.onCommitState?.(next);
+    };
     const reset = () => {
         setCommitted(undefined);
         onResetState?.();
@@ -288,13 +299,7 @@ function WorkspaceChartView(props: ChartsProps) {
                     chartStateIsAuto={chartStateIsAuto}
                     quickControls={
                         props.quickEdit && (
-                            <ChartQuickControls
-                                chart={presentation}
-                                columns={columnNames}
-                                numericColumns={numericColumns}
-                                metrics={metricOptions}
-                                onChange={next => setCommitted(fromPresentation(next))}
-                            />
+                            <ChartQuickControls chart={presentation} columns={columnNames} numericColumns={numericColumns} metrics={metricOptions} onChange={commit} />
                         )
                     }
                     onEdit={() => setEditing(true)}
@@ -304,6 +309,7 @@ function WorkspaceChartView(props: ChartsProps) {
                     chartColors={chartColors}
                     aggregated={aggregated}
                     chartConfig={chartConfig}
+                    loading={remoteEnabled && remote.isPending}
                     emptyMessage={remote.error?.message ?? chartEmptyMessage(emptyMessage, t)}
                     timelineSliderEnabled={timelineSliderEnabled}
                     onApplyChartFilter={handleChartFilter}
@@ -337,7 +343,7 @@ function WorkspaceChartView(props: ChartsProps) {
                     )}
                     onClose={() => setEditing(false)}
                     onSave={draft => {
-                        if (draft) setCommitted(fromPresentation(draft));
+                        if (draft) commit(draft);
                         else reset();
                     }}
                 />

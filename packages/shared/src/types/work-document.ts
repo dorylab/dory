@@ -8,6 +8,13 @@ export type AnalysisScope = {
     knowledgeModelId?: string | null;
     databasesByConnection?: Record<string, string | string[]>;
 };
+export type RunReportGeneration =
+    | { status: 'running'; requestId: string; expiresAt: number }
+    | { status: 'failed'; requestId: string; error: string }
+    | { status: 'ready'; requestId: string; documentId: string };
+
+export type RunReportStatus = { status: 'idle' | 'running' } | { status: 'failed'; error: string } | { status: 'ready'; documentId: string };
+
 export type WorkEvidence = {
     snapshotId?: string;
     sourceDatabaseName?: string | null;

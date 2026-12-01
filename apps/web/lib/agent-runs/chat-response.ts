@@ -37,6 +37,17 @@ export function prepareChatHistory(messages: UIMessage[]): UIMessage[] {
             ...message,
             parts: message.parts
                 .flatMap((part): UIMessage['parts'] => {
+                    // Connection-bound turns omit connectionId. Keep the original call and result
+                    // when replaying history under a later turn's explicit-source schema.
+                    if (
+                        message.role === 'assistant' &&
+                        (part.type === 'tool-sqlRunner' || part.type === 'tool-exploreSchema' || part.type === 'tool-getSchemaGraph') &&
+                        part.input &&
+                        typeof part.input === 'object' &&
+                        !('connectionId' in part.input)
+                    ) {
+                        return [{ ...part, type: 'dynamic-tool', toolName: part.type.slice('tool-'.length) }];
+                    }
                     if (!('toolCallId' in part) || typeof part.toolCallId !== 'string' || !readStoredChart(part)) return [part];
                     const saved = getChartOverride(message.metadata, part.toolCallId);
                     return saved.presentation

@@ -54,6 +54,7 @@ type ChartInput = {
     yKey: string;
     groupKey?: string | null;
     chartType?: string | null;
+    timeAxis?: boolean;
     filters?: ResultSetRemoteFilter[];
     search?: ResultSetRemoteSearch | null;
     signal?: AbortSignal;

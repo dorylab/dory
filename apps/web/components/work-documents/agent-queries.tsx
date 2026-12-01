@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { Button } from '@/registry/new-york-v4/ui/button';
-import { ArrowUpRight, ChevronRight, Code2 } from 'lucide-react';
+import { ChevronRight, Code2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { executionStatus, type ResourceQuery, type ResourceRun } from '@/hooks/use-agent-resources';
@@ -27,11 +27,8 @@ function RunSource({ organization, run }: { organization: string; run: ResourceR
             <Link
                 className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
                 href={`/${encodeURIComponent(organization)}/agent-runs/${encodeURIComponent(run.id)}`}
-                target="_blank"
-                rel="noopener noreferrer"
             >
                 <span className="truncate">{t('RunSource', { title: run.work?.title || t('AgentRun') })}</span>
-                <ArrowUpRight className="size-3 shrink-0" />
             </Link>
             <span>{t(status)}</span>
             {run.failed ? (

@@ -11,8 +11,9 @@ import { canReadWorkspace, resolveOrganizationAccess } from '@/lib/server/authz'
 import { parseWorkRevision } from '@/lib/work-documents/revision';
 import { workDraftSchema } from '@/lib/work-documents/schema';
 
+import { getRunReportStatus, startRunReport } from './run-report-generation';
 import { listAgentWorks } from './agent-works';
-import { assertDocumentWrite, createWorkFromRun, saveWorkDraft } from './work-documents';
+import { assertDocumentWrite, saveWorkDraft } from './work-documents';
 
 export async function documentHttp(req: NextRequest, documentId?: string) {
     try {
@@ -25,6 +26,10 @@ export async function documentHttp(req: NextRequest, documentId?: string) {
         const db = await getDBService();
         const search = new URL(req.url).searchParams;
         if (req.method === 'GET') {
+            const runId = search.get('runId');
+            if (!documentId && runId) {
+                return Response.json(await getRunReportStatus(db, { ...owner, workId: runId }));
+            }
             if (documentId) {
                 const target = { ...owner, documentId };
                 const revision = parseWorkRevision(search.get('revision'));
@@ -66,7 +71,8 @@ export async function documentHttp(req: NextRequest, documentId?: string) {
         await assertDocumentWrite(owner);
         if (!documentId && req.method === 'POST') {
             const input = z.object({ runId: z.string().min(1) }).parse(await req.json());
-            return Response.json({ document: await createWorkFromRun(db, { ...owner, ...input }) });
+            const generation = await startRunReport(db, { ...owner, workId: input.runId }, req);
+            return Response.json(generation, { status: generation.status === 'running' ? 202 : 200 });
         }
         if (!documentId) throw new DatabaseError('Missing document ID.', 400);
         const input = z

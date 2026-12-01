@@ -1726,6 +1726,7 @@
                 "Line": "Line-ready",
                 "Pie": "Pie-ready",
                 "Metric": "Metric-ready",
+                "Histogram": "Histogram",
                 "Scatter": "Scatter-ready",
                 "Unknown": "Exploration-ready"
             },

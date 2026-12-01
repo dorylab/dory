@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { UIMessageChunk } from 'ai';
+import { convertToModelMessages, validateUIMessages, type UIMessage, type UIMessageChunk } from 'ai';
+import { z } from 'zod';
 
 import { getChatResponseText, prepareChatHistory } from '@/lib/agent-runs/chat-response';
 import { alignChatAnswerStream } from '@/lib/server/chat-answer-stream';
@@ -52,6 +53,31 @@ test('historical terminal tools remain available while interrupted calls are exc
     ]);
     assert.equal(history[0]?.parts.length, 2);
     assert.equal(history[0]?.parts[1]?.type, 'tool-retiredTool');
+});
+
+test('a report follow-up can reuse SQL evidence from a turn with an implicit connection', async () => {
+    const input = { sql: 'SELECT COUNT(*) AS user_count FROM users;', database: 'main', reason: 'Count users', workspaceMode: 'none' };
+    const output = { result: [{ user_count: 103 }], artifacts: [{ artifactId: 'users-count' }] };
+    const messages: UIMessage[] = [
+        { id: 'question', role: 'user', parts: [{ type: 'text', text: 'How many users do we have?' }] },
+        { id: 'answer', role: 'assistant', parts: [{ type: 'tool-sqlRunner', toolCallId: 'count', state: 'output-available', input, output }] },
+        { id: 'report', role: 'user', parts: [{ type: 'text', text: 'Generate report' }] },
+    ];
+    const tools = {
+        sqlRunner: {
+            inputSchema: z.object({ connectionId: z.string().min(1), sql: z.string().min(1) }),
+            execute: async () => assert.fail('Replaying a completed query must not execute it again'),
+        },
+    };
+    const validated = await validateUIMessages({ messages: prepareChatHistory(messages), tools });
+    const prompt = await convertToModelMessages(validated, { tools });
+    const call = prompt.find(message => message.role === 'assistant')?.content;
+    assert.ok(Array.isArray(call) && call[0]?.type === 'tool-call');
+    assert.deepEqual([call[0].toolName, call[0].toolCallId, call[0].input], ['sqlRunner', 'count', input]);
+    const result = prompt.find(message => message.role === 'tool')?.content[0];
+    assert.ok(result?.type === 'tool-result');
+    assert.deepEqual([result.toolCallId, result.output], ['count', { type: 'json', value: output }]);
+    assert.equal(messages[1].parts[0].type, 'tool-sqlRunner');
 });
 
 test('the plain-text reply after a failed save supersedes its draft answer', () => {

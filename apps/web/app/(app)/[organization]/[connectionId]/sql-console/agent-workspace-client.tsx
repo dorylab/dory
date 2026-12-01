@@ -2,7 +2,7 @@
 
 import { useReportUpdates } from '@/components/work-documents/report-update-context';
 import { buildAgentRunHandoffPrompt } from '@/lib/agent-runs/handoff-prompt';
-import { chartStateRevisionAtom, chartStatesByKeyAtom, viewModesByTabAtom } from './components/result-table/components/charts/stores/chart-state.atoms';
+import { chartStateRevisionAtom, chartStatesByKeyAtom, resultChartStateKey, viewModesByTabAtom } from './components/result-table/components/charts/stores/chart-state.atoms';
 import { upsertActiveSetAtom } from './components/result-table/stores/active-set.atoms';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
@@ -809,7 +809,7 @@ export default function AgentWorkspaceClient({
                                 setResult({ tabId, sessionId: result.sessionId, activeSet: result.setIndex, userPicked: true });
                                 markQueryHistoryRestoredSession(tabId, result.sessionId);
                                 notifySqlConsoleResultDataUpdated();
-                                const key = `tab:${tabId}:set:${result.setIndex}`;
+                                const key = resultChartStateKey(tabId, result.sessionId, result.setIndex);
                                 if (chart) {
                                     setCharts(previous => ({ ...previous, [key]: chart }));
                                     setChartRevision(previous => ({ ...previous, [key]: (previous[key] ?? 0) + 1 }));

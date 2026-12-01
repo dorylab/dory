@@ -79,42 +79,49 @@ export function ChartCanvas(props: {
 
     const histogramData = React.useMemo(
         () =>
-            aggregated.data.map(datum => {
-                const total = aggregated.series.reduce((sum, series) => sum + (toFiniteNumber(datum[series.key]) ?? 0), 0);
-                return {
-                    ...datum,
-                    __histValue: total,
-                };
-            }),
-        [aggregated.data, aggregated.series],
+            chartType !== 'histogram'
+                ? []
+                : aggregated.data.map(datum => {
+                      const total = aggregated.series.reduce((sum, series) => sum + (toFiniteNumber(datum[series.key]) ?? 0), 0);
+                      return {
+                          ...datum,
+                          __histValue: total,
+                      };
+                  }),
+        [chartType, aggregated.data, aggregated.series],
     );
 
     const pieData = React.useMemo(
         () =>
-            aggregated.data
-                .map(datum => {
-                    const total = aggregated.series.reduce((sum, series) => sum + (toFiniteNumber(datum[series.key]) ?? 0), 0);
-                    return {
-                        ...datum,
-                        __pieValue: total,
-                    };
-                })
-                .filter(datum => (toFiniteNumber(datum.__pieValue) ?? 0) > 0),
-        [aggregated.data, aggregated.series],
+            chartType !== 'pie'
+                ? []
+                : aggregated.data
+                      .map(datum => {
+                          const total = aggregated.series.reduce((sum, series) => sum + (toFiniteNumber(datum[series.key]) ?? 0), 0);
+                          return {
+                              ...datum,
+                              __pieValue: total,
+                          };
+                      })
+                      .filter(datum => (toFiniteNumber(datum.__pieValue) ?? 0) > 0),
+        [chartType, aggregated.data, aggregated.series],
     );
 
     const categoricalScatter = chartType === 'scatter' && aggregated.data.some(row => chartNumber(row.xLabel) === null);
     const scatterData = React.useMemo(
         () =>
-            aggregated.data.flatMap(datum => {
-                const xValue = categoricalScatter ? String(datum.xLabel ?? '') : chartNumber(datum.xLabel);
-                const yValue = chartNumber(datum[aggregated.series[0]?.key]);
-                return xValue === null || yValue === null ? [] : [{ ...datum, xValue, yValue }];
-            }),
-        [aggregated.data, aggregated.series, categoricalScatter],
+            chartType !== 'scatter'
+                ? []
+                : aggregated.data.flatMap(datum => {
+                      const xValue = categoricalScatter ? String(datum.xLabel ?? '') : chartNumber(datum.xLabel);
+                      const yValue = chartNumber(datum[aggregated.series[0]?.key]);
+                      return xValue === null || yValue === null ? [] : [{ ...datum, xValue, yValue }];
+                  }),
+        [chartType, aggregated.data, aggregated.series, categoricalScatter],
     );
 
     const heatmapStats = React.useMemo(() => {
+        if (chartType !== 'heatmap') return null;
         const values: number[] = [];
         for (const datum of aggregated.data) {
             for (const series of aggregated.series) {
@@ -133,7 +140,7 @@ export function ChartCanvas(props: {
             min: values.reduce((a, b) => Math.min(a, b), Infinity),
             max: values.reduce((a, b) => Math.max(a, b), -Infinity),
         };
-    }, [aggregated.data, aggregated.series]);
+    }, [chartType, aggregated.data, aggregated.series]);
 
     React.useEffect(() => {
         if (!timelineSliderEnabled || !supportsTimeline) {
