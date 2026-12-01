@@ -154,14 +154,19 @@ dedupe_traced_native_binary_copies() {
   fi
 
   local target_arch="${DORY_BUILD_ARCH:-$(uname -m)}"
-  local snowflake_arch
+  local node_arch
   case "${target_arch}" in
-    arm64|aarch64) snowflake_arch="arm64" ;;
-    x64|x86_64|amd64) snowflake_arch="x64" ;;
+    arm64|aarch64) node_arch="arm64" ;;
+    x64|x86_64|amd64) node_arch="x64" ;;
     *) return ;;
   esac
 
-  local snowflake_binary_name="sf_mini_core_0.0.1.darwin-${snowflake_arch}.node"
+  local root_duckdb_library="${OUT_DIR}/node_modules/@duckdb/node-bindings-darwin-${node_arch}/libduckdb.dylib"
+  while IFS= read -r -d '' traced_duckdb_library; do
+    replace_file_with_relative_symlink "${traced_duckdb_library}" "${root_duckdb_library}"
+  done < <(find "${OUT_WEB_NEXT_NODE_MODULES_DIR}" -type f -name libduckdb.dylib -print0)
+
+  local snowflake_binary_name="sf_mini_core_0.0.1.darwin-${node_arch}.node"
   local root_snowflake_binary="${OUT_DIR}/node_modules/snowflake-sdk/dist/lib/minicore/binaries/${snowflake_binary_name}"
   if [[ -f "${root_snowflake_binary}" ]]; then
     while IFS= read -r -d '' traced_snowflake_binary; do
@@ -288,6 +293,12 @@ if [[ -d "${ROOT_DIR}/node_modules/@duckdb" ]]; then
   while IFS= read -r -d '' duckdb_package_dir; do
     copy_node_package_to_standalone "@duckdb/$(basename "${duckdb_package_dir}")"
   done < <(find "${ROOT_DIR}/node_modules/@duckdb" -mindepth 1 -maxdepth 1 -type d -print0)
+fi
+
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  duckdb_library="${OUT_DIR}/node_modules/@duckdb/node-bindings-darwin-$(node -p 'process.arch')/libduckdb.dylib"
+  bash "${SCRIPT_DIR}/build-macos-duckdb.sh" "${duckdb_library}"
+  rm -f "${OUT_WEB_DIR}/public/resources/duckdb/excel.duckdb_extension" "${OUT_WEB_DIR}/public/resources/duckdb/manifest.json"
 fi
 
 copy_node_package_to_standalone "libpg-query"

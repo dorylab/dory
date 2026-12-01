@@ -139,6 +139,12 @@ jobs:
                       ${{ runner.os }}-${{ runner.arch }}-nextjs-${{ hashFiles('yarn.lock') }}-
                       ${{ runner.os }}-${{ runner.arch }}-nextjs-
 
+            - name: Cache DuckDB with built-in Excel
+              uses: actions/cache@v5
+              with:
+                  path: ~/.cache/dory/macos-duckdb
+                  key: macos-duckdb-${{ matrix.runner }}-${{ hashFiles('scripts/build-macos-duckdb.sh', 'yarn.lock') }}
+
             - name: Setup Bun
               uses: oven-sh/setup-bun@v2
               with:
@@ -236,6 +242,13 @@ jobs:
                   yarn run electron:standalone
                   yarn workspace dory run compile
                   yarn workspace dory exec electron-builder --config electron-builder.mjs --mac --${{ matrix.arch }} --publish never
+
+            - name: Verify offline Excel in the signed app
+              shell: bash
+              run: |
+                  apps=(apps/electron/dist/mac*/*.app)
+                  codesign --verify --deep --strict "${apps[0]}"
+                  node scripts/check-macos-duckdb.mjs "${apps[0]}/Contents/Resources/standalone"
 
             - name: Upload workflow artifact
               uses: actions/upload-artifact@v7
