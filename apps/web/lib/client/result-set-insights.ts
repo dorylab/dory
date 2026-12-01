@@ -253,6 +253,8 @@ function labelForChart(chart: ResultSetStatsV1['summary']['recommendedChart'] | 
             return t('Insights.Charts.Pie');
         case 'metric':
             return t('Insights.Charts.Metric');
+        case 'histogram':
+            return t('Insights.Charts.Histogram');
         case 'scatter':
             return t('Insights.Charts.Scatter');
         default:

@@ -11,6 +11,7 @@ const inputSchema = z.object({
     yKey: z.string().min(1),
     groupKey: z.string().nullable().optional(),
     chartType: z.string().nullable().optional(),
+    timeAxis: z.boolean().optional(),
     filters: resultSetOperationsSchema.filters,
     search: resultSetOperationsSchema.search,
 });
@@ -52,6 +53,7 @@ export const resultSetChartReadAction = defineWebAction({
             yKey: input.yKey,
             groupKey: input.groupKey,
             chartType: input.chartType,
+            timeAxis: input.timeAxis,
             filters: input.filters,
             search: input.search,
         }),

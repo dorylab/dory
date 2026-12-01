@@ -287,3 +287,69 @@ test('an undo-only result stays retained after deletion and is released when the
         await f.close();
     }
 });
+
+test('10,000 retained log rows aggregate into chronological buckets across the filtered range', async () => {
+    const f = await reportRetentionFixture();
+    try {
+        const origin = Date.UTC(2026, 2, 1);
+        const rows = Array.from({ length: 10000 }, (_, id) => ({
+            id,
+            timestamp: new Date(origin + (9999 - id) * 60000).toISOString(),
+            duration_ms: id % 2 ? 30 : 10,
+            level: id % 4 < 2 ? 'info' : 'warn',
+        }));
+        const saved = await f.results.persistQueryResultSet({
+            organizationId: 'org',
+            userId: 'alice',
+            sessionId: 'logs',
+            sessionSqlText: 'SELECT * FROM logs',
+            resultSet: {
+                sessionId: 'logs',
+                setIndex: 0,
+                status: 'success',
+                sqlText: 'SELECT * FROM logs',
+                rowCount: rows.length,
+                columns: Object.keys(rows[0]).map(name => ({ name, type: name === 'duration_ms' || name === 'id' ? 'INTEGER' : 'TEXT' })),
+            },
+            rows,
+        });
+        const input = {
+            organizationId: 'org',
+            userId: 'alice',
+            resultSetId: saved.resultSetId,
+            chartType: 'line',
+            xKey: 'timestamp',
+            yKey: 'avg:duration_ms',
+            timeAxis: true,
+            search: { text: 'warn', columns: ['level'] },
+            filters: [{ col: 'id', kind: 'number' as const, op: 'ge' as const, value: '1000' }],
+        };
+        const result = await f.results.readChart(input);
+        const times = result.data.map(row => Date.parse(String(row.xLabel)));
+        assert.ok(times.length > 1 && times.length <= 30);
+        assert.deepEqual(
+            times,
+            [...times].sort((a, b) => a - b),
+        );
+        const matching = rows.filter(row => row.id >= 1000 && row.level === 'warn');
+        const expected = times.map(() => ({ sum: 0, count: 0 }));
+        for (const row of matching) {
+            const bucket = times.findLastIndex(time => time <= Date.parse(row.timestamp));
+            assert.ok(bucket >= 0);
+            expected[bucket].sum += row.duration_ms;
+            expected[bucket].count++;
+        }
+        assert.deepEqual(
+            result.data.map(row => Number(row.__value__)),
+            expected.map(({ sum, count }) => sum / count),
+        );
+        const counts = await f.results.readChart({ ...input, yKey: 'count' });
+        assert.equal(
+            counts.data.reduce((sum, row) => sum + Number(row.__value__), 0),
+            matching.length,
+        );
+        assert.equal((await f.results.readChart({ ...input, search: { text: 'missing', columns: ['level'] } })).data.length, 0);
+    } finally {
+        await f.close();
+    }
+});

@@ -639,7 +639,7 @@ test('reports split beside chat, restore layout, guard edits, and use tabs on na
     await page.getByRole('button', { name: 'Work resources', exact: true }).click();
     await page.getByRole('button', { name: /^Executions/ }).click();
     await expect(page.getByRole('link', { name: 'Agent Run · Payment analysis' })).toHaveCount(1);
-    await expect(page.getByRole('link', { name: 'Agent Run · Payment analysis' })).toHaveAttribute('target', '_blank');
+    await expect(page.getByRole('link', { name: 'Agent Run · Payment analysis' })).not.toHaveAttribute('target', '_blank');
     await expect(page.getByRole('link', { name: 'View Agent Run' })).toHaveCount(0);
     await page
         .getByTestId('agent-resources')
@@ -1897,7 +1897,11 @@ test('work resources prioritize deduplicated outputs and refresh collapsed execu
         queryResultSets: [{ rowCount: 12 }],
         results: [],
     };
-    await page.route('**/api/data-agent', route => route.fulfill({ json: { connections: [], models: [], sessions: [] } }));
+    await page.route('**/api/data-agent', route =>
+        route.fulfill({
+            json: { connections: [], models: [], sessions: [{ id: 'resources-chat', type: 'global', title: 'Revenue', updatedAt: now }] },
+        }),
+    );
     await page.route('**/api/work-documents?*', route => route.fulfill({ json: { documents: [olderReport, report, report] } }));
     await page.route('**/api/chat/session/resources-chat', route =>
         route.fulfill({
@@ -1965,7 +1969,7 @@ test('work resources prioritize deduplicated outputs and refresh collapsed execu
     await expect(cards.nth(0)).toContainText('v5');
     await expect(cards.nth(0)).toContainText('Report · Updated');
     await expect(cards.nth(1)).toContainText('Earlier draft');
-    await expect(cards.nth(1)).toContainText('Draft');
+    await expect(cards.nth(1).getByText('v2', { exact: true })).toBeVisible();
     await expect(cards.nth(2)).toContainText('Revenue trend');
     await expect(cards.nth(2)).toContainText('Chart · 12 rows');
     await expect(outputs.getByRole('button', { name: /Monthly revenue/ })).toContainText('Result Set · 12 rows');
@@ -1978,7 +1982,7 @@ test('work resources prioritize deduplicated outputs and refresh collapsed execu
     await page.screenshot({ path: testInfo.outputPath('resources-outputs-light.png'), animations: 'disabled' });
     await toggle.click();
     await expect(page.getByTestId('resource-queries').getByRole('button')).toHaveCount(4);
-    await expect(executions.getByRole('link', { name: 'Agent Run · Planning only' })).toHaveAttribute('target', '_blank');
+    await expect(executions.getByRole('link', { name: 'Agent Run · Planning only' })).not.toHaveAttribute('target', '_blank');
     await expect(page.getByTestId('resource-queries').getByRole('button').first()).toContainText('SELECT revenue');
     await page.getByRole('button', { name: 'Close resources', exact: true }).click();
     await page.getByText('Toggle theme', { exact: true }).click();

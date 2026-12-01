@@ -173,6 +173,7 @@ export async function saveWorkDraft(
         }
     }
     let sourceChatId: string | undefined;
+    let reportSourceRunId: string | undefined;
     const previousWrite = existing.content.agentWrite;
     const changedVisualIds = draft.visuals
         .filter(
@@ -185,8 +186,10 @@ export async function saveWorkDraft(
     if (input.source === 'agent' && input.runId && input.requestId) {
         const work = await db.works.assertChatTurn({ ...input, workId: input.runId, requestId: input.requestId });
         sourceChatId = typeof work.metadata?.chatId === 'string' ? work.metadata.chatId : undefined;
-        const target = (work.metadata?.chatTurn as { reportTarget?: { documentId: string; chartType?: string; requireChart?: boolean } } | undefined)?.reportTarget;
+        const target = (work.metadata?.chatTurn as { reportTarget?: { documentId: string; sourceRunId?: string; chartType?: string; requireChart?: boolean } } | undefined)
+            ?.reportTarget;
         if (target && target.documentId !== input.documentId) throw new DatabaseError('Update the selected report.', 403);
+        reportSourceRunId = target?.sourceRunId;
         const requirements =
             (work.metadata?.chatTurn as { reportRequirements?: { requireChart?: boolean; chartType?: string; visualTypes?: Array<'chart' | 'metric' | 'table'> } } | undefined)
                 ?.reportRequirements ?? target;
@@ -225,6 +228,11 @@ export async function saveWorkDraft(
         throw new DatabaseError(error instanceof Error ? error.message : 'Invalid references.', 400);
     }
     const { ids, visuals } = references;
+    if (reportSourceRunId && draft.status === 'ready') {
+        const results = (await db.artifacts.listByWork({ ...input, workId: reportSourceRunId })).filter(item => item.sourceResultSetId);
+        if (results.length && !results.some(result => ids.includes(result.id)))
+            throw new DatabaseError('Cite a saved result from the source Agent Run before finishing this report.', 400);
+    }
     const newGroupReferences = evidenceGroups
         .flatMap(group => group.references)
         .filter(reference => !existing.content.evidence.some(item => item.artifactId === reference.artifactId));
@@ -405,61 +413,6 @@ export async function saveWorkDraft(
 }
 
 /** Explicit promotion of a historical run; old runs are never migrated automatically. */
-export async function createWorkFromRun(db: DBService, input: Owner & { runId: string }) {
-    await assertDocumentWrite(input);
-    const run = await db.works.getById({ ...input, workId: input.runId });
-    if (!run) throw new DatabaseError('Analysis not found.', 404);
-    const [findings, assets] = await Promise.all([
-        db.works.listFindings({ ...input, workId: input.runId }),
-        db.artifacts.listByWork({ organizationId: input.organizationId, userId: input.userId, workId: input.runId }),
-    ]);
-    const connectionIds = [...new Set(assets.flatMap(asset => (asset.connectionId ? [asset.connectionId] : [])).concat(run.connectionId ? [run.connectionId] : []))];
-    const scope = { connectionIds };
-    const document = await db.workDocuments.create({
-        ...input,
-        title: run.title,
-        chatId: typeof run.metadata?.chatId === 'string' ? run.metadata.chatId : null,
-        creationKey: `promote:${run.workId}`,
-        scope,
-        content: emptyWorkContent(),
-    });
-    if (document.revision > 1) return document;
-    const available = new Set<string>();
-    for (const asset of assets) {
-        try {
-            const artifact = await db.artifacts.get({ organizationId: input.organizationId, userId: input.userId, artifactId: asset.id });
-            if (!artifact.resultSet) continue;
-            const preview = await db.resultSets.readRows({ organizationId: input.organizationId, userId: input.userId, resultSetId: artifact.resultSet.id, limit: 1 });
-            if (preview.dataAvailability !== 'none' && ((preview.rowCount ?? 0) === 0 || preview.rows.length)) available.add(asset.id);
-        } catch {
-            /* Expired evidence is reported as a limitation below. */
-        }
-    }
-    const missing = findings.some(finding => finding.evidence.some(item => !available.has(item.id)));
-    const markdown = findings
-        .map(
-            finding =>
-                `## ${finding.title}\n\n${finding.content ?? ''}\n\n${finding.evidence
-                    .filter(item => available.has(item.id))
-                    .map(item => `[Evidence](dory://evidence/${item.id})`)
-                    .join(' ')}`,
-        )
-        .join('\n\n');
-    return saveWorkDraft(db, {
-        ...input,
-        documentId: document.id,
-        expectedRevision: 1,
-        runId: run.workId,
-        source: 'user',
-        draft: {
-            title: document.title,
-            markdown: (missing ? '> Some original evidence is no longer available. Re-run the analysis before relying on these findings.\n\n' : '') + markdown,
-            visuals: [],
-            status: missing || run.status !== 'completed' || !findings.length ? 'draft' : 'ready',
-        },
-    });
-}
-
 export async function patchWorkDocument(
     db: DBService,
     input: Owner & {
