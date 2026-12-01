@@ -14,8 +14,11 @@ export type AttachmentTable = {
 const literal = (value: string) => `'${value.replace(/'/g, "''")}'`;
 const identifier = (value: string) => `"${value.replace(/"/g, '""')}"`;
 
-/** Only signed, build-provisioned extensions are loaded. Never INSTALL at runtime. */
+/** Use the linked desktop extension or the signed extension provisioned at build time. */
 async function loadExcel(connection: DuckDBConnection) {
+    const loaded = await connection.runAndReadAll("SELECT 1 FROM duckdb_extensions() WHERE extension_name = 'excel' AND loaded");
+    if (loaded.currentRowCount > 0) return;
+
     const candidates = [
         path.resolve(process.cwd(), 'public/resources/duckdb/excel.duckdb_extension'),
         path.resolve(process.cwd(), 'apps/web/public/resources/duckdb/excel.duckdb_extension'),
