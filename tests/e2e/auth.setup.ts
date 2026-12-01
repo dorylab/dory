@@ -3,7 +3,7 @@ import { expect, test as setup } from '@playwright/test';
 setup.setTimeout(process.env.CI ? 120_000 : 60_000);
 
 function isLandingUrl(url: string) {
-    return /\/[^/]+\/work$/.test(new URL(url).pathname);
+    return /\/[^/]+\/connections$/.test(new URL(url).pathname);
 }
 
 setup('authenticate demo user', async ({ page, context }) => {
@@ -33,7 +33,7 @@ setup('authenticate demo user', async ({ page, context }) => {
         await expect(demoButton).toBeEnabled({ timeout: 20_000 });
 
         const navigation = page
-            .waitForURL(/\/[^/]+\/work$/, { timeout: 30_000, waitUntil: 'domcontentloaded' })
+            .waitForURL(/\/[^/]+\/connections$/, { timeout: 30_000, waitUntil: 'domcontentloaded' })
             .then(() => true)
             .catch(() => false);
         await demoButton.click();
@@ -43,7 +43,7 @@ setup('authenticate demo user', async ({ page, context }) => {
         }
 
         if (attempt === 3) {
-            throw new Error('Demo sign-in did not navigate to the default workspace page after 3 attempts.');
+            throw new Error('Demo sign-in did not navigate to the data sources page after 3 attempts.');
         }
     }
 

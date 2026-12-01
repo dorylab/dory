@@ -11,7 +11,8 @@ for (const [locale, messages] of Object.entries({ en, zh, ja, es })) {
         await page.route('**/api/data-agent', route => route.fulfill({ json: { connections: [], models: [], sessions: [] } }));
         await page.route('**/api/work-documents?*', route => route.fulfill({ json: { documents: [] } }));
         await page.goto('/');
-        await page.waitForURL(/\/[^/]+\/work$/);
+        await page.waitForURL(/\/[^/]+\/connections$/);
+        await expect(page.getByRole('heading', { level: 1, name: messages.Connections.title })).toBeVisible();
         const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
         await page.goto(`/${organization}/reports`);
         const navigation = page
@@ -29,7 +30,7 @@ for (const [locale, messages] of Object.entries({ en, zh, ja, es })) {
         await expect(navigation.getByRole('link', { name: messages.AppSidebar.Reports, exact: true })).toHaveAttribute('data-active', 'true');
         await expect(page.getByPlaceholder(messages.WorkDocuments.Search)).toBeVisible();
         if (locale === 'zh') await page.screenshot({ path: testInfo.outputPath('reports-navigation-zh.png'), fullPage: true });
-        await expect(page.getByRole('option', { name: messages.WorkDocuments.AllSources, exact: true })).toHaveCount(1);
+        await expect(page.getByRole('combobox', { name: messages.WorkDocuments.Scope, exact: true })).toHaveText(messages.WorkDocuments.AllSources);
         await page.getByRole('button', { name: messages.Connections['All Connections'], exact: true }).click();
         await page.getByRole('menuitem', { name: messages.Connections['All Connections'], exact: true }).click();
         await page.waitForURL(`**/${organization}/work`);
@@ -43,7 +44,7 @@ for (const [locale, messages] of Object.entries({ en, zh, ja, es })) {
 
 test.describe('new guest default', () => {
     test.use({ storageState: { cookies: [], origins: [] } });
-    test('new guests open Work on first entry, recovery and repeated entry', async ({ page, context }) => {
+    test('new guests open data sources on first entry, recovery and repeated entry', async ({ page, context }) => {
         await page.goto('/sign-in');
         const origin = new URL(page.url()).origin;
         const signIn = await page.request.post('/api/auth/sign-in/anonymous', { headers: { Origin: origin }, data: {} });
@@ -57,15 +58,15 @@ test.describe('new guest default', () => {
         await page.waitForURL(`**/${organizationSlug}/reports`);
         for (const path of ['/', `/${organizationSlug}`]) {
             await page.goto(path);
-            await page.waitForURL(`**/${organizationSlug}/work`);
-            await expect(page.getByTestId('data-agent')).toBeVisible();
+            await page.waitForURL(`**/${organizationSlug}/connections`);
+            await expect(page.getByRole('heading', { level: 1, name: en.Connections.title })).toBeVisible();
         }
     });
 });
 
 test('legacy Work links preserve conversation, report and repeated query parameters', async ({ page }) => {
     await page.goto('/');
-    await page.waitForURL(/\/[^/]+\/work$/);
+    await page.waitForURL(/\/[^/]+\/connections$/);
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
     const query = 'chat=saved-chat&document=saved-report&revision=2&sources=one%2Ctwo&tag=a&tag=b';
     const response = await page.request.get(`/${organization}/data-agent?${query}`, { maxRedirects: 0 });
@@ -77,7 +78,7 @@ test('legacy Work links preserve conversation, report and repeated query paramet
 
 test('removed works URLs return 404 without a compatibility redirect', async ({ page }) => {
     await page.goto('/');
-    await page.waitForURL(/\/[^/]+\/work$/);
+    await page.waitForURL(/\/[^/]+\/connections$/);
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
     for (const path of ['works', 'works/old-report']) {
         const response = await page.request.get(`/${organization}/${path}`, { maxRedirects: 0 });
