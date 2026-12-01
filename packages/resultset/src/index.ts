@@ -5,8 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 
-import pl from 'nodejs-polars';
-
 import { writeDataStreamToArrowIpcFile, type DataStream } from '@dory/data-plane';
 
 export type ResultSetLogicalType = 'string' | 'number' | 'boolean' | 'date' | 'datetime' | 'json' | 'binary' | 'unknown';
@@ -197,6 +195,7 @@ export class ParquetResultSetDataWriter implements ResultSetDataWriter {
             const writeResult = await writeDataStreamToArrowIpcFile(input.dataStream, arrowPath);
             if (!input.dataStream.schema.fields.length) return null;
 
+            const { default: pl } = await import('nodejs-polars');
             await mkdir(dataDir, { recursive: true });
             let byteSize = 0;
             const offsets = writeResult.rowCount === 0 ? [0] : Array.from({ length: Math.ceil(writeResult.rowCount / partRows) }, (_, index) => index * partRows);

@@ -1,7 +1,13 @@
 import type { NextConfig } from 'next';
+import { PHASE_PRODUCTION_BUILD } from 'next/constants';
 import createNextIntlPlugin from 'next-intl/plugin';
 import MonacoWebpackPlugin from 'monaco-editor-webpack-plugin';
-import path from 'path';
+import { randomUUID } from 'node:crypto';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { mkdir, rename, rm } from 'node:fs/promises';
+import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
+import path from 'node:path';
 
 const withNextIntl = createNextIntlPlugin('./i18n/request.ts');
 const isProductionBuild = process.env.NODE_ENV === 'production';
@@ -19,7 +25,15 @@ const desktopRuntimeAliases: Record<string, string> = isDesktopRuntime
               './app/(app)/[organization]/connections/components/forms/tls/certificate-field.desktop.tsx',
       }
     : {};
-const desktopRuntimeWebpackAliases = Object.fromEntries(Object.entries(desktopRuntimeAliases).map(([key, value]) => [key, path.resolve(__dirname, value)]));
+// Vercel's Linux Node runtime uses glibc. Local build checks use the host binding.
+const polarsPlatformPackage = `nodejs-polars-${process.platform}-${process.arch}${process.platform === 'linux' ? '-gnu' : ''}`;
+
+const usePackedPolars = isVercelDeployment && isProductionBuild;
+const runtimeAliases = { ...desktopRuntimeAliases };
+if (usePackedPolars) {
+    runtimeAliases[polarsPlatformPackage] = './lib/server/vercel-polars-binding.cjs';
+}
+const runtimeWebpackAliases = Object.fromEntries(Object.entries(runtimeAliases).map(([key, value]) => [key, path.resolve(__dirname, value)]));
 
 type NextWebpackConfigShape = {
     resolve: {
@@ -63,7 +77,16 @@ const nextConfig = {
         '@dory/ui',
         '@dory/web-utils',
     ],
-    serverExternalPackages: ['@duckdb/node-api', '@electric-sql/pglite', 'nodejs-polars', 'pino', 'better-sqlite3', 'electron', 'libpg-query', 'snowflake-sdk'],
+    serverExternalPackages: [
+        '@duckdb/node-api',
+        '@electric-sql/pglite',
+        ...(usePackedPolars ? [] : ['nodejs-polars']),
+        'pino',
+        'better-sqlite3',
+        'electron',
+        'libpg-query',
+        'snowflake-sdk',
+    ],
     outputFileTracingRoot: path.join(__dirname, '../../'),
     outputFileTracingIncludes: {
         '/*': [
@@ -71,7 +94,7 @@ const nextConfig = {
             './public/resources/demo.sqlite',
             './public/resources/demo.duckdb',
             './public/resources/duckdb/**/*',
-            '../../node_modules/@duckdb/node-bindings-*/**/*',
+            isVercelDeployment ? `../../node_modules/@duckdb/node-bindings-${process.platform}-${process.arch}/**/*` : '../../node_modules/@duckdb/node-bindings-*/**/*',
             '../../packages/database/src/pglite/migrations.json',
             '../../packages/database/src/postgres/migrations/**/*',
             '../../packages/database/src/pglite/migrations/**/*',
@@ -80,10 +103,14 @@ const nextConfig = {
             '../../node_modules/async-generator-function/**/*',
             '../../node_modules/generator-function/**/*',
             '../../node_modules/libpg-query/wasm/**/*',
-            '../../node_modules/nodejs-polars/**/*',
-            '../../node_modules/nodejs-polars-*/**/*',
+            ...(usePackedPolars ? [] : ['../../node_modules/nodejs-polars/**/*', '../../node_modules/nodejs-polars-*/**/*']),
         ],
     },
+    outputFileTracingExcludes: isVercelDeployment
+        ? {
+              '/*': ['./localdata/**/*', './dist-scripts/**/*', './public/monaco-editor/**/*', '../../packages/database/src/*/migrations/meta/*_snapshot.json'],
+          }
+        : undefined,
     logging: {
         fetches: {
             fullUrl: true,
@@ -115,11 +142,11 @@ const nextConfig = {
     ],
     skipTrailingSlashRedirect: true,
     turbopack: {
-        resolveAlias: desktopRuntimeAliases,
+        resolveAlias: runtimeAliases,
     },
     webpack(config: NextWebpackConfigShape, options: NextWebpackOptionsShape) {
         config.resolve.alias['jotai'] = path.resolve(__dirname, 'node_modules/jotai');
-        Object.assign(config.resolve.alias, desktopRuntimeWebpackAliases);
+        Object.assign(config.resolve.alias, runtimeWebpackAliases);
         if (options.isServer) {
             config.externals.push('ssh2', 'better-sqlite3', '@duckdb/node-api', 'snowflake-sdk');
         }
@@ -163,5 +190,22 @@ const nextConfig = {
     },
 } satisfies NextConfig;
 
-const withNextIntlConfig = withNextIntl(nextConfig);
-export default withNextIntlConfig;
+async function prepareVercelPolars() {
+    const source = require.resolve(polarsPlatformPackage, { paths: [path.dirname(require.resolve('nodejs-polars'))] });
+    const directory = path.join(__dirname, '.dory-native');
+    await mkdir(directory, { recursive: true });
+    const temporary = path.join(directory, `polars-${randomUUID()}.tmp`);
+    try {
+        await pipeline(createReadStream(source), createGzip({ level: 9 }), createWriteStream(temporary));
+        await rename(temporary, path.join(directory, 'polars.node.gz'));
+    } finally {
+        await rm(temporary, { force: true });
+    }
+}
+
+export default async function config(phase: string) {
+    if (usePackedPolars && phase === PHASE_PRODUCTION_BUILD) {
+        await prepareVercelPolars();
+    }
+    return withNextIntl(nextConfig);
+}
