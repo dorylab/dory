@@ -20,7 +20,7 @@
   <a href="./readme-jp.md">日本語</a>
 </p>
 
-**Dory は、オープンソースの AI ネイティブな SQL クライアントです。人と AI エージェントが一緒にデータを分析するワークスペースとしても使えます。**
+**Dory は、人と AI エージェントが協力してデータを分析するワークスペースです。**
 
 <p align="center">
   <a href="#macos-に-homebrew-でインストールする"><b>🍺 Homebrew でインストール</b></a> ·
@@ -33,6 +33,8 @@
   <a href="./contributing.md"><b>🤝 開発に参加</b></a> ·
   <a href="https://github.com/dorylab/dory"><b>⭐ GitHub でスターを付ける</b></a>
 </p>
+
+アカウントを作成せずに試せます。ログイン画面で **アカウントなしで Dory を試す** を選択してください。
 
 ![Dory の SQL IDE に表示されたデータテーブル、SQL エディター、クエリの実行結果](../public/actions.png)
 
@@ -125,6 +127,15 @@ Dory Desktop はローカルの MCP エンドポイントを提供します。�
 - 分析の再利用に役立つクエリの保存機能
 - クエリの実行履歴とワークスペースの作業状態の保持
 
+### スキーマエクスプローラー
+
+テーブルとその関連を示す対話型の図で、初めて使うデータベースの構造を確認できます。
+
+- 主キー、外部キー、スキーマをまたぐテーブルの関連を表示できます。
+- テーブルの検索やスキーマでの絞り込みができ、すべての列を表示するか、キーだけを表示するかを切り替えられます。
+- 図を自動で配置し、ウィンドウに収まるように調整できます。図からテーブルを直接開くこともできます。
+- スキーマ図全体を PNG または SVG として書き出せます。
+
 ![データベースのテーブル、列、テーブル間の関連を示したスキーマ図](../public/schema-graph.png)
 
 ### 結果セット、フィルター、グラフ
@@ -192,6 +203,8 @@ brew install dorylab/dory/dory
 
 ### Docker で起動する
 
+Docker をインストールした環境で、次のコマンドを実行して Dory Web を起動します。
+
 ```bash
 docker run -d --name dory \
   -p 3000:3000 \
@@ -214,7 +227,11 @@ docker run -d --name dory \
 
 パスワード：`admin`
 
+`DORY_INIT_USER_EMAIL` と `DORY_INIT_USER_PASSWORD` で初期管理者アカウントを設定します。メール認証を有効にするには、`NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION=true` を設定し、`RESEND_API_KEY` と検証済みの送信元アドレスを `EMAIL_FROM` に設定してください。
+
 ### Docker Compose でセルフホストする
+
+Docker Compose でセルフホストすると、Dory は専用の PostgreSQL インスタンスと永続ボリュームを使用します。
 
 ```bash
 cp docker-compose.env.example .env
@@ -224,7 +241,19 @@ docker compose up -d
 
 セルフホストの手順は、[セルフホスティングガイド](https://www.getdory.dev/docs/deploy/self-hosting)を参照してください。
 
-## 🔗 Desktop MCP
+## 🧩 Dory Agent Skill
+
+Codex、ChatGPT、Claude など、Agent Skills に対応したクライアントに Dory スキルをインストールできます。
+
+```bash
+npx skills add https://github.com/dorylab/skills --skill dory
+```
+
+このスキルは、Dory の使いどころや MCP ツールの呼び出し方、SQL・実行結果・分析で得た知見を編集可能なワークスペースに残す方法をエージェントに伝えます。実際のデータベースを利用するには、別途 MCP の設定が必要です。
+
+## 🔗 Dory CLI と MCP
+
+### Desktop MCP
 
 Dory Desktop に組み込まれたローカル MCP を使うと、API トークンを手動でコピーせずに、エージェントから Dory の接続先を利用できます。
 
@@ -265,6 +294,66 @@ Desktop MCP の認可は Dory が自動で管理します。ローカルの MCP 
 
 デスクトップ以外の環境やヘッドレス環境では [`@getdory/cli`](../packages/cli/README.md) を使ってください。設定手順は [Dory MCP ガイド](./mcp.md)にあります。
 
+### CLI、ヘッドレス実行、Web ブリッジ
+
+`@getdory/cli` を使うと、デスクトップアプリを開かずに MCP や Dory Actions を利用できます。stdio または HTTP で単独の MCP サーバーを起動し、`--data desktop` でデスクトップ版のデータを使うことも、既存の Dory Web にブリッジで接続することもできます。
+
+MCP クライアントと Dory を同じマシンで使う場合は、stdio で接続できます。
+
+```bash
+codex mcp add dory -- npx -y @getdory/cli mcp serve --stdio --data standalone
+codex mcp list
+```
+
+```bash
+claude mcp add dory -- npx -y @getdory/cli mcp serve --stdio --data standalone
+claude mcp list
+```
+
+ローカルの HTTP サービスを常時運用する場合は、トークンを発行してサーバーを起動します。
+
+```bash
+npx -y @getdory/cli mcp token create --data standalone --name "local-http"
+
+export DORY_MCP_TOKEN="dory_mcp_..."
+
+npx -y @getdory/cli mcp serve \
+  --http \
+  --host 127.0.0.1 \
+  --port 3318 \
+  --token "$DORY_MCP_TOKEN" \
+  --data standalone
+```
+
+この HTTP サービスに Codex CLI を接続します。
+
+```bash
+codex mcp add \
+  --url http://127.0.0.1:3318/api/mcp \
+  --bearer-token-env-var DORY_MCP_TOKEN \
+  dory
+```
+
+この HTTP サービスに Claude Code を接続します。
+
+```bash
+claude mcp add \
+  --transport http \
+  dory \
+  http://127.0.0.1:3318/api/mcp \
+  --header "Authorization: Bearer $DORY_MCP_TOKEN"
+```
+
+ブリッジを使って既存の Dory Web に接続します。
+
+```bash
+npx -y @getdory/cli mcp login --url https://your-dory-host
+codex mcp add dory-hosted -- npx -y @getdory/cli mcp bridge --url https://your-dory-host
+claude mcp add dory-hosted -- npx -y @getdory/cli mcp bridge --url https://your-dory-host
+```
+
+ヘッドレス実行とストレージの詳細は [CLI ガイド](../packages/cli/README.md) を参照してください。ホストへの接続には、単体の [MCP ブリッジパッケージ](../packages/mcp/README.md) も使えます。
+
 ## 🧠 対応 AI プロバイダー
 
 Dory は AI プロバイダーを切り替えられる構成を採用しています。環境変数を設定するだけで、使うモデルの提供元を変更できます。
@@ -301,6 +390,10 @@ Dory は AI プロバイダーを切り替えられる構成を採用してい�
 - データベースの実行環境を必要とするエージェント開発者
 - ClickHouse の運用チーム
 
+## データの保存先
+
+Dory Desktop では、SQL タブや保存済みクエリなどのワークスペースデータを端末に保存します。Docker Compose でセルフホストした場合、ワークスペースデータはその環境の PostgreSQL に保存されます。AI リクエストは、ワークスペースまたはデプロイ先に設定されたプロバイダーに送信されます。
+
 ## 📄 ライセンス
 
-Apache-2.0
+Dory は [Apache-2.0 ライセンス](../LICENSE)で公開されているオープンソースソフトウェアです。

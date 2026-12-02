@@ -20,7 +20,7 @@
   <a href="./readme-jp.md">日本語</a>
 </p>
 
-**Dory es un cliente SQL de código abierto con IA nativa y un espacio de análisis de datos donde personas y agentes de IA trabajan en equipo.**
+**Dory es un espacio de trabajo para el análisis de datos donde personas y agentes de IA colaboran.**
 
 <p align="center">
   <a href="#instalar-en-macos-con-homebrew"><b>🍺 Instalar con Homebrew</b></a> ·
@@ -33,6 +33,8 @@
   <a href="./contributing.md"><b>🤝 Cómo contribuir</b></a> ·
   <a href="https://github.com/dorylab/dory"><b>⭐ Dar una estrella en GitHub</b></a>
 </p>
+
+Puedes probar Dory sin registrarte. En la pantalla de inicio de sesión, selecciona **Probar Dory sin una cuenta**.
 
 ![Tablas, editor SQL y resultados de una consulta en el IDE de Dory](../public/actions.png)
 
@@ -123,6 +125,15 @@ Dory Desktop ofrece un servicio MCP local que permite a los agentes externos uti
 - Consultas guardadas para reutilizar análisis.
 - Historial de consultas ejecutadas y contexto del espacio de trabajo.
 
+### Explorador de esquemas
+
+Explora bases de datos con un mapa interactivo de tablas y sus relaciones.
+
+- Consulta las claves primarias y foráneas y las relaciones entre esquemas.
+- Busca tablas, filtra por esquema y alterna entre todas las columnas y solo las claves.
+- Organiza el grafo automáticamente, ajústalo a la ventana o abre una tabla desde el mapa.
+- Exporta el diagrama completo como PNG o SVG.
+
 ![Diagrama del esquema con las tablas, sus columnas y las relaciones entre ellas](../public/schema-graph.png)
 
 ### Resultados, filtros y gráficos
@@ -190,6 +201,8 @@ brew install dorylab/dory/dory
 
 ### Ejecutar con Docker
 
+Con Docker instalado, ejecuta este comando para iniciar Dory Web.
+
 ```bash
 docker run -d --name dory \
   -p 3000:3000 \
@@ -212,7 +225,11 @@ Usuario: `admin@getdory.dev`
 
 Contraseña: `admin`
 
+Configura la cuenta de administración inicial con `DORY_INIT_USER_EMAIL` y `DORY_INIT_USER_PASSWORD`. Para activar la verificación por correo, establece `NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION=true` y configura `RESEND_API_KEY` y una dirección de remitente verificada en `EMAIL_FROM`.
+
 ### Alojar Dory en tu servidor con Docker Compose
+
+Docker Compose ejecuta Dory en tu propio servidor con una instancia dedicada de PostgreSQL y volúmenes persistentes.
 
 ```bash
 cp docker-compose.env.example .env
@@ -222,7 +239,19 @@ docker compose up -d
 
 Consulta la [guía de instalación en tu propio servidor](https://www.getdory.dev/docs/deploy/self-hosting) para ver las instrucciones completas.
 
-## 🔗 MCP en Dory Desktop
+## 🧩 Skill de Dory para agentes
+
+Instala la skill de Dory en Codex, ChatGPT, Claude u otro cliente compatible con Agent Skills.
+
+```bash
+npx skills add https://github.com/dorylab/skills --skill dory
+```
+
+La skill indica al agente cuándo usar Dory, cómo llamar a sus herramientas MCP y cómo guardar las consultas SQL, los resultados y las conclusiones en un espacio editable. Configura MCP por separado para dar al agente acceso a las bases de datos.
+
+## 🔗 CLI y MCP de Dory
+
+### MCP en Dory Desktop
 
 Dory Desktop incluye un servicio MCP local que permite a los agentes utilizar tus conexiones de Dory sin copiar manualmente un token de la API.
 
@@ -263,6 +292,66 @@ Dory gestiona automáticamente la autorización de MCP en el escritorio. A trav�
 
 En otros entornos, incluidos los servidores sin interfaz gráfica, utiliza [`@getdory/cli`](../packages/cli/README.md) y sigue la [guía de MCP de Dory](./mcp.md).
 
+### Configuraciones con CLI, sin interfaz gráfica y con puente web
+
+Usa `@getdory/cli` para ejecutar MCP o las acciones de Dory sin abrir la aplicación de escritorio. Puedes iniciar un servidor MCP independiente por stdio o HTTP, usar los datos de escritorio con `--data desktop` o conectarte a una instalación de Dory Web mediante un puente.
+
+Usa stdio cuando el cliente MCP y Dory se ejecuten en el mismo equipo.
+
+```bash
+codex mcp add dory -- npx -y @getdory/cli mcp serve --stdio --data standalone
+codex mcp list
+```
+
+```bash
+claude mcp add dory -- npx -y @getdory/cli mcp serve --stdio --data standalone
+claude mcp list
+```
+
+Para mantener un servicio HTTP local en ejecución, genera un token e inicia el servidor.
+
+```bash
+npx -y @getdory/cli mcp token create --data standalone --name "local-http"
+
+export DORY_MCP_TOKEN="dory_mcp_..."
+
+npx -y @getdory/cli mcp serve \
+  --http \
+  --host 127.0.0.1 \
+  --port 3318 \
+  --token "$DORY_MCP_TOKEN" \
+  --data standalone
+```
+
+Conecta Codex CLI a ese servicio HTTP.
+
+```bash
+codex mcp add \
+  --url http://127.0.0.1:3318/api/mcp \
+  --bearer-token-env-var DORY_MCP_TOKEN \
+  dory
+```
+
+Conecta Claude Code a ese servicio HTTP.
+
+```bash
+claude mcp add \
+  --transport http \
+  dory \
+  http://127.0.0.1:3318/api/mcp \
+  --header "Authorization: Bearer $DORY_MCP_TOKEN"
+```
+
+Usa un puente para conectarte a una instalación de Dory Web.
+
+```bash
+npx -y @getdory/cli mcp login --url https://your-dory-host
+codex mcp add dory-hosted -- npx -y @getdory/cli mcp bridge --url https://your-dory-host
+claude mcp add dory-hosted -- npx -y @getdory/cli mcp bridge --url https://your-dory-host
+```
+
+Consulta la [guía de la CLI](../packages/cli/README.md) para conocer las opciones de almacenamiento y ejecución sin interfaz gráfica, o usa el [paquete independiente del puente MCP](../packages/mcp/README.md).
+
 ## 🧠 Proveedores de IA compatibles
 
 Dory admite varios proveedores de IA. Puedes cambiar de proveedor mediante variables de entorno sin modificar el código.
@@ -299,6 +388,10 @@ Dory admite varios proveedores de IA. Puedes cambiar de proveedor mediante varia
 - Desarrolladores de agentes que necesitan una capa de ejecución para bases de datos
 - Equipos de operaciones de ClickHouse
 
+## Almacenamiento de datos
+
+Dory Desktop guarda en el dispositivo los datos del espacio de trabajo, como las pestañas SQL y las consultas guardadas. Una instalación con Docker Compose guarda esos datos en su base de datos PostgreSQL. Las solicitudes de IA se envían al proveedor configurado para el espacio de trabajo o la instalación.
+
 ## 📄 Licencia
 
-Apache-2.0
+Dory es de código abierto y se distribuye bajo la [licencia Apache-2.0](../LICENSE).
