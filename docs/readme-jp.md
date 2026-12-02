@@ -1,8 +1,38 @@
-# Dory
+<p align="center">
+  <img src="../public/app.png" alt="Dory のロゴ" width="120" />
+</p>
 
-[English](../README.md) · [简体中文](./readme-cn.md) · [Español](./readme-es.md) · [日本語](./readme-jp.md)
+<h1 align="center">Dory</h1>
+
+<p align="center">
+  <a href="https://sourceforge.net/projects/dorystudio/">
+    <img src="https://b.sf-syn.com/badge_img/4073857/oss-rising-star-white?achievement=oss-rising-star" alt="SourceForge Rising Star Award" width="125" />
+  </a>
+  <a href="https://sourceforge.net/projects/dorystudio/">
+    <img src="https://b.sf-syn.com/badge_img/4073857/oss-users-love-us-white" alt="SourceForge Users Love Us Award" width="125" />
+  </a>
+</p>
+
+<p align="center">
+  <a href="../README.md">English</a> ·
+  <a href="./readme-cn.md">简体中文</a> ·
+  <a href="./readme-es.md">Español</a> ·
+  <a href="./readme-jp.md">日本語</a>
+</p>
 
 **Dory は、オープンソースの AI ネイティブな SQL クライアントです。人と AI エージェントが一緒にデータを分析するワークスペースとしても使えます。**
+
+<p align="center">
+  <a href="#macos-に-homebrew-でインストールする"><b>Homebrew でインストール</b></a> ·
+  <a href="https://github.com/dorylab/dory/releases"><b>macOS 版をダウンロード</b></a> ·
+  <a href="https://github.com/dorylab/dory/releases"><b>Windows 版をダウンロード</b></a> ·
+  <a href="#クイックスタート"><b>クイックスタート</b></a> ·
+  <a href="https://www.getdory.dev/docs/deploy/self-hosting"><b>セルフホスティング</b></a> ·
+  <a href="./mcp.md"><b>MCP ガイド</b></a> ·
+  <a href="./github-knowledge-connector.md"><b>GitHub ナレッジコネクター</b></a> ·
+  <a href="./contributing.md"><b>開発に参加</b></a> ·
+  <a href="https://github.com/dorylab/dory"><b>GitHub でスターを付ける</b></a>
+</p>
 
 ![Dory の SQL IDE に表示されたデータテーブル、SQL エディター、クエリの実行結果](../public/actions.png)
 
@@ -126,18 +156,18 @@ Dory はさまざまなデータベースドライバーに対応する SQL ク�
 
 | データベース | 対応状況 |
 | --- | --- |
-| ClickHouse | 専用の運用機能にも対応 |
-| PostgreSQL | 対応 |
-| Neon | 対応 |
-| Supabase | 対応 |
-| Cloudflare D1 | 対応 |
-| MySQL | 対応 |
-| MariaDB | 対応 |
-| SQLite | 対応 |
-| DuckDB | 対応 |
-| SQL Server | 対応 |
-| Oracle | 対応 |
-| Snowflake | 対応 |
+| <img src="../apps/web/public/images/logos/clickhouse.svg" alt="" width="18" height="18" /> ClickHouse | ✅ 専用の運用機能にも対応 |
+| <img src="../apps/web/public/images/logos/postgresql.svg" alt="" width="18" height="18" /> PostgreSQL | ✅ 対応 |
+| <img src="../apps/web/public/images/logos/neon.svg" alt="" width="18" height="18" /> Neon | ✅ 対応 |
+| <img src="../apps/web/public/images/logos/supabase.svg" alt="" width="18" height="18" /> Supabase | ✅ 対応 |
+| <img src="../apps/web/public/images/logos/cloudflare.svg" alt="" width="18" height="18" /> Cloudflare D1 | ✅ 対応 |
+| <img src="../apps/web/public/images/logos/mysql.svg" alt="" width="18" height="18" /> MySQL | ✅ 対応 |
+| <img src="../apps/web/public/images/logos/mariadb.svg" alt="" width="18" height="18" /> MariaDB | ✅ 対応 |
+| <img src="../apps/web/public/images/logos/sqlite.svg" alt="" width="18" height="18" /> SQLite | ✅ 対応 |
+| <img src="../apps/web/public/images/logos/duckdb.svg" alt="" width="18" height="18" /> DuckDB | ✅ 対応 |
+| <img src="../apps/web/public/images/logos/sqlserver.svg" alt="" width="18" height="18" /> SQL Server | ✅ 対応 |
+| <img src="../apps/web/public/images/logos/oracle.svg" alt="" width="18" height="18" /> Oracle | ✅ 対応 |
+| <img src="../apps/web/public/images/logos/snowflake.svg" alt="" width="18" height="18" /> Snowflake | ✅ 対応 |
 
 ### ClickHouse 専用の運用機能
 

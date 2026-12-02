@@ -1,8 +1,38 @@
-# Dory
+<p align="center">
+  <img src="./public/app.png" alt="Dory logo" width="120" />
+</p>
 
-[English](./README.md) · [简体中文](./docs/readme-cn.md) · [Español](./docs/readme-es.md) · [日本語](./docs/readme-jp.md)
+<h1 align="center">Dory</h1>
+
+<p align="center">
+  <a href="https://sourceforge.net/projects/dorystudio/">
+    <img src="https://b.sf-syn.com/badge_img/4073857/oss-rising-star-white?achievement=oss-rising-star" alt="SourceForge Rising Star Award" width="125" />
+  </a>
+  <a href="https://sourceforge.net/projects/dorystudio/">
+    <img src="https://b.sf-syn.com/badge_img/4073857/oss-users-love-us-white" alt="SourceForge Users Love Us Award" width="125" />
+  </a>
+</p>
+
+<p align="center">
+  <a href="./README.md">English</a> ·
+  <a href="./docs/readme-cn.md">简体中文</a> ·
+  <a href="./docs/readme-es.md">Español</a> ·
+  <a href="./docs/readme-jp.md">日本語</a>
+</p>
 
 **Dory is an open-source, AI-native SQL client and an analytics workspace where people and AI agents work together.**
+
+<p align="center">
+  <a href="#install-on-macos-with-homebrew"><b>Install via Homebrew</b></a> ·
+  <a href="https://github.com/dorylab/dory/releases"><b>Download for macOS</b></a> ·
+  <a href="https://github.com/dorylab/dory/releases"><b>Download for Windows</b></a> ·
+  <a href="#quick-start"><b>Quick start</b></a> ·
+  <a href="https://www.getdory.dev/docs/deploy/self-hosting"><b>Self-hosting</b></a> ·
+  <a href="./docs/mcp.md"><b>MCP guide</b></a> ·
+  <a href="./docs/github-knowledge-connector.md"><b>GitHub Knowledge Connector</b></a> ·
+  <a href="./docs/contributing.md"><b>Contributing</b></a> ·
+  <a href="https://github.com/dorylab/dory"><b>Star on GitHub</b></a>
+</p>
 
 ![Dory SQL IDE with database tables, the SQL editor, and query results](./public/actions.png)
 
@@ -124,18 +154,18 @@ Dory works with a range of database drivers and offers additional tools for spec
 
 | Database | Status |
 | --- | --- |
-| ClickHouse | Deep integration |
-| PostgreSQL | Supported |
-| Neon | Supported |
-| Supabase | Supported |
-| Cloudflare D1 | Supported |
-| MySQL | Supported |
-| MariaDB | Supported |
-| SQLite | Supported |
-| DuckDB | Supported |
-| SQL Server | Supported |
-| Oracle | Supported |
-| Snowflake | Supported |
+| <img src="./apps/web/public/images/logos/clickhouse.svg" alt="" width="18" height="18" /> ClickHouse | ✅ Deep integration |
+| <img src="./apps/web/public/images/logos/postgresql.svg" alt="" width="18" height="18" /> PostgreSQL | ✅ Supported |
+| <img src="./apps/web/public/images/logos/neon.svg" alt="" width="18" height="18" /> Neon | ✅ Supported |
+| <img src="./apps/web/public/images/logos/supabase.svg" alt="" width="18" height="18" /> Supabase | ✅ Supported |
+| <img src="./apps/web/public/images/logos/cloudflare.svg" alt="" width="18" height="18" /> Cloudflare D1 | ✅ Supported |
+| <img src="./apps/web/public/images/logos/mysql.svg" alt="" width="18" height="18" /> MySQL | ✅ Supported |
+| <img src="./apps/web/public/images/logos/mariadb.svg" alt="" width="18" height="18" /> MariaDB | ✅ Supported |
+| <img src="./apps/web/public/images/logos/sqlite.svg" alt="" width="18" height="18" /> SQLite | ✅ Supported |
+| <img src="./apps/web/public/images/logos/duckdb.svg" alt="" width="18" height="18" /> DuckDB | ✅ Supported |
+| <img src="./apps/web/public/images/logos/sqlserver.svg" alt="" width="18" height="18" /> SQL Server | ✅ Supported |
+| <img src="./apps/web/public/images/logos/oracle.svg" alt="" width="18" height="18" /> Oracle | ✅ Supported |
+| <img src="./apps/web/public/images/logos/snowflake.svg" alt="" width="18" height="18" /> Snowflake | ✅ Supported |
 
 ### ClickHouse integration
 
