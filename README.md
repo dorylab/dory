@@ -15,9 +15,9 @@
 
 Ask an agent to query your database and write a report using your team’s metric definitions. Want to check a number? Open the SQL and results behind a chart, adjust the query, run it again, and update the same report.
 
-[Download Dory Desktop](https://github.com/dorylab/dory/releases) · [📦 Quick start](#quick-start) · [🔗 Connect Codex or Claude Code](#connect-an-external-agent) · [🏠 Self-hosting](https://www.getdory.dev/docs/deploy/self-hosting)
+[Try Dory online](https://app.getdory.dev/sign-in) · [Download Dory Desktop](https://github.com/dorylab/dory/releases) · [📦 Quick start](#quick-start) · [🔗 Connect Codex or Claude Code](#connect-an-external-agent) · [🏠 Self-hosting](https://www.getdory.dev/docs/deploy/self-hosting)
 
-You can [try Dory in your browser](https://app.getdory.dev/sign-in) without signing up. On the sign-in page, select **Try Dory without an account**.
+No sign-up is required. On the sign-in page, select **Try Dory without an account**.
 
 ## 🎯 Which domains had the most distinct posts in the Hacker News top ten?
 
@@ -65,13 +65,20 @@ Run your first query in the SQL workspace, or choose a data source in Work and a
 
 ### Supported databases
 
-| Type | Databases and services |
+| Database | Status |
 | --- | --- |
-| PostgreSQL and hosted services | <img src="./apps/web/public/images/logos/postgresql.svg" alt="" width="18" height="18" /> PostgreSQL ✅<br><img src="./apps/web/public/images/logos/neon.svg" alt="" width="18" height="18" /> Neon ✅<br><img src="./apps/web/public/images/logos/supabase.svg" alt="" width="18" height="18" /> Supabase ✅ |
-| MySQL family | <img src="./apps/web/public/images/logos/mysql.svg" alt="" width="18" height="18" /> MySQL ✅<br><img src="./apps/web/public/images/logos/mariadb.svg" alt="" width="18" height="18" /> MariaDB ✅ |
-| Analytical databases and data warehouses | <img src="./apps/web/public/images/logos/clickhouse.svg" alt="" width="18" height="18" /> ClickHouse ✅ (deep integration)<br><img src="./apps/web/public/images/logos/duckdb.svg" alt="" width="18" height="18" /> DuckDB ✅<br><img src="./apps/web/public/images/logos/snowflake.svg" alt="" width="18" height="18" /> Snowflake ✅ |
-| SQLite and hosted services | <img src="./apps/web/public/images/logos/sqlite.svg" alt="" width="18" height="18" /> SQLite ✅<br><img src="./apps/web/public/images/logos/cloudflare.svg" alt="" width="18" height="18" /> Cloudflare D1 ✅ |
-| Other relational databases | <img src="./apps/web/public/images/logos/sqlserver.svg" alt="" width="18" height="18" /> SQL Server ✅<br><img src="./apps/web/public/images/logos/oracle.svg" alt="" width="18" height="18" /> Oracle ✅ |
+| <img src="./apps/web/public/images/logos/clickhouse.svg" alt="" width="18" height="18" /> ClickHouse | ✅ Deep integration |
+| <img src="./apps/web/public/images/logos/postgresql.svg" alt="" width="18" height="18" /> PostgreSQL | ✅ Supported |
+| <img src="./apps/web/public/images/logos/neon.svg" alt="" width="18" height="18" /> Neon | ✅ Supported |
+| <img src="./apps/web/public/images/logos/supabase.svg" alt="" width="18" height="18" /> Supabase | ✅ Supported |
+| <img src="./apps/web/public/images/logos/cloudflare.svg" alt="" width="18" height="18" /> Cloudflare D1 | ✅ Supported |
+| <img src="./apps/web/public/images/logos/mysql.svg" alt="" width="18" height="18" /> MySQL | ✅ Supported |
+| <img src="./apps/web/public/images/logos/mariadb.svg" alt="" width="18" height="18" /> MariaDB | ✅ Supported |
+| <img src="./apps/web/public/images/logos/sqlite.svg" alt="" width="18" height="18" /> SQLite | ✅ Supported |
+| <img src="./apps/web/public/images/logos/duckdb.svg" alt="" width="18" height="18" /> DuckDB | ✅ Supported |
+| <img src="./apps/web/public/images/logos/sqlserver.svg" alt="" width="18" height="18" /> SQL Server | ✅ Supported |
+| <img src="./apps/web/public/images/logos/oracle.svg" alt="" width="18" height="18" /> Oracle | ✅ Supported |
+| <img src="./apps/web/public/images/logos/snowflake.svg" alt="" width="18" height="18" /> Snowflake | ✅ Supported |
 
 ## ✨ An everyday SQL workspace
 

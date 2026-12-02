@@ -15,9 +15,9 @@
 
 チームで決めた指標の定義に沿って、AI エージェントがデータベースを調べ、レポートを作成します。数字が気になったら、グラフから SQL と実行結果を開いてみてください。集計条件を変えてクエリを再実行し、その結果を同じレポートに反映できます。
 
-[デスクトップ版をダウンロード](https://github.com/dorylab/dory/releases) · [📦 クイックスタート](#クイックスタート) · [🔗 Codex・Claude Code と接続](#外部エージェントとの接続) · [🏠 セルフホスト](https://www.getdory.dev/docs/deploy/self-hosting)
+[オンラインで試す](https://app.getdory.dev/sign-in) · [デスクトップ版をダウンロード](https://github.com/dorylab/dory/releases) · [📦 クイックスタート](#クイックスタート) · [🔗 Codex・Claude Code と接続](#外部エージェントとの接続) · [🏠 セルフホスト](https://www.getdory.dev/docs/deploy/self-hosting)
 
-アカウント登録なしで[ブラウザーから Dory を試せます](https://app.getdory.dev/sign-in)。ログイン画面で「**アカウントなしで Dory を試す**」（英語表示では **Try Dory without an account**）を選んでください。
+アカウント登録なしで試せます。ログイン画面で「**アカウントなしで Dory を試す**」（英語表示では **Try Dory without an account**）を選んでください。
 
 ## 🎯 Hacker News のトップ 10 に入った投稿が最も多いドメインは？
 
@@ -65,13 +65,20 @@ brew install dorylab/dory/dory
 
 ### 対応データベース
 
-| 種類 | データベース・サービス |
+| データベース | 対応状況 |
 | --- | --- |
-| PostgreSQL とホスティングサービス | <img src="../apps/web/public/images/logos/postgresql.svg" alt="" width="18" height="18" /> PostgreSQL ✅<br><img src="../apps/web/public/images/logos/neon.svg" alt="" width="18" height="18" /> Neon ✅<br><img src="../apps/web/public/images/logos/supabase.svg" alt="" width="18" height="18" /> Supabase ✅ |
-| MySQL 系 | <img src="../apps/web/public/images/logos/mysql.svg" alt="" width="18" height="18" /> MySQL ✅<br><img src="../apps/web/public/images/logos/mariadb.svg" alt="" width="18" height="18" /> MariaDB ✅ |
-| 分析用データベースとデータウェアハウス | <img src="../apps/web/public/images/logos/clickhouse.svg" alt="" width="18" height="18" /> ClickHouse ✅ (高度な統合)<br><img src="../apps/web/public/images/logos/duckdb.svg" alt="" width="18" height="18" /> DuckDB ✅<br><img src="../apps/web/public/images/logos/snowflake.svg" alt="" width="18" height="18" /> Snowflake ✅ |
-| SQLite とホスティングサービス | <img src="../apps/web/public/images/logos/sqlite.svg" alt="" width="18" height="18" /> SQLite ✅<br><img src="../apps/web/public/images/logos/cloudflare.svg" alt="" width="18" height="18" /> Cloudflare D1 ✅ |
-| その他のリレーショナルデータベース | <img src="../apps/web/public/images/logos/sqlserver.svg" alt="" width="18" height="18" /> SQL Server ✅<br><img src="../apps/web/public/images/logos/oracle.svg" alt="" width="18" height="18" /> Oracle ✅ |
+| <img src="../apps/web/public/images/logos/clickhouse.svg" alt="" width="18" height="18" /> ClickHouse | ✅ 専用の運用機能にも対応 |
+| <img src="../apps/web/public/images/logos/postgresql.svg" alt="" width="18" height="18" /> PostgreSQL | ✅ 対応 |
+| <img src="../apps/web/public/images/logos/neon.svg" alt="" width="18" height="18" /> Neon | ✅ 対応 |
+| <img src="../apps/web/public/images/logos/supabase.svg" alt="" width="18" height="18" /> Supabase | ✅ 対応 |
+| <img src="../apps/web/public/images/logos/cloudflare.svg" alt="" width="18" height="18" /> Cloudflare D1 | ✅ 対応 |
+| <img src="../apps/web/public/images/logos/mysql.svg" alt="" width="18" height="18" /> MySQL | ✅ 対応 |
+| <img src="../apps/web/public/images/logos/mariadb.svg" alt="" width="18" height="18" /> MariaDB | ✅ 対応 |
+| <img src="../apps/web/public/images/logos/sqlite.svg" alt="" width="18" height="18" /> SQLite | ✅ 対応 |
+| <img src="../apps/web/public/images/logos/duckdb.svg" alt="" width="18" height="18" /> DuckDB | ✅ 対応 |
+| <img src="../apps/web/public/images/logos/sqlserver.svg" alt="" width="18" height="18" /> SQL Server | ✅ 対応 |
+| <img src="../apps/web/public/images/logos/oracle.svg" alt="" width="18" height="18" /> Oracle | ✅ 対応 |
+| <img src="../apps/web/public/images/logos/snowflake.svg" alt="" width="18" height="18" /> Snowflake | ✅ 対応 |
 
 ## ✨ 日常の SQL ワークスペース
 
