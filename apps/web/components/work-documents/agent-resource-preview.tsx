@@ -129,7 +129,7 @@ export function AgentArtifactPreview({ artifactId, page, onPageChange }: { artif
                                         readChart: (state, signal) =>
                                             executeActionClient(
                                                 'resultSet.chart.read',
-                                                { resultSetId, xKey: state.xKey, yKey: state.yKey, groupKey: state.groupKey, chartType: state.chartType },
+                                                { resultSetId, xKey: state.xKey, yKey: state.yKey, groupKey: state.groupKey, chartType: state.chartType, timeAxis: state.timeAxis },
                                                 { organizationId, signal },
                                             ),
                                     }}

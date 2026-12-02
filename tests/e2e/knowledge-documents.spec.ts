@@ -314,9 +314,13 @@ test('creates the first knowledge base from an empty directory', async ({ page, 
     });
     try {
         await page.goto('/' + organization + '/knowledge');
-        await expect(page.getByText('Create your first knowledge base')).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Give Dory context for your business' })).toBeVisible();
         await page.getByRole('button', { name: 'New knowledge base' }).click();
         const form = page.getByRole('dialog', { name: 'New knowledge base' });
+        await expect(form).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('button', { name: 'New knowledge base' })).toBeFocused();
+        await page.getByRole('button', { name: 'Create knowledge base', exact: true }).click();
         await form.getByPlaceholder('Commerce').fill(name);
         await form.getByRole('checkbox').first().check();
         await form.getByRole('button', { name: 'Create knowledge base' }).click();

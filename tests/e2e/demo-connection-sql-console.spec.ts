@@ -1,8 +1,8 @@
-import { openDataSources } from './helpers/navigation';
+import { dismissFirstVisitAlbum, openDataSources } from './helpers/navigation';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
-import { expect, type Locator, type Response } from '@playwright/test';
+import { expect, type Locator } from '@playwright/test';
 
 import { formatBytes } from '../../apps/web/app/(app)/[organization]/[connectionId]/sql-console/components/result-table/utils/format';
 
@@ -13,9 +13,8 @@ const CINEMATIC_MODE = process.env.E2E_DEMO_CINEMATIC === '1';
 const STEP_PAUSE_MS = Number(process.env.E2E_DEMO_STEP_PAUSE_MS ?? (CINEMATIC_MODE ? '900' : '0'));
 const SHORT_PAUSE_MS = Number(process.env.E2E_DEMO_SHORT_PAUSE_MS ?? (CINEMATIC_MODE ? '350' : '0'));
 const FOCUS_TRANSITION_MS = Number(process.env.E2E_DEMO_FOCUS_TRANSITION_MS ?? (CINEMATIC_MODE ? '1200' : '0'));
-const QUERY_REQUEST_ATTEMPTS = process.env.CI ? 5 : 3;
 
-const DEMO_CONNECTION_NAME = process.env.E2E_DEMO_CONNECTION_NAME ?? 'Demo Database';
+const DEMO_CONNECTION_NAME = process.env.E2E_DEMO_CONNECTION_NAME ?? 'Hacker News Demo';
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -24,6 +23,7 @@ async function saveShot(page: Parameters<typeof test>[0]['page'], fileName: stri
     await page.screenshot({
         path: path.join(SCREENSHOT_DIR, fileName),
         fullPage: true,
+        caret: 'initial',
     });
 }
 
@@ -168,6 +168,7 @@ async function loginAsDemo(page: Parameters<typeof test>[0]['page']) {
     await shortBeat(page);
     await demoButton.click();
     await openDataSources(page);
+    await dismissFirstVisitAlbum(page);
     await resetFocus(page);
     await beat(page);
     console.log('[demo-flow] login:done');
@@ -195,86 +196,13 @@ async function getConnectionIdFromCard(card: ReturnType<Parameters<typeof test>[
     return card.evaluate(node => node.getAttribute('data-connection-id'));
 }
 
-async function ensureSqlTab(page: Parameters<typeof test>[0]['page'], connectionId: string) {
-    console.log('[demo-flow] sql-tab:check');
-    console.log('[demo-flow] sql-tab:reset-and-bootstrap');
-
-    await page.evaluate(
-        async ({ id }) => {
-            const existingTabsResponse = await fetch('/api/sql-console/tabs', {
-                method: 'GET',
-                headers: {
-                    'X-Connection-ID': id,
-                },
-                credentials: 'include',
-            });
-
-            if (!existingTabsResponse.ok) {
-                throw new Error(`Failed to load SQL tabs: ${existingTabsResponse.status}`);
-            }
-
-            const existingTabsPayload = await existingTabsResponse.json();
-            const existingTabs = Array.isArray(existingTabsPayload?.data) ? existingTabsPayload.data : [];
-
-            for (const tab of existingTabs) {
-                if (!tab?.tabId) continue;
-
-                const deleteResponse = await fetch(`/api/sql-console/tabs?tabId=${encodeURIComponent(tab.tabId)}`, {
-                    method: 'DELETE',
-                    headers: {
-                        'X-Connection-ID': id,
-                    },
-                    credentials: 'include',
-                });
-
-                if (!deleteResponse.ok) {
-                    throw new Error(`Failed to delete SQL tab ${tab.tabId}: ${deleteResponse.status}`);
-                }
-            }
-
-            const tabId = crypto.randomUUID();
-            const response = await fetch('/api/sql-console/tabs', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-Connection-ID': id,
-                },
-                credentials: 'include',
-                body: JSON.stringify({
-                    tabId,
-                    state: {
-                        tabId,
-                        tabType: 'sql',
-                        tabName: 'New Query',
-                        content: '',
-                        status: 'idle',
-                        userId: '',
-                        connectionId: id,
-                        orderIndex: 0,
-                        createdAt: new Date().toISOString(),
-                    },
-                }),
-            });
-
-            if (!response.ok) {
-                throw new Error(`Failed to create SQL tab: ${response.status}`);
-            }
-
-            localStorage.setItem(`sqlconsole:activeTabId:${id}`, tabId);
-        },
-        { id: connectionId },
-    );
-
-    await page.reload();
-    await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(1_000);
-    const runButton = page.locator('[data-testid="run-query"]');
-    await expect(runButton).toHaveCount(1);
-    await expect(runButton).toBeVisible();
-    await expect(runButton).toBeEnabled();
-    await page.waitForFunction(() => typeof window.__DORY_E2E_MONACO__?.setValue === 'function');
-    await beat(page);
-    console.log('[demo-flow] sql-tab:fallback-ready');
+async function ensureSqlTab(page: Parameters<typeof test>[0]['page']) {
+    await page
+        .getByRole('button', { name: /^(New console|Add tab)$/, disabled: false })
+        .first()
+        .click({ timeout: 15000 });
+    await expect(page.getByTestId('run-query').filter({ visible: true })).toBeVisible();
+    await expect(page.locator('.monaco-editor').first()).toBeVisible();
 }
 
 async function setEditorSql(page: Parameters<typeof test>[0]['page'], sql: string) {
@@ -289,48 +217,41 @@ async function runSql(page: Parameters<typeof test>[0]['page'], sql: string, exp
     await setEditorSql(page, sql);
     await page.waitForTimeout(CINEMATIC_MODE ? 900 : 500);
 
-    const runButton = page.locator('[data-testid="run-query"]');
+    const runButton = page.getByTestId('run-query').filter({ visible: true });
     await expect(runButton).toHaveCount(1);
 
-    let response: Response | null = null;
-    for (let attempt = 1; attempt <= QUERY_REQUEST_ATTEMPTS; attempt += 1) {
-        await expect(runButton, `Run button should be enabled before query attempt ${attempt}`).toBeEnabled({
-            timeout: 10_000,
-        });
-
-        const queryResponse = page
-            .waitForResponse(candidate => candidate.url().includes('/api/query') && candidate.request().method() === 'POST', { timeout: 15_000 })
-            .catch(() => null);
-
-        await runButton.click();
-
-        response = await queryResponse;
-        if (response) {
-            break;
-        }
-
-        console.log(`[demo-flow] sql:run-request-missing attempt=${attempt}`);
-        if (attempt < QUERY_REQUEST_ATTEMPTS) {
-            await setEditorSql(page, sql);
-            await page.waitForTimeout(500);
-        }
-    }
-
-    if (!response) {
-        throw new Error(`Query request was not sent after ${QUERY_REQUEST_ATTEMPTS} Run attempts.`);
-    }
-
-    const body = await response.json();
-
-    expect(response.ok()).toBeTruthy();
-    expect(body?.data?.session?.status).toBe(expectedStatus);
+    await expect(runButton).toBeEnabled();
+    // Forward the real stream. Chromium may discard a consumed fetch stream before Network.getResponseBody.
+    const stream = new Promise<string>((resolve, reject) => {
+        void page
+            .route(
+                '**/api/sql-console/query/stream',
+                async route => {
+                    try {
+                        const response = await route.fetch();
+                        const body = await response.text();
+                        await route.fulfill({ response, body });
+                        resolve(body);
+                    } catch (error) {
+                        reject(error);
+                    }
+                },
+                { times: 1 },
+            )
+            .catch(reject);
+    });
+    await runButton.click();
+    const events = (await stream)
+        .trim()
+        .split('\n')
+        .map(line => JSON.parse(line));
+    const data = events.find(event => event.type === 'session-finished')?.payload;
+    expect(data?.session?.status, JSON.stringify(events.at(-1))).toBe(expectedStatus);
     await beat(page, CINEMATIC_MODE ? 1200 : 0);
-    console.log('[demo-flow] sql:done');
-
-    return body;
+    return { data };
 }
 
-test('demo login, SQLite demo connection, SQL console flow, and screenshots', async ({ page, appErrors }) => {
+test('demo login, DuckDB demo connection, SQL console flow, and screenshots', async ({ page, appErrors }) => {
     test.setTimeout(process.env.CI ? 300_000 : 180_000);
 
     await loginAsDemo(page);
@@ -362,44 +283,50 @@ test('demo login, SQLite demo connection, SQL console flow, and screenshots', as
     await resetFocus(page);
     await page.goto(`/${organization}/${connectionId}/sql-console`);
     await installCamera(page);
-    await ensureSqlTab(page, connectionId);
+    await ensureSqlTab(page);
 
-    const dbSchemaResult = await runSql(page, "select 'main' as database_name, sqlite_version() as sqlite_version;");
+    const dbSchemaResult = await runSql(page, 'select current_database() as database_name, version() as duckdb_version;');
     expect(dbSchemaResult?.data?.queryResultSets?.[0]?.rowCount).toBe(1);
-    const resultTable = page.getByTestId('result-table');
+    const resultTable = page.getByTestId('result-table').filter({ has: page.getByRole('tab', { name: 'Overview', exact: true }) });
     await expect(resultTable).toBeVisible();
-    expect(dbSchemaResult?.data?.results?.[0]?.[0]?.database_name).toBe('main');
-    expect(dbSchemaResult?.data?.results?.[0]?.[0]?.sqlite_version).toBeTruthy();
+    expect(dbSchemaResult?.data?.results?.[0]?.[0]?.database_name).toBe('hacker-news-demo');
+    expect(dbSchemaResult?.data?.results?.[0]?.[0]?.duckdb_version).toBeTruthy();
+    await resultTable.getByRole('tab', { name: /^Result 1/ }).click();
     await focusLocator(page, resultTable, { maxScale: 2.8, padding: 0.58 });
-    await expect(resultTable.getByText('main', { exact: true })).toBeVisible();
+    await expect(resultTable.getByText('hacker-news-demo', { exact: true })).toBeVisible();
     await saveShot(page, '05-sql-db-schema.png');
     await resultTable.getByRole('tab', { name: 'Overview' }).click();
     await expect(resultTable.locator('[data-slot="accordion-item"]')).toHaveCount(1);
     await expect(resultTable.locator('[data-slot="accordion-item"]')).toHaveAttribute('data-state', 'closed');
     await resultTable.getByRole('tab', { name: 'Result 1' }).click();
 
-    const userCountResult = await runSql(page, 'select count(*) as user_count from users;');
-    expect(Number(userCountResult?.data?.results?.[0]?.[0]?.user_count)).toBe(100);
+    const snapshotCountResult = await runSql(page, 'select count(distinct snapshot_at) as snapshots from hacker_news.top_rankings;');
+    expect(Number(snapshotCountResult?.data?.results?.[0]?.[0]?.snapshots)).toBe(720);
+    await resultTable.getByRole('tab', { name: /^Result 1/ }).click();
     await focusLocator(page, resultTable, { maxScale: 3.3, padding: 0.5 });
-    await expect(resultTable.getByText('100', { exact: true })).toBeVisible();
-    await saveShot(page, '06-sql-user-count.png');
+    await expect(resultTable.getByText('720', { exact: true })).toBeVisible();
+    await saveShot(page, '06-sql-snapshot-count.png');
 
-    const ordersResult = await runSql(page, 'select order_id, user_id, amount, status from orders order by order_id limit 5;');
-    expect(ordersResult?.data?.queryResultSets?.[0]?.rowCount ?? 0).toBeGreaterThan(0);
+    const rankingsResult = await runSql(
+        page,
+        'select rank, item_id from hacker_news.top_rankings where snapshot_at = (select max(snapshot_at) from hacker_news.top_rankings) order by rank limit 5;',
+    );
+    expect(rankingsResult?.data?.queryResultSets?.[0]?.rowCount ?? 0).toBeGreaterThan(0);
+    await resultTable.getByRole('tab', { name: /^Result 1/ }).click();
     await focusLocator(page, resultTable, { maxScale: 2.4, padding: 0.56 });
     await expect(resultTable).toBeVisible();
-    await saveShot(page, '07-sql-orders-sample.png');
+    await saveShot(page, '07-sql-top-rankings.png');
 
-    const selectionStartCell = resultTable.locator('[data-cell="0@@order_id"]');
-    const selectionEndCell = resultTable.locator('[data-cell="1@@user_id"]');
+    const selectionStartCell = resultTable.locator('[data-cell="0@@rank"]');
+    const selectionEndCell = resultTable.locator('[data-cell="1@@item_id"]');
     await expect(selectionStartCell).toBeVisible();
     await expect(selectionEndCell).toBeVisible();
     await selectionStartCell.click();
     await selectionEndCell.click({ modifiers: ['Shift'] });
+    await expect(selectionStartCell).toHaveClass(/bg-primary\/10/);
     await selectionEndCell.click({ button: 'right' });
     await expect(page.getByRole('menuitem', { name: 'Copy', exact: true })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'View cell', exact: true })).toHaveCount(0);
-    await expect(selectionStartCell).toHaveClass(/bg-primary\/10/);
     await page.keyboard.press('Escape');
 
     const multiResult = await runSql(page, 'select 1 as value union all select 2; select 3 as value union all select 4;');
@@ -408,6 +335,7 @@ test('demo login, SQLite demo connection, SQL console flow, and screenshots', as
     if (!activeResultSet) throw new Error('Expected the second ResultSet metadata payload.');
     expect(activeResultSet.rowCount).toBe(2);
     expect(activeResultSet.byteSize).toBeGreaterThan(0);
+    await resultTable.getByRole('tab', { name: /^Result 2/ }).click();
     await expect(resultTable.getByText('Finished', { exact: true })).toBeVisible();
     await expect(resultTable.getByText(/Shown:/)).toHaveCount(0);
     await expect(resultTable.getByText('2 rows', { exact: true })).toBeVisible();
@@ -426,7 +354,7 @@ test('demo login, SQLite demo connection, SQL console flow, and screenshots', as
         return {
             triggerCursor: trigger ? getComputedStyle(trigger).cursor : null,
             menuCursor: menu ? getComputedStyle(menu).cursor : null,
-            menuRightGap: menuRect ? Math.round(cardRect.right - menuRect.right) : null,
+            menuRightGap: menuRect ? Math.round(cardRect.right - parseFloat(getComputedStyle(card).borderRightWidth) - menuRect.right) : null,
         };
     });
     expect(firstCardCursorAndAlignment).toEqual({ triggerCursor: 'pointer', menuCursor: 'pointer', menuRightGap: 16 });
@@ -459,7 +387,7 @@ test('demo login, SQLite demo connection, SQL console flow, and screenshots', as
     const errorCard = resultTable.locator('[data-slot="accordion-item"]');
     await expect(errorCard).toHaveCount(1);
     await errorCard.getByRole('button').first().click();
-    await expect(errorCard.getByText(/no such table: missing_table_for_overview/i)).toBeVisible();
+    await expect(errorCard.getByText(/missing_table_for_overview does not exist/i)).toBeVisible();
     for (const label of ['Rows', 'Size', 'Storage', 'Created', 'Query duration', 'Expires']) {
         await expect(errorCard.getByText(label, { exact: true })).toHaveCount(0);
     }
@@ -470,7 +398,7 @@ test('demo login, SQLite demo connection, SQL console flow, and screenshots', as
     const restoredErrorCard = resultTable.locator('[data-slot="accordion-item"]');
     await expect(restoredErrorCard).toHaveCount(1);
     await restoredErrorCard.getByRole('button').first().click();
-    await expect(restoredErrorCard.getByText(/no such table: missing_table_for_overview/i)).toBeVisible();
+    await expect(restoredErrorCard.getByText(/missing_table_for_overview does not exist/i)).toBeVisible();
 
     await resetFocus(page);
     const relevantAppErrors = appErrors.filter(

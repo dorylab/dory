@@ -1,4 +1,29 @@
 {
+    "ReleaseAlbum": {
+        "Label": "今回のアップデート",
+        "Previous": "前へ",
+        "Next": "次へ",
+        "Start": "使い始める",
+        "Close": "閉じる",
+        "PlayDemo": "デモを再生",
+        "PauseDemo": "デモを一時停止",
+        "GoTo": "{page} ページ目へ",
+        "Work": {
+            "Title": "Work で質問してみましょう",
+            "Body": "データソースを選び、「先月の売上が下がったのはなぜ？」と質問します。分析に使ったクエリと結果は会話に残ります。",
+            "Image": "売上データを使い、11 月の売上が下がった理由を調べる Work の会話。"
+        },
+        "Report": {
+            "Title": "分析をレポートにまとめる",
+            "Body": "会話の横で下書きを開き、売上の推移を示すグラフと、わかったこと、その根拠となるデータを一緒に編集できます。",
+            "Image": "会話の横に表示されたレポート。月別売上のグラフと、11 月に 20% 減少したという分析結果。"
+        },
+        "Workspace": {
+            "Title": "グラフから SQL を開いて数値を確認",
+            "Body": "グラフのワークスペースを開くと、元のクエリと結果を確認できます。SQL を編集して再実行することもできます。",
+            "Image": "売上データソース、月別売上の SQL、グラフの元データを表示したワークスペース。"
+        }
+    },
     "ReportUpdates": {
         "Title": "レポート更新",
         "Workspace": "レポートワークスペース",
@@ -1726,6 +1751,7 @@
                 "Line": "折れ線グラフ向き",
                 "Pie": "円グラフ向き",
                 "Metric": "メトリック向き",
+                "Histogram": "ヒストグラム",
                 "Scatter": "散布図向き",
                 "Unknown": "探索向き"
             },
@@ -3559,6 +3585,7 @@
                 "Subtitle": "次世代データスタジオ",
                 "Version": "バージョン",
                 "GitHub": "GitHub",
+                "Changelog": "変更履歴",
                 "Footer": "© 2026 Dory Lab"
             },
             "AgentAccess": {
@@ -4184,6 +4211,22 @@
         "ConnectedTo": "接続先",
         "EditNamedModel": "{name}を編集",
         "DeleteNamedModel": "{name}を削除",
+        "Landing": {
+            "DirectoryTitle": "ナレッジベースはまだありません",
+            "DirectoryHint": "作成すると、ここでドキュメントやクエリを閲覧できます。",
+            "Title": "Dory に業務の背景を伝えましょう",
+            "Description": "指標の定義、業務ルール、検証済み SQL をまとめておくと、Dory がデータ分析の際に参照できます。",
+            "SourceRequired": "ナレッジベースを作成するには、データソースを1つ以上接続してください。",
+            "GoToSources": "データソースへ移動",
+            "SharedTitle": "チームで共有するナレッジベースがここに表示されます",
+            "SharedHint": "編集権限のあるチームメンバーに、最初のナレッジベースの作成を依頼してください。",
+            "LoadingSources": "データソースを読み込み中…",
+            "LoadError": "データソースを読み込めませんでした。",
+            "Retry": "再試行",
+            "ExampleLabel": "指標定義の例",
+            "ExampleTitle": "純収益",
+            "ExampleFormula": "純収益 = 支払額 − 返金額"
+        },
         "EmptyTitle": "最初のナレッジを作成",
         "EmptyDescription": "指標、リレーション、ビジネスルール、検証済みクエリを定義し、エージェントがデータを一貫して理解できるようにします。",
         "GenerateFromDataSources": "データソースから生成",

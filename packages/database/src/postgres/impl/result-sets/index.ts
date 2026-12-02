@@ -1,3 +1,4 @@
+import { chartTimeBucketWidth, MAX_TIME_BUCKETS } from '@dory/shared/utils/chart-time-buckets';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -194,6 +195,7 @@ export type ResultSetChartReadInput = ResultSetQueryOperations & {
     yKey: string;
     groupKey?: string | null;
     chartType?: string | null;
+    timeAxis?: boolean;
 };
 
 export type ResultSetExportCreateOutput = {
@@ -2403,16 +2405,41 @@ export class PostgresResultSetsRepository {
                 };
             }
 
-            const xExpr = `COALESCE(CAST(${columnSql(xColumn)} AS VARCHAR), '(empty)')`;
+            const type = normalizeProfileColumnType(xColumn, []);
+            const timeline =
+                (params.chartType === 'line' || params.chartType === 'area' || params.chartType === 'bar') && (params.timeAxis ?? (type === 'date' || type === 'datetime'));
             const groupExpr = groupColumn ? `COALESCE(CAST(${columnSql(groupColumn)} AS VARCHAR), '(empty)')` : null;
-            const selectParts = [`${xExpr} AS xLabel`, `${metric.sql} AS ${quoteIdentifier(metricAlias)}`];
-            const groupParts = [xExpr];
-            if (groupExpr) {
-                selectParts.splice(1, 0, `${groupExpr} AS seriesLabel`);
-                groupParts.push(groupExpr);
+            // Restrict vertex and series counts before rendering. Aggregate the underlying rows
+            // after assigning buckets so averages and distinct counts stay correct.
+            const ctes = [`filtered AS (SELECT * ${fromSql} ${query.whereSql})`];
+            let xExpr = `COALESCE(CAST(${columnSql(xColumn)} AS VARCHAR), '(empty)')`;
+            let validTime = '';
+            let bucketed = false;
+            if (timeline) {
+                const timestamp = `TRY_CAST(${columnSql(xColumn)} AS TIMESTAMPTZ)`;
+                const boundsReader = await connection.runAndReadAll(
+                    `SELECT MIN(epoch_ms(${timestamp})) AS first_ms, MAX(epoch_ms(${timestamp})) AS last_ms, COUNT(DISTINCT ${timestamp}) AS distinct_times ${fromSql}${query.whereSql}`,
+                    query.params as any,
+                );
+                const bounds = boundsReader.getRowObjectsJson()[0];
+                if (bounds?.first_ms == null) return { data: [], series: [], bucketHint: null };
+                const width = chartTimeBucketWidth(Number(bounds.first_ms), Number(bounds.last_ms));
+                bucketed = Number(bounds.distinct_times) > MAX_TIME_BUCKETS;
+                const tick = bucketed ? `make_timestamp_ms((FLOOR(epoch_ms(${timestamp}) / ${width})::BIGINT) * ${width})` : `timezone('UTC', ${timestamp})`;
+                const format = bucketed && width % 86_400_000 === 0 ? '%Y-%m-%d' : '%Y-%m-%dT%H:%M:%S.%fZ';
+                xExpr = `strftime(${tick}, '${format}')`;
+                validTime = `WHERE ${timestamp} IS NOT NULL`;
             }
 
-            const sql = `SELECT ${selectParts.join(', ')}${fromSql}${query.whereSql} GROUP BY ${groupParts.join(', ')} ORDER BY ${quoteIdentifier(metricAlias)} DESC NULLS LAST LIMIT 500`;
+            let seriesSelect = '';
+            if (groupExpr) {
+                ctes.push(`top_series AS (SELECT ${groupExpr} AS label FROM filtered ${validTime} GROUP BY 1 ORDER BY COUNT(*) DESC, label LIMIT 5)`);
+                seriesSelect = `, CASE WHEN ${groupExpr} IN (SELECT label FROM top_series) THEN ${groupExpr} ELSE 'Others' END AS seriesLabel`;
+            }
+            const order = timeline ? 'xLabel' : `${quoteIdentifier(metricAlias)} DESC NULLS LAST`;
+            const sql = `WITH ${ctes.join(', ')}
+                SELECT ${xExpr} AS xLabel${seriesSelect}, ${metric.sql} AS ${quoteIdentifier(metricAlias)}
+                FROM filtered ${validTime} GROUP BY ${groupExpr ? '1, 2' : '1'} ORDER BY ${order} LIMIT 500`;
             const rows = ((await connection.runAndReadAll(sql, query.params as any)).getRowObjectsJson() as Record<string, unknown>[]) ?? [];
             if (!groupExpr) {
                 return {
@@ -2421,7 +2448,7 @@ export class PostgresResultSetsRepository {
                         [metricAlias]: row[metricAlias],
                     })),
                     series: [{ key: metricAlias, label: metric.label }],
-                    bucketHint: rows.length >= 500 ? 'Limited to top 500 groups' : null,
+                    bucketHint: bucketed && rows.length ? `Auto-bucketed to ${rows.length} groups` : rows.length >= 500 ? 'Limited to top 500 groups' : null,
                 };
             }
 
@@ -2441,7 +2468,7 @@ export class PostgresResultSetsRepository {
             return {
                 data: [...dataByX.values()],
                 series: [...series.entries()].map(([key, label]) => ({ key, label })),
-                bucketHint: rows.length >= 500 ? 'Limited to top 500 grouped points' : null,
+                bucketHint: bucketed && dataByX.size ? `Auto-bucketed to ${dataByX.size} groups` : rows.length >= 500 ? 'Limited to top 500 grouped points' : null,
             };
         });
     }

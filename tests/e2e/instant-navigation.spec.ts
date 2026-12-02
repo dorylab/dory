@@ -12,7 +12,7 @@ test.describe('instant workbench navigation', () => {
         await page.goto('/');
         await openDataSources(page);
 
-        const connectionCard = page.getByTestId('connection-card').filter({ hasText: 'Demo Database' }).first();
+        const connectionCard = page.getByTestId('connection-card').filter({ hasText: 'Hacker News Demo' }).first();
         await expect(connectionCard).toBeVisible();
 
         const connectionId = await connectionCard.getAttribute('data-connection-id');

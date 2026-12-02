@@ -48,6 +48,82 @@ test('report tools preserve human edits, validate and retain evidence, reject in
             await assert.rejects(validateAnalysisScope(db, owner, { connectionIds: [], knowledgeMode: 'manual' }), /Select a knowledge/i);
             await assert.rejects(validateAnalysisScope(db, { ...owner, userId: 'outsider' }, { connectionIds: [], connectionMode: 'auto' }), /denied/);
         });
+        await t.test('a failed run can generate one report from its saved count and retry without replacing human edits', async () => {
+            const { getRunReportStatus } = await import('@/lib/server/run-report-generation');
+            const source = await db.works.startChatTurn({ ...owner, requestId: 'count-users', externalSessionId: 'users', title: 'User count' });
+            const target = { ...owner, workId: source.workId };
+            await db.works.finishChatTurn({ ...target, requestId: 'count-users', outcome: 'failed' });
+            const attempt = { status: 'running' as const, requestId: 'promote', expiresAt: Date.now() + 60000 };
+            assert.deepEqual(await getRunReportStatus(db, target), { status: 'idle' });
+            const claim = () => db.works.replaceReportGeneration({ ...target, previous: null, next: attempt });
+            assert.deepEqual((await Promise.all([claim(), claim()])).sort(), [false, true]);
+            assert.equal(await db.works.replaceReportGeneration({ ...target, userId: 'stranger', previous: attempt, next: attempt }), false);
+            assert.deepEqual(await getRunReportStatus(db, target), { status: 'running' });
+            const failed = { status: 'failed' as const, requestId: 'promote', error: 'Temporary failure' };
+            assert.ok(await db.works.replaceReportGeneration({ ...target, previous: attempt, next: failed }));
+            assert.deepEqual(await getRunReportStatus(db, target), { status: 'failed', error: failed.error });
+            const retry = { ...attempt, requestId: 'retry' };
+            assert.ok(await db.works.replaceReportGeneration({ ...target, previous: failed, next: retry }));
+            assert.equal(await db.works.replaceReportGeneration({ ...target, previous: attempt, next: failed }), false);
+
+            const sql = 'SELECT COUNT(*) AS user_count FROM users';
+            await db.resultSets.persistQueryResultSet({
+                ...target,
+                connectionId: 'users',
+                sessionId: 'count-result',
+                sessionSqlText: sql,
+                resultSet: { sessionId: 'count-result', setIndex: 0, sqlText: sql, status: 'success' },
+                rows: [{ user_count: 103 }],
+            });
+            const [artifact] = await db.artifacts.listByWork(target);
+            const scope = { connectionIds: ['users'] };
+            const document = await db.workDocuments.create({
+                ...owner,
+                title: 'Users',
+                creationKey: `promote:${source.workId}`,
+                scope,
+                content: { markdown: 'Human introduction.', visuals: [], evidence: [], knowledge: [], sourceWorkId: source.workId },
+            });
+            const run = await db.works.startChatTurn({
+                ...owner,
+                externalSessionId: `report:${document.id}`,
+                requestId: retry.requestId,
+                metadata: { reportTarget: { documentId: document.id, sourceRunId: source.workId }, analysisScope: scope },
+            });
+            const reports = createWorkDocumentTools({
+                ...owner,
+                db,
+                requestId: retry.requestId,
+                chatId: 'users',
+                documentId: document.id,
+                requireUpdate: true,
+                creationKey: `promote:${source.workId}`,
+                runId: async () => run.workId,
+                scope,
+            });
+            const update = (appendText: string) =>
+                reports.tools.updateWorkReport.execute!(
+                    {
+                        documentId: document.id,
+                        expectedRevision: document.revision,
+                        patch: { edits: [], appendText, status: 'ready' },
+                    },
+                    call,
+                ) as Promise<unknown>;
+            await assert.rejects(update('There are 103 users.'), /Cite a saved result/);
+            await update(`There are 103 users. [Source](dory://evidence/${artifact.id})`);
+            await reports.assertReady();
+            const saved = await db.workDocuments.completedAgent({ ...owner, documentId: document.id, requestId: retry.requestId });
+            assert.ok(saved && saved.status === 'ready');
+            assert.match(saved.content.markdown, /Human introduction\.[\s\S]*103 users/);
+            assert.equal(Number(saved.content.evidence[0].rows[0].user_count), 103);
+            assert.equal(saved.content.sourceWorkId, source.workId);
+            assert.equal((await db.works.getById(target))?.status, 'error');
+            assert.deepEqual(await db.works.listFindings(target), []);
+            assert.ok(await db.works.replaceReportGeneration({ ...target, previous: retry, next: { status: 'ready', documentId: document.id, requestId: retry.requestId } }));
+            assert.deepEqual(await getRunReportStatus(db, target), { status: 'ready', documentId: document.id });
+            await db.workDocuments.archive({ ...owner, documentId: document.id, archived: true });
+        });
         await t.test('stored attachments retain full text, enforce conversation ownership and work in SDK and MCP tools', async () => {
             const { getDoryArtifactStore } = await import('@dory/artifacts');
             const { prepareStoredAttachments, bindChatAttachments, readChatAttachment } = await import('@/lib/server/chat-attachments');

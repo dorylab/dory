@@ -1,4 +1,29 @@
 {
+    "ReleaseAlbum": {
+        "Label": "Novedades",
+        "Previous": "Anterior",
+        "Next": "Siguiente",
+        "Start": "Empezar",
+        "Close": "Cerrar",
+        "PlayDemo": "Reproducir demostración",
+        "PauseDemo": "Pausar demostración",
+        "GoTo": "Ir a la página {page}",
+        "Work": {
+            "Title": "Empieza con una pregunta en Work",
+            "Body": "Elige una fuente de datos y pregunta «¿Por qué bajaron los ingresos el mes pasado?». Las consultas y sus resultados se guardan en la conversación.",
+            "Image": "Conversación en Work sobre la caída de ingresos de noviembre con datos de ventas."
+        },
+        "Report": {
+            "Title": "Convierte el análisis en un informe",
+            "Body": "Abre el borrador junto a la conversación para editar el gráfico de ingresos, las conclusiones y los datos que las respaldan.",
+            "Image": "El informe junto a la conversación muestra los ingresos mensuales y la caída del 20 % en noviembre."
+        },
+        "Workspace": {
+            "Title": "Del gráfico a la consulta SQL",
+            "Body": "Abre el espacio de trabajo del gráfico para revisar la consulta original y los resultados. Puedes editar el SQL y volver a ejecutarlo.",
+            "Image": "Espacio de trabajo SQL con la fuente de ventas, la consulta de ingresos mensuales y las filas del gráfico."
+        }
+    },
     "ReportUpdates": {
         "Title": "Actualizaciones del informe",
         "Workspace": "Espacio de trabajo del informe",
@@ -1726,6 +1751,7 @@
                 "Line": "Apto para líneas",
                 "Pie": "Apto para pastel",
                 "Metric": "Apto para métricas",
+                "Histogram": "Histograma",
                 "Scatter": "Apto para dispersión",
                 "Unknown": "Apto para explorar"
             },
@@ -3555,6 +3581,7 @@
                 "Subtitle": "Estudio de datos de nueva generación",
                 "Version": "Versión",
                 "GitHub": "GitHub",
+                "Changelog": "Historial de cambios",
                 "Footer": "© 2026 Dory Lab"
             },
             "AgentAccess": {
@@ -4180,6 +4207,22 @@
         "ConnectedTo": "Conectado a",
         "EditNamedModel": "Editar {name}",
         "DeleteNamedModel": "Eliminar {name}",
+        "Landing": {
+            "DirectoryTitle": "Aún no hay bases de conocimiento",
+            "DirectoryHint": "Cuando tu equipo cree una base de conocimiento, podrás explorar aquí sus documentos y consultas.",
+            "Title": "Dale a Dory el contexto de tu negocio",
+            "Description": "Reúne las definiciones de métricas, las reglas de negocio y las consultas SQL verificadas para que Dory pueda consultarlas al analizar tus datos.",
+            "SourceRequired": "Conecta al menos un origen de datos para crear una base de conocimiento.",
+            "GoToSources": "Ir a los orígenes de datos",
+            "SharedTitle": "Aquí aparecerán las bases de conocimiento de tu equipo",
+            "SharedHint": "Pide a alguien del equipo con permisos de edición que cree la primera base de conocimiento.",
+            "LoadingSources": "Cargando orígenes de datos…",
+            "LoadError": "No se pudieron cargar los orígenes de datos.",
+            "Retry": "Reintentar",
+            "ExampleLabel": "Ejemplo de definición de métrica",
+            "ExampleTitle": "Ingresos netos",
+            "ExampleFormula": "Ingresos netos = importe pagado − reembolsos"
+        },
         "EmptyTitle": "Crea tu primer conocimiento",
         "EmptyDescription": "Define métricas, relaciones, reglas empresariales y consultas verificadas para que los agentes comprendan tus datos de forma coherente.",
         "GenerateFromDataSources": "Generar desde fuentes de datos",

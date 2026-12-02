@@ -1,7 +1,6 @@
 import { ensureOrganizationDefaults } from '@/lib/demo/organization-defaults';
 import { eq } from 'drizzle-orm';
 import { createProvisionedOrganization } from '@/lib/auth/organization-provisioning';
-import { getDBService } from '@dory/database';
 import { schema } from '@dory/database/schema';
 import { AuthSessionLike, buildAnonymousOrganizationValues, findFirstActiveOrganizationIdForUser, getDb } from './common';
 
@@ -48,8 +47,7 @@ export async function bootstrapAnonymousOrganization(params: { auth: any; sessio
         throw new Error(`organization_not_found_for_${organizationId}`);
     }
 
-    const dbService = await getDBService();
-    await ensureOrganizationDefaults(dbService, userId, organization.id);
+    await ensureOrganizationDefaults(userId, organization.id);
 
     await db
         .update(schema.session)

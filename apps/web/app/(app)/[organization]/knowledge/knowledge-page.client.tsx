@@ -4,6 +4,7 @@ import { AddVerifiedQueryDialog } from '@/components/knowledge/add-verified-quer
 import { EditSavedQueryDialog } from '@/components/knowledge/edit-saved-query-dialog';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
     AlertDialog,
@@ -25,7 +26,7 @@ import { Textarea } from '@/registry/new-york-v4/ui/textarea';
 import type { ConnectionListItem } from '@dory/shared/types/connections';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { IconFileTypeSql } from '@tabler/icons-react';
-import { MoreHorizontal, Plus, Trash2, UserRound } from 'lucide-react';
+import { ArrowRight, BookOpen, FileText, LibraryBig, Loader2, MoreHorizontal, Plus, RotateCw, Trash2, UserRound } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { parseAsString, useQueryState } from 'nuqs';
 import { toast } from 'sonner';
@@ -89,6 +90,7 @@ export function CreateKnowledgeModelDialog({
     controlledOpen,
     onOpenChange,
     onCreated,
+    onCloseAutoFocus,
 }: {
     connections: ConnectionListItem[];
     trigger?: React.ReactNode;
@@ -96,6 +98,7 @@ export function CreateKnowledgeModelDialog({
     controlledOpen?: boolean;
     onOpenChange?: (value: boolean) => void;
     onCreated?: (model: KnowledgeModelView) => void;
+    onCloseAutoFocus?: React.ComponentProps<typeof DialogContent>['onCloseAutoFocus'];
 }) {
     const t = useTranslations('Knowledge');
     const [ownOpen, setOwnOpen] = useState(false);
@@ -127,7 +130,7 @@ export function CreateKnowledgeModelDialog({
                     )}
                 </DialogTrigger>
             )}
-            <DialogContent>
+            <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
                 <DialogHeader>
                     <DialogTitle>{t('NewModel')}</DialogTitle>
                     <DialogDescription>{t('CreateDescription')}</DialogDescription>
@@ -307,6 +310,8 @@ function KnowledgeLanding({ organizationSlug, navigation }: { organizationSlug: 
     const organization = useOrganizationId();
     const router = useRouter();
     const client = useQueryClient();
+    const [creating, setCreating] = useState(false);
+    const createTrigger = useRef<HTMLButtonElement | null>(null);
     const models = navigation.models;
     useEffect(() => {
         if (!models.length) return;
@@ -320,28 +325,107 @@ function KnowledgeLanding({ organizationSlug, navigation }: { organizationSlug: 
         queryFn: () => executeActionClient<{ connections: ConnectionListItem[] }>('connection.list', {}, { organizationId: organization }),
     });
     if (models.length) return <p className="p-6 text-sm text-muted-foreground">{t('LoadingModel')}</p>;
+    const sources = connections.data?.connections;
+    const canCreate = navigation.canWrite && Boolean(sources?.length);
+    const openCreate = (event: React.MouseEvent<HTMLButtonElement>) => {
+        createTrigger.current = event.currentTarget;
+        setCreating(true);
+    };
+
+    let nextStep: React.ReactNode;
+    if (canCreate) {
+        nextStep = (
+            <Button aria-haspopup="dialog" onClick={openCreate}>
+                <Plus />
+                {t('CreateModel')}
+            </Button>
+        );
+    } else if (navigation.canWrite && sources) {
+        nextStep = (
+            <>
+                <p className="text-sm text-muted-foreground">{t('Landing.SourceRequired')}</p>
+                <Button asChild>
+                    <Link href={`/${organizationSlug}/connections`}>
+                        {t('Landing.GoToSources')}
+                        <ArrowRight />
+                    </Link>
+                </Button>
+            </>
+        );
+    } else if (navigation.canWrite && connections.isError) {
+        nextStep = (
+            <>
+                <p role="alert" className="text-sm text-destructive">
+                    {t('Landing.LoadError')}
+                </p>
+                <Button variant="outline" disabled={connections.isFetching} onClick={() => void connections.refetch()}>
+                    <RotateCw />
+                    {t('Landing.Retry')}
+                </Button>
+            </>
+        );
+    } else if (navigation.canWrite) {
+        nextStep = (
+            <p role="status" className="flex min-h-9 items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 aria-hidden="true" className="size-4 motion-safe:animate-spin" />
+                {t('Landing.LoadingSources')}
+            </p>
+        );
+    }
     return (
-        <main className="flex h-full min-h-72 flex-col md:flex-row">
-            <aside className="border-b p-3 md:w-72 md:border-e">
-                <div className="flex items-center justify-between">
-                    <h1 className="font-semibold">{t('Title')}</h1>
-                    {navigation.canWrite && (
-                        <CreateKnowledgeModelDialog
-                            connections={connections.data?.connections ?? []}
-                            trigger={
-                                <Button size="icon-sm" variant="ghost" aria-label={t('NewModel')}>
-                                    <Plus />
-                                </Button>
-                            }
-                            onCreated={model => {
-                                void client.invalidateQueries({ queryKey: ['knowledge-models', organization] });
-                                router.push('/' + organizationSlug + '/knowledge/' + model.id);
-                            }}
-                        />
+        <main className="flex h-full min-h-0 flex-col overflow-y-auto md:flex-row">
+            <aside className="shrink-0 border-b md:w-72 md:border-e md:border-b-0">
+                <div className="flex min-h-12 items-center justify-between gap-2 border-b px-3">
+                    <h1 className="text-sm font-semibold">{t('Title')}</h1>
+                    {canCreate && (
+                        <Button size="icon-sm" variant="ghost" aria-haspopup="dialog" aria-label={t('NewModel')} onClick={openCreate}>
+                            <Plus />
+                        </Button>
                     )}
                 </div>
+                <div className="flex items-center gap-2 px-4 py-2 text-sm md:items-start md:gap-3 md:py-5">
+                    <LibraryBig aria-hidden="true" className="size-4 shrink-0 text-muted-foreground md:mt-0.5" />
+                    <div>
+                        <p className="font-medium">{t('Landing.DirectoryTitle')}</p>
+                        <p className="mt-1 hidden text-xs leading-relaxed text-muted-foreground md:block">{t('Landing.DirectoryHint')}</p>
+                    </div>
+                </div>
             </aside>
-            <section className="flex flex-1 items-center justify-center text-muted-foreground">{t('EmptyTitle')}</section>
+            <section className="flex min-w-0 flex-1 flex-col px-5 py-8 sm:px-8 md:overflow-y-auto md:px-10 md:pb-20">
+                <div className="mx-auto w-full max-w-md md:my-auto">
+                    <div className="mb-5 flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                        <BookOpen aria-hidden="true" className="size-6" />
+                    </div>
+                    <h2 className="text-balance text-2xl font-semibold tracking-tight md:text-3xl">{t(navigation.canWrite ? 'Landing.Title' : 'Landing.SharedTitle')}</h2>
+                    <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{t(navigation.canWrite ? 'Landing.Description' : 'Landing.SharedHint')}</p>
+                    {nextStep && <div className="mt-5 flex flex-col items-start gap-2">{nextStep}</div>}
+                    <Card className="mt-8 gap-0 overflow-hidden bg-muted/30 py-0 shadow-none">
+                        <div className="flex items-center gap-2 border-b px-4 py-2 text-xs font-medium text-muted-foreground">
+                            <FileText aria-hidden="true" className="size-4" />
+                            {t('Landing.ExampleLabel')}
+                        </div>
+                        <CardContent className="space-y-1 px-4 py-3">
+                            <h3 className="text-sm font-semibold">{t('Landing.ExampleTitle')}</h3>
+                            <p className="font-mono text-xs leading-relaxed">{t('Landing.ExampleFormula')}</p>
+                        </CardContent>
+                    </Card>
+                </div>
+            </section>
+            {canCreate && sources && (
+                <CreateKnowledgeModelDialog
+                    connections={sources}
+                    controlledOpen={creating}
+                    onOpenChange={setCreating}
+                    onCloseAutoFocus={event => {
+                        event.preventDefault();
+                        createTrigger.current?.focus();
+                    }}
+                    onCreated={model => {
+                        void client.invalidateQueries({ queryKey: ['knowledge-models', organization] });
+                        router.push('/' + organizationSlug + '/knowledge/' + model.id);
+                    }}
+                />
+            )}
         </main>
     );
 }

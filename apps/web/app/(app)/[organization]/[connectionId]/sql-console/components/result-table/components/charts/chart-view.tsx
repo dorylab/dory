@@ -22,6 +22,7 @@ export function ChartView(props: {
     chartColors: string[];
     aggregated: AggregatedChartData;
     chartConfig: ChartConfig;
+    loading: boolean;
     emptyMessage: string | null;
     timelineSliderEnabled: boolean;
     onApplyChartFilter: (
@@ -60,6 +61,7 @@ export function ChartView(props: {
         saveArtifactPlacement,
     } = props;
     const t = useTranslations('DoryUI.ChartResult');
+    const results = useTranslations('SqlConsole.Results');
     const chartRootRef = React.useRef<HTMLDivElement | null>(null);
 
     const downloadBlob = React.useCallback((blob: Blob, filename: string) => {
@@ -261,21 +263,27 @@ export function ChartView(props: {
             ) : null}
             {!quickControls && chartState.title && <h3 className="px-4 pt-3 text-sm font-semibold">{chartState.title}</h3>}
             {chartState.description && <p className="px-4 text-xs text-muted-foreground">{chartState.description}</p>}
-            <ChartCanvas
-                options={chartState.options}
-                presentationOnly={presentationOnly}
-                chartType={chartState.chartType}
-                chartConfig={chartConfig}
-                aggregated={aggregated}
-                effectiveGroupKey={effectiveGroupKey}
-                chartColors={chartColors}
-                xAxisLabel={chartState.options?.xAxisLabel ?? effectiveXKey}
-                yAxisLabel={chartState.options?.yAxisLabel ?? chartState.metricLabel ?? effectiveYLabel}
-                emptyMessage={emptyMessage}
-                timelineSliderEnabled={timelineSliderEnabled}
-                chartRootRef={chartRootRef}
-                onApplyChartFilter={onApplyChartFilter}
-            />
+            {props.loading ? (
+                <div role="status" className="m-auto p-4 text-sm text-muted-foreground">
+                    {results('LoadingResults')}
+                </div>
+            ) : (
+                <ChartCanvas
+                    options={chartState.options}
+                    presentationOnly={presentationOnly}
+                    chartType={chartState.chartType}
+                    chartConfig={chartConfig}
+                    aggregated={aggregated}
+                    effectiveGroupKey={effectiveGroupKey}
+                    chartColors={chartColors}
+                    xAxisLabel={chartState.options?.xAxisLabel ?? effectiveXKey}
+                    yAxisLabel={chartState.options?.yAxisLabel ?? chartState.metricLabel ?? effectiveYLabel}
+                    emptyMessage={emptyMessage}
+                    timelineSliderEnabled={timelineSliderEnabled}
+                    chartRootRef={chartRootRef}
+                    onApplyChartFilter={onApplyChartFilter}
+                />
+            )}
         </div>
     );
 }

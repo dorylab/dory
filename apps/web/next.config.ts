@@ -93,6 +93,7 @@ const nextConfig = {
             './registry/**/*',
             './public/resources/demo.sqlite',
             './public/resources/demo.duckdb',
+            './public/resources/hacker-news-demo.duckdb',
             './public/resources/duckdb/**/*',
             isVercelDeployment ? `../../node_modules/@duckdb/node-bindings-${process.platform}-${process.arch}/**/*` : '../../node_modules/@duckdb/node-bindings-*/**/*',
             '../../packages/database/src/pglite/migrations.json',

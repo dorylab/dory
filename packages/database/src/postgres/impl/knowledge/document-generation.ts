@@ -37,7 +37,7 @@ function serialize(row: Omit<DocumentGenerationTask, 'createdAt' | 'updatedAt'> 
 }
 
 export class KnowledgeDocumentGenerationStore {
-    constructor(private readonly db: PostgresDBClient) {}
+    constructor(private readonly db: Pick<PostgresDBClient, 'select' | 'update' | 'transaction'>) {}
 
     private summaries() {
         return this.db

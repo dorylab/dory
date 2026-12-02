@@ -1,3 +1,4 @@
+import { dismissFirstVisitAlbum } from './helpers/navigation';
 import { expect, test } from '@playwright/test';
 import { z } from 'zod';
 
@@ -26,6 +27,7 @@ test('new SQL and ResultSet names remain readable after execution and reload', a
         await page.addInitScript(({ id, tabId }) => localStorage.setItem(`sqlconsole:activeTabId:${id}`, tabId), { id: connectionId, tabId: tab.tabId });
         await page.goto('/', { waitUntil: 'domcontentloaded' });
         await page.waitForURL(/\/[^/]+\/connections$/);
+        await dismissFirstVisitAlbum(page);
         const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
         await page.goto(`/${organization}/${connectionId}/sql-console`, { waitUntil: 'domcontentloaded' });
         await expect(page.getByTestId('run-query')).toBeEnabled({ timeout: 60_000 });

@@ -1,4 +1,4 @@
-import { openDataSources } from './helpers/navigation';
+import { dismissFirstVisitAlbum, openDataSources } from './helpers/navigation';
 import { expect } from '@playwright/test';
 
 import { expectAppHealthy, test } from './fixtures';
@@ -13,6 +13,7 @@ test('demo login redirects to workspace and shows user info', async ({ page, app
     await demoButton.click();
 
     await openDataSources(page);
+    await dismissFirstVisitAlbum(page);
     await expect(page.getByRole('heading', { name: /data sources/i })).toBeVisible();
     await expect(page.getByText('Demo User')).toBeVisible();
     await expectAppHealthy(appErrors);
