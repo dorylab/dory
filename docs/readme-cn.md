@@ -23,15 +23,15 @@
 **Dory 是一款开源的 AI 原生 SQL 客户端，也是人和 AI Agent 协作的数据分析工作台。**
 
 <p align="center">
-  <a href="#使用-homebrew-安装-macos-版本"><b>通过 Homebrew 安装</b></a> ·
-  <a href="https://github.com/dorylab/dory/releases"><b>下载 macOS 版</b></a> ·
+  <a href="#使用-homebrew-安装-macos-版本"><b>🍺 通过 Homebrew 安装</b></a> ·
+  <a href="https://github.com/dorylab/dory/releases"><b>🍎 下载 macOS 版</b></a> ·
   <a href="https://github.com/dorylab/dory/releases"><b>下载 Windows 版</b></a> ·
-  <a href="#快速开始"><b>快速开始</b></a> ·
-  <a href="https://www.getdory.dev/docs/deploy/self-hosting"><b>自托管</b></a> ·
+  <a href="#快速开始"><b>📦 快速开始</b></a> ·
+  <a href="https://www.getdory.dev/docs/deploy/self-hosting"><b>🏠 自托管</b></a> ·
   <a href="./mcp.md"><b>MCP 指南</b></a> ·
   <a href="./github-knowledge-connector.md"><b>GitHub 知识库连接器</b></a> ·
-  <a href="./contributing.md"><b>参与贡献</b></a> ·
-  <a href="https://github.com/dorylab/dory"><b>在 GitHub 上加星</b></a>
+  <a href="./contributing.md"><b>🤝 参与贡献</b></a> ·
+  <a href="https://github.com/dorylab/dory"><b>⭐ 在 GitHub 上加星</b></a>
 </p>
 
 ![Dory SQL IDE 中的数据表、SQL 编辑器和查询结果](../public/actions.png)
@@ -90,16 +90,16 @@ Agent 根据全部快照生成域名排名报告。要看最近一周的排名�
 
 | 能力 | 普通数据库 MCP Server | Dory |
 | --- | ---: | ---: |
-| Agent 执行 SQL | 支持 | 支持 |
-| 探索 schema | 支持 | 支持 |
-| 可编辑 SQL 标签页 | 不支持 | 支持 |
-| 持久结果集 | 不支持 | 支持 |
-| 图表和过滤器 | 不支持 | 支持 |
-| 人工 review 流程 | 有限 | 支持 |
-| 已保存查询和工作区上下文 | 有限 | 支持 |
-| 可作为日常 SQL 客户端 | 不支持 | 支持 |
+| Agent 执行 SQL | ✅ 支持 | ✅ 支持 |
+| 探索 schema | ✅ 支持 | ✅ 支持 |
+| 可编辑 SQL 标签页 | ❌ 不支持 | ✅ 支持 |
+| 持久结果集 | ❌ 不支持 | ✅ 支持 |
+| 图表和过滤器 | ❌ 不支持 | ✅ 支持 |
+| 人工 review 流程 | 有限 | ✅ 支持 |
+| 已保存查询和工作区上下文 | 有限 | ✅ 支持 |
+| 可作为日常 SQL 客户端 | ❌ 不支持 | ✅ 支持 |
 
-## 核心能力
+## ✨ 核心能力
 
 ### 可编辑的 Agent 工作区
 
@@ -180,7 +180,9 @@ Dory 为需要更强运维能力的 ClickHouse 团队提供原生操作界面。
 
 ![ClickHouse 监控面板展示查询活动和延迟](../public/monitor-overview.png)
 
-## 快速开始
+<a name="快速开始"></a>
+
+## 🚀 快速开始
 
 ### 使用 Homebrew 安装 macOS 版本
 
@@ -222,7 +224,7 @@ docker compose up -d
 
 完整自托管文档见：[Self-Hosting Documentation](https://www.getdory.dev/docs/deploy/self-hosting)。
 
-## Desktop MCP
+## 🔗 Desktop MCP
 
 Dory 桌面端包含本地 MCP 支持，Agent 客户端可以使用你的 Dory 连接，而不需要手动复制 API token。
 
@@ -263,7 +265,7 @@ Dory 会自动管理 Desktop MCP grant。本地 MCP endpoint 可以列出连接�
 
 非 Desktop 或 headless 场景请使用 [`@getdory/cli`](../packages/cli/README.md)，并参考 [Dory MCP Guide](./mcp.md)。
 
-## 支持的 AI Provider
+## 🧠 支持的 AI Provider
 
 Dory 使用可插拔的 AI Provider 架构。你可以通过环境变量切换模型供应商，不需要改代码。
 
@@ -276,11 +278,29 @@ Dory 使用可插拔的 AI Provider 架构。你可以通过环境变量切换�
 | Qwen (Alibaba) | `qwen` | 通过 DashScope OpenAI-compatible endpoint 使用 Qwen |
 | xAI | `xai` | xAI Grok 模型 |
 
-## Roadmap
+## 🗺️ Roadmap
 
 - [Dory Roadmap](../ROADMAP.md)
 - [GitHub Discussion #35](https://github.com/dorylab/dory/discussions/35)
 
-## License
+## ⚙️ 技术栈
+
+- Next.js + React + Tailwind
+- Drizzle ORM
+- 通过 AI SDK 接入多个模型
+- PGlite
+- Resend
+- shadcn/ui
+- Monaco Editor
+
+## 🎯 适合谁使用？
+
+- 数据工程师
+- 数据分析师
+- 数据库平台团队
+- 需要数据库执行层的 Agent 开发者
+- ClickHouse 运维团队
+
+## 📄 License
 
 Apache-2.0

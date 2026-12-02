@@ -23,15 +23,15 @@
 **Dory は、オープンソースの AI ネイティブな SQL クライアントです。人と AI エージェントが一緒にデータを分析するワークスペースとしても使えます。**
 
 <p align="center">
-  <a href="#macos-に-homebrew-でインストールする"><b>Homebrew でインストール</b></a> ·
-  <a href="https://github.com/dorylab/dory/releases"><b>macOS 版をダウンロード</b></a> ·
+  <a href="#macos-に-homebrew-でインストールする"><b>🍺 Homebrew でインストール</b></a> ·
+  <a href="https://github.com/dorylab/dory/releases"><b>🍎 macOS 版をダウンロード</b></a> ·
   <a href="https://github.com/dorylab/dory/releases"><b>Windows 版をダウンロード</b></a> ·
-  <a href="#クイックスタート"><b>クイックスタート</b></a> ·
-  <a href="https://www.getdory.dev/docs/deploy/self-hosting"><b>セルフホスティング</b></a> ·
+  <a href="#クイックスタート"><b>📦 クイックスタート</b></a> ·
+  <a href="https://www.getdory.dev/docs/deploy/self-hosting"><b>🏠 セルフホスティング</b></a> ·
   <a href="./mcp.md"><b>MCP ガイド</b></a> ·
   <a href="./github-knowledge-connector.md"><b>GitHub ナレッジコネクター</b></a> ·
-  <a href="./contributing.md"><b>開発に参加</b></a> ·
-  <a href="https://github.com/dorylab/dory"><b>GitHub でスターを付ける</b></a>
+  <a href="./contributing.md"><b>🤝 開発に参加</b></a> ·
+  <a href="https://github.com/dorylab/dory"><b>⭐ GitHub でスターを付ける</b></a>
 </p>
 
 ![Dory の SQL IDE に表示されたデータテーブル、SQL エディター、クエリの実行結果](../public/actions.png)
@@ -90,16 +90,16 @@ Dory の画面からも、エージェントからも、共通のデータベー
 
 | 機能 | 一般的なデータベース MCP サーバー | Dory |
 | --- | ---: | ---: |
-| エージェントによる SQL の実行 | 対応 | 対応 |
-| スキーマの探索 | 対応 | 対応 |
-| 編集可能な SQL タブ | 非対応 | 対応 |
-| 結果セットの永続化 | 非対応 | 対応 |
-| グラフとフィルター | 非対応 | 対応 |
-| 人によるレビュー | 一部対応 | 対応 |
-| クエリの保存とワークスペースの状態保持 | 一部対応 | 対応 |
-| 日常の SQL クライアントとしての利用 | 非対応 | 対応 |
+| エージェントによる SQL の実行 | ✅ 対応 | ✅ 対応 |
+| スキーマの探索 | ✅ 対応 | ✅ 対応 |
+| 編集可能な SQL タブ | ❌ 非対応 | ✅ 対応 |
+| 結果セットの永続化 | ❌ 非対応 | ✅ 対応 |
+| グラフとフィルター | ❌ 非対応 | ✅ 対応 |
+| 人によるレビュー | 一部対応 | ✅ 対応 |
+| クエリの保存とワークスペースの状態保持 | 一部対応 | ✅ 対応 |
+| 日常の SQL クライアントとしての利用 | ❌ 非対応 | ✅ 対応 |
 
-## 主な機能
+## ✨ 主な機能
 
 ### エージェントの作業を引き継げるワークスペース
 
@@ -180,7 +180,9 @@ ClickHouse を運用するチーム向けに、監視や権限管理を行える
 
 ![クエリの実行状況とレイテンシーを表示した ClickHouse の監視ダッシュボード](../public/monitor-overview.png)
 
-## クイックスタート
+<a name="クイックスタート"></a>
+
+## 🚀 クイックスタート
 
 ### macOS に Homebrew でインストールする
 
@@ -222,7 +224,7 @@ docker compose up -d
 
 セルフホストの手順は、[セルフホスティングガイド](https://www.getdory.dev/docs/deploy/self-hosting)を参照してください。
 
-## Desktop MCP
+## 🔗 Desktop MCP
 
 Dory Desktop に組み込まれたローカル MCP を使うと、API トークンを手動でコピーせずに、エージェントから Dory の接続先を利用できます。
 
@@ -263,7 +265,7 @@ Desktop MCP の認可は Dory が自動で管理します。ローカルの MCP 
 
 デスクトップ以外の環境やヘッドレス環境では [`@getdory/cli`](../packages/cli/README.md) を使ってください。設定手順は [Dory MCP ガイド](./mcp.md)にあります。
 
-## 対応 AI プロバイダー
+## 🧠 対応 AI プロバイダー
 
 Dory は AI プロバイダーを切り替えられる構成を採用しています。環境変数を設定するだけで、使うモデルの提供元を変更できます。
 
@@ -276,11 +278,29 @@ Dory は AI プロバイダーを切り替えられる構成を採用してい�
 | Qwen（Alibaba） | `qwen` | DashScope の OpenAI 互換エンドポイント経由で Qwen を利用 |
 | xAI | `xai` | xAI の Grok モデル |
 
-## ロードマップ
+## 🗺️ ロードマップ
 
 - [Dory のロードマップ](../ROADMAP.md)
 - [GitHub ディスカッション #35](https://github.com/dorylab/dory/discussions/35)
 
-## ライセンス
+## ⚙️ 技術スタック
+
+- Next.js + React + Tailwind
+- Drizzle ORM
+- AI SDK による複数モデルの統合
+- PGlite
+- Resend
+- shadcn/ui
+- Monaco Editor
+
+## 🎯 対象ユーザー
+
+- データエンジニア
+- データアナリスト
+- データベース基盤チーム
+- データベースの実行環境を必要とするエージェント開発者
+- ClickHouse の運用チーム
+
+## 📄 ライセンス
 
 Apache-2.0
