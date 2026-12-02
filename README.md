@@ -23,15 +23,15 @@
 **Dory is an open-source, AI-native SQL client and an analytics workspace where people and AI agents work together.**
 
 <p align="center">
-  <a href="#install-on-macos-with-homebrew"><b>Install via Homebrew</b></a> ·
-  <a href="https://github.com/dorylab/dory/releases"><b>Download for macOS</b></a> ·
+  <a href="#install-on-macos-with-homebrew"><b>🍺 Install via Homebrew</b></a> ·
+  <a href="https://github.com/dorylab/dory/releases"><b>🍎 Download for macOS</b></a> ·
   <a href="https://github.com/dorylab/dory/releases"><b>Download for Windows</b></a> ·
-  <a href="#quick-start"><b>Quick start</b></a> ·
-  <a href="https://www.getdory.dev/docs/deploy/self-hosting"><b>Self-hosting</b></a> ·
+  <a href="#quick-start"><b>📦 Quick start</b></a> ·
+  <a href="https://www.getdory.dev/docs/deploy/self-hosting"><b>🏠 Self-hosting</b></a> ·
   <a href="./docs/mcp.md"><b>MCP guide</b></a> ·
   <a href="./docs/github-knowledge-connector.md"><b>GitHub Knowledge Connector</b></a> ·
-  <a href="./docs/contributing.md"><b>Contributing</b></a> ·
-  <a href="https://github.com/dorylab/dory"><b>Star on GitHub</b></a>
+  <a href="./docs/contributing.md"><b>🤝 Contributing</b></a> ·
+  <a href="https://github.com/dorylab/dory"><b>⭐ Star on GitHub</b></a>
 </p>
 
 ![Dory SQL IDE with database tables, the SQL editor, and query results](./public/actions.png)
@@ -88,16 +88,16 @@ The agent creates a report ranking domains across all snapshots. To see whether 
 
 | Capability | Plain database MCP server | Dory |
 | --- | ---: | ---: |
-| Agents can run SQL | Yes | Yes |
-| Schema exploration | Yes | Yes |
-| Editable SQL tabs | No | Yes |
-| Persistent result sets | No | Yes |
-| Charts and filters | No | Yes |
-| Human review workflow | Limited | Yes |
-| Saved queries and workspace context | Limited | Yes |
-| Everyday SQL client | No | Yes |
+| Agents can run SQL | ✅ Yes | ✅ Yes |
+| Schema exploration | ✅ Yes | ✅ Yes |
+| Editable SQL tabs | ❌ No | ✅ Yes |
+| Persistent result sets | ❌ No | ✅ Yes |
+| Charts and filters | ❌ No | ✅ Yes |
+| Human review workflow | Limited | ✅ Yes |
+| Saved queries and workspace context | Limited | ✅ Yes |
+| Everyday SQL client | ❌ No | ✅ Yes |
 
-## Key features
+## ✨ Key features
 
 ### Editable agent workspaces
 
@@ -178,7 +178,9 @@ Dory includes an operations interface for teams running ClickHouse.
 
 ![ClickHouse monitoring dashboard showing query activity and latency](./public/monitor-overview.png)
 
-## Quick start
+<a name="quick-start"></a>
+
+## 🚀 Quick start
 
 ### Install on macOS with Homebrew
 
@@ -220,7 +222,7 @@ docker compose up -d
 
 See the [self-hosting documentation](https://www.getdory.dev/docs/deploy/self-hosting) for deployment details.
 
-## Desktop MCP
+## 🔗 Desktop MCP
 
 Dory Desktop includes a local MCP endpoint. Agent clients can use your Dory connections, and Dory handles API authorization for you.
 
@@ -261,7 +263,7 @@ Dory manages the Desktop MCP grant automatically. Agents can use the local endpo
 
 For other deployments, including headless setups, use [`@getdory/cli`](./packages/cli/README.md) and follow the [Dory MCP guide](./docs/mcp.md).
 
-## Supported AI providers
+## 🧠 Supported AI providers
 
 Dory supports pluggable AI providers. Set the appropriate environment variables to switch model providers.
 
@@ -274,11 +276,29 @@ Dory supports pluggable AI providers. Set the appropriate environment variables 
 | Qwen (Alibaba) | `qwen` | Qwen models through DashScope’s OpenAI-compatible endpoint |
 | xAI | `xai` | Grok models from xAI |
 
-## Roadmap
+## 🗺️ Roadmap
 
 - [Dory roadmap](./ROADMAP.md)
 - [GitHub Discussion #35](https://github.com/dorylab/dory/discussions/35)
 
-## License
+## ⚙️ Tech Stack
+
+- Next.js + React + Tailwind
+- Drizzle ORM
+- AI SDK integration for multiple models
+- PGlite
+- Resend
+- shadcn/ui
+- Monaco Editor
+
+## 🎯 Who is it for?
+
+- Data engineers
+- Data analysts
+- Database platform teams
+- Agent builders who need a database execution layer
+- ClickHouse operations teams
+
+## 📄 License
 
 Apache-2.0

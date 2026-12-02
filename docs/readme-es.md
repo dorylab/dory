@@ -23,15 +23,15 @@
 **Dory es un cliente SQL de código abierto con IA nativa y un espacio de análisis de datos donde personas y agentes de IA trabajan en equipo.**
 
 <p align="center">
-  <a href="#instalar-en-macos-con-homebrew"><b>Instalar con Homebrew</b></a> ·
-  <a href="https://github.com/dorylab/dory/releases"><b>Descargar para macOS</b></a> ·
+  <a href="#instalar-en-macos-con-homebrew"><b>🍺 Instalar con Homebrew</b></a> ·
+  <a href="https://github.com/dorylab/dory/releases"><b>🍎 Descargar para macOS</b></a> ·
   <a href="https://github.com/dorylab/dory/releases"><b>Descargar para Windows</b></a> ·
-  <a href="#primeros-pasos"><b>Primeros pasos</b></a> ·
-  <a href="https://www.getdory.dev/docs/deploy/self-hosting"><b>Alojamiento propio</b></a> ·
+  <a href="#primeros-pasos"><b>📦 Primeros pasos</b></a> ·
+  <a href="https://www.getdory.dev/docs/deploy/self-hosting"><b>🏠 Alojamiento propio</b></a> ·
   <a href="./mcp.md"><b>Guía de MCP</b></a> ·
   <a href="./github-knowledge-connector.md"><b>Conector de conocimiento de GitHub</b></a> ·
-  <a href="./contributing.md"><b>Cómo contribuir</b></a> ·
-  <a href="https://github.com/dorylab/dory"><b>Dar una estrella en GitHub</b></a>
+  <a href="./contributing.md"><b>🤝 Cómo contribuir</b></a> ·
+  <a href="https://github.com/dorylab/dory"><b>⭐ Dar una estrella en GitHub</b></a>
 </p>
 
 ![Tablas, editor SQL y resultados de una consulta en el IDE de Dory](../public/actions.png)
@@ -88,16 +88,16 @@ El agente genera un informe que clasifica los dominios a partir de todas las ins
 
 | Función | Servidor MCP básico para bases de datos | Dory |
 | --- | ---: | ---: |
-| Ejecución de SQL por parte de agentes | Sí | Sí |
-| Exploración de esquemas | Sí | Sí |
-| Pestañas SQL editables | No | Sí |
-| Resultados persistentes | No | Sí |
-| Gráficos y filtros | No | Sí |
-| Revisión por parte del equipo | Limitada | Sí |
-| Consultas guardadas y contexto del espacio de trabajo | Limitados | Sí |
-| Uso diario como cliente SQL | No | Sí |
+| Ejecución de SQL por parte de agentes | ✅ Sí | ✅ Sí |
+| Exploración de esquemas | ✅ Sí | ✅ Sí |
+| Pestañas SQL editables | ❌ No | ✅ Sí |
+| Resultados persistentes | ❌ No | ✅ Sí |
+| Gráficos y filtros | ❌ No | ✅ Sí |
+| Revisión por parte del equipo | Limitada | ✅ Sí |
+| Consultas guardadas y contexto del espacio de trabajo | Limitados | ✅ Sí |
+| Uso diario como cliente SQL | ❌ No | ✅ Sí |
 
-## Funciones principales
+## ✨ Funciones principales
 
 ### Espacios editables para el trabajo de los agentes
 
@@ -178,7 +178,9 @@ Dory ofrece una interfaz nativa para los equipos que administran ClickHouse.
 
 ![Panel de supervisión de ClickHouse con la actividad de las consultas y su latencia](../public/monitor-overview.png)
 
-## Primeros pasos
+<a name="primeros-pasos"></a>
+
+## 🚀 Primeros pasos
 
 ### Instalar en macOS con Homebrew
 
@@ -220,7 +222,7 @@ docker compose up -d
 
 Consulta la [guía de instalación en tu propio servidor](https://www.getdory.dev/docs/deploy/self-hosting) para ver las instrucciones completas.
 
-## MCP en Dory Desktop
+## 🔗 MCP en Dory Desktop
 
 Dory Desktop incluye un servicio MCP local que permite a los agentes utilizar tus conexiones de Dory sin copiar manualmente un token de la API.
 
@@ -261,7 +263,7 @@ Dory gestiona automáticamente la autorización de MCP en el escritorio. A trav�
 
 En otros entornos, incluidos los servidores sin interfaz gráfica, utiliza [`@getdory/cli`](../packages/cli/README.md) y sigue la [guía de MCP de Dory](./mcp.md).
 
-## Proveedores de IA compatibles
+## 🧠 Proveedores de IA compatibles
 
 Dory admite varios proveedores de IA. Puedes cambiar de proveedor mediante variables de entorno sin modificar el código.
 
@@ -274,11 +276,29 @@ Dory admite varios proveedores de IA. Puedes cambiar de proveedor mediante varia
 | Qwen (Alibaba) | `qwen` | Modelos Qwen a través de la API de DashScope compatible con OpenAI. |
 | xAI | `xai` | Modelos Grok de xAI. |
 
-## Hoja de ruta
+## 🗺️ Hoja de ruta
 
 - [Hoja de ruta de Dory](../ROADMAP.md)
 - [Conversación n.º 35 en GitHub](https://github.com/dorylab/dory/discussions/35)
 
-## Licencia
+## ⚙️ Tecnologías
+
+- Next.js + React + Tailwind
+- Drizzle ORM
+- Integración de varios modelos mediante AI SDK
+- PGlite
+- Resend
+- shadcn/ui
+- Monaco Editor
+
+## 🎯 ¿A quién va dirigido?
+
+- Profesionales de ingeniería de datos
+- Analistas de datos
+- Equipos de plataformas de bases de datos
+- Desarrolladores de agentes que necesitan una capa de ejecución para bases de datos
+- Equipos de operaciones de ClickHouse
+
+## 📄 Licencia
 
 Apache-2.0
