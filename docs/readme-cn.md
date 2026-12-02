@@ -17,6 +17,8 @@
 
 [下载桌面版](https://github.com/dorylab/dory/releases) · [📦 快速开始](#快速开始) · [🔗 接入 Codex 或 Claude Code](#接入外部-agent) · [🏠 自托管](https://www.getdory.dev/docs/deploy/self-hosting)
 
+无需注册即可[在线试用 Dory](https://app.getdory.dev/sign-in)。在登录页选择 **Try Dory without an account**（中文界面为「无需账号试用 Dory」）。
+
 ## 🎯 一次分析：哪些域名最常登上 Hacker News 前十？
 
 **先约定怎么算。** 一篇帖子可能在多次榜单快照中都排进前十。内置的 Hacker News Demo 项目知识库约定按不同帖子数给域名排名，同一篇帖子只计一次。Agent 采用这个口径生成全期报告，GitHub 以 110 篇居首。

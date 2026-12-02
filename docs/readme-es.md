@@ -17,6 +17,8 @@ Pídele a un agente que consulte tu base de datos y prepare un informe con las d
 
 [Descargar Dory Desktop](https://github.com/dorylab/dory/releases) · [📦 Primeros pasos](#primeros-pasos) · [🔗 Conectar Codex o Claude Code](#conectar-un-agente-externo) · [🏠 Alojamiento propio](https://www.getdory.dev/docs/deploy/self-hosting)
 
+Puedes [probar Dory en el navegador](https://app.getdory.dev/sign-in) sin registrarte. En la pantalla de inicio de sesión, selecciona **Probar Dory sin una cuenta** (**Try Dory without an account** en inglés).
+
 ## 🎯 ¿Qué dominios tuvieron más publicaciones distintas entre los diez primeros puestos de Hacker News?
 
 **Decide cómo contar las publicaciones.** Una publicación puede aparecer entre los diez primeros puestos en varias capturas del ranking. En el proyecto de ejemplo Hacker News Demo, la base de conocimiento indica que cada publicación cuenta una sola vez para su dominio. Con ese criterio, el agente sitúa a GitHub en primer lugar con 110 publicaciones en todo el período.

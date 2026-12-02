@@ -17,6 +17,8 @@
 
 [デスクトップ版をダウンロード](https://github.com/dorylab/dory/releases) · [📦 クイックスタート](#クイックスタート) · [🔗 Codex・Claude Code と接続](#外部エージェントとの接続) · [🏠 セルフホスト](https://www.getdory.dev/docs/deploy/self-hosting)
 
+アカウント登録なしで[ブラウザーから Dory を試せます](https://app.getdory.dev/sign-in)。ログイン画面で「**アカウントなしで Dory を試す**」（英語表示では **Try Dory without an account**）を選んでください。
+
 ## 🎯 Hacker News のトップ 10 に入った投稿が最も多いドメインは？
 
 **集計ルールを決める。** 同じ投稿が何度もトップ 10 に残ることがあります。付属の Hacker News Demo では、プロジェクトのナレッジベースに「同じ投稿は一度だけ数え、ドメイン別の投稿数で順位を決める」と定義しています。このルールでエージェントが全期間を集計すると、GitHub が 110 件で首位でした。

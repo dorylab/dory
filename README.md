@@ -17,6 +17,8 @@ Ask an agent to query your database and write a report using your team’s metri
 
 [Download Dory Desktop](https://github.com/dorylab/dory/releases) · [📦 Quick start](#quick-start) · [🔗 Connect Codex or Claude Code](#connect-an-external-agent) · [🏠 Self-hosting](https://www.getdory.dev/docs/deploy/self-hosting)
 
+You can [try Dory in your browser](https://app.getdory.dev/sign-in) without signing up. On the sign-in page, select **Try Dory without an account**.
+
 ## 🎯 Which domains had the most distinct posts in the Hacker News top ten?
 
 **Decide what counts.** A post can stay in the top ten across several snapshots. In the built-in Hacker News Demo, the project knowledge base defines a domain’s rank by the number of distinct posts it placed in the top ten. Using that rule, the agent finds that GitHub led the full period with 110 posts.
