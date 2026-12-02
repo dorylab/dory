@@ -1,7 +1,6 @@
 import 'server-only';
 
-import { createHash, randomBytes } from 'node:crypto';
-import { decrypt, encrypt } from '@dory/web-utils/crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { getRuntimeForServer } from '@dory/shared/runtime';
 import { z } from 'zod';
 import { createGitHubInstallationUrl } from './github-app';
@@ -36,11 +35,32 @@ export function pkceChallenge(verifier: string) {
     return createHash('sha256').update(verifier).digest('base64url');
 }
 
+function brokerKey() {
+    return Buffer.from(process.env.DS_SECRET_KEY ?? '', 'base64');
+}
+
+// These envelopes are only created and consumed by the Node.js broker.
+function encryptEnvelope(value: string) {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', brokerKey(), iv);
+    const data = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+    return [iv, data, cipher.getAuthTag()].map(part => part.toString('base64')).join(':');
+}
+
+function decryptEnvelope(value: string) {
+    const parts = value.split(':');
+    if (parts.length !== 3) throw new Error('Invalid GitHub authorization envelope.');
+    const [iv, data, tag] = parts.map(part => Buffer.from(part, 'base64'));
+    const decipher = createDecipheriv('aes-256-gcm', brokerKey(), iv, { authTagLength: 16 });
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+}
+
 export function desktopBrokerConfigured() {
     return (
         getRuntimeForServer() !== 'desktop' &&
         Boolean(process.env.GITHUB_APP_CLIENT_ID && process.env.GITHUB_APP_CLIENT_SECRET && process.env.GITHUB_APP_SLUG) &&
-        Buffer.from(process.env.DS_SECRET_KEY ?? '', 'base64').length === 32
+        brokerKey().length === 32
     );
 }
 
@@ -51,13 +71,13 @@ function config() {
     return { clientId, clientSecret };
 }
 
-async function seal(value: z.infer<typeof stateSchema>) {
-    return prefix + (await encrypt(JSON.stringify(value)));
+function seal(value: z.infer<typeof stateSchema>) {
+    return prefix + encryptEnvelope(JSON.stringify(value));
 }
 
-async function unseal(state: string) {
+function unseal(state: string) {
     if (!state.startsWith(prefix) || state.length > 10000) throw new Error('Invalid GitHub state.');
-    const parsed = stateSchema.parse(JSON.parse(await decrypt(state.slice(prefix.length))));
+    const parsed = stateSchema.parse(JSON.parse(decryptEnvelope(state.slice(prefix.length))));
     if (parsed.expires <= Date.now()) throw new Error('GitHub authorization expired.');
     return parsed;
 }
@@ -74,9 +94,10 @@ export async function startDesktopBrowser(req: Request) {
     const nonce = randomBytes(32).toString('hex');
     let state: string;
     try {
-        state = await seal({ ...input.data, purpose: 'github-desktop', expires: Date.now() + 15 * 60_000, browser: pkceChallenge(nonce) });
-    } catch {
-        console.error('[github-desktop] Failed to encrypt the authorization state. Check the service encryption key.');
+        state = seal({ ...input.data, purpose: 'github-desktop', expires: Date.now() + 15 * 60_000, browser: pkceChallenge(nonce) });
+    } catch (error) {
+        const reason = error instanceof Error ? error.name : 'UnknownError';
+        console.error('[github-desktop] Failed to encrypt the authorization state.', reason);
         return new Response('Desktop authorization is temporarily unavailable.', { status: 503, headers: brokerHeaders });
     }
     const response = redirect(createGitHubInstallationUrl(state));
@@ -85,7 +106,7 @@ export async function startDesktopBrowser(req: Request) {
 }
 
 async function browserState(req: Request) {
-    const value = await unseal(new URL(req.url).searchParams.get('state') ?? '');
+    const value = unseal(new URL(req.url).searchParams.get('state') ?? '');
     const cookie = cookieName(value.challenge);
     const nonce = req.headers
         .get('cookie')
@@ -106,7 +127,7 @@ export async function authorizeDesktopInstallation(req: Request) {
     authorize.search = new URLSearchParams({
         client_id: clientId,
         redirect_uri: new URL(brokerPath, req.url).href,
-        state: await seal({ ...current, installationId }),
+        state: seal({ ...current, installationId }),
         code_challenge: current.challenge,
         code_challenge_method: 'S256',
     }).toString();
@@ -131,14 +152,14 @@ export async function exchangeDesktopGitHub(req: Request) {
     const body = new URLSearchParams({ client_id: clientId, client_secret: clientSecret });
     let installationId: string | undefined;
     if (input.type === 'exchange') {
-        const state = await unseal(input.state);
+        const state = unseal(input.state);
         if (!state.installationId || pkceChallenge(input.verifier) !== state.challenge) throw new Error('Invalid GitHub proof of possession.');
         installationId = state.installationId;
         body.set('code', input.code);
         body.set('code_verifier', input.verifier);
         body.set('redirect_uri', new URL(brokerPath, req.url).href);
     } else {
-        const grant = z.object({ purpose: z.literal('github-desktop-refresh'), token: z.string().min(1) }).parse(JSON.parse(await decrypt(input.refresh)));
+        const grant = z.object({ purpose: z.literal('github-desktop-refresh'), token: z.string().min(1) }).parse(JSON.parse(decryptEnvelope(input.refresh)));
         body.set('grant_type', 'refresh_token');
         body.set('refresh_token', grant.token);
     }
@@ -156,7 +177,7 @@ export async function exchangeDesktopGitHub(req: Request) {
         tokens: {
             token: result.access_token,
             expiresAt: result.expires_in ? Date.now() + result.expires_in * 1000 : null,
-            refresh: result.refresh_token ? await encrypt(JSON.stringify({ purpose: 'github-desktop-refresh', token: result.refresh_token })) : null,
+            refresh: result.refresh_token ? encryptEnvelope(JSON.stringify({ purpose: 'github-desktop-refresh', token: result.refresh_token })) : null,
         },
     };
 }

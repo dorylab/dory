@@ -26,7 +26,7 @@ test('desktop GitHub handoff binds browser, PKCE, workspace and one-time picker,
         DORY_DISTRIBUTION: 'beta',
         DORY_GITHUB_BROKER_URL: cloud,
         BETTER_AUTH_SECRET: 'local-test-secret',
-        DS_SECRET_KEY: JSON.stringify(Buffer.alloc(32, 255).toString('base64url')),
+        DS_SECRET_KEY: randomBytes(32).toString('base64'),
         GITHUB_APP_CLIENT_ID: 'test-app',
         GITHUB_APP_CLIENT_SECRET: 'cloud-only',
         GITHUB_APP_SLUG: 'demo',
@@ -46,6 +46,7 @@ test('desktop GitHub handoff binds browser, PKCE, workspace and one-time picker,
     await db.insert(connections).values({ id: 'data', organizationId: scope.organizationId, type: 'sqlite', engine: 'sqlite', name: 'Local' });
 
     const start = new Request(desktopInstallationUrl(scope, 'http://127.0.0.1:5011/acme/knowledge/docs'));
+    process.env.DS_SECRET_KEY = Buffer.from(env.DS_SECRET_KEY, 'base64').toString('base64url');
     process.env.DORY_RUNTIME = 'web';
     const install = await startDesktopBrowser(start);
     const cookie = install.headers.get('set-cookie')!.split(';')[0];
@@ -108,6 +109,7 @@ test('desktop GitHub handoff binds browser, PKCE, workspace and one-time picker,
         return Response.json({ encoding: 'base64', content: Buffer.from('Example').toString('base64') });
     });
 
+    process.env.DS_SECRET_KEY = env.DS_SECRET_KEY;
     process.env.DORY_RUNTIME = 'desktop';
     await assert.rejects(finishDesktopGitHub(services, finish, { ...scope, userId: 'other' }), /Invalid desktop/);
     const back = await finishDesktopGitHub(services, finish, scope);

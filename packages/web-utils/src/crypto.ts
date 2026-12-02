@@ -48,9 +48,7 @@ function getSecretKeyBytes(): Uint8Array {
     if (cachedKeyBytes) return cachedKeyBytes;
     const envSecret = typeof process !== 'undefined' ? process.env.DS_SECRET_KEY : undefined;
     if (envSecret) {
-        // Deployment tooling may supply a URL-safe or quoted base64 secret.
-        const normalized = envSecret.trim().replace(/^(['"])(.*)\1$/, '$2').replace(/-/g, '+').replace(/_/g, '/');
-        const decoded = base64ToBytes(normalized);
+        const decoded = base64ToBytes(envSecret);
         if (decoded.length !== 32) {
             throw new Error('DS_SECRET_KEY must be 32 bytes (base64 encoded)');
         }
