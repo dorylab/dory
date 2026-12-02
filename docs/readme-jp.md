@@ -1,133 +1,164 @@
 # Dory
 
-**Dory は、人間と Agent のための AI-native SQL クライアントです。**
+[English](../README.md) · [简体中文](./readme-cn.md) · [Español](./readme-es.md) · [日本語](./readme-jp.md)
 
-Dory は SQL ワークスペースです。人間はデータをクエリ、探索、可視化でき、AI Agent は MCP を通じて安全にデータベースを扱えます。
+**Dory は、オープンソースの AI ネイティブな SQL クライアントです。人と AI エージェントが一緒にデータを分析するワークスペースとしても使えます。**
 
-通常のデータベース MCP server は、クエリ結果をチャットへ返すだけです。Dory は Agent の作業を編集可能な SQL ワークスペースに変換します。SQL タブ、結果セット、チャート、保存済みクエリ、実行コンテキストを、人間が開き、確認し、修正し、続きから作業できます。
+![Dory の SQL IDE に表示されたデータテーブル、SQL エディター、クエリの実行結果](../public/actions.png)
 
-Dory は日常的な SQL クライアントとしても、Claude Code、Codex CLI、その他 MCP 対応 Agent のデータベース実行レイヤーとしても使えます。
+Dory では、SQL を書いてデータベースの中身を調べ、結果を確認できます。チームの指標定義や検証済みの SQL を参照して、最初の分析をエージェントに任せることもできます。
 
-## Why Dory?
+レポートの結論をもう少し掘り下げたいときは、グラフから元の SQL と実行結果を開けます。使い慣れたエディターで集計条件を変えてクエリを再実行し、新しい結果を同じレポートに反映できます。
 
-AI Agent は SQL を書き、schema を調べ、分析質問に答えられるようになりました。しかし、実際のデータ作業にはチャット出力だけでは足りません。
+Dory は日常の SQL クライアントとして使えるほか、Claude Code、Codex CLI などの MCP 対応エージェントがデータベースを操作するための実行環境にもなります。
 
-チームには以下が必要です。
+## Dory を使う理由
 
-- 実行された SQL を確認する
-- 実際の結果セットを検証する
-- 誤ったクエリを修正する
-- 結果をチャートやエクスポートに変換する
-- 複数ステップの文脈を保持する
-- 本物の SQL ワークスペースで作業を続ける
+AI エージェントは SQL を書き、スキーマを調べ、データに関する質問に答えられます。実務では、チャットで回答を得たあとも分析が続きます。
 
-Dory はこのワークフローのために作られています。
+チームが次に必要とするのは、たとえば次のような作業です。
 
-## How Dory works
+- 実際に実行された SQL を読む
+- クエリが返した結果セットを確認する
+- 誤りのあるクエリを修正する
+- 結果をグラフにしたり、エクスポートしたりする
+- 複数のステップにわたる調査の経緯を残す
+- SQL ワークスペースで分析の続きを進める
 
-Dory は、同じデータベース操作を UI と Agent の両方に提供します。
+Dory はこうした一連の作業を支えます。
 
-- 人間は Dory を SQL クライアントとして使います。SQL を書き、schema を参照し、クエリを実行し、結果をフィルタし、チャートを作り、クエリを保存します。
-- Agent は MCP 経由で Dory を使います。接続一覧を取得し、schema を探索し、読み取り専用 SQL を実行し、タブを作成し、データベース作業を整理します。
-- Agent が生成した作業は、人間がレビュー、編集、継続できる実際のワークスペースになります。
+## Dory の仕組み
 
-## Dory vs Plain Database MCP Server
+Dory の画面からも、エージェントからも、共通のデータベース機能を使えます。
 
-| Capability | Plain DB MCP Server | Dory |
+- 人は Dory を SQL クライアントとして使い、SQL の作成、スキーマの参照、クエリの実行、結果の絞り込み、グラフの作成、クエリの保存を行います。
+- エージェントは MCP 経由で接続先を一覧し、スキーマを調べ、読み取り専用の SQL を実行します。タブを作成してデータベース上の作業を整理することもできます。
+- エージェントの作業は編集可能なワークスペースに保存されます。人はそこから該当するクエリと結果を開き、分析を引き継げます。
+
+たとえば、Hacker News Rankings ナレッジベースでは、ドメインの順位をトップ 10 に入った投稿数で決めると定めています。同じ投稿が何度トップ 10 に入っても、1 件として数えます。
+
+![Hacker News Rankings ナレッジベースに登録されたランキングの集計ルール](../public/readme/hn-knowledge.png)
+
+レポートで「分析を続ける」を選ぶと、Work でグラフを見ながら追加の質問ができます。たとえば、最後の週に BBC が 2 位に上がったのなら、「その 7 日間にトップ 10 に入った BBC の投稿はどれですか？」と尋ねられます。
+
+![Work の左側で BBC の投稿について質問を入力し、右側で Hacker News の最終週のドメイン別ランキングを確認している画面](../public/readme/hn-work.png)
+
+<details>
+<summary>例を見る：Hacker News のレポートから SQL を開き、結果をレポートに反映する</summary>
+
+エージェントがすべてのスナップショットを集計し、ドメイン別ランキングのレポートを作ります。最後の週の順位を調べるには、グラフのもとになった SQL を開き、集計期間をデータセットの最後の 7 日間に変更します。再実行すると、GitHub は 19 件で引き続き首位、BBC は 5 件で、全期間の 5 位からその週の 2 位に上がりました。
+
+![Hacker News の全スナップショットを集計したドメイン別ランキングのレポート](../public/readme/hn-report.png)
+
+![SQL エディターで集計期間を最後の 7 日間に変更し、実行結果を確認している画面](../public/readme/hn-sql.png)
+
+![同じレポートのグラフに最後の 7 日間のランキングを反映した画面](../public/readme/hn-updated.png)
+
+</details>
+
+## 一般的なデータベース MCP サーバーとの比較
+
+| 機能 | 一般的なデータベース MCP サーバー | Dory |
 | --- | ---: | ---: |
-| Agent から SQL を実行 | Yes | Yes |
-| schema を探索 | Yes | Yes |
-| 編集可能な SQL タブ | No | Yes |
-| 永続的な結果セット | No | Yes |
-| チャートとフィルタ | No | Yes |
-| 人間によるレビュー | Limited | Yes |
-| 保存済みクエリとワークスペース文脈 | Limited | Yes |
-| 日常的な SQL クライアントとして利用 | No | Yes |
+| エージェントによる SQL の実行 | 対応 | 対応 |
+| スキーマの探索 | 対応 | 対応 |
+| 編集可能な SQL タブ | 非対応 | 対応 |
+| 結果セットの永続化 | 非対応 | 対応 |
+| グラフとフィルター | 非対応 | 対応 |
+| 人によるレビュー | 一部対応 | 対応 |
+| クエリの保存とワークスペースの状態保持 | 一部対応 | 対応 |
+| 日常の SQL クライアントとしての利用 | 非対応 | 対応 |
 
-## Key Features
+## 主な機能
 
-### 編集可能な Agent ワークスペース
+### エージェントの作業を引き継げるワークスペース
 
-Agent のデータベース作業は、チャット履歴の中で終わるべきではありません。
+エージェントがデータベースで行った作業は、チャットが終わってもワークスペースに残ります。
 
-- Agent が作成した SQL タブを通常のワークスペースタブとして開く
-- SQL、結果セット、フィルタ、チャート、保存済みコンテキストを確認する
-- 生成された SQL を編集し、自分で再実行する
-- 最初からやり直さず、同じワークスペースから Agent Run を続ける
+- エージェントが作成した SQL タブを開く
+- SQL、結果セット、フィルター、グラフ、保存された作業内容を確認する
+- 生成された SQL を自分で修正し、再実行する
+- 同じワークスペースで Agent Run の途中から作業を再開する
 
-### Claude Code / Codex CLI 向け Desktop MCP
+### Claude Code・Codex CLI 向けの Desktop MCP
 
-Dory デスクトップアプリはローカル MCP endpoint を提供し、外部 Agent が手動 token コピーなしで Dory の接続を使えるようにします。
+Dory Desktop はローカルの MCP エンドポイントを提供します。外部エージェントは、トークンを手動でコピーせずに Dory のデータベース接続を利用できます。
 
-- Claude Code、Codex CLI、その他 MCP 対応クライアントで利用可能
-- Dory の接続一覧、schema 検査、保存済みクエリ、読み取り専用 SQL 実行を利用
-- Desktop MCP grant は Dory が管理し、通常ユーザーに token 操作を求めない
+- Claude Code、Codex CLI などの MCP 対応クライアントを接続する
+- 接続先の一覧表示、スキーマの探索、保存済みクエリの参照、読み取り専用 SQL の実行といった Dory の機能を使う
+- Desktop MCP の認可は Dory に任せ、利用者はトークンを操作せずに接続する
 
-### 人間のための SQL ワークスペース
+### 人が使う SQL ワークスペース
 
-- 複数結果セットに対応したマルチタブ SQL エディタ
-- テーブル、カラム、データベースオブジェクトを確認できる schema browser
-- 再利用できる保存済みクエリ
-- クエリ実行履歴とワークスペースコンテキスト
+- 複数の結果セットを扱えるタブ式の SQL エディター
+- テーブル、列、データベースオブジェクトを参照できるスキーマブラウザー
+- 分析の再利用に役立つクエリの保存機能
+- クエリの実行履歴とワークスペースの作業状態の保持
 
-### 結果セット、フィルタ、チャート
+![データベースのテーブル、列、テーブル間の関連を示したスキーマ図](../public/schema-graph.png)
 
-- テーブルビューで実際の結果セットを確認
-- 返された行をフィルタ、検索、レビュー
-- クエリ結果をワークスペース内でチャート化
-- 結果セットとそれを生成した SQL の関係を保持
+### 結果セット、フィルター、グラフ
 
-### Schema-aware AI Assistance
+- クエリの実行結果を表形式で確認する
+- 返されたデータを絞り込み、検索して内容を確認する
+- ワークスペース内でクエリ結果をグラフにする
+- 結果セットと、そのもとになった SQL の対応を保つ
 
-Dory の AI assistant は、実際のデータベース schema と現在のクエリコンテキストに基づいて動作します。
+### スキーマを理解する AI アシスタント
 
-- 自然言語から SQL を生成
-- 現在のタブで SQL を書き換え、修正し、説明
-- 現在の database schema と query context を利用
-- AI 支援を実際の SQL ワークスペース内に保つ
+Dory の AI アシスタントは、実際のデータベースのスキーマと編集中のクエリを参照して動作します。
 
-### 保存済みクエリと再利用可能なコンテキスト
+- 自然言語から SQL を生成する
+- 現在のタブで SQL を書き換え、修正し、内容を説明する
+- 接続中のデータベースのスキーマとクエリの文脈を参照する
+- SQL ワークスペースで作業しながら AI の支援を受ける
 
-- 有用な SQL を保存
-- 接続とワークスペースごとにクエリ作業を整理
-- 人間と Agent が以前のデータベース作業を引き継げる
-- 1 回のチャット応答を超えてコンテキストを保持
+### クエリの保存と分析の再利用
 
-### データベース対応
+- 再利用したい SQL を保存する
+- 接続先やワークスペースごとにクエリを整理する
+- 人もエージェントも、過去の作業を引き継いで分析を進める
+- チャットでのやり取りが終わっても調査の経緯を残す
 
-Dory はマルチデータベース SQL クライアントです。幅広いドライバに対応し、一部のデータベースでは汎用 SQL 実行以上の深い統合を提供します。
+### 対応データベース
 
-| Database | Status |
+Dory はさまざまなデータベースドライバーに対応する SQL クライアントです。一部のデータベースには専用の機能も用意しています。
+
+| データベース | 対応状況 |
 | --- | --- |
-| ClickHouse | Deeply integrated |
-| PostgreSQL | Supported |
-| Neon | Supported |
-| MySQL | Supported |
-| MariaDB | Supported |
-| SQLite | Supported |
-| DuckDB | Supported |
-| SQL Server | Supported |
-| Oracle | Supported |
-| Snowflake | Planned |
+| ClickHouse | 専用の運用機能にも対応 |
+| PostgreSQL | 対応 |
+| Neon | 対応 |
+| Supabase | 対応 |
+| Cloudflare D1 | 対応 |
+| MySQL | 対応 |
+| MariaDB | 対応 |
+| SQLite | 対応 |
+| DuckDB | 対応 |
+| SQL Server | 対応 |
+| Oracle | 対応 |
+| Snowflake | 対応 |
 
-### ClickHouse Deep Integration
+### ClickHouse 専用の運用機能
 
-Dory は、汎用 SQL エディタ以上の操作性を必要とする ClickHouse チーム向けにネイティブな運用画面を提供します。
+ClickHouse を運用するチーム向けに、監視や権限管理を行える専用画面を用意しています。
 
-- slow query、error、active user、latency、throughput を含む query monitoring
-- user、database、query type、time range による多次元フィルタ
-- すべての `GRANT` や `CREATE USER` を手書きせずに user / role を管理
-- On Cluster を使った cluster-level privilege operation
+- スロークエリ、エラー、アクティブユーザー、レイテンシー、スループットを監視する
+- ユーザー、データベース、クエリの種類、期間を組み合わせて絞り込む
+- `GRANT` や `CREATE USER` を毎回手書きせずに、ユーザーとロールを管理する
+- `ON CLUSTER` を使ってクラスタ全体の権限を操作する
 
-## Quick Start
+![クエリの実行状況とレイテンシーを表示した ClickHouse の監視ダッシュボード](../public/monitor-overview.png)
 
-### macOS に Homebrew でインストール
+## クイックスタート
+
+### macOS に Homebrew でインストールする
 
 ```bash
 brew install dorylab/dory/dory
 ```
 
-### Docker で実行
+### Docker で起動する
 
 ```bash
 docker run -d --name dory \
@@ -145,77 +176,81 @@ docker run -d --name dory \
   dorylab/dory:latest
 ```
 
-初期管理者アカウント:
+デフォルトの管理者アカウントは次のとおりです。
 
-`Username: admin@getdory.dev`
+ユーザー名：`admin@getdory.dev`
 
-`Password: admin`
+パスワード：`admin`
 
-### Docker Compose でセルフホスト
+### Docker Compose でセルフホストする
 
 ```bash
 cp docker-compose.env.example .env
-# .env を編集し、placeholder の secret/password を置き換えます。
+# .env を編集し、シークレットとパスワードの仮の値をすべて置き換えます。
 docker compose up -d
 ```
 
-詳しいセルフホスト手順は [Self-Hosting Documentation](https://www.getdory.dev/docs/deploy/self-hosting) を参照してください。
+セルフホストの手順は、[セルフホスティングガイド](https://www.getdory.dev/docs/deploy/self-hosting)を参照してください。
 
 ## Desktop MCP
 
-Dory デスクトップアプリには local MCP support が含まれており、Agent クライアントは API token を手動コピーせずに Dory の接続を使えます。
+Dory Desktop に組み込まれたローカル MCP を使うと、API トークンを手動でコピーせずに、エージェントから Dory の接続先を利用できます。
 
-CLI stdio、headless HTTP、hosted bridge を含む完全な MCP 手順は [Dory MCP Guide](./mcp.md) を参照してください。
+[Dory MCP ガイド](./mcp.md)では、次の接続方法を説明しています。
 
-Desktop MCP の有効化:
+- **Desktop MCP** は Dory Desktop でローカルの HTTP エンドポイントを有効にする方法です。認可は Dory が自動で管理します。
+- **CLI MCP** は `@getdory/cli` を使い、スタンドアロンの stdio またはヘッドレス環境の HTTP ランタイムで接続する方法です。
+- **Hosted bridge** は `mcp login` と `mcp bridge` を使い、デプロイ済みの Dory Web に接続する方法です。
 
-1. Dory デスクトップアプリを開く。
-2. **Settings → Agent Access** に移動。
-3. **Enable** をオンにする。
-4. 表示された local endpoint を MCP client に追加。
+Desktop MCP を有効にする手順は次のとおりです。
 
-デフォルトの Desktop MCP endpoint:
+1. Dory Desktop を開きます。
+2. **Settings → Agent Access** を開きます。
+3. **Enable** をオンにします。
+4. 画面に表示されたローカルエンドポイントを MCP クライアントに追加します。
+
+Desktop MCP のデフォルトのアドレスは次のとおりです。
 
 ```text
 http://127.0.0.1:3318/api/mcp
 ```
 
-Codex CLI:
+Codex CLI には次のコマンドで追加します。
 
 ```bash
 codex mcp add dory --url http://127.0.0.1:3318/api/mcp
 codex mcp list
 ```
 
-Claude Code:
+Claude Code には次のコマンドで追加します。
 
 ```bash
 claude mcp add --transport http dory http://127.0.0.1:3318/api/mcp
 claude mcp list
 ```
 
-Dory は Desktop MCP grant を自動的に管理します。local MCP endpoint は、接続一覧、schema 検査、保存済みクエリの読み取り、table preview、read-only SQL、分析コンテキスト構築をサポートします。
+Desktop MCP の認可は Dory が自動で管理します。ローカルの MCP エンドポイントを介して、接続先の一覧表示、スキーマの参照、保存済みクエリの読み込み、テーブルのプレビュー、読み取り専用 SQL の実行ができます。これらの情報は、接続先のデータベースを分析する際に利用できます。
 
-Desktop 以外または headless の構成では [`@getdory/cli`](../packages/cli/README.md) を使い、[Dory MCP Guide](./mcp.md) を参照してください。
+デスクトップ以外の環境やヘッドレス環境では [`@getdory/cli`](../packages/cli/README.md) を使ってください。設定手順は [Dory MCP ガイド](./mcp.md)にあります。
 
-## Supported AI Providers
+## 対応 AI プロバイダー
 
-Dory は pluggable AI provider architecture を採用しています。環境変数を変更するだけで provider を切り替えられます。
+Dory は AI プロバイダーを切り替えられる構成を採用しています。環境変数を設定するだけで、使うモデルの提供元を変更できます。
 
-| Provider | Env `DORY_AI_PROVIDER` | Description |
+| プロバイダー | 環境変数 `DORY_AI_PROVIDER` | 説明 |
 | --- | --- | --- |
-| OpenAI | `openai` | OpenAI official API |
-| OpenAI-Compatible | `openai-compatible` | OpenAI-compatible API services |
-| Anthropic | `anthropic` | Claude models via Anthropic official API |
-| Google | `google` | Gemini models via Google Generative AI API |
-| Qwen (Alibaba) | `qwen` | Qwen via DashScope OpenAI-compatible endpoint |
-| xAI | `xai` | Grok models via xAI API |
+| OpenAI | `openai` | 標準のプロバイダー。OpenAI 公式 API を利用 |
+| OpenAI 互換 | `openai-compatible` | OpenAI 互換 API を提供するサービス |
+| Anthropic | `anthropic` | Anthropic 公式の Claude モデル |
+| Google | `google` | Google の Gemini モデル |
+| Qwen（Alibaba） | `qwen` | DashScope の OpenAI 互換エンドポイント経由で Qwen を利用 |
+| xAI | `xai` | xAI の Grok モデル |
 
-## Roadmap
+## ロードマップ
 
-- [Dory Roadmap](../ROADMAP.md)
-- [GitHub Discussion #35](https://github.com/dorylab/dory/discussions/35)
+- [Dory のロードマップ](../ROADMAP.md)
+- [GitHub ディスカッション #35](https://github.com/dorylab/dory/discussions/35)
 
-## License
+## ライセンス
 
 Apache-2.0
