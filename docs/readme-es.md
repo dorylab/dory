@@ -1,397 +1,152 @@
 <p align="center">
-  <img src="../public/app.png" alt="Logotipo de Dory" width="120" />
+  <img src="../public/app.png" alt="Dory" width="96" />
 </p>
 
 <h1 align="center">Dory</h1>
 
-<p align="center">
-  <a href="https://sourceforge.net/projects/dorystudio/">
-    <img src="https://b.sf-syn.com/badge_img/4073857/oss-rising-star-white?achievement=oss-rising-star" alt="SourceForge Rising Star Award" width="125" />
-  </a>
-  <a href="https://sourceforge.net/projects/dorystudio/">
-    <img src="https://b.sf-syn.com/badge_img/4073857/oss-users-love-us-white" alt="SourceForge Users Love Us Award" width="125" />
-  </a>
-</p>
+<p align="center"><strong>Un espacio de trabajo para el análisis de datos donde colaboran personas y agentes de IA</strong></p>
+
+<p align="center"><a href="../README.md">English</a> · <a href="./readme-cn.md">简体中文</a> · Español · <a href="./readme-jp.md">日本語</a></p>
 
 <p align="center">
-  <a href="../README.md">English</a> ·
-  <a href="./readme-cn.md">简体中文</a> ·
-  <a href="./readme-es.md">Español</a> ·
-  <a href="./readme-jp.md">日本語</a>
+  <a href="https://sourceforge.net/projects/dorystudio/"><img src="https://b.sf-syn.com/badge_img/4073857/oss-rising-star-white?achievement=oss-rising-star" alt="Distinción Rising Star de SourceForge" width="125" /></a>
+  <a href="https://sourceforge.net/projects/dorystudio/"><img src="https://b.sf-syn.com/badge_img/4073857/oss-users-love-us-white" alt="Distinción Users Love Us de SourceForge" width="125" /></a>
 </p>
 
-**Dory es un espacio de trabajo para el análisis de datos donde personas y agentes de IA colaboran.**
+Pídele a un agente que consulte tu base de datos y prepare un informe con las definiciones de métricas de tu equipo. ¿Quieres comprobar una cifra? Abre el SQL y los resultados del gráfico, ajusta la consulta, vuelve a ejecutarla y actualiza el mismo informe.
 
-<p align="center">
-  <a href="#instalar-en-macos-con-homebrew"><b>🍺 Instalar con Homebrew</b></a> ·
-  <a href="https://github.com/dorylab/dory/releases"><b>🍎 Descargar para macOS</b></a> ·
-  <a href="https://github.com/dorylab/dory/releases"><b>Descargar para Windows</b></a> ·
-  <a href="#primeros-pasos"><b>📦 Primeros pasos</b></a> ·
-  <a href="https://www.getdory.dev/docs/deploy/self-hosting"><b>🏠 Alojamiento propio</b></a> ·
-  <a href="./mcp.md"><b>Guía de MCP</b></a> ·
-  <a href="./github-knowledge-connector.md"><b>Conector de conocimiento de GitHub</b></a> ·
-  <a href="./contributing.md"><b>🤝 Cómo contribuir</b></a> ·
-  <a href="https://github.com/dorylab/dory"><b>⭐ Dar una estrella en GitHub</b></a>
-</p>
+[Descargar Dory Desktop](https://github.com/dorylab/dory/releases) · [📦 Primeros pasos](#primeros-pasos) · [🔗 Conectar Codex o Claude Code](#conectar-un-agente-externo) · [🏠 Alojamiento propio](https://www.getdory.dev/docs/deploy/self-hosting)
 
-Puedes probar Dory sin registrarte. En la pantalla de inicio de sesión, selecciona **Probar Dory sin una cuenta**.
+## 🎯 ¿Qué dominios tuvieron más publicaciones distintas entre los diez primeros puestos de Hacker News?
 
-![Tablas, editor SQL y resultados de una consulta en el IDE de Dory](../public/actions.png)
+**Decide cómo contar las publicaciones.** Una publicación puede aparecer entre los diez primeros puestos en varias capturas del ranking. En el proyecto de ejemplo Hacker News Demo, la base de conocimiento indica que cada publicación cuenta una sola vez para su dominio. Con ese criterio, el agente sitúa a GitHub en primer lugar con 110 publicaciones en todo el período.
 
-En Dory puedes escribir SQL, explorar bases de datos y revisar resultados. También puedes encargarle a un agente un primer análisis con las definiciones de métricas y las consultas SQL que tu equipo ya ha verificado.
-
-Si una conclusión del informe te plantea otra pregunta, abre la consulta SQL y sus resultados desde el propio gráfico. En el mismo editor puedes ajustar los criterios de cálculo, volver a ejecutar la consulta y actualizar el informe con los nuevos resultados.
-
-Usa Dory como cliente SQL en tu día a día o como entorno en el que Claude Code, Codex CLI y otros agentes compatibles con MCP ejecutan sus consultas.
-
-## ¿Por qué Dory?
-
-Los agentes de IA ya pueden escribir SQL, explorar esquemas y responder preguntas sobre los datos. Para seguir trabajando con una respuesta, el equipo necesita poder hacer lo siguiente.
-
-- Ver la consulta SQL que se ejecutó.
-- Comprobar los resultados que devolvió.
-- Corregir errores en la consulta.
-- Convertir los resultados en gráficos o exportarlos.
-- Conservar el contexto de un análisis que abarca varios pasos.
-- Continuar la investigación en un espacio de trabajo SQL.
-
-Dory reúne estos pasos en un mismo lugar.
-
-## ¿Cómo funciona Dory?
-
-La interfaz de Dory y los agentes utilizan las mismas funciones de acceso a las bases de datos.
-
-- Desde el cliente SQL, puedes escribir y ejecutar consultas, explorar esquemas, filtrar resultados, crear gráficos y guardar consultas.
-- Mediante MCP, un agente puede enumerar conexiones, explorar esquemas, ejecutar SQL de solo lectura, crear pestañas y organizar su trabajo.
-- El trabajo del agente queda en un espacio editable. Puedes abrir las consultas y sus resultados para continuar el análisis.
-
-En la base de conocimiento **Hacker News Rankings**, el equipo clasifica los dominios por número de publicaciones distintas que alcanzaron los diez primeros puestos. Una publicación cuenta una sola vez, aunque aparezca varias veces entre las diez primeras.
-
-![Definición de la métrica de clasificación en la base de conocimiento Hacker News Rankings](../public/readme/hn-knowledge.png)
-
-Selecciona **Continuar análisis** en el informe para hacer otra pregunta en Work sin perder de vista el gráfico. Por ejemplo, la BBC subió al segundo puesto en la última semana. ¿Qué publicaciones suyas llegaron a los diez primeros puestos en esos siete días?
-
-![En Work se escribe una pregunta sobre las publicaciones de la BBC a la izquierda y se consulta la clasificación de dominios de Hacker News de la última semana a la derecha](../public/readme/hn-work.png)
+![Informe que clasifica los dominios de Hacker News por publicaciones distintas en los diez primeros puestos durante todo el período](../public/readme/hn-report.png)
 
 <details>
-<summary>Ver cómo abrir el SQL desde un informe de Hacker News y actualizar el gráfico</summary>
+<summary>🧠 Ver el criterio de clasificación en la base de conocimiento del proyecto</summary>
 
-El agente genera un informe que clasifica los dominios a partir de todas las instantáneas. Para ver la clasificación de la última semana, abre la consulta SQL del gráfico y limita el período a los últimos siete días del conjunto de datos. Al volver a ejecutar la consulta, GitHub sigue en cabeza con 19 publicaciones. La BBC, que ocupaba el quinto puesto en el período completo, sube al segundo con 5.
-
-![Informe con la clasificación de dominios de Hacker News a partir de todas las instantáneas](../public/readme/hn-report.png)
-
-![Editor SQL con el filtro de los últimos siete días y los resultados de la consulta](../public/readme/hn-sql.png)
-
-![Gráfico del mismo informe actualizado con la clasificación de los últimos siete días](../public/readme/hn-updated.png)
+![Definición del proyecto Hacker News Rankings para contar publicaciones distintas y clasificar dominios](../public/readme/hn-knowledge.png)
 
 </details>
 
-## Dory y un servidor MCP básico para bases de datos
+**¿Siguen en cabeza los mismos dominios en la última semana?** Abre el SQL del gráfico desde el informe y limita el intervalo a los últimos siete días del conjunto de datos. Conserva el criterio de recuento y vuelve a ejecutar la consulta para ver cuántas publicaciones tuvo cada dominio.
 
-| Función | Servidor MCP básico para bases de datos | Dory |
-| --- | ---: | ---: |
-| Ejecución de SQL por parte de agentes | ✅ Sí | ✅ Sí |
-| Exploración de esquemas | ✅ Sí | ✅ Sí |
-| Pestañas SQL editables | ❌ No | ✅ Sí |
-| Resultados persistentes | ❌ No | ✅ Sí |
-| Gráficos y filtros | ❌ No | ✅ Sí |
-| Revisión por parte del equipo | Limitada | ✅ Sí |
-| Consultas guardadas y contexto del espacio de trabajo | Limitados | ✅ Sí |
-| Uso diario como cliente SQL | ❌ No | ✅ Sí |
+![Editor SQL con el filtro de los últimos siete días y la nueva clasificación por dominio](../public/readme/hn-sql.png)
 
-## ✨ Funciones principales
+**Actualiza el informe con los nuevos resultados.** GitHub sigue en cabeza con 19 publicaciones. La BBC, quinta en el período completo, sube al segundo puesto en la última semana con 5 publicaciones. Así queda el gráfico en el mismo informe.
 
-### Espacios editables para el trabajo de los agentes
+![Informe actualizado con GitHub en primer lugar y la BBC en segundo en los últimos siete días](../public/readme/hn-updated.png)
 
-El trabajo que hace un agente con la base de datos se conserva más allá de la conversación.
+¿Cuáles fueron esas cinco publicaciones de la BBC? Selecciona **Continuar análisis** en el informe para volver a **Work** y preguntárselo al agente con el informe a la vista.
 
-- Abre las pestañas SQL que haya creado el agente.
-- Revisa consultas, resultados, filtros, gráficos y contexto guardado.
-- Modifica el SQL generado y vuelve a ejecutarlo.
-- Retoma la ejecución del agente (Agent Run) desde el mismo espacio de trabajo.
+<details>
+<summary>Ver la pregunta de seguimiento en Work</summary>
 
-### MCP de escritorio para Claude Code y Codex CLI
+![En Work se escribe la pregunta sobre las publicaciones de la BBC a la izquierda y se ve el informe a la derecha](../public/readme/hn-work.png)
 
-Dory Desktop ofrece un servicio MCP local que permite a los agentes externos utilizar tus conexiones a bases de datos. Dory gestiona la autorización, por lo que puedes conectarlos sin copiar tokens a mano.
-
-- Conecta Claude Code, Codex CLI u otro cliente compatible con MCP.
-- Consulta las conexiones de Dory, explora esquemas, accede a las consultas guardadas y ejecuta SQL de solo lectura.
-- La aplicación de escritorio gestiona automáticamente los permisos y los tokens de acceso a MCP.
-
-### Un espacio SQL para el trabajo diario
-
-- Editor SQL con varias pestañas y varios conjuntos de resultados.
-- Explorador de esquemas para consultar tablas, columnas y otros objetos de la base de datos.
-- Consultas guardadas para reutilizar análisis.
-- Historial de consultas ejecutadas y contexto del espacio de trabajo.
-
-### Explorador de esquemas
-
-Explora bases de datos con un mapa interactivo de tablas y sus relaciones.
-
-- Consulta las claves primarias y foráneas y las relaciones entre esquemas.
-- Busca tablas, filtra por esquema y alterna entre todas las columnas y solo las claves.
-- Organiza el grafo automáticamente, ajústalo a la ventana o abre una tabla desde el mapa.
-- Exporta el diagrama completo como PNG o SVG.
-
-![Diagrama del esquema con las tablas, sus columnas y las relaciones entre ellas](../public/schema-graph.png)
-
-### Resultados, filtros y gráficos
-
-- Examina los resultados de una consulta en una tabla.
-- Filtra, busca y revisa las filas devueltas.
-- Crea gráficos a partir de los resultados en el propio espacio de trabajo.
-- Conserva el vínculo entre cada conjunto de resultados y la consulta SQL que lo generó.
-
-### Un asistente de IA que conoce el esquema
-
-El asistente de Dory trabaja con el esquema de tu base de datos y el contexto de la consulta actual.
-
-- Genera SQL a partir de una petición en lenguaje natural.
-- Reescribe, corrige o explica consultas SQL en la pestaña actual.
-- Utiliza el esquema y el contexto de la consulta para preparar sus respuestas.
-- Ofrece la asistencia directamente en tu espacio de trabajo SQL.
-
-### Consultas guardadas y contexto reutilizable
-
-- Guarda las consultas SQL que quieras volver a usar.
-- Organiza las consultas por conexión y espacio de trabajo.
-- Recupera un análisis anterior para continuarlo por tu cuenta o con un agente.
-- Conserva el contexto entre conversaciones.
-
-### Bases de datos compatibles
-
-Dory es un cliente SQL con controladores para distintas bases de datos. Algunas cuentan además con funciones específicas.
-
-| Base de datos | Compatibilidad |
-| --- | --- |
-| <img src="../apps/web/public/images/logos/clickhouse.svg" alt="" width="18" height="18" /> ClickHouse | ✅ Integración avanzada |
-| <img src="../apps/web/public/images/logos/postgresql.svg" alt="" width="18" height="18" /> PostgreSQL | ✅ Compatible |
-| <img src="../apps/web/public/images/logos/neon.svg" alt="" width="18" height="18" /> Neon | ✅ Compatible |
-| <img src="../apps/web/public/images/logos/supabase.svg" alt="" width="18" height="18" /> Supabase | ✅ Compatible |
-| <img src="../apps/web/public/images/logos/cloudflare.svg" alt="" width="18" height="18" /> Cloudflare D1 | ✅ Compatible |
-| <img src="../apps/web/public/images/logos/mysql.svg" alt="" width="18" height="18" /> MySQL | ✅ Compatible |
-| <img src="../apps/web/public/images/logos/mariadb.svg" alt="" width="18" height="18" /> MariaDB | ✅ Compatible |
-| <img src="../apps/web/public/images/logos/sqlite.svg" alt="" width="18" height="18" /> SQLite | ✅ Compatible |
-| <img src="../apps/web/public/images/logos/duckdb.svg" alt="" width="18" height="18" /> DuckDB | ✅ Compatible |
-| <img src="../apps/web/public/images/logos/sqlserver.svg" alt="" width="18" height="18" /> SQL Server | ✅ Compatible |
-| <img src="../apps/web/public/images/logos/oracle.svg" alt="" width="18" height="18" /> Oracle | ✅ Compatible |
-| <img src="../apps/web/public/images/logos/snowflake.svg" alt="" width="18" height="18" /> Snowflake | ✅ Compatible |
-
-### Integración avanzada con ClickHouse
-
-Dory ofrece una interfaz nativa para los equipos que administran ClickHouse.
-
-- Supervisa las consultas lentas, los errores, los usuarios activos, la latencia y el volumen de consultas por unidad de tiempo.
-- Filtra por usuario, base de datos, tipo de consulta y período.
-- Gestiona usuarios y roles sin escribir cada sentencia `GRANT` o `CREATE USER`.
-- Aplica cambios de permisos en todo el clúster con `ON CLUSTER`.
-
-![Panel de supervisión de ClickHouse con la actividad de las consultas y su latencia](../public/monitor-overview.png)
+</details>
 
 <a name="primeros-pasos"></a>
 
 ## 🚀 Primeros pasos
 
-### Instalar en macOS con Homebrew
+🍺 En **macOS** puedes instalar Dory con Homebrew.
 
 ```bash
 brew install dorylab/dory/dory
 ```
 
-### Ejecutar con Docker
+Para **macOS y Windows**, también puedes [descargar el instalador](https://github.com/dorylab/dory/releases). Abre Dory, selecciona **Probar Dory sin una cuenta** en la pantalla de inicio de sesión y añade una conexión a una base de datos.
 
-Con Docker instalado, ejecuta este comando para iniciar Dory Web.
+Ejecuta tu primera consulta en el espacio de trabajo SQL o elige una fuente de datos en Work y hazle al agente una pregunta que normalmente responderías con SQL. Si tu equipo tiene una definición propia para una métrica, añádela a la base de conocimiento del proyecto.
 
-```bash
-docker run -d --name dory \
-  -p 3000:3000 \
-  -e DS_SECRET_KEY="$(openssl rand -base64 32 | tr -d '\n')" \
-  -e BETTER_AUTH_SECRET="$(openssl rand -hex 32)" \
-  -e BETTER_AUTH_URL="http://localhost:3000" \
-  -e DORY_AI_PROVIDER=openai \
-  -e DORY_AI_MODEL=gpt-4o-mini \
-  -e DORY_AI_API_KEY=your_api_key_here \
-  -e DORY_AI_URL=https://api.openai.com/v1 \
-  -e NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION=false \
-  -e DORY_INIT_USER_EMAIL=admin@getdory.dev \
-  -e DORY_INIT_USER_PASSWORD=admin \
-  dorylab/dory:latest
-```
+### Bases de datos compatibles
 
-Credenciales predeterminadas de administración
+| Tipo | Bases de datos o servicios |
+| --- | --- |
+| PostgreSQL y servicios alojados | <img src="../apps/web/public/images/logos/postgresql.svg" alt="" width="18" height="18" /> PostgreSQL ✅<br><img src="../apps/web/public/images/logos/neon.svg" alt="" width="18" height="18" /> Neon ✅<br><img src="../apps/web/public/images/logos/supabase.svg" alt="" width="18" height="18" /> Supabase ✅ |
+| Familia MySQL | <img src="../apps/web/public/images/logos/mysql.svg" alt="" width="18" height="18" /> MySQL ✅<br><img src="../apps/web/public/images/logos/mariadb.svg" alt="" width="18" height="18" /> MariaDB ✅ |
+| Bases de datos analíticas y almacenes de datos | <img src="../apps/web/public/images/logos/clickhouse.svg" alt="" width="18" height="18" /> ClickHouse ✅ (integración avanzada)<br><img src="../apps/web/public/images/logos/duckdb.svg" alt="" width="18" height="18" /> DuckDB ✅<br><img src="../apps/web/public/images/logos/snowflake.svg" alt="" width="18" height="18" /> Snowflake ✅ |
+| SQLite y servicios alojados | <img src="../apps/web/public/images/logos/sqlite.svg" alt="" width="18" height="18" /> SQLite ✅<br><img src="../apps/web/public/images/logos/cloudflare.svg" alt="" width="18" height="18" /> Cloudflare D1 ✅ |
+| Otras bases de datos relacionales | <img src="../apps/web/public/images/logos/sqlserver.svg" alt="" width="18" height="18" /> SQL Server ✅<br><img src="../apps/web/public/images/logos/oracle.svg" alt="" width="18" height="18" /> Oracle ✅ |
 
-Usuario: `admin@getdory.dev`
+## ✨ Un espacio de trabajo para el SQL de cada día
 
-Contraseña: `admin`
+Usa Dory como cliente SQL para explorar esquemas, escribir consultas y revisar resultados. Al abrir una consulta desde un informe, puedes seguir trabajando en el mismo editor.
 
-Configura la cuenta de administración inicial con `DORY_INIT_USER_EMAIL` y `DORY_INIT_USER_PASSWORD`. Para activar la verificación por correo, establece `NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION=true` y configura `RESEND_API_KEY` y una dirección de remitente verificada en `EMAIL_FROM`.
+![Explorador de bases de datos, editor SQL con pestañas y resultados de una consulta en Dory](../public/actions.png)
 
-### Alojar Dory en tu servidor con Docker Compose
+| Tarea | Qué puedes hacer en Dory |
+| --- | --- |
+| Explorar una base de datos | Examina tablas, columnas y otros objetos. Consulta las claves primarias y externas y las relaciones entre esquemas en el diagrama. |
+| Escribir consultas | Edita SQL en varias pestañas. Pide al asistente de IA que explique, reescriba o corrija una consulta teniendo en cuenta el esquema. |
+| Analizar resultados | Revisa varios conjuntos de resultados, busca y filtra filas, crea gráficos o exporta los datos. |
+| Reutilizar consultas | Consulta el historial de ejecución, guarda las consultas frecuentes y abre las pestañas SQL y los resultados que haya dejado el agente. |
 
-Docker Compose ejecuta Dory en tu propio servidor con una instancia dedicada de PostgreSQL y volúmenes persistentes.
+<details>
+<summary>Ver el diagrama del esquema y las herramientas de ClickHouse</summary>
 
-```bash
-cp docker-compose.env.example .env
-# Edita .env y sustituye todos los secretos y contraseñas de ejemplo.
-docker compose up -d
-```
+Puedes buscar tablas, filtrar por esquema, mostrar solo las columnas que son claves y exportar el diagrama en PNG o SVG.
 
-Consulta la [guía de instalación en tu propio servidor](https://www.getdory.dev/docs/deploy/self-hosting) para ver las instrucciones completas.
+![Diagrama del esquema con las columnas y las relaciones entre tablas](../public/schema-graph.png)
 
-## 🧩 Skill de Dory para agentes
+En ClickHouse puedes revisar consultas lentas, errores, latencia y volumen de consultas por unidad de tiempo. Filtra la actividad por usuario o base de datos y administra usuarios, roles y permisos en todo el clúster.
 
-Instala la skill de Dory en Codex, ChatGPT, Claude u otro cliente compatible con Agent Skills.
+![Panel de ClickHouse con la actividad de las consultas y su latencia](../public/monitor-overview.png)
 
-```bash
-npx skills add https://github.com/dorylab/skills --skill dory
-```
+</details>
 
-La skill indica al agente cuándo usar Dory, cómo llamar a sus herramientas MCP y cómo guardar las consultas SQL, los resultados y las conclusiones en un espacio editable. Configura MCP por separado para dar al agente acceso a las bases de datos.
+<a name="conectar-un-agente-externo"></a>
 
-## 🔗 CLI y MCP de Dory
+## 🔗 Conectar un agente externo
 
-### MCP en Dory Desktop
+Codex CLI, Claude Code y otros clientes compatibles con MCP pueden usar las conexiones que ya has configurado en Dory. El agente puede explorar esquemas, leer consultas guardadas, ejecutar SQL de solo lectura y dejar consultas en tu espacio de trabajo de escritorio para que las abras.
 
-Dory Desktop incluye un servicio MCP local que permite a los agentes utilizar tus conexiones de Dory sin copiar manualmente un token de la API.
+1. En Dory Desktop, ve a **Configuración → MCP** y enciende el interruptor **Activar**.
+2. Copia la dirección MCP local que aparece allí. Los comandos de abajo usan la dirección predeterminada.
+3. Ejecuta los comandos de tu cliente.
 
-La [guía de MCP de Dory](./mcp.md) explica las tres formas de conectarse.
-
-- **MCP en Dory Desktop.** Activa el servicio HTTP local desde la aplicación de escritorio. Dory gestiona la autorización.
-- **MCP desde la CLI.** Usa `@getdory/cli` para ejecutar un servicio autónomo mediante stdio o un servidor HTTP sin interfaz gráfica.
-- **Adaptador para Dory Web.** Conecta un cliente a una instalación de Dory Web mediante `mcp login` y `mcp bridge`.
-
-Para activar MCP en Dory Desktop, sigue estos pasos.
-
-1. Abre Dory Desktop.
-2. Ve a **Ajustes → Acceso de agentes**.
-3. Activa **Habilitar**.
-4. Añade a tu cliente MCP la dirección local que aparece en la aplicación.
-
-La dirección predeterminada del servicio MCP de escritorio es la siguiente.
-
-```text
-http://127.0.0.1:3318/api/mcp
-```
-
-En Codex CLI, ejecuta estos comandos.
+**Codex CLI**
 
 ```bash
 codex mcp add dory --url http://127.0.0.1:3318/api/mcp
 codex mcp list
 ```
 
-En Claude Code, ejecuta estos comandos.
+**Claude Code**
 
 ```bash
 claude mcp add --transport http dory http://127.0.0.1:3318/api/mcp
 claude mcp list
 ```
 
-Dory gestiona automáticamente la autorización de MCP en el escritorio. A través del servicio local, el agente puede enumerar conexiones, explorar esquemas, leer consultas guardadas, previsualizar tablas, ejecutar consultas de solo lectura y reunir contexto para analizar las bases de datos conectadas.
+Prueba a pedirle al agente: «Muéstrame las conexiones disponibles en Dory, deja que elija una y enséñame qué tablas contiene».
 
-En otros entornos, incluidos los servidores sin interfaz gráfica, utiliza [`@getdory/cli`](../packages/cli/README.md) y sigue la [guía de MCP de Dory](./mcp.md).
-
-### Configuraciones con CLI, sin interfaz gráfica y con puente web
-
-Usa `@getdory/cli` para ejecutar MCP o las acciones de Dory sin abrir la aplicación de escritorio. Puedes iniciar un servidor MCP independiente por stdio o HTTP, usar los datos de escritorio con `--data desktop` o conectarte a una instalación de Dory Web mediante un puente.
-
-Usa stdio cuando el cliente MCP y Dory se ejecuten en el mismo equipo.
+**🧩 Dory Agent Skill (opcional).** Instala esta guía para que el agente sepa usar las herramientas de Dory. Para consultar una base de datos, también necesita una conexión MCP.
 
 ```bash
-codex mcp add dory -- npx -y @getdory/cli mcp serve --stdio --data standalone
-codex mcp list
+npx skills add https://github.com/dorylab/skills --skill dory
 ```
+
+Para usar la CLI de forma independiente, ejecutarla sin interfaz gráfica o conectarla a un despliegue web existente, consulta la [guía de MCP](./mcp.md) y la [documentación de la CLI](../packages/cli/README.md).
+
+## ⚙️ Alojamiento propio y almacenamiento de datos
+
+Dory Desktop guarda en tu equipo los datos del espacio de trabajo, como las pestañas SQL y las consultas guardadas. En un despliegue propio con Docker Compose, estos datos se almacenan en la base de datos PostgreSQL del despliegue. El proveedor de modelos configurado para el espacio de trabajo o el despliegue procesa las solicitudes de IA.
+
+Desde la raíz del repositorio, copia el archivo de configuración, introduce tus claves y contraseñas e inicia los servicios.
 
 ```bash
-claude mcp add dory -- npx -y @getdory/cli mcp serve --stdio --data standalone
-claude mcp list
+cp docker-compose.env.example .env
+# Edita .env y sustituye los secretos y contraseñas de ejemplo.
+docker compose up -d
 ```
 
-Para mantener un servicio HTTP local en ejecución, genera un token e inicia el servidor.
+Con `DORY_AI_PROVIDER` puedes elegir OpenAI, Anthropic, Google Gemini, Qwen, xAI o un servicio compatible con la API de OpenAI. La [guía de alojamiento propio](https://www.getdory.dev/docs/deploy/self-hosting) detalla los pasos de despliegue y las variables de entorno.
 
-```bash
-npx -y @getdory/cli mcp token create --data standalone --name "local-http"
+## 🤝 Proyecto y comunidad
 
-export DORY_MCP_TOKEN="dory_mcp_..."
+[Sitio web](https://www.getdory.dev) · [Conector de GitHub para la base de conocimiento](./github-knowledge-connector.md) · [🗺️ Hoja de ruta](../ROADMAP.md) · [Foro de discusión](https://github.com/dorylab/dory/discussions) · [Guía de contribución](./contributing.md)
 
-npx -y @getdory/cli mcp serve \
-  --http \
-  --host 127.0.0.1 \
-  --port 3318 \
-  --token "$DORY_MCP_TOKEN" \
-  --data standalone
-```
-
-Conecta Codex CLI a ese servicio HTTP.
-
-```bash
-codex mcp add \
-  --url http://127.0.0.1:3318/api/mcp \
-  --bearer-token-env-var DORY_MCP_TOKEN \
-  dory
-```
-
-Conecta Claude Code a ese servicio HTTP.
-
-```bash
-claude mcp add \
-  --transport http \
-  dory \
-  http://127.0.0.1:3318/api/mcp \
-  --header "Authorization: Bearer $DORY_MCP_TOKEN"
-```
-
-Usa un puente para conectarte a una instalación de Dory Web.
-
-```bash
-npx -y @getdory/cli mcp login --url https://your-dory-host
-codex mcp add dory-hosted -- npx -y @getdory/cli mcp bridge --url https://your-dory-host
-claude mcp add dory-hosted -- npx -y @getdory/cli mcp bridge --url https://your-dory-host
-```
-
-Consulta la [guía de la CLI](../packages/cli/README.md) para conocer las opciones de almacenamiento y ejecución sin interfaz gráfica, o usa el [paquete independiente del puente MCP](../packages/mcp/README.md).
-
-## 🧠 Proveedores de IA compatibles
-
-Dory admite varios proveedores de IA. Puedes cambiar de proveedor mediante variables de entorno sin modificar el código.
-
-| Proveedor | Valor de `DORY_AI_PROVIDER` | Descripción |
-| --- | --- | --- |
-| OpenAI | `openai` | Proveedor predeterminado. Utiliza la API oficial de OpenAI. |
-| Compatible con OpenAI | `openai-compatible` | Cualquier servicio compatible con la API de OpenAI. |
-| Anthropic | `anthropic` | Modelos Claude de Anthropic. |
-| Google | `google` | Modelos Gemini de Google. |
-| Qwen (Alibaba) | `qwen` | Modelos Qwen a través de la API de DashScope compatible con OpenAI. |
-| xAI | `xai` | Modelos Grok de xAI. |
-
-## 🗺️ Hoja de ruta
-
-- [Hoja de ruta de Dory](../ROADMAP.md)
-- [Conversación n.º 35 en GitHub](https://github.com/dorylab/dory/discussions/35)
-
-## ⚙️ Tecnologías
-
-- Next.js + React + Tailwind
-- Drizzle ORM
-- Integración de varios modelos mediante AI SDK
-- PGlite
-- Resend
-- shadcn/ui
-- Monaco Editor
-
-## 🎯 ¿A quién va dirigido?
-
-- Profesionales de ingeniería de datos
-- Analistas de datos
-- Equipos de plataformas de bases de datos
-- Desarrolladores de agentes que necesitan una capa de ejecución para bases de datos
-- Equipos de operaciones de ClickHouse
-
-## Almacenamiento de datos
-
-Dory Desktop guarda en el dispositivo los datos del espacio de trabajo, como las pestañas SQL y las consultas guardadas. Una instalación con Docker Compose guarda esos datos en su base de datos PostgreSQL. Las solicitudes de IA se envían al proveedor configurado para el espacio de trabajo o la instalación.
-
-## 📄 Licencia
-
-Dory es de código abierto y se distribuye bajo la [licencia Apache-2.0](../LICENSE).
+📄 Dory es de código abierto y se distribuye con la [licencia Apache-2.0](../LICENSE).
