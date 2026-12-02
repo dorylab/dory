@@ -1,3 +1,4 @@
+import { dismissFirstVisitAlbum } from './helpers/navigation';
 import { expect, test as setup } from '@playwright/test';
 
 setup.setTimeout(process.env.CI ? 120_000 : 60_000);
@@ -47,5 +48,6 @@ setup('authenticate demo user', async ({ page, context }) => {
         }
     }
 
+    await dismissFirstVisitAlbum(page);
     await context.storageState({ path: 'playwright/.auth/user.json' });
 });

@@ -22,6 +22,7 @@ test('anonymous delete cleanup covers all anonymous workspace business tables', 
             'connectionIdentitySecrets',
             'connectionSsh',
             'connections',
+            'demoInstallations',
             'invitation',
             'organizationMembers',
             'organizations',
@@ -57,5 +58,5 @@ test('anonymous delete cleanup deletes organizations after dependent resources',
 });
 
 test('anonymous merge cleanup removes organization-scoped no-migrate tables before deleting the source organization', () => {
-    assert.deepEqual([...anonymousMergeCleanupTableCoverage.organizationScoped].sort(), ['aiUsageEvents', 'aiUsageTraces', 'invitation', 'queryAudit', 'querySaveRequests']);
+    assert.deepEqual([...anonymousMergeCleanupTableCoverage.organizationScoped].sort(), ['aiUsageEvents', 'aiUsageTraces', 'demoInstallations', 'invitation', 'queryAudit', 'querySaveRequests']);
 });

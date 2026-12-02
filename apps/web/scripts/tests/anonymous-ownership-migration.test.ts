@@ -52,6 +52,6 @@ test('anonymous ownership migrations only cover business resources', () => {
     );
     assert.deepEqual(
         [...noMigrateTableSet].sort(),
-        ['account', 'aiUsageEvents', 'aiUsageTraces', 'invitation', 'organizationMembers', 'queryAudit', 'querySaveRequests', 'session'],
+        ['account', 'aiUsageEvents', 'aiUsageTraces', 'demoInstallations', 'invitation', 'organizationMembers', 'queryAudit', 'querySaveRequests', 'session'],
     );
 });

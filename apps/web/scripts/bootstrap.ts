@@ -10,7 +10,7 @@ import { migrateDB } from '@dory/database/postgres/migrate';
 import { resetPgliteClient } from '@dory/database/postgres/client/pglite';
 import { isDesktopRuntime } from '@dory/shared/runtime';
 
-import { resolveDemoSqlitePath } from '../lib/demo/paths';
+import { backfillOrganizationDefaults } from '../lib/demo/organization-defaults';
 
 const DEFAULT_PGLITE_DB_PATH = '/app/data/dory';
 const DESKTOP_PGLITE_DB_PATH = './data/dory';
@@ -42,16 +42,6 @@ async function bootstrapPglite() {
     await migratePgliteDB();
 }
 
-async function verifyDemoSqlite() {
-    const demoPath = resolveDemoSqlitePath();
-    try {
-        await fs.access(demoPath);
-        console.log('[bootstrap] fixed demo sqlite =', demoPath);
-    } catch (error) {
-        console.warn('[bootstrap] fixed demo sqlite missing:', demoPath, error);
-    }
-}
-
 export async function bootstrap() {
     const dbType = getDatabaseProvider();
     console.log('[bootstrap] DB_TYPE =', dbType);
@@ -61,15 +51,19 @@ export async function bootstrap() {
         // Close the PGlite client so the Postgres WASM process shuts down cleanly.
         // Without this, the WASM runtime calls exit(99) when the Node process drains,
         // which propagates as exit code 99 and prevents the next process (server.js) from starting.
-        await resetPgliteClient();
+        try {
+            await backfillOrganizationDefaults();
+        } finally {
+            await resetPgliteClient();
+        }
     } else if (dbType === 'postgres') {
         console.log('[bootstrap] running postgres migrate...');
         await migrateDB();
+        await backfillOrganizationDefaults();
     } else {
         console.log('[bootstrap] skip bootstrap');
     }
 
-    await verifyDemoSqlite();
     console.log('[bootstrap] completed');
 }
 

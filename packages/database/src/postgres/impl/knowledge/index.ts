@@ -103,8 +103,10 @@ async function recordDocumentUse(db: Pick<PostgresDBClient, 'select' | 'update'>
         );
 }
 
+type KnowledgeDatabase = QueryDatabase & Pick<PostgresDBClient, 'selectDistinct' | 'selectDistinctOn'>;
+
 export class PostgresKnowledgeRepository {
-    private db!: PostgresDBClient;
+    private db!: KnowledgeDatabase;
 
     get directory() {
         return new KnowledgeDirectory(this.db);
@@ -118,10 +120,10 @@ export class PostgresKnowledgeRepository {
         return new KnowledgeDocumentGenerationStore(this.db);
     }
 
-    async init(db?: PostgresDBClient) {
+    async init(db?: KnowledgeDatabase) {
         const client = db ?? (await getClient());
         if (!client) throw new DatabaseError('Database connection failed', 500);
-        this.db = client as PostgresDBClient;
+        this.db = client;
     }
 
     private assertInited() {
@@ -213,13 +215,13 @@ export class PostgresKnowledgeRepository {
         return found;
     }
 
-    async createModel(input: { organizationId: string; name: string; description?: string | null; connectionIds: string[] }) {
+    async createModel(input: { analysisRules?: string; organizationId: string; name: string; description?: string | null; connectionIds: string[] }) {
         const connectionIds = await this.assertConnections(input.organizationId, input.connectionIds);
         const knowledgeModelId = await this.db.transaction(tx => this.insertModel(tx, input, connectionIds));
         return this.getModel({ organizationId: input.organizationId, knowledgeModelId });
     }
 
-    private async insertModel(tx: QueryDatabase, input: { organizationId: string; name: string; description?: string | null }, connectionIds: string[]) {
+    private async insertModel(tx: QueryDatabase, input: { analysisRules?: string; organizationId: string; name: string; description?: string | null }, connectionIds: string[]) {
         const [model] = await tx
             .insert(knowledgeModels)
             .values({
@@ -232,10 +234,11 @@ export class PostgresKnowledgeRepository {
         await tx.insert(knowledgeModelSources).values(connectionIds.map(connectionId => ({ knowledgeModelId, connectionId })));
         const rules = validateKnowledgeSource(
             'RULES.md',
-            [
-                '- 分析指标时优先查阅本知识库 Markdown 文档中的口径。如果多个口径都适用且会影响结论，先向用户确认。',
-                '- 编写 SQL 前先查找相关的已验证查询，复用时核对数据源、时间范围和筛选条件。',
-            ].join('\n'),
+            input.analysisRules ??
+                [
+                    '- 分析指标时优先查阅本知识库 Markdown 文档中的口径。如果多个口径都适用且会影响结论，先向用户确认。',
+                    '- 编写 SQL 前先查找相关的已验证查询，复用时核对数据源、时间范围和筛选条件。',
+                ].join('\n'),
         );
         await tx.insert(knowledgeSources).values({ organizationId: input.organizationId, knowledgeModelId, systemRole: 'analysis_rules', ...rules });
         return knowledgeModelId;

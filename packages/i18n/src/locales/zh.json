@@ -1,4 +1,29 @@
 {
+    "ReleaseAlbum": {
+        "Label": "本次更新",
+        "Previous": "上一页",
+        "Next": "下一页",
+        "Start": "开始使用",
+        "Close": "关闭",
+        "PlayDemo": "播放演示",
+        "PauseDemo": "暂停演示",
+        "GoTo": "转到第 {page} 页",
+        "Work": {
+            "Title": "在 Work 里，从一个问题开始",
+            "Body": "选好数据源，问一句「上个月的收入为什么下降？」。分析用到的查询和结果都留在这次对话里。",
+            "Image": "Work 对话使用销售数据源，分析 11 月收入下降的原因。"
+        },
+        "Report": {
+            "Title": "把这次分析整理成报告",
+            "Body": "在对话旁打开报告草稿，把收入趋势、关键发现和对应的数据放在一起，继续编辑。",
+            "Image": "对话旁的报告展示月收入图表，以及 11 月收入下降 20% 的结论。"
+        },
+        "Workspace": {
+            "Title": "从图表回到 SQL，核对每个数字",
+            "Body": "打开图表对应的工作区，查看原始查询和结果，也可以调整 SQL，再跑一次。",
+            "Image": "SQL 工作区展示销售数据源、月收入查询和图表对应的结果行。"
+        }
+    },
     "ReportUpdates": {
         "Title": "报告更新",
         "Workspace": "报告工作区",
@@ -3566,6 +3591,7 @@
                 "Subtitle": "新一代数据工作台",
                 "Version": "版本",
                 "GitHub": "GitHub",
+                "Changelog": "更新日志",
                 "Footer": "© 2026 Dory Lab · 用心打造"
             },
             "AgentAccess": {

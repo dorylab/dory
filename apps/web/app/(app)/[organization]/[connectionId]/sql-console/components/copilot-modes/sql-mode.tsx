@@ -599,6 +599,7 @@ export function SqlMode({
                                             >
                                                 <ResultTable
                                                     tabId={tab.tabId}
+                                                    isActiveTab={workspaceActive && isActiveResult}
                                                     onActiveResultChange={isActiveResult ? handleActiveResultChange : undefined}
                                                     onOpenCopilot={onOpenCopilot}
                                                 />

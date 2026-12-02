@@ -9,7 +9,6 @@ import Stripe from 'stripe';
 import { and, eq, isNull, or } from 'drizzle-orm';
 import { createCachedAsyncFactory } from '@dory/auth-core';
 import type { PostgresDBClient } from '@dory/shared';
-import { getDBService } from '@dory/database';
 import { getClient } from '@dory/database/postgres/client';
 import { getDatabaseProvider } from '@dory/database/provider';
 import { schema } from '@dory/database/schema';
@@ -337,8 +336,7 @@ function createAuth() {
                             };
                         },
                         afterCreateOrganization: async ({ organization, user }) => {
-                            const dbService = await getDBService();
-                            await ensureOrganizationDefaults(dbService, user.id, organization.id);
+                            await ensureOrganizationDefaults(user.id, organization.id);
                         },
                     },
                     sendInvitationEmail: async ({ id, email, role, organization, inviter }) => {

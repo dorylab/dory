@@ -2,19 +2,22 @@
 
 import { useTranslations } from 'next-intl';
 import { IconBrandGithub } from '@tabler/icons-react';
-import { ExternalLink } from 'lucide-react';
+import { BookOpenText, ExternalLink } from 'lucide-react';
+import { useOpenReleaseAlbum } from '@/components/release-album/release-album-provider';
+import { Button } from '@/registry/new-york-v4/ui/button';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
 import { DoryLogo } from '@/components/@dory/ui/logo';
 import packageJson from '../../../../package.json';
 
 export function AboutPanel() {
     const t = useTranslations('DoryUI.Settings');
+    const openReleaseAlbum = useOpenReleaseAlbum();
 
     return (
         <div>
             <div className="flex items-center gap-3 text-2xl font-semibold tracking-tight">
                 <div className="h-12 text-foreground">
-                    <DoryLogo className='h-full block' />
+                    <DoryLogo className="h-full block" />
                 </div>
             </div>
             <div className="mt-1 text-sm text-muted-foreground">{t('About.Subtitle')}</div>
@@ -35,6 +38,12 @@ export function AboutPanel() {
                     <span className="text-xs text-muted-foreground group-hover:text-primary">dorylab/dory</span>
                     <ExternalLink className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary" />
                 </a>
+                {openReleaseAlbum && (
+                    <Button type="button" variant="outline" className="h-auto gap-2 rounded-lg px-4 py-2" onClick={event => openReleaseAlbum(event.currentTarget)}>
+                        <BookOpenText />
+                        {t('About.Changelog')}
+                    </Button>
+                )}
                 {/* <div className="text-sm text-muted-foreground">
                     License <Badge variant="outline">MIT License</Badge>
                 </div> */}
