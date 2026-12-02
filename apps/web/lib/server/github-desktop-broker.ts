@@ -68,11 +68,19 @@ function redirect(url: string | URL) {
 
 export async function startDesktopBrowser(req: Request) {
     config();
-    const input = handshake.parse(Object.fromEntries(new URL(req.url).searchParams));
+    const params = new URL(req.url).searchParams;
+    const input = handshake.safeParse({ ticket: params.get('ticket'), challenge: params.get('challenge'), scheme: params.get('scheme') });
+    if (!input.success) return new Response('Invalid desktop authorization request.', { status: 400, headers: brokerHeaders });
     const nonce = randomBytes(32).toString('hex');
-    const state = await seal({ ...input, purpose: 'github-desktop', expires: Date.now() + 15 * 60_000, browser: pkceChallenge(nonce) });
+    let state: string;
+    try {
+        state = await seal({ ...input.data, purpose: 'github-desktop', expires: Date.now() + 15 * 60_000, browser: pkceChallenge(nonce) });
+    } catch {
+        console.error('[github-desktop] Failed to encrypt the authorization state. Check the service encryption key.');
+        return new Response('Desktop authorization is temporarily unavailable.', { status: 503, headers: brokerHeaders });
+    }
     const response = redirect(createGitHubInstallationUrl(state));
-    response.headers.append('Set-Cookie', `${cookieName(input.challenge)}=${nonce}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=900`);
+    response.headers.append('Set-Cookie', `${cookieName(input.data.challenge)}=${nonce}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=900`);
     return response;
 }
 
