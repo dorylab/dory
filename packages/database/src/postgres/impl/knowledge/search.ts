@@ -31,7 +31,7 @@ function digest(value: SQLWrapper) {
     return sql<string>`encode(sha256(convert_to(${value}, 'UTF8')), 'hex')`;
 }
 
-export async function searchDocuments(db: PostgresDBClient, organizationId: string, modelIds: string[], connectionIds: string[] | null, terms: string[]) {
+export async function searchDocuments(db: Pick<PostgresDBClient, 'select'>, organizationId: string, modelIds: string[], connectionIds: string[] | null, terms: string[]) {
     const path = sql`case when ${connectors.provider} <> 'linear' then ${items.remotePath} end`;
     const rows = await db
         .select({
@@ -83,7 +83,7 @@ export type KnowledgeCatalogInput = {
     queries: boolean;
 };
 
-export async function searchKnowledgeCatalog(db: PostgresDBClient, input: KnowledgeCatalogInput) {
+export async function searchKnowledgeCatalog(db: Pick<PostgresDBClient, 'select'>, input: KnowledgeCatalogInput) {
     const terms = knowledgeSearchTokens(input.query);
     const allowed = input.connectionIds;
     const bases = await db

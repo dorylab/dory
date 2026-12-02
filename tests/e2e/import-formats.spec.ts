@@ -8,7 +8,7 @@ test('import wizard accepts typed source formats and identifies Parquet before u
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
     if (!organization) throw new Error('The demo workspace does not contain an organization');
 
-    const connectionCard = page.getByTestId('connection-card').filter({ hasText: 'Demo Database' }).first();
+    const connectionCard = page.getByTestId('connection-card').filter({ hasText: 'Hacker News Demo' }).first();
     await connectionCard.waitFor({ state: 'visible' });
     const connectionId = await connectionCard.getAttribute('data-connection-id');
     if (!connectionId) throw new Error('The demo workspace does not contain an importable connection');

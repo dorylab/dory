@@ -1,20 +1,26 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { isDemoDuckDbConnectionPath, isDemoSqliteConnectionPath } from './connection-path';
+import { HACKER_NEWS_CONNECTION_PATH, isDemoDuckDbConnectionPath, isDemoSqliteConnectionPath } from './connection-path';
 
 const DEMO_SQLITE_FILENAME = 'demo.sqlite';
 const DEMO_DUCKDB_FILENAME = 'demo.duckdb';
 const DEMO_SQLITE_DIR = path.join('public', 'resources');
 const DEMO_SQLITE_RELATIVE_PATH = path.join(DEMO_SQLITE_DIR, DEMO_SQLITE_FILENAME);
-const DEMO_DUCKDB_RELATIVE_PATH = path.join(DEMO_SQLITE_DIR, DEMO_DUCKDB_FILENAME);
+const HACKER_NEWS_FILENAME = 'hacker-news-demo.duckdb';
 
 function getDemoSqlitePathCandidates(): string[] {
     return [path.resolve(process.cwd(), DEMO_SQLITE_RELATIVE_PATH), path.resolve(process.cwd(), 'apps', 'web', DEMO_SQLITE_RELATIVE_PATH)];
 }
 
-function getDemoDuckDbPathCandidates(): string[] {
-    return [path.resolve(process.cwd(), DEMO_DUCKDB_RELATIVE_PATH), path.resolve(process.cwd(), 'apps', 'web', DEMO_DUCKDB_RELATIVE_PATH)];
+function bundledDuckDbPath(filename: string) {
+    const relative = path.join(DEMO_SQLITE_DIR, filename);
+    const workspacePath = path.resolve(process.cwd(), relative);
+    return fs.existsSync(workspacePath) ? workspacePath : path.resolve(process.cwd(), 'apps', 'web', relative);
+}
+
+export function hackerNewsResourcePath() {
+    return bundledDuckDbPath(HACKER_NEWS_FILENAME);
 }
 
 function resolveFileUrlPath(value: string | undefined): string | null {
@@ -75,19 +81,14 @@ export function resolveDemoSqlitePath(): string {
 }
 
 export function resolveDemoDuckDbPath(): string {
-    const existingPath = getDemoDuckDbPathCandidates().find(candidate => fs.existsSync(candidate));
-
-    if (existingPath) {
-        return ensureRuntimeResourceCopy(existingPath, DEMO_DUCKDB_FILENAME);
-    }
-
-    return path.resolve(process.cwd(), 'apps', 'web', DEMO_DUCKDB_RELATIVE_PATH);
+    const source = bundledDuckDbPath(DEMO_DUCKDB_FILENAME);
+    return fs.existsSync(source) ? ensureRuntimeResourceCopy(source, DEMO_DUCKDB_FILENAME) : source;
 }
 
 export function isDemoDuckDbResourcePath(value: string | null | undefined): boolean {
     const normalized = value?.trim();
     if (!normalized) return false;
-    if (isDemoDuckDbConnectionPath(normalized)) return true;
+    if (normalized === HACKER_NEWS_CONNECTION_PATH || isDemoDuckDbConnectionPath(normalized)) return true;
 
     const parsed = path.parse(normalized);
     if (parsed.base !== DEMO_DUCKDB_FILENAME) return false;
@@ -112,15 +113,12 @@ export function resolveStoredDatabasePath(value: string | null | undefined): str
     if (isDemoSqliteConnectionPath(normalized)) {
         return resolveDemoSqlitePath();
     }
+    if (normalized === HACKER_NEWS_CONNECTION_PATH) {
+        // This snapshot is always opened read-only, including from the signed desktop resources.
+        return hackerNewsResourcePath();
+    }
     if (isDemoDuckDbConnectionPath(normalized) || isDemoDuckDbResourcePath(normalized)) {
         return resolveDemoDuckDbPath();
     }
     return normalized;
-}
-
-/**
- * Get the fixed absolute path for demo.sqlite.
- */
-export function getDemoSqlitePath(): string | undefined {
-    return resolveDemoSqlitePath();
 }

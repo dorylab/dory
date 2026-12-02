@@ -1,4 +1,29 @@
 {
+    "ReleaseAlbum": {
+        "Label": "What’s new",
+        "Previous": "Previous",
+        "Next": "Next",
+        "Start": "Get started",
+        "Close": "Close",
+        "PlayDemo": "Play demonstration",
+        "PauseDemo": "Pause demonstration",
+        "GoTo": "Go to page {page}",
+        "Work": {
+            "Title": "Start with a question in Work",
+            "Body": "Choose a data source and ask, “Why did revenue fall last month?” The queries and their results stay with the conversation.",
+            "Image": "A Work conversation about the November revenue decline using the sales database."
+        },
+        "Report": {
+            "Title": "Turn your analysis into a report",
+            "Body": "Open the draft beside your conversation to edit the revenue chart, findings, and supporting data together.",
+            "Image": "The conversation beside a report showing monthly revenue and the 20% decline in November."
+        },
+        "Workspace": {
+            "Title": "Follow the chart back to SQL",
+            "Body": "Open the chart’s workspace to inspect the original query and results. Edit the SQL and run it again to check the numbers.",
+            "Image": "The SQL workspace shows the sales source, monthly revenue query, and the rows behind the chart."
+        }
+    },
     "ReportUpdates": {
         "Title": "Report updates",
         "Workspace": "Report workspace",
@@ -3562,6 +3587,7 @@
                 "Subtitle": "Next-generation Data Studio",
                 "Version": "Version",
                 "GitHub": "GitHub",
+                "Changelog": "Changelog",
                 "Footer": "© 2026 Dory Lab · Built with love"
             },
             "AgentAccess": {

@@ -110,7 +110,7 @@ test('Report uses the linked data source, hands failed SQL to AI, and updates ac
                 if (commits++ === 0) return route.fulfill({ status: 503, json: { ok: false, message: 'AI temporarily unavailable' } });
                 items = [];
 
-                return reply({ revision: ++version, publicationId: 'published-baidu' });
+                return reply({ revision: ++version });
             case 'connection.list':
                 return reply({ connections: [unrelated, connection] });
             case 'connection.get':
@@ -312,7 +312,7 @@ test('Report uses the linked data source, hands failed SQL to AI, and updates ac
     await expect(panel.locator('section')).toHaveCount(2);
     await update.click();
     await expect.poll(() => commits).toBe(2);
-    await expect(panel.getByRole('link', { name: 'View report' })).toHaveAttribute('href', /published-baidu/);
+    await expect(panel.getByRole('link', { name: 'View report' })).toHaveAttribute('href', `/${org}/reports/${documentId}?revision=2`);
     await page.goto(href + '&history=1');
     await expect(panel.getByText('You are viewing a previous version.')).toBeVisible();
     await expect(update).toBeDisabled();

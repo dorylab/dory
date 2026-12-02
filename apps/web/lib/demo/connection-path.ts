@@ -1,3 +1,4 @@
+export const HACKER_NEWS_CONNECTION_PATH = 'dory://hacker-news-demo';
 export const DEMO_SQLITE_CONNECTION_PATH = 'dory://demo-sqlite';
 export const DEMO_DUCKDB_CONNECTION_PATH = 'dory://demo-duckdb';
 

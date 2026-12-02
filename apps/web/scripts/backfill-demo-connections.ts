@@ -1,54 +1,14 @@
-import { ensureOrganizationDefaults } from '../lib/demo/organization-defaults';
-import 'dotenv/config';
-import { getDBService } from '@dory/database';
-import { getClient } from '@dory/database/postgres/client';
-import { organizations } from '@dory/database/postgres/schemas/organizations/organizations';
+import { fileURLToPath } from 'node:url';
+import nextEnv from '@next/env';
+import { resetPgliteClient } from '@dory/database/postgres/client/pglite';
+import { getDatabaseProvider } from '@dory/database/provider';
+import { backfillOrganizationDefaults } from '../lib/demo/organization-defaults';
 
-async function main() {
-    const client = await getClient();
-    const db = await getDBService();
+nextEnv.loadEnvConfig(fileURLToPath(new URL('..', import.meta.url)), process.env.NODE_ENV !== 'production');
 
-    const rows = await client.select({
-        id: organizations.id,
-        ownerUserId: organizations.ownerUserId,
-        name: organizations.name,
-    }).from(organizations);
-
-    let created = 0;
-    let updated = 0;
-    let exists = 0;
-    let skipped = 0;
-    let failed = 0;
-
-    for (const organization of rows) {
-        try {
-            const result = await ensureOrganizationDefaults(db, organization.ownerUserId, organization.id);
-            if (result === 'created') created += 1;
-            if (result === 'updated') updated += 1;
-            if (result === 'exists') exists += 1;
-            if (result === 'skipped') skipped += 1;
-            console.log(`[backfill-demo] ${result} demo connection for org ${organization.id} (${organization.name})`);
-        } catch (error) {
-            failed += 1;
-            console.error(`[backfill-demo] failed for org ${organization.id} (${organization.name})`, error);
-        }
-    }
-
-    console.log('[backfill-demo] complete', {
-        organizations: rows.length,
-        created,
-        updated,
-        exists,
-        skipped,
-        failed,
-    });
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
+try {
+    const result = await backfillOrganizationDefaults();
+    if (result.failed || result.skipped) process.exitCode = 1;
+} finally {
+    if (getDatabaseProvider() === 'pglite') await resetPgliteClient();
 }
-
-main().catch(error => {
-    console.error('[backfill-demo] fatal error', error);
-    process.exit(1);
-});

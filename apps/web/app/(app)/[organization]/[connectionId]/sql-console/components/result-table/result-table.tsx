@@ -82,6 +82,7 @@ type ResultTablePaneSnapshot = {
 };
 type ResultTableProps = {
     tabId?: string;
+    isActiveTab?: boolean;
     onActiveResultChange?: (tabId: string, result: Partial<ResultSetMeta> | null) => void;
     onOpenCopilot?: () => void;
 };
@@ -158,7 +159,7 @@ function areNumberArraysEqual(left: number[] | undefined, right: number[] | unde
 
 /* =================================== component =================================== */
 
-export function ResultTable({ tabId: tabIdProp, onActiveResultChange, onOpenCopilot }: ResultTableProps = {}) {
+export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, onActiveResultChange, onOpenCopilot }: ResultTableProps = {}) {
     const t = useTranslations('SqlConsole');
     const organizationId = useOrganizationId();
     const [viewModesByKey, setViewModesByKey] = useAtom(viewModesByTabAtom);
@@ -176,6 +177,7 @@ export function ResultTable({ tabId: tabIdProp, onActiveResultChange, onOpenCopi
     // Atoms
     const activeTabId = useAtomValue(activeTabIdAtom);
     const tabId = tabIdProp ?? activeTabId;
+    const isActiveTab = isActiveTabProp ?? tabId === activeTabId;
     const sessionIdByTab = useAtomValue(sessionIdByTabAtom);
     const sessionIdFromAtom = tabId ? sessionIdByTab[tabId] : undefined;
     const workspaceScope = useAtomValue(sqlWorkspaceScopeAtom);
@@ -227,7 +229,7 @@ export function ResultTable({ tabId: tabIdProp, onActiveResultChange, onOpenCopi
     const storageKey = useMemo(() => (tabId && sessionId ? `${tabId}:${sessionId}#${activeSet}` : 'unknown'), [tabId, sessionId, activeSet]);
     const viewModeKey = tabId && sessionId && activeSet >= 0 ? resultChartStateKey(tabId, sessionId, activeSet) : 'unknown';
     const currentViewMode = viewModesByKey[viewModeKey] === 'charts' ? 'charts' : 'table';
-    const chartVisible = currentViewMode === 'charts' && tabId === activeTabId && activeSet >= 0 && sessionMetas.sessionId === sessionId && sessionMetas.setIndex === activeSet;
+    const chartVisible = currentViewMode === 'charts' && isActiveTab && activeSet >= 0 && sessionMetas.sessionId === sessionId && sessionMetas.setIndex === activeSet;
 
     const noSessionId = !sessionId;
     const isResult = activeSet >= 0;
@@ -1092,7 +1094,7 @@ export function ResultTable({ tabId: tabIdProp, onActiveResultChange, onOpenCopi
                                     showFiltersBar={false}
                                     initialSort={visible ? sortState : snapshot.initialSort}
                                     selectedRowIndexes={visible ? selectedRowIndexes : snapshot.selectedRowIndexes}
-                                    isActive={visible && tabId === activeTabId}
+                                    isActive={visible && isActiveTab}
                                     serverSideOperations={visible ? isRemoteFullResult : snapshot.serverSideOperations}
                                     onSortChange={visible ? setSortState : undefined}
                                     onSelectedRowIndexesChange={visible ? handleSelectedRowIndexesChange : undefined}

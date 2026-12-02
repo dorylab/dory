@@ -73,7 +73,7 @@ export async function localDocument(tx: Tx, modelId: string, id: string) {
 }
 
 export class KnowledgeDirectory {
-    constructor(private db: PostgresDBClient) {}
+    constructor(private db: Pick<PostgresDBClient, 'select' | 'transaction'>) {}
 
     models(organizationId: string) {
         return this.db

@@ -5,7 +5,7 @@ import { getDBService } from '@dory/database';
 import { getClient } from '@dory/database/postgres/client';
 import { schema } from '@dory/database/schema';
 import { proxyAuthRequest, shouldProxyAuthRequest } from '@/lib/auth/auth-proxy';
-import { ensureDemoConnection } from '@/lib/demo/ensure-demo-connection';
+import { ensureOrganizationDefaults } from '@/lib/demo/organization-defaults';
 import { getRuntimeForServer } from '@dory/shared/runtime';
 import { serializeSignedCookie } from 'better-call';
 import { NextRequest, NextResponse } from 'next/server';
@@ -147,11 +147,11 @@ export async function POST(req: NextRequest) {
         });
     }
 
-    // Ensure demo SQLite connection exists for the user's organization
+    // Install the bundled dataset and its knowledge for the demo workspace.
     const memberships = await db.organizations.listByUser(userId);
     if (memberships.length > 0) {
         try {
-            await ensureDemoConnection(db, userId, memberships[0]!.organizationId);
+            await ensureOrganizationDefaults(userId, memberships[0]!.organizationId);
         } catch (error) {
             console.warn('[demo] failed to ensure demo connection:', error);
         }
