@@ -1,10 +1,14 @@
 # Dory
 
-**Dory 是面向人和 Agent 的 AI-native SQL 客户端。**
+[English](../README.md) · [简体中文](./readme-cn.md) · [Español](./readme-es.md) · [日本語](./readme-jp.md)
 
-Dory 是一个 SQL 工作区：人可以在这里查询、探索和可视化数据，AI Agent 也可以通过 MCP 安全地使用数据库。
+**Dory 是一款开源的 AI 原生 SQL 客户端，也是人和 AI Agent 协作的数据分析工作台。**
 
-普通数据库 MCP server 通常只是把查询结果发回聊天窗口。Dory 不一样：它会把 Agent 的数据库工作变成可编辑的 SQL 工作区。SQL 标签页、结果集、图表、已保存查询和执行上下文，都可以被人打开、检查、修改和继续。
+![Dory SQL IDE 中的数据表、SQL 编辑器和查询结果](../public/actions.png)
+
+你可以在 Dory 里写 SQL、探索数据库和查看结果，也可以让 Agent 参考团队的指标定义和已验证的 SQL，先完成一轮分析。
+
+看到报告里值得追问的结论时，你可以从图表打开对应的 SQL 和结果，在熟悉的编辑器里调整统计口径、重跑查询，再把新结果更新到同一份报告。
 
 你可以把 Dory 当作日常 SQL 客户端使用，也可以把它作为 Claude Code、Codex CLI 和其他 MCP 兼容 Agent 的数据库执行层。
 
@@ -29,7 +33,28 @@ Dory 把同一套数据库能力同时提供给 UI 和 Agent：
 
 - 人把 Dory 当作 SQL 客户端使用：写 SQL、浏览 schema、执行查询、过滤结果、创建图表、保存查询。
 - Agent 通过 MCP 使用 Dory：列出连接、探索 schema、执行只读 SQL、创建标签页，并组织数据库工作。
-- Agent 生成的内容会变成真实工作区，人可以继续 review、编辑和接手。
+- Agent 生成的内容保存在可编辑的工作区里，人可以打开对应的查询和结果，接着分析。
+
+在 Hacker News Rankings 知识库中，团队约定按不同帖子数为域名排名。同一篇帖子多次进入前十，只计一次。
+
+![Hacker News Rankings 知识库中的榜单统计口径](../public/readme/hn-knowledge.png)
+
+从报告里点击「继续分析」，就能在 Work 中一边看图表，一边追问。比如，BBC 在最后一周升到第二名，这七天里究竟是哪几篇帖子进入了前十？
+
+![Work 左侧正在输入关于 BBC 帖子的追问，右侧显示 Hacker News 最后一周的域名排名报告](../public/readme/hn-work.png)
+
+<details>
+<summary>查看示例：从 Hacker News 报告打开 SQL，再更新报告</summary>
+
+Agent 根据全部快照生成域名排名报告。要看最近一周的排名，可以打开图表对应的 SQL，把统计范围改为数据集的最后七天。重跑后，GitHub 仍以 19 篇居首，BBC 以 5 篇从全期第五升至当周第二。
+
+![按全部快照统计的 Hacker News 域名排名报告](../public/readme/hn-report.png)
+
+![在 SQL 编辑器中将统计范围改为最后七天并查看查询结果](../public/readme/hn-sql.png)
+
+![同一份报告中的图表已更新为最后七天的排名](../public/readme/hn-updated.png)
+
+</details>
 
 ## Dory vs 普通数据库 MCP Server
 
@@ -70,6 +95,8 @@ Dory 桌面端提供本地 MCP endpoint，外部 Agent 可以使用你的 Dory �
 - 已保存查询，方便复用分析
 - 内置查询执行历史和工作区上下文
 
+![表结构关系图展示数据库中的表、字段和关联](../public/schema-graph.png)
+
 ### 结果集、过滤器和图表
 
 - 在表格视图中检查真实结果集
@@ -102,13 +129,15 @@ Dory 是多数据库 SQL 客户端，支持广泛的数据库驱动，并在部�
 | ClickHouse | 深度集成 |
 | PostgreSQL | 支持 |
 | Neon | 支持 |
+| Supabase | 支持 |
+| Cloudflare D1 | 支持 |
 | MySQL | 支持 |
 | MariaDB | 支持 |
 | SQLite | 支持 |
 | DuckDB | 支持 |
 | SQL Server | 支持 |
 | Oracle | 支持 |
-| Snowflake | 计划中 |
+| Snowflake | 支持 |
 
 ### ClickHouse 深度集成
 
@@ -118,6 +147,8 @@ Dory 为需要更强运维能力的 ClickHouse 团队提供原生操作界面。
 - 按用户、数据库、查询类型和时间范围多维过滤
 - 用户和角色管理，不需要手写所有 `GRANT` 或 `CREATE USER`
 - 支持 On Cluster 的集群级权限操作
+
+![ClickHouse 监控面板展示查询活动和延迟](../public/monitor-overview.png)
 
 ## 快速开始
 
