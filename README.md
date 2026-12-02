@@ -15,7 +15,7 @@
 
 Ask an agent to query your database and write a report using your team’s metric definitions. Want to check a number? Open the SQL and results behind a chart, adjust the query, run it again, and update the same report.
 
-[Try Dory online](https://app.getdory.dev/sign-in) · [Download Dory Desktop](https://github.com/dorylab/dory/releases) · [📦 Quick start](#quick-start) · [🔗 Connect Codex or Claude Code](#connect-an-external-agent) · [🏠 Self-hosting](https://www.getdory.dev/docs/deploy/self-hosting)
+[🌐 Try Dory online](https://app.getdory.dev/sign-in) · [💻 Download Dory Desktop](https://github.com/dorylab/dory/releases) · [📦 Quick start](#quick-start) · [🔗 Connect Codex or Claude Code](#connect-an-external-agent) · [🏠 Self-hosting](https://www.getdory.dev/docs/deploy/self-hosting)
 
 No sign-up is required. On the sign-in page, select **Try Dory without an account**.
 

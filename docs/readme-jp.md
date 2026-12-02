@@ -15,7 +15,7 @@
 
 チームで決めた指標の定義に沿って、AI エージェントがデータベースを調べ、レポートを作成します。数字が気になったら、グラフから SQL と実行結果を開いてみてください。集計条件を変えてクエリを再実行し、その結果を同じレポートに反映できます。
 
-[オンラインで試す](https://app.getdory.dev/sign-in) · [デスクトップ版をダウンロード](https://github.com/dorylab/dory/releases) · [📦 クイックスタート](#クイックスタート) · [🔗 Codex・Claude Code と接続](#外部エージェントとの接続) · [🏠 セルフホスト](https://www.getdory.dev/docs/deploy/self-hosting)
+[🌐 オンラインで試す](https://app.getdory.dev/sign-in) · [💻 デスクトップ版をダウンロード](https://github.com/dorylab/dory/releases) · [📦 クイックスタート](#クイックスタート) · [🔗 Codex・Claude Code と接続](#外部エージェントとの接続) · [🏠 セルフホスト](https://www.getdory.dev/docs/deploy/self-hosting)
 
 アカウント登録なしで試せます。ログイン画面で「**アカウントなしで Dory を試す**」（英語表示では **Try Dory without an account**）を選んでください。
 
