@@ -20,7 +20,7 @@
   <a href="./readme-jp.md">日本語</a>
 </p>
 
-**Dory 是一款开源的 AI 原生 SQL 客户端，也是人和 AI Agent 协作的数据分析工作台。**
+**Dory 是人和 AI Agent 协作的数据分析工作台。**
 
 <p align="center">
   <a href="#使用-homebrew-安装-macos-版本"><b>🍺 通过 Homebrew 安装</b></a> ·
@@ -33,6 +33,8 @@
   <a href="./contributing.md"><b>🤝 参与贡献</b></a> ·
   <a href="https://github.com/dorylab/dory"><b>⭐ 在 GitHub 上加星</b></a>
 </p>
+
+无需注册即可试用。在登录页选择 **无需账号试用 Dory**。
 
 ![Dory SQL IDE 中的数据表、SQL 编辑器和查询结果](../public/actions.png)
 
@@ -125,6 +127,15 @@ Dory 桌面端提供本地 MCP endpoint，外部 Agent 可以使用你的 Dory �
 - 已保存查询，方便复用分析
 - 内置查询执行历史和工作区上下文
 
+### 表结构关系图
+
+通过交互式关系图了解陌生数据库的表结构。
+
+- 查看主键、外键和跨 schema 的表关系。
+- 搜索表、按 schema 筛选，并在全部字段和仅显示键之间切换。
+- 自动排列关系图、缩放至适合窗口的大小，或从图中打开数据表。
+- 将完整的关系图导出为 PNG 或 SVG。
+
 ![表结构关系图展示数据库中的表、字段和关联](../public/schema-graph.png)
 
 ### 结果集、过滤器和图表
@@ -192,6 +203,8 @@ brew install dorylab/dory/dory
 
 ### 使用 Docker 运行
 
+安装 Docker 后，运行以下命令启动 Dory Web。
+
 ```bash
 docker run -d --name dory \
   -p 3000:3000 \
@@ -214,7 +227,11 @@ docker run -d --name dory \
 
 `Password: admin`
 
+通过 `DORY_INIT_USER_EMAIL` 和 `DORY_INIT_USER_PASSWORD` 设置初始管理员账号。要启用邮件验证，请设置 `NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION=true`，并配置 `RESEND_API_KEY` 和已验证的发件地址 `EMAIL_FROM`。
+
 ### Docker Compose 自托管
+
+通过 Docker Compose 自托管时，Dory 使用独立的 PostgreSQL 实例及持久化存储卷。
 
 ```bash
 cp docker-compose.env.example .env
@@ -224,7 +241,19 @@ docker compose up -d
 
 完整自托管文档见：[Self-Hosting Documentation](https://www.getdory.dev/docs/deploy/self-hosting)。
 
-## 🔗 Desktop MCP
+## 🧩 Dory Agent Skill
+
+可以在 Codex、ChatGPT、Claude 或其他支持 Agent Skills 的客户端中安装 Dory skill。
+
+```bash
+npx skills add https://github.com/dorylab/skills --skill dory
+```
+
+这个 skill 指导 Agent 何时使用 Dory、如何调用 MCP 工具，以及如何把 SQL、结果集和分析结论留在可编辑的工作区。要查询实际数据库，还需要单独配置 MCP。
+
+## 🔗 Dory CLI 和 MCP
+
+### Desktop MCP
 
 Dory 桌面端包含本地 MCP 支持，Agent 客户端可以使用你的 Dory 连接，而不需要手动复制 API token。
 
@@ -265,6 +294,66 @@ Dory 会自动管理 Desktop MCP grant。本地 MCP endpoint 可以列出连接�
 
 非 Desktop 或 headless 场景请使用 [`@getdory/cli`](../packages/cli/README.md)，并参考 [Dory MCP Guide](./mcp.md)。
 
+### CLI、无界面运行和 Web 桥接
+
+通过 `@getdory/cli` 运行 MCP 或直接调用 Dory Actions。CLI 可以用 stdio 或 HTTP 启动独立的 MCP 服务，通过 `--data desktop` 使用桌面端数据，也可以桥接已有的 Dory Web 部署。
+
+当 MCP 客户端和 Dory 在同一台机器上运行时，可以使用 stdio。
+
+```bash
+codex mcp add dory -- npx -y @getdory/cli mcp serve --stdio --data standalone
+codex mcp list
+```
+
+```bash
+claude mcp add dory -- npx -y @getdory/cli mcp serve --stdio --data standalone
+claude mcp list
+```
+
+需要持续运行本地 HTTP 服务时，先生成 token，再启动服务。
+
+```bash
+npx -y @getdory/cli mcp token create --data standalone --name "local-http"
+
+export DORY_MCP_TOKEN="dory_mcp_..."
+
+npx -y @getdory/cli mcp serve \
+  --http \
+  --host 127.0.0.1 \
+  --port 3318 \
+  --token "$DORY_MCP_TOKEN" \
+  --data standalone
+```
+
+将 Codex CLI 连接到这个 HTTP 服务。
+
+```bash
+codex mcp add \
+  --url http://127.0.0.1:3318/api/mcp \
+  --bearer-token-env-var DORY_MCP_TOKEN \
+  dory
+```
+
+将 Claude Code 连接到这个 HTTP 服务。
+
+```bash
+claude mcp add \
+  --transport http \
+  dory \
+  http://127.0.0.1:3318/api/mcp \
+  --header "Authorization: Bearer $DORY_MCP_TOKEN"
+```
+
+通过桥接连接到已有的 Dory Web 部署。
+
+```bash
+npx -y @getdory/cli mcp login --url https://your-dory-host
+codex mcp add dory-hosted -- npx -y @getdory/cli mcp bridge --url https://your-dory-host
+claude mcp add dory-hosted -- npx -y @getdory/cli mcp bridge --url https://your-dory-host
+```
+
+无界面运行和存储选项见 [CLI 指南](../packages/cli/README.md)。也可以使用独立的 [MCP 桥接包](../packages/mcp/README.md)。
+
 ## 🧠 支持的 AI Provider
 
 Dory 使用可插拔的 AI Provider 架构。你可以通过环境变量切换模型供应商，不需要改代码。
@@ -301,6 +390,10 @@ Dory 使用可插拔的 AI Provider 架构。你可以通过环境变量切换�
 - 需要数据库执行层的 Agent 开发者
 - ClickHouse 运维团队
 
+## 数据存储
+
+Dory 桌面端把 SQL 标签页、已保存查询等工作区数据存储在本机。通过 Docker Compose 自托管时，工作区数据保存在部署中的 PostgreSQL 数据库。AI 请求由工作区或部署所配置的模型服务商处理。
+
 ## 📄 License
 
-Apache-2.0
+Dory 采用 [Apache-2.0 许可证](../LICENSE)开源。

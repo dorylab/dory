@@ -20,7 +20,7 @@
   <a href="./docs/readme-jp.md">日本語</a>
 </p>
 
-**Dory is an open-source, AI-native SQL client and an analytics workspace where people and AI agents work together.**
+**Dory is a data analysis workspace where people and AI agents work together.**
 
 <p align="center">
   <a href="#install-on-macos-with-homebrew"><b>🍺 Install via Homebrew</b></a> ·
@@ -33,6 +33,8 @@
   <a href="./docs/contributing.md"><b>🤝 Contributing</b></a> ·
   <a href="https://github.com/dorylab/dory"><b>⭐ Star on GitHub</b></a>
 </p>
+
+You can try Dory without signing up. On the sign-in screen, select **Try Dory without an account**.
 
 ![Dory SQL IDE with database tables, the SQL editor, and query results](./public/actions.png)
 
@@ -123,6 +125,15 @@ Dory Desktop provides a local MCP endpoint that lets external agents use your ex
 - Save queries to reuse in future analyses.
 - Review query execution history and retain your workspace context.
 
+### Schema Explorer
+
+Explore unfamiliar databases with an interactive map of tables and their relationships.
+
+- See primary keys, foreign keys, and relationships across schemas.
+- Search for tables, filter by schema, and switch between all columns and keys only.
+- Arrange the graph automatically, fit it to the window, or open a table from the graph.
+- Export the full schema graph as PNG or SVG.
+
 ![Schema diagram showing database tables, columns, and relationships](./public/schema-graph.png)
 
 ### Result sets, filters, and charts
@@ -190,6 +201,8 @@ brew install dorylab/dory/dory
 
 ### Run with Docker
 
+With Docker installed, run the following command to start Dory Web.
+
 ```bash
 docker run -d --name dory \
   -p 3000:3000 \
@@ -212,7 +225,11 @@ Sign in with the default administrator account.
 
 `Password: admin`
 
+Set the initial administrator with `DORY_INIT_USER_EMAIL` and `DORY_INIT_USER_PASSWORD`. To enable email verification, set `NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION=true` and configure `RESEND_API_KEY` and a verified `EMAIL_FROM` address.
+
 ### Self-host with Docker Compose
+
+Docker Compose runs self-hosted Dory with a dedicated PostgreSQL instance and persistent volumes.
 
 ```bash
 cp docker-compose.env.example .env
@@ -222,7 +239,19 @@ docker compose up -d
 
 See the [self-hosting documentation](https://www.getdory.dev/docs/deploy/self-hosting) for deployment details.
 
-## 🔗 Desktop MCP
+## 🧩 Dory Agent Skill
+
+Install the Dory skill for Codex, ChatGPT, Claude, or another client that supports Agent Skills.
+
+```bash
+npx skills add https://github.com/dorylab/skills --skill dory
+```
+
+The skill shows agents when to use Dory, how to call its MCP tools, and how to leave SQL, result sets, and findings in an editable workspace. Set up MCP separately to give your agent access to live databases.
+
+## 🔗 Dory CLI and MCP
+
+### Desktop MCP
 
 Dory Desktop includes a local MCP endpoint. Agent clients can use your Dory connections, and Dory handles API authorization for you.
 
@@ -263,6 +292,66 @@ Dory manages the Desktop MCP grant automatically. Agents can use the local endpo
 
 For other deployments, including headless setups, use [`@getdory/cli`](./packages/cli/README.md) and follow the [Dory MCP guide](./docs/mcp.md).
 
+### CLI, headless, and hosted setups
+
+Use `@getdory/cli` to run MCP or Dory Actions without opening the desktop app. Start a standalone stdio or HTTP server, reuse Desktop data with `--data desktop`, or bridge to an existing Dory Web deployment.
+
+Use stdio when the MCP client and Dory run on the same machine.
+
+```bash
+codex mcp add dory -- npx -y @getdory/cli mcp serve --stdio --data standalone
+codex mcp list
+```
+
+```bash
+claude mcp add dory -- npx -y @getdory/cli mcp serve --stdio --data standalone
+claude mcp list
+```
+
+For a long-running local HTTP endpoint, generate a token and start the server.
+
+```bash
+npx -y @getdory/cli mcp token create --data standalone --name "local-http"
+
+export DORY_MCP_TOKEN="dory_mcp_..."
+
+npx -y @getdory/cli mcp serve \
+  --http \
+  --host 127.0.0.1 \
+  --port 3318 \
+  --token "$DORY_MCP_TOKEN" \
+  --data standalone
+```
+
+Connect Codex CLI to that HTTP endpoint.
+
+```bash
+codex mcp add \
+  --url http://127.0.0.1:3318/api/mcp \
+  --bearer-token-env-var DORY_MCP_TOKEN \
+  dory
+```
+
+Connect Claude Code to that HTTP endpoint.
+
+```bash
+claude mcp add \
+  --transport http \
+  dory \
+  http://127.0.0.1:3318/api/mcp \
+  --header "Authorization: Bearer $DORY_MCP_TOKEN"
+```
+
+Use a hosted bridge to connect to an existing Dory Web deployment.
+
+```bash
+npx -y @getdory/cli mcp login --url https://your-dory-host
+codex mcp add dory-hosted -- npx -y @getdory/cli mcp bridge --url https://your-dory-host
+claude mcp add dory-hosted -- npx -y @getdory/cli mcp bridge --url https://your-dory-host
+```
+
+See the [CLI guide](./packages/cli/README.md) for headless and storage options, or the [MCP bridge package](./packages/mcp/README.md) for the standalone hosted bridge.
+
 ## 🧠 Supported AI providers
 
 Dory supports pluggable AI providers. Set the appropriate environment variables to switch model providers.
@@ -299,6 +388,10 @@ Dory supports pluggable AI providers. Set the appropriate environment variables 
 - Agent builders who need a database execution layer
 - ClickHouse operations teams
 
+## Data storage
+
+Dory Desktop stores workspace data such as SQL tabs and saved queries on your device. A Docker Compose deployment stores workspace data in its PostgreSQL database. AI requests go through the provider configured for your workspace or deployment.
+
 ## 📄 License
 
-Apache-2.0
+Dory is open source under the [Apache-2.0 license](./LICENSE).
