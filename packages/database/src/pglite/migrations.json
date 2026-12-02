@@ -857,5 +857,13 @@
     "bps": true,
     "folderMillis": 1796256000000,
     "hash": "6a930be9af1ba8dbf7cec40a3bca63e00548f5362a68ade9317c3a5aab72bf96"
+  },
+  {
+    "sql": [
+      "CREATE TABLE knowledge_github_grants (\n    id text PRIMARY KEY,\n    knowledge_model_id text NOT NULL REFERENCES knowledge_models(id) ON DELETE CASCADE,\n    user_id text NOT NULL,\n    installation_id text NOT NULL,\n    connector_id text UNIQUE REFERENCES knowledge_connectors(id) ON DELETE CASCADE,\n    tokens_encrypted text NOT NULL,\n    picker_expires_at timestamptz NOT NULL\n);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1796342400000,
+    "hash": "2409beb8a251ec90880ab46ef97255b8a4b5f78538e7e01eff0c055007c86e48"
   }
 ]

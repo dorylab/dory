@@ -3,6 +3,7 @@ import 'server-only';
 import type { DBService } from '@dory/database';
 import { isDesktopRuntime } from '@dory/shared/runtime';
 import { DriveGrantRevoked, readDriveSnapshot } from './google-drive';
+import { connectorAccess } from './github-desktop';
 import { readGitHubConnectorSnapshot } from './github-connector';
 import { readLinearConnectorSnapshot, LinearApiError } from './linear-client';
 import { withLinearAccess, linearConfigured } from './linear-credentials';
@@ -45,7 +46,7 @@ export class KnowledgeConnectorSyncRunner {
                                   )
                                 : connector.provider === 'drive'
                                   ? await readDriveSnapshot(connector.driveRefreshTokenEncrypted!, connector.driveFolderId!, connector.syncSelection)
-                                  : await readGitHubConnectorSnapshot(connector);
+                                  : await readGitHubConnectorSnapshot(connector, await connectorAccess(this.db, connector));
                         await this.db.knowledge.applyConnectorSnapshot({
                             connectorId: connector.id,
                             configRevision: job.configRevision,
