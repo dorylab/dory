@@ -1,8 +1,38 @@
-# Dory
+<p align="center">
+  <img src="../public/app.png" alt="Dory 标志" width="120" />
+</p>
 
-[English](../README.md) · [简体中文](./readme-cn.md) · [Español](./readme-es.md) · [日本語](./readme-jp.md)
+<h1 align="center">Dory</h1>
+
+<p align="center">
+  <a href="https://sourceforge.net/projects/dorystudio/">
+    <img src="https://b.sf-syn.com/badge_img/4073857/oss-rising-star-white?achievement=oss-rising-star" alt="SourceForge Rising Star Award" width="125" />
+  </a>
+  <a href="https://sourceforge.net/projects/dorystudio/">
+    <img src="https://b.sf-syn.com/badge_img/4073857/oss-users-love-us-white" alt="SourceForge Users Love Us Award" width="125" />
+  </a>
+</p>
+
+<p align="center">
+  <a href="../README.md">English</a> ·
+  <a href="./readme-cn.md">简体中文</a> ·
+  <a href="./readme-es.md">Español</a> ·
+  <a href="./readme-jp.md">日本語</a>
+</p>
 
 **Dory 是一款开源的 AI 原生 SQL 客户端，也是人和 AI Agent 协作的数据分析工作台。**
+
+<p align="center">
+  <a href="#使用-homebrew-安装-macos-版本"><b>通过 Homebrew 安装</b></a> ·
+  <a href="https://github.com/dorylab/dory/releases"><b>下载 macOS 版</b></a> ·
+  <a href="https://github.com/dorylab/dory/releases"><b>下载 Windows 版</b></a> ·
+  <a href="#快速开始"><b>快速开始</b></a> ·
+  <a href="https://www.getdory.dev/docs/deploy/self-hosting"><b>自托管</b></a> ·
+  <a href="./mcp.md"><b>MCP 指南</b></a> ·
+  <a href="./github-knowledge-connector.md"><b>GitHub 知识库连接器</b></a> ·
+  <a href="./contributing.md"><b>参与贡献</b></a> ·
+  <a href="https://github.com/dorylab/dory"><b>在 GitHub 上加星</b></a>
+</p>
 
 ![Dory SQL IDE 中的数据表、SQL 编辑器和查询结果](../public/actions.png)
 
@@ -126,18 +156,18 @@ Dory 是多数据库 SQL 客户端，支持广泛的数据库驱动，并在部�
 
 | 数据库 | 状态 |
 | --- | --- |
-| ClickHouse | 深度集成 |
-| PostgreSQL | 支持 |
-| Neon | 支持 |
-| Supabase | 支持 |
-| Cloudflare D1 | 支持 |
-| MySQL | 支持 |
-| MariaDB | 支持 |
-| SQLite | 支持 |
-| DuckDB | 支持 |
-| SQL Server | 支持 |
-| Oracle | 支持 |
-| Snowflake | 支持 |
+| <img src="../apps/web/public/images/logos/clickhouse.svg" alt="" width="18" height="18" /> ClickHouse | ✅ 深度集成 |
+| <img src="../apps/web/public/images/logos/postgresql.svg" alt="" width="18" height="18" /> PostgreSQL | ✅ 支持 |
+| <img src="../apps/web/public/images/logos/neon.svg" alt="" width="18" height="18" /> Neon | ✅ 支持 |
+| <img src="../apps/web/public/images/logos/supabase.svg" alt="" width="18" height="18" /> Supabase | ✅ 支持 |
+| <img src="../apps/web/public/images/logos/cloudflare.svg" alt="" width="18" height="18" /> Cloudflare D1 | ✅ 支持 |
+| <img src="../apps/web/public/images/logos/mysql.svg" alt="" width="18" height="18" /> MySQL | ✅ 支持 |
+| <img src="../apps/web/public/images/logos/mariadb.svg" alt="" width="18" height="18" /> MariaDB | ✅ 支持 |
+| <img src="../apps/web/public/images/logos/sqlite.svg" alt="" width="18" height="18" /> SQLite | ✅ 支持 |
+| <img src="../apps/web/public/images/logos/duckdb.svg" alt="" width="18" height="18" /> DuckDB | ✅ 支持 |
+| <img src="../apps/web/public/images/logos/sqlserver.svg" alt="" width="18" height="18" /> SQL Server | ✅ 支持 |
+| <img src="../apps/web/public/images/logos/oracle.svg" alt="" width="18" height="18" /> Oracle | ✅ 支持 |
+| <img src="../apps/web/public/images/logos/snowflake.svg" alt="" width="18" height="18" /> Snowflake | ✅ 支持 |
 
 ### ClickHouse 深度集成
 
