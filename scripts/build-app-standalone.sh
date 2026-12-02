@@ -257,10 +257,10 @@ cp -f "${WEB_DIR}/package.json" "${OUT_WEB_DIR}/package.json"
 
 # Optional .env files
 if [[ -f "${STANDALONE_WEB_SRC}/.env" ]]; then
-  cp -f "${STANDALONE_WEB_SRC}/.env" "${OUT_WEB_DIR}/.env"
+  node "${SCRIPT_DIR}/copy-desktop-env.mjs" "${STANDALONE_WEB_SRC}/.env" "${OUT_WEB_DIR}/.env"
 fi
 if [[ -f "${STANDALONE_WEB_SRC}/.env.local" ]]; then
-  cp -f "${STANDALONE_WEB_SRC}/.env.local" "${OUT_WEB_DIR}/.env.local"
+  node "${SCRIPT_DIR}/copy-desktop-env.mjs" "${STANDALONE_WEB_SRC}/.env.local" "${OUT_WEB_DIR}/.env.local"
 fi
 
 # 3) apps/web/.next

@@ -6,6 +6,7 @@ import { isDesktopRuntime } from '@dory/shared/runtime';
 import { z } from 'zod';
 
 import { createGitHubInstallationUrl, githubAppConfigured, signGitHubConnectorState, verifyGitHubConnectorState } from '@/lib/server/github-app';
+import { connectorAccess, desktopBrokerAvailable, desktopInstallationUrl, pickerAccess } from '@/lib/server/github-desktop';
 import { gitHubCatalogue, validateGitHubSelection, listGitHubDirectories, listGitHubRepositories } from '@/lib/server/github-connector';
 import { getKnowledgeConnectorSyncRunner } from '@/lib/server/knowledge-connector-sync';
 import { assertLinearAdmin, assertLinearAvailable } from '@/lib/server/linear-credentials';
@@ -621,6 +622,7 @@ function assertGitHubSession(ctx: { organizationId: string; userId: string }, in
     ) {
         throw new Error('This GitHub connection session does not belong to the current workspace.');
     }
+    return state;
 }
 
 export const knowledgeGetGitHubConnectorSetupAction = defineWebAction({
@@ -629,12 +631,24 @@ export const knowledgeGetGitHubConnectorSetupAction = defineWebAction({
     kind: 'query',
     risk: 'read',
     inputSchema: modelIdInput,
-    outputSchema: z.object({ configured: z.boolean(), manualOnly: z.boolean(), installUrl: z.string().url().nullable() }),
+    outputSchema: z.object({ configured: z.boolean(), manualOnly: z.boolean(), externalBrowser: z.boolean().optional(), installUrl: z.string().url().nullable() }),
     permissions: writeWorkspace,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: async (ctx, input) => {
         await ctx.services.db.knowledge.getModel({ organizationId: ctx.organizationId, ...input });
+        if (isDesktopRuntime() && !githubAppConfigured()) {
+            if (!(await desktopBrokerAvailable())) return { configured: false, manualOnly: true, installUrl: null };
+            return {
+                configured: true,
+                manualOnly: true,
+                externalBrowser: true,
+                installUrl: desktopInstallationUrl(
+                    { organizationId: ctx.organizationId, userId: ctx.userId, knowledgeModelId: input.knowledgeModelId },
+                    ctx.services.req?.headers.get('referer'),
+                ),
+            };
+        }
         if (!githubAppConfigured()) return { configured: false, manualOnly: isDesktopRuntime(), installUrl: null };
         const referer = ctx.services.req?.headers.get('referer');
         const returnPath = referer ? new URL(referer).pathname : '/';
@@ -654,8 +668,9 @@ export const knowledgeListGitHubRepositoriesAction = defineWebAction({
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: async (ctx, input) => {
-        assertGitHubSession(ctx, input);
-        return { repositories: await listGitHubRepositories(input.installationId) };
+        const state = assertGitHubSession(ctx, input);
+        const options = await pickerAccess(ctx.services.db, state);
+        return { repositories: await listGitHubRepositories(input.installationId, options) };
     },
 });
 
@@ -670,10 +685,11 @@ export const knowledgeListGitHubDirectoriesAction = defineWebAction({
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: async (ctx, input) => {
-        assertGitHubSession(ctx, input);
-        const repository = (await listGitHubRepositories(input.installationId)).find(item => item.id === input.repositoryId);
+        const state = assertGitHubSession(ctx, input);
+        const options = await pickerAccess(ctx.services.db, state);
+        const repository = (await listGitHubRepositories(input.installationId, options)).find(item => item.id === input.repositoryId);
         if (!repository) throw new Error('The selected repository is not available to this GitHub App installation.');
-        return { directories: await listGitHubDirectories(input.installationId, repository.fullName, repository.defaultBranch) };
+        return { directories: await listGitHubDirectories(input.installationId, repository.fullName, repository.defaultBranch, options) };
     },
 });
 
@@ -683,7 +699,10 @@ async function existingGitHub(ctx: ActionContext<WebActionServices>, input: z.in
     const c = await ctx.services.db.knowledge.getConnector({ organizationId: ctx.organizationId, connectorId: input.connectorId });
     if (c.knowledgeModelId !== input.knowledgeModelId || c.provider !== 'github' || !c.installationId || !c.repositoryFullName || !c.defaultBranch)
         throw new Error('GitHub connector unavailable.');
-    return { entries: await gitHubCatalogue(c.installationId, c.repositoryFullName, c.defaultBranch, c.rootPath), previous: c.syncSelection };
+    return {
+        entries: await gitHubCatalogue(c.installationId, c.repositoryFullName, c.defaultBranch, c.rootPath, await connectorAccess(ctx.services.db, c)),
+        previous: c.syncSelection,
+    };
 }
 
 const githubCatalogueAction = defineWebAction({
@@ -698,10 +717,11 @@ const githubCatalogueAction = defineWebAction({
     outputSchema: z.object({ entries: z.array(syncEntrySchema) }),
     handler: async (ctx, input) => {
         if ('connectorId' in input) return { entries: (await existingGitHub(ctx, input)).entries };
-        assertGitHubSession(ctx, input);
-        const repo = (await listGitHubRepositories(input.installationId)).find(r => r.id === input.repositoryId);
+        const state = assertGitHubSession(ctx, input);
+        const options = await pickerAccess(ctx.services.db, state);
+        const repo = (await listGitHubRepositories(input.installationId, options)).find(r => r.id === input.repositoryId);
         if (!repo) throw new Error('GitHub repository unavailable.');
-        return { entries: await gitHubCatalogue(input.installationId, repo.fullName, repo.defaultBranch, '') };
+        return { entries: await gitHubCatalogue(input.installationId, repo.fullName, repo.defaultBranch, '', options) };
     },
 });
 
@@ -737,16 +757,18 @@ export const knowledgeCreateGitHubConnectorAction = defineWebAction({
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: async (ctx, input) => {
-        assertGitHubSession(ctx, input);
-        const repository = (await listGitHubRepositories(input.installationId)).find(item => item.id === input.repositoryId);
+        const state = assertGitHubSession(ctx, input);
+        const options = await pickerAccess(ctx.services.db, state);
+        const repository = (await listGitHubRepositories(input.installationId, options)).find(item => item.id === input.repositoryId);
         if (!repository) throw new Error('The selected repository is not available to this GitHub App installation.');
         const rootPath = input.rootPath.replace(/^\/+|\/+$/g, '');
-        const entries = await gitHubCatalogue(input.installationId, repository.fullName, repository.defaultBranch, rootPath);
+        const entries = await gitHubCatalogue(input.installationId, repository.fullName, repository.defaultBranch, rootPath, options);
         const syncSelection = input.syncSelection && validateGitHubSelection(entries, input.syncSelection);
         const connector = await ctx.services.db.knowledge.createConnector({
             organizationId: ctx.organizationId,
             knowledgeModelId: input.knowledgeModelId,
             installationId: input.installationId,
+            desktopGrantId: state.desktopGrantId,
             repositoryId: repository.id,
             repositoryFullName: repository.fullName,
             defaultBranch: repository.defaultBranch,

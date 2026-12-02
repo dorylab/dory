@@ -261,7 +261,7 @@ async function launch(workspacePath?: string | null) {
       const targetPath = pendingWorkspacePath;
       pendingWorkspacePath = null;
       const targetUrl = targetPath ? new URL(targetPath, baseUrl).toString() : baseUrl;
-      log('[electron] launch targetUrl:', targetUrl);
+      log('[electron] launch path:', new URL(targetUrl).pathname);
       if (!hasMainWindow()) {
         createMainWindow({
           preloadPath: path.join(__dirname, 'preload.cjs'),
@@ -291,7 +291,7 @@ async function launch(workspacePath?: string | null) {
 function handleDoryDeepLink(url: string) {
   const parsed = parseDoryDeepLink(url, PROTOCOL);
   if (!parsed) {
-    logWarn('[electron] ignored invalid deep link:', url);
+    logWarn('[electron] ignored invalid deep link');
     return;
   }
 
@@ -316,7 +316,7 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on('second-instance', (_event, argv) => {
-    log('[electron] second-instance argv:', argv);
+    log('[electron] second instance requested');
     const deepLinkArg = argv.find(arg => arg.startsWith(`${PROTOCOL}://`));
     if (deepLinkArg) {
       handleDoryDeepLink(deepLinkArg);
@@ -328,7 +328,7 @@ if (!gotLock) {
   app.on('will-finish-launching', () => {
     app.on('open-url', (event, url) => {
       event.preventDefault();
-      log('[electron] open-url:', url);
+      log('[electron] received protocol URL');
       handleDoryDeepLink(url);
     });
   });
@@ -370,14 +370,14 @@ if (!gotLock) {
     const deepLinkArg = process.argv.find(arg => arg.startsWith(`${PROTOCOL}://`));
     let startupWorkspacePath: string | null = null;
     if (deepLinkArg) {
-      log('[electron] pending deep link on ready:', deepLinkArg);
+      log('[electron] pending deep link on ready');
       const parsed = parseDoryDeepLink(deepLinkArg, PROTOCOL);
       if (parsed?.type === 'open') {
         startupWorkspacePath = parsed.path;
       } else if (parsed?.type === 'auth') {
         setPendingAuthCallback(parsed.url);
       } else {
-        logWarn('[electron] ignored invalid startup deep link:', deepLinkArg);
+        logWarn('[electron] ignored invalid startup deep link');
       }
     }
 

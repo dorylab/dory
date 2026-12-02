@@ -13,6 +13,7 @@ import {
     knowledgeFolders,
     knowledgeDriveAuthorizations,
     knowledgeDriveGrants,
+    knowledgeGitHubGrants,
     knowledgeLinearCredentials,
     knowledgeModels,
     knowledgeModelSources,
@@ -36,6 +37,7 @@ import { and, asc, desc, eq, getTableColumns, getViewSelectedFields, exists, inA
 import { assertDestination, KnowledgeDirectory, localDocument, lockDirectory } from './directory';
 import { KnowledgeDocumentGenerationStore } from './document-generation';
 import { searchDocuments, searchKnowledgeCatalog, type KnowledgeCatalogInput } from './search';
+import { GitHubGrantStore } from './github-grants';
 import { LinearKnowledgeStore } from './linear';
 
 export const KNOWLEDGE_SOURCE_MAX_BYTES = 10_000_000;
@@ -110,6 +112,10 @@ export class PostgresKnowledgeRepository {
 
     get directory() {
         return new KnowledgeDirectory(this.db);
+    }
+
+    get githubGrants() {
+        return new GitHubGrantStore(this.db);
     }
 
     get linear() {
@@ -995,6 +1001,7 @@ export class PostgresKnowledgeRepository {
         organizationId: string;
         knowledgeModelId: string;
         installationId: string;
+        desktopGrantId?: string;
         repositoryId: string;
         repositoryFullName: string;
         defaultBranch: string;
@@ -1004,10 +1011,29 @@ export class PostgresKnowledgeRepository {
     }) {
         await this.getModel(input);
         return this.db.transaction(async tx => {
+            const { desktopGrantId, ...values } = input;
             const [connector] = await tx
                 .insert(knowledgeConnectors)
-                .values({ ...input, provider: 'github', rootPath: input.rootPath.replace(/^\/+|\/+$/g, '') })
+                .values({ ...values, provider: 'github', rootPath: input.rootPath.replace(/^\/+|\/+$/g, '') })
                 .returning();
+            if (desktopGrantId) {
+                const grant = knowledgeGitHubGrants;
+                const [linked] = await tx
+                    .update(grant)
+                    .set({ connectorId: connector.id })
+                    .where(
+                        and(
+                            eq(grant.id, desktopGrantId),
+                            eq(grant.knowledgeModelId, input.knowledgeModelId),
+                            eq(grant.userId, input.createdBy),
+                            eq(grant.installationId, input.installationId),
+                            isNull(grant.connectorId),
+                            sql`${grant.pickerExpiresAt} > now()`,
+                        ),
+                    )
+                    .returning({ id: grant.id });
+                if (!linked) throw new Error('GitHub authorization expired or already used. Connect GitHub again.');
+            }
             await tx.insert(knowledgeConnectorSyncJobs).values({ connectorId: connector.id });
             return connector;
         });
