@@ -12,6 +12,7 @@ export function createChatAgentRunLifecycle(options: {
     organizationId: string;
     userId: string;
     chatId: string;
+    externalSessionId?: string;
     requestId: string;
     connectionId?: string | null;
     title?: string | null;
@@ -23,7 +24,7 @@ export function createChatAgentRunLifecycle(options: {
     reportReadOnly?: boolean;
     reportRequirements?: { requireChart: boolean; chartType?: string; visualTypes?: Array<'chart' | 'metric' | 'table'> };
     outputIntent?: 'answer' | 'report';
-    reportTarget?: { documentId: string; chartType?: string; requireChart?: boolean };
+    reportTarget?: { documentId: string; sourceRunId?: string; chartType?: string; requireChart?: boolean };
     analysisScope?: AnalysisScope;
     knowledgeScope?: import('./knowledge-access').KnowledgeScope;
 }) {
@@ -64,7 +65,7 @@ export function createChatAgentRunLifecycle(options: {
                 userId: options.userId,
                 connectionId: options.connectionId ?? null,
                 tokenId: null,
-                externalSessionId: `chat:${options.chatId}`,
+                externalSessionId: options.externalSessionId ?? `chat:${options.chatId}`,
                 title: options.title ?? 'Chat Agent Run',
                 metadata: {
                     reviewDefinitions: options.reviewDefinitions,

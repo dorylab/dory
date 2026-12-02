@@ -1,3 +1,4 @@
+import { ensureDesktopDemo } from '@/lib/demo/organization-defaults';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
@@ -165,6 +166,12 @@ export async function GET(_req: NextRequest) {
         organization,
         access,
     });
+
+    try {
+        await ensureDesktopDemo(snapshot);
+    } catch (error) {
+        console.warn('[demo] desktop installation failed, will retry on session refresh', error);
+    }
 
     return NextResponse.json({
         ok: true,

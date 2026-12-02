@@ -8,6 +8,7 @@ import {
     type TestDriverConnectionPayload,
 } from '@dory/drivers/config';
 
+import { HACKER_NEWS_CONNECTION_PATH } from '@/lib/demo/connection-path';
 import { isDemoDuckDbResourcePath, resolveStoredDatabasePath } from '@/lib/demo/paths';
 
 type ErrorFactory = (code: string) => Error;
@@ -30,7 +31,7 @@ function withDemoDuckDbReadOnlyOptions<Connection extends StoredDriverConnection
             ...options,
             instanceOptions: {
                 ...instanceOptions,
-                access_mode: typeof instanceOptions.access_mode === 'string' ? instanceOptions.access_mode : 'READ_ONLY',
+                access_mode: connection.path?.trim() !== HACKER_NEWS_CONNECTION_PATH && typeof instanceOptions.access_mode === 'string' ? instanceOptions.access_mode : 'READ_ONLY',
             },
         },
     };

@@ -1,4 +1,4 @@
-import { openDataSources } from './helpers/navigation';
+import { dismissFirstVisitAlbum, openDataSources } from './helpers/navigation';
 import { expect } from '@playwright/test';
 
 import { expectAppHealthy, test } from './fixtures';
@@ -19,6 +19,7 @@ test('init user can sign in and reach the default organization workspace', async
     await form.locator('button[type="submit"]').click();
 
     await openDataSources(page);
+    await dismissFirstVisitAlbum(page);
 
     await expect(page.getByRole('heading', { name: /data sources/i })).toBeVisible();
     await expect(page.getByText(initEmail)).toBeVisible();

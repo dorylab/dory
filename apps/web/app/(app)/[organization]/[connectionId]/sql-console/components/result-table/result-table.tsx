@@ -17,7 +17,7 @@ import { OverviewItem, ResultRow } from './types';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
 import { OverviewTable } from './OverviewTable';
 import { currentSessionMetaAtom } from './stores/result-table.atoms';
-import { chartStateRevisionAtom, chartStatesByKeyAtom, viewModesByTabAtom } from './components/charts/stores/chart-state.atoms';
+import { chartStateRevisionAtom, chartStatesByKeyAtom, resultChartStateKey, viewModesByTabAtom } from './components/charts/stores/chart-state.atoms';
 import { makeSetUserPickedAtom, makeActiveSetAtom, makeAutoSetActiveSetAtom, makeSetActiveSetAtom, makeUserPickedAtom } from './stores/active-set.atoms';
 import { useAutoJumpToLastResult } from './hooks/useAutoJumpToLastResult';
 import { SQLErrorAlert } from './components/SQLErrorAlert';
@@ -38,7 +38,6 @@ import { toast } from 'sonner';
 
 const OVERVIEW_SET = -1;
 const EMPTY_RESULTS: ResultRow[] = [];
-type ResultViewMode = 'table' | 'charts';
 type ResultSessionStatus = 'running' | 'success' | 'error' | 'canceled';
 type ResultSetSummaryMeta = {
     sessionId: string;
@@ -62,11 +61,6 @@ type ResultSetSummaryMeta = {
     expiresAt?: number | null;
 };
 type CurrentSessionMeta = Partial<ResultSetMeta> & { columns: ResultSetMeta['columns'] };
-type ResultChartSnapshot = {
-    sessionId: string;
-    rows: Array<{ rowData: Record<string, unknown> }>;
-    columns: unknown;
-};
 type SessionUiSnapshot = {
     indices?: number[];
     setsMeta?: ResultSetSummaryMeta[];
@@ -88,6 +82,7 @@ type ResultTablePaneSnapshot = {
 };
 type ResultTableProps = {
     tabId?: string;
+    isActiveTab?: boolean;
     onActiveResultChange?: (tabId: string, result: Partial<ResultSetMeta> | null) => void;
     onOpenCopilot?: () => void;
 };
@@ -164,11 +159,10 @@ function areNumberArraysEqual(left: number[] | undefined, right: number[] | unde
 
 /* =================================== component =================================== */
 
-export function ResultTable({ tabId: tabIdProp, onActiveResultChange, onOpenCopilot }: ResultTableProps = {}) {
+export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, onActiveResultChange, onOpenCopilot }: ResultTableProps = {}) {
     const t = useTranslations('SqlConsole');
     const organizationId = useOrganizationId();
     const [viewModesByKey, setViewModesByKey] = useAtom(viewModesByTabAtom);
-    const [currentViewMode, setCurrentViewMode] = useState<ResultViewMode>('table');
     const [inspectorOpen, setInspectorOpen] = useState(false);
     const [inspectorMode, setInspectorMode] = useState<'cell' | 'row' | null>(null);
     const [inspectorPayload, setInspectorPayload] = useState<InspectorPayload>(null);
@@ -183,6 +177,7 @@ export function ResultTable({ tabId: tabIdProp, onActiveResultChange, onOpenCopi
     // Atoms
     const activeTabId = useAtomValue(activeTabIdAtom);
     const tabId = tabIdProp ?? activeTabId;
+    const isActiveTab = isActiveTabProp ?? tabId === activeTabId;
     const sessionIdByTab = useAtomValue(sessionIdByTabAtom);
     const sessionIdFromAtom = tabId ? sessionIdByTab[tabId] : undefined;
     const workspaceScope = useAtomValue(sqlWorkspaceScopeAtom);
@@ -232,7 +227,9 @@ export function ResultTable({ tabId: tabIdProp, onActiveResultChange, onOpenCopi
     const [results, setResults] = useState<ResultRow[]>([]);
 
     const storageKey = useMemo(() => (tabId && sessionId ? `${tabId}:${sessionId}#${activeSet}` : 'unknown'), [tabId, sessionId, activeSet]);
-    const viewModeKey = useMemo(() => (tabId && activeSet >= 0 ? `tab:${tabId}:set:${activeSet}` : 'unknown'), [activeSet, tabId]);
+    const viewModeKey = tabId && sessionId && activeSet >= 0 ? resultChartStateKey(tabId, sessionId, activeSet) : 'unknown';
+    const currentViewMode = viewModesByKey[viewModeKey] === 'charts' ? 'charts' : 'table';
+    const chartVisible = currentViewMode === 'charts' && isActiveTab && activeSet >= 0 && sessionMetas.sessionId === sessionId && sessionMetas.setIndex === activeSet;
 
     const noSessionId = !sessionId;
     const isResult = activeSet >= 0;
@@ -270,36 +267,11 @@ export function ResultTable({ tabId: tabIdProp, onActiveResultChange, onOpenCopi
     const persistedViewStateRef = useRef<string | null>(null);
     const [chartStatesByKey, setChartStatesByKey] = useAtom(chartStatesByKeyAtom);
     const [chartStateVersionByTab, setChartStateVersionByTab] = useAtom(chartStateRevisionAtom);
-    const [chartSnapshotsBySet, setChartSnapshotsBySet] = useState<Record<number, ResultChartSnapshot>>({});
     const [tablePaneSnapshotsBySet, setTablePaneSnapshotsBySet] = useState<Record<number, ResultTablePaneSnapshot>>({});
     const [remoteEffectiveRowCountBySet, setRemoteEffectiveRowCountBySet] = useState<Record<number, number | null>>({});
     const remoteEffectiveRowCount = activeSet >= 0 ? (remoteEffectiveRowCountBySet[activeSet] ?? null) : null;
     const rowCount = shouldPrefetchRemoteResult ? (remoteEffectiveRowCount ?? remoteRowCount) : localResults.length;
     const showEmpty = shouldPrefetchRemoteResult ? rowCount === 0 : localResults.length === 0;
-
-    useEffect(() => {
-        const savedViewMode = viewModesByKey[viewModeKey];
-        const nextViewMode: ResultViewMode = savedViewMode === 'charts' ? 'charts' : 'table';
-        setCurrentViewMode(nextViewMode);
-        if (savedViewMode === 'overview') {
-            setViewModesByKey(prev => ({
-                ...prev,
-                [viewModeKey]: 'table',
-            }));
-        }
-    }, [setViewModesByKey, viewModeKey, viewModesByKey]);
-
-    const chartSetIndices = useMemo(() => {
-        const indicesFromSnapshot = Object.entries(chartSnapshotsBySet)
-            .filter(([, snapshot]) => snapshot.sessionId === sessionId)
-            .map(([index]) => Number(index));
-
-        if (activeSet >= 0 && !indicesFromSnapshot.includes(activeSet)) {
-            indicesFromSnapshot.push(activeSet);
-        }
-
-        return indicesFromSnapshot.sort((a, b) => a - b);
-    }, [activeSet, chartSnapshotsBySet, sessionId]);
 
     const setUserPickedFalse = useSetAtom(useMemo(() => makeSetUserPickedAtom(tabId, sessionId), [tabId, sessionId]));
 
@@ -556,7 +528,7 @@ export function ResultTable({ tabId: tabIdProp, onActiveResultChange, onOpenCopi
     }, [activeSet, hydratedViewStateKey, replaceFilters, sessionId, sessionMetas.sessionId, sessionMetas.setIndex, sessionMetas.viewState]);
 
     const chartResultId = isRemoteFullResult && sessionMetas.sessionId === sessionId && sessionMetas.setIndex === activeSet ? remoteResultSetId : null;
-    const needsChartSample = Boolean(chartResultId && currentViewMode === 'charts' && !sessionMetas.stats?.autoChartProfile && !streamedPreviewResults.length);
+    const needsChartSample = Boolean(chartResultId && chartVisible && !sessionMetas.stats?.autoChartProfile?.columnProfiles.length && !streamedPreviewResults.length);
     const savedChartSample = useQuery({
         queryKey: ['result-chart-sample', organizationId, chartResultId],
         enabled: needsChartSample,
@@ -566,19 +538,10 @@ export function ResultTable({ tabId: tabIdProp, onActiveResultChange, onOpenCopi
     });
     const chartSamplePending = needsChartSample && savedChartSample.isPending;
     const chartSample = useMemo(() => savedChartSample.data?.rows?.map(rowData => ({ rowData })) ?? streamedPreviewResults, [savedChartSample.data?.rows, streamedPreviewResults]);
-    const activeChart = useMemo<ResultChartSnapshot | null>(() => {
-        if (!sessionId || activeSet < 0 || sessionMetas.sessionId !== sessionId || sessionMetas.setIndex !== activeSet) return null;
-        return {
-            sessionId,
-            // Samples provide chart dimensions and metrics. The remote aggregation still uses every stored row.
-            rows: isRemoteFullResult ? chartSample : columnFilteredResults,
-            columns: savedChartSample.data?.columns ?? sessionMetas.columns,
-        };
-    }, [activeSet, savedChartSample.data?.columns, chartSample, columnFilteredResults, isRemoteFullResult, sessionId, sessionMetas]);
     const remoteChartSource = useMemo<ComponentProps<typeof SqlResultChartPane>['remoteSource']>(() => {
         if (!chartResultId) return null;
         return {
-            cacheKey: `${chartResultId}:${remoteOperationKey}:chart`,
+            cacheKey: JSON.stringify([organizationId, chartResultId, remoteOperations.filters, remoteOperations.search]),
             readChart: (state, signal) =>
                 readResultSetChart({
                     resultSetId: chartResultId,
@@ -586,16 +549,13 @@ export function ResultTable({ tabId: tabIdProp, onActiveResultChange, onOpenCopi
                     yKey: state.yKey,
                     groupKey: state.groupKey,
                     chartType: state.chartType,
+                    timeAxis: state.timeAxis,
                     filters: remoteOperations.filters,
                     search: remoteOperations.search,
                     signal,
                 }),
         };
-    }, [chartResultId, readResultSetChart, remoteOperationKey, remoteOperations.filters, remoteOperations.search]);
-
-    useEffect(() => {
-        if (activeChart) setChartSnapshotsBySet(previous => ({ ...previous, [activeSet]: activeChart }));
-    }, [activeChart, activeSet]);
+    }, [organizationId, chartResultId, readResultSetChart, remoteOperations.filters, remoteOperations.search]);
 
     useEffect(() => {
         if (!sessionId || activeSet < 0) {
@@ -705,7 +665,6 @@ export function ResultTable({ tabId: tabIdProp, onActiveResultChange, onOpenCopi
             setSetsMeta([]);
             setMeta({});
             setSessionStatus(null);
-            setChartSnapshotsBySet({});
             setTablePaneSnapshotsBySet({});
             setRemoteEffectiveRowCountBySet({});
             return;
@@ -714,7 +673,6 @@ export function ResultTable({ tabId: tabIdProp, onActiveResultChange, onOpenCopi
             lastSessionRef.current = sessionId;
 
             setResults([]);
-            setChartSnapshotsBySet({});
             setTablePaneSnapshotsBySet({});
             setRemoteEffectiveRowCountBySet({});
 
@@ -1052,7 +1010,6 @@ export function ResultTable({ tabId: tabIdProp, onActiveResultChange, onOpenCopi
             <SqlResultView
                 view={currentViewMode}
                 onViewChange={value => {
-                    setCurrentViewMode(value);
                     setViewModesByKey(prev => {
                         if (prev[viewModeKey] === value) return prev;
                         return {
@@ -1137,7 +1094,7 @@ export function ResultTable({ tabId: tabIdProp, onActiveResultChange, onOpenCopi
                                     showFiltersBar={false}
                                     initialSort={visible ? sortState : snapshot.initialSort}
                                     selectedRowIndexes={visible ? selectedRowIndexes : snapshot.selectedRowIndexes}
-                                    isActive={visible && tabId === activeTabId}
+                                    isActive={visible && isActiveTab}
                                     serverSideOperations={visible ? isRemoteFullResult : snapshot.serverSideOperations}
                                     onSortChange={visible ? setSortState : undefined}
                                     onSelectedRowIndexesChange={visible ? handleSelectedRowIndexesChange : undefined}
@@ -1153,92 +1110,67 @@ export function ResultTable({ tabId: tabIdProp, onActiveResultChange, onOpenCopi
                                 {t('Results.LoadingResults')}
                             </div>
                         )}
-                        {chartSetIndices.map(setIndex => {
-                            const setChartStateKey = tabId ? `tab:${tabId}:set:${setIndex}` : 'unknown';
-                            const isActiveSet = setIndex === activeSet;
-                            if (isActiveSet && chartSamplePending) return null;
-                            const snapshot = isActiveSet ? activeChart : chartSnapshotsBySet[setIndex];
-                            if (!snapshot) {
-                                return null;
-                            }
+                        {chartVisible && needsChartSample && savedChartSample.error && (
+                            <p role="alert" className="m-auto text-sm">
+                                {savedChartSample.error.message}
+                            </p>
+                        )}
+                        {chartVisible && !chartSamplePending && !(needsChartSample && savedChartSample.error) && (
+                            <SqlResultChartPane
+                                quickEdit
+                                visible
+                                key={`${viewModeKey}:${chartStateVersionByTab[viewModeKey] ?? 0}`}
+                                rows={isRemoteFullResult ? chartSample : columnFilteredResults}
+                                columnsRaw={savedChartSample.data?.columns ?? sessionMetas.columns}
+                                resultStats={sessionMetas.stats}
+                                remoteSource={remoteChartSource}
+                                truncated={!isRemoteFullResult && Boolean(execMetaBySet[activeSet]?.truncated)}
+                                stateKey={viewModeKey}
+                                initialState={chartStatesByKey[viewModeKey]}
+                                onResetState={() => {
+                                    setChartStatesByKey(prev => {
+                                        if (!prev[viewModeKey]) {
+                                            return prev;
+                                        }
 
-                            const setVersion = chartStateVersionByTab[setChartStateKey] ?? 0;
-                            const setInitialState = setChartStateKey !== 'unknown' ? chartStatesByKey[setChartStateKey] : undefined;
-                            const visible = isActiveSet && currentViewMode === 'charts';
-
-                            return (
-                                <SqlResultChartPane
-                                    quickEdit
-                                    visible={visible}
-                                    key={`${snapshot.sessionId}:${setChartStateKey}:${setVersion}`}
-                                    rows={snapshot.rows}
-                                    columnsRaw={snapshot.columns}
-                                    resultStats={isActiveSet ? sessionMetas.stats : undefined}
-                                    remoteSource={visible ? remoteChartSource : null}
-                                    truncated={!isRemoteFullResult && Boolean(execMetaBySet[setIndex]?.truncated)}
-                                    stateKey={setChartStateKey}
-                                    initialState={setInitialState}
-                                    stateSyncEnabled={visible}
-                                    onResetState={() => {
-                                        setChartStatesByKey(prev => {
-                                            if (!prev[setChartStateKey]) {
-                                                return prev;
-                                            }
-
-                                            const next = { ...prev };
-                                            delete next[setChartStateKey];
-                                            return next;
-                                        });
-                                        setChartStateVersionByTab(prev => ({
-                                            ...prev,
-                                            [setChartStateKey]: (prev[setChartStateKey] ?? 0) + 1,
-                                        }));
-                                    }}
-                                    onStateChange={nextState => {
-                                        setChartStatesByKey(prev => {
-                                            const current = prev[setChartStateKey];
-                                            if (JSON.stringify(current) === JSON.stringify(nextState)) {
-                                                return prev;
-                                            }
-
-                                            return {
-                                                ...prev,
-                                                [setChartStateKey]: nextState,
-                                            };
-                                        });
-                                    }}
-                                    onSaveArtifact={
-                                        visible && remoteResultSetId
-                                            ? nextState => {
-                                                  void executeActionClient<{ id: string }>(
-                                                      'artifact.chart.create',
-                                                      {
-                                                          sourceArtifactId: `artifact_${remoteResultSetId}`,
-                                                          title: nextState.title?.trim().slice(0, 160) || undefined,
-                                                          chartState: nextState,
-                                                      },
-                                                      { organizationId },
-                                                  )
-                                                      .then(() => toast.success('Chart saved to Artifacts.'))
-                                                      .catch(error => toast.error(error instanceof Error ? error.message : 'Failed to save chart.'));
-                                              }
-                                            : undefined
+                                        const next = { ...prev };
+                                        delete next[viewModeKey];
+                                        return next;
+                                    });
+                                    setChartStateVersionByTab(prev => ({
+                                        ...prev,
+                                        [viewModeKey]: (prev[viewModeKey] ?? 0) + 1,
+                                    }));
+                                }}
+                                onCommitState={state => setChartStatesByKey(prev => ({ ...prev, [viewModeKey]: state }))}
+                                onSaveArtifact={
+                                    remoteResultSetId
+                                        ? nextState => {
+                                              void executeActionClient<{ id: string }>(
+                                                  'artifact.chart.create',
+                                                  {
+                                                      sourceArtifactId: `artifact_${remoteResultSetId}`,
+                                                      title: nextState.title?.trim().slice(0, 160) || undefined,
+                                                      chartState: nextState,
+                                                  },
+                                                  { organizationId },
+                                              )
+                                                  .then(() => toast.success('Chart saved to Artifacts.'))
+                                                  .catch(error => toast.error(error instanceof Error ? error.message : 'Failed to save chart.'));
+                                          }
+                                        : undefined
+                                }
+                                onApplyFilters={(filters, options) => {
+                                    if (!options?.append) {
+                                        clearAllFilters();
                                     }
-                                    onApplyFilters={(filters, options) => {
-                                        if (!visible) {
-                                            return;
-                                        }
-                                        if (!options?.append) {
-                                            clearAllFilters();
-                                        }
 
-                                        filters.forEach(filter => {
-                                            setColumnFilter(filter);
-                                        });
-                                    }}
-                                />
-                            );
-                        })}
+                                    filters.forEach(filter => {
+                                        setColumnFilter(filter);
+                                    });
+                                }}
+                            />
+                        )}
                     </>
                 }
                 inspector={

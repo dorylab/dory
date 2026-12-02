@@ -1,5 +1,5 @@
 import { reportWorkspaceRunId } from '@dory/shared/types/report-updates';
-import type { AnalysisScope } from '@dory/shared/types/work-document';
+import type { AnalysisScope, RunReportGeneration } from '@dory/shared/types/work-document';
 import { isAnalysisDatabaseAllowed } from '@dory/shared/utils/analysis-scope';
 import { canReadAttachmentSource } from '@dory/shared/types/chat-attachment';
 import { createHash } from 'node:crypto';
@@ -715,6 +715,30 @@ export class PostgresWorksRepository {
             .where(and(eq(works.workId, params.workId), eq(works.organizationId, params.organizationId), eq(works.userId, params.userId)))
             .limit(1);
         return (row as WorkRecord | undefined) ?? null;
+    }
+
+    /** Claim or settle the observed attempt without replacing concurrent chat metadata. */
+    async replaceReportGeneration(input: {
+        organizationId: string;
+        userId: string;
+        workId: string;
+        previous: RunReportGeneration | null;
+        next: RunReportGeneration;
+    }) {
+        const [row] = await this.db
+            .update(works)
+            .set({ metadata: sql`jsonb_set(coalesce(${works.metadata}, '{}'::jsonb), '{reportGeneration}', ${JSON.stringify(input.next)}::jsonb)` })
+            .where(
+                and(
+                    eq(works.workId, input.workId),
+                    eq(works.organizationId, input.organizationId),
+                    eq(works.userId, input.userId),
+                    isNull(works.archivedAt),
+                    sql`(${works.metadata}->'reportGeneration') is not distinct from ${input.previous ? JSON.stringify(input.previous) : null}::jsonb`,
+                ),
+            )
+            .returning({ workId: works.workId });
+        return Boolean(row);
     }
 
     async list(params: { organizationId: string; userId: string; limit?: number; offset?: number }): Promise<WorkRecord[]> {

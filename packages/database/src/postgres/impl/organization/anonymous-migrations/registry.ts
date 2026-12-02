@@ -10,6 +10,7 @@ export const anonymousOwnershipMigrations: AnonymousOwnershipMigration[] = [
 ];
 
 export const anonymousOwnershipNoMigratePolicies: AnonymousOwnershipTablePolicy[] = [
+    { table: 'demoInstallations', strategy: 'no-migrate', reason: 'Each workspace installs its own bundled demo.' },
     { table: 'querySaveRequests', strategy: 'no-migrate', reason: 'Save retries are scoped to the original actor and organization.' },
     {
         table: 'account',

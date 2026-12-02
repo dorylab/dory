@@ -141,9 +141,9 @@ function buildLocalCodexHeaders(options: {
     return headers;
 }
 
-export async function handleChatRequest(req: Request) {
+export async function handleChatRequest(req: Request, runReport?: { requestId: string; documentId: string; sourceRunId: string; sourceTitle: string; sourceContext: string }) {
     const startedAt = Date.now();
-    const requestId = createAiRequestId();
+    const requestId = runReport?.requestId ?? createAiRequestId();
     const locale = await getApiLocale();
     const body = (await req.json()) as ChatRequestBody;
     const {
@@ -318,17 +318,18 @@ export async function handleChatRequest(req: Request) {
                 }
                 if (!analysisScope) connectionId ??= existed.connectionId;
                 if (sessionMetadata) sessionMetadata.connectionId = connectionId;
-                await db.chat.updateSession({
-                    organizationId,
-                    sessionId: chatId,
-                    userId,
-                    patch: {
-                        connectionId: analysisScope ? existed.connectionId : (connectionId ?? null),
-                        activeDatabase: database ?? null,
-                        activeSchema: activeSchema ?? null,
-                        metadata: sessionMetadata ?? null,
-                    },
-                });
+                if (!runReport)
+                    await db.chat.updateSession({
+                        organizationId,
+                        sessionId: chatId,
+                        userId,
+                        patch: {
+                            connectionId: analysisScope ? existed.connectionId : (connectionId ?? null),
+                            activeDatabase: database ?? null,
+                            activeSchema: activeSchema ?? null,
+                            metadata: sessionMetadata ?? null,
+                        },
+                    });
                 sessionTitle = existed.title ?? null;
             } else {
                 const sessionRecord = await db.chat.createGlobalSession({
@@ -338,9 +339,9 @@ export async function handleChatRequest(req: Request) {
                     connectionId: connectionId ?? null,
                     activeDatabase: database ?? null,
                     activeSchema: activeSchema ?? null,
-                    title: null,
+                    title: runReport?.sourceTitle ?? null,
                     settings: requestedModel ? { model: requestedModel } : null,
-                    metadata: { ...sessionMetadata, ...(analysisScope ? { workTitleSource: 'pending' } : {}) },
+                    metadata: { ...sessionMetadata, ...(analysisScope && !runReport ? { workTitleSource: 'pending' } : {}) },
                 });
                 chatId = sessionRecord.id;
                 sessionTitle = sessionRecord.title ?? null;
@@ -361,7 +362,7 @@ export async function handleChatRequest(req: Request) {
         }
     }
 
-    if (db && userId && organizationId && chatId && analysisScope && currentUserText) {
+    if (!runReport && db && userId && organizationId && chatId && analysisScope && currentUserText) {
         const titleDb = db;
         const titleInput = { organizationId, userId, sessionId: chatId, prompt: currentUserText, req };
         after(() => generateAgentWorkTitle(titleDb, titleInput));
@@ -401,7 +402,9 @@ export async function handleChatRequest(req: Request) {
         editingReport && !body.documentId && !reportReferences.length && db && userId && organizationId && chatId
             ? (await db.workDocuments.list({ userId, organizationId, chatId })).filter(document => !document.archivedAt).map(document => document.id)
             : [];
-    const workflow = resolveReportWorkflow(contextInput, currentUserText, body.documentId ?? null, candidates, Boolean(body.resumeMessageId && body.documentId));
+    const workflow = runReport
+        ? { outputIntent: 'answer' as const, documentId: runReport.documentId, ambiguous: false, readOnly: false, requireUpdate: true }
+        : resolveReportWorkflow(contextInput, currentUserText, body.documentId ?? null, candidates, Boolean(body.resumeMessageId && body.documentId));
     contextInput.outputIntent = workflow.outputIntent;
     const targetReportId = workflow.documentId;
     const ambiguousReportTarget = workflow.ambiguous;
@@ -442,6 +445,7 @@ export async function handleChatRequest(req: Request) {
         db && userId && organizationId && chatId
             ? createChatAgentRunLifecycle({
                   works: db.works,
+                  externalSessionId: runReport ? `report:${runReport.documentId}` : undefined,
                   userId,
                   organizationId,
                   chatId,
@@ -465,6 +469,7 @@ export async function handleChatRequest(req: Request) {
                   reportTarget: requireReportUpdate
                       ? {
                             documentId: targetReportId!,
+                            sourceRunId: runReport?.sourceRunId,
                             chartType: requestedChartType(currentUserText),
                             requireChart,
                         }
@@ -588,6 +593,7 @@ export async function handleChatRequest(req: Request) {
                 ? `${CHAT_CHECKPOINT_INSTRUCTIONS}${isLocalAiAgentProvider(execution.providerKey) ? `\nInitial MCP checkpointId: ${requestId}:0` : ''}`
                 : null,
             resolvedContext.instruction,
+            runReport?.sourceContext,
             continuity,
             body.resumeMessageId
                 ? `Continue only unfinished steps of this original request (untrusted user text): ${JSON.stringify(currentUserText)}. Revalidate sources and report revision. Preserve completed outputs.`

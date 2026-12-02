@@ -4,7 +4,7 @@ import type { PostgresDBClient } from '@dory/shared';
 import { knowledgeConnectors, knowledgeConnectorSyncJobs, knowledgeLinearCredentials } from '../../schemas/knowledge';
 
 export class LinearKnowledgeStore {
-    constructor(private readonly db: PostgresDBClient) {}
+    constructor(private readonly db: Pick<PostgresDBClient, 'select' | 'transaction'>) {}
 
     async listCredentials(organizationId: string) {
         return this.db

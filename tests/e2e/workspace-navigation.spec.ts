@@ -1,3 +1,4 @@
+import { dismissFirstVisitAlbum } from './helpers/navigation';
 import { expect } from '@playwright/test';
 import { test } from './fixtures';
 import en from '../../packages/i18n/src/locales/en.json';
@@ -56,6 +57,7 @@ test.describe('new guest default', () => {
         await page.goto(`/sign-in?callbackURL=${encodeURIComponent(`/${organizationSlug}/reports`)}`);
         await page.getByTestId('guest-sign-in').click();
         await page.waitForURL(`**/${organizationSlug}/reports`);
+        await dismissFirstVisitAlbum(page);
         for (const path of ['/', `/${organizationSlug}`]) {
             await page.goto(path);
             await page.waitForURL(`**/${organizationSlug}/connections`);

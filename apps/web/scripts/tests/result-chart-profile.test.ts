@@ -32,7 +32,7 @@ test('auto-buckets dense numeric columns into bins', () => {
         columns: [{ name: 'amount', normalizedType: 'number', semanticRole: 'measure' }],
     });
 
-    assert.equal(profile.chartState.chartType, 'bar');
+    assert.equal(profile.chartState.chartType, 'histogram');
     assert.equal(profile.aggregated.bucketHint, 'Auto-bucketed to 20 groups');
     assert.equal(profile.aggregated.data.length, 20);
 });
@@ -86,7 +86,7 @@ test('recommends expected chart states from column profile', () => {
         rows: [{ amount: 1 }, { amount: 2 }],
         columns: [{ name: 'amount', normalizedType: 'number', semanticRole: 'measure' }],
     });
-    assert.equal(measureProfile.chartState.chartType, 'bar');
+    assert.equal(measureProfile.chartState.chartType, 'histogram');
 });
 
 test('falls back when explicit overrides reference missing columns', () => {
@@ -127,4 +127,28 @@ test('maps raw yKey overrides to canonical metric keys', () => {
 
     assert.equal(profile.chartState.yKey, 'sum:total');
     assert.equal(profile.aggregated.data[0]?.__value__, 13);
+});
+
+test('log trends average durations, exclude identifiers, and fall back to counts', () => {
+    const rows = [
+        { id: 1, timestamp: '2026-03-01', duration_ms: 10 },
+        { id: 2, timestamp: '2026-03-01', duration_ms: 20 },
+    ];
+    const profile = buildResultAutoChartProfile({ rows, stats: { summary: { recommendedChart: 'line', primaryTimeColumn: 'timestamp', primaryMeasureColumns: ['id'] } } });
+    assert.deepEqual(profile.chartState, { chartType: 'line', xKey: 'timestamp', yKey: 'avg:duration_ms', groupKey: '__none__' });
+    assert.equal(profile.aggregated.data[0].__value__, 15);
+    assert.equal(buildResultAutoChartProfile({ rows: rows.map(({ id, timestamp }) => ({ id, timestamp })) }).chartState.yKey, 'count');
+    assert.deepEqual(buildResultAutoChartProfile({ rows: [] }).aggregated.data, []);
+});
+
+test('preview time buckets cover both ends of a multi-year result', () => {
+    const rows = Array.from({ length: 100 }, (_, i) => ({ timestamp: new Date(Date.UTC(2010, i)).toISOString() }));
+    const { aggregated } = buildResultAutoChartProfile({ rows });
+    assert.ok(aggregated.data.length <= 30);
+    assert.equal(
+        aggregated.data.reduce((sum, row) => sum + Number(row.__value__), 0),
+        rows.length,
+    );
+    const lastRange = aggregated.data.at(-1)?.__xFilter as { from: string; to: string };
+    assert.ok(lastRange.from <= rows.at(-1)!.timestamp && lastRange.to > rows.at(-1)!.timestamp);
 });

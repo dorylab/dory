@@ -107,7 +107,7 @@ test('live database chart can be reused in a saved report', async ({ page }, tes
     const organization = new URL(page.url()).pathname.split('/')[1];
     const options = await (await page.request.get('/api/data-agent')).json();
     const connections = (options.data ?? options).connections as { id: string; name: string }[];
-    const connection = connections.find(item => item.name === 'Demo Database');
+    const connection = connections.find(item => item.name === 'Hacker News Demo');
     expect(connection, 'Existing demo database is required').toBeTruthy();
     await page.goto(`/${organization}/work?sources=${connection!.id}&connectionMode=manual&knowledgeMode=none`);
     const composer = page.getByTestId('agent-composer');
@@ -126,7 +126,7 @@ test('live database chart can be reused in a saved report', async ({ page }, tes
         }
     };
     await send(
-        '只使用 Demo Database 数据源，先查看数据库和表结构，选择一个有分类字段的小表，只读查询按类别计数的汇总（最多10组），在聊天中显示柱状图并解释。先不要报告。',
+        '只使用 Hacker News Demo 数据源，先查看数据库和表结构，选择一个有分类字段的小表，只读查询按类别计数的汇总（最多10组），在聊天中显示柱状图并解释。先不要报告。',
         'database-chart-stream',
     );
     const chatId = new URL(page.url()).searchParams.get('chat');
