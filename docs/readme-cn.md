@@ -15,7 +15,7 @@
 
 让 Agent 按团队的指标定义查询数据库、生成报告。对报告里的数字有疑问？从图表打开对应的 SQL 和结果，调整统计口径、重跑查询，再把新结果更新到同一份报告。
 
-[在线试用](https://app.getdory.dev/sign-in) · [下载桌面版](https://github.com/dorylab/dory/releases) · [📦 快速开始](#快速开始) · [🔗 接入 Codex 或 Claude Code](#接入外部-agent) · [🏠 自托管](https://www.getdory.dev/docs/deploy/self-hosting)
+[🌐 在线试用](https://app.getdory.dev/sign-in) · [💻 下载桌面版](https://github.com/dorylab/dory/releases) · [📦 快速开始](#快速开始) · [🔗 接入 Codex 或 Claude Code](#接入外部-agent) · [🏠 自托管](https://www.getdory.dev/docs/deploy/self-hosting)
 
 无需注册即可试用。在登录页选择 **Try Dory without an account**（中文界面为「无需账号试用 Dory」）。
 
