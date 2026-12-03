@@ -1,20 +1,21 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-/**
- * Reads the PG_VERSION file from a PGlite data directory.
- * Returns the major version number (e.g., 16 or 17), or null if the
- * directory doesn't exist or has no PG_VERSION file (fresh DB).
- */
 export async function readPgVersion(dataDir: string): Promise<number | null> {
+    let content: string;
     try {
-        const content = await fs.readFile(path.join(dataDir, 'PG_VERSION'), 'utf8');
-        const version = parseInt(content.trim(), 10);
-        return Number.isFinite(version) ? version : null;
-    } catch {
+        content = await fs.readFile(path.join(dataDir, 'PG_VERSION'), 'utf8');
+    } catch (error) {
+        if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
+        const entries = await fs.readdir(dataDir).catch(error => {
+            if (error.code === 'ENOENT') return [];
+            throw error;
+        });
+        if (entries.length) throw new Error(`Missing PG_VERSION in nonempty PGlite directory: ${dataDir}`);
         return null;
     }
+    if (!/^\d+$/.test(content.trim())) throw new Error(`Invalid PG_VERSION in ${dataDir}`);
+    return Number(content.trim());
 }
 
-/** The PG major version that the current PGlite (0.4.x) produces. */
-export const CURRENT_PG_VERSION = 17;
+export const CURRENT_PG_VERSION = 19;

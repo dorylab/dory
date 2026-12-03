@@ -34,7 +34,7 @@
         "access": "public"
     },
     "scripts": {
-        "build": "yarn workspace @dory/server-core build && rm -rf dist && esbuild src/cli.ts --bundle --platform=node --format=esm --log-level=error --alias:server-only=../server-core/src/compat/server-only.ts --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --outfile=dist/cli.js --external:@electric-sql/pglite --external:oracledb --external:mysql2 --external:mariadb --external:better-sqlite3 --external:@duckdb/node-api --external:nodejs-polars --external:cpu-features --external:ssh2-no-cpu-features --external:pg-native --external:snowflake-sdk && chmod +x dist/cli.js",
+        "build": "yarn workspace @dory/server-core build && rm -rf dist && esbuild src/cli.ts --bundle --platform=node --format=esm --log-level=error --alias:server-only=../server-core/src/compat/server-only.ts --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --outfile=dist/cli.js --external:@electric-sql/pglite --external:pglite-pg17 --external:@electric-sql/pglite-tools --external:oracledb --external:mysql2 --external:mariadb --external:better-sqlite3 --external:@duckdb/node-api --external:nodejs-polars --external:cpu-features --external:ssh2-no-cpu-features --external:pg-native --external:snowflake-sdk && chmod +x dist/cli.js",
         "dory": "yarn run build >/dev/null && node dist/cli.js",
         "pack:smoke": "node scripts/pack-smoke.mjs",
         "prepack": "yarn run build",
@@ -43,15 +43,17 @@
     },
     "dependencies": {
         "@duckdb/node-api": "^1.5.2-r.1",
-        "@electric-sql/pglite": "^0.4.3",
-        "@modelcontextprotocol/sdk": "^1.29.0",
+        "@electric-sql/pglite": "^0.6.1",
+        "@electric-sql/pglite-tools": "0.5.1",
+        "@modelcontextprotocol/sdk": "^1.32.2",
         "better-sqlite3": "^12.8.0",
         "mysql2": "^3.20.0",
         "oracledb": "^6.10.0",
         "pg": "^8.20.0",
+        "pglite-pg17": "npm:@electric-sql/pglite@0.4.6",
         "snowflake-sdk": "^3.0.0",
         "ssh2-no-cpu-features": "^2.0.0",
-        "zod": "^4.3.6"
+        "zod": "^4.6.7"
     },
     "devDependencies": {
         "@dory/server-core": "0.1.0",

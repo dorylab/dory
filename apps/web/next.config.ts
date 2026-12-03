@@ -80,6 +80,8 @@ const nextConfig = {
     serverExternalPackages: [
         '@duckdb/node-api',
         '@electric-sql/pglite',
+        '@electric-sql/pglite-tools',
+        'pglite-pg17',
         ...(usePackedPolars ? [] : ['nodejs-polars']),
         'pino',
         'better-sqlite3',
@@ -96,6 +98,7 @@ const nextConfig = {
             './public/resources/hacker-news-demo.duckdb',
             './public/resources/duckdb/**/*',
             isVercelDeployment ? `../../node_modules/@duckdb/node-bindings-${process.platform}-${process.arch}/**/*` : '../../node_modules/@duckdb/node-bindings-*/**/*',
+            ...['@electric-sql/pglite', '@electric-sql/pglite-tools', 'pglite-pg17'].map(pkg => `../../node_modules/${pkg}/dist/*.{wasm,data}`),
             '../../packages/database/src/pglite/migrations.json',
             '../../packages/database/src/postgres/migrations/**/*',
             '../../packages/database/src/pglite/migrations/**/*',
