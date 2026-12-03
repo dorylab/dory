@@ -1,225 +1,161 @@
-# Dory
+<p align="center">
+  <img src="../public/app.png" alt="Dory" width="96" />
+</p>
 
-**Dory 是面向人和 Agent 的 AI-native SQL 客户端。**
+<h1 align="center">Dory</h1>
 
-Dory 是一个 SQL 工作区：人可以在这里查询、探索和可视化数据，AI Agent 也可以通过 MCP 安全地使用数据库。
+<p align="center"><strong>人和 AI Agent 协作的数据分析工作台</strong></p>
 
-普通数据库 MCP server 通常只是把查询结果发回聊天窗口。Dory 不一样：它会把 Agent 的数据库工作变成可编辑的 SQL 工作区。SQL 标签页、结果集、图表、已保存查询和执行上下文，都可以被人打开、检查、修改和继续。
+<p align="center"><a href="../README.md">English</a> · 简体中文 · <a href="./readme-es.md">Español</a> · <a href="./readme-jp.md">日本語</a></p>
 
-你可以把 Dory 当作日常 SQL 客户端使用，也可以把它作为 Claude Code、Codex CLI 和其他 MCP 兼容 Agent 的数据库执行层。
+<p align="center">
+  <a href="https://sourceforge.net/projects/dorystudio/"><img src="https://b.sf-syn.com/badge_img/4073857/oss-rising-star-white?achievement=oss-rising-star" alt="SourceForge「开源新星」徽章" width="125" /></a>
+  <a href="https://sourceforge.net/projects/dorystudio/"><img src="https://b.sf-syn.com/badge_img/4073857/oss-users-love-us-white" alt="SourceForge「用户喜爱」徽章" width="125" /></a>
+</p>
 
-## 为什么是 Dory？
+让 Agent 按团队的指标定义查询数据库、生成报告。对报告里的数字有疑问？从图表打开对应的 SQL 和结果，调整统计口径、重跑查询，再把新结果更新到同一份报告。
 
-AI Agent 已经可以写 SQL、查看 schema、回答数据分析问题。但真实的数据工作不能只停留在聊天输出里。
+[🌐 在线试用](https://app.getdory.dev/sign-in) · [💻 下载桌面版](https://github.com/dorylab/dory/releases) · [📦 快速开始](#快速开始) · [🔗 接入 Codex 或 Claude Code](#接入外部-agent) · [🏠 自托管](https://www.getdory.dev/docs/deploy/self-hosting)
 
-团队仍然需要：
+无需注册即可试用。在登录页选择 **Try Dory without an account**（中文界面为「无需账号试用 Dory」）。
 
-- 看到实际执行过的 SQL
-- 检查真实结果集
-- 修正错误查询
-- 把结果转成图表或导出
-- 保留多步上下文
-- 在真正的 SQL 工作区里继续工作
+## 🎯 一次分析：哪些域名最常登上 Hacker News 前十？
 
-Dory 就是为这个流程构建的。
+**先约定怎么算。** 一篇帖子可能在多次榜单快照中都排进前十。内置的 Hacker News Demo 项目知识库约定按不同帖子数给域名排名，同一篇帖子只计一次。Agent 采用这个口径生成全期报告，GitHub 以 110 篇居首。
 
-## Dory 如何工作？
+![按不同帖子数统计的 Hacker News 全期域名排名报告](../public/readme/hn-report.png)
 
-Dory 把同一套数据库能力同时提供给 UI 和 Agent：
+<details>
+<summary>🧠 查看项目知识库里的排名口径</summary>
 
-- 人把 Dory 当作 SQL 客户端使用：写 SQL、浏览 schema、执行查询、过滤结果、创建图表、保存查询。
-- Agent 通过 MCP 使用 Dory：列出连接、探索 schema、执行只读 SQL、创建标签页，并组织数据库工作。
-- Agent 生成的内容会变成真实工作区，人可以继续 review、编辑和接手。
+![Hacker News Rankings 项目中关于帖子去重和域名排名的约定](../public/readme/hn-knowledge.png)
 
-## Dory vs 普通数据库 MCP Server
+</details>
 
-| 能力 | 普通数据库 MCP Server | Dory |
-| --- | ---: | ---: |
-| Agent 执行 SQL | 支持 | 支持 |
-| 探索 schema | 支持 | 支持 |
-| 可编辑 SQL 标签页 | 不支持 | 支持 |
-| 持久结果集 | 不支持 | 支持 |
-| 图表和过滤器 | 不支持 | 支持 |
-| 人工 review 流程 | 有限 | 支持 |
-| 已保存查询和工作区上下文 | 有限 | 支持 |
-| 可作为日常 SQL 客户端 | 不支持 | 支持 |
+**如果只看最后七天，排名会变吗？** 从报告打开图表对应的 SQL，在编辑器里把时间范围改为数据集的最后七天。保留原来的去重规则，重新执行，就能检查各域名的帖子数。
 
-## 核心能力
+![在 SQL 工作区调整时间范围，查看最后七天的域名排名](../public/readme/hn-sql.png)
 
-### 可编辑的 Agent 工作区
+**把新结果更新回报告。** GitHub 以 19 篇帖子继续居首，BBC 以 5 篇从全期第五升至当周第二。下面是同一份报告更新后的图表。
 
-Agent 的数据库工作不应该消失在聊天记录里。
+![更新后的报告显示最后七天 GitHub 排名第一，BBC 升至第二](../public/readme/hn-updated.png)
 
-- 打开 Agent 创建的 SQL 标签页
-- 检查 SQL、结果集、过滤器、图表和已保存上下文
-- 修改生成的 SQL，并由人重新执行
-- 从同一个工作区继续 Agent Run，而不是从零开始
+BBC 的这 5 篇帖子分别是什么？在报告里点击「继续分析」，就能回到 **Work**，一边看着这份报告，一边让 Agent 接着查。
 
-### 面向 Claude Code / Codex CLI 的 Desktop MCP
+<details>
+<summary>查看在 Work 中继续追问的界面</summary>
 
-Dory 桌面端提供本地 MCP endpoint，外部 Agent 可以使用你的 Dory 数据库连接，而不需要手动复制 token。
+![Work 左侧输入关于 BBC 帖子的追问，右侧保留当前报告](../public/readme/hn-work.png)
 
-- 支持 Claude Code、Codex CLI 和其他 MCP 兼容客户端
-- 使用 Dory 的连接列表、schema 探索、已保存查询和只读 SQL 执行能力
-- Desktop MCP 授权由 Dory 自动管理，不把 token 操作暴露给普通用户
+</details>
 
-### 面向人的 SQL 工作区
+<a name="快速开始"></a>
 
-- 多标签 SQL 编辑器，支持多个结果集
-- Schema 浏览器，可查看表、字段和数据库对象
-- 已保存查询，方便复用分析
-- 内置查询执行历史和工作区上下文
+## 🚀 快速开始
 
-### 结果集、过滤器和图表
-
-- 在表格视图中检查真实结果集
-- 过滤、搜索和 review 返回数据
-- 直接在工作区中把查询结果转成图表
-- 让结果集始终保留和 SQL 的关系
-
-### 理解 schema 的 AI Assistant
-
-Dory 的 AI Assistant 会结合真实数据库 schema 和当前查询上下文工作。
-
-- 用自然语言生成 SQL
-- 在当前标签页中改写、修复和解释 SQL
-- 使用当前数据库 schema 和查询上下文
-- 让 AI 能力留在真实 SQL 工作区里
-
-### 已保存查询和可复用上下文
-
-- 保存有价值的 SQL
-- 按连接和工作区组织查询工作
-- 让人和 Agent 可以基于之前的数据库工作继续推进
-- 保留超过单次聊天回复的上下文
-
-### 多数据库支持
-
-Dory 是多数据库 SQL 客户端，支持广泛的数据库驱动，并在部分数据库上提供更深入的能力。
-
-| 数据库 | 状态 |
-| --- | --- |
-| ClickHouse | 深度集成 |
-| PostgreSQL | 支持 |
-| Neon | 支持 |
-| MySQL | 支持 |
-| MariaDB | 支持 |
-| SQLite | 支持 |
-| DuckDB | 支持 |
-| SQL Server | 支持 |
-| Oracle | 支持 |
-| Snowflake | 计划中 |
-
-### ClickHouse 深度集成
-
-Dory 为需要更强运维能力的 ClickHouse 团队提供原生操作界面。
-
-- 查询监控：慢查询、错误、活跃用户、延迟和吞吐
-- 按用户、数据库、查询类型和时间范围多维过滤
-- 用户和角色管理，不需要手写所有 `GRANT` 或 `CREATE USER`
-- 支持 On Cluster 的集群级权限操作
-
-## 快速开始
-
-### 使用 Homebrew 安装 macOS 版本
+🍺 **macOS** 可以通过 Homebrew 安装。
 
 ```bash
 brew install dorylab/dory/dory
 ```
 
-### 使用 Docker 运行
+**macOS 和 Windows** 也可以直接[下载安装包](https://github.com/dorylab/dory/releases)。打开 Dory，在登录页选择 **无需账号试用 Dory**，然后添加数据库连接。
 
-```bash
-docker run -d --name dory \
-  -p 3000:3000 \
-  -e DS_SECRET_KEY="$(openssl rand -base64 32 | tr -d '\n')" \
-  -e BETTER_AUTH_SECRET="$(openssl rand -hex 32)" \
-  -e BETTER_AUTH_URL="http://localhost:3000" \
-  -e DORY_AI_PROVIDER=openai \
-  -e DORY_AI_MODEL=gpt-4o-mini \
-  -e DORY_AI_API_KEY=your_api_key_here \
-  -e DORY_AI_URL=https://api.openai.com/v1 \
-  -e NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION=false \
-  -e DORY_INIT_USER_EMAIL=admin@getdory.dev \
-  -e DORY_INIT_USER_PASSWORD=admin \
-  dorylab/dory:latest
-```
+连接后，可以打开 SQL 工作区执行第一条查询，也可以在 Work 中选择数据源，向 Agent 提一个你平时会用 SQL 回答的问题。如果团队对指标有特定定义，把它写入项目知识库，供分析时参考。
 
-默认管理员账号：
+### 支持的数据库
 
-`Username: admin@getdory.dev`
+| 数据库 | 状态 |
+| --- | --- |
+| <img src="../apps/web/public/images/logos/clickhouse.svg" alt="" width="18" height="18" /> ClickHouse | ✅ 深度集成 |
+| <img src="../apps/web/public/images/logos/postgresql.svg" alt="" width="18" height="18" /> PostgreSQL | ✅ 支持 |
+| <img src="../apps/web/public/images/logos/neon.svg" alt="" width="18" height="18" /> Neon | ✅ 支持 |
+| <img src="../apps/web/public/images/logos/supabase.svg" alt="" width="18" height="18" /> Supabase | ✅ 支持 |
+| <img src="../apps/web/public/images/logos/cloudflare.svg" alt="" width="18" height="18" /> Cloudflare D1 | ✅ 支持 |
+| <img src="../apps/web/public/images/logos/mysql.svg" alt="" width="18" height="18" /> MySQL | ✅ 支持 |
+| <img src="../apps/web/public/images/logos/mariadb.svg" alt="" width="18" height="18" /> MariaDB | ✅ 支持 |
+| <img src="../apps/web/public/images/logos/sqlite.svg" alt="" width="18" height="18" /> SQLite | ✅ 支持 |
+| <img src="../apps/web/public/images/logos/duckdb.svg" alt="" width="18" height="18" /> DuckDB | ✅ 支持 |
+| <img src="../apps/web/public/images/logos/sqlserver.svg" alt="" width="18" height="18" /> SQL Server | ✅ 支持 |
+| <img src="../apps/web/public/images/logos/oracle.svg" alt="" width="18" height="18" /> Oracle | ✅ 支持 |
+| <img src="../apps/web/public/images/logos/snowflake.svg" alt="" width="18" height="18" /> Snowflake | ✅ 支持 |
 
-`Password: admin`
+## ✨ 日常 SQL 工作区
 
-### Docker Compose 自托管
+把 Dory 当作日常 SQL 客户端使用时，你可以直接浏览表结构、编写 SQL、检查结果。从报告打开查询时，也能在同一个编辑器里继续工作。
 
-```bash
-cp docker-compose.env.example .env
-# 编辑 .env 并替换所有占位 secret/password。
-docker compose up -d
-```
+![Dory 的数据库浏览器、多标签 SQL 编辑器和查询结果](../public/actions.png)
 
-完整自托管文档见：[Self-Hosting Documentation](https://www.getdory.dev/docs/deploy/self-hosting)。
+| 工作 | 在 Dory 中可以做什么 |
+| --- | --- |
+| 熟悉数据库 | 浏览表、字段和数据库对象，在关系图中查看主外键和跨 schema 关联。 |
+| 编写查询 | 在多个标签页中编辑 SQL，让 AI Assistant 结合当前查询和数据库结构解释、改写或修复 SQL。 |
+| 分析结果 | 查看多个结果集，搜索、筛选数据，将查询结果转为图表或导出。 |
+| 复用已有工作 | 查看执行历史、保存常用查询，打开 Agent 创建的 SQL 标签页和查询结果。 |
 
-## Desktop MCP
+<details>
+<summary>查看表结构关系图和 ClickHouse 专属功能</summary>
 
-Dory 桌面端包含本地 MCP 支持，Agent 客户端可以使用你的 Dory 连接，而不需要手动复制 API token。
+关系图支持搜索表、按 schema 筛选、只显示键字段，以及导出 PNG 或 SVG。
 
-完整 MCP 教程见：[Dory MCP Guide](./mcp.md)。其中包括：
+![表结构关系图中的字段和表关联](../public/schema-graph.png)
 
-- Desktop MCP：在 Dory 桌面端开启本地 HTTP endpoint，由 Dory 自动管理授权。
-- CLI MCP：通过 `@getdory/cli` 使用 standalone stdio 或 headless HTTP runtime。
-- Hosted bridge：通过 `mcp login` 和 `mcp bridge` 连接已有 Dory Web 部署。
+ClickHouse 用户还可以查看慢查询、错误、延迟和吞吐，按用户或数据库筛选查询活动，并管理用户、角色和集群级权限。
 
-启用 Desktop MCP：
+![ClickHouse 查询活动和延迟监控](../public/monitor-overview.png)
 
-1. 打开 Dory 桌面端。
-2. 进入 **Settings → Agent Access**。
-3. 打开 **Enable**。
-4. 把界面中显示的本地 endpoint 添加到 MCP 客户端。
+</details>
 
-默认 Desktop MCP 地址：
+<a name="接入外部-agent"></a>
 
-```text
-http://127.0.0.1:3318/api/mcp
-```
+## 🔗 接入外部 Agent
 
-Codex CLI：
+使用 Codex CLI、Claude Code 或其他支持 MCP 的客户端时，可以让 Agent 使用 Dory 已配置的连接，探索表结构、读取已保存查询、执行只读 SQL，并把查询留在桌面工作区供你打开。
+
+1. 在 Dory 桌面端打开 **设置 → MCP**，打开 **启用** 开关。
+2. 复制界面显示的本地 MCP 地址。以下命令使用默认地址。
+3. 选择你使用的客户端，运行对应命令。
+
+**Codex CLI**
 
 ```bash
 codex mcp add dory --url http://127.0.0.1:3318/api/mcp
 codex mcp list
 ```
 
-Claude Code：
+**Claude Code**
 
 ```bash
 claude mcp add --transport http dory http://127.0.0.1:3318/api/mcp
 claude mcp list
 ```
 
-Dory 会自动管理 Desktop MCP grant。本地 MCP endpoint 可以列出连接、查看 schema、读取已保存查询、预览表、执行只读 SQL，并为连接的数据库构建分析上下文。
+连接后可以试着问：「列出 Dory 中可用的数据库连接，让我选一个，然后帮我看看里面有哪些表。」
 
-非 Desktop 或 headless 场景请使用 [`@getdory/cli`](../packages/cli/README.md)，并参考 [Dory MCP Guide](./mcp.md)。
+**🧩 可选：安装 Dory Agent Skill。** Skill 为 Agent 提供使用 Dory 工具的指引。实际查询数据库仍需配置 MCP 连接。
 
-## 支持的 AI Provider
+```bash
+npx skills add https://github.com/dorylab/skills --skill dory
+```
 
-Dory 使用可插拔的 AI Provider 架构。你可以通过环境变量切换模型供应商，不需要改代码。
+独立 CLI、无界面运行和已有 Web 部署的桥接方式，见 [MCP 指南](./mcp.md)和 [CLI 文档](../packages/cli/README.md)。
 
-| Provider | Env `DORY_AI_PROVIDER` | 说明 |
-| --- | --- | --- |
-| OpenAI | `openai` | 默认 provider，使用 OpenAI 官方 API |
-| OpenAI-Compatible | `openai-compatible` | 任何兼容 OpenAI API 的服务 |
-| Anthropic | `anthropic` | Anthropic 官方 Claude 模型 |
-| Google | `google` | Google Gemini 模型 |
-| Qwen (Alibaba) | `qwen` | 通过 DashScope OpenAI-compatible endpoint 使用 Qwen |
-| xAI | `xai` | xAI Grok 模型 |
+## ⚙️ 自托管与数据存储
 
-## Roadmap
+桌面端将 SQL 标签页、已保存查询等工作区数据保存在本机。通过 Docker Compose 自托管时，工作区数据保存在部署的 PostgreSQL 中。AI 请求由工作区或部署配置的模型服务商处理。
 
-- [Dory Roadmap](../ROADMAP.md)
-- [GitHub Discussion #35](https://github.com/dorylab/dory/discussions/35)
+在仓库根目录复制配置文件，填写自己的密钥和密码后启动服务。
 
-## License
+```bash
+cp docker-compose.env.example .env
+# 编辑 .env，替换密钥和密码占位值
+docker compose up -d
+```
 
-Apache-2.0
+支持 OpenAI、Anthropic、Google Gemini、Qwen、xAI 和兼容 OpenAI API 的服务，可通过 `DORY_AI_PROVIDER` 选择。完整部署步骤和环境配置见[自托管文档](https://www.getdory.dev/docs/deploy/self-hosting)。
+
+## 🤝 项目与社区
+
+[官网](https://www.getdory.dev) · [GitHub 知识库连接器](./github-knowledge-connector.md) · [🗺️ 路线图](../ROADMAP.md) · [讨论区](https://github.com/dorylab/dory/discussions) · [贡献指南](./contributing.md)
+
+📄 Dory 采用 [Apache-2.0 许可证](../LICENSE)开源。
