@@ -1,4 +1,5 @@
 import { createXai } from '@ai-sdk/xai';
+import { createOpenAICompatibleProvider } from './openai-compatible';
 
 export type XaiProviderOptions = {
     apiKey?: string;
@@ -11,15 +12,11 @@ export function createXaiProvider(options: XaiProviderOptions = {}) {
         throw new Error('DORY_AI_API_KEY is required');
     }
 
-    const baseURL = options.baseURL ?? process.env.DORY_AI_URL;
+    const baseURL = (options.baseURL ?? process.env.DORY_AI_URL)?.trim().replace(/\/+$/, '');
+    if (baseURL && baseURL !== 'https://api.x.ai/v1') {
+        return createOpenAICompatibleProvider({ apiKey, baseURL, name: 'xai' });
+    }
 
-    const provider = createXai({
-        apiKey,
-        baseURL,
-    });
-
-    return {
-        // Keep Chat Completions semantics instead of V7's Responses API default.
-        chatModel: (modelName: string) => provider.chat(modelName),
-    };
+    const provider = createXai({ apiKey });
+    return { chatModel: (modelName: string) => provider.responses(modelName) };
 }

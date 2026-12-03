@@ -190,7 +190,7 @@ export function renderDraft(
                 return {
                     name: table.name,
                     digest: createHash('sha256')
-                        .update(JSON.stringify({ ...table, foreignKeys: table.foreignKeys?.toSorted() ?? null }))
+                        .update(JSON.stringify({ ...table, foreignKeys: table.foreignKeys?.slice().sort() ?? null }))
                         .digest('hex'),
                 };
             });

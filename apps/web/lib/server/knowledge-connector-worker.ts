@@ -18,6 +18,7 @@ export function startKnowledgeConnectorWorker() {
             getDocumentGenerationRunner(db).wake();
             await db.knowledge.recoverConnectorSyncJobs();
             await db.knowledge.clearExpiredDriveAuthorizations();
+            await db.knowledge.githubGrants.clearExpiredPickers();
             if (linearConfigured()) await db.knowledge.queueDueConnectors('linear');
             await db.knowledge.queueDueConnectors('drive');
             getKnowledgeConnectorSyncRunner(db).wake();

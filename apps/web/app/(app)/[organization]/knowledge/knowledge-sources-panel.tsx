@@ -644,7 +644,7 @@ export function GitHubConnectorDialog({
     const setup = useQuery({
         queryKey: ['github-connector-setup', knowledgeModelId],
         queryFn: () =>
-            executeActionClient<{ configured: boolean; manualOnly: boolean; installUrl: string | null }>(
+            executeActionClient<{ configured: boolean; manualOnly: boolean; externalBrowser?: boolean; installUrl: string | null }>(
                 'knowledge.getGitHubConnectorSetup',
                 { knowledgeModelId },
                 { organizationId: organization },
@@ -725,7 +725,22 @@ export function GitHubConnectorDialog({
                             <div className="font-medium">{t('GitHubInstallTitle')}</div>
                             <p className="mt-1 text-sm text-muted-foreground">{t('GitHubInstallDescription')}</p>
                         </div>
-                        <Button onClick={() => setup.data.installUrl && window.location.assign(setup.data.installUrl)}>
+                        <Button
+                            disabled={setup.isFetching}
+                            onClick={async () => {
+                                try {
+                                    const { data } = await setup.refetch({ throwOnError: true });
+                                    if (!data?.installUrl) throw new Error('GitHub connector unavailable.');
+                                    if (data.externalBrowser && window.authBridge?.openExternal) {
+                                        await window.authBridge.openExternal(data.installUrl);
+                                    } else {
+                                        window.location.assign(data.installUrl);
+                                    }
+                                } catch {
+                                    toast.error(t('GitHubCreateFailed'));
+                                }
+                            }}
+                        >
                             <IconBrandGithub /> {t('GitHubInstall')}
                         </Button>
                     </div>

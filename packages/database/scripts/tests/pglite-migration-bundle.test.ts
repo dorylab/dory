@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { PGlite } from '@electric-sql/pglite';
+import { PGlite as Pg17 } from 'pglite-pg17';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 
 import { migratePgliteDB } from '../../src/pglite/migrate-pglite';
 import migrations from '../../src/pglite/migrations.json';
 import { getPgliteClient, resetPgliteClient } from '../../src/postgres/client/pglite';
 import { PostgresArtifactsRepository } from '../../src/postgres/impl/artifacts';
-import { artifacts, reportWorkingDrafts, workDocuments } from '../../src/postgres/schemas';
+import { artifacts, connections, reportWorkingDrafts, savedQueries, user, workDocuments } from '../../src/postgres/schemas';
 
 const migrationsFolder = new URL('../../src/pglite/migrations', import.meta.url).pathname;
 
@@ -23,7 +23,7 @@ test('the real PGlite startup upgrades an existing workspace without losing repo
     const previousPath = process.env.PGLITE_DB_PATH;
     const dataDir = path.join(directory, 'database');
     process.env.PGLITE_DB_PATH = dataDir;
-    const legacy = new PGlite(dataDir);
+    const legacy = new Pg17(dataDir);
     let legacyClosed = false;
     try {
         const upgradeIndex = migrations.findIndex(migration => migration.sql.some(statement => statement.includes('ADD COLUMN "visibility"')));
@@ -34,8 +34,13 @@ test('the real PGlite startup upgrades an existing workspace without losing repo
             await legacy.query('INSERT INTO drizzle.drizzle_migrations (hash, created_at) VALUES ($1, $2)', [migration.hash, migration.folderMillis]);
         }
         await legacy.exec(`
+            INSERT INTO "user" (id, name, email, email_verified) VALUES ('owner', 'Owner', 'owner@example.test', true);
+            INSERT INTO connections (id, organization_id, engine, type, name, path, updated_at)
+            VALUES ('conn', 'org', 'sqlite', 'sqlite', 'Local', '/fixture/demo.sqlite', now());
+            INSERT INTO saved_queries (id, organization_id, user_id, connection_id, title, sql_text)
+            VALUES ('query', 'org', 'owner', 'conn', 'Saved SQL', 'select 42');
             INSERT INTO work_documents (id, organization_id, user_id, creation_key, title, scope, content)
-            VALUES ('report', 'org', 'owner', 'legacy', 'Original report', '{}', '{"markdown":"Original content"}');
+            VALUES ('report', 'org', 'owner', 'legacy', 'Original report', '{}', '{"markdown":"Original content","visuals":[],"evidence":[]}');
             INSERT INTO report_working_drafts (document_id, organization_id, user_id, base_revision, expected_report_revision, state)
             VALUES ('report', 'org', 'owner', 1, 1, '{"tabs":[{"sql":"select 42"}]}');
             INSERT INTO artifacts (id, organization_id, type, title, resource_id, created_by_actor_type)
@@ -46,6 +51,13 @@ test('the real PGlite startup upgrades an existing workspace without losing repo
 
         await migratePgliteDB();
         const db = await getPgliteClient();
+        assert.equal((await readFile(path.join(dataDir, 'PG_VERSION'), 'utf8')).trim(), '19');
+        const archived = (await readdir(directory)).find(name => name.startsWith('database.pg17-backup-'));
+        assert.ok(archived);
+        assert.equal((await readFile(path.join(directory, archived, 'PG_VERSION'), 'utf8')).trim(), '17');
+        assert.equal((await db.select().from(user))[0]?.email, 'owner@example.test');
+        assert.equal((await db.select().from(connections))[0]?.path, '/fixture/demo.sqlite');
+        assert.equal((await db.select().from(savedQueries))[0]?.sqlText, 'select 42');
         const catalog = new PostgresArtifactsRepository();
         await catalog.init(db);
         assert.equal((await catalog.get({ organizationId: 'org', userId: 'owner', artifactId: 'artifact' })).title, 'Original result');
