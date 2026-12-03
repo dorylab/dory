@@ -41,11 +41,7 @@ async function upsertCredentialAccount(auth: any, email: string, password: strin
     });
 
     if (!existing) {
-        const createdUser = await ctx.internalAdapter.createUser({
-            email,
-            name,
-            emailVerified: true,
-        });
+        const createdUser = await ctx.internalAdapter.createUser({ email, name, emailVerified: true }, { method: 'email-password' });
 
         await ctx.internalAdapter.linkAccount({
             userId: createdUser.id,
