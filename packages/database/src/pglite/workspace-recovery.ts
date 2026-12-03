@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
+import { CURRENT_PG_VERSION, readPgVersion } from './pg-version';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import type { PostgresDBClient } from '@dory/shared';
 import {
@@ -497,7 +498,9 @@ async function findPgliteArchiveDataDirs(dataDir: string) {
 }
 
 async function readArchiveFileConnectionPaths(archiveDataDir: string) {
-    const archiveDb = new PGlite({ dataDir: archiveDataDir });
+    const version = await readPgVersion(archiveDataDir);
+    if (version !== 17 && version !== CURRENT_PG_VERSION) return [];
+    const archiveDb = version === 17 ? await (await import('pglite-pg17')).PGlite.create(archiveDataDir) : await PGlite.create(archiveDataDir);
 
     try {
         const result = await archiveDb.query<{ id: string; type: string; path: string | null; options: string | null }>(

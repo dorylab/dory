@@ -250,10 +250,7 @@ function createAuth() {
                         });
 
                         if (newUser.user.id !== anonymousUser.user.id && !isAnonymousUser(newUser.user)) {
-                            if (!ctx.context.responseHeaders) {
-                                ctx.context.responseHeaders = new Headers();
-                            }
-                            appendClearAnonymousRecoveryCookieHeader(ctx.context.responseHeaders);
+                            appendClearAnonymousRecoveryCookieHeader(ctx.responseHeaders, ctx.request?.url);
                         }
                     },
                 }),

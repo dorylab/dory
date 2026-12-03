@@ -126,6 +126,20 @@ export const knowledgeConnectors = pgTable(
     ],
 );
 
+export const knowledgeGitHubGrants = pgTable('knowledge_github_grants', {
+    id: text('id').primaryKey(),
+    knowledgeModelId: text('knowledge_model_id')
+        .notNull()
+        .references(() => knowledgeModels.id, { onDelete: 'cascade' }),
+    userId: text('user_id').notNull(),
+    installationId: text('installation_id').notNull(),
+    connectorId: text('connector_id')
+        .unique()
+        .references(() => knowledgeConnectors.id, { onDelete: 'cascade' }),
+    tokensEncrypted: text('tokens_encrypted').notNull(),
+    pickerExpiresAt: timestamp('picker_expires_at', { withTimezone: true }).notNull(),
+});
+
 export const knowledgeDriveGrants = pgTable(
     'knowledge_drive_grants',
     {

@@ -54,7 +54,16 @@ export function verifyGitHubWebhook(rawBody: string, signature: string | null) {
     return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
-export type GitHubConnectorState = { organizationId: string; knowledgeModelId: string; userId: string; returnPath: string; installationId?: string; expiresAt: number };
+export type GitHubConnectorState = {
+    organizationId: string;
+    knowledgeModelId: string;
+    userId: string;
+    returnPath: string;
+    installationId?: string;
+    desktopNonce?: string;
+    desktopGrantId?: string;
+    expiresAt: number;
+};
 
 function stateSecret() {
     const secret = process.env.BETTER_AUTH_SECRET?.trim() || process.env.AUTH_SECRET?.trim();
@@ -83,4 +92,10 @@ export function createGitHubInstallationUrl(state: string) {
     const slug = process.env.GITHUB_APP_SLUG?.trim();
     if (!slug) throw new Error('GitHub App is not configured: GITHUB_APP_SLUG');
     return `https://github.com/apps/${encodeURIComponent(slug)}/installations/new?state=${encodeURIComponent(state)}`;
+}
+
+export function desktopGitHubVerifier(ticket: string) {
+    return createHmac('sha256', stateSecret())
+        .update('github-desktop-pkce:' + ticket)
+        .digest('base64url');
 }

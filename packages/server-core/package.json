@@ -36,7 +36,7 @@
         }
     },
     "scripts": {
-        "build": "rm -rf dist && esbuild src/index.ts --bundle --platform=node --format=esm --log-level=error --alias:@=../../apps/web --alias:server-only=./src/compat/server-only.ts --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --outfile=dist/index.js --external:@electric-sql/pglite --external:oracledb --external:mysql2 --external:mariadb --external:better-sqlite3 --external:@duckdb/node-api --external:nodejs-polars --external:snowflake-sdk --external:cpu-features --external:ssh2-no-cpu-features --external:pg-native",
+        "build": "rm -rf dist && esbuild src/index.ts --bundle --platform=node --format=esm --log-level=error --alias:@=../../apps/web --alias:server-only=./src/compat/server-only.ts --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --outfile=dist/index.js --external:@electric-sql/pglite --external:pglite-pg17 --external:@electric-sql/pglite-tools --external:oracledb --external:mysql2 --external:mariadb --external:better-sqlite3 --external:@duckdb/node-api --external:nodejs-polars --external:snowflake-sdk --external:cpu-features --external:ssh2-no-cpu-features --external:pg-native",
         "typecheck": "tsc --noEmit",
         "test": "node --import tsx --test \"src/**/*.test.ts\""
     },
@@ -47,9 +47,9 @@
         "@dory/drivers": "0.1.0",
         "@dory/i18n": "0.1.0",
         "@dory/shared": "0.1.0",
-        "@modelcontextprotocol/sdk": "^1.29.0",
-        "drizzle-orm": "^0.45.2",
-        "zod": "^4.3.6"
+        "@modelcontextprotocol/sdk": "^1.32.2",
+        "drizzle-orm": "^0.45.4",
+        "zod": "^4.6.7"
     },
     "devDependencies": {
         "@types/node": "^25.5.2",

@@ -11,7 +11,7 @@ const ACCEPT = 'application/vnd.github+json';
 
 export type GitHubRepository = { id: string; fullName: string; defaultBranch: string; private: boolean };
 type GitTreeItem = { path: string; mode: string; type: 'blob' | 'tree'; sha: string; size?: number };
-export type GitHubClientOptions = { fetch?: typeof fetch; tokenProvider?: (installationId: string) => Promise<{ token: string }> };
+export type GitHubClientOptions = { userAccess?: boolean; fetch?: typeof fetch; tokenProvider?: (installationId: string) => Promise<{ token: string }> };
 
 async function githubFetch<T>(installationId: string, path: string, options: GitHubClientOptions = {}): Promise<T> {
     const { token } = await (options.tokenProvider ?? installationToken)(installationId);
@@ -25,10 +25,11 @@ async function githubFetch<T>(installationId: string, path: string, options: Git
 
 export async function listGitHubRepositories(installationId: string, options?: GitHubClientOptions): Promise<GitHubRepository[]> {
     const result: GitHubRepository[] = [];
+    const path = options?.userAccess ? `/user/installations/${encodeURIComponent(installationId)}/repositories` : '/installation/repositories';
     for (let page = 1; page <= 10; page += 1) {
         const response = await githubFetch<{ repositories: Array<{ id: number; full_name: string; default_branch: string; private: boolean }> }>(
             installationId,
-            `/installation/repositories?per_page=100&page=${page}`,
+            `${path}?per_page=100&page=${page}`,
             options,
         );
         result.push(...response.repositories.map(repo => ({ id: String(repo.id), fullName: repo.full_name, defaultBranch: repo.default_branch, private: repo.private })));
@@ -72,8 +73,8 @@ function selectableBlob(item: GitTreeItem) {
     return item.type === 'blob' && (item.mode === '100644' || item.mode === '100755') && supportedPath(item.path);
 }
 
-export async function gitHubCatalogue(installationId: string, repository: string, branch: string, rootPath: string) {
-    const tree = await repositoryTree(installationId, repository, branch);
+export async function gitHubCatalogue(installationId: string, repository: string, branch: string, rootPath: string, options?: GitHubClientOptions) {
+    const tree = await repositoryTree(installationId, repository, branch, options);
     const prefix = rootPath ? rootPath + '/' : '';
     if (rootPath && !tree.tree.some(item => item.type === 'tree' && item.path === rootPath)) throw new Error('The selected GitHub directory is unavailable.');
     return tree.tree

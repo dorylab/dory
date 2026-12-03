@@ -74,11 +74,10 @@ export async function POST(req: NextRequest) {
     let userId: string;
 
     if (!existing) {
-        const createdUser = await ctx.internalAdapter.createUser({
-            email: DEMO_USER.email,
-            name: DEMO_USER.name,
-            emailVerified: true,
-        });
+        const createdUser = await ctx.internalAdapter.createUser(
+            { email: DEMO_USER.email, name: DEMO_USER.name, emailVerified: true },
+            { method: 'email-password' },
+        );
 
         userId = createdUser.id;
 
