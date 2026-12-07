@@ -5267,6 +5267,8 @@
             "Fields": {
                 "Provider": "AI 服务",
                 "DefaultModel": "模型",
+                "LegacyModel": "已移出推荐列表",
+                "ModelIdPlaceholder": "模型或部署 ID",
                 "DefaultModelHint": "当某个 AI 功能没有单独提供模型选择时，Dory 会使用这个模型。",
                 "BaseUrl": "Endpoint",
                 "ApiKey": "API Key",

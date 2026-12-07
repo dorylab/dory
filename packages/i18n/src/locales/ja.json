@@ -5261,6 +5261,8 @@
             "Fields": {
                 "Provider": "AI サービス",
                 "DefaultModel": "モデル",
+                "LegacyModel": "推奨リストから削除済み",
+                "ModelIdPlaceholder": "モデルまたはデプロイ ID",
                 "DefaultModelHint": "AI 機能に個別のモデル選択がない場合、Dory はこのモデルを使用します。",
                 "BaseUrl": "エンドポイント",
                 "ApiKey": "API キー",

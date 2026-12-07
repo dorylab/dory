@@ -5255,6 +5255,8 @@
             "Fields": {
                 "Provider": "Servicio de IA",
                 "DefaultModel": "Modelo",
+                "LegacyModel": "Fuera de la lista recomendada",
+                "ModelIdPlaceholder": "ID de modelo o despliegue",
                 "DefaultModelHint": "Dory usa este modelo cuando una función de IA no ofrece su propio selector de modelo.",
                 "BaseUrl": "Endpoint",
                 "ApiKey": "Clave API",

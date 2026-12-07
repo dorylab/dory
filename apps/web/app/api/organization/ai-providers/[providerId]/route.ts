@@ -168,7 +168,7 @@ export function PATCH(req: NextRequest, context: RouteContext) {
                     );
                 }
 
-                if (!isAiProviderModelAllowed(parsed.data.provider, parsed.data.model)) {
+                if (!isAiProviderModelAllowed(parsed.data.provider, parsed.data.model, provider)) {
                     return NextResponse.json(
                         ResponseUtil.error({
                             code: ErrorCodes.VALIDATION_ERROR,

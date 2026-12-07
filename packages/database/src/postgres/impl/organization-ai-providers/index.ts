@@ -12,6 +12,9 @@ export const ORGANIZATION_AI_PROVIDERS = [
     'anthropic',
     'google',
     'qwen',
+    'kimi',
+    'glm',
+    'minimax',
     'xai',
     'meta',
     'azure-openai',
@@ -111,6 +114,13 @@ export function serializeOrganizationAiProvider(record: OrganizationAiProviderRe
     };
 }
 
+async function resolveOrganizationAiProvider(record: OrganizationAiProviderRecord): Promise<OrganizationAiProviderResolved> {
+    return {
+        ...serializeOrganizationAiProvider(record),
+        apiKey: record.apiKeyEncrypted ? await decrypt(record.apiKeyEncrypted) : null,
+    };
+}
+
 export class PostgresOrganizationAiProvidersRepository {
     private db!: PostgresDBClient;
 
@@ -136,14 +146,23 @@ export class PostgresOrganizationAiProvidersRepository {
         return rows.map(serializeOrganizationAiProvider);
     }
 
-    async get(organizationId: string, id: string): Promise<OrganizationAiProviderPublic | null> {
+    private async getRecord(organizationId: string, id: string) {
         const [record] = await this.db
             .select()
             .from(organizationAiProviders)
             .where(and(eq(organizationAiProviders.organizationId, organizationId), eq(organizationAiProviders.id, id)))
             .limit(1);
+        return record;
+    }
 
+    async get(organizationId: string, id: string): Promise<OrganizationAiProviderPublic | null> {
+        const record = await this.getRecord(organizationId, id);
         return record ? serializeOrganizationAiProvider(record) : null;
+    }
+
+    async getResolved(organizationId: string, id: string): Promise<OrganizationAiProviderResolved | null> {
+        const record = await this.getRecord(organizationId, id);
+        return record ? resolveOrganizationAiProvider(record) : null;
     }
 
     async getDefault(organizationId: string): Promise<OrganizationAiProviderPublic | null> {
@@ -163,12 +182,7 @@ export class PostgresOrganizationAiProvidersRepository {
             .where(and(eq(organizationAiProviders.organizationId, organizationId), eq(organizationAiProviders.enabled, true), eq(organizationAiProviders.isDefault, true)))
             .limit(1);
 
-        if (!record) return null;
-
-        return {
-            ...serializeOrganizationAiProvider(record),
-            apiKey: record.apiKeyEncrypted ? await decrypt(record.apiKeyEncrypted) : null,
-        };
+        return record ? resolveOrganizationAiProvider(record) : null;
     }
 
     async clearDefault(organizationId: string): Promise<void> {

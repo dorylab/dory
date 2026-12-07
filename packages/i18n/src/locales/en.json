@@ -5263,6 +5263,8 @@
             "Fields": {
                 "Provider": "AI service",
                 "DefaultModel": "Model",
+                "LegacyModel": "No longer recommended",
+                "ModelIdPlaceholder": "Model or deployment ID",
                 "DefaultModelHint": "Dory uses this model when an AI feature does not offer its own model picker.",
                 "BaseUrl": "Endpoint",
                 "ApiKey": "API key",

@@ -1,7 +1,7 @@
 import type { OrganizationAiProviderPublic } from '@dory/database/postgres/impl/organization-ai-providers';
 import type { DBService } from '@dory/database';
 import { getLicenseForServer, isBillingEnabledForServer, isDesktopBillingHandoffAvailableForServer, type DoryLicense } from '@dory/shared/runtime';
-import { isAiProviderApiKeyRequired, isAiProviderBaseUrlRequired, isLocalAiAgentProvider } from './provider-options';
+import { AI_PROVIDER_OPTIONS, getRuntimeAiProviderModel, isAiProviderAvailable, isAiProviderApiKeyRequired, isAiProviderBaseUrlRequired, isLocalAiAgentProvider } from './provider-options';
 
 export type OrganizationPlan = 'hobby' | 'pro';
 export type OrganizationAiProviderEntitlementMode = 'cloud-plan' | 'self-hosted-license';
@@ -56,35 +56,9 @@ export function resolveOrganizationAiProviderCapability(options: {
 type GlobalAiProviderEnv = Record<string, string | undefined>;
 
 const GLOBAL_AI_PROVIDER_LABELS: Record<string, string> = {
-    openai: 'OpenAI',
-    anthropic: 'Anthropic',
-    'azure-openai': 'Azure OpenAI',
-    openrouter: 'OpenRouter',
-    google: 'Google Gemini',
-    qwen: 'Qwen',
-    xai: 'xAI',
-    meta: 'Meta',
-    'openai-compatible': 'OpenAI Compatible',
-    'codex-agent': 'Codex Agent',
-    'claude-code-agent': 'Claude Code',
+    ...Object.fromEntries(AI_PROVIDER_OPTIONS.map(option => [option.value, option.label])),
     cloudflare: 'Cloudflare Gateway',
     'cloudflare-gateway': 'Cloudflare Gateway',
-};
-
-const GLOBAL_AI_PROVIDER_DEFAULT_MODELS: Record<string, string> = {
-    openai: 'gpt-4.1-mini',
-    anthropic: 'claude-3-5-haiku-latest',
-    'azure-openai': 'gpt-4o-mini',
-    openrouter: 'openai/gpt-4o-mini',
-    google: 'gemini-2.5-flash',
-    qwen: 'qwen-turbo',
-    xai: 'grok-2-mini',
-    meta: 'llama-3.1-8b-instruct',
-    'openai-compatible': 'gpt-4o-mini',
-    'codex-agent': 'default',
-    'claude-code-agent': 'default',
-    cloudflare: 'gpt-4o-mini',
-    'cloudflare-gateway': 'gpt-4o-mini',
 };
 
 function hasEnv(env: GlobalAiProviderEnv, key: string): boolean {
@@ -130,11 +104,11 @@ export function isGlobalAiProviderConfiguredFromEnv(env: GlobalAiProviderEnv = p
         return hasEnv(env, 'DORY_AI_URL');
     }
 
-    if (provider === 'meta' || provider === 'azure-openai' || provider === 'openrouter') {
+    if (provider === 'azure-openai' || provider === 'openrouter') {
         return hasEnv(env, 'DORY_AI_API_KEY') && hasEnv(env, 'DORY_AI_URL');
     }
 
-    if (provider === 'openai' || provider === 'anthropic' || provider === 'google' || provider === 'qwen' || provider === 'xai') {
+    if (isAiProviderAvailable(provider) && !isLocalAiAgentProvider(provider)) {
         return hasEnv(env, 'DORY_AI_API_KEY');
     }
 
@@ -143,7 +117,7 @@ export function isGlobalAiProviderConfiguredFromEnv(env: GlobalAiProviderEnv = p
 
 export function getGlobalAiProviderSummaryFromEnv(env: GlobalAiProviderEnv = process.env) {
     const provider = getGlobalAiProvider(env);
-    const model = env.DORY_AI_MODEL?.trim() || GLOBAL_AI_PROVIDER_DEFAULT_MODELS[provider] || 'gpt-4.1-mini';
+    const model = getGlobalAiModel(env);
 
     return {
         provider: GLOBAL_AI_PROVIDER_LABELS[provider] ?? formatGlobalAiProviderLabel(provider),
@@ -228,7 +202,7 @@ export function isOrganizationAiProviderConfigured(provider: Pick<OrganizationAi
 
 function getGlobalAiModel(env: GlobalAiProviderEnv): string {
     const provider = getGlobalAiProvider(env);
-    return env.DORY_AI_MODEL?.trim() || GLOBAL_AI_PROVIDER_DEFAULT_MODELS[provider] || 'gpt-4.1-mini';
+    return env.DORY_AI_MODEL?.trim() || getRuntimeAiProviderModel(provider);
 }
 
 export function getGlobalAiProviderStatusFromEnv(env: GlobalAiProviderEnv = process.env): AiProviderSummary {
