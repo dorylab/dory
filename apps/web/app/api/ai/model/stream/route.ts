@@ -1,4 +1,5 @@
 import 'server-only';
+import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 
 import { JsonToSseTransformStream } from 'ai';
 
@@ -12,16 +13,25 @@ export const POST = withUserAndOrganizationHandler(async ({ req, db, organizatio
     try {
         const body = (await req.json()) as {
             model?: string | null;
+            workModelConfigId?: string;
             role?: ModelRole | null;
             callOptions?: Record<string, unknown>;
         };
 
+        if (
+            body.workModelConfigId !== undefined &&
+            (typeof body.workModelConfigId !== 'string' || !body.workModelConfigId.startsWith('system/') || typeof body.model !== 'string' || !body.model || body.role !== 'chat')
+        ) {
+            return new Response('Invalid Work model selection.', { status: 400 });
+        }
         const execution = await resolveAiRouteExecution({
             req,
             db,
             organizationId,
             role: body.role ?? 'chat',
             requestedModel: body.model ?? null,
+            workModelConfigId: body.workModelConfigId,
+            workModelId: body.workModelConfigId ? body.model : undefined,
             allowCloudProxy: false,
             includeModel: true,
         });
@@ -39,6 +49,7 @@ export const POST = withUserAndOrganizationHandler(async ({ req, db, organizatio
             },
         });
     } catch (error) {
+        if (error instanceof DatabaseError) return new Response(error.message, { status: error.code });
         if (isLocalMissingAiEnvError(error)) {
             return new Response('MISSING_AI_ENV', {
                 status: 500,

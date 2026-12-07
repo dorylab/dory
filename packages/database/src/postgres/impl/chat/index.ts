@@ -197,6 +197,25 @@ export class PostgresChatRepository implements ChatRepository {
         return (record as ChatSessionRecord | undefined) ?? null;
     }
 
+    async setWorkModelConfig(params: { organizationId: string; userId: string; sessionId: string; configId: string | null; modelId?: string | null }) {
+        this.assertInited();
+        const { organizationId, userId, sessionId, configId } = params;
+        const [row] = await this.db
+            .update(chatSessions)
+            .set({ settings: sql`(coalesce(${chatSessions.settings}, '{}'::jsonb) - 'workModelId') || ${JSON.stringify({ workModelConfigId: configId, workModelId: params.modelId ?? undefined })}::jsonb` })
+            .where(
+                and(
+                    eq(chatSessions.organizationId, organizationId),
+                    eq(chatSessions.userId, userId),
+                    eq(chatSessions.id, sessionId),
+                    eq(chatSessions.type, 'global'),
+                    isNull(chatSessions.archivedAt),
+                ),
+            )
+            .returning({ id: chatSessions.id });
+        if (!row) throw new DatabaseError(translateDatabase('Database.Errors.ChatSessionNotFound'), 404);
+    }
+
     async listWorkSources(owner: { organizationId: string; userId: string }, chatIds: string[]) {
         this.assertInited();
         return readWorkSources(this.db, owner, chatIds);

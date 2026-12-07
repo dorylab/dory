@@ -8,7 +8,7 @@ import { Popover, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
 import { Chat, useChat } from '@ai-sdk/react';
 import type { AgentWorkSummary } from '@dory/shared/types/agent-work';
 import type { AnalysisScope, WorkDocumentSummary, WorkDocumentView } from '@dory/shared/types/work-document';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UIMessage } from 'ai';
 import { ListTree, Sparkles } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -16,6 +16,9 @@ import { parseAsArrayOf, parseAsInteger, parseAsJson, parseAsString, parseAsStri
 
 import { getChatCompletion } from '@/lib/ai/chat-response-state';
 import type { ChatSubmission } from '@/lib/chat-context/types';
+import { authClient } from '@/lib/auth-client';
+import { WorkModelSelector } from './work-model-selector';
+import { WORK_MODEL_UNAVAILABLE, workSelectionFields, workSelectionKey, type WorkModelCatalog } from '@/lib/work-documents/model-selection';
 import { workRequest } from '@/lib/work-documents/client';
 import { databaseSelectionsSchema } from '@/lib/work-documents/schema';
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation';
@@ -35,7 +38,13 @@ import { WorkReport, type WorkReportHandle } from './work-report';
 
 const WorkShareDialog = dynamic(() => import('./work-share-dialog').then(module => module.WorkShareDialog), { ssr: false });
 
-type AgentSession = ChatSessionItem & { connectionId: string | null; activeDatabase?: string | null; scope: AnalysisScope | null };
+type AgentSession = ChatSessionItem & {
+    workModelConfigId?: string | null;
+    workModelId?: string | null;
+    connectionId: string | null;
+    activeDatabase?: string | null;
+    scope: AnalysisScope | null;
+};
 type Options = { connections: AgentConnection[]; models: AgentKnowledge[]; sessions: AgentSession[]; works?: AgentWorkSummary[] };
 const emptyConnections: AgentConnection[] = [];
 
@@ -320,6 +329,7 @@ export function DataAgent() {
                                     key={chatId}
                                     chatId={chatId}
                                     chats={chats.current}
+                                    savedModelId={session || chatId !== newId ? workSelectionKey(session?.workModelConfigId ?? null, session?.workModelId) : undefined}
                                     initialMessages={history.data?.messages ?? []}
                                     scope={scope}
                                     sourceNames={Object.fromEntries((options.data?.connections ?? []).map(connection => [connection.id, connection.name]))}
@@ -328,7 +338,7 @@ export function DataAgent() {
                                     prompt={prompt}
                                     handoffDraft={handoffDraft}
                                     blocked={editingReport}
-                                    ready={databases.ready && !options.isError}
+                                    ready={databases.ready && options.isSuccess}
                                     onBusy={value => {
                                         if (activeChatId.current === chatId) setBusy(value);
                                     }}
@@ -394,6 +404,7 @@ export function DataAgent() {
 function AgentConversation({
     chatId,
     chats,
+    savedModelId,
     initialMessages,
     scope,
     documentId,
@@ -401,7 +412,7 @@ function AgentConversation({
     prompt,
     handoffDraft,
     blocked,
-    ready,
+    ready: scopeReady,
     scopePicker,
     sourceNames,
     onMessages,
@@ -412,6 +423,7 @@ function AgentConversation({
 }: {
     chatId: string;
     chats: Map<string, Chat<UIMessage>>;
+    savedModelId?: string | null;
     initialMessages: UIMessage[];
     scope: AnalysisScope;
     documentId: string | null;
@@ -432,9 +444,66 @@ function AgentConversation({
     const chatT = useTranslations('Chatbot');
     const client = useQueryClient();
     const { organization } = useParams<{ organization: string }>();
+    const { data: viewer } = authClient.useSession();
+    const catalog = useQuery({
+        queryKey: ['work-models', organization, viewer?.user.id],
+        queryFn: () => workRequest<WorkModelCatalog>('/api/data-agent?view=ai-models'),
+        enabled: Boolean(viewer?.user.id),
+    });
+    const modelOptions = catalog.data?.aiModelOptions ?? [];
+    const selectedKey = (value: string | null) => {
+        if (!value) return null;
+        const legacy = modelOptions.find(option => option.id === value && option.baseModel === option.modelId);
+        return legacy ? workSelectionKey(legacy.id, legacy.modelId) : value;
+    };
+    const preferenceKey = catalog.data ? `work-model:${catalog.data.organizationId}:${catalog.data.userId}` : null;
+    const sessionCreated = useRef(false);
+    const [chosenModel, setChosenModel] = useState<string | null | undefined>();
+    let preferredModel: string | null = null;
+    if (preferenceKey && savedModelId === undefined && chosenModel === undefined) {
+        try {
+            const remembered = selectedKey(localStorage.getItem(preferenceKey));
+            if (modelOptions.some(option => workSelectionKey(option.id, option.modelId) === remembered)) preferredModel = remembered;
+        } catch {
+            /* Storage can be unavailable in a private browsing session. */
+        }
+    }
+    const modelId = selectedKey(savedModelId !== undefined ? savedModelId : chosenModel !== undefined ? chosenModel : preferredModel);
+    const unavailable = Boolean(modelId && catalog.isSuccess && !modelOptions.some(option => workSelectionKey(option.id, option.modelId) === modelId));
+    const saveModel = useMutation({
+        mutationFn: async (configId: string | null) => {
+            if (savedModelId !== undefined || sessionCreated.current) await workRequest(`/api/chat/session/${encodeURIComponent(chatId)}`, workSelectionFields(configId));
+            if (preferenceKey) {
+                try {
+                    if (configId) localStorage.setItem(preferenceKey, configId);
+                    else localStorage.removeItem(preferenceKey);
+                } catch {
+                    /* The selection is still valid in this conversation. */
+                }
+            }
+            return configId;
+        },
+        onSuccess: configId => {
+            clearError();
+            setChosenModel(configId);
+            client.setQueryData<Options>(
+                ['data-agent', organization],
+                data =>
+                    data && {
+                        ...data,
+                        sessions: data.sessions.map(row => (row.id === chatId ? { ...row, ...workSelectionFields(configId) } : row)),
+                    },
+            );
+        },
+        onError: () => {
+            void catalog.refetch();
+        },
+    });
+    const ready = scopeReady && catalog.isSuccess && !unavailable && !saveModel.isPending;
     const [text, setText] = useState('');
     const lastPrompt = useRef<string | null>(null);
     const sendLock = useRef(false);
+    const acceptSubmission = useRef<((accepted: boolean) => void) | null>(null);
     if (!chats.has(chatId)) {
         chats.set(
             chatId,
@@ -451,16 +520,22 @@ function AgentConversation({
             }),
         );
     }
-    const { messages, sendMessage, status, error, stop, setMessages } = useChat({ chat: chats.get(chatId)! });
+    const { messages, sendMessage, status, error, stop, setMessages, clearError } = useChat({ chat: chats.get(chatId)! });
     useEffect(() => {
         onMessages(messages);
     }, [messages, onMessages]);
+    useEffect(() => {
+        const latest = messages.at(-1);
+        if (status === 'streaming' && latest?.role === 'assistant' && latest.parts.some(part => part.type === 'text' && part.text.length > 0)) {
+            acceptSubmission.current?.(true);
+        }
+    }, [messages, status]);
     const busy = status === 'submitted' || status === 'streaming';
     useEffect(() => {
         onBusy(busy);
     }, [busy, onBusy]);
     const submit = useCallback(
-        async (message: ChatSubmission) => {
+        async (message: ChatSubmission, resumeMessageId?: string) => {
             if (busy || blocked || !ready || sendLock.current) return false;
             sendLock.current = true;
             onBusy(true);
@@ -476,29 +551,44 @@ function AgentConversation({
                     sourceMessageId: message.sourceMessageId,
                 };
                 onStarted();
+                const accepted = new Promise<boolean>(resolve => {
+                    acceptSubmission.current = resolve;
+                });
+                const messageId = message.id ?? crypto.randomUUID();
+                let rejected = false;
                 void sendMessage(
                     {
-                        id: message.id ?? crypto.randomUUID(),
+                        id: messageId,
                         messageId: message.id && messages.some(item => item.id === message.id) ? message.id : undefined,
                         role: 'user',
                         parts: [{ type: 'text', text: message.text }, ...message.files],
                         metadata,
                     },
-                    { body: { chatId, analysisScope: scope, documentId, ...metadata } },
+                    { body: { chatId, analysisScope: scope, documentId, ...workSelectionFields(modelId), resumeMessageId, ...metadata } },
                 )
-                    .catch(() => undefined)
+                    .catch(() => {
+                        rejected = true;
+                    })
                     .finally(() => {
+                        const failure = chats.get(chatId)?.error;
+                        if (failure?.message.includes(WORK_MODEL_UNAVAILABLE)) {
+                            setMessages(previous => previous.filter(item => item.id !== messageId));
+                            void client.invalidateQueries({ queryKey: ['work-models', organization] });
+                        }
+                        if (!failure && !rejected) sessionCreated.current = true;
+                        acceptSubmission.current?.(!failure && !rejected);
+                        acceptSubmission.current = null;
                         sendLock.current = false;
                         onBusy(false);
                     });
-                return true;
+                return accepted;
             } catch (error) {
                 sendLock.current = false;
                 onBusy(false);
                 throw error;
             }
         },
-        [busy, blocked, ready, scope, sendMessage, chatId, documentId, reportRevision, reports, onBusy, onStarted, messages],
+        [busy, blocked, ready, scope, sendMessage, chatId, documentId, reportRevision, reports, onBusy, onStarted, messages, modelId, chats, client, organization, setMessages],
     );
     useEffect(() => {
         if (prompt && prompt.id !== lastPrompt.current && !busy && !blocked && ready) {
@@ -506,6 +596,7 @@ function AgentConversation({
             void submit(prompt);
         }
     }, [prompt, busy, blocked, ready, submit]);
+    const displayError = error ?? saveModel.error ?? catalog.error;
     const runIds = [
         ...new Set(
             messages.flatMap(message => {
@@ -565,13 +656,7 @@ function AgentConversation({
                                     onSelectSuggestion={text => void submit({ text, files: [] })}
                                     suggestionsDisabled={busy || blocked || !ready}
                                     onOpenReport={onOpenReport}
-                                    onContinue={messageId => {
-                                        if (busy || blocked || !ready || sendLock.current) return;
-                                        sendLock.current = true;
-                                        void sendMessage({ text: t('ContinueUnfinished') }, { body: { chatId, analysisScope: scope, resumeMessageId: messageId } }).finally(() => {
-                                            sendLock.current = false;
-                                        });
-                                    }}
+                                    onContinue={messageId => void submit({ text: t('ContinueUnfinished'), files: [] }, messageId)}
                                     onCopySql={sql => navigator.clipboard.writeText(sql)}
                                 />
                                 <AgentMessageReports message={message} messages={messages} reports={reports} busy={busy} onOpen={onOpenReport} />
@@ -582,11 +667,12 @@ function AgentConversation({
                 </Conversation>
             )}
             <div key="composer" className={`mx-auto w-full shrink-0 ${empty ? 'max-w-2xl' : 'mt-4 max-w-5xl'}`}>
-                {error ? (
+                {displayError ? (
                     <p role="alert" className="mb-3 text-sm text-destructive">
-                        {error.message}
+                        {displayError.message.includes(WORK_MODEL_UNAVAILABLE) ? t('ModelUnavailable') : displayError.message}
                     </p>
                 ) : null}
+                <div className="mb-2 flex flex-wrap items-center gap-1">{scopePicker}</div>
                 <AgentComposer
                     restoreDraft={handoffDraft}
                     text={text}
@@ -600,7 +686,17 @@ function AgentConversation({
                     busy={busy}
                     disabled={blocked}
                     ready={ready}
-                    toolbar={scopePicker}
+                    toolbar={locked => (
+                        <WorkModelSelector
+                            catalog={catalog.data}
+                            value={modelId}
+                            disabled={busy || locked || saveModel.isPending || !catalog.isSuccess}
+                            onOpen={() => void catalog.refetch()}
+                            onChange={value => {
+                                if (value !== modelId) saveModel.mutate(value);
+                            }}
+                        />
+                    )}
                 />
             </div>
         </div>

@@ -21,6 +21,8 @@ export type ResolveAiRouteExecutionOptions<R extends ModelRole> = {
     organizationId?: string | null;
     role: R;
     requestedModel?: string | null;
+    workModelConfigId?: string | null;
+    workModelId?: string | null;
     defaultModelName?: string | null;
     allowCloudProxy?: boolean;
     includeModel?: boolean;

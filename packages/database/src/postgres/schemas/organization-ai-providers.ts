@@ -1,4 +1,4 @@
-import { boolean, index, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, index, jsonb, primaryKey, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { newEntityId } from '@dory/shared/id';
 
@@ -34,3 +34,16 @@ export const organizationAiProviders = pgTable(
 
 export type OrganizationAiProvider = typeof organizationAiProviders.$inferSelect;
 export type NewOrganizationAiProvider = typeof organizationAiProviders.$inferInsert;
+
+export type WorkProviderModel = { id: string; label: string };
+
+export const workProviderModels = pgTable(
+    'work_provider_models',
+    {
+        organizationId: text('organization_id').notNull(),
+        configId: text('config_id').notNull(),
+        provider: text('provider').notNull(),
+        models: jsonb('models').$type<WorkProviderModel[]>().notNull(),
+    },
+    table => [primaryKey({ columns: [table.organizationId, table.configId, table.provider] })],
+);

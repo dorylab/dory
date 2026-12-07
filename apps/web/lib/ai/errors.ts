@@ -9,3 +9,19 @@ export function isMissingAiEnvError(error: unknown) {
         message.includes('MISSING_AI_ENV')
     );
 }
+
+export function cloudflareWorkError(model: string, error: unknown) {
+    const cause = error instanceof Error ? error : null;
+    const call = cause as (Error & { statusCode?: number; responseBody?: string }) | null;
+    let message = cause?.message || 'Request failed';
+    if (call?.responseBody) {
+        try {
+            const payload = JSON.parse(call.responseBody);
+            const detail = payload.errors?.[0]?.message ?? payload.error?.[0]?.message ?? payload.error?.message ?? payload.message;
+            if (typeof detail === 'string') message = detail;
+        } catch {
+            // Keep the SDK message when an upstream error has no JSON body.
+        }
+    }
+    return ['Cloudflare Gateway', model, call?.statusCode, message.slice(0, 400)].filter(Boolean).join(' · ');
+}

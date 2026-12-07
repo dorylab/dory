@@ -1,7 +1,7 @@
 import { and, desc, eq } from 'drizzle-orm';
 
 import { getClient } from '@dory/database/postgres/client';
-import { organizationAiProviders } from '@dory/database/schema';
+import { organizationAiProviders, workProviderModels, type WorkProviderModel } from '@dory/database/postgres/schemas/organization-ai-providers';
 import { translateDatabase } from '@dory/database/i18n';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { decrypt, encrypt } from '@dory/shared';
@@ -269,12 +269,41 @@ export class PostgresOrganizationAiProvidersRepository {
         return serializeOrganizationAiProvider(record);
     }
 
-    async delete(organizationId: string, id: string): Promise<boolean> {
-        const deleted = await this.db
-            .delete(organizationAiProviders)
-            .where(and(eq(organizationAiProviders.organizationId, organizationId), eq(organizationAiProviders.id, id)))
-            .returning({ id: organizationAiProviders.id });
+    async getWorkModels(organizationId: string, configId: string, provider: string) {
+        const [row] = await this.db
+            .select({ models: workProviderModels.models })
+            .from(workProviderModels)
+            .where(and(eq(workProviderModels.organizationId, organizationId), eq(workProviderModels.configId, configId), eq(workProviderModels.provider, provider)));
+        return row?.models;
+    }
 
-        return deleted.length > 0;
+    async listWorkModelLists(organizationId: string) {
+        return this.db.select().from(workProviderModels).where(eq(workProviderModels.organizationId, organizationId));
+    }
+
+    async setWorkModels(organizationId: string, configId: string, provider: string, models: WorkProviderModel[] | null) {
+        if (models === null) {
+            await this.db.delete(workProviderModels).where(and(eq(workProviderModels.organizationId, organizationId), eq(workProviderModels.configId, configId), eq(workProviderModels.provider, provider)));
+            return;
+        }
+        await this.db
+            .insert(workProviderModels)
+            .values({ organizationId, configId, provider, models })
+            .onConflictDoUpdate({
+                target: [workProviderModels.organizationId, workProviderModels.configId, workProviderModels.provider],
+                set: { models },
+            });
+    }
+
+    async delete(organizationId: string, id: string): Promise<boolean> {
+        return this.db.transaction(async tx => {
+            const deleted = await tx
+                .delete(organizationAiProviders)
+                .where(and(eq(organizationAiProviders.organizationId, organizationId), eq(organizationAiProviders.id, id)))
+                .returning({ id: organizationAiProviders.id });
+
+            await tx.delete(workProviderModels).where(and(eq(workProviderModels.organizationId, organizationId), eq(workProviderModels.configId, id)));
+            return deleted.length > 0;
+        });
     }
 }

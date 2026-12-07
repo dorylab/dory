@@ -1,3 +1,5 @@
+import { DatabaseError } from '@dory/shared/errors/DatabaseError';
+import { WORK_MODEL_UNAVAILABLE } from '@/lib/work-documents/model-selection';
 import type { OrganizationAiProviderResolved } from '@dory/database/postgres/impl/organization-ai-providers';
 import type { OrganizationAiProviderCapability } from '@dory/ee/ai/organization-ai-providers';
 import { isAiProviderApiKeyRequired, isAiProviderBaseUrlRequired, isLocalAiAgentProvider } from '@dory/ee/ai/provider-options';
@@ -7,6 +9,7 @@ export type AiExecutionSource = 'global' | 'organization';
 export type AiExecutionPolicyInput = {
     organizationProvider?: OrganizationAiProviderResolved | null;
     organizationCapability?: OrganizationAiProviderCapability | null;
+    workModelConfigId?: string | null;
     requestedModel?: string | null;
     defaultModel: string;
     useCloudAi?: boolean;
@@ -38,8 +41,11 @@ function isCloudflareGatewayUrl(url?: string | null): boolean {
     return Boolean(url?.trim().toLowerCase().includes('gateway.ai.cloudflare.com'));
 }
 
-export function isOrganizationProviderReadyForExecution(provider?: OrganizationAiProviderResolved | null): provider is OrganizationAiProviderResolved {
-    if (!provider?.enabled || !provider.isDefault) return false;
+export function isOrganizationProviderReadyForExecution(
+    provider?: OrganizationAiProviderResolved | null,
+    selectedConfigId?: string | null,
+): provider is OrganizationAiProviderResolved {
+    if (!provider?.enabled || (selectedConfigId ? provider.id !== selectedConfigId : !provider.isDefault)) return false;
     if (!hasText(provider.provider) || !hasText(provider.model)) return false;
     if (isAiProviderApiKeyRequired(provider.provider) && !hasText(provider.apiKey)) return false;
     if (isAiProviderBaseUrlRequired(provider.provider) && !hasText(provider.baseUrl)) return false;
@@ -48,9 +54,12 @@ export function isOrganizationProviderReadyForExecution(provider?: OrganizationA
 
 export function resolveAiExecutionPolicy(input: AiExecutionPolicyInput): AiExecutionPolicy {
     const organizationProvider =
-        (input.organizationCapability?.enabled || isLocalAiAgentProvider(input.organizationProvider?.provider)) && isOrganizationProviderReadyForExecution(input.organizationProvider)
+        (input.organizationCapability?.enabled || isLocalAiAgentProvider(input.organizationProvider?.provider)) &&
+        isOrganizationProviderReadyForExecution(input.organizationProvider, input.workModelConfigId)
             ? input.organizationProvider
             : null;
+
+    if (input.workModelConfigId && !organizationProvider) throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 409);
 
     if (organizationProvider) {
         const providerKey = organizationProvider.provider.trim().toLowerCase();
@@ -71,7 +80,7 @@ export function resolveAiExecutionPolicy(input: AiExecutionPolicyInput): AiExecu
     const allowCloudProxy = input.allowCloudProxy !== false;
     const shouldUseCloudProxy = Boolean(allowCloudProxy && input.useCloudAi && input.cloudApiBaseUrl);
     const shouldForcePresetModel = shouldUseCloudProxy || isCloudflareProvider(envProvider) || isCloudflareGatewayUrl(envBaseUrl);
-    const requestedModel = shouldForcePresetModel ? null : (input.requestedModel?.trim() || null);
+    const requestedModel = shouldForcePresetModel ? null : input.requestedModel?.trim() || null;
     const modelName = requestedModel || input.defaultModel;
 
     return {
