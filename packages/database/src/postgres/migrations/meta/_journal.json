@@ -400,6 +400,13 @@
             "when": 1796342400000,
             "tag": "0057_desktop_github_grants",
             "breakpoints": true
+        },
+        {
+            "idx": 57,
+            "version": "7",
+            "when": 1796428800000,
+            "tag": "0058_work_provider_models",
+            "breakpoints": true
         }
     ]
 }

@@ -1303,6 +1303,7 @@ test('Agent references, attachments and per-turn reports survive history without
     await mockWorkbenchApis(page, { initialConnections: [connection] });
     const session = {
         id: 'composer-chat',
+        workModelConfigId: 'report-model',
         title: 'Composer',
         type: 'global',
         connectionId: null,
@@ -1317,6 +1318,9 @@ test('Agent references, attachments and per-turn reports survive history without
     const requests: Array<ChatContext & { messages: UIMessage[]; analysisScope: AnalysisScope }> = [];
     await page.route('**/api/data-agent', route =>
         route.fulfill({ json: { connections: [{ id: connection.connection.id, name: 'Orders', type: 'postgres' }], models: [], sessions: [session] } }),
+    );
+    await page.route('**/api/data-agent?view=ai-models', route =>
+        route.fulfill({ json: { userId: 'user', organizationId: 'org', defaultModelLabel: null, aiModelOptions: [{ id: session.workModelConfigId, label: 'Report model' }] } }),
     );
     await page.route('**/api/chat/session/composer-chat', route => route.fulfill({ json: { code: 0, data: { session, messages } } }));
     await page.route('**/api/work-documents?*', route =>
@@ -1399,6 +1403,7 @@ test('Agent references, attachments and per-turn reports survive history without
     expect(requests[0].outputIntent).toBe('report');
     expect(requests[0].references.map((item: { kind: string }) => item.kind)).toEqual(['table', 'report', 'artifact']);
     expect(requests[0].references[0]).toMatchObject({ connectionId: connection.connection.id, database: 'main', schema: 'public', table: 'public.orders' });
+    expect(requests[0]).toMatchObject({ workModelConfigId: session.workModelConfigId });
     expect(requests[0].analysisScope.connectionIds).toEqual([connection.connection.id]);
     expect(requests[0].messages.at(-1)?.parts.find(part => part.type === 'file')?.url).toMatch(/^\/api\/chat\/attachments\//);
     await expect(composer.getByRole('button', { name: 'Remove Report' })).toHaveCount(0);
@@ -1413,7 +1418,7 @@ test('Agent references, attachments and per-turn reports survive history without
     await input.fill('Ask a follow-up question');
     await composer.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByText('The follow-up analysis is complete.', { exact: true })).toBeVisible();
-    expect(requests[1].outputIntent).toBe('answer');
+    expect(requests[1]).toMatchObject({ workModelConfigId: session.workModelConfigId, outputIntent: 'answer' });
     await input.fill('Keep this unsent draft');
     await expect(page.getByRole('button', { name: 'Generate report', exact: true })).toHaveCount(0);
     expect(requests.length).toBe(2);
@@ -1804,7 +1809,7 @@ test('one report generation displays v1 across cards, completion and history des
 
 test('partial completion preserves the answer, resumes a new request and survives reload', async ({ page, appErrors }, testInfo) => {
     await mockWorkbenchApis(page, { initialConnections: [connection] });
-    const session = { id: 'recovery-chat', title: 'CSV analysis', type: 'global', connectionId: null };
+    const session = { workModelConfigId: 'resume-model', id: 'recovery-chat', title: 'CSV analysis', type: 'global', connectionId: null };
     const completion = {
         status: 'partial',
         completed: ['queryAttachment'],
@@ -1817,6 +1822,9 @@ test('partial completion preserves the answer, resumes a new request and survive
         { id: 'partial-answer', role: 'assistant', parts: [{ type: 'text', text: 'Verified full-data activity: 25.6%.' }], metadata: { userMessageId: 'request', completion } },
     ];
     await page.route('**/api/data-agent', route => route.fulfill({ json: { connections: [], models: [], sessions: [session] } }));
+    await page.route('**/api/data-agent?view=ai-models', route =>
+        route.fulfill({ json: { userId: 'user', organizationId: 'org', defaultModelLabel: null, aiModelOptions: [{ id: session.workModelConfigId, label: 'Resume model' }] } }),
+    );
     await page.route('**/api/chat/session/recovery-chat', route => route.fulfill({ json: { code: 0, data: { session, messages } } }));
     await page.route('**/api/work-documents?*', route => route.fulfill({ json: { documents: [] } }));
     let resumed: Record<string, unknown> | undefined;
@@ -1846,7 +1854,7 @@ test('partial completion preserves the answer, resumes a new request and survive
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await card.getByRole('button', { name: 'Continue unfinished steps' }).focus();
     await page.keyboard.press('Enter');
-    await expect.poll(() => resumed?.resumeMessageId).toBe('partial-answer');
+    await expect.poll(() => resumed).toMatchObject({ resumeMessageId: 'partial-answer', workModelConfigId: session.workModelConfigId });
     expect((resumed?.messages as UIMessage[]).at(-1)?.id).not.toBe('request');
     await expectAppHealthy(appErrors);
 });

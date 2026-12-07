@@ -48,7 +48,7 @@ export function AgentComposer({
     sourceNames?: Record<string, string>;
     restoreDraft?: ChatSubmission | null;
     children?: ReactNode;
-    toolbar?: ReactNode;
+    toolbar?: (locked: boolean) => ReactNode;
 }) {
     const t = useTranslations('ChatComposer');
     const { organization } = useParams<{ organization: string }>();
@@ -347,8 +347,8 @@ export function AgentComposer({
                             </DropdownMenuItem>
                         </DropdownMenuContent>
                     </DropdownMenu>
-                    {toolbar}
                 </div>
+                {toolbar?.(locked)}
                 {upload.isPending ? (
                     <Button type="button" size="icon" className="rounded-full" variant="secondary" aria-label={t('Stop')} onClick={() => uploadController.current?.abort()}>
                         <Square className="size-4" />

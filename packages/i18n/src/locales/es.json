@@ -5624,7 +5624,26 @@
     "Routes": {
         "SQL Console": "Consola SQL"
     },
+    "WorkModelSettings": {
+        "Automatic": "Usar el catálogo automático de Cloudflare",
+        "Title": "Modelos de Work",
+        "Manage": "Gestionar modelos",
+        "Empty": "Configura un proveedor de IA para añadir modelos de Work.",
+        "Summary": "{count, plural, one {# modelo} other {# modelos}} · Predeterminado: {model}",
+        "Default": "Predeterminado",
+        "Edit": "Modelos de Work · {provider}",
+        "ModelId": "ID del modelo",
+        "Name": "Nombre visible",
+        "Add": "Añadir modelo",
+        "Remove": "Quitar",
+        "Cancel": "Cancelar",
+        "Save": "Guardar"
+    },
     "WorkDocuments": {
+        "ModelPicker": "Modelo de IA",
+        "FollowModel": "Usar el predeterminado",
+        "FollowModelNamed": "Predeterminado · {model}",
+        "ModelUnavailable": "Modelo no disponible. Elige otro modelo.",
         "SplitView": {
             "Label": "Conversación e informe",
             "Chat": "Conversación",

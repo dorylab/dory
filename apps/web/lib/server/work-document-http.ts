@@ -12,6 +12,7 @@ import { parseWorkRevision } from '@/lib/work-documents/revision';
 import { workDraftSchema } from '@/lib/work-documents/schema';
 
 import { getRunReportStatus, startRunReport } from './run-report-generation';
+import { deployedWorkProvider, listWorkModels } from './work-model-selection';
 import { listAgentWorks } from './agent-works';
 import { assertDocumentWrite, saveWorkDraft } from './work-documents';
 
@@ -110,6 +111,11 @@ export async function dataAgentHttp(req: NextRequest) {
         const access = await resolveOrganizationAccess(organizationId, userId);
         if (!canReadWorkspace(access)) throw new DatabaseError('Forbidden.', 403);
         const db = await getDBService();
+        const view = new URL(req.url).searchParams.get('view');
+        if (view === 'deployed-work-models') return Response.json({ provider: await deployedWorkProvider(db, organizationId) });
+        if (view === 'ai-models') {
+            return Response.json(await listWorkModels(db, organizationId, userId));
+        }
         const [connections, models, sessions] = await Promise.all([
             access?.permissions.connection.read ? db.connections.list(organizationId) : Promise.resolve([]),
             db.knowledge.listModels({ organizationId }),
@@ -125,6 +131,8 @@ export async function dataAgentHttp(req: NextRequest) {
                 type: item.type,
                 connectionId: item.connectionId,
                 activeDatabase: item.activeDatabase,
+                workModelConfigId: item.settings?.workModelConfigId ?? null,
+                workModelId: item.settings?.workModelId ?? null,
                 scope: item.metadata?.analysisScope ?? null,
                 createdAt: item.createdAt,
                 updatedAt: item.updatedAt,

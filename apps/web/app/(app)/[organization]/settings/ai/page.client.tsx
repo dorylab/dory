@@ -1,5 +1,6 @@
 'use client';
 
+import { WorkModelSettings } from './work-model-settings';
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import Image from 'next/image';
@@ -1180,6 +1181,8 @@ export default function AISettingsPageClient({ initialRuntime = null, onOpenBill
                         t={t}
                     />
                 )}
+
+                {canManageAiSettings && <WorkModelSettings organization={organizationSlug} />}
 
                 <LocalAiProviderSection
                     localAiStatus={localAiStatus}

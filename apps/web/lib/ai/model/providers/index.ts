@@ -92,6 +92,10 @@ function resolveProviderAndModel(modelName: string) {
 /**
  * Create chatModel in one place
  */
+export function getDeploymentChatModel(provider: string, modelId: string) {
+    return getProvider(provider).chatModel(modelId);
+}
+
 export function getChatModel(modelName: string) {
     const { providerKey, model } = resolveProviderAndModel(modelName);
     const provider = getProvider(providerKey);
