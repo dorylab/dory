@@ -2,7 +2,16 @@
 
 import { useState } from 'react';
 import { Button } from '@/registry/new-york-v4/ui/button';
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/registry/new-york-v4/ui/command';
+import {
+    PromptInputButton,
+    PromptInputCommand,
+    PromptInputCommandEmpty,
+    PromptInputCommandGroup,
+    PromptInputCommandInput,
+    PromptInputCommandItem,
+    PromptInputCommandList,
+    PromptInputTools,
+} from '@/components/ai-elements/prompt-input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
 import type { ConnectionType } from '@dory/shared/types/connections';
 import { getAnalysisDatabases } from '@dory/shared/utils/analysis-scope';
@@ -119,22 +128,22 @@ export function AgentScopePicker({
     const searchingDatabases = Boolean(query) && databases.groups.some(group => group.query.isFetching);
     const triggerClass = 'h-8 max-w-full gap-2 px-2 text-xs text-muted-foreground hover:text-foreground';
     return (
-        <div className="flex min-w-0 flex-wrap items-center gap-1" aria-label={t('Label')} data-testid="agent-scope-picker">
+        <PromptInputTools className="min-w-0 flex-wrap" aria-label={t('Label')} data-testid="agent-scope-picker">
             <Popover open={!disabled && open === 'knowledge'} onOpenChange={value => setOpen(value ? 'knowledge' : null)}>
                 <PopoverTrigger asChild>
-                    <Button type="button" variant="ghost" className={triggerClass} disabled={disabled} aria-label={t('Knowledge')} title={knowledgeLabel}>
+                    <PromptInputButton className={triggerClass} disabled={disabled} aria-label={t('Knowledge')} title={knowledgeLabel}>
                         <Brain className="size-4 shrink-0" />
                         <span className="max-w-40 truncate">{knowledgeLabel}</span>
                         <ChevronDown className="size-3 shrink-0" />
-                    </Button>
+                    </PromptInputButton>
                 </PopoverTrigger>
                 <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] p-0">
-                    <Command>
-                        <CommandInput placeholder={t('SearchKnowledge')} />
-                        <CommandList>
-                            <CommandEmpty>{t('NoResults')}</CommandEmpty>
-                            <CommandGroup>
-                                <CommandItem
+                    <PromptInputCommand>
+                        <PromptInputCommandInput placeholder={t('SearchKnowledge')} />
+                        <PromptInputCommandList>
+                            <PromptInputCommandEmpty>{t('NoResults')}</PromptInputCommandEmpty>
+                            <PromptInputCommandGroup>
+                                <PromptInputCommandItem
                                     onSelect={() => {
                                         onChange({ ...scope, knowledgeMode: 'auto', knowledgeModelId: null });
                                         setOpen(null);
@@ -142,8 +151,8 @@ export function AgentScopePicker({
                                 >
                                     {t('Auto')}
                                     {scope.knowledgeMode !== 'none' && !scope.knowledgeModelId ? <Check className="ml-auto size-4" /> : null}
-                                </CommandItem>
-                                <CommandItem
+                                </PromptInputCommandItem>
+                                <PromptInputCommandItem
                                     aria-checked={scope.knowledgeMode === 'none'}
                                     onSelect={() => {
                                         onChange({ ...scope, knowledgeMode: 'none', knowledgeModelId: null });
@@ -152,9 +161,9 @@ export function AgentScopePicker({
                                 >
                                     {t('NoKnowledge')}
                                     {scope.knowledgeMode === 'none' ? <Check className="ml-auto size-4" /> : null}
-                                </CommandItem>
+                                </PromptInputCommandItem>
                                 {models.map(model => (
-                                    <CommandItem
+                                    <PromptInputCommandItem
                                         key={model.id}
                                         aria-checked={model.id === scope.knowledgeModelId}
                                         value={model.id}
@@ -166,11 +175,11 @@ export function AgentScopePicker({
                                     >
                                         <span className="min-w-0 flex-1 truncate">{model.name}</span>
                                         {model.id === scope.knowledgeModelId ? <Check className="size-4" /> : null}
-                                    </CommandItem>
+                                    </PromptInputCommandItem>
                                 ))}
-                            </CommandGroup>
-                        </CommandList>
-                    </Command>
+                            </PromptInputCommandGroup>
+                        </PromptInputCommandList>
+                    </PromptInputCommand>
                 </PopoverContent>
             </Popover>
             <Popover
@@ -185,15 +194,15 @@ export function AgentScopePicker({
                 }}
             >
                 <PopoverTrigger asChild>
-                    <Button type="button" variant="ghost" className={triggerClass} disabled={disabled} aria-label={t('Sources')} title={sourceLabel}>
+                    <PromptInputButton className={triggerClass} disabled={disabled} aria-label={t('Sources')} title={sourceLabel}>
                         <Layers className="size-4 shrink-0" />
                         <span className="max-w-60 truncate">{sourceLabel}</span>
                         <ChevronDown className="size-3 shrink-0" />
-                    </Button>
+                    </PromptInputButton>
                 </PopoverTrigger>
                 <PopoverContent align="start" side="top" aria-label={t('Sources')} className="w-88 max-w-[calc(100vw-2rem)] overflow-hidden p-0">
-                    <Command shouldFilter={false}>
-                        <CommandInput
+                    <PromptInputCommand shouldFilter={false}>
+                        <PromptInputCommandInput
                             placeholder={t('SearchSourcesAndDatabases')}
                             value={search}
                             onValueChange={value => {
@@ -201,15 +210,15 @@ export function AgentScopePicker({
                                 databases.setBrowseAll(Boolean(value.trim()));
                             }}
                         />
-                        <CommandList
+                        <PromptInputCommandList
                             className="max-h-[min(24rem,50vh)] p-1"
                             aria-label={t('Sources')}
                             onKeyDown={event => {
                                 if (event.key === 'Enter' && event.target instanceof HTMLButtonElement) event.stopPropagation();
                             }}
                         >
-                            <CommandGroup className="border-b px-1 pt-0">
-                                <CommandItem
+                            <PromptInputCommandGroup className="border-b px-1 pt-0">
+                                <PromptInputCommandItem
                                     value="global-auto"
                                     aria-label={t('Auto')}
                                     aria-checked={automatic}
@@ -220,17 +229,17 @@ export function AgentScopePicker({
                                     <Sparkles className="size-4 shrink-0" />
                                     <span className="flex-1">{t('Auto')}</span>
                                     {automatic && <Check aria-hidden className="size-4 text-foreground" />}
-                                </CommandItem>
-                            </CommandGroup>
+                                </PromptInputCommandItem>
+                            </PromptInputCommandGroup>
                             {visibleGroups.map(({ connection, databases: items, values, selected, query: result, valid, saved, visible }) => {
                                 const expanded = databases.expandedId === connection.id;
                                 const automaticDatabases = selected && values === undefined;
                                 const atLimit = !selected && selectedIds.length >= 12;
                                 const allSelected = items.length > 0 && items.every(item => saved.includes(item.value));
                                 return (
-                                    <CommandGroup key={connection.id} className="px-1 py-0" aria-label={connection.name}>
+                                    <PromptInputCommandGroup key={connection.id} className="px-1 py-0" aria-label={connection.name}>
                                         <div className="flex items-center gap-0.5">
-                                            <CommandItem
+                                            <PromptInputCommandItem
                                                 value={JSON.stringify([connection.id, 'auto'])}
                                                 aria-label={`${connection.name}: ${t('AutoDatabases')}`}
                                                 aria-checked={automaticDatabases}
@@ -253,7 +262,7 @@ export function AgentScopePicker({
                                                         {t('DatabaseCount', { count: saved.length })}
                                                     </span>
                                                 )}
-                                            </CommandItem>
+                                            </PromptInputCommandItem>
                                             {!query && (
                                                 <Button
                                                     type="button"
@@ -308,7 +317,7 @@ export function AgentScopePicker({
                                                 {visible.map(database => {
                                                     const checked = saved.includes(database.value);
                                                     return (
-                                                        <CommandItem
+                                                        <PromptInputCommandItem
                                                             key={database.value}
                                                             value={JSON.stringify([connection.id, 'database', database.value])}
                                                             aria-label={`${connection.name}: ${database.label}`}
@@ -323,29 +332,29 @@ export function AgentScopePicker({
                                                                 {database.label}
                                                             </span>
                                                             {checked && <Check aria-hidden className="size-4 text-foreground" />}
-                                                        </CommandItem>
+                                                        </PromptInputCommandItem>
                                                     );
                                                 })}
                                             </div>
                                         )}
-                                    </CommandGroup>
+                                    </PromptInputCommandGroup>
                                 );
                             })}
                             {visibleUnavailableIds.map(id => (
-                                <CommandGroup key={id} heading={t('UnavailableSource', { id })}>
-                                    <CommandItem value={JSON.stringify([id, 'remove'])} onSelect={() => changeSource(id, [])}>
+                                <PromptInputCommandGroup key={id} heading={t('UnavailableSource', { id })}>
+                                    <PromptInputCommandItem value={JSON.stringify([id, 'remove'])} onSelect={() => changeSource(id, [])}>
                                         {t('RemoveUnavailable')}
                                         <Check aria-hidden className="ml-auto size-4 text-foreground" />
-                                    </CommandItem>
-                                </CommandGroup>
+                                    </PromptInputCommandItem>
+                                </PromptInputCommandGroup>
                             ))}
                             {query && !visibleGroups.length && !visibleUnavailableIds.length && (
                                 <p role="status" className="px-2 py-3 text-center text-xs text-muted-foreground">
                                     {t(searchingDatabases ? 'Loading' : 'NoResults')}
                                 </p>
                             )}
-                        </CommandList>
-                    </Command>
+                        </PromptInputCommandList>
+                    </PromptInputCommand>
                     {selectedIds.length >= 12 && <p className="border-t px-3 py-2 text-xs text-muted-foreground">{t('SourceLimit')}</p>}
                 </PopoverContent>
             </Popover>
@@ -354,6 +363,6 @@ export function AgentScopePicker({
                     {t('CheckDatabases')}
                 </span>
             ) : null}
-        </div>
+        </PromptInputTools>
     );
 }
