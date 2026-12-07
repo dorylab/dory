@@ -222,12 +222,12 @@ test('AI providers view model can use cloud system status instead of local env',
 });
 
 test('AI provider model options are provider scoped', () => {
-    assert.equal(getDefaultAiProviderModel('qwen'), 'qwen3.7-max');
-    assert.equal(isAiProviderModelAllowed('qwen', 'qwen3.7-plus-preview'), true);
-    assert.equal(isAiProviderModelAllowed('qwen', 'qwen3.6-max-preview'), true);
-    assert.equal(isAiProviderModelAllowed('qwen', 'qwen-plus'), true);
+    assert.equal(getDefaultAiProviderModel('qwen'), 'qwen3.7-plus');
+    assert.equal(isAiProviderModelAllowed('qwen', 'qwen3.7-plus-preview'), false);
+    assert.equal(isAiProviderModelAllowed('qwen', 'qwen4-max'), true);
+    assert.equal(isAiProviderModelAllowed('qwen', 'qwen3.8-flash'), true);
     assert.equal(isAiProviderModelAllowed('qwen', 'gpt-4o-mini'), false);
-    assert.equal(isAiProviderModelAllowed('openai', 'gpt-5.4-mini'), true);
+    assert.equal(isAiProviderModelAllowed('openai', 'gpt-6.2-sol'), true);
     assert.equal(getDefaultAiProviderModel('openai-compatible'), '');
     assert.equal(getDefaultAiProviderModel('codex-agent'), 'default');
     assert.equal(getDefaultAiProviderModel('azure-openai'), '');
@@ -248,6 +248,32 @@ test('AI provider model options are provider scoped', () => {
     assert.equal(getDefaultAiProviderBaseUrl('qwen'), 'https://dashscope.aliyuncs.com/compatible-mode/v1');
     assert.equal(getDefaultAiProviderBaseUrl('openrouter'), 'https://openrouter.ai/api/v1');
     assert.equal(getDefaultAiProviderBaseUrl('openai-compatible'), '');
+});
+
+test('a saved legacy model can only be retained on its original provider', () => {
+    const saved = { provider: 'anthropic', model: 'claude-3-5-sonnet-latest' };
+    assert.equal(isAiProviderModelAllowed('anthropic', saved.model), false);
+    assert.equal(isAiProviderModelAllowed('anthropic', saved.model, saved), true);
+    assert.equal(isAiProviderModelAllowed('anthropic', 'claude-3-5-haiku-latest', saved), false);
+    assert.equal(isAiProviderModelAllowed('openai', saved.model, saved), false);
+    assert.equal(isAiProviderModelAllowed('anthropic', 'claude-sonnet-5-5', saved), true);
+});
+
+test('hosted providers share defaults across organization settings, global status and task presets', async () => {
+    const { getProviderModelPresets, resolveModelName } = await import('../../lib/ai/model/presets');
+    for (const [provider, fast] of [
+        ['kimi', 'kimi-k3.1-pro-highspeed'], ['glm', 'glm-5.3-flash'], ['minimax', 'MiniMax-M3.1-Flash'],
+        ['openai', 'gpt-6-luna'], ['anthropic', 'claude-haiku-5-5'], ['google', 'gemini-4-hydrogen'],
+        ['qwen', 'qwen3.8-flash'], ['xai', 'grok-4.7'], ['meta', 'muse-ember-1.0'],
+    ] as const) {
+        const env = { DORY_AI_PROVIDER: provider, DORY_AI_API_KEY: 'fixture' };
+        assert.equal(isGlobalAiProviderConfiguredFromEnv(env), true);
+        const model = getDefaultAiProviderModel(provider);
+        assert.equal(isAiProviderModelAllowed(provider, model), true);
+        assert.equal(getGlobalAiProviderStatusFromEnv(env).model, model);
+        assert.equal(getProviderModelPresets(provider).chat.model, model);
+        assert.equal(resolveModelName('title', { providerKey: provider }), fast);
+    }
 });
 
 test('AI provider options expose local icons', () => {

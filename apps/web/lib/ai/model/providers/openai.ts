@@ -32,6 +32,7 @@ export function createOpenAIProvider(options: OpenAIProviderOptions = {}) {
     });
 
     return {
-        chatModel: (modelName: string) => provider.chat(modelName),
+        chatModel: (modelName: string) =>
+            modelName.startsWith('gpt-6') && (!baseURL || baseURL === 'https://api.openai.com/v1') ? provider.responses(modelName) : provider.chat(modelName),
     };
 }
