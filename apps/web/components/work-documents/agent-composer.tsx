@@ -7,10 +7,17 @@ import type { Editor } from '@tiptap/core';
 import { useParams } from 'next/navigation';
 import Image from 'next/image';
 import { useTranslations } from 'next-intl';
-import { ArrowUp, AtSign, FileText, Folder, Loader2, Paperclip, Plus, Square, X } from 'lucide-react';
+import { ArrowUp, AtSign, FileText, Folder, Loader2, Paperclip, Square, X } from 'lucide-react';
 
 import { Button } from '@/registry/new-york-v4/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
+import {
+    PromptInputActionMenu,
+    PromptInputActionMenuContent,
+    PromptInputActionMenuItem,
+    PromptInputActionMenuTrigger,
+    PromptInputTools,
+} from '@/components/ai-elements/prompt-input';
+import { DropdownMenuShortcut } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { attachmentAccept, validateAttachmentSizes, validateAttachmentHeader, attachmentLimits, attachmentMediaType, AttachmentError } from '@/lib/chat-context/attachments';
 import { referenceKey, type ChatReference, type ChatSubmission, type MentionSpan } from '@/lib/chat-context/types';
 import { useMutation } from '@tanstack/react-query';
@@ -301,14 +308,10 @@ export function AgentComposer({
                 </p>
             )}
             <div className="flex items-end gap-2 px-3 pb-3">
-                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-                    <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                            <Button type="button" variant="ghost" size="icon" className="rounded-full" aria-label={t('Add')} disabled={locked}>
-                                <Plus className="size-5" />
-                            </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent
+                <PromptInputTools className="min-w-0 flex-1 flex-wrap">
+                    <PromptInputActionMenu>
+                        <PromptInputActionMenuTrigger aria-label={t('Add')} disabled={locked} />
+                        <PromptInputActionMenuContent
                             align="start"
                             side="top"
                             onCloseAutoFocus={event => {
@@ -318,7 +321,7 @@ export function AgentComposer({
                                 openPickerRef.current?.();
                             }}
                         >
-                            <DropdownMenuItem
+                            <PromptInputActionMenuItem
                                 onSelect={() => {
                                     mentionMenuSelected.current = true;
                                 }}
@@ -326,16 +329,16 @@ export function AgentComposer({
                                 <AtSign className="size-4" />
                                 {t('MentionResource')}
                                 <DropdownMenuShortcut>@</DropdownMenuShortcut>
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => fileInput.current?.click()}>
+                            </PromptInputActionMenuItem>
+                            <PromptInputActionMenuItem onSelect={() => fileInput.current?.click()}>
                                 <Paperclip className="size-4" />
                                 {t('AddFiles')}
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => folderInput.current?.click()}>
+                            </PromptInputActionMenuItem>
+                            <PromptInputActionMenuItem onSelect={() => folderInput.current?.click()}>
                                 <Folder className="size-4" />
                                 {t('AddFolder')}
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
+                            </PromptInputActionMenuItem>
+                            <PromptInputActionMenuItem
                                 onSelect={() => {
                                     attemptId.current = null;
                                     setReport(true);
@@ -344,10 +347,10 @@ export function AgentComposer({
                             >
                                 <FileText className="size-4" />
                                 {t('ReportMode')}
-                            </DropdownMenuItem>
-                        </DropdownMenuContent>
-                    </DropdownMenu>
-                </div>
+                            </PromptInputActionMenuItem>
+                        </PromptInputActionMenuContent>
+                    </PromptInputActionMenu>
+                </PromptInputTools>
                 {toolbar?.(locked)}
                 {upload.isPending ? (
                     <Button type="button" size="icon" className="rounded-full" variant="secondary" aria-label={t('Stop')} onClick={() => uploadController.current?.abort()}>
