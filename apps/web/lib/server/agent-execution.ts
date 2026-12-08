@@ -1,10 +1,14 @@
 import type { ActionContext, ActionDefinition, ActionId, ActionProjection } from '@dory/actions';
 import { DEFAULT_ACTION_PROJECTION_BY_ACTOR, hasActionScope, toActionError } from '@dory/actions';
 import type { WorkEventCreateInput, WorkSqlSnapshotPayload } from '@dory/database/postgres/impl/works';
+import { normalizeLocale } from '@dory/i18n/locale-storage';
+import type { Locale } from '@dory/i18n/routing';
+import { translate } from '@dory/i18n/translate';
 import { newEntityId } from '@dory/shared/id';
 import { getDesktopProtocolSchemeForServer } from '@dory/shared/runtime';
 import { chatToolFailure } from '@dory/shared/types/chat-tool-error';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
+import { buildSqlFallbackName } from '@dory/shared/utils/sql-name';
 import { z } from 'zod';
 
 import { executeAction } from '@/lib/actions/server/execute';
@@ -14,6 +18,7 @@ import { getChatResponseText } from '@/lib/agent-runs/chat-response';
 import { AGENT_RUN_FINDING_INSTRUCTIONS } from '@/lib/agent-runs/finding-instructions';
 import { getAgentRunSummary } from '@/lib/agent-runs/summary';
 import { buildAgentWorkspacePath } from '@/lib/agent-runs/workspace-url';
+import { workLanguageInstruction } from '@/lib/ai/prompts/tasks/language';
 import { attachmentReadSchema, readChatAttachment } from '@/lib/server/chat-attachments';
 import { readChatEvidence, revalidateChatFindingEvidence } from '@/lib/server/chat-evidence';
 import { AGENT_ASSET_KINDS, assetRevision, verifiedQueryRevision, knowledgeSourceAgentAssetRef, verifiedQueryAgentAssetRef } from '@/lib/server/agent-assets';
@@ -28,8 +33,6 @@ import { attachmentQuerySchema, queryChatAttachments } from './chat-attachment-d
 import { chatActionFingerprint, chatCheckpoints, isCheckpointControl, publishProgressSchema } from './chat-checkpoints';
 
 const DEFAULT_APPEND_SEPARATOR = '\n\n';
-const DEFAULT_WORK_TITLE = 'Agent Run';
-const MAX_WORK_TITLE_LENGTH = 240;
 const MAX_SHORT_WORK_TITLE_LENGTH = 64;
 const WORK_CONTEXT_INSTRUCTION =
     'Call dory_create_work with an existing workId to continue a Run, or a stable externalSessionId to create or reuse one Run per external conversation. Include connectionId and the original userQuestion before SQL, SQL workspace, or saved-query tools. Read its semanticContext and open firstReadRef with dory_read_asset before planning new SQL, then pass the returned work.workId to later tools. Asset, Knowledge, and schema reads can run without a workId.';
@@ -254,7 +257,7 @@ export const finishWorkInputSchema = z
             .min(1)
             .max(100000)
             .optional()
-            .describe('Final answer in the user language. Required for a built-in chat Run; this exact text is saved and displayed.'),
+            .describe('Final answer in the response language specified for this conversation. Required for a built-in chat Run; this exact text is saved and displayed.'),
         report: z
             .object({
                 documentId: z.string().optional(),
@@ -640,12 +643,19 @@ function deriveWorkTitleFromQuestion(value: string) {
     return trimWorkTitle(title);
 }
 
-function normalizeWorkTitle(input: UnknownRecord) {
-    const candidates = [input.title, input.userQuestion, input.question, input.prompt];
-    const candidate = candidates.map(cleanWorkTitleText).find(Boolean);
-    const title = candidate ? deriveWorkTitleFromQuestion(candidate) : null;
-    if (!title) return null;
-    return title.length > MAX_WORK_TITLE_LENGTH ? `${title.slice(0, MAX_WORK_TITLE_LENGTH - 3)}...` : title;
+function normalizeWorkTitle(input: UnknownRecord, locale?: string | null) {
+    const explicitTitle = cleanWorkTitleText(input.title);
+    if (explicitTitle) return trimWorkTitle(explicitTitle);
+    const candidates = [input.userQuestion, input.question, input.prompt];
+    const rawQuestion = candidates.find((value): value is string => typeof value === 'string' && Boolean(value.trim()));
+    if (!rawQuestion || /^```[\s\S]*```$/.test(rawQuestion.trim())) return null;
+    const candidate = cleanWorkTitleText(rawQuestion);
+    if (!/\p{L}/u.test(candidate)) return null;
+    // Use the configured language when the question contains only identifiers or SQL.
+    if (/^(?:@\S+|[\w.]+)$/.test(candidate)) return null;
+    if (/^(?:select\s+(?:\*|\d|[\s\S]+?\s+from\s)|with\s+.+?\s+as\s*\(|insert\s+into\s|update\s+\S+\s+set\s|delete\s+from\s|(?:create|alter|drop)\s+table\s)/i.test(candidate))
+        return buildSqlFallbackName(candidate, locale);
+    return deriveWorkTitleFromQuestion(candidate);
 }
 
 function firstResultSet(output: ReadonlySqlExecutionOutput) {
@@ -714,7 +724,7 @@ function withOptionalWork(data: unknown, work: ResolvedMcpWork | null) {
 }
 
 function externalWorkMetadata(metadata: Record<string, unknown> | null | undefined) {
-    if (metadata && (['chatTurn', 'analysisScope', 'knowledgeScope'].some(key => Object.hasOwn(metadata, key)) || metadata.source === 'internal_chat')) {
+    if (metadata && (['chatTurn', 'analysisScope', 'knowledgeScope', 'defaultWorkTitle'].some(key => Object.hasOwn(metadata, key)) || metadata.source === 'internal_chat')) {
         throw new McpFacadeError('RESERVED_METADATA', 'Chat turn state and evidence registration are managed by the server.', { status: 403 });
     }
     return metadata ?? null;
@@ -1398,7 +1408,7 @@ async function savedQueriesFacade(ctx: ActionContext<WebActionServices>, rawInpu
 
 async function createWorkFacade(ctx: ActionContext<WebActionServices>, rawInput: unknown) {
     const input = createWorkInputSchema.parse(rawInput);
-    const title = normalizeWorkTitle(input) ?? DEFAULT_WORK_TITLE;
+    const title = normalizeWorkTitle(input, ctx.locale);
     const mode = input.knowledgeMode ?? (input.knowledgeModelId ? 'manual' : undefined);
     const requestedScope = mode ? { knowledgeMode: mode, knowledgeModelId: input.knowledgeModelId } : undefined;
     const canReadKnowledge =
@@ -1430,6 +1440,7 @@ async function createWorkFacade(ctx: ActionContext<WebActionServices>, rawInput:
         connectionId: input.connectionId ?? null,
         externalSessionId: input.externalSessionId ?? null,
         title,
+        defaultTitle: translate(normalizeLocale(ctx.locale), 'WorkDocuments.Works.Untitled'),
         metadata: requestedScope ? { ...metadata, knowledgeScope: requestedScope } : metadata,
     });
     const workspaceUrl = buildWorkspaceUrl(ctx, work);
@@ -1927,6 +1938,7 @@ async function finishWorkFacade(ctx: ActionContext<WebActionServices>, rawInput:
                         runId: run.workId,
                         requestId: turn.requestId,
                         scope,
+                        locale: normalizeLocale(ctx.locale),
                     })
                   : await saveWorkDraft(ctx.services.db, {
                         ...owner,
@@ -1937,6 +1949,7 @@ async function finishWorkFacade(ctx: ActionContext<WebActionServices>, rawInput:
                         runId: run.workId,
                         requestId: turn.requestId,
                         scope,
+                        locale: normalizeLocale(ctx.locale),
                     }));
         reportDocumentId = saved.id;
         reportRevision = saved.revision;
@@ -2091,7 +2104,7 @@ export function structuredMcpFacadeError(error: unknown) {
     };
 }
 
-export function getAgentExecutionTools(): McpFacadeTool[] {
+export function getAgentExecutionTools(locale?: Locale): McpFacadeTool[] {
     const tools: McpFacadeTool[] = [
         ...webActionRegistry
             .list()
@@ -2143,7 +2156,7 @@ export function getAgentExecutionTools(): McpFacadeTool[] {
             name: 'dory_create_work',
             title: 'Create Dory Work',
             description:
-                'Create or continue one Dory Agent Run before database analysis. To continue Chat or another Agent’s Run, pass its workId. Otherwise pass a stable externalSessionId to reuse one Run per external conversation, including retries and later turns. Without either ID, each call creates an independent Run. Pass connectionId and the original userQuestion, apply semanticContext, open firstReadRef and relevant knowledgeCandidates with dory_read_asset before planning new SQL, then pass work.workId to later tools. Use a short title based on the question.',
+                'Create or continue one Dory Agent Run before database analysis. To continue Chat or another Agent’s Run, pass its workId. Otherwise pass a stable externalSessionId to reuse one Run per external conversation, including retries and later turns. Without either ID, each call creates an independent Run. Pass connectionId and the original userQuestion, apply semanticContext, open firstReadRef and relevant knowledgeCandidates with dory_read_asset before planning new SQL, then pass work.workId to later tools. Use a short title based on the question. ' + (locale ? workLanguageInstruction(locale) : 'Use the language of the question. When its language is unclear, omit the title so Dory can name the Run using the user’s configured language.'),
             inputSchema: createWorkInputSchema,
             outputSchema: unknownObjectOutputSchema,
             annotations: {

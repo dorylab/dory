@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import type { AgentWorkSummary } from '@dory/shared/types/agent-work';
 import { useQuery } from '@tanstack/react-query';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 
 import { formatWorkValue } from '@/lib/work-documents/render';
 import { downloadShare, shareCsv, shareFilename } from '@/lib/work-documents/share';
@@ -25,6 +25,7 @@ const NO_OUTPUT = '__no_output__';
 export function WorkShareDialog({ work, onClose }: { work: AgentWorkSummary; onClose: () => void }) {
     const t = useTranslations('WorkDocuments.Works');
     const organizationId = useOrganizationId();
+    const locale = useLocale();
     const [selectedId, setSelectedId] = useState('');
     const [exporting, setExporting] = useState(false);
     const [exportError, setExportError] = useState(false);
@@ -32,7 +33,7 @@ export function WorkShareDialog({ work, onClose }: { work: AgentWorkSummary; onC
     const imageRef = useRef<HTMLDivElement>(null);
     const output = work.outputs.find(item => item.id === selectedId);
     const preview = useQuery({
-        queryKey: ['work-share-preview', organizationId, work.id, work.updatedAt, selectedId],
+        queryKey: ['work-share-preview', organizationId, work.id, work.updatedAt, selectedId, locale],
         enabled: Boolean(output?.available),
         staleTime: 0,
         gcTime: 0,

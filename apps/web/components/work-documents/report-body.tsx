@@ -9,7 +9,8 @@ import type { ReportCanvasBlock } from '@dory/shared/types/report-workspace';
 import type { WorkDocumentContent, WorkEvidence, WorkVisual } from '@dory/shared/types/work-document';
 import { flexRender, getCoreRowModel, getFilteredRowModel, getPaginationRowModel, getSortedRowModel, useReactTable, type SortingState } from '@tanstack/react-table';
 import { Pencil } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { normalizeLocale } from '@dory/i18n/locale-storage';
+import { useLocale, useTranslations } from 'next-intl';
 
 import { reportMetrics } from '@/lib/work-documents/format';
 import { escapeHtml, formatWorkValue, renderWorkMarkdown } from '@/lib/work-documents/render';
@@ -223,6 +224,7 @@ export function ReportBody({
     onEditComponent?: (id: string) => void;
 }) {
     const evidenceT = useTranslations('WorkDocuments.Evidence');
+    const locale = normalizeLocale(useLocale());
     const labels = (html: string) =>
         html.replace(/(<a\b[^>]*data-evidence-group="([^"]+)"[^>]*>)[\s\S]*?<\/a>/g, (_match, opening: string, id: string) => {
             const count = content.evidenceGroups?.find(group => group.id === id)?.references.length ?? 0;
@@ -238,7 +240,7 @@ export function ReportBody({
         }
     };
     if (!content.format && !onOpenSql)
-        return <div data-testid="work-markdown" className="report-prose" onClick={groupClick} dangerouslySetInnerHTML={{ __html: labels(renderWorkMarkdown(content)) }} />;
+        return <div data-testid="work-markdown" className="report-prose" onClick={groupClick} dangerouslySetInnerHTML={{ __html: labels(renderWorkMarkdown(content, true, undefined, locale)) }} />;
     let prepared: WorkDocumentContent;
     try {
         prepared = resolvedReport(content);
@@ -260,7 +262,7 @@ export function ReportBody({
     let offset = 0;
     const sections: React.ReactNode[] = [];
     const renderProse = (body: string, key: number) => (
-        <div key={`prose-${key}`} className="report-prose" dangerouslySetInnerHTML={{ __html: labels(renderWorkMarkdown({ ...prepared, format: undefined, markdown: body })) }} />
+        <div key={`prose-${key}`} className="report-prose" dangerouslySetInnerHTML={{ __html: labels(renderWorkMarkdown({ ...prepared, format: undefined, markdown: body }, true, undefined, locale)) }} />
     );
     const headings = onOpenSql ? reportOutline(editable.body!, prepared.visuals).filter(node => node.kind === 'section' && node.id !== 'root') : [];
     const headingBlocks = onOpenSql ? canvasBlocks(editable).filter(block => block.kind === 'section') : [];
@@ -332,12 +334,13 @@ export function ReportBlockView({
     definitions?: string;
 }) {
     const t = useTranslations('WorkDocuments.Evidence');
+    const locale = normalizeLocale(useLocale());
     if (block.visualId) {
         const visual = content.visuals.find(item => item.id === block.visualId);
         const evidence = content.evidence.find(item => item.artifactId === visual?.evidenceId);
         return visual && evidence ? <ReportVisual visual={visual} evidence={evidence} compact /> : <p role="alert">{t('Unavailable')}</p>;
     }
-    const html = renderWorkMarkdown({ ...content, format: undefined, markdown: `${block.source}\n\n${definitions}` }).replace(
+    const html = renderWorkMarkdown({ ...content, format: undefined, markdown: `${block.source}\n\n${definitions}` }, true, undefined, locale).replace(
         /(<a\b[^>]*data-evidence-group="([^"]+)"[^>]*>)[\s\S]*?<\/a>/g,
         (_match, opening: string, id: string) =>
             `${opening}${escapeHtml(t('ViewEvidence', { count: content.evidenceGroups?.find(group => group.id === id)?.references.length ?? 0 }))}</a>`,

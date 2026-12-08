@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { getAppBootstrapState } from '@/lib/server/app-bootstrap';
 import SWRConfigWrapper from '@/components/@dory/ui/swr-config-wrapper';
 import QueryClientWrapper from '@/components/@dory/ui/query-client-wrapper/query-client-wrapper';
+import { UserLocaleSync } from '@/components/user-locale-sync';
 import { SessionRecoverySync } from '@/components/session-recovery-sync';
 
 export default async function AppRootLayout({ children }: { children: React.ReactNode }) {
@@ -11,6 +12,7 @@ export default async function AppRootLayout({ children }: { children: React.Reac
     return (
         <SWRConfigWrapper>
             <QueryClientWrapper>
+                <UserLocaleSync userId={bootstrap.session.user.id} />
                 <SessionRecoverySync
                     initialUserId={bootstrap.session.user.id}
                     initialActiveOrganizationId={bootstrap.activeOrganizationId}

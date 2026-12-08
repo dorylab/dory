@@ -174,6 +174,7 @@ const executeAction = defineWebAction({
                 sessionId,
                 ctx.signal ?? ctx.services.req?.signal,
                 input.workingDraft ? 'report-workspace' : 'sql-console',
+                ctx.locale,
             );
             return remember({
                 sessionId,

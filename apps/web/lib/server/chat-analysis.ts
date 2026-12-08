@@ -46,7 +46,7 @@ export function createChatAnalysis(options: {
     progressCheckpoints?: boolean;
     resolveWork: () => ReturnType<DBService['works']['startChatTurn']>;
 }) {
-    const definitions = getAgentExecutionTools();
+    const definitions = getAgentExecutionTools(options.locale);
     const selectedIds = options.analysisScope?.connectionIds;
     const scopedConnection = selectedIds ? null : options.connectionId;
     let contextPromise: Promise<ActionContext<WebActionServices>> | undefined;

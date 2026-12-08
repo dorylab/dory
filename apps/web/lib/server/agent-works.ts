@@ -1,10 +1,12 @@
+import { routing, type Locale } from '@dory/i18n/routing';
+import { translate } from '@dory/i18n/translate';
 import type { DBService } from '@dory/database';
 import type { ChatSessionRecord } from '@dory/shared';
 import type { AgentWorkOutput, AgentWorkSummary } from '@dory/shared/types/agent-work';
 
 import { workCounts, workStatus } from '@/lib/work-documents/work-summary';
 
-export async function listAgentWorks(db: DBService, owner: { organizationId: string; userId: string }, sessions: ChatSessionRecord[]): Promise<AgentWorkSummary[]> {
+export async function listAgentWorks(db: DBService, owner: { organizationId: string; userId: string }, sessions: ChatSessionRecord[], locale: Locale = routing.defaultLocale): Promise<AgentWorkSummary[]> {
     const sources = await db.chat.listWorkSources(
         owner,
         sessions.map(session => session.id),
@@ -60,7 +62,7 @@ export async function listAgentWorks(db: DBService, owner: { organizationId: str
                     const id = `${message.id}:${chart.toolCallId}`;
                     outputs.set(id, {
                         id,
-                        title: chart.title || 'Chart',
+                        title: chart.title || translate(locale, 'WorkDocuments.Works.Types.chart'),
                         type: 'chart',
                         available: true,
                         origin: { kind: 'message', messageId: message.id, toolCallId: chart.toolCallId },

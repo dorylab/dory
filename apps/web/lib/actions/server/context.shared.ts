@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 import { after } from 'next/server';
 import { randomUUID } from 'node:crypto';
 
+import { normalizeLocale } from '@dory/i18n/locale-storage';
 import { getDBService } from '@dory/database';
 import type { ActionActorType, ActionContext } from '@dory/actions';
 import { X_CONNECTION_ID_KEY } from '@/app/config/app';
@@ -87,7 +88,7 @@ export async function createMcpActionContextFromAuth(context: McpAuthContext): P
             },
         },
         runtime: getRuntimeForServer(),
-        locale: null,
+        locale: normalizeLocale(await db.userPreferences.getLocale(context.userId)),
         currentConnectionId: null,
         requestId: randomUUID(),
         audit: createWebActionAuditSink(db),
