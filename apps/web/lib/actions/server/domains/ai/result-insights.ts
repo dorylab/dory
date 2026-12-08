@@ -1,3 +1,5 @@
+import { translate } from '@dory/i18n/translate';
+import { normalizeLocale } from '@dory/i18n/locale-storage';
 import { createHash } from 'node:crypto';
 import { actionKnowledgeScope, loadWorkbenchKnowledge, usedKnowledgeCitations, workbenchKnowledgePrompt } from '@/lib/server/workbench-knowledge';
 import { z } from 'zod';
@@ -106,7 +108,7 @@ async function runResultInsightsAction(ctx: AiActionContext, payload: Record<str
             .update(JSON.stringify([ctx.organizationId, ctx.userId, connectionId, ctx.locale, requestFacts, evidence]))
             .digest('hex');
         if (revision === knownRevision) return { unchanged: true, revision };
-        const locale = ctx.locale ?? (typeof payload.locale === 'string' ? payload.locale : null) ?? 'en';
+        const locale = normalizeLocale(ctx.locale ?? (typeof payload.locale === 'string' ? payload.locale : null));
         const { runLLMJson } = await import('@/lib/copilot/action/server/llm-json');
         const result = await runLLMJson({
             prompt: buildResultInsightsPrompt({ payload: requestFacts, locale }) + workbenchKnowledgePrompt(evidence, 'insight'),
@@ -157,8 +159,8 @@ async function runResultInsightsAction(ctx: AiActionContext, payload: Record<str
             followupQuestion: knowledgeCitations.length ? result.followupQuestion : undefined,
             knowledgeCitations,
             quickSummary: result.quickSummary ?? {
-                title: primaryInsight ?? 'Analysis',
-                subtitle: hasRowCountSummary(payload.summary) ? `${payload.summary.rowCount.toLocaleString()} rows` : undefined,
+                title: primaryInsight ?? translate(locale, 'SqlConsole.Insights.Title'),
+                subtitle: hasRowCountSummary(payload.summary) ? translate(locale, 'Artifacts.Rows', { count: payload.summary.rowCount }) : undefined,
             },
             analysisState: result.analysisState,
             primaryInsight,

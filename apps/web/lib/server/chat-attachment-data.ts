@@ -129,6 +129,7 @@ export async function queryChatAttachments(
             data.tables.map(table => ({ attachmentId: data.attachmentId, filename: data.filename, sha256: data.sha256, table: table.name, sheet: table.sheet })),
         ),
     };
+    const title = namer ? namer.fallback(input.sql) : buildSqlFallbackName(input.sql, await db.userPreferences.getLocale(owner.userId));
     const persisted = await db.resultSets.persistQueryResultSet({
         ...owner,
         workId,
@@ -145,7 +146,7 @@ export async function queryChatAttachments(
             sqlText: input.sql,
             status: 'success',
             sqlOp: 'select',
-            title: namer?.fallback(input.sql) ?? buildSqlFallbackName(input.sql),
+            title,
             namingSource: 'rule',
             columns: result.columns,
             rowCount: result.rows.length,
@@ -195,6 +196,7 @@ export async function runReportAttachments(
     sessionId: string,
     signal?: AbortSignal,
     resultSource = 'sql-console',
+    locale?: string | null,
 ) {
     const tables = await prepareReportAttachments(db, owner, source, signal);
     const result = await queryAttachmentTables(tables, sql, signal);
@@ -213,7 +215,7 @@ export async function runReportAttachments(
             sqlText: sql,
             status: 'success',
             sqlOp: 'select',
-            title: buildSqlFallbackName(sql),
+            title: buildSqlFallbackName(sql, locale),
             columns: result.columns,
             rowCount: result.rows.length,
             limited: result.limited,

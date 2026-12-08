@@ -5640,6 +5640,12 @@
         "Save": "Guardar"
     },
     "WorkDocuments": {
+        "ExportLabels": {
+            "Sources": "Fuentes",
+            "NoPlottableValues": "No hay valores para graficar",
+            "SnapshotCsv": "Instantánea CSV",
+            "SavedRows": "{count, plural, one {# fila guardada} other {# filas guardadas}}"
+        },
         "ModelPicker": "Modelo de IA",
         "FollowModel": "Usar el predeterminado",
         "FollowModelNamed": "Predeterminado · {model}",

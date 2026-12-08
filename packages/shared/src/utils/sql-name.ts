@@ -204,5 +204,8 @@ export function buildSqlFallbackName(sql: string, locale?: string | null): strin
     const grouped = all.some((_token, index) => keyword(index, 'group') && keyword(index + 1, 'by'));
     const detail = operation === 'select' ? (grouped ? labels.summary : count ? labels.count : labels.list) : (labels[operation as keyof typeof labels] ?? labels.query);
     if (!subject) return cleanSqlName(operation === 'select' ? `SQL ${grouped ? labels.summary : count ? labels.count : labels.query}` : `SQL ${detail}`);
-    return cleanSqlName(language === 'zh' || language === 'ja' ? `${subject}${detail}` : operation === 'select' ? `${subject} ${detail}` : `${detail} ${subject}`);
+    const separator = language === 'zh' || language === 'ja' ? '' : ' ';
+    const subjectLimit = 40 - Array.from(detail + separator).length;
+    const shortSubject = Array.from(subject).slice(0, subjectLimit).join('').trimEnd();
+    return cleanSqlName(operation === 'select' || !separator ? `${shortSubject}${separator}${detail}` : `${detail} ${shortSubject}`);
 }

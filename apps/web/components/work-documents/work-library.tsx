@@ -44,7 +44,7 @@ export function WorkLibrary() {
         enabled: checkEmptyLibrary,
     });
     const firstReport = !hasSearch && (archiveState === 'all' || (checkEmptyLibrary && library.isSuccess && !library.data.documents.length));
-    const sources = useQuery({ queryKey: ['data-agent', organization], queryFn: () => workRequest<{ connections: Array<{ id: string; name: string }> }>('/api/data-agent') });
+    const sources = useQuery({ queryKey: ['data-agent', organization, locale], queryFn: () => workRequest<{ connections: Array<{ id: string; name: string }> }>('/api/data-agent') });
     const refresh = async (documentId: string) => {
         await Promise.all([
             client.invalidateQueries({ queryKey: ['work-documents', organization] }),

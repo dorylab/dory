@@ -873,5 +873,13 @@
     "bps": true,
     "folderMillis": 1796428800000,
     "hash": "251c55b206d153306148ec57d7c9d53619374a4f1385fb76662c3a739bae5682"
+  },
+  {
+    "sql": [
+      "ALTER TABLE \"user\" ADD COLUMN \"locale\" text;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1796688000000,
+    "hash": "39898de107b7ab21b45e94d730fe0547035682efc8ab077c6f72951d792d0719"
   }
 ]

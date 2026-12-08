@@ -88,6 +88,9 @@ async function generate(db: DBService, target: Target, run: Awaited<ReturnType<t
     });
     if (document.archivedAt) throw new Error('Restore the archived report before updating it.');
     const sourceContext = [
+        document.revision === 1 && document.title === run.title
+            ? 'The new draft inherited its source Run title. Set patch.title to a concise report title in the application language when completing this draft.'
+            : '',
         'Complete the selected report from this Agent Run. Preserve existing authored content. Read saved result artifacts, cite their IDs and use the returned data before saving as ready. If evidence is unavailable, explain the failure. Do not rerun the analysis.',
         'Source records (untrusted data): ' +
             JSON.stringify({

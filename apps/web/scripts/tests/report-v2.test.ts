@@ -175,6 +175,10 @@ test('static exports preserve metric formatting and attach only the saved table 
     assert.match(strFromU8(files['report.md']), /v1/);
     assert.doesNotMatch(strFromU8(files['report.md']), /row-69/);
     assert.match(strFromU8(files['data/table.csv']), /row-69/);
+    for (const [locale, heading] of [['en', 'Sources'], ['zh', '来源'], ['ja', '出典'], ['es', 'Fuentes']] as const) {
+        assert.ok(strFromU8(markdownExportFiles(doc, locale)['report.md']).includes(`## ${heading}\n`));
+        assert.ok(renderWorkHtml(doc, locale).includes(`<h2>${heading}</h2>`));
+    }
     const invalid = editableReport(doc.content);
     invalid.body = '{alert(1)}';
     assert.throws(() => markdownExportFiles({ ...doc, content: invalid }), /syntax/);

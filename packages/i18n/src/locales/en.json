@@ -5648,6 +5648,12 @@
         "Save": "Save"
     },
     "WorkDocuments": {
+        "ExportLabels": {
+            "Sources": "Sources",
+            "NoPlottableValues": "No plottable values",
+            "SnapshotCsv": "Snapshot CSV",
+            "SavedRows": "{count, plural, one {# saved row} other {# saved rows}}"
+        },
         "ModelPicker": "AI model",
         "FollowModel": "Follow default",
         "FollowModelNamed": "Default · {model}",

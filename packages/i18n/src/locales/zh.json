@@ -5652,6 +5652,12 @@
         "Save": "保存"
     },
     "WorkDocuments": {
+        "ExportLabels": {
+            "Sources": "来源",
+            "NoPlottableValues": "无可绘制的数据",
+            "SnapshotCsv": "快照 CSV",
+            "SavedRows": "已保存 {count, number} 行"
+        },
         "ModelPicker": "AI 模型",
         "FollowModel": "跟随默认",
         "FollowModelNamed": "默认 · {model}",

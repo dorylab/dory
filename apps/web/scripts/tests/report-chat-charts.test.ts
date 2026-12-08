@@ -15,6 +15,8 @@ test('only unambiguous completed chart outputs become report visuals', () => {
     const converted = resolveReportChatCharts(body, [], [output(chart)], false);
     assert.match(converted.body, /^!\[Chart\]\(dory:\/\/visual\/chat-chart-/);
     assert.match(converted.body, /```\n!\[Chart\]\(dory:\/\/chart\/call-1\)\n```/);
+    const untitled = resolveReportChatCharts(body, [], [output({ ...chart, title: undefined })], false, [], 'ja');
+    assert.equal(untitled.visuals[0].title, 'グラフ');
     assert.equal(converted.visuals[0].evidenceId, 'orders');
     assert.equal(resolveReportChatCharts(body, [], [output(chart), output({ ...chart, source: { artifactId: 'other' } })], false).body, body);
     assert.equal(resolveReportChatCharts(body, [], [output({ ...chart, dataState: 'missing' })], false).body, body);

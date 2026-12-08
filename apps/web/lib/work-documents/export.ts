@@ -1,3 +1,5 @@
+import { routing, type Locale } from '@dory/i18n/routing';
+import { translate } from '@dory/i18n/translate';
 import type { WorkDocumentView } from '@dory/shared/types/work-document';
 import { strToU8, zipSync } from 'fflate';
 import { Marked, type Token } from 'marked';
@@ -6,7 +8,7 @@ import { reportMetrics } from './format';
 import { escapeHtml, formatWorkValue, reportPresentation, workChartSvg } from './render';
 import { editableReport, parseReport, resolvedReport } from './report-core';
 
-export function markdownExportFiles(document: WorkDocumentView): Record<string, Uint8Array> {
+export function markdownExportFiles(document: WorkDocumentView, locale: Locale = routing.defaultLocale): Record<string, Uint8Array> {
     document = { ...document, content: reportPresentation(document.content, document.title) };
     const files: Record<string, Uint8Array> = {};
     const parser = new Marked({ gfm: true });
@@ -21,7 +23,7 @@ export function markdownExportFiles(document: WorkDocumentView): Record<string, 
             if (!visual || !evidence) throw new Error('Missing exported visual evidence.');
             if (visual.type === 'chart') {
                 const path = `assets/${visual.id}.svg`;
-                files[path] = strToU8(workChartSvg(visual, evidence));
+                files[path] = strToU8(workChartSvg(visual, evidence, locale));
                 return `![${cell(visual.title)}](${path})`;
             }
             if (visual.type === 'metric')
@@ -35,7 +37,7 @@ export function markdownExportFiles(document: WorkDocumentView): Record<string, 
                     '| ' + evidence.columns.map(cell).join(' | ') + ' |',
                     '| ' + evidence.columns.map(() => '---').join(' | ') + ' |',
                     ...evidence.rows.slice(0, 50).map(row => '| ' + evidence.columns.map(column => cell(row[column])).join(' | ') + ' |'),
-                ].join('\n') + `\n\n[Snapshot CSV](${csvPath}) · ${evidence.rows.length} saved rows${evidence.truncated ? ' · Data subset / 数据子集' : ''}`
+                ].join('\n') + `\n\n[${translate(locale, 'WorkDocuments.ExportLabels.SnapshotCsv')}](${csvPath}) · ${translate(locale, 'WorkDocuments.ExportLabels.SavedRows', { count: evidence.rows.length })}${evidence.truncated ? ` · ${translate(locale, 'WorkDocuments.Preview')}` : ''}`
             );
         }
         if (token.type === 'link' && token.href.startsWith('dory://evidence/')) {
@@ -85,15 +87,15 @@ export function markdownExportFiles(document: WorkDocumentView): Record<string, 
     };
     const markdown = parser.lexer(document.content.markdown).map(transform).join('');
     const sources = document.content.evidence
-        .map((e, index) => `${index + 1}. ${cell(e.connectionName ?? e.connectionId)} — ${cell(e.title)} — ${e.capturedAt}${e.truncated ? ' (Preview / 数据预览)' : ''}`)
+        .map((e, index) => `${index + 1}. ${cell(e.connectionName ?? e.connectionId)} — ${cell(e.title)} — ${e.capturedAt}${e.truncated ? ` (${translate(locale, 'WorkDocuments.Preview')})` : ''}`)
         .join('\n');
     files['report.md'] = strToU8(
-        `# ${cell(document.title)}\n\nv${document.version ?? document.revision} · ${document.updatedAt}\n\n${markdown}\n\n## Sources / 来源\n\n${sources}\n`,
+        `# ${cell(document.title)}\n\nv${document.version ?? document.revision} · ${document.updatedAt}\n\n${markdown}\n\n## ${translate(locale, 'WorkDocuments.ExportLabels.Sources')}\n\n${sources}\n`,
     );
     return files;
 }
-export function exportMarkdownZip(document: WorkDocumentView): Uint8Array {
-    return zipSync(markdownExportFiles(document));
+export function exportMarkdownZip(document: WorkDocumentView, locale: Locale = routing.defaultLocale): Uint8Array {
+    return zipSync(markdownExportFiles(document, locale));
 }
 
 export function snapshotCsv(evidence: WorkDocumentView['content']['evidence'][number]) {

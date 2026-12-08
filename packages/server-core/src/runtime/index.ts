@@ -1,3 +1,5 @@
+import { normalizeLocale } from '@dory/i18n/locale-storage';
+import type { Locale } from '@dory/i18n/routing';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -181,6 +183,7 @@ export async function bootstrapDoryRuntime(options: BootstrapDoryRuntimeOptions 
 }
 
 export function createHeadlessActionContext(input: {
+    locale?: Locale;
     db: DBService;
     auth: DoryMcpAuthContext;
     requestOrigin?: string | null;
@@ -201,7 +204,7 @@ export function createHeadlessActionContext(input: {
             },
         },
         runtime: 'headless',
-        locale: null,
+        locale: normalizeLocale(input.locale),
         currentConnectionId: null,
         requestId: randomUUID(),
         audit: createWebActionAuditSink(input.db),
@@ -236,7 +239,7 @@ export async function createHeadlessUserActionContext(input: {
             id: input.userId,
         },
         runtime: 'headless',
-        locale: null,
+        locale: normalizeLocale(await input.db.userPreferences.getLocale(input.userId)),
         currentConnectionId: null,
         requestId: randomUUID(),
         audit: createWebActionAuditSink(input.db),
