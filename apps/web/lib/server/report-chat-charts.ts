@@ -1,3 +1,5 @@
+import { routing, type Locale } from '@dory/i18n/routing';
+import { translate } from '@dory/i18n/translate';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { buildResultAutoChartProfile, RESULT_AUTO_CHART_NONE_VALUE, toChartResultPart } from '@dory/analysis/core/result-chart-profile';
@@ -65,7 +67,7 @@ export function reportChatChartAxes(source: ChatChart, evidence: WorkEvidence): 
 }
 
 /** Convert only complete chart tool results from this conversation, never copied preview rows. */
-export function resolveReportChatCharts(body: string, visuals: WorkVisual[], messages: readonly unknown[], mdx: boolean, evidence: WorkEvidence[] = []) {
+export function resolveReportChatCharts(body: string, visuals: WorkVisual[], messages: readonly unknown[], mdx: boolean, evidence: WorkEvidence[] = [], locale: Locale = routing.defaultLocale) {
     // Persisted metadata is also applied to repeated model-history copies of the same tool output.
     const overrides = new Map<string, unknown>();
     for (const value of messages) {
@@ -94,7 +96,7 @@ export function resolveReportChatCharts(body: string, visuals: WorkVisual[], mes
             const visual = workVisualSchema.safeParse({
                 id,
                 type: 'chart',
-                title: (chart.title || 'Chart').slice(0, 300),
+                title: (chart.title || visuals.find(visual => visual.id === id)?.title || translate(locale, 'WorkDocuments.Works.Types.chart')).slice(0, 300),
                 evidenceId: chart.source.artifactId,
                 chart: { type: chart.chartType, xKey, yKeys, ...(chart.options ? { options: chart.options } : {}) },
             });
@@ -136,7 +138,7 @@ export function resolveReportChatCharts(body: string, visuals: WorkVisual[], mes
             if (existing && !sameVisual(existing, converted)) return line;
             resolved.set(visual.id, existing ?? converted);
             charts.set(visual.id, source);
-            return mdx ? `<Chart source="${visual.id}" />` : `![Chart](dory://visual/${visual.id})`;
+            return mdx ? `<Chart source="${visual.id}" />` : `![${translate(locale, 'WorkDocuments.Works.Types.chart')}](dory://visual/${visual.id})`;
         })
         .join('\n');
     return { body: result, visuals: [...resolved.values()], charts };

@@ -9,6 +9,7 @@ import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { canReadWorkspace, resolveOrganizationAccess } from '@/lib/server/authz';
 import { parseWorkRevision } from '@/lib/work-documents/revision';
+import { getApiLocale } from '@/app/api/utils/i18n';
 import { workDraftSchema } from '@/lib/work-documents/schema';
 
 import { getRunReportStatus, startRunReport } from './run-report-generation';
@@ -116,13 +117,14 @@ export async function dataAgentHttp(req: NextRequest) {
         if (view === 'ai-models') {
             return Response.json(await listWorkModels(db, organizationId, userId));
         }
-        const [connections, models, sessions] = await Promise.all([
+        const [connections, models, sessions, locale] = await Promise.all([
             access?.permissions.connection.read ? db.connections.list(organizationId) : Promise.resolve([]),
             db.knowledge.listModels({ organizationId }),
             db.chat.listSessions({ organizationId, userId, type: 'global', includeArchived: false }),
+            getApiLocale(),
         ]);
         return Response.json({
-            works: await listAgentWorks(db, { organizationId, userId }, sessions),
+            works: await listAgentWorks(db, { organizationId, userId }, sessions, locale),
             connections: connections.map(item => ({ id: item.connection.id, name: item.connection.name, type: item.connection.type, defaultDatabase: item.connection.database })),
             models: models.map(model => ({ id: model.id, name: model.name, connectionIds: model.dataSources.map(source => source.connectionId) })),
             sessions: sessions.map(item => ({

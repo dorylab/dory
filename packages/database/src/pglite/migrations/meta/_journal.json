@@ -407,6 +407,13 @@
             "when": 1796428800000,
             "tag": "0058_work_provider_models",
             "breakpoints": true
+        },
+        {
+            "idx": 58,
+            "version": "7",
+            "when": 1796688000000,
+            "tag": "0059_user_locale",
+            "breakpoints": true
         }
     ]
 }

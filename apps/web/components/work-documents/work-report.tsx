@@ -8,7 +8,8 @@ import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFoo
 import { Button } from '@/registry/new-york-v4/ui/button';
 import type { WorkDocumentView } from '@dory/shared/types/work-document';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useTranslations } from 'next-intl';
+import { normalizeLocale } from '@dory/i18n/locale-storage';
+import { useLocale, useTranslations } from 'next-intl';
 import { createSerializer, parseAsInteger, parseAsString, useQueryState, useQueryStates } from 'nuqs';
 import { toast } from 'sonner';
 
@@ -56,6 +57,7 @@ export function WorkReport({
     onEditingChange?: (editing: boolean) => void;
 }) {
     const { organization } = useParams<{ organization: string }>();
+    const locale = normalizeLocale(useLocale());
     const t = useTranslations('WorkDocuments');
     const reportT = useTranslations('WorkDocuments.Report');
     const evidenceT = useTranslations('WorkDocuments.Evidence');
@@ -389,7 +391,7 @@ export function WorkReport({
         if (viewUnavailable || !snapshot) return;
         let html: string;
         try {
-            html = renderWorkHtml(snapshot);
+            html = renderWorkHtml(snapshot, locale);
             if (format === 'pdf') {
                 const frame = window.document.createElement('iframe');
                 frame.style.cssText = 'position:fixed;width:0;height:0;border:0';
@@ -404,7 +406,7 @@ export function WorkReport({
             } else {
                 const bytes =
                     format === 'markdown'
-                        ? (await import('@/lib/work-documents/export')).exportMarkdownZip(snapshot)
+                        ? (await import('@/lib/work-documents/export')).exportMarkdownZip(snapshot, locale)
                         : format === 'mdx'
                           ? (await import('@/lib/work-documents/export')).exportDoryMdxZip(snapshot)
                           : null;

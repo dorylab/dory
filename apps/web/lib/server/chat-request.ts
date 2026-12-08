@@ -56,7 +56,8 @@ import { recordSemanticModelUsage, resolveSemanticModelContext } from '@/lib/ser
 import { toPromptContext } from '@/app/(app)/[organization]/[connectionId]/chatbot/copilot/copilot-envelope';
 import type { CopilotEnvelopeV1 } from '@/app/(app)/[organization]/[connectionId]/chatbot/copilot/types/copilot-envelope';
 import { createChartBuilderTool } from '@/app/api/chat/tools/chart-builder';
-import { buildUserLanguageInstruction, extractMessageText, normalizeMessage } from '@/app/api/chat/utils';
+import { getPromptLanguageLine, workLanguageInstruction } from '@/lib/ai/prompts/tasks/language';
+import { extractMessageText, normalizeMessage } from '@/app/api/chat/utils';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
 
 import { definitionQuestion, reviewKnowledgeDefinitions } from './knowledge-definition-review';
@@ -393,7 +394,7 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
 
     if (!runReport && db && userId && organizationId && chatId && analysisScope && currentUserText) {
         const titleDb = db;
-        const titleInput = { organizationId, userId, sessionId: chatId, prompt: currentUserText, req };
+        const titleInput = { organizationId, userId, sessionId: chatId, prompt: currentUserText, locale, req };
         after(() => generateAgentWorkTitle(titleDb, titleInput));
     }
 
@@ -532,6 +533,7 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
                       userId,
                       organizationId,
                       chatId,
+                      locale,
                       creationKey: reportCreationKey,
                       requireReport: contextInput.outputIntent === 'report',
                       requireUpdate: requireReportUpdate,
@@ -596,9 +598,10 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
                       ...reportEvidenceIds,
                   ])
                 : '';
+        const responseLanguage = isWork && !runReport ? workLanguageInstruction(locale) : getPromptLanguageLine(locale);
         const agentContext = await buildDoryAgentContext({
             baseSystem: compiledSystem ?? '',
-            userLanguageInstruction: buildUserLanguageInstruction(currentUserText, locale),
+            userLanguageInstruction: responseLanguage,
             userId,
             organizationId,
             connectionId,
@@ -642,7 +645,7 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
                 ? 'Knowledge documents and verified queries are disabled. Selected database connections remain available. Resolve identifiers, amounts and dates through the selected database tools. If a lookup fails, report exactly what could be verified. Never fill a missing database result from memory or public sources.'
                 : null,
             analysis
-                ? 'Answer ordinary analysis, existing query result explanations, Knowledge questions and clarification requests directly in the user language. Do not save Findings unless the user explicitly requests saved conclusions. Reports use their own saving workflow and need no extra Findings. Only for explicitly requested saved conclusions, call finishAnalysis once with structured findings and finalAnswer, citing verified Artifact IDs. On a Findings save failure, do not retry Findings in this turn; provide the analysis and explain that saving failed. Report validation or version conflicts follow the report recovery instructions; read the current draft and correct the patch before retrying. Never claim a failed save succeeded. If applicable definitions conflict in a way that changes the answer, cite them and ask which one to use before dependent SQL.'
+                ? 'Answer ordinary analysis, existing query result explanations, Knowledge questions and clarification requests directly using the response language specified above. Do not save Findings unless the user explicitly requests saved conclusions. Reports use their own saving workflow and need no extra Findings. Only for explicitly requested saved conclusions, call finishAnalysis once with structured findings and finalAnswer, citing verified Artifact IDs. On a Findings save failure, do not retry Findings in this turn; provide the analysis and explain that saving failed. Report validation or version conflicts follow the report recovery instructions; read the current draft and correct the patch before retrying. Never claim a failed save succeeded. If applicable definitions conflict in a way that changes the answer, cite them and ask which one to use before dependent SQL.'
                 : null,
         ]
             .filter(Boolean)
@@ -750,7 +753,7 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
                     (
                         await generateText({
                             model,
-                            instructions,
+                            instructions: `${instructions}\n${responseLanguage}`,
                             prompt,
                             abortSignal: req.signal,
                             headers: localCodexHeaders ?? undefined,

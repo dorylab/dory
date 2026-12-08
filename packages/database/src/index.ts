@@ -1,3 +1,4 @@
+import { userPreferences } from './postgres/impl/user-preferences';
 import { PostgresSqlNamingRepository } from './postgres/impl/sql-naming';
 import { PostgresWorkDocumentsRepository } from './postgres/impl/work-documents';
 import { getDatabaseProvider } from './provider';
@@ -29,6 +30,7 @@ import type { AiUsageRepository } from '@dory/shared';
  * Service bundle for Postgres
  */
 export type PostgresDBService = {
+    userPreferences: typeof userPreferences;
     sqlNaming: PostgresSqlNamingRepository;
     tabState: PostgresTabStateRepository;
     chat: PostgresChatRepository;
@@ -139,6 +141,7 @@ export async function getDBService(): Promise<DBService> {
             await knowledgeRepo.init();
 
             instance = {
+                userPreferences,
                 sqlNaming,
                 tabState: tabStateRepo,
                 chat: chatRepo,

@@ -11,7 +11,7 @@ import type { AnalysisScope, WorkDocumentSummary, WorkDocumentView } from '@dory
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UIMessage } from 'ai';
 import { ListTree, Sparkles } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { parseAsArrayOf, parseAsInteger, parseAsJson, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs';
 
 import { getChatCompletion } from '@/lib/ai/chat-response-state';
@@ -58,6 +58,7 @@ function sessionScope(session?: AgentSession): AnalysisScope {
 
 export function DataAgent() {
     const { organization } = useParams<{ organization: string }>();
+    const locale = useLocale();
     const t = useTranslations('WorkDocuments');
     const [state, setState] = useQueryStates({
         handoff: parseAsString,
@@ -94,7 +95,7 @@ export function DataAgent() {
     const chats = useRef(new Map<string, Chat<UIMessage>>());
     const [sharing, setSharing] = useState(false);
     const options = useQuery({
-        queryKey: ['data-agent', organization],
+        queryKey: ['data-agent', organization, locale],
         queryFn: () => workRequest<Options>('/api/data-agent'),
         refetchInterval: query => (busy || query.state.data?.works?.some(work => work.status === 'running' || work.titlePending) ? 1500 : false),
     });

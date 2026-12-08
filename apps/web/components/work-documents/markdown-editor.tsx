@@ -6,7 +6,8 @@ import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from '@tiptap/markdown';
 import { TableKit } from '@tiptap/extension-table';
 import Image from '@tiptap/extension-image';
-import { useTranslations } from 'next-intl';
+import { normalizeLocale } from '@dory/i18n/locale-storage';
+import { useLocale, useTranslations } from 'next-intl';
 import dynamic from 'next/dynamic';
 import { GripVertical, Trash2 } from 'lucide-react';
 import type { WorkDocumentContent } from '@dory/shared/types/work-document';
@@ -19,6 +20,7 @@ const SourceEditor = dynamic(() => import('./source-editor'), { ssr: false });
 const VisualContext = createContext<{ content: WorkDocumentContent; onEvidence: (id: string) => void } | null>(null);
 function VisualNode({ node, deleteNode, selected }: NodeViewProps) {
     const context = useContext(VisualContext)!;
+    const locale = normalizeLocale(useLocale());
     const t = useTranslations('WorkDocuments');
     const id = String(node.attrs.src ?? '').replace('dory://visual/', '');
     const visual = context.content.visuals.find(item => item.id === id);
@@ -39,7 +41,7 @@ function VisualNode({ node, deleteNode, selected }: NodeViewProps) {
                 </Button>
             </div>
             {visual && evidence ? (
-                <div dangerouslySetInnerHTML={{ __html: workVisualHtml(visual, evidence) }} />
+                <div dangerouslySetInnerHTML={{ __html: workVisualHtml(visual, evidence, true, locale) }} />
             ) : (
                 <p role="alert">
                     {t('InvalidReference')}: {id}

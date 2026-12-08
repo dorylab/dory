@@ -1,5 +1,6 @@
 // ai/compile-system.ts
 
+import { getPromptLanguageLine } from '../prompts/tasks/language';
 import { translate } from '@dory/i18n/translate';
 import { routing } from '@dory/i18n/routing';
 import { SystemSpec } from './types/system-spec';
@@ -8,12 +9,12 @@ function lines(...chunks: Array<string | undefined | null | false>) {
     return chunks.filter(Boolean).join('\n');
 }
 
-export function compileSystemPrompt(spec?: SystemSpec): string | undefined {
+export function compileSystemPrompt(spec?: SystemSpec, locale?: string | null): string | undefined {
     if (!spec) return undefined;
 
     const languageKey =
-        spec.language === 'auto' ? 'Ai.SystemLanguage.Auto' : spec.language === 'en' ? 'Ai.SystemLanguage.En' : spec.language === 'zh' ? 'Ai.SystemLanguage.Zh' : undefined;
-    const langLine = languageKey ? translate(routing.defaultLocale, languageKey) : undefined;
+        spec.language === 'en' ? 'Ai.SystemLanguage.En' : spec.language === 'zh' ? 'Ai.SystemLanguage.Zh' : undefined;
+    const langLine = locale ? getPromptLanguageLine(locale) : languageKey ? translate(routing.defaultLocale, languageKey) : undefined;
 
     const outputLine =
         spec.output.kind === 'json'

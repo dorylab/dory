@@ -37,6 +37,7 @@ test('SQL fallback names preserve semantics, languages, quoted identifiers and U
     assert.equal(buildSqlFallbackName("select '-- from fake' as value from `sales`.`real_orders`", 'en'), 'real orders list');
     assert.equal(buildSqlFallbackName('/* from fake */ select * from [sales].[Order Items]', 'en'), 'Order Items list');
     assert.equal(buildSqlFallbackName('insert into "my.schema"."a.b" values (1)', 'en'), 'Insert a.b');
+    assert.match(buildSqlFallbackName('select * from ' + 'a'.repeat(60), 'ja'), /一覧$/);
     assert.equal(buildSqlFallbackName('select * from users', 'ja'), 'users一覧');
     assert.equal(buildSqlFallbackName('select * from users', 'es'), 'users lista');
     assert.equal(buildSqlFallbackName('update "users" set name = \'-- test\'', 'zh'), 'users更新');

@@ -136,6 +136,7 @@ export async function buildDoryAgentContext(options: BuildDoryAgentContextOption
         instructions: [
             options.baseSystem,
             options.userLanguageInstruction,
+            'Use the specified response language for generated reports, including their titles and headings. Supply a title and visual labels in that language when generating a chart. Preserve names explicitly supplied by the user and exact SQL identifiers.',
             SYSTEM_PROMPT,
             sqlToolSection,
             options.chartToolEnabled ? CHART_BUILDER_GUIDE : '',
