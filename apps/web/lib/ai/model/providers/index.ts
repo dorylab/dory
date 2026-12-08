@@ -1,6 +1,8 @@
 import type { LanguageModelV4 } from '@ai-sdk/provider';
+import { getDefaultAiProviderBaseUrl, isAiProviderModelAllowed } from '@dory/ee/ai/provider-options';
 import { createAnthropicProvider } from './anthropic';
 import { createQwenProvider } from './qwen';
+import { createHostedCompatibleProvider } from './hosted-compatible';
 import { createGoogleProvider } from './google';
 import { createMetaProvider } from './meta';
 import { createOpenAICompatibleProvider } from './openai-compatible';
@@ -30,6 +32,9 @@ function withRequiredKeyOptions(options?: ProviderFactoryOptions) {
 
 const providerFactories: Record<string, (options?: ProviderFactoryOptions) => ChatProvider> = {
     qwen: options => createQwenProvider(withRequiredKeyOptions(options)),
+    kimi: options => createHostedCompatibleProvider('kimi', options),
+    glm: options => createHostedCompatibleProvider('glm', options),
+    minimax: options => createHostedCompatibleProvider('minimax', options),
     openai: options => createOpenAIProvider(withRequiredKeyOptions(options)),
     anthropic: options => createAnthropicProvider(withRequiredKeyOptions(options)),
     google: options => createGoogleProvider(withRequiredKeyOptions(options)),
@@ -63,14 +68,16 @@ function getProvider(providerKey: string): ChatProvider {
 
 function resolveProviderAndModel(modelName: string) {
     const trimmed = modelName.trim();
-    const [prefix, rest] = trimmed.split('/', 2);
-    const envProvider = (process.env.DORY_AI_PROVIDER ?? 'openai').toLowerCase();
-    const isCloudflareProvider = envProvider === 'cloudflare' || envProvider === 'cloudflare-gateway';
+    const slash = trimmed.indexOf('/');
+    const prefix = trimmed.slice(0, slash).toLowerCase();
+    const rest = slash < 0 ? '' : trimmed.slice(slash + 1);
+    const envProvider = (process.env.DORY_AI_PROVIDER ?? 'openai').trim().toLowerCase();
+    const isGateway = envProvider === 'openrouter' || envProvider === 'openai-compatible';
+    const isCloudflare = envProvider === 'cloudflare' || envProvider === 'cloudflare-gateway';
 
-    if (rest && providerFactories[prefix.toLowerCase()]) {
-        // For Cloudflare Gateway, model prefixes like "openai/gpt-4o-mini"
-        // are upstream model IDs, not local provider selectors.
-        if (isCloudflareProvider && prefix.toLowerCase() !== 'cloudflare' && prefix.toLowerCase() !== 'cloudflare-gateway') {
+    if (rest && providerFactories[prefix]) {
+        // Gateways route qualified upstream IDs such as "kimi/kimi-k3.1-pro".
+        if ((isGateway && prefix !== envProvider) || (isCloudflare && prefix !== 'cloudflare' && prefix !== 'cloudflare-gateway')) {
             return { providerKey: envProvider, model: trimmed };
         }
         return { providerKey: prefix, model: rest };
@@ -85,6 +92,10 @@ function resolveProviderAndModel(modelName: string) {
 /**
  * Create chatModel in one place
  */
+export function getDeploymentChatModel(provider: string, modelId: string) {
+    return getProvider(provider).chatModel(modelId);
+}
+
 export function getChatModel(modelName: string) {
     const { providerKey, model } = resolveProviderAndModel(modelName);
     const provider = getProvider(providerKey);
@@ -105,11 +116,11 @@ export function getChatModelForProviderConfig(options: {
     }
 
     const trimmedModel = options.modelName.trim();
-    const [prefix, rest] = trimmedModel.split('/', 2);
-    const model = rest && prefix.toLowerCase() === providerKey ? rest : trimmedModel;
+    const prefix = providerKey + '/';
+    const model = trimmedModel.toLowerCase().startsWith(prefix) && trimmedModel.length > prefix.length ? trimmedModel.slice(prefix.length) : trimmedModel;
     const provider = factory({
         apiKey: options.apiKey,
-        baseURL: options.baseURL,
+        baseURL: options.baseURL || (providerKey === 'meta' && isAiProviderModelAllowed('meta', model) ? getDefaultAiProviderBaseUrl('meta') : options.baseURL),
         name: providerKey,
         organizationId: options.organizationId,
     });

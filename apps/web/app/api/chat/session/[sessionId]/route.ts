@@ -1,6 +1,8 @@
 // app/api/chat/session/[sessionId]/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { ResponseUtil } from '@/lib/result';
+import { canReadWorkspace, resolveOrganizationAccess } from '@/lib/server/authz';
+import { saveWorkModel } from '@/lib/server/work-model-selection';
 import { ErrorCodes } from '@dory/shared/errors';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import type { ChatMessageRecord, ChatSessionRecord } from '@dory/shared';
@@ -142,6 +144,26 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ se
             payload = null;
         }
 
+        if (payload && Object.hasOwn(payload, 'workModelConfigId')) {
+            const id: unknown = payload.workModelConfigId;
+            if (id !== null && (typeof id !== 'string' || !id.trim() || id.length > 160)) {
+                return NextResponse.json({ error: 'Invalid model configuration ID.' }, { status: 400 });
+            }
+            if (!canReadWorkspace(await resolveOrganizationAccess(organizationId, userId))) {
+                return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
+            }
+            const model: unknown = payload.workModelId ?? null;
+            if (model !== null && (!id || typeof model !== 'string' || !model.trim() || model.length > 200)) {
+                return NextResponse.json({ error: 'Invalid model ID.' }, { status: 400 });
+            }
+            try {
+                await saveWorkModel(db, { organizationId, userId }, sessionId, id, model);
+                return NextResponse.json({ workModelConfigId: id, workModelId: model });
+            } catch (error) {
+                if (error instanceof DatabaseError) return NextResponse.json({ error: error.message }, { status: error.code });
+                throw error;
+            }
+        }
         const patch: { title?: string | null; metadata?: Record<string, unknown> | null } = {};
         let hasPayload = false;
 

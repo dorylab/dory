@@ -1,3 +1,4 @@
+import { cloudflareWorkError } from '@/lib/ai/errors';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 
@@ -73,6 +74,8 @@ type ChatRequestBody = {
     chatId?: string | null;
     tabId?: string | null;
     model?: string | null;
+    workModelConfigId?: string | null;
+    workModelId?: string | null;
     webSearch?: boolean;
     copilotEnvelope?: CopilotEnvelopeV1 | null;
     candidateTables?: DoryAgentSchemaTableRef[] | null;
@@ -195,14 +198,38 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
     if (analysisScope) connectionId = null;
     if (body.documentId && db && userId && organizationId) await db.workDocuments.get({ userId, organizationId, documentId: body.documentId });
 
+    const isWork = Boolean(analysisScope && !tabId && !copilotEnvelope);
+    if (
+        body.workModelConfigId !== undefined &&
+        (!isWork || (body.workModelConfigId !== null && (typeof body.workModelConfigId !== 'string' || !body.workModelConfigId.trim() || body.workModelConfigId.length > 160)))
+    ) {
+        throw new DatabaseError('Invalid Work model selection.', 400);
+    }
+    const existingWork = isWork && chatIdFromBody && organizationId && userId && db ? await db.chat.readSession({ organizationId, userId, sessionId: chatIdFromBody }) : null;
+    if (body.workModelConfigId !== undefined && existingWork && (existingWork.type !== 'global' || existingWork.archivedAt))
+        throw new DatabaseError('Work session unavailable.', 404);
+    const workModelConfigId = body.workModelConfigId === undefined ? existingWork?.settings?.workModelConfigId : body.workModelConfigId;
+    if (body.workModelId != null && (!isWork || !body.workModelConfigId || typeof body.workModelId !== 'string' || !body.workModelId.trim() || body.workModelId.length > 200)) {
+        throw new DatabaseError('Invalid Work model ID.', 400);
+    }
+    const workModelId = body.workModelConfigId === undefined ? existingWork?.settings?.workModelId : body.workModelId;
     const execution = await resolveAiRouteExecution({
         req: req as any,
         db,
         organizationId,
         role: 'chat',
-        requestedModel,
+        requestedModel: isWork ? null : requestedModel,
+        workModelConfigId: isWork ? workModelConfigId ?? null : undefined,
+        workModelId,
         includeModel: true,
     });
+    const modelMetadata = isWork
+        ? {
+              workModelConfigId: workModelConfigId ?? execution.organizationProviderId,
+              provider: execution.transport === 'cloud' ? 'dory-cloud' : (execution.providerKey ?? execution.model?.provider),
+              model: execution.transport === 'cloud' ? (execution.forwardedModel ?? undefined) : (execution.model?.modelId ?? execution.modelName),
+          }
+        : {};
     const contextInput = chatContextSchema.parse({
         references: body.references,
         mentionSpans: body.mentionSpans,
@@ -307,11 +334,13 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
             chatId = sessionRecord.id;
             sessionTitle = sessionRecord.title ?? null;
         } else if (chatId) {
-            const existed = await db.chat.readSession({
-                organizationId,
-                sessionId: chatId,
-                userId,
-            });
+            const existed = isWork
+                ? existingWork
+                : await db.chat.readSession({
+                      organizationId,
+                      sessionId: chatId,
+                      userId,
+                  });
             if (existed) {
                 if (existed.connectionId && connectionId && existed.connectionId !== connectionId) {
                     return Response.json({ error: translateApi('Api.Chat.ConnectionChanged', undefined, locale) }, { status: 409 });
@@ -340,7 +369,7 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
                     activeDatabase: database ?? null,
                     activeSchema: activeSchema ?? null,
                     title: runReport?.sourceTitle ?? null,
-                    settings: requestedModel ? { model: requestedModel } : null,
+                    settings: isWork ? { workModelConfigId: workModelConfigId ?? null, workModelId: workModelId ?? undefined } : requestedModel ? { model: requestedModel } : null,
                     metadata: { ...sessionMetadata, ...(analysisScope && !runReport ? { workTitleSource: 'pending' } : {}) },
                 });
                 chatId = sessionRecord.id;
@@ -354,7 +383,7 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
                 activeDatabase: database ?? null,
                 activeSchema: activeSchema ?? null,
                 title: null,
-                settings: requestedModel ? { model: requestedModel } : null,
+                settings: isWork ? { workModelConfigId: workModelConfigId ?? null, workModelId: workModelId ?? undefined } : requestedModel ? { model: requestedModel } : null,
                 metadata: { ...sessionMetadata, ...(analysisScope ? { workTitleSource: 'pending' } : {}) },
             });
             chatId = sessionRecord.id;
@@ -734,7 +763,7 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
             if (review && awaitingChoice) {
                 const text = definitionQuestion(review);
                 const messageId = `msg_${requestId}`;
-                const metadata = { agentRunId: work.workId, requestId, userMessageId: currentUserMessage?.id, sessionTitle };
+                const metadata = { ...modelMetadata, agentRunId: work.workId, requestId, userMessageId: currentUserMessage?.id, sessionTitle };
                 await db.chat.appendMessage({
                     organizationId,
                     userId,
@@ -825,15 +854,19 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
             abortSignal: req.signal,
             uiMessages: agentMessages,
             generateMessageId: () => `msg_${requestId}`,
-            messageMetadata: () => ({
-                agentRunId: work?.workId ?? null,
-                requestId,
-                userMessageId: currentUserMessage?.id,
-                sourceMessageId: contextInput.sourceMessageId,
-                reportDocumentId: reports?.currentId() ?? (requireReportUpdate ? (targetReportId ?? undefined) : undefined),
-                reportRevision: reports?.currentRevision(),
-                reportVersion: reports?.currentVersion(),
-            }),
+            messageMetadata: ({ part }) => {
+                if (isWork && part.type === 'finish-step') modelMetadata.model = part.response.modelId;
+                return {
+                    ...modelMetadata,
+                    agentRunId: work?.workId ?? null,
+                    requestId,
+                    userMessageId: currentUserMessage?.id,
+                    sourceMessageId: contextInput.sourceMessageId,
+                    reportDocumentId: reports?.currentId() ?? (requireReportUpdate ? (targetReportId ?? undefined) : undefined),
+                    reportRevision: reports?.currentRevision(),
+                    reportVersion: reports?.currentVersion(),
+                };
+            },
             onEnd: async event => {
                 if (!db || !userId || !organizationId || !chatId) return;
 
@@ -930,6 +963,7 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
                             role: 'assistant',
                             parts: ((event.responseMessage as any).parts ?? []) as any,
                             metadata: {
+                                ...modelMetadata,
                                 ...completionMetadata,
                                 userMessageId: currentUserMessage?.id,
                                 ...(resumeUserMessageId ? { resumeUserMessageId } : {}),
@@ -985,6 +1019,9 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
                 });
 
                 responseError = formatChatToolError(error);
+                if (work && execution.gateway === 'cloudflare' && !responseError.startsWith('TOOL_INPUT_INVALID')) {
+                    responseError = cloudflareWorkError(execution.modelName, error);
+                }
                 return responseError;
             },
         });

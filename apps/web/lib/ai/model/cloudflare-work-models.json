@@ -1,0 +1,458 @@
+[
+    {
+        "id": "alibaba/qwen3-max",
+        "label": "Qwen 3 Max",
+        "family": "Qwen · Alibaba",
+        "api": "catalog"
+    },
+    {
+        "id": "alibaba/qwen3.5-397b-a17b",
+        "label": "Qwen 3.5 397B A17B",
+        "family": "Qwen · Alibaba",
+        "api": "catalog"
+    },
+    {
+        "id": "alibaba/qwen3.7-max",
+        "label": "Qwen 3.7 Max",
+        "family": "Qwen · Alibaba",
+        "api": "catalog"
+    },
+    {
+        "id": "alibaba/qwen3.7-plus",
+        "label": "Qwen 3.7 Plus",
+        "family": "Qwen · Alibaba",
+        "api": "catalog"
+    },
+    {
+        "id": "alibaba/qwen3.8-max",
+        "label": "Qwen 3.8 Max",
+        "family": "Qwen · Alibaba",
+        "api": "catalog"
+    },
+    {
+        "id": "deepseek-ai/deepseek-v4.1-flash-1017",
+        "label": "DeepSeek V4.1 Flash",
+        "family": "DeepSeek",
+        "api": "catalog"
+    },
+    {
+        "id": "deepseek/deepseek-v4-pro",
+        "label": "DeepSeek V4 Pro",
+        "family": "DeepSeek",
+        "api": "catalog"
+    },
+    {
+        "id": "fireworks/ember-1",
+        "label": "Ember-1",
+        "family": "fireworks",
+        "api": "catalog"
+    },
+    {
+        "id": "google/gemini-2.5-flash",
+        "label": "Gemini 2.5 Flash",
+        "family": "Google",
+        "api": "catalog"
+    },
+    {
+        "id": "google/gemini-2.5-flash-lite",
+        "label": "Gemini 2.5 Flash Lite",
+        "family": "Google",
+        "api": "catalog"
+    },
+    {
+        "id": "google/gemini-2.5-pro",
+        "label": "Gemini 2.5 Pro",
+        "family": "Google",
+        "api": "catalog"
+    },
+    {
+        "id": "google/gemini-3-flash",
+        "label": "Gemini 3 Flash",
+        "family": "Google",
+        "api": "catalog"
+    },
+    {
+        "id": "google/gemini-3.1-flash-lite",
+        "label": "Gemini 3.1 Flash Lite",
+        "family": "Google",
+        "api": "catalog"
+    },
+    {
+        "id": "google/gemini-3.1-pro",
+        "label": "Gemini 3.1 Pro",
+        "family": "Google",
+        "api": "catalog"
+    },
+    {
+        "id": "google/gemini-3.5-flash",
+        "label": "Gemini 3.5 Flash",
+        "family": "Google",
+        "api": "catalog"
+    },
+    {
+        "id": "google/gemini-3.5-flash-lite",
+        "label": "Gemini 3.5 Flash-Lite",
+        "family": "Google",
+        "api": "catalog"
+    },
+    {
+        "id": "google/gemini-3.6-flash",
+        "label": "Gemini 3.6 Flash",
+        "family": "Google",
+        "api": "catalog"
+    },
+    {
+        "id": "google/gemini-3.7-flash",
+        "label": "Gemini 3.7 Flash",
+        "family": "Google",
+        "api": "catalog"
+    },
+    {
+        "id": "google/gemini-3.8-flash",
+        "label": "Gemini 3.8 Flash",
+        "family": "Google",
+        "api": "catalog"
+    },
+    {
+        "id": "google/gemini-4-argon",
+        "label": "Gemini 4 Argon",
+        "family": "Google",
+        "api": "catalog"
+    },
+    {
+        "id": "google/gemini-4-carbon",
+        "label": "Gemini 4 Carbon",
+        "family": "Google",
+        "api": "catalog"
+    },
+    {
+        "id": "google/gemini-4-hydrogen",
+        "label": "Gemini 4 Hydrogen",
+        "family": "Google",
+        "api": "catalog"
+    },
+    {
+        "id": "google/gemini-4-neon",
+        "label": "Gemini 4 Neon",
+        "family": "Google",
+        "api": "catalog"
+    },
+    {
+        "id": "meta/muse-ember-1.0",
+        "label": "Muse Ember 1.0",
+        "family": "Meta",
+        "api": "catalog"
+    },
+    {
+        "id": "meta/muse-spark-open",
+        "label": "Muse Spark Open",
+        "family": "Meta",
+        "api": "catalog"
+    },
+    {
+        "id": "minimax/m2.7",
+        "label": "MiniMax M2.7",
+        "family": "MiniMax",
+        "api": "catalog"
+    },
+    {
+        "id": "minimax/m3",
+        "label": "MiniMax M3",
+        "family": "MiniMax",
+        "api": "catalog"
+    },
+    {
+        "id": "minimax/m3.1-flash",
+        "label": "MiniMax M3.1 Flash",
+        "family": "MiniMax",
+        "api": "catalog"
+    },
+    {
+        "id": "moonshotai/kimi-k3",
+        "label": "Kimi K3",
+        "family": "Kimi · Moonshot AI",
+        "api": "catalog"
+    },
+    {
+        "id": "moonshotai/kimi-k3.1-pro",
+        "label": "Kimi K3.1 Pro",
+        "family": "Kimi · Moonshot AI",
+        "api": "catalog"
+    },
+    {
+        "id": "moonshotai/kimi-k3.1-pro-highspeed",
+        "label": "Kimi K3.1 Pro Highspeed",
+        "family": "Kimi · Moonshot AI",
+        "api": "catalog"
+    },
+    {
+        "id": "openai/gpt-4.1",
+        "label": "GPT-4.1",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/gpt-4.1-mini",
+        "label": "GPT-4.1 mini",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/gpt-4.1-nano",
+        "label": "GPT-4.1 nano",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/gpt-4o",
+        "label": "GPT-4o",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/gpt-4o-mini",
+        "label": "GPT-4o mini",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/gpt-5",
+        "label": "GPT-5",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/gpt-5-mini",
+        "label": "GPT-5 mini",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/gpt-5-nano",
+        "label": "GPT-5 nano",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/gpt-5.1",
+        "label": "GPT-5.1",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/gpt-5.4",
+        "label": "GPT-5.4",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/gpt-5.4-mini",
+        "label": "GPT-5.4 mini",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/gpt-5.4-nano",
+        "label": "GPT-5.4 nano",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/gpt-5.5",
+        "label": "GPT-5.5",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/gpt-6-astra",
+        "label": "GPT-6 Astra",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/gpt-6-luna",
+        "label": "GPT-6 Luna",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/gpt-6-sol",
+        "label": "GPT-6 Sol",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/gpt-6.1-sol",
+        "label": "GPT-6.1 Sol",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/gpt-6.1-terra",
+        "label": "GPT-6.1 Terra",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/gpt-6.2-astra",
+        "label": "GPT-6.2 Astra",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/gpt-6.2-sol",
+        "label": "GPT-6.2 Sol",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/o3",
+        "label": "o3",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/o3-mini",
+        "label": "o3-mini",
+        "family": "OpenAI"
+    },
+    {
+        "id": "openai/o4-mini",
+        "label": "o4-mini",
+        "family": "OpenAI"
+    },
+    {
+        "id": "particle/particle-1",
+        "label": "Particle-1",
+        "family": "particle",
+        "api": "catalog"
+    },
+    {
+        "id": "reflection-ai/beam-1.0-501b-a23b",
+        "label": "Beam 1.0 501B A23B",
+        "family": "reflection-ai",
+        "api": "catalog"
+    },
+    {
+        "id": "workers-ai/@cf/aisingapore/gemma-sea-lion-v4-27b-it",
+        "label": "gemma-sea-lion-v4-27b-it",
+        "family": "aisingapore"
+    },
+    {
+        "id": "workers-ai/@cf/daily-co/phonellm-mini-alpha-2",
+        "label": "phonellm-mini-alpha-2",
+        "family": "daily-co"
+    },
+    {
+        "id": "workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1017",
+        "label": "deepseek-v4.1-flash-1017",
+        "family": "DeepSeek"
+    },
+    {
+        "id": "workers-ai/@cf/google/gemma-4-26b-a4b-it",
+        "label": "gemma-4-26b-a4b-it",
+        "family": "Google"
+    },
+    {
+        "id": "workers-ai/@cf/ibm-granite/granite-4.0-h-micro",
+        "label": "granite-4.0-h-micro",
+        "family": "ibm-granite"
+    },
+    {
+        "id": "workers-ai/@cf/meta/llama-3.2-11b-vision-instruct",
+        "label": "llama-3.2-11b-vision-instruct",
+        "family": "Meta"
+    },
+    {
+        "id": "workers-ai/@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "label": "llama-3.3-70b-instruct-fp8-fast",
+        "family": "Meta"
+    },
+    {
+        "id": "workers-ai/@cf/meta/llama-4-scout-17b-16e-instruct",
+        "label": "llama-4-scout-17b-16e-instruct",
+        "family": "Meta"
+    },
+    {
+        "id": "workers-ai/@cf/mistral/mistral-7b-instruct-v0.2-lora",
+        "label": "mistral-7b-instruct-v0.2-lora",
+        "family": "Mistral"
+    },
+    {
+        "id": "workers-ai/@cf/mistralai/mistral-small-3.1-24b-instruct",
+        "label": "mistral-small-3.1-24b-instruct",
+        "family": "Mistral"
+    },
+    {
+        "id": "workers-ai/@cf/openai/gpt-oss-120b",
+        "label": "gpt-oss-120b",
+        "family": "OpenAI"
+    },
+    {
+        "id": "workers-ai/@cf/openai/gpt-oss-20b",
+        "label": "gpt-oss-20b",
+        "family": "OpenAI"
+    },
+    {
+        "id": "workers-ai/@cf/qwen/qwen2.5-coder-32b-instruct",
+        "label": "qwen2.5-coder-32b-instruct",
+        "family": "Qwen · Alibaba"
+    },
+    {
+        "id": "workers-ai/@cf/qwen/qwen3.8-27b",
+        "label": "qwen3.8-27b",
+        "family": "Qwen · Alibaba"
+    },
+    {
+        "id": "workers-ai/@cf/swiss-ai/apertus-v1.5-8b",
+        "label": "apertus-v1.5-8b",
+        "family": "swiss-ai"
+    },
+    {
+        "id": "workers-ai/@cf/thinkingmachines/inkling-2-small",
+        "label": "inkling-2-small",
+        "family": "thinkingmachines"
+    },
+    {
+        "id": "workers-ai/@cf/utter-project/eurollm-9b-it",
+        "label": "eurollm-9b-it",
+        "family": "utter-project"
+    },
+    {
+        "id": "workers-ai/@cf/zai-org/glm-4.7-flash",
+        "label": "glm-4.7-flash",
+        "family": "GLM · Z.ai"
+    },
+    {
+        "id": "workers-ai/@cf/zai-org/glm-5.3",
+        "label": "glm-5.3",
+        "family": "GLM · Z.ai"
+    },
+    {
+        "id": "xai/grok-4.20-0309-non-reasoning",
+        "label": "Grok 4.20 Non-Reasoning",
+        "family": "xAI",
+        "api": "catalog"
+    },
+    {
+        "id": "xai/grok-4.20-0309-reasoning",
+        "label": "Grok 4.20 Reasoning",
+        "family": "xAI",
+        "api": "catalog"
+    },
+    {
+        "id": "xai/grok-4.3",
+        "label": "Grok 4.3",
+        "family": "xAI",
+        "api": "catalog"
+    },
+    {
+        "id": "xai/grok-4.5",
+        "label": "Grok 4.5",
+        "family": "xAI",
+        "api": "catalog"
+    },
+    {
+        "id": "xai/grok-4.6",
+        "label": "Grok 4.6",
+        "family": "xAI",
+        "api": "catalog"
+    },
+    {
+        "id": "xai/grok-4.7",
+        "label": "Grok 4.7",
+        "family": "xAI",
+        "api": "catalog"
+    },
+    {
+        "id": "xiaomi/mimo-v2.6-pro",
+        "label": "MiMo-V2.6-Pro",
+        "family": "xiaomi",
+        "api": "catalog"
+    },
+    {
+        "id": "z-ai/glm-5.3",
+        "label": "GLM-5.3",
+        "family": "GLM · Z.ai",
+        "api": "catalog"
+    }
+]

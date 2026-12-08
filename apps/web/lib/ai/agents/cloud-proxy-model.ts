@@ -8,6 +8,7 @@ type DoryCloudProxyLanguageModelOptions = {
     headers?: HeadersInit;
     model?: string | null;
     role?: ModelRole;
+    workModelConfigId?: string;
 };
 
 function headersToObject(headers: Headers): Record<string, string> {
@@ -83,6 +84,7 @@ export function createDoryCloudProxyLanguageModel(options: DoryCloudProxyLanguag
             headers,
             body: JSON.stringify({
                 model: options.model ?? null,
+                workModelConfigId: options.workModelConfigId,
                 role: options.role ?? null,
                 callOptions: withoutAbortSignal(callOptions),
             }),

@@ -5267,6 +5267,8 @@
             "Fields": {
                 "Provider": "AI 服务",
                 "DefaultModel": "模型",
+                "LegacyModel": "已移出推荐列表",
+                "ModelIdPlaceholder": "模型或部署 ID",
                 "DefaultModelHint": "当某个 AI 功能没有单独提供模型选择时，Dory 会使用这个模型。",
                 "BaseUrl": "Endpoint",
                 "ApiKey": "API Key",
@@ -5634,7 +5636,26 @@
     "Routes": {
         "SQL Console": "SQL 控制台"
     },
+    "WorkModelSettings": {
+        "Automatic": "自动使用 Cloudflare 模型目录",
+        "Title": "Work 模型",
+        "Manage": "管理模型",
+        "Empty": "配置 AI 服务商后即可添加 Work 模型。",
+        "Summary": "{count} 个模型 · 默认使用 {model}",
+        "Default": "默认",
+        "Edit": "Work 模型 · {provider}",
+        "ModelId": "模型 ID",
+        "Name": "显示名称",
+        "Add": "添加模型",
+        "Remove": "移除",
+        "Cancel": "取消",
+        "Save": "保存"
+    },
     "WorkDocuments": {
+        "ModelPicker": "AI 模型",
+        "FollowModel": "跟随默认",
+        "FollowModelNamed": "默认 · {model}",
+        "ModelUnavailable": "模型已不可用，请重新选择。",
         "SplitView": {
             "Label": "对话与报告",
             "Chat": "对话",

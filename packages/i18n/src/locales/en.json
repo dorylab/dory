@@ -5263,6 +5263,8 @@
             "Fields": {
                 "Provider": "AI service",
                 "DefaultModel": "Model",
+                "LegacyModel": "No longer recommended",
+                "ModelIdPlaceholder": "Model or deployment ID",
                 "DefaultModelHint": "Dory uses this model when an AI feature does not offer its own model picker.",
                 "BaseUrl": "Endpoint",
                 "ApiKey": "API key",
@@ -5630,7 +5632,26 @@
     "Routes": {
         "SQL Console": "SQL Console"
     },
+    "WorkModelSettings": {
+        "Automatic": "Automatic Cloudflare catalog",
+        "Title": "Work models",
+        "Manage": "Manage models",
+        "Empty": "Configure an AI provider to add Work models.",
+        "Summary": "{count, plural, one {# model} other {# models}} · Default: {model}",
+        "Default": "Default",
+        "Edit": "Work models · {provider}",
+        "ModelId": "Model ID",
+        "Name": "Display name",
+        "Add": "Add model",
+        "Remove": "Remove",
+        "Cancel": "Cancel",
+        "Save": "Save"
+    },
     "WorkDocuments": {
+        "ModelPicker": "AI model",
+        "FollowModel": "Follow default",
+        "FollowModelNamed": "Default · {model}",
+        "ModelUnavailable": "Model unavailable. Choose another model.",
         "SplitView": {
             "Label": "Conversation and report",
             "Chat": "Conversation",

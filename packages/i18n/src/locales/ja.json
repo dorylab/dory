@@ -5261,6 +5261,8 @@
             "Fields": {
                 "Provider": "AI サービス",
                 "DefaultModel": "モデル",
+                "LegacyModel": "推奨リストから削除済み",
+                "ModelIdPlaceholder": "モデルまたはデプロイ ID",
                 "DefaultModelHint": "AI 機能に個別のモデル選択がない場合、Dory はこのモデルを使用します。",
                 "BaseUrl": "エンドポイント",
                 "ApiKey": "API キー",
@@ -5628,7 +5630,26 @@
     "Routes": {
         "SQL Console": "SQL コンソール"
     },
+    "WorkModelSettings": {
+        "Automatic": "Cloudflare のモデル一覧を自動で使用",
+        "Title": "Work モデル",
+        "Manage": "モデルを管理",
+        "Empty": "AI プロバイダーを設定すると Work モデルを追加できます。",
+        "Summary": "{count} 件のモデル · 既定は {model}",
+        "Default": "既定",
+        "Edit": "Work モデル · {provider}",
+        "ModelId": "モデル ID",
+        "Name": "表示名",
+        "Add": "モデルを追加",
+        "Remove": "削除",
+        "Cancel": "キャンセル",
+        "Save": "保存"
+    },
     "WorkDocuments": {
+        "ModelPicker": "AI モデル",
+        "FollowModel": "既定のモデルを使用",
+        "FollowModelNamed": "既定 · {model}",
+        "ModelUnavailable": "このモデルは利用できません。別のモデルを選択してください。",
         "SplitView": {
             "Label": "会話とレポート",
             "Chat": "会話",

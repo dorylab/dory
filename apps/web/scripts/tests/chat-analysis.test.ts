@@ -11,6 +11,7 @@ import type { DBService } from '@dory/database';
 import { PostgresArtifactsRepository } from '@dory/database/postgres/impl/artifacts';
 import { PostgresResultSetsRepository } from '@dory/database/postgres/impl/result-sets';
 import { PostgresSqlNamingRepository } from '@dory/database/postgres/impl/sql-naming';
+import { PostgresOrganizationAiProvidersRepository } from '@dory/database/postgres/impl/organization-ai-providers';
 import { PostgresChatRepository } from '@dory/database/postgres/impl/chat';
 import { PostgresTabStateRepository } from '@dory/database/postgres/impl/sql-console/tabs/tab-states';
 import { PostgresKnowledgeRepository } from '@dory/database/postgres/impl/knowledge';
@@ -150,6 +151,107 @@ async function fixture(progressCheckpoints = false) {
         },
     };
 }
+
+test('Work persists a scoped config and uses its endpoint even when another config serves the same model', async t => {
+    const f = await fixture();
+    t.after(f.close);
+    const previousLicense = process.env.DORY_LICENSE;
+    process.env.DORY_LICENSE = 'enterprise';
+    t.after(() => {
+        if (previousLicense === undefined) delete process.env.DORY_LICENSE;
+        else process.env.DORY_LICENSE = previousLicense;
+    });
+    const providers = new PostgresOrganizationAiProvidersRepository();
+    Object.defineProperty(providers, 'db', { value: f.database });
+    const db = { ...f.db, organizationAiProviders: providers };
+    const { configureWorkModels, listWorkModels, saveWorkModel } = await import('@/lib/server/work-model-selection');
+    const { resolveAiExecutionTargetForOrganization } = await import('@/lib/ai/model/execution');
+    const input = { organizationId: scope.organizationId, provider: 'openai-compatible' as const, model: 'shared-model' };
+    const primary = await providers.create({ ...input, baseUrl: 'https://first.example.test/v1' });
+    const selected = await providers.create({ ...input, baseUrl: 'https://second.example.test/v1', isDefault: false });
+    const catalog = await listWorkModels(db, scope.organizationId, scope.userId);
+    assert.equal(new Set(catalog.aiModelOptions.filter(option => [primary.id, selected.id].includes(option.id)).map(option => option.providerLabel)).size, 2);
+    const target = { ...scope, sessionId: 'model-history' };
+    await f.chat.createGlobalSession({ ...scope, id: target.sessionId, settings: { model: 'legacy' } });
+    await saveWorkModel(db, scope, target.sessionId, selected.id);
+    const stored = await f.chat.readSession(target);
+    assert.deepEqual(stored?.settings, { model: 'legacy', workModelConfigId: selected.id });
+    const resolve = (workModelConfigId?: string | null) => resolveAiExecutionTargetForOrganization('chat', { db, organizationId: scope.organizationId, workModelConfigId });
+    assert.equal((await resolve()).organizationProviderId, primary.id);
+    const execution = await resolve(stored?.settings?.workModelConfigId);
+    assert.ok(execution.model);
+    const fetch = t.mock.method(globalThis, 'fetch', async () =>
+        Response.json({
+            choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
+        }),
+    );
+    await execution.model.doGenerate({ prompt: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }] });
+    assert.equal(String(fetch.mock.calls[0].arguments[0]), 'https://second.example.test/v1/chat/completions');
+    const alternative = 'upstream/another-model';
+    await configureWorkModels(db, scope.organizationId, selected.id, input.provider, [
+        { id: alternative, label: 'Alternative' },
+        { id: input.model, label: 'Original' },
+    ]);
+    await saveWorkModel(db, scope, target.sessionId, selected.id, alternative);
+    assert.equal((await f.chat.readSession(target))?.settings?.workModelId, alternative);
+    const alt = await resolveAiExecutionTargetForOrganization('chat', { db, organizationId: scope.organizationId, workModelConfigId: selected.id, workModelId: alternative });
+    await alt.model!.doGenerate({ prompt: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }] });
+    assert.equal(String(fetch.mock.calls[1].arguments[0]), String(fetch.mock.calls[0].arguments[0]));
+    assert.equal(JSON.parse(String(fetch.mock.calls[1].arguments[1]?.body)).model, alternative);
+    await configureWorkModels(db, scope.organizationId, selected.id, input.provider, [{ id: input.model, label: 'Original' }]);
+    await assert.rejects(saveWorkModel(db, scope, target.sessionId, selected.id, alternative), { code: 409 });
+    await assert.rejects(saveWorkModel(db, { ...scope, userId: 'another-user' }, target.sessionId, null), { code: 404 });
+    const savedEnv = {
+        DORY_AI_PROVIDER: process.env.DORY_AI_PROVIDER,
+        DORY_AI_CF_ACCOUNT_ID: process.env.DORY_AI_CF_ACCOUNT_ID,
+        DORY_AI_CF_GATEWAY: process.env.DORY_AI_CF_GATEWAY,
+        DORY_AI_CF_AIG_TOKEN: process.env.DORY_AI_CF_AIG_TOKEN,
+    };
+    Object.assign(process.env, {
+        DORY_AI_PROVIDER: 'cloudflare',
+        DORY_AI_CF_ACCOUNT_ID: 'fixture-account',
+        DORY_AI_CF_GATEWAY: 'fixture-gateway',
+        DORY_AI_CF_AIG_TOKEN: 'fixture-token',
+    });
+    t.after(() => {
+        for (const [key, value] of Object.entries(savedEnv)) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+    });
+    const cloudId = 'system/cloudflare';
+    const routes = ['openai/example', 'custom-test/analysis'];
+    await configureWorkModels(
+        db,
+        scope.organizationId,
+        cloudId,
+        'cloudflare',
+        routes.map(id => ({ id, label: id })),
+    );
+    await providers.clearDefault(scope.organizationId);
+    assert.equal((await resolve(null)).modelName, routes[0]);
+    await assert.rejects(resolveAiExecutionTargetForOrganization('chat', { db, organizationId: 'another-org', workModelConfigId: cloudId, workModelId: routes[1] }), { code: 409 });
+    for (const id of routes) {
+        const target = await resolveAiExecutionTargetForOrganization('chat', { db, organizationId: scope.organizationId, workModelConfigId: cloudId, workModelId: id });
+        await target.model!.doGenerate({ prompt: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }] });
+        const call = fetch.mock.calls.at(-1)!;
+        assert.equal(String(call.arguments[0]), 'https://gateway.ai.cloudflare.com/v1/fixture-account/fixture-gateway');
+        assert.equal(JSON.parse(String(call.arguments[1]?.body))[0].query.model, id);
+    }
+    await configureWorkModels(db, scope.organizationId, cloudId, 'cloudflare', null);
+    const automatic = await resolveAiExecutionTargetForOrganization('chat', { db, organizationId: scope.organizationId, workModelConfigId: cloudId, workModelId: 'moonshotai/kimi-k3.1-pro' });
+    await automatic.model!.doGenerate({ prompt: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }], temperature: 0.7 });
+    const wire = fetch.mock.calls.at(-1)!;
+    assert.equal(String(wire.arguments[0]), 'https://gateway.ai.cloudflare.com/v1/fixture-account/fixture-gateway/compat/chat/completions');
+    const body = JSON.parse(String(wire.arguments[1]?.body));
+    assert.equal(body.model, 'workers-ai/moonshotai/kimi-k3.1-pro');
+    assert.equal('temperature' in body, false);
+    await assert.rejects(saveWorkModel(db, scope, target.sessionId, cloudId, routes[1]), { code: 409 });
+    await providers.update({ organizationId: scope.organizationId, id: selected.id, enabled: false });
+    await assert.rejects(resolve(selected.id), { code: 409 });
+    await saveWorkModel(db, scope, target.sessionId, null);
+    assert.deepEqual((await f.chat.readSession(target))?.settings, { model: 'legacy', workModelConfigId: null });
+});
 
 const asset = {
     ref: 'dory://knowledge/model/sources/net-revenue',

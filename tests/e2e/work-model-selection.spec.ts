@@ -1,0 +1,97 @@
+import { expect, test } from '@playwright/test';
+
+test('Work remembers a device preference, restores each session, and preserves a rejected draft', async ({ page }) => {
+    const models = [
+        { id: 'system/cloudflare', modelId: 'custom-kimi/a', label: 'Kimi · A', family: 'Moonshot AI', baseModel: 'custom-kimi/a', providerLabel: 'Cloudflare Gateway' },
+        { id: 'system/cloudflare', modelId: 'custom-glm/b', label: 'GLM · B', family: 'Z.ai', baseModel: 'custom-kimi/a', providerLabel: 'Cloudflare Gateway' },
+    ];
+    const session = {
+        id: 'model-test-history',
+        type: 'global',
+        title: 'History',
+        connectionId: null,
+        workModelConfigId: 'system/cloudflare' as string | null,
+        workModelId: 'custom-glm/b' as string | null,
+    };
+    let options = models;
+    let requestModel: string | null | undefined;
+    await page.route('**/api/data-agent', route => route.fulfill({ json: { connections: [], models: [], sessions: [session] } }));
+    await page.route('**/api/data-agent?view=ai-models', route =>
+        route.fulfill({
+            json: { userId: 'viewer', organizationId: 'test-org', defaultModelLabel: 'System', aiModelOptions: options },
+        }),
+    );
+    await page.route(`**/api/chat/session/${session.id}`, route => {
+        if (route.request().method() === 'PATCH') {
+            session.workModelConfigId = route.request().postDataJSON().workModelConfigId;
+            session.workModelId = route.request().postDataJSON().workModelId;
+            return route.fulfill({ json: { workModelConfigId: session.workModelConfigId, workModelId: session.workModelId } });
+        }
+        return route.fulfill({ json: { code: 0, data: { session, messages: [] } } });
+    });
+    await page.route('**/api/chat', route => {
+        expect(route.request().postDataJSON().workModelConfigId).toBe('system/cloudflare');
+        requestModel = route.request().postDataJSON().workModelId;
+        options = models.slice(0, 1);
+        return route.fulfill({ status: 409, json: { error: 'WORK_MODEL_UNAVAILABLE' } });
+    });
+    await page.goto('/');
+    await page.waitForURL(/\/[^/]+\/(work|connections)$/);
+    const work = `/${new URL(page.url()).pathname.split('/')[1]}/work`;
+    const picker = page.getByRole('button', { name: 'AI model', exact: true });
+    await page.goto(work);
+    await expect(picker).toHaveText('Default · System');
+    await picker.click();
+    const dialog = page.getByRole('dialog', { name: 'AI model' });
+    await expect(dialog.getByRole('group', { name: 'Moonshot AI' })).toBeVisible();
+    await dialog.getByRole('combobox').fill('Moonshot');
+    await expect(page.getByRole('option', { name: models[1].label })).toHaveCount(0);
+    await page.getByRole('option', { name: models[0].label }).click();
+    await page.reload();
+    await expect(picker).toHaveText('Moonshot AI · ' + models[0].label);
+    await page.goto(`${work}?chat=${session.id}`);
+    await expect(picker).toHaveText('Z.ai · ' + models[1].label);
+
+    const composer = page.getByTestId('agent-composer');
+    const input = composer.getByRole('textbox');
+    const send = composer.getByRole('button', { name: 'Send', exact: true });
+    await input.fill('Keep this analysis draft');
+    await send.click();
+    await expect.poll(() => requestModel).toBe('custom-glm/b');
+    await expect(picker).toContainText('Model unavailable');
+    await expect(send).toBeDisabled();
+    await expect(input).toHaveText('Keep this analysis draft');
+    await page.goto(work);
+    await expect(picker).toHaveText('Moonshot AI · ' + models[0].label);
+    await page.goto(`${work}?chat=${session.id}`);
+    await expect(picker).toContainText('Model unavailable');
+    await picker.click();
+    await page.getByRole('option', { name: 'Default · System' }).click();
+    await expect.poll(() => session.workModelConfigId).toBe(null);
+    await page.reload();
+    await expect(picker).toHaveText('Default · System');
+    await page.goto(work);
+    await expect(picker).toHaveText('Default · System');
+});
+
+test('the Work API rejects an unknown model before creating a conversation', async ({ request }) => {
+    const chatId = crypto.randomUUID();
+    const catalog = await request.get('/api/data-agent?view=ai-models');
+    expect(catalog.ok()).toBe(true);
+    const { aiModelOptions } = await catalog.json();
+    expect(Array.isArray(aiModelOptions)).toBe(true);
+    for (const option of aiModelOptions)
+        expect(Object.keys(option).sort()).toEqual(['baseModel', ...('family' in option ? ['family'] : []), 'id', 'label', 'modelId', 'providerLabel']);
+    const response = await request.post('/api/chat', {
+        data: {
+            chatId,
+            analysisScope: { connectionIds: [] },
+            messages: [],
+            workModelConfigId: 'absent-' + chatId,
+        },
+    });
+    expect(response.status()).toBe(409);
+    expect(await response.json()).toEqual({ error: 'WORK_MODEL_UNAVAILABLE' });
+    const { sessions } = await (await request.get('/api/data-agent')).json();
+    expect(sessions.some((session: { id: string }) => session.id === chatId)).toBe(false);
+});
