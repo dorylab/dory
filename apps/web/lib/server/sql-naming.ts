@@ -21,7 +21,7 @@ export async function generateSqlName(ctx: NamingContext, input: { sql: string; 
         });
         const result = await generateText({
             model,
-            instructions: compileSystemPrompt(preset.system) ?? 'Return a concise title only, with no explanation.',
+            instructions: compileSystemPrompt(preset.system, ctx.locale ?? 'en') ?? 'Return a concise title only, with no explanation.',
             prompt: buildTabTitlePrompt({ ...input, locale: ctx.locale }),
             temperature: preset.temperature,
             maxOutputTokens: 96,

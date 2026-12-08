@@ -1,4 +1,6 @@
 import type { Readable, Writable } from 'node:stream';
+import { normalizeLocale } from '@dory/i18n/locale-storage';
+import type { Locale } from '@dory/i18n/routing';
 import type { DBService } from '@dory/database';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -13,6 +15,7 @@ const SERVER_VERSION = '0.12.2';
 
 export type DoryMcpServerContext = {
     db: DBService;
+    locale?: Locale;
     agentTurn?: { workId: string; requestId: string };
     auth: DoryMcpAuthContext;
     requestOrigin?: string | null;
@@ -29,7 +32,7 @@ export function createDoryMcpServer(context: DoryMcpServerContext) {
         name: 'dory',
         version: SERVER_VERSION,
     });
-    const tools = getPublicDoryMcpTools();
+    const tools = getPublicDoryMcpTools(context.locale);
 
     for (const tool of tools) {
         server.registerTool(
@@ -45,6 +48,7 @@ export function createDoryMcpServer(context: DoryMcpServerContext) {
                 try {
                     const ctx = createHeadlessActionContext({
                         db: context.db,
+                        locale: context.locale ?? normalizeLocale(await context.db.userPreferences.getLocale(context.auth.userId)),
                         auth: context.auth,
                         requestOrigin: context.requestOrigin ?? null,
                         workspaceOrigin: context.workspaceOrigin ?? null,
@@ -64,7 +68,8 @@ export function createDoryMcpServer(context: DoryMcpServerContext) {
 export async function handleDoryMcpRequest(req: Request, context: DoryMcpServerContext): Promise<Response> {
     const workId = req.headers.get('x-dory-agent-work-id');
     const requestId = req.headers.get('x-dory-agent-request-id');
-    const server = createDoryMcpServer({ ...context, agentTurn: workId && requestId ? { workId, requestId } : context.agentTurn });
+    const locale = context.locale ?? normalizeLocale(await context.db.userPreferences.getLocale(context.auth.userId));
+    const server = createDoryMcpServer({ ...context, locale, agentTurn: workId && requestId ? { workId, requestId } : context.agentTurn });
     const transport = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,

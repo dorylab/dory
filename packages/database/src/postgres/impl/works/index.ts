@@ -69,6 +69,7 @@ export type ResolveWorkInput = {
     workId?: string | null;
     externalSessionId?: string | null;
     title?: string | null;
+    defaultTitle?: string;
     metadata?: Record<string, unknown> | null;
 };
 
@@ -343,9 +344,9 @@ export class PostgresWorksRepository {
                 tokenId: input.tokenId ?? null,
                 connectionId: input.connectionId ?? null,
                 externalSessionId: input.externalSessionId ?? null,
-                title: input.title?.trim() || DEFAULT_WORK_TITLE,
+                title: input.title?.trim() || input.defaultTitle || DEFAULT_WORK_TITLE,
                 status: 'active',
-                metadata: input.metadata ?? null,
+                metadata: !input.title && input.defaultTitle ? { ...input.metadata, defaultWorkTitle: input.defaultTitle } : (input.metadata ?? null),
                 createdAt: now,
                 updatedAt: now,
                 lastActiveAt: now,
@@ -690,7 +691,7 @@ export class PostgresWorksRepository {
             patch.connectionId = requestedConnectionId;
         }
 
-        if (requestedTitle && row.title === DEFAULT_WORK_TITLE) {
+        if (requestedTitle && (row.title === DEFAULT_WORK_TITLE || row.title === row.metadata?.defaultWorkTitle)) {
             patch.title = requestedTitle;
         }
 

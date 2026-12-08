@@ -101,10 +101,11 @@ test('private attachments produce reusable full-data evidence, charts and report
         const originalSource = artifact.resultSet!.attachmentSource!;
         const reportTables = await prepareReportAttachments(db, owner, originalSource);
         assert.equal(reportTables[0].name, inspected.tables[0].name);
-        const rerun = await runReportAttachments(db, owner, originalSource, `SELECT * FROM "${inspected.tables[0].name}"`, 'report-user-rerun');
+        const rerun = await runReportAttachments(db, owner, originalSource, `SELECT * FROM "${inspected.tables[0].name}"`, 'report-user-rerun', undefined, 'sql-console', 'ja');
         assert.equal(rerun.rows.length, 1000);
         assert.equal(rerun.limited, true);
         const rerunArtifact = await db.artifacts.get({ ...owner, artifactId: `artifact_${rerun.resultSetId}` });
+        assert.match(rerunArtifact.title, /一覧$/);
         assert.equal(rerunArtifact.workId, null, 'manual report result must not impersonate an Agent Run');
         await assert.rejects(runReportAttachments(db, { ...owner, userId: 'other-user' }, originalSource, sql, 'forbidden'), /unavailable|denied/);
         await assert.rejects(

@@ -1,10 +1,11 @@
+import { routing, type Locale } from '@dory/i18n/routing';
 import type { WorkDocumentView } from '@dory/shared/types/work-document';
 
 import { escapeHtml, formatWorkValue, renderWorkMarkdown, workPrintStyles } from './render';
 
 /** Explicit presentation projection: never serialize the source document or evidence. */
-export function renderSharedReport(document: WorkDocumentView) {
-    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(document.title)}</title><style>${workPrintStyles}</style></head><body><h1>${escapeHtml(document.title)}</h1>${renderWorkMarkdown(document.content, false)}</body></html>`;
+export function renderSharedReport(document: WorkDocumentView, locale: Locale = routing.defaultLocale) {
+    return `<!doctype html><html lang="${escapeHtml(locale)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(document.title)}</title><style>${workPrintStyles}</style></head><body><h1>${escapeHtml(document.title)}</h1>${renderWorkMarkdown(document.content, false, undefined, locale)}</body></html>`;
 }
 
 export function shareCsv(columns: string[], rows: Record<string, unknown>[]) {

@@ -1,3 +1,4 @@
+import type { Locale } from '@dory/i18n/routing';
 import type { DBService } from '@dory/database';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 import { tool } from 'ai';
@@ -25,6 +26,7 @@ function agentDocument(document: Awaited<ReturnType<DBService['workDocuments']['
     };
 }
 export function createWorkDocumentTools(options: {
+    locale?: Locale;
     db: DBService;
     organizationId: string;
     userId: string;
@@ -179,6 +181,7 @@ export function createWorkDocumentTools(options: {
                                 runId,
                                 requestId: options.requestId,
                                 scope: options.scope,
+                                locale: options.locale,
                                 chatMessages: call.messages,
                             }),
                         );
@@ -212,6 +215,7 @@ export function createWorkDocumentTools(options: {
                         scope: options.scope,
                         requestId: options.requestId,
                         runId: await assertActive(),
+                        locale: options.locale,
                         chatMessages: call.messages,
                     });
                     currentId = document.id;

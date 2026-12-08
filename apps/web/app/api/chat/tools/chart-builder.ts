@@ -11,7 +11,7 @@ export function createChartBuilderTool(locale: Locale, resolveArtifact?: (artifa
     const t = (key: string, values?: Record<string, unknown>) => translateApi(key, values, locale);
 
     return tool({
-        description: `${t('Api.Chat.ChartBuilder.Description')} For an earlier query, pass its returned artifactId. Never supply data rows. Without artifactId, only a unique matching query result in this turn is used. Missing data is an error; use queryAttachment for attachment data, sqlRunner for database data, or select a real query Artifact instead of repeating the same call. Insert the returned embed on its own line in your answer at the relevant discussion, with prose before and after it.`,
+        description: `${t('Api.Chat.ChartBuilder.Description')} Supply a concise title in the response language for this turn. For an earlier query, pass its returned artifactId. Never supply data rows. Without artifactId, only a unique matching query result in this turn is used. Missing data is an error; use queryAttachment for attachment data, sqlRunner for database data, or select a real query Artifact instead of repeating the same call. Insert the returned embed on its own line in your answer at the relevant discussion, with prose before and after it.`,
         inputSchema: chartBuilderInputSchema,
         execute: async (input, options) => {
             const { artifactId, ...config } = input;

@@ -959,6 +959,9 @@ test('dory_create_work derives a short Agent Run title from the user question', 
 
     const output = (await getTool('dory_create_work').execute(ctx, { question: '使用 dory 查询 play 数据库，分析 Hacker News 最热帖子的特性' })) as any;
 
+    const sql = await getTool('dory_create_work').execute({ ...ctx, locale: 'es' }, { userQuestion: 'SELECT COUNT(*) FROM orders' });
+    assert.ok(sql && typeof sql === 'object' && 'title' in sql);
+    assert.equal(sql.title, 'orders recuento');
     assert.equal(output.title, 'Hacker News 最热帖子的特性');
     assert.equal(works.works.get(output.workId)?.title, 'Hacker News 最热帖子的特性');
 });

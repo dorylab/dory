@@ -5646,6 +5646,12 @@
         "Save": "保存"
     },
     "WorkDocuments": {
+        "ExportLabels": {
+            "Sources": "出典",
+            "NoPlottableValues": "描画できる値がありません",
+            "SnapshotCsv": "スナップショット CSV",
+            "SavedRows": "保存済み {count, number} 行"
+        },
         "ModelPicker": "AI モデル",
         "FollowModel": "既定のモデルを使用",
         "FollowModelNamed": "既定 · {model}",

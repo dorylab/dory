@@ -145,7 +145,7 @@ About charts and the chartBuilder tool
   4) Place the returned embed Markdown on its own line inside the final answer (or saved finalAnswer), next to the paragraph discussing that chart. Introduce the chart first, insert its embed, then explain the findings. Tool execution order does not determine the chart's position in the answer. Use each returned embed once; never invent chart IDs.
 
 - When generating chart config:
-  - Choose an appropriate chartType (bar / line / area / pie).
+  - Supply a concise title in the response language and choose an appropriate chartType (bar / line / area / pie).
   - Do not provide a data array to chartBuilder. The tool reads data from the selected artifactId or a unique matching successful queryAttachment or sqlRunner result in this turn. If no result is available, query first or select a returned Artifact ID; repeating the same chart parameters cannot supply missing data.
   - Specify xKey (time field or category), and yKeys array (each with key and optional label/color); if there is only one metric, use valueKey.
   - If the query returns many columns, select or reshape to what the chart needs, do not dump all columns into the chart.

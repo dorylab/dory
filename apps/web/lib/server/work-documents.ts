@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { translate } from '@dory/i18n/translate';
+import { routing, type Locale } from '@dory/i18n/routing';
 import type { DBService } from '@dory/database';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { canReadAttachmentSource } from '@dory/shared/types/chat-attachment';
@@ -90,6 +92,7 @@ export async function saveWorkDraft(
         requestId?: string;
         writeKey?: string;
         scope?: AnalysisScope;
+        locale?: Locale;
         chatMessages?: readonly unknown[];
     },
 ) {
@@ -125,7 +128,7 @@ export async function saveWorkDraft(
     let chatCharts: ReturnType<typeof resolveReportChatCharts> | undefined;
     if (input.source === 'agent' && existing.chatId && sourceBody.includes('dory://chart/')) {
         const history = await db.chat.listMessages({ ...input, sessionId: existing.chatId });
-        const converted = resolveReportChatCharts(sourceBody, draft.visuals, [...history, ...(input.chatMessages ?? [])], Boolean(draft.format), existing.content.evidence);
+        const converted = resolveReportChatCharts(sourceBody, draft.visuals, [...history, ...(input.chatMessages ?? [])], Boolean(draft.format), existing.content.evidence, input.locale);
         chatCharts = converted;
         draft.visuals = converted.visuals;
         if (draft.format) draft.body = converted.body;
@@ -422,6 +425,7 @@ export async function patchWorkDocument(
         runId: string;
         requestId?: string;
         scope: AnalysisScope;
+        locale?: Locale;
         chatMessages?: readonly unknown[];
     },
 ) {
@@ -455,7 +459,7 @@ export async function patchWorkDocument(
         if (!visuals.has(id)) throw new DatabaseError('The visual to embed does not exist in this report. Supply its visual configuration.', 400);
         if (patch.format) {
             if (!parseReport(markdown, [...visuals.values()]).components.some(item => item.visualId === id)) markdown += `\n\n${reportTagSource(visuals.get(id)!)}`;
-        } else if (!markdown.includes(`dory://visual/${id}`)) markdown += `\n\n![Chart](dory://visual/${id})`;
+        } else if (!markdown.includes(`dory://visual/${id}`)) markdown += `\n\n![${translate(input.locale ?? routing.defaultLocale, 'WorkDocuments.Works.Types.chart')}](dory://visual/${id})`;
     }
     return saveWorkDraft(db, {
         ...input,

@@ -1,3 +1,5 @@
+import { routing, type Locale } from '@dory/i18n/routing';
+import { translate } from '@dory/i18n/translate';
 import type { WorkDocumentView, WorkEvidence, WorkVisual } from '@dory/shared/types/work-document';
 import { CHART_COLOR_PRESETS } from '@dory/shared/types/workspace-chart';
 import { chartRows, formatChartNumber } from '@dory/shared/utils/chat-chart';
@@ -17,19 +19,19 @@ export function formatWorkValue(value: unknown) {
 const chartColors = ['oklch(80.9% 0.105 251.813)', 'oklch(62.3% 0.214 259.815)', 'oklch(54.6% 0.245 262.881)', 'oklch(48.8% 0.243 264.376)', 'oklch(42.4% 0.199 265.638)'];
 const chartColor = (index: number) => `var(--chart-${(index % chartColors.length) + 1},${chartColors[index % chartColors.length]})`;
 
-export function workChartSvg(visual: WorkVisual, evidence: WorkEvidence): string {
+export function workChartSvg(visual: WorkVisual, evidence: WorkEvidence, locale: Locale = routing.defaultLocale): string {
     if (visual.chartSpec) return workspaceChartSvg(visual);
     const chart = visual.chart;
     if (!chart) return '';
     const { type, xKey, yKeys, options } = chart;
     if (yKeys && chart.seriesLayout !== 'combined') {
         const panels = yKeys.map(({ key, label }, index) => {
-            const svg = workChartSvg({ ...visual, title: label ?? key, chart: { type, xKey, yKey: key, options } }, evidence);
+            const svg = workChartSvg({ ...visual, title: label ?? key, chart: { type, xKey, yKey: key, options } }, evidence, locale);
             return `<g transform="translate(0,${index * 314})"><text x="65" y="20" fill="currentColor" font-size="14">${escapeHtml(label ?? key)}</text>${svg.replace('<svg ', '<svg y="24" width="660" height="290" ')}</g>`;
         });
         return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 ${314 * yKeys.length}" data-multiple-series="true" role="img" aria-label="${escapeHtml(visual.title)}">${panels.join('')}</svg>`;
     }
-    const formatValue = (value: unknown) => formatChartNumber(value, options?.valueFormat);
+    const formatValue = (value: unknown) => formatChartNumber(value, options?.valueFormat, locale);
     const series = yKeys ?? [{ key: chart.yKey! }];
     const rows = chartRows({ type: 'chart', chartType: type, xKey, yKeys: series, options, data: evidence.rows });
     const stacked = options?.stacked && (type === 'bar' || type === 'area');
@@ -45,8 +47,10 @@ export function workChartSvg(visual: WorkVisual, evidence: WorkEvidence): string
         }),
     );
     const points = plotted.flat();
-    if (!points.length)
-        return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 100" role="img" aria-label="No plottable values"><text x="20" y="50" fill="currentColor">No plottable values / 无可绘制的数据</text></svg>';
+    if (!points.length) {
+        const label = escapeHtml(translate(locale, 'WorkDocuments.ExportLabels.NoPlottableValues'));
+        return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 100" role="img" aria-label="${label}"><text x="20" y="50" fill="currentColor">${label}</text></svg>`;
+    }
     if (type === 'pie') {
         const total = points.reduce((sum, point) => sum + point.value, 0);
         if (points.some(point => point.value < 0) || total <= 0) throw new Error('Pie charts require non-negative values and a positive total.');
@@ -140,10 +144,10 @@ export function workTableHtml(evidence: WorkEvidence) {
     return `<div class="work-table-scroll" tabindex="0"><table><thead><tr>${evidence.columns.map(column => `<th>${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody>${evidence.rows.map(row => `<tr>${evidence.columns.map(column => `<td>${escapeHtml(formatWorkValue(row[column]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 
-export function workVisualHtml(visual: WorkVisual, evidence: WorkEvidence, includeSources = true): string {
+export function workVisualHtml(visual: WorkVisual, evidence: WorkEvidence, includeSources = true, locale: Locale = routing.defaultLocale): string {
     const body =
         visual.type === 'chart'
-            ? workChartSvg(visual, evidence)
+            ? workChartSvg(visual, evidence, locale)
             : visual.type === 'table'
               ? workTableHtml(evidence)
               : `<div class="report-metrics">${reportMetrics(visual, evidence)
@@ -152,7 +156,8 @@ export function workVisualHtml(visual: WorkVisual, evidence: WorkEvidence, inclu
                             `<div><span>${escapeHtml(item.label)}</span><strong class="metric">${escapeHtml(item.value)}</strong>${item.comparison ? `<small>${escapeHtml(item.comparison)}</small>` : ''}</div>`,
                     )
                     .join('')}</div>`;
-    return `<figure data-visual="${escapeHtml(visual.id)}" data-visual-type="${visual.type}"><figcaption>${escapeHtml(visual.title)}</figcaption>${body}${includeSources ? `<p class="source"><a href="dory://evidence/${escapeHtml(evidence.artifactId)}" data-evidence="${escapeHtml(evidence.artifactId)}">${escapeHtml(evidence.connectionName ?? evidence.attachmentSource?.files.map(file => file.filename).join(', ') ?? evidence.connectionId ?? '')} · ${escapeHtml(evidence.capturedAt)}${evidence.truncated ? ' · Preview / 数据预览' : ''}</a></p>` : evidence.truncated ? '<p class="source">Preview / 数据预览</p>' : ''}</figure>`;
+    const preview = evidence.truncated ? escapeHtml(translate(locale, 'WorkDocuments.Preview')) : '';
+    return `<figure data-visual="${escapeHtml(visual.id)}" data-visual-type="${visual.type}"><figcaption>${escapeHtml(visual.title)}</figcaption>${body}${includeSources ? `<p class="source"><a href="dory://evidence/${escapeHtml(evidence.artifactId)}" data-evidence="${escapeHtml(evidence.artifactId)}">${escapeHtml(evidence.connectionName ?? evidence.attachmentSource?.files.map(file => file.filename).join(', ') ?? evidence.connectionId ?? '')} · ${escapeHtml(evidence.capturedAt)}${preview ? ` · ${preview}` : ''}</a></p>` : preview ? `<p class="source">${preview}</p>` : ''}</figure>`;
 }
 export function reportPresentation(content: WorkDocumentView['content'], title?: string) {
     const resolved = resolvedReport(content);
@@ -162,7 +167,7 @@ export function reportPresentation(content: WorkDocumentView['content'], title?:
     const start = resolved.markdown.indexOf(first.raw);
     return { ...resolved, markdown: resolved.markdown.slice(0, start) + resolved.markdown.slice(start + first.raw.length) };
 }
-export function renderWorkMarkdown(content: WorkDocumentView['content'], includeSources = true, title?: string): string {
+export function renderWorkMarkdown(content: WorkDocumentView['content'], includeSources = true, title?: string, locale: Locale = routing.defaultLocale): string {
     content = reportPresentation(content, title);
     const parser = new Marked({ gfm: true });
     parser.use({
@@ -180,7 +185,7 @@ export function renderWorkMarkdown(content: WorkDocumentView['content'], include
                 const visual = content.visuals.find(item => item.id === id);
                 const evidence = visual && content.evidence.find(item => item.artifactId === visual.evidenceId);
                 return visual && evidence
-                    ? workVisualHtml(visual, evidence, includeSources)
+                    ? workVisualHtml(visual, evidence, includeSources, locale)
                     : `<span class="source">${escapeHtml(text)}${includeSources ? ` (${escapeHtml(href)})` : ''}</span>`;
             },
             link({ href, tokens }) {
@@ -201,7 +206,7 @@ export function renderWorkMarkdown(content: WorkDocumentView['content'], include
     return parser.parse(content.markdown, { async: false });
 }
 export const workPrintStyles = `:root{--chart-1:oklch(80.9% .105 251.813);--chart-2:oklch(62.3% .214 259.815);--chart-3:oklch(54.6% .245 262.881);--chart-4:oklch(48.8% .243 264.376);--chart-5:oklch(42.4% .199 265.638)}body{font:16px/1.6 system-ui,sans-serif;color:#171717;background:white;max-width:960px;margin:40px auto;padding:24px}h1{line-height:1.2}h2{font-size:22px;margin-top:32px}.source,header p{font-size:12px;color:#666}.metric{font-size:36px;display:block}.report-metrics{display:flex;flex-wrap:wrap;gap:24px}figure{margin:32px 0}figcaption{font-weight:600}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border-bottom:1px solid #ddd;padding:8px;text-align:left;overflow-wrap:anywhere}svg{max-height:400px;width:100%;color:#333}svg[data-multiple-series]{max-height:none}blockquote{border-left:3px solid #888;margin-left:0;padding-left:16px}pre{white-space:pre-wrap;overflow-wrap:anywhere}a{color:inherit}@media print{body{margin:0;padding:0}svg,tr{break-inside:avoid}h1,h2,h3,h4,figcaption{break-after:avoid}figure[data-visual-type="chart"],figure[data-visual-type="metric"],li{break-inside:avoid}thead{display:table-header-group}@page{margin:18mm}}`;
-export function renderWorkHtml(document: WorkDocumentView): string {
+export function renderWorkHtml(document: WorkDocumentView, locale: Locale = routing.defaultLocale): string {
     const sources = document.content.evidence
         .map(
             item =>
@@ -215,8 +220,8 @@ export function renderWorkHtml(document: WorkDocumentView): string {
                 `<li id="evidence-group-${escapeHtml(group.id)}">${group.references.map(reference => `<a href="#evidence-${escapeHtml(reference.artifactId)}">${escapeHtml(document.content.evidence.find(item => item.artifactId === reference.artifactId)?.title ?? reference.artifactId)}</a>${reference.explanation ? `: ${escapeHtml(reference.explanation)}` : ''}`).join('; ')}</li>`,
         )
         .join('');
-    const body = renderWorkMarkdown(document.content, true, document.title).replace(/href="dory:\/\/evidence\/([^"<>]+)"/g, 'href="#evidence-$1"');
-    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(document.title)}</title><style>${workPrintStyles}</style></head><body><header><h1>${escapeHtml(document.title)}</h1><p>v${document.version ?? document.revision} · ${escapeHtml(document.updatedAt)}</p></header>${body}<footer><h2>Sources / 来源</h2><ul>${groups}${sources}</ul></footer></body></html>`;
+    const body = renderWorkMarkdown(document.content, true, document.title, locale).replace(/href="dory:\/\/evidence\/([^"<>]+)"/g, 'href="#evidence-$1"');
+    return `<!doctype html><html lang="${escapeHtml(locale)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(document.title)}</title><style>${workPrintStyles}</style></head><body><header><h1>${escapeHtml(document.title)}</h1><p>v${document.version ?? document.revision} · ${escapeHtml(document.updatedAt)}</p></header>${body}<footer><h2>${escapeHtml(translate(locale, 'WorkDocuments.ExportLabels.Sources'))}</h2><ul>${groups}${sources}</ul></footer></body></html>`;
 }
 
 /** Portable chart projection computed from the full immutable ResultSet at Apply time. */

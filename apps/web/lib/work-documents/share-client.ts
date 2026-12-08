@@ -1,3 +1,4 @@
+import { getClientLocale } from '@dory/i18n/client';
 import type { AgentWorkOutput } from '@dory/shared/types/agent-work';
 import type { WorkDocumentView } from '@dory/shared/types/work-document';
 import { effectiveChart } from '@dory/shared/utils/chat-chart';
@@ -25,11 +26,11 @@ export async function loadSharePreview(output: AgentWorkOutput, chatId: string, 
     if (origin.kind === 'report') {
         const { document } = await workRequest<{ document: WorkDocumentView }>(`/api/work-documents/${encodeURIComponent(origin.documentId)}`, undefined, signal);
         if (document.chatId !== chatId || document.status !== 'ready' || document.archivedAt) throw new Error('Unavailable');
-        if (!origin.visualId) return { type: 'report', html: renderSharedReport(document) };
+        if (!origin.visualId) return { type: 'report', html: renderSharedReport(document, getClientLocale()) };
         const visual = document.content.visuals.find(item => item.id === origin.visualId);
         const evidence = visual && document.content.evidence.find(item => item.artifactId === visual.evidenceId);
         if (!visual || !evidence || !evidence.rows.length) throw new Error('Unavailable');
-        return { type: 'visual', html: workVisualHtml(visual, evidence, false) };
+        return { type: 'visual', html: workVisualHtml(visual, evidence, false, getClientLocale()) };
     }
     if (origin.kind === 'message') {
         const { apiFetchSessionDetail } = await import('@/app/(app)/[organization]/[connectionId]/chatbot/core/api');
