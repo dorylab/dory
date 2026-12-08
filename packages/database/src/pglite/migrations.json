@@ -865,5 +865,13 @@
     "bps": true,
     "folderMillis": 1796342400000,
     "hash": "2409beb8a251ec90880ab46ef97255b8a4b5f78538e7e01eff0c055007c86e48"
+  },
+  {
+    "sql": [
+      "CREATE TABLE \"work_provider_models\" (\n    \"organization_id\" text NOT NULL,\n    \"config_id\" text NOT NULL,\n    \"provider\" text NOT NULL,\n    \"models\" jsonb NOT NULL,\n    PRIMARY KEY (\"organization_id\", \"config_id\", \"provider\")\n);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1796428800000,
+    "hash": "251c55b206d153306148ec57d7c9d53619374a4f1385fb76662c3a739bae5682"
   }
 ]

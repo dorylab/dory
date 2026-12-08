@@ -57,6 +57,31 @@ test('organization default provider wins without DORY_AI env and disables cloud 
     assert.equal(decision.organizationProviderId, 'provider_qwen');
 });
 
+test('a Work selection routes by configuration ID and rejects unusable selections', () => {
+    const selected = provider({ id: 'second', isDefault: false });
+    const input = {
+        organizationProvider: selected,
+        organizationCapability: enabledCapability,
+        defaultModel: 'global-model',
+        workModelConfigId: selected.id,
+        useCloudAi: true,
+        cloudApiBaseUrl: 'https://cloud.example.test',
+    };
+    const decision = resolveAiExecutionPolicy(input);
+    assert.equal(decision.organizationProviderId, selected.id);
+    assert.equal(decision.modelName, selected.model);
+    assert.equal(decision.shouldUseCloudProxy, false);
+    for (const override of [
+        { organizationProvider: null },
+        { organizationProvider: provider({ id: 'other' }) },
+        { organizationProvider: { ...selected, enabled: false } },
+        { organizationCapability: disabledCapability },
+    ]) {
+        assert.throws(() => resolveAiExecutionPolicy({ ...input, ...override }), /WORK_MODEL_UNAVAILABLE/);
+    }
+    assert.equal(resolveAiExecutionPolicy({ ...input, workModelConfigId: null }).source, 'global');
+});
+
 test('OpenAI Compatible organization providers can execute without API keys', () => {
     const compatibleProvider = provider({
         id: 'provider_local',
@@ -308,6 +333,11 @@ test('unified AI execution resolver owns cloud runtime, language model, and rout
     }
 });
 
+test('cloud dispatch forwards a validated Work selection to the deployment for revalidation', () => {
+    assert.deepEqual(resolveAiRouteDispatchPolicy({ shouldUseCloudProxy: true, modelName: 'custom-kimi/analysis', cloudWorkConfigId: 'system/cloudflare' }),
+        { transport: 'cloud', forwardedModel: 'custom-kimi/analysis' });
+});
+
 test('cloud language model proxy forwards only explicit forwarded model', () => {
     const source = readFileSync(new URL('../../lib/ai/execution/resolver.ts', import.meta.url), 'utf8');
 
@@ -335,7 +365,7 @@ test('cloud route proxy is a low-level fetch helper without runtime policy reads
 
 test('action and cache AI callers use unified language model resolver', () => {
     const callers = [
-        '../../lib/actions/server/domains/ai/tab-title.ts',
+        '../../lib/server/sql-naming.ts',
         '../../lib/actions/server/domains/ai/saved-query-metadata.ts',
         '../../lib/ai/runtime/features/table-summary.ts',
         '../../lib/ai/runtime/features/column-tagging.ts',

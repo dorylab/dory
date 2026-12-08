@@ -1,0 +1,167 @@
+import { cloudflareWorkModels, describeCloudflareWorkModel, isCloudflareProvider } from '@/lib/ai/model/cloudflare-work-catalog';
+import { z } from 'zod';
+import type { DBService } from '@dory/database';
+import type { OrganizationAiProviderPublic } from '@dory/database/postgres/impl/organization-ai-providers';
+import { getAiProviderResolution, getGlobalAiProviderStatusFromEnv, isOrganizationAiProviderConfigured } from '@dory/ee/ai/organization-ai-providers';
+import { AI_PROVIDER_OPTIONS, isLocalAiAgentProvider } from '@dory/ee/ai/provider-options';
+import { DatabaseError } from '@dory/shared/errors/DatabaseError';
+import { fetchDesktopCloud } from '@/lib/server/desktop-cloud';
+import { USE_CLOUD_AI } from '@/app/config/app';
+import { workSelectionKey, WORK_MODEL_UNAVAILABLE, type WorkProviderCatalog, type WorkProviderModel, type WorkModelCatalog } from '@/lib/work-documents/model-selection';
+import { assertLocalAiBridgeAvailable, localAiBridgeSupportsDoryMcpTools, parseLocalAiBridgeTarget } from './local-ai/bridge';
+import { assertLocalAiAgentAvailable } from './local-ai/detection';
+import { resolveGlobalAiProviderForRequest } from './organization-ai-providers/cloud-system-provider';
+import { resolveOrganizationAiProviderEntitlementForRequest } from './organization-ai-providers/entitlement';
+
+export async function canUseWorkModel(db: DBService, row: OrganizationAiProviderPublic | null, entitled: boolean) {
+    if (!row?.enabled || !isOrganizationAiProviderConfigured(row)) return false;
+    if (!isLocalAiAgentProvider(row.provider)) return entitled;
+    try {
+        const bridgeId = parseLocalAiBridgeTarget(row.baseUrl);
+        if (bridgeId) {
+            const bridge = await assertLocalAiBridgeAvailable(db, row.organizationId, row.provider, bridgeId);
+            return bridge.capabilities?.chatCheckpoints === 1 && (row.provider !== 'codex-agent' || localAiBridgeSupportsDoryMcpTools(bridge.capabilities));
+        }
+        await assertLocalAiAgentAvailable(row.provider);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+const cloudCatalogSchema = z.object({
+    configId: z.string().startsWith('system/'),
+    provider: z.string(),
+    label: z.string(),
+    baseModel: z.string(),
+    catalogMode: z.enum(['automatic', 'custom']).optional(),
+    models: z.array(z.object({ id: z.string().min(1), label: z.string().min(1), family: z.string().optional(), api: z.literal('catalog').optional() })).min(1),
+});
+
+export function resolveWorkModelId(models: WorkProviderModel[], baseModel: string, selectedId: string | null | undefined, followDefault: boolean) {
+    const id = selectedId ?? (followDefault ? models[0]?.id : baseModel);
+    if (!id || !models.some(model => model.id === id)) throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 409);
+    return id;
+}
+
+async function providerCatalog(db: DBService, organizationId: string, config: Omit<WorkProviderCatalog, 'models'>, saved?: WorkProviderModel[]): Promise<WorkProviderCatalog> {
+    if (!isCloudflareProvider(config.provider)) return { ...config, models: saved ?? [{ id: config.baseModel, label: config.baseModel }] };
+    if (saved) return { ...config, catalogMode: 'custom', models: saved.map(describeCloudflareWorkModel) };
+    const row = config.configId.startsWith('system/') ? null : await db.organizationAiProviders.getResolved(organizationId, config.configId);
+    if (!config.configId.startsWith('system/') && !row?.apiKey) throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 409);
+    const models = await cloudflareWorkModels(config.baseModel, row ? { apiKey: row.apiKey ?? '', baseURL: row.baseUrl ?? undefined } : undefined);
+    return { ...config, catalogMode: 'automatic', models };
+}
+
+export async function organizationWorkProvider(db: DBService, organizationId: string, row: OrganizationAiProviderPublic, saved?: WorkProviderModel[]) {
+    const label = AI_PROVIDER_OPTIONS.find(option => option.value === row.provider)?.label ?? row.provider;
+    return providerCatalog(db, organizationId, { configId: row.id, provider: row.provider, label, baseModel: row.model }, saved);
+}
+
+export async function deployedWorkProvider(db: DBService, organizationId: string): Promise<WorkProviderCatalog | null> {
+    if (USE_CLOUD_AI) {
+        const cloud = await fetchDesktopCloud('/api/data-agent?view=deployed-work-models');
+        if (!cloud.response?.ok) return null;
+        const payload = await cloud.response.json().catch(() => null);
+        const parsed = cloudCatalogSchema.safeParse(payload?.provider);
+        return parsed.success ? parsed.data : null;
+    }
+    const system = getGlobalAiProviderStatusFromEnv();
+    if (!system.configured) return null;
+    const configId = 'system/' + system.provider;
+    const models = await db.organizationAiProviders.getWorkModels(organizationId, configId, system.provider);
+    return providerCatalog(db, organizationId, { configId, provider: system.provider, label: system.providerLabel, baseModel: system.model }, models);
+}
+
+export async function listWorkProviders(db: DBService, organizationId: string) {
+    const [rows, entitlement, globalProvider, lists, system] = await Promise.all([
+        db.organizationAiProviders.list(organizationId),
+        resolveOrganizationAiProviderEntitlementForRequest(db, organizationId),
+        resolveGlobalAiProviderForRequest(),
+        db.organizationAiProviders.listWorkModelLists(organizationId),
+        deployedWorkProvider(db, organizationId),
+    ]);
+    const { activeProvider } = getAiProviderResolution({
+        organizationProviders: rows,
+        globalProvider,
+        entitlementMode: entitlement.entitlementMode,
+        billingPlan: entitlement.billingPlan,
+    });
+    const available = await Promise.all(
+        rows.map(async row => {
+            if (!(await canUseWorkModel(db, row, entitlement.capability.enabled))) return null;
+            const saved = lists.find(list => list.configId === row.id && list.provider === row.provider);
+            return organizationWorkProvider(db, organizationId, row, saved?.models);
+        }),
+    );
+    const configs = available.filter(row => row !== null);
+    const sources = (system ? [system, ...configs] : configs).filter(source => source.models.length > 0);
+    const providers: WorkProviderCatalog[] = sources.map(source => {
+        const duplicate = sources.some(other => other.configId !== source.configId && other.label === source.label);
+        return {
+            ...source,
+            label: duplicate ? source.label + ' · ' + source.configId.slice(-8) : source.label,
+        };
+    });
+    const defaultId = activeProvider.source === 'organization' ? rows.find(row => row.isDefault)?.id : system?.configId;
+    const current = providers.find(row => row.configId === defaultId);
+    return {
+        providers,
+        defaultModelKey: current ? workSelectionKey(current.configId, current.models[0].id) : null,
+        defaultModelLabel: current ? current.label + ' · ' + current.models[0].label : activeProvider.configured ? activeProvider.displayName : null,
+    };
+}
+
+const featuredFamilies = new Map(['Kimi', 'GLM', 'MiniMax'].map((name, index) => [name, index]));
+
+function pickerModels(provider: WorkProviderCatalog) {
+    if (provider.catalogMode !== 'automatic') return provider.models;
+    const rank = (model: WorkProviderModel) => featuredFamilies.get(model.family?.split(' · ')[0] ?? '') ?? featuredFamilies.size;
+    return [...provider.models].sort((a, b) => rank(a) - rank(b));
+}
+
+export async function listWorkModels(db: DBService, organizationId: string, userId: string): Promise<WorkModelCatalog> {
+    const { providers, defaultModelLabel, defaultModelKey } = await listWorkProviders(db, organizationId);
+    return {
+        userId,
+        organizationId,
+        defaultModelLabel,
+        defaultModelKey,
+        aiModelOptions: providers.flatMap(provider =>
+            pickerModels(provider).map(model => ({
+                id: provider.configId,
+                providerLabel: provider.label,
+                modelId: model.id,
+                ...(model.family ? { family: model.family } : {}),
+                label: model.label,
+                baseModel: provider.baseModel,
+            })),
+        ),
+    };
+}
+
+export async function configureWorkModels(db: DBService, organizationId: string, configId: string, provider: string, models: WorkProviderModel[] | null) {
+    const { providers } = await listWorkProviders(db, organizationId);
+    if (!providers.some(row => row.configId === configId && row.provider === provider)) throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 409);
+    if (models === null && !isCloudflareProvider(provider)) throw new DatabaseError('Automatic catalog requires Cloudflare Gateway.', 400);
+    if (USE_CLOUD_AI && configId.startsWith('system/')) {
+        const cloud = await fetchDesktopCloud('/api/organization/ai-providers/work-models', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ configId, provider, models }),
+        });
+        if (!cloud.response?.ok) throw new DatabaseError('Unable to save deployment models.', cloud.response?.status ?? 503);
+        return;
+    }
+    await db.organizationAiProviders.setWorkModels(organizationId, configId, provider, models);
+}
+
+export async function saveWorkModel(db: DBService, owner: { organizationId: string; userId: string }, sessionId: string, configId: string | null, modelId?: string | null) {
+    if (configId !== null) {
+        const { providers } = await listWorkProviders(db, owner.organizationId);
+        const config = providers.find(row => row.configId === configId);
+        if (!config) throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 409);
+        resolveWorkModelId(config.models, config.baseModel, modelId, false);
+    }
+    await db.chat.setWorkModelConfig({ ...owner, sessionId, configId, modelId });
+}

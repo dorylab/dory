@@ -1,3 +1,4 @@
+import { getDefaultAiProviderBaseUrl } from '@dory/ee/ai/provider-options';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 
 export type MetaProviderOptions = {
@@ -11,10 +12,7 @@ export function createMetaProvider(options: MetaProviderOptions = {}) {
         throw new Error('DORY_AI_API_KEY is required');
     }
 
-    const baseURL = options.baseURL ?? process.env.DORY_AI_URL;
-    if (!baseURL) {
-        throw new Error('DORY_AI_URL is required');
-    }
+    const baseURL = options.baseURL || process.env.DORY_AI_URL || getDefaultAiProviderBaseUrl('meta');
 
     const provider = createOpenAICompatible({
         apiKey,

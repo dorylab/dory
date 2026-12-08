@@ -7,6 +7,8 @@ import type { ChartOverride, ChatChartUpdate } from './chat-chart';
 export type ChatSessionType = 'copilot' | 'global' | 'task';
 
 export interface ChatSessionSettings {
+    workModelConfigId?: string | null;
+    workModelId?: string | null;
     model?: string; // e.g. "gpt-5.2"
     temperature?: number;
     top_p?: number;
@@ -194,6 +196,8 @@ export interface ChatRepository {
     readSession(params: { organizationId: string; sessionId: string; userId: string }): Promise<ChatSessionRecord | null>;
 
     updateSession(params: { organizationId: string; sessionId: string; userId: string; patch: ChatSessionUpdate }): Promise<ChatSessionRecord>;
+
+    setWorkModelConfig(params: { organizationId: string; userId: string; sessionId: string; configId: string | null; modelId?: string | null }): Promise<void>;
 
     archiveSession(params: { organizationId: string; sessionId: string; userId: string }): Promise<void>;
 

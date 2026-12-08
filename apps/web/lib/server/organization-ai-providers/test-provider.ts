@@ -23,10 +23,9 @@ export async function testOrganizationAiProviderConfig(input: OrganizationAiProv
     await generateText({
         model,
         prompt: 'Reply with OK only.',
-        temperature: 0,
-        maxOutputTokens: 8,
+        maxOutputTokens: 2048,
         maxRetries: 0,
-        timeout: 15_000,
+        timeout: 45_000,
     });
 }
 

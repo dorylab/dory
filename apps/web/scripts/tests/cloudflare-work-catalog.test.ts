@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { cloudflareWorkModels } from '../../lib/ai/model/cloudflare-work-catalog';
+import { catalogEntry } from '../../lib/ai/model/cloudflare-catalog-entry';
+
+const model = {
+    model_id: 'example/tools',
+    name: 'Tool chat',
+    task: 'Text Generation',
+    request_formats: ['chat-completions'],
+    schema: { input: { properties: { messages: {}, tools: {}, stream: {} } } },
+};
+const base = 'openai/gpt-5.4-mini';
+
+test('filters incompatible schemas, private models, and retired entries', () => {
+    assert.equal(catalogEntry(model)?.id, model.model_id);
+    for (const override of [
+        { deprecated: true },
+        { private: true },
+        { task: 'Text-to-Image' },
+        { request_formats: ['responses'] },
+        { schema: { input: { properties: { messages: {}, stream: {} } } } },
+        { properties: [{ property_id: 'planned_deprecation_date', value: '2020-01-01' }] },
+    ]) {
+        assert.equal(catalogEntry({ ...model, ...override }), null);
+    }
+});
+
+test('reads live account pages and excludes snapshot models absent from an authoritative result', async t => {
+    const calls = t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
+        const url = new URL(input);
+        const page = Number(url.searchParams.get('page'));
+        const result = url.pathname.endsWith('models/search') ? [] : [{ ...model, model_id: page === 1 ? model.model_id : 'example/next' }];
+        return Response.json({ success: true, result, result_info: { per_page: 1, total_count: result.length ? 2 : 0 } });
+    });
+    const options = { accountId: 'account', gateway: 'gateway', apiKey: 'test-live' };
+    const ids = (await cloudflareWorkModels(base, options)).map(row => row.id);
+    assert.deepEqual(ids.sort(), ['example/next', 'example/tools']);
+    await cloudflareWorkModels(base, options);
+    assert.equal(calls.mock.callCount(), 3);
+});
+
+test('catalog read denied still offers cross-vendor chat models and preserves the configured default', async t => {
+    t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 403 }));
+    const models = await cloudflareWorkModels(base, { accountId: 'account', gateway: 'gateway', apiKey: 'test-denied' });
+    assert.equal(models[0].id, base);
+    for (const family of ['Kimi', 'GLM', 'MiniMax']) assert.ok(models.some(row => row.family.includes(family)));
+});
