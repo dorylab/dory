@@ -20042,6 +20042,20 @@ __metadata:
   languageName: node
   linkType: hard
 
+"nodemailer@npm:10.6.3":
+  version: 10.6.3
+  resolution: "nodemailer@npm:10.6.3"
+  checksum: 10c0/d9b27e6dadeeaed8418851316be8d7ff59826712c2399cb07ceb89fc70e216d0db7dd801e1ec14ac31f03a1b3beed3d3e9d0489e3283bdc066fd1e6c8fcd95e7
+  languageName: node
+  linkType: hard
+
+"nodemailer@npm:^10.6.5":
+  version: 10.6.5
+  resolution: "nodemailer@npm:10.6.5"
+  checksum: 10c0/9831a33885b4fad6abb62a5c7468682b57053478987d2a505a3b1409eae071f0d4b97268f78453a2592f109fb8f7d58aa295c0e9124d4dbbc11dd9332fcb115f
+  languageName: node
+  linkType: hard
+
 "nopt@npm:^9.0.0":
   version: 9.0.0
   resolution: "nopt@npm:9.0.0"
@@ -21700,6 +21714,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"punycode.js@npm:2.3.1":
+  version: 2.3.1
+  resolution: "punycode.js@npm:2.3.1"
+  checksum: 10c0/1d12c1c0e06127fa5db56bd7fdf698daf9a78104456a6b67326877afc21feaa821257b171539caedd2f0524027fa38e67b13dd094159c8d70b6d26d2bea4dfdb
+  languageName: node
+  linkType: hard
+
 "punycode@npm:^2.1.0":
   version: 2.3.1
   resolution: "punycode@npm:2.3.1"
@@ -23353,6 +23374,16 @@ __metadata:
   version: 4.2.0
   resolution: "smart-buffer@npm:4.2.0"
   checksum: 10c0/a16775323e1404dd43fabafe7460be13a471e021637bc7889468eb45ce6a6b207261f454e4e530a19500cc962c4cc5348583520843b363f4193cee5c00e1e539
+  languageName: node
+  linkType: hard
+
+"smtp-server@npm:^3.21.9":
+  version: 3.21.9
+  resolution: "smtp-server@npm:3.21.9"
+  dependencies:
+    nodemailer: "npm:10.6.3"
+    punycode.js: "npm:2.3.1"
+  checksum: 10c0/8b65858aa338faee38422bcdc1d008006942f2c363a7dbd87a637bb898d0647dcf9c1b8bb3f835037f929d51a92b31e4c37da6c4ce2ca7a9b1ef8f717fc40111
   languageName: node
   linkType: hard
 
@@ -25395,6 +25426,7 @@ __metadata:
     next-intl: "npm:^4.16.2"
     next-runtime-env: "npm:^3.3.0"
     next-themes: "npm:^0.4.6"
+    nodemailer: "npm:^10.6.5"
     npm: "npm:^11.12.1"
     nuqs: "npm:^2.10.3"
     pg: "npm:^8.20.0"
@@ -25425,6 +25457,7 @@ __metadata:
     server-only: "npm:0.0.1"
     shadcn: "npm:^4.1.2"
     shiki: "npm:^4.0.2"
+    smtp-server: "npm:^3.21.9"
     snowflake-sdk: "npm:^3.0.0"
     sonner: "npm:^2.0.7"
     sql-formatter: "npm:^15.7.3"
