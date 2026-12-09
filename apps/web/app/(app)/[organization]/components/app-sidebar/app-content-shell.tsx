@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { ReactNode, useEffect } from 'react';
 import { useAtom, useAtomValue } from 'jotai';
 
+import { cn } from '@dory/web-utils';
 import { databasesAtom, tablesAtom } from '@/shared/stores/app.store';
 import { connectionLoadingMessageAtom, connectionSwitchingAtom } from '../../connections/states';
 
@@ -44,7 +45,7 @@ export function AppContentShell({ children }: { children: ReactNode }) {
     }, [connectionSwitching, setConnectionSwitching, transitionReady]);
 
     return (
-        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+        <div className={cn('relative flex min-h-0 min-w-0 flex-1 flex-col overflow-auto', routeConnectionId && 'md:border-l')}>
             {children}
             {connectionSwitching ? (
                 <div className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-background/95 text-foreground">
