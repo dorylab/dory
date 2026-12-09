@@ -11,7 +11,7 @@ import type {
 } from '@dory/actions';
 import type { z } from 'zod';
 
-import { defaultActionAuditPolicy } from './policies';
+import { actionRequirements, defaultActionAuditPolicy } from './policies';
 import type { WebActionServices } from './types';
 
 export type WebActionRegistration<TInput, TOutput> = Omit<
@@ -69,7 +69,7 @@ export function defineWebAction<TInput, TOutput>(action: WebActionRegistration<T
         version: 1,
         outputSchema,
         permission: {
-            organization: permissions ?? [],
+            organization: actionRequirements(definition.id, permissions ?? []),
             scopes: scopes ?? [],
             scopeAliases,
             confirmation:

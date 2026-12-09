@@ -5,7 +5,7 @@ import { cookies } from 'next/headers';
 import { z } from 'zod';
 
 import { defineWebAction } from '../../define-web-action';
-import { writeWorkspace } from '../../policies';
+import { writeKnowledge } from '../../policies';
 import {
     beginDriveAuthorization,
     drivePickerAccess,
@@ -23,7 +23,7 @@ const folder = session.extend({ folderId: z.string().regex(/^[A-Za-z0-9_-]+$/) }
 const folderInfo = z.object({ id: z.string(), name: z.string() });
 const common = {
     domain: 'knowledge' as const,
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'] as ['user'],
     audit: { allowInputFields: ['knowledgeModelId'] },

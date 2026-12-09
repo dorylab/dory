@@ -1,46 +1,75 @@
-export type OrganizationRole = 'owner' | 'admin' | 'member' | 'viewer';
+export const organizationStatements = {
+    organization: ['read', 'update', 'delete', 'transfer'],
+    member: ['read', 'create', 'update', 'delete'],
+    invitation: ['read', 'create', 'cancel'],
+    ac: ['read', 'create', 'update', 'delete'],
+    connection: ['read', 'create', 'update', 'delete'],
+    workspace: ['read', 'write'],
+    data: ['read'],
+    sql: ['read', 'write'],
+    knowledge: ['read', 'write', 'manage'],
+    imports: ['run'],
+    exports: ['run'],
+    monitoring: ['read'],
+    audit: ['read'],
+    databaseAccounts: ['manage'],
+    aiSettings: ['manage'],
+    billing: ['manage'],
+} as const;
 
-export type OrganizationPermissionResource =
-    | 'organization'
-    | 'member'
-    | 'invitation'
-    | 'workspace'
-    | 'connection';
+export type OrganizationCapability = { [K in keyof typeof organizationStatements]: `${K}.${(typeof organizationStatements)[K][number]}` }[keyof typeof organizationStatements];
+export function hasCapability(permissions: OrganizationPermissionMap, capability: OrganizationCapability) {
+    const [resource, action] = capability.split('.');
+    const actions: Record<string, boolean> | undefined = permissions[resource as OrganizationPermissionResource];
+    return actions?.[action] === true;
+}
+export type OrganizationRole = string;
+export type OrganizationPermissionResource = keyof typeof organizationStatements;
+export type OrganizationPermissionAction = (typeof organizationStatements)[OrganizationPermissionResource][number];
+export type OrganizationGrants = { [K in OrganizationPermissionResource]?: readonly (typeof organizationStatements)[K][number][] };
+export type OrganizationPermissionMap = { [K in OrganizationPermissionResource]: Record<(typeof organizationStatements)[K][number], boolean> };
 
-export type OrganizationPermissionAction =
-    | 'read'
-    | 'create'
-    | 'update'
-    | 'delete'
-    | 'cancel'
-    | 'write';
-
-export type OrganizationPermissionMap = {
-    organization: {
-        read: boolean;
-        update: boolean;
-        delete: boolean;
-    };
+export const builtinGrants = {
+    owner: organizationStatements,
+    admin: { ...organizationStatements, organization: ['read', 'update'], billing: [] },
     member: {
-        read: boolean;
-        create: boolean;
-        update: boolean;
-        delete: boolean;
-    };
-    invitation: {
-        read: boolean;
-        create: boolean;
-        cancel: boolean;
-    };
-    workspace: {
-        read: boolean;
-        write: boolean;
-    };
-    connection: {
-        read: boolean;
-        create: boolean;
-        update: boolean;
-        delete: boolean;
-    };
-};
+        organization: ['read'],
+        member: ['read'],
+        workspace: ['read', 'write'],
+        knowledge: ['read', 'write'],
+        connection: ['read'],
+        data: ['read'],
+        sql: ['read', 'write'],
+    },
+    viewer: { organization: ['read'], member: ['read'], workspace: ['read'] },
+} as const satisfies Record<string, OrganizationGrants>;
 
+export function isBuiltinRole(role: string): role is keyof typeof builtinGrants {
+    return Object.hasOwn(builtinGrants, role);
+}
+
+export function validRoleKey(value: unknown): value is string {
+    return typeof value === 'string' && /^[a-z][a-z0-9_-]{0,63}$/.test(value) && !(value in Object.prototype);
+}
+
+export function validCustomGrants(value: unknown): value is OrganizationGrants {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    return Object.entries(value).every(([key, actions]) => {
+        if (!Object.hasOwn(organizationStatements, key) || !Array.isArray(actions)) return false;
+        const allowed: readonly string[] = builtinGrants.admin[key as OrganizationPermissionResource];
+        return actions.every(action => key !== 'ac' && allowed.includes(action));
+    });
+}
+
+export function organizationPermissionMap(grants: OrganizationGrants = {}): OrganizationPermissionMap {
+    return Object.fromEntries(
+        Object.entries(organizationStatements).map(([resource, actions]) => {
+            const granted: readonly string[] = grants[resource as OrganizationPermissionResource] ?? [];
+            return [resource, Object.fromEntries(actions.map(action => [action, granted.includes(action)]))];
+        }),
+    ) as OrganizationPermissionMap;
+}
+
+export function getOrganizationPermissionMap(role: string | null | undefined) {
+    return organizationPermissionMap(role && isBuiltinRole(role) ? builtinGrants[role] : {});
+}

@@ -5,7 +5,6 @@ import type { NextRequest } from 'next/server';
 import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
 import {
     clearDesktopAuthSnapshot,
-    readDesktopAuthSnapshot,
     writeDesktopAuthSnapshot,
     type DesktopAuthSnapshotOrganization,
     type DesktopAuthSnapshotUser,
@@ -68,6 +67,7 @@ type DesktopCloudAccessAttempt =
     | {
           status: 'granted';
           access: OrganizationAccess;
+          ticket?: string;
       }
     | {
           status: 'denied';
@@ -81,7 +81,7 @@ async function fetchDesktopCloudAccess(activeOrganizationId: string | null): Pro
         return { status: 'unavailable' };
     }
 
-    const accessResponse = await fetchDesktopCloud(`/api/organization/access?organizationId=${encodeURIComponent(activeOrganizationId)}`);
+    const accessResponse = await fetchDesktopCloud(`/api/organization/access?organizationId=${encodeURIComponent(activeOrganizationId)}`, { headers: { 'x-dory-request-access-ticket': '1' } });
     if (accessResponse.state !== 'available') {
         return { status: 'unavailable' };
     }
@@ -98,7 +98,7 @@ async function fetchDesktopCloudAccess(activeOrganizationId: string | null): Pro
         | {
               code?: number;
               data?: {
-                  access?: OrganizationAccess | null;
+                  access?: OrganizationAccess | null; ticket?: string;
               };
           }
         | null;
@@ -109,7 +109,7 @@ async function fetchDesktopCloudAccess(activeOrganizationId: string | null): Pro
 
     return {
         status: 'granted',
-        access: payload.data.access,
+        access: payload.data.access, ticket: payload.data.ticket,
     };
 }
 
@@ -154,14 +154,12 @@ export async function GET(_req: NextRequest) {
         return NextResponse.json({ ok: false, session: null, user: null, snapshotCleared: true }, { status: 403 });
     }
 
-    const existingSnapshot = readDesktopAuthSnapshot();
-    const reusableAccess =
-        existingSnapshot?.user.id === snapshotUser.id && existingSnapshot.activeOrganizationId === activeOrganizationId ? existingSnapshot.access : null;
-    const access = accessAttempt.status === 'granted' ? accessAttempt.access : reusableAccess;
+    const access = accessAttempt.status === 'granted' ? accessAttempt.access : null;
     const organization =
         toSnapshotOrganization(access?.organization, activeOrganizationId) ?? (await fetchDesktopCloudOrganizations(activeOrganizationId));
     const snapshot = writeDesktopAuthSnapshot({
         user: snapshotUser,
+        accessTicket: accessAttempt.status === 'granted' ? accessAttempt.ticket : undefined,
         activeOrganizationId,
         organization,
         access,

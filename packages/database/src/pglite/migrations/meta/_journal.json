@@ -414,6 +414,13 @@
             "when": 1796688000000,
             "tag": "0059_user_locale",
             "breakpoints": true
+        },
+        {
+            "idx": 59,
+            "version": "7",
+            "when": 1796774400000,
+            "tag": "0060_organization_roles",
+            "breakpoints": true
         }
     ]
 }

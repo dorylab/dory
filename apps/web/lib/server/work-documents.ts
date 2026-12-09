@@ -35,6 +35,7 @@ export async function validateAnalysisScope(db: DBService, owner: Owner, raw: un
     if (connectionIds.some(id => !allowed.has(id))) throw new DatabaseError('A selected data source is unavailable.', 403);
     if (knowledgeMode === 'manual' && !scope.knowledgeModelId) throw new DatabaseError('Select a knowledge base.', 400);
     if (knowledgeMode === 'manual' && scope.knowledgeModelId) {
+        if (!access.permissions.knowledge?.read) throw new DatabaseError('Knowledge access denied.', 403);
         const model = await db.knowledge.getModel({ organizationId: owner.organizationId, knowledgeModelId: scope.knowledgeModelId });
         if (!model.dataSources.some(source => allowed.has(source.connectionId))) throw new DatabaseError('Knowledge base unavailable.', 403);
     }

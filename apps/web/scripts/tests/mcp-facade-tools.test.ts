@@ -1326,7 +1326,7 @@ test('knowledge search returns summaries while successful detail reads record im
         {
             db: { works, knowledge },
         } as unknown as WebActionServices,
-        ['knowledge:read'],
+        ['knowledge:read', 'analysis:run'],
     );
     const work = (await getTool('dory_create_work').execute(ctx, { title: 'Knowledge run', connectionId: 'conn-1' })) as any;
     works.events.length = 0;

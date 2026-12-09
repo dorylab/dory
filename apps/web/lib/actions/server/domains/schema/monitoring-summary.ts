@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { getMonitoringSummaryOperation } from '@/lib/ai/tools/dory-tool-operations';
 import { defineWebAction } from '../../define-web-action';
 import { actionOperationContext } from '../../operation-context';
-import { readConnection } from '../../policies';
+import { readData } from '../../policies';
 import { unknownOutputSchema } from '../../schemas';
 
 export const schemaGetMonitoringSummaryAction = defineWebAction({
@@ -20,7 +20,7 @@ export const schemaGetMonitoringSummaryAction = defineWebAction({
         identityId: z.string().min(1).optional(),
     }),
     outputSchema: unknownOutputSchema,
-    permissions: readConnection,
+    permissions: readData,
     scopes: ['monitoring:read'],
     actors: ['user', 'agent', 'mcp', 'automation'],
     mcp: {

@@ -17,6 +17,7 @@ type EnsureConnectionOptions = {
         connectionNotFound?: string;
     };
     organizationId?: string;
+    allowQueryConnectionId?: boolean;
 };
 
 function resolveLocale(req: NextRequest, explicitLocale?: Locale): Locale {
@@ -32,7 +33,7 @@ function resolveLocale(req: NextRequest, explicitLocale?: Locale): Locale {
 
 export async function ensureConnection(req: NextRequest, options?: EnsureConnectionOptions): Promise<BaseConnection | { response: NextResponse }> {
     const locale = resolveLocale(req, options?.locale);
-    const connectionId = req.headers.get(X_CONNECTION_ID_KEY) ?? req.headers.get(X_CONNECTION_ID_KEY.toLowerCase());
+    const connectionId = req.headers.get(X_CONNECTION_ID_KEY) ?? req.headers.get(X_CONNECTION_ID_KEY.toLowerCase()) ?? (options?.allowQueryConnectionId ? req.nextUrl.searchParams.get('connectionId') : null);
 
     if (!connectionId) {
         return {

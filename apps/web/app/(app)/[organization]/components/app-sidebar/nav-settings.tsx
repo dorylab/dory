@@ -2,45 +2,11 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { useParams, usePathname } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import { useTheme } from 'next-themes';
-import { Building2, Moon, Settings, Sun } from 'lucide-react';
+import { Moon, Settings, Sun } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { SidebarMenuButton, SidebarMenuItem } from '@/registry/new-york-v4/ui/sidebar';
-import { useSettings } from '../../../components/settings/settings';
-import { cn } from '@dory/web-utils';
-
-export function SidebarOrganizationEntry() {
-    const params = useParams<{ organization?: string }>();
-    const pathname = usePathname();
-    const t = useTranslations('AppSidebar');
-    const organizationSlug = params.organization ?? pathname?.split('/').filter(Boolean)[0] ?? '';
-    const href = organizationSlug ? `/${organizationSlug}/settings/organization` : '/';
-    const active = Boolean(organizationSlug && pathname?.startsWith(`/${organizationSlug}/settings`));
-
-    return (
-        <>
-            <SidebarMenuItem>
-                <SidebarMenuButton
-                    asChild
-                    className={cn(
-                        'w-full justify-start group-data-[collapsible=icon]:justify-center',
-                        'data-[active=true]:bg-primary data-[active=true]:text-primary-foreground data-[active=true]:hover:bg-primary/90 data-[active=true]:hover:text-primary-foreground data-[active=true]:active:bg-primary/90 data-[active=true]:active:text-primary-foreground',
-                    )}
-                    isActive={active}
-                >
-                    <Link href={href}>
-                        <Building2 className="h-4 w-4 shrink-0" />
-                        <span>{t('Organization')}</span>
-                    </Link>
-                </SidebarMenuButton>
-            </SidebarMenuItem>
-            <SidebarMenuItem className="py-1">
-                <div className="mx-2 h-px bg-sidebar-border" />
-            </SidebarMenuItem>
-        </>
-    );
-}
+import { SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/registry/new-york-v4/ui/sidebar';
 
 export function SidebarThemeEntry() {
     const { resolvedTheme, setTheme } = useTheme();
@@ -52,9 +18,16 @@ export function SidebarThemeEntry() {
 
     return (
         <SidebarMenuItem>
-            <SidebarMenuButton className="w-full justify-start group-data-[collapsible=icon]:justify-center" onClick={toggleTheme}>
-                <Sun className="h-4 w-4 shrink-0 dark:hidden" />
-                <Moon className="hidden h-4 w-4 shrink-0 dark:block" />
+            <SidebarMenuButton
+                aria-label={t('ModeToggle.ToggleTheme')}
+                tooltip={t('ModeToggle.ToggleTheme')}
+                className="w-full justify-start group-data-[collapsible=icon]:justify-center"
+                onClick={toggleTheme}
+            >
+                <span aria-hidden className="inline-flex size-4 shrink-0">
+                    <Sun className="size-4 dark:hidden" />
+                    <Moon className="hidden size-4 dark:block" />
+                </span>
                 <span>{t('ModeToggle.ToggleTheme')}</span>
             </SidebarMenuButton>
         </SidebarMenuItem>
@@ -63,18 +36,15 @@ export function SidebarThemeEntry() {
 
 export function SidebarSettingsEntry() {
     const t = useTranslations('DoryUI.Settings');
-    const { openSettings } = useSettings();
-
+    const { organization } = useParams<{ organization: string }>();
+    const { setOpenMobile } = useSidebar();
     return (
         <SidebarMenuItem>
-            <SidebarMenuButton
-                className="w-full justify-start group-data-[collapsible=icon]:justify-center"
-                onClick={() => {
-                    openSettings();
-                }}
-            >
-                <Settings className="h-4 w-4" />
-                <span>{t('Title')}</span>
+            <SidebarMenuButton asChild tooltip={t('Title')} aria-label={t('Title')} className="w-full justify-start group-data-[collapsible=icon]:justify-center">
+                <Link href={`/${organization}/settings/appearance`} onClick={() => setOpenMobile(false)}>
+                    <Settings className="h-4 w-4 shrink-0" />
+                    <span>{t('Title')}</span>
+                </Link>
             </SidebarMenuButton>
         </SidebarMenuItem>
     );

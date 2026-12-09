@@ -4,12 +4,12 @@ import { createIdGenerator, createUIMessageStreamResponse, isStepCount, toUIMess
 import { streamText } from '@/lib/ai/gateway';
 import { isLocalMissingAiEnvError, requireLocalAiRouteModel, resolveAiRouteExecution } from '@/lib/ai/execution/route-dispatch';
 import { buildCloudToolSet } from '@/lib/ai/cloud-tools';
-import { withUserAndOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { isAiQuotaExceededError, toAiQuotaExceededResponse } from '@/lib/ai/usage-quota';
 
 export const runtime = 'nodejs';
 
-export const POST = withUserAndOrganizationHandler(async ({ req, db, organizationId, userId }) => {
+export const POST = withOrganizationPermission('workspace.write', async ({ req, db, organizationId, userId }) => {
     try {
         const body = (await req.json()) as {
             instructions?: string;

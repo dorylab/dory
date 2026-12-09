@@ -19,10 +19,10 @@ export function assertLinearAvailable() {
     if (!linearConfigured()) throw new Error('A persistent 32-byte DS_SECRET_KEY is required to use Linear.');
 }
 
-export function assertLinearAdmin(ctx: { access: { role?: string | null } }) {
+export function assertLinearAdmin(ctx: { access: { permissions: { knowledge: { manage: boolean } } } }) {
     if (!linearRuntimeAvailable()) throw new Error('Linear is unavailable in this runtime.');
-    if (ctx.access.role !== 'owner' && ctx.access.role !== 'admin')
-        throw Object.assign(new Error('Only workspace owners and administrators can manage Linear connectors.'), { status: 403 });
+    if (!ctx.access.permissions.knowledge.manage)
+        throw Object.assign(new Error('Knowledge management permission is required.'), { status: 403 });
 }
 
 export async function saveLinearApiKey(

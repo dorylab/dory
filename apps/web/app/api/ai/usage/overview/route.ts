@@ -1,9 +1,9 @@
-import { withUserAndOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { resolveAiEntitlements } from '@/lib/ai/usage-quota';
 
 export const runtime = 'nodejs';
 
-export const GET = withUserAndOrganizationHandler(async ({ req, db, organizationId }) => {
+export const GET = withOrganizationPermission('audit.read', async ({ req, db, organizationId }) => {
     const from = req.nextUrl.searchParams.get('from');
     const to = req.nextUrl.searchParams.get('to');
     const feature = req.nextUrl.searchParams.get('feature');

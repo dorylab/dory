@@ -1,6 +1,6 @@
 import { getDBService } from '@dory/database';
 import type { NextRequest } from 'next/server';
-import { readDesktopAuthSnapshot } from '@/lib/auth/desktop-auth-snapshot';
+import { resolveOrganizationAccess } from '@/lib/server/authz';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
 import { isDesktopRuntime } from '@dory/shared/runtime';
@@ -10,11 +10,12 @@ import { finishDesktopGitHub } from '@/lib/server/github-desktop';
 export async function GET(req: NextRequest) {
     if (!isDesktopRuntime()) return new Response(null, { status: 404 });
     try {
-        const snapshot = readDesktopAuthSnapshot();
-        const session = snapshot ? null : await getSessionFromRequest(req);
-        const userId = snapshot?.user.id ?? session?.user?.id;
-        const organizationId = snapshot?.activeOrganizationId ?? resolveCurrentOrganizationId(session);
+        const session = await getSessionFromRequest(req);
+        const userId = session?.user.id;
+        const organizationId = resolveCurrentOrganizationId(session);
         if (!userId || !organizationId) return new Response('Sign in to Dory Desktop and try again.', { status: 401, headers: brokerHeaders });
+        const access = await resolveOrganizationAccess(organizationId, userId);
+        if (!access?.permissions.knowledge.manage) return new Response(null, { status: 403, headers: brokerHeaders });
         const url = await finishDesktopGitHub(await getDBService(), req, { userId, organizationId });
         return new Response(null, { status: 303, headers: { ...brokerHeaders, Location: url.href } });
     } catch {

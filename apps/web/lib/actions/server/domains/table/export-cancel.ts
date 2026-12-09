@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { cancelTableExportRun } from '@/lib/server/exports/service';
 import { defineWebAction } from '../../define-web-action';
-import { readConnection } from '../../policies';
+import { readData } from '../../policies';
 import { unknownOutputSchema } from '../../schemas';
 
 export const tableExportCancelAction = defineWebAction({
@@ -12,7 +12,7 @@ export const tableExportCancelAction = defineWebAction({
     risk: 'read',
     inputSchema: z.object({ connectionId: z.string().min(1), exportId: z.string().min(1) }),
     outputSchema: unknownOutputSchema,
-    permissions: readConnection,
+    permissions: readData,
     scopes: ['query:read'],
     actors: ['user'],
     handler: (ctx, input) => cancelTableExportRun(ctx.services.db, ctx.organizationId, input.connectionId, input.exportId),

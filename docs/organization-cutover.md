@@ -39,3 +39,27 @@ For local/pglite environments, apply the matching `0004_*` then `0005_*` migrati
 
 - Application rollback is only safe before applying `0005_*`.
 - After dropping `user.default_team_id`, rolling back to code that still expects that column will fail.
+
+## Organization RBAC rollout (0060)
+
+1. Before enabling ownership transfers, run the query below on each installation. Resolve each returned organization with its administrator. The transfer endpoint rejects inconsistent ownership.
+2. Apply the matching PostgreSQL or PGlite migration. Deploy the updated authority, permission readers, workers and clients with `DORY_CUSTOM_ROLE_ASSIGNMENT_ENABLED=false`. Existing organization IDs, URLs, sessions and built-in role keys remain valid.
+3. Tell users that Viewer can open visible results and reports. Executing SQL or browsing source tables requires additional grants. Member retains SQL writes and needs a different role for Dory exports and organization audit. Database grants still apply independently.
+4. Enable custom role assignment on the authority after Web, Desktop, CLI, MCP and Agent readers have been upgraded. Signed-in Desktop requires a reachable authority on each controlled request. Refresh the Desktop session to provision its authorization ticket.
+5. For rollback, disable new custom assignments and invitation acceptance for custom roles. Reassign each affected member and cancel and reissue pending invitations with an explicitly selected built-in role. Verify the second query returns no rows before rolling back readers.
+
+```sql
+SELECT o.id, o.owner_user_id
+FROM organizations o LEFT JOIN members m ON m.organization_id = o.id
+GROUP BY o.id, o.owner_user_id
+HAVING count(*) FILTER (WHERE m.role = 'owner') <> 1
+    OR count(*) FILTER (WHERE m.role = 'owner' AND m.user_id = o.owner_user_id
+                        AND coalesce(m.status, 'active') = 'active') <> 1;
+
+SELECT 'member' AS source, organization_id, id, role FROM members
+WHERE role NOT IN ('owner', 'admin', 'member', 'viewer')
+UNION ALL
+SELECT 'invitation', organization_id, id, role FROM invitation
+WHERE status = 'pending' AND expires_at > now()
+  AND role NOT IN ('admin', 'member', 'viewer');
+```

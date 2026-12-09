@@ -27,7 +27,7 @@ const agentAssetSummarySchema = z.object({
 });
 
 function catalogAccess(ctx: ActionContext<WebActionServices>) {
-    if (!hasActionScope(ctx.actor.scopes, 'knowledge:read', { 'knowledge:read': ['read'] })) return { disabled: true, connectionIds: [] };
+    if (!ctx.access.permissions.knowledge?.read || !hasActionScope(ctx.actor.scopes, 'knowledge:read', { 'knowledge:read': ['read'] })) return { disabled: true, connectionIds: [] };
     return ctx.services.knowledgeAccess;
 }
 

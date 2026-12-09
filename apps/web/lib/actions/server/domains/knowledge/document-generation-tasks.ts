@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { documentGenerationExecutionContext, getDocumentGenerationRunner } from '@/lib/server/knowledge-document-generation-worker';
 import { defineWebAction } from '../../define-web-action';
-import { readConnection, writeWorkspace } from '../../policies';
+import { readData, readKnowledge, writeKnowledge } from '../../policies';
 import { documentGenerationInputSchema } from './document-generation';
 
 const id = z.string().uuid();
@@ -47,7 +47,7 @@ export const documentGenerationTaskActions = [
             risk: 'write',
             requiresConfirmation: false,
             actors: ['user'],
-            permissions: [...readConnection, ...writeWorkspace],
+            permissions: [...readData, ...writeKnowledge],
             scopes: ['knowledge:write', 'schema:read', 'analysis:run'],
             inputSchema: taskInput,
             outputSchema: detail,
@@ -75,7 +75,7 @@ export const documentGenerationTaskActions = [
         kind: 'query',
         risk: 'read',
         actors: ['user'],
-        permissions: readConnection,
+        permissions: [...readData, ...readKnowledge],
         scopes: ['knowledge:read'],
         inputSchema: z.object({}),
         outputSchema: z.object({ tasks: z.array(summary) }),
@@ -87,7 +87,7 @@ export const documentGenerationTaskActions = [
         kind: 'query',
         risk: 'read',
         actors: ['user'],
-        permissions: readConnection,
+        permissions: [...readData, ...readKnowledge],
         scopes: ['knowledge:read'],
         inputSchema: z.object({ id }),
         outputSchema: detail,

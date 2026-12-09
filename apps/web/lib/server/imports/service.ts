@@ -1,3 +1,4 @@
+import { requireBackgroundPermission } from '../authz/background';
 import 'server-only';
 
 import { createHash } from 'node:crypto';
@@ -569,6 +570,7 @@ class ImportRunner {
         let preparedFilteredRows = 0;
         try {
             let run = await getImportRun(this.db, organizationId, runId);
+            await requireBackgroundPermission(this.db, organizationId, run.createdByUserId, 'imports.run');
             if (!run.connectionId || !run.plan || !run.sourceArrowPath) throw new Error('Import run is missing its connection, plan, or source dataset');
             const profile = importRunProfile(run);
             if (!profile) throw new Error('The import profile version is obsolete; analyze the source again');

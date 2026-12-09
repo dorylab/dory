@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { listTableExportRuns } from '@/lib/server/exports/service';
 import { defineWebAction } from '../../define-web-action';
-import { readConnection } from '../../policies';
+import { readData } from '../../policies';
 import { unknownOutputSchema } from '../../schemas';
 
 export const tableExportListAction = defineWebAction({
@@ -18,7 +18,7 @@ export const tableExportListAction = defineWebAction({
         cursor: z.string().nullable().optional(),
     }),
     outputSchema: unknownOutputSchema,
-    permissions: readConnection,
+    permissions: readData,
     scopes: ['query:read'],
     actors: ['user'],
     handler: (ctx, input) =>

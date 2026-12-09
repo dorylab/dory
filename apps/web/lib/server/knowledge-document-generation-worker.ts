@@ -7,7 +7,6 @@ import type { NextRequest } from 'next/server';
 
 import { resolveAiExecution } from '@/lib/ai/execution/resolver';
 import { createAuthProxyHeaders, shouldProxyAuthRequest } from '@/lib/auth/auth-proxy';
-import { readDesktopAuthSnapshot } from '@/lib/auth/desktop-auth-snapshot';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { getCloudApiBaseUrl } from '@/lib/cloud/url';
 import { resolveLocalOrganizationAccess } from '@/lib/server/authz/authz.local';
@@ -21,14 +20,12 @@ const runners = new WeakMap<DBService, DocumentGenerationRunner>();
 // Persist only the authentication headers needed by cloud execution, encrypted at rest.
 export async function documentGenerationExecutionContext(db: DBService, organizationId: string, req?: NextRequest): Promise<string | null> {
     const execution = await resolveAiExecution({ db, organizationId, req, role: 'action', includeModel: false });
-    if (execution.transport !== 'cloud' && (!shouldProxyAuthRequest() || readDesktopAuthSnapshot()?.access?.isMember)) return null;
+    if (execution.transport !== 'cloud' && !shouldProxyAuthRequest()) return null;
     if (!req) throw new Error('Authentication is required for background cloud execution.');
     return captureDocumentGenerationRequest(req);
 }
 
 async function taskAccess(organizationId: string, userId: string, req?: NextRequest): Promise<OrganizationAccess | null> {
-    const snapshot = readDesktopAuthSnapshot();
-    if (snapshot?.user.id === userId && snapshot.access?.isMember && snapshot.access.userId === userId && snapshot.access.organizationId === organizationId) return snapshot.access;
     if (!shouldProxyAuthRequest()) return resolveLocalOrganizationAccess(organizationId, userId);
     if (!req || (await getSessionFromRequest(req))?.user?.id !== userId) throw new Error('AUTH_REQUIRED');
     const base = getCloudApiBaseUrl();
@@ -77,7 +74,7 @@ class DocumentGenerationRunner {
                 try {
                     const req = await restoreDocumentGenerationRequest(task.executionContext);
                     const access = await taskAccess(task.organizationId, task.createdBy, req);
-                    if (!access?.isMember || !access.permissions.workspace.read || !access.permissions.connection.read) throw new Error('ACCESS_DENIED');
+                    if (!access?.isMember || !access.permissions.knowledge?.write || !access.permissions.data?.read || access.userId !== task.createdBy || access.organizationId !== task.organizationId) throw new Error('ACCESS_DENIED');
                     const draft = await generateDocumentDraft(
                         {
                             db: this.db,

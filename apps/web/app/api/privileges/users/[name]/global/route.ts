@@ -4,7 +4,7 @@ import { ResponseUtil } from '@/lib/result';
 import { ErrorCodes } from '@dory/shared/errors';
 import { resolvePrivilegesConnection, handlePrivilegesError } from '../../../_utils';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
-import { withUserAndOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 
 type GlobalPrivilegePayload = {
     privileges: string[];
@@ -24,7 +24,7 @@ async function parsePayload(req: NextRequest): Promise<GlobalPrivilegePayload | 
 
 export async function POST(req: NextRequest, context: { params: Promise<{ name: string }> }) {
     const locale = await getApiLocale();
-    return withUserAndOrganizationHandler(async ({ req, organizationId }) => {
+    return withOrganizationPermission('databaseAccounts.manage', async ({ req, organizationId }) => {
         const resolved = await resolvePrivilegesConnection(req, { organizationId });
         if (resolved.response) return resolved.response;
         const params = await context.params;
@@ -54,7 +54,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ name: 
 
 export async function DELETE(req: NextRequest, context: { params: Promise<{ name: string }> }) {
     const locale = await getApiLocale();
-    return withUserAndOrganizationHandler(async ({ req, organizationId }) => {
+    return withOrganizationPermission('databaseAccounts.manage', async ({ req, organizationId }) => {
         const resolved = await resolvePrivilegesConnection(req, { organizationId });
         if (resolved.response) return resolved.response;
         const params = await context.params;

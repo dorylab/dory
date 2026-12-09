@@ -4,7 +4,7 @@ import type { User } from 'better-auth';
 import type React from 'react';
 import { getAppBootstrapState } from '@/lib/server/app-bootstrap';
 import { isAnonymousUser } from '@/lib/auth/anonymous-user';
-import { getRuntimeForServer, isBillingManagementAvailableForServer, isDesktopBillingHandoffRuntimeForServer, isEnterpriseLicenseForServer } from '@dory/shared/runtime';
+import { isEnterpriseLicenseForServer } from '@dory/shared/runtime';
 import { OrganizationAppShell } from './components/organization-app-shell';
 
 export default async function TeamLayout({
@@ -56,7 +56,7 @@ export default async function TeamLayout({
             toOrganization: bootstrap.organization?.slug ?? currentOrganizationId,
             sessionUserId: session.user.id,
         });
-        redirect(`/${bootstrap.organization?.slug ?? currentOrganizationId}/connections`);
+        redirect('/create-organization');
     }
 
     return (
@@ -64,9 +64,6 @@ export default async function TeamLayout({
             defaultOpen={defaultOpen}
             initialUser={session.user as User}
             organizationId={organization.id}
-            runtime={getRuntimeForServer() ?? 'web'}
-            billingManagementAvailable={isBillingManagementAvailableForServer()}
-            desktopBillingHandoff={isDesktopBillingHandoffRuntimeForServer()}
             enterpriseLicense={isEnterpriseLicenseForServer()}
         >
             {children}

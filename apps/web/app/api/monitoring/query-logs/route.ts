@@ -4,9 +4,9 @@ import { ErrorCodes } from '@dory/shared/errors';
 import { parseFiltersFromPayload, parsePaginationFromPayload } from '../_utils';
 import { ensureConnection } from '@/lib/server/ensure-connection';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
-import { withUserAndOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 
-export const POST = withUserAndOrganizationHandler(async ({ req, organizationId }) => {
+export const POST = withOrganizationPermission('monitoring.read', async ({ req, organizationId }) => {
     const locale = await getApiLocale();
     const t = (key: string, values?: Record<string, unknown>) => translateApi(key, values, locale);
     const connection = await ensureConnection(req, { organizationId });

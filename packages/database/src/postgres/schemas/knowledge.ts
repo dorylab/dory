@@ -302,6 +302,7 @@ export const knowledgeConnectorSyncJobs = pgTable(
             .notNull()
             .references(() => knowledgeConnectors.id, { onDelete: 'cascade' }),
         status: text('status').$type<KnowledgeConnectorSyncJobStatus>().notNull().default('queued'),
+        requestedBy: text('requested_by'),
         targetSha: text('target_sha'),
         attempts: integer('attempts').notNull().default(0),
         leaseToken: text('lease_token'),

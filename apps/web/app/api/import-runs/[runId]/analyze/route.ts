@@ -2,13 +2,13 @@ import { NextResponse } from 'next/server';
 
 import { ResponseUtil } from '@/lib/result';
 import { analyzeImportSource, ImportServiceError } from '@/lib/server/imports/service';
-import { withUserAndOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 
 import { importErrorResponse } from '../../utils';
 
 export const runtime = 'nodejs';
 
-export const POST = withUserAndOrganizationHandler(async ({ db, organizationId, req }) => {
+export const POST = withOrganizationPermission('imports.run', async ({ db, organizationId, req }) => {
     try {
         const payload = await req.json().catch(() => ({}));
         if (payload && typeof payload === 'object' && !Array.isArray(payload) && 'parsing' in payload) {

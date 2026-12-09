@@ -1,6 +1,6 @@
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { z } from 'zod';
-import { withManagedOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { configureWorkModels, listWorkProviders } from '@/lib/server/work-model-selection';
 
 const catalog = z.object({
@@ -14,9 +14,9 @@ const catalog = z.object({
         .nullable(),
 });
 
-export const GET = withManagedOrganizationHandler(async ({ db, organizationId }) => Response.json(await listWorkProviders(db, organizationId)));
+export const GET = withOrganizationPermission('aiSettings.manage', async ({ db, organizationId }) => Response.json(await listWorkProviders(db, organizationId)));
 
-export const PATCH = withManagedOrganizationHandler(async ({ req, db, organizationId }) => {
+export const PATCH = withOrganizationPermission('aiSettings.manage', async ({ req, db, organizationId }) => {
     const parsed = catalog.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return Response.json({ error: parsed.error.issues[0].message }, { status: 400 });
     const { configId, provider, models } = parsed.data;

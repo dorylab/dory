@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { withManagedOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
 import { isGlobalAiProviderConfiguredFromEnv, isOrganizationAiProviderConfigured } from '@dory/ee/ai/organization-ai-providers';
 import { isAiProviderApiKeyRequired, isAiProviderAvailable, isAiProviderBaseUrlRequired, isAiProviderModelAllowed, isLocalAiAgentProvider } from '@dory/ee/ai/provider-options';
@@ -36,7 +36,7 @@ type RouteContext = {
 };
 
 export function PATCH(req: NextRequest, context: RouteContext) {
-    return withManagedOrganizationHandler(async ({ db, organizationId, userId }) => {
+    return withOrganizationPermission('aiSettings.manage', async ({ db, organizationId, userId }) => {
         const locale = await getApiLocale();
         const { providerId } = await context.params;
         const parsed = patchSchema.safeParse(await req.json().catch(() => ({})));
@@ -246,7 +246,7 @@ export function PATCH(req: NextRequest, context: RouteContext) {
 }
 
 export function DELETE(req: NextRequest, context: RouteContext) {
-    return withManagedOrganizationHandler(async ({ db, organizationId }) => {
+    return withOrganizationPermission('aiSettings.manage', async ({ db, organizationId }) => {
         const locale = await getApiLocale();
         const { providerId } = await context.params;
         const entitlement = await resolveOrganizationAiProviderEntitlementForRequest(db, organizationId);

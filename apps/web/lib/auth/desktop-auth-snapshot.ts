@@ -26,6 +26,7 @@ export type DesktopAuthSnapshotOrganization = {
 };
 
 export type DesktopAuthSnapshot = {
+    accessTicket?: string;
     version: 1;
     user: DesktopAuthSnapshotUser;
     activeOrganizationId: string | null;
@@ -38,6 +39,7 @@ export type DesktopAuthSnapshot = {
 };
 
 export type DesktopAuthSnapshotInput = {
+    accessTicket?: string;
     user: DesktopAuthSnapshotUser;
     activeOrganizationId: string | null;
     organization: DesktopAuthSnapshotOrganization | null;
@@ -164,7 +166,7 @@ function parseAccess(value: unknown): OrganizationAccess | null {
         organizationId,
         userId,
         isMember: record.isMember,
-        role: record.role === 'owner' || record.role === 'admin' || record.role === 'member' || record.role === 'viewer' ? record.role : null,
+        role: asString(record.role),
         permissions: permissions as OrganizationAccess['permissions'],
         organization: parseOrganization(record.organization),
     };
@@ -218,6 +220,7 @@ export function writeDesktopAuthSnapshot(input: DesktopAuthSnapshotInput, option
     const now = options.now ?? Date.now();
     const snapshot: DesktopAuthSnapshot = {
         version: DESKTOP_AUTH_SNAPSHOT_VERSION,
+        ...(input.accessTicket ? {accessTicket: input.accessTicket} : {}),
         user: input.user,
         activeOrganizationId: input.activeOrganizationId,
         organization: input.organization,

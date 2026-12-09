@@ -777,13 +777,13 @@ async function run() {
         }
         if (args.action === 'revoke') {
             if (!args.id) throw new Error('Missing token id.');
-            printJson({ ok: true, revoked: await runtime.db.mcp.revokeToken(runtime.identity.organizationId, args.id) });
+            printJson({ ok: true, revoked: await serverCore.revokeDoryMcpToken(runtime.db, runtime.identity.organizationId, runtime.identity.userId, args.id) });
             await serverCore.shutdownDoryRuntime();
             return;
         }
         printJson({
             ok: true,
-            tokens: (await runtime.db.mcp.listTokens(runtime.identity.organizationId)).map((token: Awaited<ReturnType<typeof runtime.db.mcp.listTokens>>[number]) => ({
+            tokens: (await serverCore.listDoryMcpTokens(runtime.db, runtime.identity.organizationId, runtime.identity.userId)).map((token: Awaited<ReturnType<typeof runtime.db.mcp.listTokens>>[number]) => ({
                 id: token.id,
                 name: token.name,
                 tokenPrefix: token.tokenPrefix,

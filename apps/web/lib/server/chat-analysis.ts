@@ -69,7 +69,7 @@ export function createChatAnalysis(options: {
                     type: 'agent' as const,
                     metadata: access.permissions.connection.read ? undefined : { allowedConnectionIds: [] },
                     id: options.userId,
-                    scopes: ['connections:read', 'schema:read', 'query:read', 'tabs:read', 'tabs:write', 'knowledge:read', 'assets:read'],
+                    scopes: ['analysis:run', 'connections:read', 'schema:read', 'query:read', 'tabs:read', 'tabs:write', 'knowledge:read', 'assets:read'],
                 },
                 requestId: options.requestId,
                 audit: createWebActionAuditSink(options.db),

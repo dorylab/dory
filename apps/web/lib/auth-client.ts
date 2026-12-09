@@ -25,6 +25,7 @@ export const authClient = createAuthClient({
         organizationClient({
             ac: organizationAc,
             roles: organizationRoles,
+            dynamicAccessControl: { enabled: true },
             schema: inferOrgAdditionalFields<Awaited<ReturnType<typeof getAuth>>>(),
         }),
         stripeClient({

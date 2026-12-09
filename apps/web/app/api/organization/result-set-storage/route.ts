@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 
-import { withManagedOrganizationHandler, withUserAndOrganizationHandler } from '@/app/api/utils/with-organization-handler';
-import { canManageOrganization, resolveOrganizationAccess } from '@/lib/server/authz';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import type { DBService } from '@dory/database';
 import {
     ALLOWED_RESULT_SET_MAX_STORAGE_BYTES,
@@ -27,12 +26,11 @@ async function storagePayload(db: DBService, organizationId: string, canManage: 
     };
 }
 
-export const GET = withUserAndOrganizationHandler(async ({ db, organizationId, userId }) => {
-    const access = await resolveOrganizationAccess(organizationId, userId);
-    return NextResponse.json(await storagePayload(db, organizationId, canManageOrganization(access)));
+export const GET = withOrganizationPermission('organization.read', async ({ db, organizationId, access }) => {
+    return NextResponse.json(await storagePayload(db, organizationId, Boolean(access?.permissions.organization.update)));
 });
 
-export const PATCH = withManagedOrganizationHandler(async ({ req, db, organizationId }) => {
+export const PATCH = withOrganizationPermission('organization.update', async ({ req, db, organizationId }) => {
     const body = await req.json().catch(() => ({}));
     const retentionDays = typeof body === 'object' && body !== null && 'retentionDays' in body ? body.retentionDays : undefined;
     const maxStorageBytes = typeof body === 'object' && body !== null && 'maxStorageBytes' in body ? body.maxStorageBytes : undefined;

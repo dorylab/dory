@@ -1,7 +1,8 @@
 import { ensureOrganizationDefaults } from '@/lib/demo/organization-defaults';
+import { guardOrganizationOperation } from './auth/organization-guard';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { createAuthMiddleware, setShouldSkipSessionRefresh } from 'better-auth/api';
+import { createAuthMiddleware, getSessionFromCtx, setShouldSkipSessionRefresh } from 'better-auth/api';
 import { anonymous, jwt, organization } from 'better-auth/plugins';
 import { stripe as stripePlugin } from '@better-auth/stripe';
 import { dash, sentinel } from '@better-auth/infra';
@@ -257,6 +258,7 @@ function createAuth() {
                 organization({
                     ac: organizationAc,
                     roles: organizationRoles,
+                    dynamicAccessControl: { enabled: true },
                     creatorRole: 'owner',
                     invitationExpiresIn: 60 * 60 * 48,
                     cancelPendingInvitationsOnReInvite: true,
@@ -324,6 +326,11 @@ function createAuth() {
                         },
                     },
                     organizationHooks: {
+                        beforeDeleteOrganization: async ({organization, user}) => {
+                            const {getDBService} = await import('@dory/database');
+                            const removed = await (await getDBService()).organizations.deleteOwnedOrganization(organization.id, user.id);
+                            if (!removed) throw new Error('Only the current owner can delete this organization.');
+                        },
                         beforeCreateOrganization: async ({ organization, user }) => {
                             return {
                                 data: {
@@ -502,11 +509,24 @@ function createAuth() {
 
             hooks: {
                 before: createAuthMiddleware(async ctx => {
+                    if (ctx.path.startsWith('/organization/')) {
+                        const invitations = await guardOrganizationOperation(ctx.path, ctx.body, ctx.query, () => getSessionFromCtx(ctx));
+                        if (invitations) return ctx.json(invitations);
+                    }
                     if (ctx.path === '/get-session' && (isDesktop || isDesktopAuthRequest(ctx.headers))) {
                         await setShouldSkipSessionRefresh(true);
                     }
                 }),
                 after: createAuthMiddleware(async ctx => {
+                    if (ctx.path === '/organization/get-full-organization') {
+                        const org = ctx.context.returned as { id?: string; invitations?: unknown[] } | null;
+                        if (org?.id && org.invitations?.length) {
+                            const session = await getSessionFromCtx(ctx);
+                            const { getDBService } = await import('@dory/database');
+                            const access = session && await (await getDBService()).organizations.resolveAccess(org.id, session.user.id);
+                            if (!access?.permissions.invitation.read) return ctx.json({ ...org, invitations: [] });
+                        }
+                    }
                     const desktopRequest = isDesktop || isDesktopAuthRequest(ctx.headers);
                     if (!desktopRequest) return;
 

@@ -27,7 +27,7 @@ export function actionKnowledgeScope(ctx: ActionContext<WebActionServices>): Kno
         ctx.actor.type === 'user' ||
         (hasActionScope(scopes, 'knowledge:read', { 'knowledge:read': ['read'] }) && hasActionScope(scopes, 'assets:read', { 'assets:read': ['read', 'query:read'] }));
     return {
-        disabled: !canRead || !ctx.access.isMember || !ctx.access.permissions.workspace.read || !ctx.access.permissions.connection.read || !!run?.disabled,
+        disabled: !canRead || !ctx.access.isMember || !ctx.access.permissions.knowledge?.read || !ctx.access.permissions.connection.read || !!run?.disabled,
         connectionIds: current ? [current].filter(id => !inRun || inRun.includes(id)) : inRun,
         modelId: run?.modelId,
     };
@@ -39,7 +39,7 @@ export async function loadWorkbenchKnowledge(scope: WorkbenchKnowledgeScope, que
     try {
         if (!access) {
             const membership = await resolveOrganizationAccess(organizationId, userId);
-            if (!membership?.isMember || !membership.permissions.workspace.read || !membership.permissions.connection.read) return [];
+            if (!membership?.isMember || !membership.permissions.knowledge?.read || !membership.permissions.connection.read) return [];
         }
         const db = scope.db ?? (await getDBService());
         if (!(await db.connections.getById(organizationId, connectionId))) return [];

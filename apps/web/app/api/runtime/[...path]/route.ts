@@ -1,8 +1,9 @@
+import { getRuntimeForServer } from '@dory/shared/runtime';
 import { NextResponse } from 'next/server';
 import { getDBService } from '@dory/database';
-import { createHeadlessUserActionContext, executeDoryAction, getDoryAction, listDoryActions, resolveDoryRuntimeIdentity } from '@dory/server-core/runtime';
+import { createHeadlessUserActionContext, executeDoryAction, getDoryAction, listDoryActions, localRuntimeErrorResponse, resolveDoryRuntimeIdentity } from '@dory/server-core/runtime';
 import { resolveDoryStorageProfile } from '@dory/server-core/storage';
-import { createDoryMcpToken, getFirstActiveDoryMcpToken } from '@dory/server-core/tokens';
+import { createDoryMcpToken, getFirstActiveDoryMcpToken, listDoryMcpTokens, revokeDoryMcpToken } from '@dory/server-core/tokens';
 import type { ActionId } from '@dory/actions';
 
 export const runtime = 'nodejs';
@@ -28,13 +29,17 @@ function pathOf(ctx: RuntimeRouteContext) {
 
 async function resolveIdentity() {
     const profile = resolveDoryStorageProfile({
-        profile: process.env.DORY_RUNTIME === 'desktop' ? 'desktop' : 'headless',
+        profile: getRuntimeForServer() === 'desktop' ? 'desktop' : 'headless',
         userDataDir: process.env.DORY_DESKTOP_USER_DATA_PATH,
     });
     return resolveDoryRuntimeIdentity(profile);
 }
 
-export async function GET(req: Request, ctx: RuntimeRouteContext) {
+export function GET(req: Request, ctx: RuntimeRouteContext) {
+    return handleGet(req, ctx).catch(localRuntimeErrorResponse);
+}
+
+async function handleGet(req: Request, ctx: RuntimeRouteContext) {
     if (!assertRuntimeSecret(req)) {
         return json(401, { ok: false, error: 'Invalid local runtime secret.' });
     }
@@ -52,13 +57,17 @@ export async function GET(req: Request, ctx: RuntimeRouteContext) {
     if (route === '/mcp-token/list') {
         const db = await getDBService();
         const identity = await resolveIdentity();
-        return json(200, { ok: true, tokens: await db.mcp.listTokens(identity.organizationId) });
+        return json(200, { ok: true, tokens: await listDoryMcpTokens(db, identity.organizationId, identity.userId) });
     }
 
     return json(404, { ok: false, error: 'Not found' });
 }
 
-export async function POST(req: Request, ctx: RuntimeRouteContext) {
+export function POST(req: Request, ctx: RuntimeRouteContext) {
+    return handlePost(req, ctx).catch(localRuntimeErrorResponse);
+}
+
+async function handlePost(req: Request, ctx: RuntimeRouteContext) {
     if (!assertRuntimeSecret(req)) {
         return json(401, { ok: false, error: 'Invalid local runtime secret.' });
     }
@@ -111,7 +120,7 @@ export async function POST(req: Request, ctx: RuntimeRouteContext) {
     if (route === '/mcp-token/revoke') {
         const id = typeof body.id === 'string' ? body.id : null;
         if (!id) return json(400, { ok: false, error: 'Missing token id.' });
-        return json(200, { ok: true, revoked: await db.mcp.revokeToken(identity.organizationId, id) });
+        return json(200, { ok: true, revoked: await revokeDoryMcpToken(db, identity.organizationId, identity.userId, id) });
     }
 
     return json(404, { ok: false, error: 'Not found' });

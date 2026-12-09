@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 
-import { withUserAndOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { ResponseUtil } from '@/lib/result';
 import { previewImportRunTransform } from '@/lib/server/imports/service';
 
@@ -8,7 +8,7 @@ import { importErrorResponse } from '../../utils';
 
 export const runtime = 'nodejs';
 
-export const POST = withUserAndOrganizationHandler(async ({ db, organizationId, req }) => {
+export const POST = withOrganizationPermission('imports.run', async ({ db, organizationId, req }) => {
     try {
         const payload = await req.json();
         const runId = runIdFromRequest(req);

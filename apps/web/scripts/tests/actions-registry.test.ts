@@ -19,13 +19,7 @@ require.cache[serverOnlyPath] = {
 const { webActionRegistry } = await import('@/lib/actions/server/registry');
 const { getPublicDoryMcpTools } = await import('@/lib/server/mcp/facade-tools');
 
-const permissions = {
-    organization: { read: true, update: false, delete: false },
-    member: { read: true, create: false, update: false, delete: false },
-    invitation: { read: true, create: false, cancel: false },
-    workspace: { read: true, write: false },
-    connection: { read: true, create: false, update: false, delete: false },
-};
+const permissions = getOrganizationPermissionMap('member');
 
 function context(scopes: string[] = ['connections:read']): ActionContext {
     return {
@@ -496,16 +490,23 @@ test('MCP public catalog exposes only high-level facade tools', () => {
         'dory_analyze_database_changes',
         'dory_artifacts',
         'dory_compare_schema',
+        'dory_create_report',
         'dory_create_work',
         'dory_explore_schema',
         'dory_finish_work',
+        'dory_get_report',
         'dory_get_schema_graph',
         'dory_list_connections',
+        'dory_publish_progress',
+        'dory_query_attachment',
         'dory_read',
         'dory_read_asset',
+        'dory_read_attachment',
         'dory_run_readonly_sql',
         'dory_saved_queries',
         'dory_search_assets',
+        'dory_search_attachment',
+        'dory_update_report',
         'dory_workspace_tabs',
         'dory_write',
     ]);
@@ -527,7 +528,7 @@ test('web registry keeps the shared non-destructive action catalog available int
 
     assert.deepEqual(agentTools, mcpTools);
     assert.ok(mcpTools.includes('dory_get_connection'));
-    assert.ok(mcpTools.includes('dory_search_query_audit'));
+    assert.equal(mcpTools.includes('dory_search_query_audit'), false);
     assert.ok(mcpTools.includes('dory_generate_table_summary'));
     assert.ok(mcpTools.includes('dory_create_saved_query'));
     assert.ok(mcpTools.includes('dory_save_tab'));
@@ -552,12 +553,12 @@ test('internal MCP action listing still filters tools by token scopes and organi
     }).map(item => item.name);
     assert.equal(viewerTools.includes('dory_create_saved_query'), false);
     assert.equal(viewerTools.includes('dory_create_tab'), false);
-    assert.ok(viewerTools.includes('dory_list_connections'));
+    assert.equal(viewerTools.includes('dory_list_connections'), false);
 });
 
 test('web registry enforces role and actor permission matrix', async () => {
-    await assertAllowed('query.readOnlyExecute', roleContext('viewer'), { sql: 'select 1' });
-    await assertDenied('query.execute', roleContext('viewer'), /Missing permission workspace:write/, { sql: 'select 1' });
+    await assertDenied('query.readOnlyExecute', roleContext('viewer'), /Missing permission sql:read/, { sql: 'select 1' });
+    await assertDenied('query.execute', roleContext('viewer'), /Missing permission sql:write/, { sql: 'select 1' });
 
     await assertAllowed('query.execute', roleContext('member'), { sql: 'select 1' });
     await assertDenied('connection.create', roleContext('member', 'user', ['connections:write']), /Missing permission connection:create/, { payload: {} });
@@ -572,11 +573,11 @@ test('web registry enforces role and actor permission matrix', async () => {
     await assertDenied('connection.create', roleContext('member', 'mcp', ['connections:write']), /Missing permission connection:create/, { payload: {} });
     await assertDenied('connection.create', roleContext('owner', 'mcp', ['read']), /Missing action scope "connections:write"/, { payload: {} });
     await assertDenied('connection.create', roleContext('owner', 'mcp', ['connections:read']), /Missing action scope "connections:write"/, { payload: {} });
-    await assertAllowed('schema.search', roleContext('viewer', 'mcp', ['connections:read']), { query: 'users' });
-    await assertAllowed('schema.search', roleContext('viewer', 'mcp', ['read']), { query: 'users' });
-    await assertAllowed('schema.search', roleContext('viewer', 'mcp', ['write']), { query: 'users' });
-    await assertAllowed('schema.getGraph', roleContext('viewer', 'mcp', ['schema:read']), { database: 'app' });
-    await assertDenied('schema.getGraph', roleContext('viewer', 'mcp', ['connections:write']), /Missing action scope "schema:read"/, { database: 'app' });
+    await assertAllowed('schema.search', roleContext('member', 'mcp', ['connections:read']), { query: 'users' });
+    await assertAllowed('schema.search', roleContext('member', 'mcp', ['read']), { query: 'users' });
+    await assertAllowed('schema.search', roleContext('member', 'mcp', ['write']), { query: 'users' });
+    await assertAllowed('schema.getGraph', roleContext('member', 'mcp', ['schema:read']), { database: 'app' });
+    await assertDenied('schema.getGraph', roleContext('member', 'mcp', ['connections:write']), /Missing action scope "schema:read"/, { database: 'app' });
     await assertAllowed('connection.delete', roleContext('owner', 'user', ['write']), { id: 'conn' });
     await assertAllowed('connection.delete', roleContext('owner', 'mcp', ['write']), { id: 'conn' });
     await assertDenied('connection.delete', roleContext('owner', 'mcp', ['read']), /Missing action scope "connections:write"/, { id: 'conn' });
@@ -627,7 +628,7 @@ test('table.commitUpdates is a user-only write action with redacted audit summar
     };
 
     await assertAllowed(actionId, roleContext('member', 'user', ['query:write']), input);
-    await assertDenied(actionId, roleContext('viewer', 'user', ['query:write']), /Missing permission workspace:write/, input);
+    await assertDenied(actionId, roleContext('viewer', 'user', ['query:write']), /Missing permission sql:write/, input);
     await assertDenied(actionId, roleContext('member', 'mcp', ['query:write']), /Actor type "mcp" is not allowed/, input);
 
     const manifest = buildActionManifest(webActionRegistry, new Date('2026-07-29T00:00:00.000Z'));
@@ -645,6 +646,7 @@ test('table.commitUpdates is a user-only write action with redacted audit summar
         identityId: null,
         database: 'app',
         table: 'users',
+        identityColumns: null,
         rowCount: 1,
         cellCount: 1,
     });
@@ -679,7 +681,7 @@ test('web registry projects connection.list for MCP without leaking canonical co
             privateKey: 'hidden',
         },
     };
-    const baseContext = roleContext('viewer', 'mcp', ['connections:read']);
+    const baseContext = roleContext('member', 'mcp', ['connections:read']);
     const ctx = {
         ...baseContext,
         services: {

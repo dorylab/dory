@@ -1,4 +1,4 @@
-import type { ActionAuditPolicy, ActionPermissionRequirement } from '@dory/actions';
+import type { ActionAuditPolicy, ActionId, ActionPermissionRequirement } from '@dory/actions';
 import type { WebActionServices } from './types';
 
 export const readWorkspace: ActionPermissionRequirement[] = [{ resource: 'workspace', action: 'read' }];
@@ -19,6 +19,40 @@ export const deleteConnection: ActionPermissionRequirement[] = [
     { resource: 'workspace', action: 'write' },
     { resource: 'connection', action: 'delete' },
 ];
+
+export const readData: ActionPermissionRequirement[] = [{ resource: 'data', action: 'read' }];
+export const readKnowledge: ActionPermissionRequirement[] = [{ resource: 'knowledge', action: 'read' }];
+export const writeKnowledge: ActionPermissionRequirement[] = [{ resource: 'knowledge', action: 'write' }];
+
+const operationRequirements: Partial<Record<ActionId, ActionPermissionRequirement[]>> = {
+    'query.readOnlyExecute': [{ resource: 'sql', action: 'read' }],
+    'query.execute': [{ resource: 'sql', action: 'write' }],
+    'query.cancel': [{ resource: 'sql', action: 'read' }],
+    'query.auditSearch': [{ resource: 'audit', action: 'read' }],
+    'report.workspace.execute': [
+        { resource: 'workspace', action: 'read' },
+        { resource: 'sql', action: 'read' },
+    ],
+    'table.commitUpdates': [{ resource: 'sql', action: 'write' }],
+    'schema.renameTable': [{ resource: 'sql', action: 'write' }],
+    'schema.getMonitoringSummary': [{ resource: 'monitoring', action: 'read' }],
+    'connection.test': [{ resource: 'connection', action: 'create' }],
+    'resultSet.export.create': [{ resource: 'exports', action: 'run' }],
+    'table.export.create': [
+        { resource: 'exports', action: 'run' },
+        { resource: 'data', action: 'read' },
+    ],
+    'table.export.cancel': [{ resource: 'exports', action: 'run' }],
+    'table.export.list': [{ resource: 'exports', action: 'run' }],
+    'comparison.run.create': [
+        { resource: 'workspace', action: 'write' },
+        { resource: 'data', action: 'read' },
+    ],
+};
+
+export function actionRequirements(id: ActionId, permissions: ActionPermissionRequirement[]) {
+    return operationRequirements[id] ?? permissions;
+}
 
 export function defaultActionAuditPolicy(domain: string): ActionAuditPolicy<any, any, WebActionServices> {
     if (domain === 'query') {

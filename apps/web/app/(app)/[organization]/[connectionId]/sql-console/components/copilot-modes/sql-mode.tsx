@@ -1,5 +1,6 @@
 'use client';
 
+import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAtom, useAtomValue } from 'jotai';
 import { usePathname, useSearchParams } from 'next/navigation';
@@ -166,6 +167,8 @@ export function SqlMode({
     onOpenCopilot,
     source,
 }: SqlModeProps) {
+    const permissions = useOrganizationPermissions();
+    const canRunSql = Boolean(permissions?.sql.read || permissions?.sql.write);
     const t = useTranslations('SqlConsole');
     const pathname = usePathname();
     const searchParams = useSearchParams();
@@ -237,7 +240,7 @@ export function SqlMode({
         [editorResultLayoutScopeKey, setEditorResultLayouts],
     );
     const handleRunQuery = () => {
-        if (!activeTab || isRunning) return;
+        if (!activeTab || isRunning || !canRunSql) return;
         const options = limitDialect === 'sqlserver' || limitDialect === 'oracle' || !hasSqlLimit ? { limit: queryLimit } : undefined;
         runQuery(activeTab, options);
     };
@@ -480,6 +483,7 @@ export function SqlMode({
                         toolbar={
                             <SqlQueryToolbar
                                 runLabel={runLabelWithLimit}
+                                disabled={!canRunSql}
                                 running={isRunning}
                                 onRun={handleRunQuery}
                                 onCancel={activeTab ? () => cancelQuery(activeTab) : undefined}
@@ -513,7 +517,7 @@ export function SqlMode({
                                             </Button>
                                         </DropdownMenuTrigger>
                                         <DropdownMenuContent align="start">
-                                            <DropdownMenuItem disabled={isRunning} onSelect={handleRunQuery}>
+                                            <DropdownMenuItem disabled={isRunning || !canRunSql} onSelect={handleRunQuery}>
                                                 <Play className="h-4 w-4" />
                                                 {runLabelWithLimit}
                                             </DropdownMenuItem>

@@ -1,3 +1,4 @@
+import { mcpAuthErrorResponse } from '@dory/shared/utils/mcp-error-response';
 import http from 'node:http';
 
 import { handleDoryMcpRequest, type DoryMcpServerContext } from '../mcp';
@@ -52,17 +53,6 @@ function json(status: number, payload: unknown) {
     });
 }
 
-function jsonRpcError(status: number, message: string) {
-    return json(status, {
-        jsonrpc: '2.0',
-        error: {
-            code: status === 401 ? -32001 : -32000,
-            message,
-        },
-        id: null,
-    });
-}
-
 function requestFromIncoming(req: http.IncomingMessage, body: Buffer, baseUrl: string) {
     const url = new URL(req.url ?? '/', baseUrl);
     const headers = new Headers();
@@ -101,19 +91,22 @@ async function writeResponse(res: http.ServerResponse, response: Response) {
 
 export async function authenticateDoryMcpHttpRequest(req: Request, input: Pick<DoryMcpHttpOptions, 'allowedOrigins' | 'context'>) {
     if (!isAllowedOrigin(req, input.allowedOrigins ?? [])) {
-        return { ok: false as const, response: jsonRpcError(403, 'MCP origin is not trusted.') };
+        return { ok: false as const, response: await mcpAuthErrorResponse(req, 403, 'MCP origin is not trusted.') };
     }
 
     const token = extractBearerToken(req);
     if (!token) {
-        return { ok: false as const, response: jsonRpcError(401, 'Missing MCP bearer token.') };
+        return { ok: false as const, response: await mcpAuthErrorResponse(req, 401, 'Missing MCP bearer token.') };
     }
 
     try {
         const { auth } = await authenticateDoryMcpToken(input.context.db, token);
         return { ok: true as const, auth };
-    } catch {
-        return { ok: false as const, response: jsonRpcError(401, 'Invalid MCP bearer token.') };
+    } catch (error) {
+        if (error instanceof Error && 'status' in error && error.status === 403) {
+            return { ok: false as const, response: await mcpAuthErrorResponse(req, 403, error.message) };
+        }
+        return { ok: false as const, response: await mcpAuthErrorResponse(req, 401, 'Invalid MCP bearer token.') };
     }
 }
 

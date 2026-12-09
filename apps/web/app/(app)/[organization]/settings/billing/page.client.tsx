@@ -11,7 +11,6 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 import { Skeleton } from '@/registry/new-york-v4/ui/skeleton';
 import { getOrganizationBillingStatus, openOrganizationBillingPortal, upgradeOrganizationToPro } from '@/lib/billing/api';
 import { getOrganizationAccess, getFullOrganization } from '@/lib/organization/api';
-import { useOptionalSettingsHeaderAction } from '../../../components/settings/settings-header-action';
 
 function formatDate(value: string | null, fallback: string) {
     if (!value) {
@@ -50,7 +49,6 @@ export default function BillingSettingsPageClient({ billingManagementAvailable, 
     const params = useParams<{ organization: string }>();
     const organizationSlug = params.organization;
     const t = useTranslations('OrganizationSettings.Billing');
-    const headerAction = useOptionalSettingsHeaderAction();
     const formatWithFallback = (value: string | null) => formatDate(value, t('NotAvailable'));
 
     const organizationQuery = useQuery({
@@ -179,16 +177,6 @@ export default function BillingSettingsPageClient({ billingManagementAvailable, 
         [billingManagementAvailable, billingStatusQuery.isFetching, organization, refreshBillingStatus, t],
     );
 
-    useEffect(() => {
-        if (!headerAction) {
-            return;
-        }
-
-        headerAction.setHeaderAction(refreshButton);
-
-        return () => headerAction.setHeaderAction(null);
-    }, [headerAction, refreshButton]);
-
     if (organizationQuery.isError) {
         return (
             <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
@@ -203,7 +191,7 @@ export default function BillingSettingsPageClient({ billingManagementAvailable, 
 
     return (
         <div className="w-full space-y-6">
-            {!headerAction && refreshButton ? <div className="flex justify-end">{refreshButton}</div> : null}
+            {refreshButton ? <div className="flex justify-end">{refreshButton}</div> : null}
 
             {!billingManagementAvailable ? (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">{t('DesktopCloudUnavailable')}</div>

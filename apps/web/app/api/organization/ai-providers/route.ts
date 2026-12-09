@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { withManagedOrganizationHandler, withUserAndOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
 import { isAiProviderApiKeyRequired, isAiProviderAvailable, isAiProviderBaseUrlRequired, isAiProviderModelAllowed, isLocalAiAgentProvider } from '@dory/ee/ai/provider-options';
-import { canManageOrganization, resolveOrganizationAccess } from '@/lib/server/authz';
+import { resolveOrganizationAccess } from '@/lib/server/authz';
 import { buildOrganizationAiProvidersPayloadForRequest } from '@/lib/server/organization-ai-providers/cloud-system-provider';
 import { resolveOrganizationAiProviderEntitlementForRequest } from '@/lib/server/organization-ai-providers/entitlement';
 import { assertLocalAiAgentAvailable } from '@/lib/server/local-ai/detection';
@@ -21,7 +21,7 @@ const createSchema = z.object({
     apiKey: z.string().trim().max(2000).optional().nullable(),
 });
 
-export const GET = withUserAndOrganizationHandler(async ({ db, organizationId, userId }) => {
+export const GET = withOrganizationPermission('aiSettings.manage', async ({ db, organizationId, userId }) => {
     const access = await resolveOrganizationAccess(organizationId, userId);
     const entitlement = await resolveOrganizationAiProviderEntitlementForRequest(db, organizationId);
     return NextResponse.json(
@@ -29,7 +29,7 @@ export const GET = withUserAndOrganizationHandler(async ({ db, organizationId, u
             await buildOrganizationAiProvidersPayloadForRequest({
                 db,
                 organizationId,
-                canManage: canManageOrganization(access),
+                canManage: Boolean(access?.permissions.aiSettings.manage),
                 entitlementMode: entitlement.entitlementMode,
                 billingPlan: entitlement.billingPlan,
             }),
@@ -37,7 +37,7 @@ export const GET = withUserAndOrganizationHandler(async ({ db, organizationId, u
     );
 });
 
-export const POST = withManagedOrganizationHandler(async ({ req, db, organizationId, userId }) => {
+export const POST = withOrganizationPermission('aiSettings.manage', async ({ req, db, organizationId, userId }) => {
     const locale = await getApiLocale();
     const parsed = createSchema.safeParse(await req.json().catch(() => ({})));
 

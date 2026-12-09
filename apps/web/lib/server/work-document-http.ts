@@ -119,7 +119,7 @@ export async function dataAgentHttp(req: NextRequest) {
         }
         const [connections, models, sessions, locale] = await Promise.all([
             access?.permissions.connection.read ? db.connections.list(organizationId) : Promise.resolve([]),
-            db.knowledge.listModels({ organizationId }),
+            access?.permissions.knowledge?.read ? db.knowledge.listModels({ organizationId }) : [],
             db.chat.listSessions({ organizationId, userId, type: 'global', includeArchived: false }),
             getApiLocale(),
         ]);

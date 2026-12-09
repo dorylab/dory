@@ -2,11 +2,11 @@ import { Readable } from 'node:stream';
 
 import { NextResponse } from 'next/server';
 
-import { withUserAndOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 
 export const runtime = 'nodejs';
 
-export const GET = withUserAndOrganizationHandler(async ({ req, db, organizationId, userId }) => {
+export const GET = withOrganizationPermission('exports.run', async ({ req, db, organizationId, userId }) => {
     const exportId = decodeURIComponent(req.nextUrl.pathname.split('/').filter(Boolean).pop() ?? '');
     if (typeof exportId !== 'string' || !exportId) {
         return NextResponse.json({ error: 'Missing export id.' }, { status: 400 });

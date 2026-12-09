@@ -4,10 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { readDesktopAuthSnapshotAccess } from './index';
+import type { DBService } from '@dory/database';
+import { getOrganizationPermissionMap } from '@dory/shared/types/organization';
+import { createDoryMcpToken, listDoryMcpTokens, revokeDoryMcpToken, resolveDoryOrganizationAccess, readDesktopAuthSnapshotAccess } from './index';
 
-test('desktop auth snapshot access does not expire with time', () => {
+test('Desktop can recover the previous identity for a subsequent authority lookup', t => {
     const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dory-server-core-auth-snapshot-'));
+    t.after(() => fs.rmSync(userDataDir, { recursive: true, force: true }));
     const snapshotPath = path.join(userDataDir, 'desktop-auth-snapshot.json');
 
     fs.writeFileSync(
@@ -50,4 +53,43 @@ test('desktop auth snapshot access does not expire with time', () => {
     assert.equal(snapshot?.userId, 'user_1');
     assert.equal(snapshot?.organizationId, 'org_1');
     assert.equal(snapshot?.access.role, 'owner');
+});
+
+test('Desktop CLI and MCP recheck current grants and deny old or offline snapshots', async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dory-rbac-ticket-'));
+    const local = { role: 'owner', organizationId: 'org', userId: 'user', isMember: true, permissions: getOrganizationPermissionMap('owner') };
+    const record = { user: { id: 'user' }, activeOrganizationId: 'org', access: local };
+    const file = path.join(dir, 'desktop-auth-snapshot.json');
+    const overrides = { DORY_RUNTIME: 'headless', DORY_STORAGE_PROFILE: 'desktop', DORY_CLOUD_API_URL: 'http://127.0.0.1:1', DORY_DESKTOP_USER_DATA_PATH: dir };
+    const original = Object.fromEntries(Object.keys(overrides).map(key => [key, process.env[key]]));
+    Object.assign(process.env, overrides);
+    t.after(() => {
+        fs.rmSync(dir, { recursive: true, force: true });
+        for (const [key, value] of Object.entries(original))
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+    });
+    const current = () => resolveDoryOrganizationAccess({} as DBService, 'org', 'user');
+    fs.writeFileSync(file, JSON.stringify(record));
+    await assert.rejects(current(), { status: 403 });
+    fs.writeFileSync(file, JSON.stringify({ ...record, accessTicket: 'ticket' }));
+    const fetch = t.mock.method(globalThis, 'fetch', async () =>
+        Response.json({ data: { access: { ...local, role: 'viewer', permissions: getOrganizationPermissionMap('viewer') } } }),
+    );
+    assert.equal((await current()).permissions.sql.read, false);
+    // Electron serves CLI actions in its own web process without a headless storage profile.
+    delete process.env.DORY_STORAGE_PROFILE;
+    process.env.DORY_RUNTIME = 'desktop';
+    assert.equal((await current()).role, 'viewer');
+    fetch.mock.mockImplementation(async () => new Response(null, { status: 403 }));
+    await assert.rejects(current(), { status: 403 });
+    const db = {} as DBService;
+    await assert.rejects(listDoryMcpTokens(db, 'org', 'user'), { status: 403 });
+    await assert.rejects(createDoryMcpToken({ db, organizationId: 'org', userId: 'user' }), { status: 403 });
+    await assert.rejects(revokeDoryMcpToken(db, 'org', 'user', 'token'), { status: 403 });
+    fetch.mock.mockImplementation(async () => {
+        throw new Error('offline');
+    });
+    await assert.rejects(current(), { status: 403 });
+    assert.equal(fetch.mock.callCount(), 7);
 });

@@ -11,6 +11,7 @@ import type { AnalysisScope } from '@dory/shared/types/work-document';
 import { buildSqlFallbackName } from '@dory/shared/utils/sql-name';
 import { z } from 'zod';
 
+import { resolveBackgroundAccess } from './authz/background';
 import { executeAction } from '@/lib/actions/server/execute';
 import { webActionRegistry } from '@/lib/actions/server/registry';
 import type { WebActionServices } from '@/lib/actions/server/types';
@@ -1407,13 +1408,14 @@ async function savedQueriesFacade(ctx: ActionContext<WebActionServices>, rawInpu
 }
 
 async function createWorkFacade(ctx: ActionContext<WebActionServices>, rawInput: unknown) {
+    if (!ctx.access.isMember || !ctx.access.permissions.workspace.write) throw new McpFacadeError('FORBIDDEN', 'Workspace write access required.', {status:403});
     const input = createWorkInputSchema.parse(rawInput);
     const title = normalizeWorkTitle(input, ctx.locale);
     const mode = input.knowledgeMode ?? (input.knowledgeModelId ? 'manual' : undefined);
     const requestedScope = mode ? { knowledgeMode: mode, knowledgeModelId: input.knowledgeModelId } : undefined;
     const canReadKnowledge =
         ctx.access.isMember &&
-        ctx.access.permissions.workspace.read &&
+        ctx.access.permissions.knowledge?.read &&
         hasActionScope(ctx.actor.scopes, 'knowledge:read', { 'knowledge:read': ['read'] }) &&
         hasActionScope(ctx.actor.scopes, 'assets:read', { 'assets:read': ['read', 'query:read'] });
     const authorized = actorConnectionIds(ctx.actor.metadata);
@@ -1829,6 +1831,7 @@ async function readAgentAssetFacade(ctx: ActionContext<WebActionServices>, rawIn
 }
 
 async function finishWorkFacade(ctx: ActionContext<WebActionServices>, rawInput: unknown, work: ResolvedMcpWork) {
+    if (!ctx.access.permissions.workspace.write) throw new McpFacadeError('FORBIDDEN', 'Workspace write access required.', {status:403});
     const input = finishWorkInputSchema.parse(rawInput);
     const findings = input.findings;
     const turn = ctx.services.agentTurn;
@@ -2132,6 +2135,7 @@ export function getAgentExecutionTools(locale?: Locale): McpFacadeTool[] {
             outputSchema: unknownObjectOutputSchema,
             annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
             execute: async (ctx: ActionContext<WebActionServices>, input: unknown) => {
+                if (!ctx.access.permissions.workspace.read || (name === 'dory_query_attachment' && (!ctx.access.permissions.sql?.read || !hasActionScope(ctx.actor.scopes, 'query:read')))) throw new McpFacadeError('FORBIDDEN', 'Attachment operation denied.', {status:403});
                 if (!hasActionScope(ctx.actor.scopes, 'assets:read')) throw new McpFacadeError('FORBIDDEN', 'Attachment read access required.', { status: 403 });
                 return executeWithWork(ctx, name, input, async (parsed, resolved) => {
                     const work = await ctx.services.db.works.getById({ organizationId: ctx.organizationId, userId: ctx.userId, workId: resolved.workId });
@@ -2440,6 +2444,15 @@ export function getAgentExecutionTools(locale?: Locale): McpFacadeTool[] {
     return tools.map(definition => ({
         ...definition,
         execute: async (ctx, rawInput) => {
+            if (ctx.services.agentTurn) {
+                const access = await resolveBackgroundAccess(ctx.services.db, ctx.organizationId, ctx.userId);
+                if (!access) throw new McpFacadeError('FORBIDDEN', 'Organization access denied.', { status: 403 });
+                ctx = { ...ctx, access };
+            }
+            if (['dory_create_work', 'dory_finish_work', 'dory_publish_progress'].includes(definition.name) &&
+                (!ctx.access.permissions.workspace.write || !hasActionScope(ctx.actor.scopes, 'analysis:run', { 'analysis:run': ['read', 'write', 'query:read'] }))) {
+                throw new McpFacadeError('FORBIDDEN', 'Analysis and workspace write access required.', { status: 403 });
+            }
             const input = toRecord(rawInput);
             // Preserve legacy offset/limit text reads before schema defaults are applied.
             if (definition.name === 'dory_read_attachment' && input.mode === undefined) input.mode = 'offset' in input || 'limit' in input ? 'text' : 'auto';

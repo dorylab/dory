@@ -1,3 +1,4 @@
+import type { schema } from '@dory/database/postgres/schemas';
 import { chatAnonymousOwnershipMigration } from './chat';
 import { connectionsAnonymousOwnershipMigration } from './connections';
 import { savedQueriesAnonymousOwnershipMigration } from './saved-queries';
@@ -33,6 +34,11 @@ export const anonymousOwnershipNoMigratePolicies: AnonymousOwnershipTablePolicy[
         reason: 'Audit history remains immutable and is not rewritten during anonymous account upgrades.',
     },
     {
+        table: 'organizationRole',
+        strategy: 'no-migrate',
+        reason: 'Custom grants belong to their original organization.',
+    },
+    {
         table: 'organizationMembers',
         strategy: 'no-migrate',
         reason: 'Organization membership changes are handled by the surrounding auth linking workflow.',
@@ -49,6 +55,44 @@ export const anonymousOwnershipNoMigratePolicies: AnonymousOwnershipTablePolicy[
     },
 ];
 
+// These records keep their original organization and actor when an anonymous
+// account links. Their feature owns retention, expiry and cleanup. Keep this
+// inventory explicit so a new ownership-scoped table requires a policy decision.
+const sourceScopedResources = [
+    {
+        tables: ['actionAudit', 'agentActivities', 'queryRuns'],
+        reason: 'Execution history records the organization and identity that performed the operation.',
+    },
+    {
+        tables: ['agentPrincipals', 'mcpAccessTokens', 'mcpAuthorizationRequests', 'localAiBridges', 'localAiJobs'],
+        reason: 'Agent identities, credentials, authorization requests and leased jobs belong to the issuing workspace.',
+    },
+    {
+        tables: ['organizationAiProviders', 'workProviderModels', 'knowledgeDriveAuthorizations', 'knowledgeDriveGrants', 'knowledgeGitHubGrants', 'knowledgeLinearCredentials'],
+        reason: 'Provider configuration and external grants retain their original authorization scope.',
+    },
+    {
+        tables: ['works', 'workEvents', 'workDocuments', 'workAgentAssets', 'workQuerySessions', 'reportWorkingDrafts', 'artifacts', 'findings', 'resultSets', 'resultSetExports'],
+        reason: 'Run history, evidence, draft revisions and result storage reference the original workspace.',
+    },
+    {
+        tables: ['knowledgeModels', 'knowledgeSources', 'knowledgeConnectors', 'knowledgeDocumentGenerationTasks'],
+        reason: 'Knowledge content, connector credentials and generation tasks resolve against their original knowledge model.',
+    },
+    {
+        tables: ['fileAssets', 'datasets', 'datasetRelations', 'datasetRelationColumns', 'datasetRefreshOperations'],
+        reason: 'Managed datasets and their files retain the storage and refresh configuration of the source workspace.',
+    },
+    {
+        tables: ['comparisons', 'comparisonRuns', 'importRuns', 'importRunEvents', 'exportRuns', 'exportRunEvents'],
+        reason: 'Comparison and data-transfer runs reference the original connections, execution state and stored files.',
+    },
+] satisfies Array<{ tables: Array<keyof typeof schema>; reason: string }>;
+
+export const anonymousSourceScopedPolicies: AnonymousOwnershipTablePolicy[] = sourceScopedResources.flatMap(({ tables, reason }) =>
+    tables.map(table => ({ table, strategy: 'retain-source' as const, reason })),
+);
+
 export function getAnonymousOwnershipTablePolicies(): AnonymousOwnershipTablePolicy[] {
     return [
         ...anonymousOwnershipMigrations.flatMap(migration =>
@@ -59,5 +103,6 @@ export function getAnonymousOwnershipTablePolicies(): AnonymousOwnershipTablePol
             })),
         ),
         ...anonymousOwnershipNoMigratePolicies,
+        ...anonymousSourceScopedPolicies,
     ];
 }

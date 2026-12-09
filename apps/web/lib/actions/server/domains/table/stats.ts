@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { getTableProfileOperation } from '@/lib/ai/tools/dory-tool-operations';
 import { defineWebAction } from '../../define-web-action';
 import { actionOperationContext, actorAuditSource } from '../../operation-context';
-import { readConnection } from '../../policies';
+import { readData } from '../../policies';
 import { unknownOutputSchema } from '../../schemas';
 
 export const tableGetStatsAction = defineWebAction<any, any>({
@@ -12,7 +12,7 @@ export const tableGetStatsAction = defineWebAction<any, any>({
     risk: 'read',
     inputSchema: z.object({ connectionId: z.string().min(1).optional(), database: z.string().min(1), table: z.string().min(1), identityId: z.string().min(1).optional() }),
     outputSchema: unknownOutputSchema,
-    permissions: readConnection,
+    permissions: readData,
     scopes: ['schema:read'],
     actors: ['user', 'agent', 'mcp', 'automation'],
     mcp: {
