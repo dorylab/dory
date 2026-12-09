@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { MockLanguageModelV4 } from 'ai/test';
 import type { PgliteDatabase } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import type { WorkDocumentView } from '@dory/shared/types/work-document';
@@ -91,7 +92,7 @@ test('latest turn status distinguishes stopping, failure, completion and continu
     assert.equal(workStatus(undefined, null), 'idle');
 });
 
-test('work metadata aggregation, title races and owner isolation use the shared persistence path', async () => {
+test('work metadata aggregation, title races and owner isolation use the shared persistence path', async t => {
     try {
         const database = await getClient();
         if (postgres)
@@ -117,12 +118,31 @@ test('work metadata aggregation, title races and owner isolation use the shared 
         assert.equal((await db.chat.readSession({ ...owner, sessionId: 'chat' }))?.title, 'Human title');
         await db.chat.updateSession({ ...owner, sessionId: 'chat', patch: { metadata: { analysisScope: { connectionIds: [] } } } });
         assert.equal((await db.chat.readSession({ ...owner, sessionId: 'chat' }))?.metadata?.workTitleSource, 'user');
-        await db.chat.createGlobalSession({ ...owner, id: 'title-failure', metadata: { workTitleSource: 'pending' } });
-        await completeAgentWorkTitle(db.chat, { ...owner, sessionId: 'title-failure' }, async () => {
-            throw new Error('Model unavailable');
+        await t.test('a failed Work title can be generated with the selected chat model', async () => {
+            const { generateAgentWorkTitle } = await import('@/lib/server/agent-work-title');
+            const target = { ...owner, sessionId: 'title-failure' };
+            await db.chat.createGlobalSession({ ...owner, id: target.sessionId, metadata: { workTitleSource: 'pending' } });
+            await completeAgentWorkTitle(db.chat, target, async () => {
+                throw new Error('Model unavailable');
+            });
+            assert.equal((await db.chat.readSession(target))?.metadata?.workTitleSource, 'failed');
+            const model = new MockLanguageModelV4({
+                doGenerate: {
+                    content: [{ type: 'text', text: 'Top posts by appearances' }],
+                    finishReason: { unified: 'stop', raw: 'stop' },
+                    usage: { inputTokens: { total: 20, noCache: 20, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 5, text: 5, reasoning: 0 } },
+                    warnings: [],
+                },
+            });
+            await generateAgentWorkTitle(db, target, 'Which posts appeared in the top ten most often?', 'en', () => ({
+                model,
+                modelName: 'selected-model',
+                providerKey: 'xai',
+                gateway: 'direct',
+            }));
+            assert.equal(model.doGenerateCalls.length, 1);
+            assert.equal((await db.chat.readSession(target))?.title, 'Top posts by appearances');
         });
-        assert.equal(await db.chat.claimWorkTitle({ ...owner, sessionId: 'title-failure' }), false);
-        assert.equal((await db.chat.readSession({ ...owner, sessionId: 'title-failure' }))?.metadata?.workTitleSource, 'failed');
         await db.chat.createGlobalSession({ ...owner, id: 'title-success', metadata: { workTitleSource: 'pending' } });
         let generations = 0;
         const generate = async () => {

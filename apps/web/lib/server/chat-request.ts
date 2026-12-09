@@ -392,10 +392,13 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
         }
     }
 
-    if (!runReport && db && userId && organizationId && chatId && analysisScope && currentUserText) {
-        const titleDb = db;
-        const titleInput = { organizationId, userId, sessionId: chatId, prompt: currentUserText, locale, req };
-        after(() => generateAgentWorkTitle(titleDb, titleInput));
+    const model = resolveDoryAgentModel({
+        execution,
+        req: req as any,
+    });
+    if (isWork && !runReport && db && organizationId && userId && chatId && !sessionTitle && currentUserText) {
+        const prompt = uiMessages.filter(message => message.role === 'user').map(extractMessageText).find(Boolean) ?? currentUserText;
+        after(generateAgentWorkTitle(db, { organizationId, userId, sessionId: chatId }, prompt, locale, () => ({ ...execution, model })));
     }
 
     if (
@@ -704,10 +707,6 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
         });
         assertAiQuotaAllowed(entitlements.quota);
 
-        const model = resolveDoryAgentModel({
-            execution,
-            req: req as any,
-        });
         const gatewayHeaders = buildCloudflareAiGatewayHeaders(
             {
                 organizationId,

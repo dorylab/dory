@@ -14,27 +14,28 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 
 const SourceViewer = dynamic(() => import('@/app/(app)/[organization]/knowledge/knowledge-sources-panel').then(module => module.SourceViewer));
 
+const MarkdownViewer = dynamic(() => import('@/components/ai-elements/message').then(module => module.MessageResponse));
+
 const SmartCodeBlock = dynamic(() => import('@/components/@dory/ui/code-block/code-block').then(module => module.SmartCodeBlock));
 
-type CitationPreview = {
-    kind: 'sources' | 'queries';
+export type KnowledgePreview = {
+    kind: 'sources' | 'queries' | 'guide';
     knowledgeModelId: string;
     id: string;
     title: string;
-    trigger: HTMLButtonElement;
 };
 
-function QueryPreview({ preview, organization, onClose }: { preview: CitationPreview; organization: string; onClose: () => void }) {
+function KnowledgeTextPreview({ preview, organization, onClose }: { preview: KnowledgePreview; organization: string; onClose: () => void }) {
     const t = useTranslations('Knowledge.KnowledgeSources');
     const overview = useTranslations('SqlConsole.Overview');
     const query = useQuery({
-        queryKey: ['knowledge-query-preview', organization, preview.knowledgeModelId, preview.id],
-        queryFn: ({ signal }) =>
-            executeActionClient<{ sql: string }>(
-                'knowledge.getVerifiedQuery',
-                { knowledgeModelId: preview.knowledgeModelId, id: preview.id },
-                { organizationId: organization, signal },
-            ),
+        queryKey: ['knowledge-citation-preview', organization, preview.knowledgeModelId, preview.kind, preview.id],
+        queryFn: async ({ signal }) => {
+            const options = { organizationId: organization, signal };
+            const knowledgeModelId = preview.knowledgeModelId;
+            if (preview.kind === 'guide') return (await executeActionClient<{ businessContextMd: string }>('knowledge.get', { knowledgeModelId }, options)).businessContextMd;
+            return (await executeActionClient<{ sql: string }>('knowledge.getVerifiedQuery', { knowledgeModelId, id: preview.id }, options)).sql;
+        },
         refetchOnMount: 'always',
         retry: false,
     });
@@ -55,17 +56,29 @@ function QueryPreview({ preview, organization, onClose }: { preview: CitationPre
                             {t('ViewerRetry')}
                         </Button>
                     </div>
+                ) : preview.kind === 'guide' ? (
+                    <div className="max-h-[65dvh] overflow-auto">
+                        <MarkdownViewer mode="static">{query.data}</MarkdownViewer>
+                    </div>
                 ) : (
-                    <SmartCodeBlock value={query.data.sql} type="sql" copyLabel={overview('CopySql')} className="min-w-0" maxHeightClassName="max-h-[65dvh]" />
+                    <SmartCodeBlock value={query.data} type="sql" copyLabel={overview('CopySql')} className="min-w-0" maxHeightClassName="max-h-[65dvh]" />
                 )}
             </DialogContent>
         </Dialog>
     );
 }
 
-export function KnowledgeCitations({ citations }: { citations?: KnowledgeCitation[] }) {
+export function KnowledgePreviewDialog({ preview, onClose }: { preview: KnowledgePreview; onClose: () => void }) {
     const organization = useOrganizationId();
-    const [preview, setPreview] = useState<CitationPreview | null>(null);
+    return preview.kind === 'sources' ? (
+        <SourceViewer organization={organization} knowledgeModelId={preview.knowledgeModelId} source={{ id: preview.id, fileName: preview.title }} onClose={onClose} />
+    ) : (
+        <KnowledgeTextPreview preview={preview} organization={organization} onClose={onClose} />
+    );
+}
+
+export function KnowledgeCitations({ citations }: { citations?: KnowledgeCitation[] }) {
+    const [preview, setPreview] = useState<(KnowledgePreview & { trigger: HTMLButtonElement }) | null>(null);
     if (!citations?.length) return null;
 
     function closePreview() {
@@ -117,10 +130,7 @@ export function KnowledgeCitations({ citations }: { citations?: KnowledgeCitatio
                     );
                 })}
             </ul>
-            {preview?.kind === 'sources' && (
-                <SourceViewer organization={organization} knowledgeModelId={preview.knowledgeModelId} source={{ id: preview.id, fileName: preview.title }} onClose={closePreview} />
-            )}
-            {preview?.kind === 'queries' && <QueryPreview preview={preview} organization={organization} onClose={closePreview} />}
+            {preview && <KnowledgePreviewDialog preview={preview} onClose={closePreview} />}
         </>
     );
 }
