@@ -7,7 +7,7 @@ import { saveWorkModel } from '@/lib/server/work-model-selection';
 import { ErrorCodes } from '@dory/shared/errors';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import type { ChatMessageRecord, ChatSessionRecord } from '@dory/shared';
-import { withUserAndOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
 
 function toIso(value: Date | number | null | undefined) {
@@ -54,7 +54,7 @@ function serializeMessage(message: ChatMessageRecord) {
  * => { session, messages }
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ sessionId: string }> }) {
-    return withUserAndOrganizationHandler(async ({ db, session, userId, organizationId }) => {
+    return withOrganizationPermission('workspace.read', async ({ db, session, userId, organizationId }) => {
         const locale = await getApiLocale();
         const { sessionId } = await params;
         console.log('Fetching chat session detail for sessionId:', sessionId);
@@ -125,7 +125,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ sess
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ sessionId: string }> }) {
-    return withUserAndOrganizationHandler(async ({ db, session, userId, organizationId }) => {
+    return withOrganizationPermission('workspace.write', async ({ db, session, userId, organizationId }) => {
         const locale = await getApiLocale();
         const { sessionId } = await params;
         if (!sessionId) {
@@ -249,7 +249,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ se
 }
 
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ sessionId: string }> }) {
-    return withUserAndOrganizationHandler(async ({ db, session, userId, organizationId }) => {
+    return withOrganizationPermission('workspace.write', async ({ db, session, userId, organizationId }) => {
         const locale = await getApiLocale();
         const { sessionId } = await params;
         if (!sessionId) {

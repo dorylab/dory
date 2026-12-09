@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import type { McpAuthorizationPollStatus } from '@dory/database/postgres/impl/mcp';
 import { ErrorCodes } from '@dory/shared/errors';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
-import { withOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { ResponseUtil } from '@/lib/result';
 import { getMcpLinkScopes, mcpLinkDecisionSchema } from '@/lib/server/mcp/link';
 import { serializeMcpAuthorizationRequest } from '@/lib/server/mcp/settings';
@@ -16,7 +16,7 @@ function resultStatus(status: McpAuthorizationPollStatus) {
     return 200;
 }
 
-export const POST = withOrganizationHandler(async ({ req, db, organizationId, userId }) => {
+export const POST = withOrganizationPermission('workspace.read', async ({ req, db, organizationId, userId }) => {
     const locale = await getApiLocale();
     const t = (key: string) => translateApi(key, undefined, locale);
     const parsed = mcpLinkDecisionSchema.safeParse(await req.json().catch(() => null));

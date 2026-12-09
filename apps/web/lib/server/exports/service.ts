@@ -1,3 +1,4 @@
+import { requireBackgroundPermission } from '../authz/background';
 import 'server-only';
 
 import { createReadStream } from 'node:fs';
@@ -195,6 +196,7 @@ class ExportRunner {
         const artifacts = getDoryArtifactStore().exportRuns;
         try {
             const plan = parseExportPlan(run.plan);
+            await requireBackgroundPermission(this.db, run.organizationId, run.createdByUserId, 'exports.run', 'data.read');
             const pool = await validatePlanForOrganization(run.organizationId, plan);
             heartbeat = setInterval(() => {
                 void this.db.exportRuns

@@ -116,20 +116,20 @@ test('Linear administration and runtime/configuration gates are enforced', () =>
     const secret = process.env.DS_SECRET_KEY;
     try {
         process.env.DORY_RUNTIME = 'web';
-        assertLinearAdmin({ access: { role: 'owner' } });
-        assert.throws(() => assertLinearAdmin({ access: { role: 'member' } }), /administrators/);
+        assertLinearAdmin({access:{permissions:{knowledge:{manage:true}}}});
+        assert.throws(() => assertLinearAdmin({access:{permissions:{knowledge:{manage:false}}}}), /permission/);
         process.env.DS_SECRET_KEY = Buffer.alloc(32, 7).toString('base64');
         for (const runtime of ['desktop', 'docker', 'web']) {
             process.env.DORY_RUNTIME = runtime;
             assert.equal(linearRuntimeAvailable(), true);
             assert.equal(linearConfigured(), true);
-            assertLinearAdmin({ access: { role: 'admin' } });
+            assertLinearAdmin({access:{permissions:{knowledge:{manage:true}}}});
         }
         delete process.env.DS_SECRET_KEY;
         assert.equal(linearConfigured(), false);
         process.env.DORY_RUNTIME = 'headless';
         assert.equal(linearRuntimeAvailable(), false);
-        assert.throws(() => assertLinearAdmin({ access: { role: 'admin' } }), /runtime/);
+        assert.throws(() => assertLinearAdmin({access:{permissions:{knowledge:{manage:true}}}}), /runtime/);
     } finally {
         if (secret === undefined) delete process.env.DS_SECRET_KEY;
         else process.env.DS_SECRET_KEY = secret;

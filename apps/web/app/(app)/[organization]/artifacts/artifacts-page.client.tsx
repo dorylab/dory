@@ -1,5 +1,6 @@
 'use client';
 
+import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import { useDeferredValue, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -70,6 +71,7 @@ function ArtifactRowActions({
     onPin: () => void;
     onUnpin: () => void;
 }) {
+    const permissions = useOrganizationPermissions();
     const t = useTranslations('Artifacts.Viewer');
     const router = useRouter();
     const organizationId = useOrganizationId();
@@ -141,11 +143,11 @@ function ArtifactRowActions({
                 ) : null}
                 {artifact.type === 'result_set' ? (
                     <>
-                        <DropdownMenuItem onSelect={() => void exportArtifact('csv')}>
+                        <DropdownMenuItem disabled={!permissions?.exports.run} onSelect={() => void exportArtifact('csv')}>
                             <Download />
                             {t('Export')} CSV
                         </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => void exportArtifact('parquet')}>
+                        <DropdownMenuItem disabled={!permissions?.exports.run} onSelect={() => void exportArtifact('parquet')}>
                             <Download />
                             {t('Export')} Parquet
                         </DropdownMenuItem>

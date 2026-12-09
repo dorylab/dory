@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { ActionError, assertActionAllowed, toActionError } from '@dory/actions';
 import type { NextRequest } from 'next/server';
+import { queryReadOnlyExecuteAction } from '@/lib/actions/server/domains/query/read-only-execute';
 import { queryExecuteAction } from '@/lib/actions/server/domains/query/execute';
 import { executeSqlActionStream, type QueryExecutionStreamEvent } from '@/lib/actions/server/domains/query/execute-operation';
 import { resolveActionRequest } from '@/lib/actions/server/context';
@@ -61,7 +62,8 @@ export async function POST(req: NextRequest) {
             throw new ActionError('ACTION_ACTOR_NOT_ALLOWED', `Actor type "${ctx.actor.type}" is not allowed to execute action "query.execute".`, { status: 403 });
         }
 
-        await assertActionAllowed(ctx as any, queryExecuteAction as any, parsedInput.data, {
+        const action = ctx.access.permissions.sql?.write ? queryExecuteAction : queryReadOnlyExecuteAction;
+        await assertActionAllowed(ctx as any, action as any, parsedInput.data, {
             confirmationToken: body.confirmationToken,
         });
 

@@ -44,6 +44,7 @@ export type BootstrappedDoryRuntime = {
 };
 
 function applyRuntimeEnv(profile: DoryStorageProfile, trustedOrigins: string[] = []) {
+    process.env.DORY_STORAGE_PROFILE = profile.profile;
     process.env.DORY_RUNTIME = 'headless';
     process.env.NEXT_PUBLIC_DORY_RUNTIME = 'headless';
     process.env.DB_TYPE = profile.dbType;
@@ -322,3 +323,5 @@ export async function shutdownDoryRuntime() {
         await resetPgliteClient();
     }
 }
+
+export { localRuntimeErrorResponse } from './error-response';

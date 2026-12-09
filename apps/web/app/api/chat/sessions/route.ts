@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { ResponseUtil } from '@/lib/result';
 import { ErrorCodes } from '@dory/shared/errors';
 import type { ChatSessionRecord, ChatSessionType } from '@dory/shared';
-import { withUserAndOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
 
 function serializeSession(session: ChatSessionRecord) {
@@ -31,7 +31,7 @@ function serializeSession(session: ChatSessionRecord) {
 /**
  * GET /api/chat/sessions?type=global|copilot
  */
-export const GET = withUserAndOrganizationHandler(async ({ req, db, session, userId, organizationId }) => {
+export const GET = withOrganizationPermission('workspace.read', async ({ req, db, session, userId, organizationId }) => {
     const locale = await getApiLocale();
     const { searchParams } = new URL(req.url);
     const type = (searchParams.get('type') as ChatSessionType | null) ?? 'global';
@@ -88,7 +88,7 @@ export const GET = withUserAndOrganizationHandler(async ({ req, db, session, use
 /**
  * POST /api/chat/sessions
  */
-export const POST = withUserAndOrganizationHandler(async ({ req, db, session, userId, organizationId }) => {
+export const POST = withOrganizationPermission('workspace.write', async ({ req, db, session, userId, organizationId }) => {
     const locale = await getApiLocale();
     console.log('POST /api/chat/sessions called', userId, organizationId);
 

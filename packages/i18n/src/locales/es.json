@@ -3391,17 +3391,25 @@
             "Current": "Actual"
         },
         "Settings": {
+            "NoMatches": "No hay ajustes que coincidan",
+            "AccessDenied": "No tienes permiso para acceder a este ajuste.",
             "Title": "Configuración",
             "Description": "Configuración de la aplicación",
             "SearchPlaceholder": "Buscar ajustes",
             "Groups": {
-                "Person": "Persona",
+                "App": "App",
                 "Workspace": "Espacio de trabajo",
                 "About": "Acerca de"
             },
             "Categories": {
+                "members": {
+                    "Label": "Miembros"
+                },
+                "roles": {
+                    "Label": "Roles"
+                },
                 "Organization": {
-                    "Label": "Organización",
+                    "Label": "Datos de la organización",
                     "Title": "Organización",
                     "Description": "Administra este espacio de trabajo sin salir de tu flujo actual."
                 },
@@ -4551,6 +4559,7 @@
         "VerifiedQueryCount": "{count, plural, one {# consulta verificada} other {# consultas verificadas}}"
     },
     "AppSidebar": {
+        "OrganizationSettings": "Configuración de la organización",
         "DataSources": "Fuentes de datos",
         "Knowledge": "Conocimiento",
         "Artifacts": "Artefactos",
@@ -5130,6 +5139,78 @@
         }
     },
     "OrganizationSettings": {
+        "Management": {
+            "Changed": "Cambia a esta organización para gestionar sus miembros.",
+            "People": "Miembros",
+            "Roles": "Roles",
+            "BuiltinRoles": {
+                "owner": "Propietario",
+                "admin": "Administrador",
+                "member": "Miembro",
+                "viewer": "Lector"
+            },
+            "RoleType": "Tipo",
+            "BuiltIn": "Integrado",
+            "Custom": "Personalizado",
+            "Close": "Cerrar",
+            "NewRole": "Nuevo rol",
+            "RoleKey": "Identificador de rol",
+            "Save": "Guardar rol",
+            "DeleteRole": "Eliminar rol",
+            "RoleUsage": "Antes de eliminar un rol, reasigna sus miembros y revoca sus invitaciones pendientes.",
+            "Loading": "Cargando…",
+            "Email": "Correo electrónico",
+            "Role": "Rol",
+            "Name": "Nombre",
+            "AddMember": "Añadir miembro",
+            "Invite": "Invitar miembro",
+            "Search": "Buscar por nombre o correo",
+            "Manage": "Gestionar",
+            "Remove": "Quitar miembro",
+            "Transfer": "Transferir propiedad",
+            "Empty": "Sin resultados",
+            "Previous": "Anterior",
+            "Next": "Siguiente",
+            "AllMembers": "Todos los miembros",
+            "NoPendingInvitations": "No hay invitaciones pendientes",
+            "Invitations": "Invitaciones pendientes",
+            "Expired": "Caducada",
+            "Resend": "Reenviar",
+            "Revoke": "Revocar",
+            "Leave": "Salir de la organización",
+            "ConfirmChange": "¿Aplicar el cambio a la organización?",
+            "Cancel": "Cancelar",
+            "Confirm": "Confirmar",
+            "Resources": {
+                "organization": "Organización",
+                "member": "Miembros",
+                "invitation": "Invitaciones",
+                "ac": "Administración de roles",
+                "connection": "Conexiones",
+                "workspace": "Contenido",
+                "data": "Datos y metadatos",
+                "sql": "SQL",
+                "knowledge": "Conocimiento",
+                "imports": "Importaciones",
+                "exports": "Exportaciones",
+                "monitoring": "Monitorización",
+                "audit": "Auditoría",
+                "databaseAccounts": "Cuentas de base de datos",
+                "aiSettings": "Configuración de IA",
+                "billing": "Facturación"
+            },
+            "Actions": {
+                "read": "Leer",
+                "write": "Escribir",
+                "update": "Editar",
+                "create": "Crear",
+                "delete": "Eliminar",
+                "transfer": "Transferir propiedad",
+                "cancel": "Cancelar",
+                "run": "Ejecutar",
+                "manage": "Gestionar"
+            }
+        },
         "Title": "Configuración de la organización",
         "Description": "Gestiona los detalles y el acceso de la organización.",
         "Nav": {

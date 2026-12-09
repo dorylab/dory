@@ -1,5 +1,6 @@
 'use client';
 
+import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Download, Upload, Loader2 } from 'lucide-react';
@@ -14,6 +15,7 @@ type ImportResult = {
 };
 
 export function DataPanel() {
+    const permissions = useOrganizationPermissions();
     const t = useTranslations('DoryUI.Settings');
     const [exporting, setExporting] = useState(false);
     const [importing, setImporting] = useState(false);
@@ -104,7 +106,7 @@ export function DataPanel() {
                 label={t('Data.ExportLabel')}
                 description={t('Data.ExportDescription')}
             >
-                <Button variant="outline" size="sm" onClick={handleExport} disabled={exporting}>
+                <Button variant="outline" size="sm" onClick={handleExport} disabled={exporting || !permissions?.exports.run || !permissions.connection.read || !permissions.workspace.read}>
                     {exporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
                     {t('Data.ExportAction')}
                 </Button>
@@ -114,7 +116,7 @@ export function DataPanel() {
                 label={t('Data.ImportLabel')}
                 description={t('Data.ImportDescription')}
             >
-                <Button variant="outline" size="sm" onClick={handleImport} disabled={importing}>
+                <Button variant="outline" size="sm" onClick={handleImport} disabled={importing || !permissions?.imports.run}>
                     {importing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
                     {t('Data.ImportAction')}
                 </Button>

@@ -4,7 +4,7 @@ import { ResponseUtil } from '@/lib/result';
 import { ErrorCodes } from '@dory/shared/errors';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import type { ChatSessionRecord } from '@dory/shared';
-import { withUserAndOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
 
 function toIso(value: Date | number | null | undefined) {
@@ -36,7 +36,7 @@ function serializeSession(session: ChatSessionRecord) {
 /**
  * POST /api/chat/session/copilot
  */
-export const POST = withUserAndOrganizationHandler(async ({ req, db, session, userId, organizationId }) => {
+export const POST = withOrganizationPermission('workspace.write', async ({ req, db, session, userId, organizationId }) => {
     const locale = await getApiLocale();
     let payload: any = null;
     try {
@@ -115,7 +115,7 @@ export const POST = withUserAndOrganizationHandler(async ({ req, db, session, us
 /**
  * GET /api/chat/session/copilot?tabId=...
  */
-export const GET = withUserAndOrganizationHandler(async ({ req, db, session, userId, organizationId }) => {
+export const GET = withOrganizationPermission('workspace.read', async ({ req, db, session, userId, organizationId }) => {
     const locale = await getApiLocale();
     const { searchParams } = new URL(req.url);
     const tabId = (searchParams.get('tabId') ?? '').trim();

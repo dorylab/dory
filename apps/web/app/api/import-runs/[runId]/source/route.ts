@@ -3,13 +3,13 @@ import { NextResponse } from 'next/server';
 
 import { ResponseUtil } from '@/lib/result';
 import { ImportServiceError, uploadImportSource } from '@/lib/server/imports/service';
-import { withUserAndOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 
 import { importErrorResponse } from '../../utils';
 
 export const runtime = 'nodejs';
 
-export const PUT = withUserAndOrganizationHandler(async ({ db, organizationId, req }) => {
+export const PUT = withOrganizationPermission('imports.run', async ({ db, organizationId, req }) => {
     try {
         if (!req.body) throw new ImportServiceError('Request body is required', 400, 'IMPORT_SOURCE_REQUIRED');
         const runId = runIdFromRequest(req);

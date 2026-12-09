@@ -4306,6 +4306,7 @@ __metadata:
     better-sqlite3: "npm:^12.8.0"
     esbuild: "npm:^0.28.1"
     mysql2: "npm:^3.20.0"
+    nodejs-polars: "npm:^0.25.2"
     oracledb: "npm:^6.10.0"
     pg: "npm:^8.20.0"
     pglite-pg17: "npm:@electric-sql/pglite@0.4.6"

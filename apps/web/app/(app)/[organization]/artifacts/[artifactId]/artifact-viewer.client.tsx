@@ -1,5 +1,6 @@
 'use client';
 
+import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -70,6 +71,7 @@ function CompactMetadata({ artifact }: { artifact: ArtifactDetail }) {
 }
 
 export function ArtifactViewerClient({ organization, artifactId, fromAgentRun }: { organization: string; artifactId: string; fromAgentRun: string | null }) {
+    const permissions = useOrganizationPermissions();
     const t = useTranslations('Artifacts.Viewer');
     const agentRunsT = useTranslations('AgentRuns');
     const knowledgeT = useTranslations('Knowledge');
@@ -425,7 +427,7 @@ export function ArtifactViewerClient({ organization, artifactId, fromAgentRun }:
                             rowCount={artifact.rowCount}
                             onCreateChart={() => setShowChartBuilder(true)}
                             onExport={format => exportMutation.mutate(format)}
-                            exportPending={exportMutation.isPending}
+                            exportPending={!permissions?.exports.run || exportMutation.isPending}
                         />
                     ) : null}
                 </div>

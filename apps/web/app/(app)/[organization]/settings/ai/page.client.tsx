@@ -4,7 +4,7 @@ import { WorkModelSettings } from './work-model-settings';
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import Image from 'next/image';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
@@ -760,10 +760,10 @@ function LocalAiProviderSection({
 
 export type AISettingsPageClientProps = {
     initialRuntime?: string | null;
-    onOpenBillingSettings?: () => void;
 };
 
-export default function AISettingsPageClient({ initialRuntime = null, onOpenBillingSettings }: AISettingsPageClientProps) {
+export default function AISettingsPageClient({ initialRuntime = null }: AISettingsPageClientProps) {
+    const router = useRouter();
     const params = useParams<{ organization: string }>();
     const organizationSlug = params.organization;
     const t = useTranslations('OrganizationSettings.Ai');
@@ -1078,11 +1078,7 @@ export default function AISettingsPageClient({ initialRuntime = null, onOpenBill
 
     function openUpgrade() {
         if (upgradeTarget === 'pro') {
-            if (onOpenBillingSettings) {
-                onOpenBillingSettings();
-                return;
-            }
-            window.location.assign(`/${organizationSlug}/settings/billing`);
+            router.push(`/${organizationSlug}/settings/billing`);
             return;
         }
 

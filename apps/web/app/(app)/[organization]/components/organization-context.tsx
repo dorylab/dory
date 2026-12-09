@@ -1,5 +1,7 @@
 'use client';
 
+import { useQuery } from '@tanstack/react-query';
+import { getOrganizationAccess } from '@/lib/organization/api';
 import { createContext, useContext } from 'react';
 
 const OrganizationIdContext = createContext<string | null>(null);
@@ -16,4 +18,14 @@ export function useOrganizationId() {
     }
 
     return organizationId;
+}
+
+export function useOrganizationPermissions() {
+    const organizationId = useContext(OrganizationIdContext);
+    const { data } = useQuery({
+        queryKey: ['organization-access', organizationId],
+        enabled: Boolean(organizationId),
+        queryFn: () => getOrganizationAccess(organizationId!),
+    });
+    return data?.organizationId === organizationId ? data?.permissions : undefined;
 }

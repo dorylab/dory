@@ -2,7 +2,7 @@ import 'server-only';
 
 import { NextResponse } from 'next/server';
 
-import { withUserAndOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { isLocalMissingAiEnvError } from '@/lib/ai/execution/route-dispatch';
 import { runInlineAskSqlGeneration, type InlineAskInput } from '@/lib/copilot/action/server/inline-ask';
 import { translate } from '@dory/i18n/translate';
@@ -24,7 +24,7 @@ type InlineAskRequestBody = {
     model?: string | null;
 };
 
-export const POST = withUserAndOrganizationHandler(async ({ req, organizationId, userId }) => {
+export const POST = withOrganizationPermission('workspace.write', async ({ req, organizationId, userId }) => {
     const locale = await getServerLocale();
 
     try {

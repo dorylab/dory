@@ -1,5 +1,6 @@
 'use client';
 
+import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import { useCallback, useMemo, useState } from 'react';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
@@ -71,6 +72,7 @@ export function WorkspaceResult({
     onLocate: (id: string) => void;
     disabled?: boolean;
 }) {
+    const permissions = useOrganizationPermissions();
     const t = useTranslations('WorkDocuments.ConnectedWorkspace');
     const organizationId = useOrganizationId();
     const [objectSelected, setObjectSelected] = useState(false);
@@ -247,7 +249,7 @@ export function WorkspaceResult({
                     <>
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                                <Button size="sm" variant="ghost" disabled={!resultSetId || exportResult.isPending}>
+                                <Button size="sm" variant="ghost" disabled={!permissions?.exports.run || !resultSetId || exportResult.isPending}>
                                     {t('Export')}
                                 </Button>
                             </DropdownMenuTrigger>

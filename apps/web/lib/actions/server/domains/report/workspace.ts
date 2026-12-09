@@ -59,9 +59,10 @@ const sourceAction = defineWebAction({
         const { evidence, source } = await resolveWorkspaceSource(ctx, reference);
         if (source.kind === 'unavailable') return { available: false, reason: source.reason, tables: [] };
 
-        const available = Boolean(ctx.access.permissions.workspace.write);
+        const available = Boolean(ctx.access.permissions.sql?.read || ctx.access.permissions.sql?.write);
         const reason = available ? undefined : 'You do not have permission to run queries.';
         if (source.kind === 'database') {
+            if (!ctx.access.permissions.data?.read) return { source, available, reason, tables: [] };
             try {
                 const result = await listTablesOperation(actionOperationContext(ctx, 'dory_schema_metadata'), {
                     connectionId: source.connectionId,
@@ -127,6 +128,7 @@ const executeAction = defineWebAction({
     actors: ['user'],
     audit: { sourceByActor: { user: 'user_sql_console' }, allowInputFields: ['documentId', 'artifactId', 'revision', 'snapshotId', 'requestId'] },
     handler: async (ctx, input): Promise<ReportWorkspaceResult> => {
+        if (input.workingDraft && !ctx.access.permissions.workspace.write) throw new DatabaseError('Workspace edit access required.', 403);
         const { source, evidence } = await resolveWorkspaceSource(ctx, input);
         if (source.kind === 'unavailable') throw new DatabaseError(source.reason, 409);
         const sessionId = randomUUID();

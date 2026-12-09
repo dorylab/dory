@@ -4,7 +4,7 @@ import { user } from '../auth-schema';
 import { organizations } from './organizations';
 
 // Can be exported separately for app use
-export type OrganizationMemberRole = 'owner' | 'admin' | 'member' | 'viewer';
+export type OrganizationMemberRole = string;
 export type OrganizationMemberStatus = 'active' | 'invited' | 'disabled';
 
 export const organizationMembers = pgTable(
@@ -39,4 +39,21 @@ export const organizationMembers = pgTable(
         index('idx_members_organization').on(table.organizationId),
         index('idx_members_user').on(table.userId),
     ],
+);
+
+export const organizationRole = pgTable(
+    'organization_roles',
+    {
+        id: text('id')
+            .primaryKey()
+            .$defaultFn(() => newEntityId()),
+        organizationId: text('organization_id')
+            .notNull()
+            .references(() => organizations.id, { onDelete: 'cascade' }),
+        role: text('role').notNull(),
+        permission: text('permission').notNull(),
+        createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+        updatedAt: timestamp('updated_at', { withTimezone: true }),
+    },
+    table => [uniqueIndex('organization_roles_org_key').on(table.organizationId, table.role)],
 );

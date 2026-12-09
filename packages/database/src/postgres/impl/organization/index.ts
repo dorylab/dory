@@ -1,14 +1,17 @@
 import { getClient } from '@dory/database/postgres/client';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { PostgresDBClient } from '@dory/shared';
-import { and, eq, isNull, or } from 'drizzle-orm';
+import { and, count, eq, gt, ilike, isNull, or, sql } from 'drizzle-orm';
 import { organizations } from '@dory/database/schema';
-import { organizationMembers, user } from '../../schemas';
+import { organizationMembers, organizationRole, invitation, session, user } from '../../schemas';
 import { translateDatabase } from '@dory/database/i18n';
+
+import { builtinGrants, isBuiltinRole, organizationPermissionMap, validCustomGrants, validRoleKey } from '@dory/shared/types/organization';
 
 export const DEFAULT_RESULT_SET_RETENTION_DAYS = 7;
 export const ALLOWED_RESULT_SET_RETENTION_DAYS = [1, 3, 7, 14, 30, 90] as const;
 export const GIB_BYTES = 1024 ** 3;
+
 export const DEFAULT_RESULT_SET_MAX_STORAGE_BYTES = 5 * GIB_BYTES;
 export const ALLOWED_RESULT_SET_MAX_STORAGE_BYTES = [1, 5, 10, 25, 50].map(value => value * GIB_BYTES) as readonly number[];
 
@@ -72,6 +75,163 @@ export class PostgresOrganizationsRepository {
             console.error(translateDatabase('Database.Logs.InitFailed'), e);
             throw new DatabaseError(translateDatabase('Database.Errors.InitFailed'), 500);
         }
+    }
+
+    async resolveAccess(organizationId: string, userId: string) {
+        const [row] = await this.db
+            .select({ organization: organizations, role: organizationMembers.role, permission: organizationRole.permission })
+            .from(organizations)
+            .innerJoin(organizationMembers, and(eq(organizationMembers.organizationId, organizations.id), eq(organizationMembers.userId, userId)))
+            .leftJoin(organizationRole, and(eq(organizationRole.organizationId, organizations.id), eq(organizationRole.role, organizationMembers.role)))
+            .where(and(eq(organizations.id, organizationId), or(isNull(organizationMembers.status), eq(organizationMembers.status, 'active'))));
+        if (!row || !validRoleKey(row.role) || (row.role === 'owner' && row.organization.ownerUserId !== userId)) return null;
+        const grants: unknown = isBuiltinRole(row.role) ? builtinGrants[row.role] : JSON.parse(row.permission ?? 'null');
+        if (!isBuiltinRole(row.role) && !validCustomGrants(grants)) return null;
+        const { id, name, slug } = row.organization;
+        return {
+            source: 'local' as const,
+            userId,
+            organizationId: id,
+            organization: { id, name, slug },
+            isMember: true,
+            role: row.role,
+            permissions: organizationPermissionMap(isBuiltinRole(row.role) ? builtinGrants[row.role] : validCustomGrants(grants) ? grants : {}),
+        };
+    }
+
+    async resolveSessionAccess(sessionId: string, organizationId: string) {
+        const [row] = await this.db
+            .select({ userId: session.userId })
+            .from(session)
+            .where(and(eq(session.id, sessionId), eq(session.activeOrganizationId, organizationId), gt(session.expiresAt, new Date())));
+        return row ? this.resolveAccess(organizationId, row.userId) : null;
+    }
+
+    async memberPage(organizationId: string, search: string, offset: number) {
+        const term = '%' + search.replace(/[\\%_]/g, '\\$&') + '%';
+        const filter = and(eq(organizationMembers.organizationId, organizationId), search ? or(ilike(user.name, term), ilike(user.email, term)) : undefined);
+        const [members, [size]] = await Promise.all([
+            this.db
+                .select({ id: organizationMembers.id, userId: user.id, name: user.name, email: user.email, role: organizationMembers.role, status: organizationMembers.status })
+                .from(organizationMembers)
+                .innerJoin(user, eq(user.id, organizationMembers.userId))
+                .where(filter)
+                .orderBy(user.name, user.id)
+                .limit(25)
+                .offset(offset),
+            this.db.select({ total: count() }).from(organizationMembers).innerJoin(user, eq(user.id, organizationMembers.userId)).where(filter),
+        ]);
+        return { members, total: size.total };
+    }
+
+    async listRoles(organizationId: string) {
+        return this.db.select().from(organizationRole).where(eq(organizationRole.organizationId, organizationId)).orderBy(organizationRole.role);
+    }
+
+    async getRole(organizationId: string, key: string) {
+        const [row] = await this.db
+            .select()
+            .from(organizationRole)
+            .where(and(eq(organizationRole.organizationId, organizationId), eq(organizationRole.role, key)));
+        return row ?? null;
+    }
+
+    async findMember(organizationId: string, idOrEmail: string) {
+        const [row] = await this.db
+            .select({ id: organizationMembers.id, userId: user.id, role: organizationMembers.role })
+            .from(organizationMembers)
+            .innerJoin(user, eq(user.id, organizationMembers.userId))
+            .where(
+                and(
+                    eq(organizationMembers.organizationId, organizationId),
+                    idOrEmail.includes('@') ? eq(user.email, idOrEmail.toLowerCase()) : eq(organizationMembers.id, idOrEmail),
+                ),
+            );
+        return row;
+    }
+
+    async getInvitation(id: string) {
+        const [row] = await this.db.select().from(invitation).where(eq(invitation.id, id));
+        return row;
+    }
+
+    async listInvitations(organizationId: string) {
+        return this.db.select().from(invitation).where(eq(invitation.organizationId, organizationId)).orderBy(invitation.createdAt, invitation.id);
+    }
+
+    async pendingInvitation(organizationId: string, email: string) {
+        const [row] = await this.db
+            .select()
+            .from(invitation)
+            .where(
+                and(
+                    eq(invitation.organizationId, organizationId),
+                    eq(invitation.email, email.toLowerCase()),
+                    eq(invitation.status, 'pending'),
+                    gt(invitation.expiresAt, new Date()),
+                ),
+            );
+        return row;
+    }
+
+    async roleInUse(organizationId: string, role: string) {
+        const [members, invites] = await Promise.all([
+            this.db
+                .select({ id: organizationMembers.id })
+                .from(organizationMembers)
+                .where(and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.role, role)))
+                .limit(1),
+            this.db
+                .select({ id: invitation.id })
+                .from(invitation)
+                .where(and(eq(invitation.organizationId, organizationId), eq(invitation.role, role), eq(invitation.status, 'pending'), gt(invitation.expiresAt, new Date())))
+                .limit(1),
+        ]);
+        return members.length > 0 || invites.length > 0;
+    }
+
+    async listRoleUsage(organizationId: string) {
+        return this.db
+            .select({ role: organizationMembers.role, count: sql<number>`count(*)::int` })
+            .from(organizationMembers)
+            .where(eq(organizationMembers.organizationId, organizationId))
+            .groupBy(organizationMembers.role);
+    }
+
+    async deleteOwnedOrganization(organizationId: string, userId: string) {
+        return this.db.transaction(async tx => {
+            const [owner] = await tx
+                .select({ id: organizations.id })
+                .from(organizations)
+                .where(and(eq(organizations.id, organizationId), eq(organizations.ownerUserId, userId)))
+                .for('update');
+            if (!owner) return false;
+            await tx.delete(invitation).where(eq(invitation.organizationId, organizationId));
+            await tx.delete(organizations).where(eq(organizations.id, organizationId));
+            return true;
+        });
+    }
+
+    async transferOwnership(organizationId: string, userId: string, memberId: string) {
+        return this.db.transaction(async tx => {
+            const [org] = await tx.select().from(organizations).where(eq(organizations.id, organizationId)).for('update');
+            if (org?.ownerUserId !== userId) return 'forbidden';
+            const members = await tx.select().from(organizationMembers).where(eq(organizationMembers.organizationId, organizationId)).for('update');
+            const owners = members.filter(member => member.role === 'owner');
+            const target = members.find(member => member.id === memberId);
+            if (
+                owners.length !== 1 ||
+                owners[0].userId !== userId ||
+                !target ||
+                target.userId === userId ||
+                [owners[0], target].some(m => m.status != null && m.status !== 'active')
+            )
+                return 'conflict';
+            await tx.update(organizationMembers).set({ role: 'admin' }).where(eq(organizationMembers.id, owners[0].id));
+            await tx.update(organizationMembers).set({ role: 'owner' }).where(eq(organizationMembers.id, target.id));
+            await tx.update(organizations).set({ ownerUserId: target.userId, updatedAt: new Date() }).where(eq(organizations.id, organizationId));
+            return 'transferred';
+        });
     }
 
     async listByUser(userId: string) {

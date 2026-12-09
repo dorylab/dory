@@ -160,6 +160,10 @@ type McpDesktopGrantAccessDeps = McpTokenAccessDeps & {
 };
 
 async function resolveDefaultMcpTokenAccess(organizationId: string, userId: string) {
+    if (isDesktopRuntime()) {
+        const { resolveDesktopTicketAccess } = await import('../authz/desktop-ticket-client');
+        return resolveDesktopTicketAccess(organizationId, userId);
+    }
     const { resolveOrganizationAccess } = await import('@/lib/server/authz');
     return resolveOrganizationAccess(organizationId, userId);
 }
@@ -181,7 +185,9 @@ export async function buildMcpAuthContextForToken(record: McpAccessTokenRecord, 
             return { ok: false, status: 403, message: 'Agent service account is disabled or unavailable.' };
         }
         principalAllowedConnectionIds = Array.isArray(principal.allowedConnectionIds) ? principal.allowedConnectionIds : null;
-        const viewerPermissions = getOrganizationPermissionMap('viewer');
+        const issuer = await (deps.resolveAccess ?? resolveDefaultMcpTokenAccess)(record.organizationId, record.createdByUserId);
+        if (!issuer?.isMember) return { ok: false, status: 403, message: 'Token issuer no longer has access to this organization.' };
+        const permissions = getOrganizationPermissionMap(null);
         access = {
             source: 'local',
             isMember: true,
@@ -193,24 +199,31 @@ export async function buildMcpAuthContextForToken(record: McpAccessTokenRecord, 
             // MCP tool succeeds; database and connection write actions still require scopes
             // the service account never receives.
             permissions: {
-                ...viewerPermissions,
-                workspace: {
-                    ...viewerPermissions.workspace,
-                    write: true,
-                },
+                ...permissions,
+                organization: { ...permissions.organization, read: issuer.permissions.organization.read },
+                workspace: { read: issuer.permissions.workspace.read, write: issuer.permissions.workspace.write },
+                connection: { ...permissions.connection, read: issuer.permissions.connection.read },
+                data: { read: issuer.permissions.data.read },
+                sql: { ...permissions.sql, read: issuer.permissions.sql.read },
+                knowledge: { ...permissions.knowledge, read: issuer.permissions.knowledge.read },
             },
             organization: { id: record.organizationId },
         };
     } else {
         access = await (deps.resolveAccess ?? resolveDefaultMcpTokenAccess)(record.organizationId, record.createdByUserId);
     }
-    if (!access?.isMember || !access.permissions.workspace.read || !access.permissions.connection.read) {
+    if (!access?.isMember) {
         return {
             ok: false,
             status: 403,
             message: 'MCP token owner no longer has access to this organization.',
         };
     }
+
+    const tokenConnections = Array.isArray(record.allowedConnectionIds) ? record.allowedConnectionIds : null;
+    const allowedConnectionIds = principalAllowedConnectionIds && tokenConnections
+        ? principalAllowedConnectionIds.filter(id => tokenConnections.includes(id))
+        : principalAllowedConnectionIds ?? tokenConnections;
 
     return {
         ok: true,
@@ -222,12 +235,7 @@ export async function buildMcpAuthContextForToken(record: McpAccessTokenRecord, 
             access,
             principalType,
             principalId,
-            allowedConnectionIds:
-                principalType === 'service' && principalAllowedConnectionIds
-                    ? principalAllowedConnectionIds
-                    : Array.isArray(record.allowedConnectionIds)
-                      ? record.allowedConnectionIds
-                      : null,
+            allowedConnectionIds,
         },
     };
 }
@@ -342,10 +350,8 @@ export async function buildMcpAuthContextForDesktopGrant(
         };
     }
 
-    const access = deps.resolveAccess
-        ? await deps.resolveAccess(payload.organizationId, payload.userId)
-        : (payload.access ?? (await resolveDefaultMcpTokenAccess(payload.organizationId, payload.userId)));
-    if (!access?.isMember || !access.permissions.workspace.read || !access.permissions.connection.read) {
+    const access = await (deps.resolveAccess ?? resolveDefaultMcpTokenAccess)(payload.organizationId, payload.userId);
+    if (!access?.isMember) {
         return {
             ok: false,
             status: 403,

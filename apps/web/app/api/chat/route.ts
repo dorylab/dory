@@ -4,11 +4,11 @@ import { isLocalMissingAiEnvError } from '@/lib/ai/execution/route-dispatch';
 import { isAiQuotaExceededError, toAiQuotaExceededResponse } from '@/lib/ai/usage-quota';
 import { handleChatRequest } from '@/lib/server/chat-request';
 
-import { withUserAndOrganizationHandler } from '../utils/with-organization-handler';
+import { withOrganizationPermission } from '../utils/with-organization-handler';
 
 export const runtime = 'nodejs';
 
-export const POST = withUserAndOrganizationHandler(async ({ req }) => {
+export const POST = withOrganizationPermission('workspace.write', async ({ req }) => {
     try {
         return await handleChatRequest(req);
     } catch (error) {

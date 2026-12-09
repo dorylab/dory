@@ -881,5 +881,23 @@
     "bps": true,
     "folderMillis": 1796688000000,
     "hash": "39898de107b7ab21b45e94d730fe0547035682efc8ab077c6f72951d792d0719"
+  },
+  {
+    "sql": [
+      "CREATE TABLE \"organization_roles\" (\n    \"id\" text PRIMARY KEY,\n    \"organization_id\" text NOT NULL REFERENCES \"organizations\"(\"id\") ON DELETE CASCADE,\n    \"role\" text NOT NULL CHECK (role ~ '^[a-z][a-z0-9_-]{0,63}$' AND role NOT IN ('owner','admin','member','viewer')),\n    \"permission\" text NOT NULL,\n    \"created_at\" timestamptz DEFAULT now() NOT NULL,\n    \"updated_at\" timestamptz\n);\n",
+      "\nCREATE UNIQUE INDEX \"organization_roles_org_key\" ON \"organization_roles\" (\"organization_id\", \"role\");\n",
+      "\nCREATE FUNCTION dory_check_owner_membership() RETURNS trigger LANGUAGE plpgsql AS $$\nDECLARE org_id text; owner_id text;\nBEGIN\n    org_id := COALESCE(NEW.organization_id, OLD.organization_id);\n    SELECT owner_user_id INTO owner_id FROM organizations WHERE id = org_id FOR UPDATE;\n    IF FOUND AND (NOT EXISTS (SELECT 1 FROM members WHERE organization_id = org_id AND user_id = owner_id AND role = 'owner' AND COALESCE(status,'active') = 'active')\n        OR EXISTS (SELECT 1 FROM members WHERE organization_id = org_id AND role = 'owner' AND user_id <> owner_id)) THEN\n        RAISE EXCEPTION 'Organization % must have one active owner matching owner_user_id', org_id;\n    END IF;\n    RETURN NULL;\nEND $$;\n",
+      "\nCREATE CONSTRAINT TRIGGER dory_owner_update AFTER UPDATE OR DELETE ON members DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD.role = 'owner') EXECUTE FUNCTION dory_check_owner_membership();\n",
+      "\nCREATE CONSTRAINT TRIGGER dory_owner_insert AFTER INSERT OR UPDATE ON members DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.role = 'owner') EXECUTE FUNCTION dory_check_owner_membership();\n",
+      "\nCREATE FUNCTION dory_check_assigned_role() RETURNS trigger LANGUAGE plpgsql AS $$\nBEGIN\n    IF NEW.role IN ('admin','member','viewer') OR (TG_TABLE_NAME = 'members' AND NEW.role = 'owner') THEN RETURN NEW; END IF;\n    PERFORM id FROM organization_roles WHERE organization_id = NEW.organization_id AND role = NEW.role FOR KEY SHARE;\n    IF NOT FOUND THEN RAISE EXCEPTION 'Unknown or reserved organization role'; END IF;\n    RETURN NEW;\nEND $$;\n",
+      "\nCREATE TRIGGER dory_member_role BEFORE INSERT OR UPDATE OF role ON members FOR EACH ROW EXECUTE FUNCTION dory_check_assigned_role();\n",
+      "\nCREATE TRIGGER dory_invitation_role BEFORE INSERT OR UPDATE OF role ON invitation FOR EACH ROW EXECUTE FUNCTION dory_check_assigned_role();\n",
+      "\nCREATE FUNCTION dory_check_role_usage() RETURNS trigger LANGUAGE plpgsql AS $$\nBEGIN\n    IF EXISTS (SELECT 1 FROM organizations WHERE id = OLD.organization_id) AND (\n        EXISTS (SELECT 1 FROM members WHERE organization_id = OLD.organization_id AND role = OLD.role)\n        OR EXISTS (SELECT 1 FROM invitation WHERE organization_id = OLD.organization_id AND role = OLD.role AND status = 'pending' AND expires_at > now()))\n    THEN RAISE EXCEPTION 'Reassign members and cancel pending invitations before deleting this role'; END IF;\n    RETURN OLD;\nEND $$;\n",
+      "\nCREATE TRIGGER dory_role_usage BEFORE DELETE ON organization_roles FOR EACH ROW EXECUTE FUNCTION dory_check_role_usage();\n",
+      "\nALTER TABLE knowledge_connector_sync_jobs ADD COLUMN requested_by text;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1796774400000,
+    "hash": "302174b2393304742a9330e8963a7cd56fae76a831a8c060d1e4bbdea522fd21"
   }
 ]

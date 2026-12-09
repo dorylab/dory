@@ -6,10 +6,10 @@ import type { ActionIntent } from '@/lib/copilot/action/types';
 import type { CopilotFixInput } from '@/app/(app)/[organization]/[connectionId]/chatbot/copilot/types/copilot-fix-input';
 import { getServerLocale } from '@dory/i18n/server';
 import { translate } from '@dory/i18n/translate';
-import { withUserAndOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { isLocalMissingAiEnvError } from '@/lib/ai/execution/route-dispatch';
 
-export const POST = withUserAndOrganizationHandler(async ({ req, organizationId, userId }) => {
+export const POST = withOrganizationPermission('workspace.write', async ({ req, organizationId, userId }) => {
     const locale = await getServerLocale();
     try {
         const body = (await req.json()) as { intent?: ActionIntent; input?: CopilotFixInput; model?: string | null };

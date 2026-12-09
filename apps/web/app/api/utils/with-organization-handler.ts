@@ -5,7 +5,8 @@ import { getDBService } from '@dory/database';
 import { ErrorCodes } from '@dory/shared/errors';
 import { ResponseUtil } from '@/lib/result';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
-import { canManageOrganization, canWriteWorkspace, resolveOrganizationAccess } from '@/lib/server/authz';
+import { hasCapability, type OrganizationCapability } from '@dory/shared/types/organization';
+import { resolveOrganizationAccess } from '@/lib/server/authz';
 import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
 import { inferRequestSqlAuditContext, runWithSqlAudit } from '@/lib/server/sql-audit';
 
@@ -28,9 +29,7 @@ type ManagedOrganizationHandlerContext = UserOrganizationHandlerContext & {
     access: Awaited<ReturnType<typeof resolveOrganizationAccess>>;
 };
 
-type OrganizationHandlerFn = (ctx: OrganizationHandlerContext) => Promise<Response>;
 type UserHandlerFn = (ctx: UserHandlerContext) => Promise<Response>;
-type UserOrganizationHandlerFn = (ctx: UserOrganizationHandlerContext) => Promise<Response>;
 type ManagedOrganizationHandlerFn = (ctx: ManagedOrganizationHandlerContext) => Promise<Response>;
 type PlatformAdminHandlerFn = (ctx: UserHandlerContext) => Promise<Response>;
 
@@ -102,7 +101,7 @@ export function withUserHandler(handler: UserHandlerFn) {
     };
 }
 
-export function withOrganizationHandler(handler: OrganizationHandlerFn) {
+export function withOrganizationPermission(permission: OrganizationCapability, handler: ManagedOrganizationHandlerFn) {
     return async function routeHandler(req: NextRequest): Promise<Response> {
         const locale = await getApiLocale();
         const session = await getSessionFromRequest(req);
@@ -143,68 +142,7 @@ export function withOrganizationHandler(handler: OrganizationHandlerFn) {
                 );
             }
 
-            return runWithSqlAudit(
-                inferRequestSqlAuditContext(req, {
-                    organizationId,
-                    userId,
-                }),
-                () =>
-                    handler({
-                        req,
-                        db,
-                        session,
-                        userId,
-                        organizationId,
-                    }),
-            );
-        });
-    };
-}
-
-export function withUserAndOrganizationHandler(handler: UserOrganizationHandlerFn) {
-    return async function routeHandler(req: NextRequest): Promise<Response> {
-        const locale = await getApiLocale();
-        const session = await getSessionFromRequest(req);
-        const organizationId = resolveCurrentOrganizationId(session);
-        const userId = session?.user?.id ?? null;
-
-        if (!userId) {
-            return NextResponse.json(
-                ResponseUtil.error({
-                    code: ErrorCodes.UNAUTHORIZED,
-                    message: translateApi('Api.Errors.Unauthorized', undefined, locale),
-                }),
-                { status: 401 },
-            );
-        }
-
-        if (!organizationId) {
-            return NextResponse.json(
-                ResponseUtil.error({
-                    code: ErrorCodes.UNAUTHORIZED,
-                    message: translateApi('Api.Errors.MissingOrganizationContext', undefined, locale),
-                }),
-                { status: 401 },
-            );
-        }
-
-        const db = await getDBService();
-
-        return withHandlerErrorBoundary(async () => {
-            const access = await resolveOrganizationAccess(organizationId, userId);
-            if (!access?.isMember) {
-                return NextResponse.json(
-                    ResponseUtil.error({
-                        code: ErrorCodes.FORBIDDEN,
-                        message: translateApi('Api.Errors.Unauthorized', undefined, locale),
-                    }),
-                    { status: 403 },
-                );
-            }
-
-            const method = req.method.toUpperCase();
-            const isReadRequest = method === 'GET' || method === 'HEAD' || method === 'OPTIONS';
-            if (!isReadRequest && !canWriteWorkspace(access)) {
+            if (!hasCapability(access.permissions, permission)) {
                 return NextResponse.json(
                     ResponseUtil.error({
                         code: ErrorCodes.FORBIDDEN,
@@ -225,7 +163,7 @@ export function withUserAndOrganizationHandler(handler: UserOrganizationHandlerF
                         db,
                         session,
                         userId,
-                        organizationId,
+                        organizationId, access,
                     }),
             );
         });
@@ -269,26 +207,4 @@ export function withPlatformAdminHandler(handler: PlatformAdminHandlerFn) {
             });
         });
     };
-}
-
-export function withManagedOrganizationHandler(handler: ManagedOrganizationHandlerFn) {
-    return withUserAndOrganizationHandler(async ctx => {
-        const locale = await getApiLocale();
-        const access = await resolveOrganizationAccess(ctx.organizationId, ctx.userId);
-
-        if (!canManageOrganization(access)) {
-            return NextResponse.json(
-                ResponseUtil.error({
-                    code: ErrorCodes.FORBIDDEN,
-                    message: translateApi('Api.Errors.Unauthorized', undefined, locale),
-                }),
-                { status: 403 },
-            );
-        }
-
-        return handler({
-            ...ctx,
-            access,
-        });
-    });
 }

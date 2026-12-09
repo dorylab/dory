@@ -1,5 +1,6 @@
 'use client';
 
+import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
@@ -75,6 +76,7 @@ function SortableColumn({ name, checked, onCheckedChange }: { name: string; chec
 }
 
 export function DataPreviewExportPanel({ connectionId, database, table, columns, filters, search, searchColumns, sort, pendingChanges }: DataPreviewExportPanelProps) {
+    const permissions = useOrganizationPermissions();
     const t = useTranslations('TableBrowser.Export');
     const queryClient = useQueryClient();
     const [open, setOpen] = useState(false);
@@ -106,7 +108,7 @@ export function DataPreviewExportPanel({ connectionId, database, table, columns,
     const queryKey = ['table-export-runs', connectionId, database, table] as const;
     const runsQuery = useQuery<ExportListView>({
         queryKey,
-        enabled: Boolean(connectionId && database && table),
+        enabled: Boolean(permissions?.exports.run && connectionId && database && table),
         queryFn: () => executeActionClient<ExportListView>('table.export.list', { connectionId, database, table, limit: 20 }, { currentConnectionId: connectionId }),
         refetchInterval: query => (query.state.data?.rows.some(run => run.status === 'queued' || run.status === 'running') ? 2_000 : false),
     });
@@ -176,6 +178,7 @@ export function DataPreviewExportPanel({ connectionId, database, table, columns,
         });
     };
 
+    if (!permissions?.exports.run || !permissions.data.read) return null;
     return (
         <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger asChild>

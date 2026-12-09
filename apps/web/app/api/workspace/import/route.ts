@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { ResponseUtil } from '@/lib/result';
 import { ErrorCodes } from '@dory/shared/errors';
-import { withUserAndOrganizationHandler } from '../../utils/with-organization-handler';
+import { withOrganizationPermission } from '../../utils/with-organization-handler';
 import { handleApiError } from '../../utils/handle-error';
 import { parseJsonBody } from '../../utils/parse-json';
 
@@ -91,9 +91,14 @@ function buildFolderScopeKey(folderExportId: string, connectionId: string) {
     return `${folderExportId}:${connectionId}`;
 }
 
-export const POST = withUserAndOrganizationHandler(async ({ req, db, organizationId, userId }) => {
+export const POST = withOrganizationPermission('imports.run', async ({ req, db, organizationId, userId, access }) => {
     try {
         const payload = await parseJsonBody(req, importSchema);
+
+        if ((payload.connections?.length && !access?.permissions.connection.create) ||
+            ((payload.savedQueries?.length || payload.savedQueryFolders?.length) && !access?.permissions.workspace.write)) {
+            return NextResponse.json({ message: 'Forbidden' }, { status: 403 });
+        }
 
         const result = {
             connections: { created: 0, skipped: 0 },

@@ -5,7 +5,8 @@ import { useTranslations } from 'next-intl';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { IconDotsVertical, IconLogin2, IconLogout } from '@tabler/icons-react';
-import { ClipboardList } from 'lucide-react';
+import Link from 'next/link';
+import { Building2, ClipboardList } from 'lucide-react';
 import { Avatar, AvatarImage } from '@/registry/new-york-v4/ui/avatar';
 import BoringAvatar from 'boring-avatars';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
@@ -32,7 +33,7 @@ function PlanBadge({ label, plan }: { label: string; plan: 'hobby' | 'pro' }) {
 }
 
 export function NavUser({ user, organizationId, enterpriseLicense }: { user: User | null; organizationId: string; enterpriseLicense: boolean }) {
-    const { isMobile, state } = useSidebar();
+    const { isMobile, state, setOpenMobile } = useSidebar();
     const params = useParams<{ organization?: string }>();
     const pathname = usePathname();
     const router = useRouter();
@@ -69,7 +70,7 @@ export function NavUser({ user, organizationId, enterpriseLicense }: { user: Use
     });
     const plan = billingStatusQuery.data?.plan ?? null;
     const planLabel = plan === 'pro' ? planT('Pro') : plan === 'hobby' ? planT('Hobby') : null;
-    const canViewQueryAudit = accessQuery.data?.role === 'owner' || accessQuery.data?.role === 'admin';
+    const canViewQueryAudit = accessQuery.data?.permissions.audit?.read;
     const canUseQueryAudit = enterpriseLicense || plan === 'pro';
     const organizationSlug = params.organization ?? pathname?.split('/').filter(Boolean)[0] ?? '';
 
@@ -120,6 +121,17 @@ export function NavUser({ user, organizationId, enterpriseLicense }: { user: Use
                     </div>
                 </div>
             </DropdownMenuLabel>
+            {user && !isAnonymous && organizationSlug ? (
+                <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem asChild>
+                        <Link href={`/${organizationSlug}/settings/organization`} onClick={() => setOpenMobile(false)}>
+                            <Building2 />
+                            {t('OrganizationSettings')}
+                        </Link>
+                    </DropdownMenuItem>
+                </>
+            ) : null}
             {isAnonymous ? (
                 <DropdownMenuItem
                     onSelect={() => {
@@ -152,27 +164,34 @@ export function NavUser({ user, organizationId, enterpriseLicense }: { user: Use
 
     if (collapsed) {
         return (
-            <div className="flex w-full flex-col items-center gap-2 px-2">
-                <div className="flex w-full justify-center">
-                    <SidebarTrigger className="size-8 shrink-0" />
+            <>
+                <div className="flex w-full flex-col items-center gap-2 px-2">
+                    <div className="flex w-full justify-center">
+                        <SidebarTrigger className="size-8 shrink-0" />
+                    </div>
+                    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+                        <DropdownMenuTrigger asChild>
+                            <SidebarMenuButton
+                                size="lg"
+                                aria-label={displayName}
+                                className="w-full justify-center px-0 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+                            >
+                                <Avatar className="h-8 w-8 rounded-lg">
+                                    <AvatarImage src={user?.image || ''} alt={displayName} />
+                                    <BoringAvatar size={32} name={displayName || ''} variant="beam" />
+                                </Avatar>
+                                <div className="grid flex-1 text-left text-sm leading-tight">
+                                    <span className="min-w-0 flex-1 truncate font-medium">{displayName}</span>
+                                    {/* <span className="text-muted-foreground truncate text-xs">{user?.email}</span> */}
+                                </div>
+                                <IconDotsVertical className="ml-auto size-4" />
+                            </SidebarMenuButton>
+                        </DropdownMenuTrigger>
+                        {renderMenuContent()}
+                    </DropdownMenu>
                 </div>
-                <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-                    <DropdownMenuTrigger asChild>
-                        <SidebarMenuButton size="lg" className="w-full justify-center px-0 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground">
-                            <Avatar className="h-8 w-8 rounded-lg">
-                                <AvatarImage src={user?.image || ''} alt={displayName} />
-                                <BoringAvatar size={32} name={displayName || ''} variant="beam" />
-                            </Avatar>
-                            <div className="grid flex-1 text-left text-sm leading-tight">
-                                <span className="min-w-0 flex-1 truncate font-medium">{displayName}</span>
-                                {/* <span className="text-muted-foreground truncate text-xs">{user?.email}</span> */}
-                            </div>
-                            <IconDotsVertical className="ml-auto size-4" />
-                        </SidebarMenuButton>
-                    </DropdownMenuTrigger>
-                    {renderMenuContent()}
-                </DropdownMenu>
-            </div>
+                <AuthLinkSheet open={authSheetOpen} onOpenChange={setAuthSheetOpen} callbackURL={callbackURL} />
+            </>
         );
     }
 

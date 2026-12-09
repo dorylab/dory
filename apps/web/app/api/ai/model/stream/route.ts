@@ -5,11 +5,11 @@ import { JsonToSseTransformStream } from 'ai';
 
 import type { ModelRole } from '@/lib/ai/model/types';
 import { resolveAiRouteExecution, requireLocalAiRouteModel, isLocalMissingAiEnvError } from '@/lib/ai/execution/route-dispatch';
-import { withUserAndOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 
 export const runtime = 'nodejs';
 
-export const POST = withUserAndOrganizationHandler(async ({ req, db, organizationId }) => {
+export const POST = withOrganizationPermission('workspace.write', async ({ req, db, organizationId }) => {
     try {
         const body = (await req.json()) as {
             model?: string | null;

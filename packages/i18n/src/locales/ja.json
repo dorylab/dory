@@ -3391,17 +3391,25 @@
             "Current": "現在"
         },
         "Settings": {
+            "NoMatches": "一致する設定はありません",
+            "AccessDenied": "この設定にアクセスする権限がありません。",
             "Title": "設定",
             "Description": "アプリ設定",
             "SearchPlaceholder": "設定を検索",
             "Groups": {
-                "Person": "個人",
+                "App": "App",
                 "Workspace": "ワークスペース",
                 "About": "情報"
             },
             "Categories": {
+                "members": {
+                    "Label": "メンバー"
+                },
+                "roles": {
+                    "Label": "ロール"
+                },
                 "Organization": {
-                    "Label": "組織",
+                    "Label": "組織情報",
                     "Title": "組織",
                     "Description": "現在の作業を離れずにこのワークスペースを管理します。"
                 },
@@ -4555,6 +4563,7 @@
         "VerifiedQueryCount": "検証済みクエリ {count} 件"
     },
     "AppSidebar": {
+        "OrganizationSettings": "組織設定",
         "DataSources": "データソース",
         "Knowledge": "ナレッジ",
         "Artifacts": "成果物",
@@ -5136,6 +5145,78 @@
         }
     },
     "OrganizationSettings": {
+        "Management": {
+            "Changed": "この組織に切り替えてください。",
+            "People": "メンバー",
+            "Roles": "ロール",
+            "BuiltinRoles": {
+                "owner": "所有者",
+                "admin": "管理者",
+                "member": "メンバー",
+                "viewer": "閲覧者"
+            },
+            "RoleType": "種類",
+            "BuiltIn": "組み込み",
+            "Custom": "カスタム",
+            "Close": "閉じる",
+            "NewRole": "ロールを作成",
+            "RoleKey": "ロール識別子",
+            "Save": "保存",
+            "DeleteRole": "ロールを削除",
+            "RoleUsage": "削除する前にメンバーのロールを変更し、保留中の招待を取り消してください。",
+            "Loading": "読み込み中…",
+            "Email": "メールアドレス",
+            "Role": "ロール",
+            "Name": "名前",
+            "AddMember": "メンバーを追加",
+            "Invite": "メンバーを招待",
+            "Search": "名前またはメールで検索",
+            "Manage": "管理",
+            "Remove": "メンバーを削除",
+            "Transfer": "所有権を移譲",
+            "Empty": "メンバーが見つかりません",
+            "Previous": "前へ",
+            "Next": "次へ",
+            "AllMembers": "すべてのメンバー",
+            "NoPendingInvitations": "保留中の招待はありません",
+            "Invitations": "保留中の招待",
+            "Expired": "期限切れ",
+            "Resend": "再送",
+            "Revoke": "取り消す",
+            "Leave": "組織から退出",
+            "ConfirmChange": "この変更を組織に適用しますか？",
+            "Cancel": "キャンセル",
+            "Confirm": "確認",
+            "Resources": {
+                "organization": "組織",
+                "member": "メンバー",
+                "invitation": "招待",
+                "ac": "ロール管理",
+                "connection": "接続",
+                "workspace": "ワークスペース",
+                "data": "データとメタデータ",
+                "sql": "SQL",
+                "knowledge": "ナレッジ",
+                "imports": "インポート",
+                "exports": "エクスポート",
+                "monitoring": "モニタリング",
+                "audit": "組織監査",
+                "databaseAccounts": "データベースアカウント",
+                "aiSettings": "AI 設定",
+                "billing": "請求"
+            },
+            "Actions": {
+                "read": "読み取り",
+                "write": "書き込み",
+                "update": "更新",
+                "create": "作成",
+                "delete": "削除",
+                "transfer": "所有権移譲",
+                "cancel": "取り消す",
+                "run": "実行",
+                "manage": "管理"
+            }
+        },
         "Title": "組織設定",
         "Description": "組織の詳細とアクセス権を管理します。",
         "Nav": {

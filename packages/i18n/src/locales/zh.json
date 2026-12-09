@@ -3397,17 +3397,25 @@
             "Current": "当前"
         },
         "Settings": {
+            "NoMatches": "未找到匹配的设置",
+            "AccessDenied": "你没有权限访问此设置。",
             "Title": "设置",
             "Description": "应用设置",
             "SearchPlaceholder": "搜索设置",
             "Groups": {
-                "Person": "个人",
+                "App": "App",
                 "Workspace": "工作区",
                 "About": "关于"
             },
             "Categories": {
+                "members": {
+                    "Label": "成员"
+                },
+                "roles": {
+                    "Label": "角色"
+                },
                 "Organization": {
-                    "Label": "组织",
+                    "Label": "组织资料",
                     "Title": "组织",
                     "Description": "不离开当前工作流即可管理这个工作区。"
                 },
@@ -4561,6 +4569,7 @@
         "VerifiedQueryCount": "{count} 个已验证查询"
     },
     "AppSidebar": {
+        "OrganizationSettings": "组织设置",
         "DataSources": "数据源",
         "Knowledge": "知识库",
         "Artifacts": "产物",
@@ -5142,6 +5151,78 @@
         }
     },
     "OrganizationSettings": {
+        "Management": {
+            "Changed": "请切换到此组织以管理其成员。",
+            "People": "成员",
+            "Roles": "角色",
+            "BuiltinRoles": {
+                "owner": "所有者",
+                "admin": "管理员",
+                "member": "成员",
+                "viewer": "查看者"
+            },
+            "RoleType": "类型",
+            "BuiltIn": "内置",
+            "Custom": "自定义",
+            "Close": "关闭",
+            "NewRole": "新建角色",
+            "RoleKey": "角色标识",
+            "Save": "保存角色",
+            "DeleteRole": "删除角色",
+            "RoleUsage": "删除角色前，请先改派成员并撤销待处理邀请。",
+            "Loading": "加载中…",
+            "Email": "邮箱地址",
+            "Role": "角色",
+            "Name": "姓名",
+            "AddMember": "添加成员",
+            "Invite": "邀请成员",
+            "Search": "按姓名或邮箱搜索",
+            "Manage": "管理",
+            "Remove": "移除成员",
+            "Transfer": "转移所有权",
+            "Empty": "未找到成员",
+            "Previous": "上一页",
+            "Next": "下一页",
+            "AllMembers": "全部成员",
+            "NoPendingInvitations": "暂无待处理邀请",
+            "Invitations": "待处理邀请",
+            "Expired": "已过期",
+            "Resend": "重发",
+            "Revoke": "撤销",
+            "Leave": "退出组织",
+            "ConfirmChange": "确认对当前组织执行此操作？",
+            "Cancel": "取消",
+            "Confirm": "确认",
+            "Resources": {
+                "organization": "组织",
+                "member": "成员",
+                "invitation": "邀请",
+                "ac": "角色管理",
+                "connection": "连接",
+                "workspace": "工作区内容",
+                "data": "源数据与元数据",
+                "sql": "SQL",
+                "knowledge": "知识库",
+                "imports": "导入",
+                "exports": "导出",
+                "monitoring": "监控",
+                "audit": "组织审计",
+                "databaseAccounts": "数据库账号",
+                "aiSettings": "AI 配置",
+                "billing": "计费"
+            },
+            "Actions": {
+                "read": "读取",
+                "write": "写入",
+                "update": "编辑",
+                "create": "创建",
+                "delete": "删除",
+                "transfer": "转移所有权",
+                "cancel": "撤销",
+                "run": "执行",
+                "manage": "管理"
+            }
+        },
         "Title": "组织设置",
         "Description": "管理组织信息和访问权限。",
         "Nav": {

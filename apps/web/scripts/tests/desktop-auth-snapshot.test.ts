@@ -1,3 +1,4 @@
+import { getOrganizationPermissionMap } from '@dory/shared/types/organization';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -34,13 +35,7 @@ function organizationAccess(overrides: Partial<OrganizationAccess> = {}): Organi
         userId: 'user_1',
         isMember: true,
         role: 'owner',
-        permissions: {
-            organization: { read: true, update: true, delete: true },
-            member: { read: true, create: true, update: true, delete: true },
-            invitation: { read: true, create: true, cancel: true },
-            workspace: { read: true, write: true },
-            connection: { read: true, create: true, update: true, delete: true },
-        },
+        permissions: getOrganizationPermissionMap('owner'),
         organization: {
             id: 'org_1',
             slug: 'team',

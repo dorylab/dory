@@ -1,14 +1,14 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
-import { withOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { ResponseUtil } from '@/lib/result';
 import { ErrorCodes } from '@dory/shared/errors';
 
 export const runtime = 'nodejs';
 
 export async function DELETE(req: NextRequest, context: { params: Promise<{ id: string }> }) {
-    return withOrganizationHandler(async ({ db, organizationId, userId }) => {
+    return withOrganizationPermission('workspace.read', async ({ db, organizationId, userId }) => {
         const locale = await getApiLocale();
         const t = (key: string) => translateApi(key, undefined, locale);
 

@@ -1,3 +1,5 @@
+import { resolveDesktopTicketAccess } from '../../../../apps/web/lib/server/authz/desktop-ticket-client';
+import { getRuntimeForServer } from '@dory/shared/runtime';
 import { createHash, randomBytes } from 'node:crypto';
 import { buildMcpAuthContextForToken, type McpAuthContext } from '../../../../apps/web/lib/server/mcp/auth';
 import { existsSync, readFileSync } from 'node:fs';
@@ -26,41 +28,6 @@ export type DoryOrganizationAccess = {
 };
 
 export type DoryMcpAuthContext = Omit<McpAuthContext, 'tokenId'> & { tokenId: string | null };
-
-const ROLE_PERMISSIONS: Record<OrganizationRole, OrganizationPermissionMap> = {
-    owner: {
-        organization: { read: true, update: true, delete: true },
-        member: { read: true, create: true, update: true, delete: true },
-        invitation: { read: true, create: true, cancel: true },
-        workspace: { read: true, write: true },
-        connection: { read: true, create: true, update: true, delete: true },
-    },
-    admin: {
-        organization: { read: true, update: true, delete: false },
-        member: { read: true, create: true, update: true, delete: true },
-        invitation: { read: true, create: true, cancel: true },
-        workspace: { read: true, write: true },
-        connection: { read: true, create: true, update: true, delete: true },
-    },
-    member: {
-        organization: { read: true, update: false, delete: false },
-        member: { read: true, create: false, update: false, delete: false },
-        invitation: { read: true, create: false, cancel: false },
-        workspace: { read: true, write: true },
-        connection: { read: true, create: false, update: false, delete: false },
-    },
-    viewer: {
-        organization: { read: true, update: false, delete: false },
-        member: { read: true, create: false, update: false, delete: false },
-        invitation: { read: true, create: false, cancel: false },
-        workspace: { read: true, write: false },
-        connection: { read: true, create: false, update: false, delete: false },
-    },
-};
-
-function normalizeRole(value: string | null | undefined): OrganizationRole | null {
-    return value === 'owner' || value === 'admin' || value === 'member' || value === 'viewer' ? value : null;
-}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
     return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -97,7 +64,7 @@ function parseSnapshotAccess(value: unknown): DoryOrganizationAccess | null {
         organizationId,
         userId,
         isMember: record.isMember,
-        role: normalizeRole(asString(record.role)),
+        role: asString(record.role),
         permissions: permissions as OrganizationPermissionMap,
         organization: parseSnapshotOrganization(record.organization),
     };
@@ -131,42 +98,10 @@ export function readDesktopAuthSnapshotAccess(options: { userDataDir?: string | 
 }
 
 export async function resolveDoryOrganizationAccess(db: DBService, organizationId: string, userId: string): Promise<DoryOrganizationAccess> {
-    const snapshot = readDesktopAuthSnapshotAccess();
-    if (snapshot?.userId === userId && snapshot.organizationId === organizationId) {
-        return snapshot.access;
-    }
-
-    const organization = await db.organizations.getOrganizationBySlugOrId(organizationId);
-    const members = await db.organizations.listByUser(userId);
-    const member = members.find(item => item.organizationId === organizationId && (item.status === 'active' || item.status == null));
-    const role = normalizeRole(member?.role ?? (organization?.ownerUserId === userId ? 'owner' : null));
-
-    if (!role) {
-        throw Object.assign(new Error('MCP token owner no longer has access to this organization.'), {
-            status: 403,
-            code: 'MCP_FORBIDDEN',
-        });
-    }
-
-    return {
-        source: 'local',
-        organizationId,
-        userId,
-        isMember: true,
-        role,
-        permissions: ROLE_PERMISSIONS[role],
-        organization: organization
-            ? {
-                  id: organization.id,
-                  slug: organization.slug ?? null,
-                  name: organization.name ?? null,
-              }
-            : {
-                  id: organizationId,
-                  slug: organizationId,
-                  name: organizationId,
-              },
-    };
+    const desktop = getRuntimeForServer() === 'desktop' || process.env.DORY_STORAGE_PROFILE === 'desktop';
+    const access = desktop ? await resolveDesktopTicketAccess(organizationId, userId) : await db.organizations.resolveAccess(organizationId, userId);
+    if (!access) throw Object.assign(new Error('Organization access denied.'), { status: 403, code: 'MCP_FORBIDDEN' });
+    return access;
 }
 
 export function hashMcpToken(token: string) {
@@ -177,7 +112,23 @@ export function generateMcpToken() {
     return `${MCP_TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`;
 }
 
+async function requirePersonalTokenAccess(db: DBService, organizationId: string, userId: string) {
+    const access = await resolveDoryOrganizationAccess(db, organizationId, userId);
+    if (!access.isMember || !access.permissions.workspace.read) throw Object.assign(new Error('Organization access denied.'), { status: 403 });
+}
+
+export async function listDoryMcpTokens(db: DBService, organizationId: string, userId: string) {
+    await requirePersonalTokenAccess(db, organizationId, userId);
+    return db.mcp.listTokensForUser(organizationId, userId);
+}
+
+export async function revokeDoryMcpToken(db: DBService, organizationId: string, userId: string, id: string) {
+    await requirePersonalTokenAccess(db, organizationId, userId);
+    return db.mcp.revokeToken(organizationId, id, userId);
+}
+
 export async function createDoryMcpToken(input: { db: DBService; organizationId: string; userId: string; name?: string | null; scopes?: string[] | null }) {
+    await requirePersonalTokenAccess(input.db, input.organizationId, input.userId);
     const token = generateMcpToken();
     const record = await input.db.mcp.createToken({
         organizationId: input.organizationId,
@@ -226,7 +177,7 @@ export async function authenticateDoryMcpToken(
     };
 }
 
-export async function getFirstActiveDoryMcpToken(db: DBService, organizationId: string, userId?: string | null) {
-    const tokens = userId ? await db.mcp.listTokensForUser(organizationId, userId) : await db.mcp.listTokens(organizationId);
+export async function getFirstActiveDoryMcpToken(db: DBService, organizationId: string, userId: string) {
+    const tokens = await listDoryMcpTokens(db, organizationId, userId);
     return tokens.find(token => token.enabled && !token.revokedAt) ?? null;
 }

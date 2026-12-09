@@ -3393,17 +3393,25 @@
             "Current": "Current"
         },
         "Settings": {
+            "NoMatches": "No matching settings",
+            "AccessDenied": "You don’t have access to this setting.",
             "Title": "Settings",
             "Description": "Application settings",
             "SearchPlaceholder": "Search settings",
             "Groups": {
-                "Person": "Person",
+                "App": "App",
                 "Workspace": "Workspace",
                 "About": "About"
             },
             "Categories": {
+                "members": {
+                    "Label": "Members"
+                },
+                "roles": {
+                    "Label": "Roles"
+                },
                 "Organization": {
-                    "Label": "Organization",
+                    "Label": "Organization details",
                     "Title": "Organization",
                     "Description": "Manage this workspace without leaving your current flow."
                 },
@@ -4557,6 +4565,7 @@
         "VerifiedQueryCount": "{count, plural, one {# verified query} other {# verified queries}}"
     },
     "AppSidebar": {
+        "OrganizationSettings": "Organization settings",
         "DataSources": "Data Sources",
         "Knowledge": "Knowledge base",
         "Artifacts": "Artifacts",
@@ -5138,6 +5147,78 @@
         }
     },
     "OrganizationSettings": {
+        "Management": {
+            "Changed": "Switch to this organization to manage its members.",
+            "People": "Members",
+            "Roles": "Roles",
+            "BuiltinRoles": {
+                "owner": "Owner",
+                "admin": "Admin",
+                "member": "Member",
+                "viewer": "Viewer"
+            },
+            "RoleType": "Type",
+            "BuiltIn": "Built-in",
+            "Custom": "Custom",
+            "Close": "Close",
+            "NewRole": "New role",
+            "RoleKey": "Role identifier",
+            "Save": "Save role",
+            "DeleteRole": "Delete role",
+            "RoleUsage": "Reassign members and revoke pending invitations before deleting a role.",
+            "Loading": "Loading…",
+            "Email": "Email address",
+            "Role": "Role",
+            "Name": "Name",
+            "AddMember": "Add Member",
+            "Invite": "Invite member",
+            "Search": "Search by name or email",
+            "Manage": "Manage",
+            "Remove": "Remove member",
+            "Transfer": "Transfer ownership",
+            "Empty": "No members found",
+            "Previous": "Previous",
+            "Next": "Next",
+            "AllMembers": "All Members",
+            "NoPendingInvitations": "No pending invitations",
+            "Invitations": "Pending invitations",
+            "Expired": "Expired",
+            "Resend": "Resend",
+            "Revoke": "Revoke",
+            "Leave": "Leave organization",
+            "ConfirmChange": "Apply this change to the organization?",
+            "Cancel": "Cancel",
+            "Confirm": "Confirm",
+            "Resources": {
+                "organization": "Organization",
+                "member": "Members",
+                "invitation": "Invitations",
+                "ac": "Role administration",
+                "connection": "Connections",
+                "workspace": "Workspace content",
+                "data": "Source data and metadata",
+                "sql": "SQL",
+                "knowledge": "Knowledge",
+                "imports": "Imports",
+                "exports": "Exports",
+                "monitoring": "Monitoring",
+                "audit": "Organization audit",
+                "databaseAccounts": "Database accounts",
+                "aiSettings": "AI configuration",
+                "billing": "Billing"
+            },
+            "Actions": {
+                "read": "Read",
+                "write": "Write",
+                "update": "Update",
+                "create": "Create",
+                "delete": "Delete",
+                "transfer": "Transfer ownership",
+                "cancel": "Cancel",
+                "run": "Run",
+                "manage": "Manage"
+            }
+        },
         "Title": "Organization settings",
         "Description": "Manage organization details and access.",
         "Nav": {

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { withManagedOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { ResponseUtil } from '@/lib/result';
 import { generateMcpToken } from '@/lib/server/mcp/auth';
 import { serializeAgentPrincipal, serializeMcpToken } from '@/lib/server/mcp/settings';
@@ -14,7 +14,7 @@ const bodySchema = z.object({
     expiresInDays: z.number().int().positive().max(365).optional(),
 });
 
-export const POST = withManagedOrganizationHandler(async ({ req, db, organizationId, userId }) => {
+export const POST = withOrganizationPermission('organization.update', async ({ req, db, organizationId, userId }) => {
     const parsed = bodySchema.safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) return NextResponse.json(ResponseUtil.error({ code: 400, message: parsed.error.issues[0]?.message ?? 'Invalid service account.' }), { status: 400 });
 

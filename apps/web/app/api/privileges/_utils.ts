@@ -1,13 +1,10 @@
+import { ensureConnection } from '@/lib/server/ensure-connection';
 import { NextRequest, NextResponse } from 'next/server';
 import { ResponseUtil } from '@/lib/result';
 import { ErrorCodes } from '@dory/shared/errors';
-import { X_CONNECTION_ID_KEY } from '@/app/config/app';
 import type { BaseConnection } from '@dory/drivers/core';
 import type { ClickhousePrivilegesImpl } from '@dory/drivers/database/clickhouse/privileges';
-import { getOrCreateConnectionPool } from '@/lib/connection/connection-service';
-import { getSessionFromRequest } from '@/lib/auth/session';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
-import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
 
 const ERROR_MESSAGE_KEYS = {
     missingConnection: 'Api.Privileges.Errors.MissingConnectionId',
@@ -28,47 +25,16 @@ export async function resolvePrivilegesConnection(
     options?: { organizationId?: string },
 ): Promise<{ response?: NextResponse; resolved?: ResolvedPrivilegesConnection }> {
     const locale = await getApiLocale();
-    const organizationId = options?.organizationId ?? resolveCurrentOrganizationId(await getSessionFromRequest(req));
-    const connectionId = req.headers.get(X_CONNECTION_ID_KEY) ?? req.headers.get(X_CONNECTION_ID_KEY.toLowerCase()) ?? req.nextUrl.searchParams.get('connectionId');
-
-    if (!connectionId) {
-        return {
-            response: NextResponse.json(
-                ResponseUtil.error({
-                    code: ErrorCodes.INVALID_PARAMS,
-                    message: translateApi(ERROR_MESSAGE_KEYS.missingConnection, undefined, locale),
-                }),
-                { status: 400 },
-            ),
-        };
-    }
-
-    if (!organizationId) {
-        return {
-            response: NextResponse.json(
-                ResponseUtil.error({
-                    code: ErrorCodes.UNAUTHORIZED,
-                    message: translateApi('Api.Errors.MissingOrganizationContext', undefined, locale),
-                }),
-                { status: 401 },
-            ),
-        };
-    }
-
-    const entry = await getOrCreateConnectionPool(organizationId, connectionId);
-    if (!entry) {
-        return {
-            response: NextResponse.json(
-                ResponseUtil.error({
-                    code: ErrorCodes.NOT_FOUND,
-                    message: translateApi(ERROR_MESSAGE_KEYS.notFound, undefined, locale),
-                }),
-                { status: 404 },
-            ),
-        };
-    }
-
-    const instance = entry.instance;
+    const instance = await ensureConnection(req, {
+        organizationId: options?.organizationId,
+        allowQueryConnectionId: true,
+        locale,
+        messages: {
+            missingConnectionId: translateApi(ERROR_MESSAGE_KEYS.missingConnection, undefined, locale),
+            connectionNotFound: translateApi(ERROR_MESSAGE_KEYS.notFound, undefined, locale),
+        },
+    });
+    if ('response' in instance) return { response: instance.response };
     const privileges = instance.capabilities.privileges as ClickhousePrivilegesImpl | undefined;
     if (!privileges || instance.config.type !== 'clickhouse') {
         return {

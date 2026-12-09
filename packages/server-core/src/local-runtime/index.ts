@@ -7,9 +7,10 @@ import { randomBytes } from 'node:crypto';
 
 import type { ActionId } from '@dory/actions';
 
+import { localRuntimeErrorResponse } from '../runtime/error-response';
 import type { BootstrapDoryRuntimeOptions, BootstrappedDoryRuntime } from '../runtime';
 import { resolveDoryStorageProfile, type DoryStorageProfile, type ResolveDoryStorageProfileOptions } from '../storage';
-import { createDoryMcpToken, getFirstActiveDoryMcpToken } from '../tokens';
+import { createDoryMcpToken, getFirstActiveDoryMcpToken, listDoryMcpTokens, revokeDoryMcpToken } from '../tokens';
 
 export const DORY_LOCAL_RUNTIME_PROTOCOL_VERSION = 1;
 export const DORY_LOCAL_RUNTIME_STATE_FILE = 'local-runtime.json';
@@ -307,7 +308,7 @@ async function handleRuntimeApi(req: Request, ctx: RuntimeHttpContext): Promise<
 
     if (url.pathname === '/api/runtime/mcp-token/list' && req.method === 'GET') {
         if (!requireRuntimeSecret(req, ctx.secret)) return unauthorized();
-        return json(200, { ok: true, tokens: await ctx.runtime.db.mcp.listTokens(ctx.runtime.identity.organizationId) });
+        return json(200, { ok: true, tokens: await listDoryMcpTokens(ctx.runtime.db, ctx.runtime.identity.organizationId, ctx.runtime.identity.userId) });
     }
 
     if (url.pathname === '/api/runtime/mcp-token/revoke' && req.method === 'POST') {
@@ -315,7 +316,7 @@ async function handleRuntimeApi(req: Request, ctx: RuntimeHttpContext): Promise<
         const body = (await readJson(req)) ?? {};
         const id = typeof body.id === 'string' ? body.id : null;
         if (!id) return json(400, { ok: false, error: 'Missing token id.' });
-        return json(200, { ok: true, revoked: await ctx.runtime.db.mcp.revokeToken(ctx.runtime.identity.organizationId, id) });
+        return json(200, { ok: true, revoked: await revokeDoryMcpToken(ctx.runtime.db, ctx.runtime.identity.organizationId, ctx.runtime.identity.userId, id) });
     }
 
     return json(404, { ok: false, error: 'Not found' });
@@ -374,7 +375,7 @@ export async function startDoryLocalRuntimeServer(options: StartDoryLocalRuntime
         void (async () => {
             const body = await parseRequestBody(incoming);
             const request = requestFromIncoming(incoming, body, baseUrl);
-            await writeResponse(outgoing, await handleLocalRuntimeRequest(request, { runtime, secret, baseUrl }, allowedOrigins));
+            await writeResponse(outgoing, await handleLocalRuntimeRequest(request, { runtime, secret, baseUrl }, allowedOrigins).catch(localRuntimeErrorResponse));
         })().catch(async error => {
             await writeResponse(outgoing, json(500, { ok: false, error: error instanceof Error ? error.message : String(error) }));
         });
@@ -425,9 +426,9 @@ export async function callDoryLocalRuntime<T>(state: DoryLocalRuntimeState, path
         },
         body: options.body ? JSON.stringify(options.body) : undefined,
     });
-    const payload = (await response.json().catch(() => null)) as T & { error?: string };
+    const payload = (await response.json().catch(() => null)) as T & { error?: string; code?: string };
     if (!response.ok) {
-        throw new Error(payload?.error ?? `Dory Local Runtime request failed: ${response.status}`);
+        throw Object.assign(new Error(payload?.error ?? `Dory Local Runtime request failed: ${response.status}`), { status: response.status, code: payload?.code });
     }
     return payload;
 }

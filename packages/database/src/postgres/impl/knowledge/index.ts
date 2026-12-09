@@ -940,7 +940,7 @@ export class PostgresKnowledgeRepository {
                     .update(knowledgeConnectorSyncJobs)
                     .set({ status: 'failed', leaseToken: null, error: 'Google authorization changed.' })
                     .where(and(eq(knowledgeConnectorSyncJobs.connectorId, connector.id), inArray(knowledgeConnectorSyncJobs.status, ['queued', 'running'])));
-                await tx.insert(knowledgeConnectorSyncJobs).values({ connectorId: connector.id });
+                await tx.insert(knowledgeConnectorSyncJobs).values({ connectorId: connector.id, requestedBy: input.userId });
                 return connector;
             }
             const [connector] = await tx
@@ -958,7 +958,7 @@ export class PostgresKnowledgeRepository {
                     createdBy: input.userId,
                 })
                 .returning({ id: knowledgeConnectors.id });
-            await tx.insert(knowledgeConnectorSyncJobs).values({ connectorId: connector.id });
+            await tx.insert(knowledgeConnectorSyncJobs).values({ connectorId: connector.id, requestedBy: input.userId });
             return connector;
         });
     }
@@ -1039,7 +1039,7 @@ export class PostgresKnowledgeRepository {
         });
     }
 
-    async editGitHubSelection(input: { connectorId: string; organizationId: string; knowledgeModelId: string; revision: number; syncSelection: SyncRule[] }) {
+    async editGitHubSelection(input: { requestedBy?: string; connectorId: string; organizationId: string; knowledgeModelId: string; revision: number; syncSelection: SyncRule[] }) {
         return this.db.transaction(async tx => {
             const [row] = await tx
                 .update(knowledgeConnectors)
@@ -1060,7 +1060,7 @@ export class PostgresKnowledgeRepository {
                 .update(knowledgeConnectorSyncJobs)
                 .set({ status: 'failed', leaseToken: null, error: 'Selection changed.' })
                 .where(and(eq(knowledgeConnectorSyncJobs.connectorId, row.id), inArray(knowledgeConnectorSyncJobs.status, ['queued', 'running'])));
-            await tx.insert(knowledgeConnectorSyncJobs).values({ connectorId: row.id });
+            await tx.insert(knowledgeConnectorSyncJobs).values({ connectorId: row.id, requestedBy: input.requestedBy });
             return row;
         });
     }
@@ -1114,7 +1114,7 @@ export class PostgresKnowledgeRepository {
         });
     }
 
-    async updateLinearProjects(input: { organizationId: string; connectorId: string; projectIds: string[] }) {
+    async updateLinearProjects(input: { requestedBy?: string; organizationId: string; connectorId: string; projectIds: string[] }) {
         return this.db.transaction(async tx => {
             const [connector] = await tx
                 .select()
@@ -1136,12 +1136,12 @@ export class PostgresKnowledgeRepository {
                 .update(knowledgeConnectorSyncJobs)
                 .set({ status: 'failed', leaseToken: null, error: 'Project selection changed.' })
                 .where(and(eq(knowledgeConnectorSyncJobs.connectorId, connector.id), inArray(knowledgeConnectorSyncJobs.status, ['running', 'queued'])));
-            if (updated.status !== 'disabled') await tx.insert(knowledgeConnectorSyncJobs).values({ connectorId: connector.id });
+            if (updated.status !== 'disabled') await tx.insert(knowledgeConnectorSyncJobs).values({ connectorId: connector.id, requestedBy: input.requestedBy });
             return updated;
         });
     }
 
-    async queueConnectorSync(input: { connectorId: string; targetSha?: string | null }) {
+    async queueConnectorSync(input: { connectorId: string; requestedBy?: string; targetSha?: string | null }) {
         return this.db.transaction(async tx => {
             const [connector] = await tx.select().from(knowledgeConnectors).where(eq(knowledgeConnectors.id, input.connectorId)).for('update');
             if (!connector || connector.status === 'disabled') throw new Error('Knowledge connector is unavailable.');
@@ -1156,7 +1156,7 @@ export class PostgresKnowledgeRepository {
             }
             const [job] = await tx
                 .insert(knowledgeConnectorSyncJobs)
-                .values({ connectorId: input.connectorId, targetSha: input.targetSha ?? null })
+                .values({ connectorId: input.connectorId, requestedBy: input.requestedBy, targetSha: input.targetSha ?? null })
                 .returning();
             return job;
         });

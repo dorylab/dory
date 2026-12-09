@@ -3,6 +3,7 @@ import { getClient } from '@dory/database/postgres/client';
 import { installDemoDataset, organizationsMissingDemo } from '@dory/database/postgres/impl/demo';
 
 import { readDesktopAuthSnapshot, type DesktopAuthSnapshot } from '../auth/desktop-auth-snapshot';
+import { resolveDesktopTicketAccess } from '../server/authz/desktop-ticket-client';
 import { hackerNewsDemo } from './hacker-news';
 import { hackerNewsResourcePath } from './paths';
 
@@ -15,10 +16,9 @@ export async function ensureOrganizationDefaults(userId: string, organizationId:
 }
 
 export async function ensureDesktopDemo(snapshot: DesktopAuthSnapshot | null) {
-    const access = snapshot?.access;
-    if (snapshot && access?.isMember && access.userId === snapshot.user.id && access.organizationId === snapshot.activeOrganizationId) {
-        return ensureOrganizationDefaults(snapshot.user.id, access.organizationId);
-    }
+    if (!snapshot?.activeOrganizationId) return;
+    const access = await resolveDesktopTicketAccess(snapshot.activeOrganizationId, snapshot.user.id);
+    if (access?.permissions.connection.create) return ensureOrganizationDefaults(snapshot.user.id, access.organizationId);
 }
 
 export async function backfillOrganizationDefaults() {

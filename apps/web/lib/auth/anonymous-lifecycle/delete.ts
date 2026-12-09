@@ -1,7 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { schema } from '@dory/database/schema';
 import type { PostgresDBClient } from '@dory/shared';
-import { findOwnedOrganizationIdsForUser, getDb } from './common';
+import { getDb } from './common';
 
 export const anonymousDeleteCleanupTableCoverage = {
     connectionIdentityScoped: ['connectionIdentitySecrets'],
@@ -19,6 +19,7 @@ export const anonymousDeleteCleanupTableCoverage = {
         'aiUsageTraces',
         'invitation',
         'organizationMembers',
+        'organizationRole',
         'connectionIdentities',
         'connections',
         'organizations',
@@ -54,7 +55,8 @@ async function cleanupAnonymousOrganizationsWithTx(
     tx: Pick<PostgresDBClient, 'select' | 'delete'>,
     userId: string,
 ): Promise<DeleteAnonymousUserResult> {
-    const organizationIds = await findOwnedOrganizationIdsForUser(tx, userId);
+    const owned = await tx.select({ id: schema.organizations.id }).from(schema.organizations).where(eq(schema.organizations.ownerUserId, userId)).for('update');
+    const organizationIds = owned.map(org => org.id);
 
     if (organizationIds.length === 0) {
         return { organizationIds: [], deletedOrganizations: 0 };
@@ -91,6 +93,7 @@ async function cleanupAnonymousOrganizationsWithTx(
     await tx.delete(schema.savedQueryFolders).where(inArray(schema.savedQueryFolders.organizationId, organizationIds));
     await cleanupNonMigratedAnonymousOrganizations(tx, organizationIds);
     await tx.delete(schema.organizationMembers).where(inArray(schema.organizationMembers.organizationId, organizationIds));
+    await tx.delete(schema.organizationRole).where(inArray(schema.organizationRole.organizationId, organizationIds));
     await tx.delete(schema.connectionIdentities).where(inArray(schema.connectionIdentities.organizationId, organizationIds));
     await tx.delete(schema.connections).where(inArray(schema.connections.organizationId, organizationIds));
     await tx.delete(schema.organizations).where(inArray(schema.organizations.id, organizationIds));

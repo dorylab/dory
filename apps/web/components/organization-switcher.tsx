@@ -15,14 +15,9 @@ import {
     DropdownMenuShortcut,
     DropdownMenuTrigger,
 } from '@/registry/new-york-v4/ui/dropdown-menu';
-import {
-    SidebarMenu,
-    SidebarMenuButton,
-    SidebarMenuItem,
-    useSidebar,
-} from '@/registry/new-york-v4/ui/sidebar';
+import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/registry/new-york-v4/ui/sidebar';
 import { createOrganization, listOrganizations, setActiveOrganization, slugifyOrganizationName } from '@/lib/organization/api';
-import { useSettings } from '@/app/(app)/components/settings/settings';
+import Link from 'next/link';
 
 function replaceOrganizationInPath(pathname: string, currentSlug: string | undefined, nextSlug: string) {
     if (!currentSlug) {
@@ -43,7 +38,6 @@ export function OrganizationSwitcher() {
     const router = useRouter();
     const pathname = usePathname();
     const params = useParams<{ organization?: string }>();
-    const { openSettings } = useSettings();
     const currentOrganizationSlug = params.organization;
     const [submitting, setSubmitting] = React.useState<string | null>(null);
     const organizationsQuery = useQuery({
@@ -52,8 +46,7 @@ export function OrganizationSwitcher() {
     });
 
     const organizations = organizationsQuery.data ?? [];
-    const activeOrganization =
-        organizations.find(org => org.slug === currentOrganizationSlug || org.id === currentOrganizationSlug) ?? organizations[0];
+    const activeOrganization = organizations.find(org => org.slug === currentOrganizationSlug || org.id === currentOrganizationSlug) ?? organizations[0];
 
     if (!activeOrganization) {
         return null;
@@ -96,10 +89,7 @@ export function OrganizationSwitcher() {
             <SidebarMenuItem>
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                        <SidebarMenuButton
-                            size="lg"
-                            className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
-                        >
+                        <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground">
                             <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
                                 <Building2 className="size-4" />
                             </div>
@@ -110,21 +100,10 @@ export function OrganizationSwitcher() {
                             {organizationsQuery.isLoading || submitting ? <Loader2 className="ml-auto size-4 animate-spin" /> : <ChevronsUpDown className="ml-auto" />}
                         </SidebarMenuButton>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                        className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg"
-                        align="start"
-                        side={isMobile ? 'bottom' : 'right'}
-                        sideOffset={4}
-                    >
-                        <DropdownMenuLabel className="text-muted-foreground text-xs">
-                            Organizations
-                        </DropdownMenuLabel>
+                    <DropdownMenuContent className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg" align="start" side={isMobile ? 'bottom' : 'right'} sideOffset={4}>
+                        <DropdownMenuLabel className="text-muted-foreground text-xs">Organizations</DropdownMenuLabel>
                         {organizations.map((organization, index) => (
-                            <DropdownMenuItem
-                                key={organization.id}
-                                onClick={() => void handleSwitch(organization.id, organization.slug)}
-                                className="gap-2 p-2"
-                            >
+                            <DropdownMenuItem key={organization.id} onClick={() => void handleSwitch(organization.id, organization.slug)} className="gap-2 p-2">
                                 <div className="flex size-6 items-center justify-center rounded-xs border">
                                     <Building2 className="size-4 shrink-0" />
                                 </div>
@@ -139,11 +118,13 @@ export function OrganizationSwitcher() {
                             </div>
                             <div className="text-muted-foreground font-medium">Add organization</div>
                         </DropdownMenuItem>
-                        <DropdownMenuItem className="gap-2 p-2" onClick={() => openSettings('organization')}>
-                            <div className="bg-background flex size-6 items-center justify-center rounded-md border">
-                                <Settings className="size-4" />
-                            </div>
-                            <div className="text-muted-foreground font-medium">Organization settings</div>
+                        <DropdownMenuItem className="gap-2 p-2" asChild>
+                            <Link href={`/${activeOrganization.slug}/settings/organization`}>
+                                <div className="bg-background flex size-6 items-center justify-center rounded-md border">
+                                    <Settings className="size-4" />
+                                </div>
+                                <div className="text-muted-foreground font-medium">Organization settings</div>
+                            </Link>
                         </DropdownMenuItem>
                     </DropdownMenuContent>
                 </DropdownMenu>

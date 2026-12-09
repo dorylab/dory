@@ -2,6 +2,7 @@ import 'server-only';
 
 import type { DBService } from '@dory/database';
 import { isDesktopRuntime } from '@dory/shared/runtime';
+import { requireBackgroundPermission } from './authz/background';
 import { DriveGrantRevoked, readDriveSnapshot } from './google-drive';
 import { connectorAccess } from './github-desktop';
 import { readGitHubConnectorSnapshot } from './github-connector';
@@ -36,6 +37,8 @@ export class KnowledgeConnectorSyncRunner {
                     heartbeat.unref?.();
                     try {
                         const connector = await this.db.knowledge.getConnectorById(job.connectorId);
+                        const checkPermission = () => requireBackgroundPermission(this.db, connector.organizationId, job.requestedBy ?? connector.driveAuthorizedBy ?? connector.createdBy, 'knowledge.write');
+                        await checkPermission();
                         if (connector.provider === 'linear' && (!linearConfigured() || !connector.credentialId))
                             throw new Error('Linear is not configured or unavailable in this runtime.');
                         if (connector.provider === 'local') throw new Error('Sync this folder from the device that selected it.');
@@ -47,6 +50,7 @@ export class KnowledgeConnectorSyncRunner {
                                 : connector.provider === 'drive'
                                   ? await readDriveSnapshot(connector.driveRefreshTokenEncrypted!, connector.driveFolderId!, connector.syncSelection)
                                   : await readGitHubConnectorSnapshot(connector, await connectorAccess(this.db, connector));
+                        await checkPermission();
                         await this.db.knowledge.applyConnectorSnapshot({
                             connectorId: connector.id,
                             configRevision: job.configRevision,

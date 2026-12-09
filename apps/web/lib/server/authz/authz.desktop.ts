@@ -1,26 +1,10 @@
 import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { fetchDesktopCloud } from '@/lib/server/desktop-cloud';
-import {
-    finalizeDesktopOrganizationAccessResult,
-    type CloudOrganizationAccessAttempt,
-    type DesktopOrganizationAccessResult,
-} from './authz.desktop.shared';
+import { finalizeDesktopOrganizationAccessResult, type CloudOrganizationAccessAttempt, type DesktopOrganizationAccessResult } from './authz.desktop.shared';
 import type { OrganizationAccess } from './types';
 
 export type { DesktopOrganizationAccessResolution, DesktopOrganizationAccessResult } from './authz.desktop.shared';
-
-const DESKTOP_ORGANIZATION_ACCESS_TTL_MS = 60 * 1000;
-
-const desktopOrganizationAccessCache = new Map<
-    string,
-    {
-        expiresAt: number;
-        value: DesktopOrganizationAccessResult;
-    }
->();
-
-const pendingDesktopOrganizationAccess = new Map<string, Promise<DesktopOrganizationAccessResult>>();
 
 async function fetchCloudOrganizationAccess(organizationId: string): Promise<CloudOrganizationAccessAttempt> {
     const cloudResponse = await fetchDesktopCloud(`/api/organization/access?organizationId=${encodeURIComponent(organizationId)}`);
@@ -51,9 +35,7 @@ async function fetchCloudOrganizationAccess(organizationId: string): Promise<Clo
         return { status: 'unreachable' };
     }
 
-    const payload = (await response.json().catch(() => null)) as
-        | { code?: number; data?: { access?: OrganizationAccess | null } }
-        | null;
+    const payload = (await response.json().catch(() => null)) as { code?: number; data?: { access?: OrganizationAccess | null } } | null;
 
     if (payload?.code !== 0) {
         return { status: 'denied' };
@@ -76,63 +58,16 @@ export async function resolveDesktopOrganizationAccessResult(organizationId: str
     const session = await getSessionFromRequest();
     const sessionUserId = session?.user?.id ?? null;
     const activeOrganizationId = resolveCurrentOrganizationId(session);
-    const cacheKey = `${sessionUserId ?? 'anonymous'}:${activeOrganizationId ?? 'none'}:${userId}:${organizationId}`;
-    const now = Date.now();
-    const cached = desktopOrganizationAccessCache.get(cacheKey);
-
-    if (cached && cached.expiresAt > now) {
-        console.log('[authz][desktop] resolveDesktopOrganizationAccess:cache-hit', {
-            organizationId,
-            userId,
-            sessionUserId,
-            activeOrganizationId,
-            expiresInMs: cached.expiresAt - now,
-        });
-        return cached.value;
+    if (sessionUserId !== userId || activeOrganizationId !== organizationId) {
+        return { status: sessionUserId ? 'denied' : 'unauthenticated', access: null };
     }
-
-    const pending = pendingDesktopOrganizationAccess.get(cacheKey);
-    if (pending) {
-        console.log('[authz][desktop] resolveDesktopOrganizationAccess:pending-hit', {
-            organizationId,
-            userId,
-            sessionUserId,
-            activeOrganizationId,
-        });
-        return pending;
-    }
-
-    console.log('[authz][desktop] resolveDesktopOrganizationAccess', {
+    return finalizeDesktopOrganizationAccessResult({
         organizationId,
         userId,
         sessionUserId,
         activeOrganizationId,
+        cloudAttempt: await fetchCloudOrganizationAccess(organizationId),
     });
-
-    const resultPromise = (async () => {
-        const cloudAttempt = await fetchCloudOrganizationAccess(organizationId);
-
-        return finalizeDesktopOrganizationAccessResult({
-            organizationId,
-            userId,
-            sessionUserId,
-            activeOrganizationId,
-            cloudAttempt,
-        });
-    })();
-
-    pendingDesktopOrganizationAccess.set(cacheKey, resultPromise);
-
-    try {
-        const result = await resultPromise;
-        desktopOrganizationAccessCache.set(cacheKey, {
-            expiresAt: now + DESKTOP_ORGANIZATION_ACCESS_TTL_MS,
-            value: result,
-        });
-        return result;
-    } finally {
-        pendingDesktopOrganizationAccess.delete(cacheKey);
-    }
 }
 
 export async function resolveDesktopOrganizationAccess(organizationId: string, userId: string): Promise<OrganizationAccess | null> {
