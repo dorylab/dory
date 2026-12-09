@@ -234,7 +234,8 @@ export class PostgresChatRepository implements ChatRepository {
                     eq(chatSessions.organizationId, owner.organizationId),
                     eq(chatSessions.userId, owner.userId),
                     isNull(chatSessions.archivedAt),
-                    sql`${chatSessions.metadata}->>'workTitleSource' = 'pending'`,
+                    isNull(chatSessions.title),
+                    sql`${chatSessions.metadata}->>'workTitleSource' in ('pending', 'failed')`,
                 ),
             )
             .returning({ id: chatSessions.id });
