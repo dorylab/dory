@@ -69,7 +69,7 @@ export function OrganizationSettingsShell({ userId, guest, showBilling, children
 
     return (
         <div className="flex h-full min-h-0 flex-col bg-background md:flex-row">
-            <aside className="hidden w-56 shrink-0 flex-col border-r bg-sidebar md:flex lg:w-64">
+            <aside className="hidden w-56 shrink-0 flex-col border-x bg-sidebar md:flex lg:w-64">
                 <div className="space-y-4 px-4 pb-3 pt-7">
                     <div className="text-lg font-semibold tracking-tight">{t('Title')}</div>
                     <div className="relative">
