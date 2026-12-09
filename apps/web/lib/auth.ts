@@ -345,11 +345,7 @@ function createAuth() {
                     },
                     sendInvitationEmail: async ({ id, email, role, organization, inviter }) => {
                         if (!publicAuthBaseUrl) {
-                            console.warn('[auth] missing BETTER_AUTH_URL, skipping invitation email', {
-                                invitationId: id,
-                                email,
-                            });
-                            return;
+                            throw new Error('BETTER_AUTH_URL is required to send organization invitations');
                         }
 
                         const locale = await getServerLocale();
@@ -622,10 +618,9 @@ function createAuth() {
                 requireEmailVerification: REQUIRE_EMAIL_VERIFICATION,
                 autoSignInAfterVerification: true,
 
-                sendResetPassword: async ({ user, url, token }, request) => {
+                sendResetPassword: async ({ user, url }) => {
                     const locale = await getServerLocale();
                     const t = (key: string, values?: Record<string, unknown>) => translate(locale, key, values);
-                    const r = console.log('[auth] sendVerificationEmail hook', { to: user.email, url });
                     await sendEmail({
                         to: user.email,
                         subject: t('Auth.Emails.ResetPassword.Subject'),
@@ -654,14 +649,13 @@ function createAuth() {
                             </div>
                         `.trim(),
                     });
-                    console.log('[auth] sendEmail result', r);
                 },
             },
 
             emailVerification: {
                 sendOnSignUp: REQUIRE_EMAIL_VERIFICATION,
 
-                sendVerificationEmail: async ({ user, url, token }, request) => {
+                sendVerificationEmail: async ({ user, url }) => {
                     const locale = await getServerLocale();
                     const t = (key: string, values?: Record<string, unknown>) => translate(locale, key, values);
                     const deliveryUrl = withElectronEmailVerificationState(url, {
