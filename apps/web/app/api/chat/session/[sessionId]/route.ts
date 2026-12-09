@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ResponseUtil } from '@/lib/result';
 import { canReadWorkspace, resolveOrganizationAccess } from '@/lib/server/authz';
+import { retryAgentWorkTitle } from '@/lib/server/agent-work-title';
 import { saveWorkModel } from '@/lib/server/work-model-selection';
 import { ErrorCodes } from '@dory/shared/errors';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
@@ -142,6 +143,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ se
             payload = await req.json();
         } catch {
             payload = null;
+        }
+
+        if (payload?.retryWorkTitle === true) {
+            if (!canReadWorkspace(await resolveOrganizationAccess(organizationId, userId))) return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
+            await retryAgentWorkTitle(db, { organizationId, userId, sessionId }, locale, req);
+            return NextResponse.json({ ok: true });
         }
 
         if (payload && Object.hasOwn(payload, 'workModelConfigId')) {

@@ -44,12 +44,12 @@ const document = {
     },
 };
 
-async function setupWorks(page: Page, availability = 'full') {
+async function setupWorks(page: Page, availability = 'full', failedTitle = false) {
     await mockWorkbenchApis(page, { initialConnections: [] });
     let works: AgentWorkSummary[] = [
         {
             id: 'work-1',
-            title: 'Monthly revenue analysis',
+            title: failedTitle ? null : 'Monthly revenue analysis',
             titlePending: false,
             status: 'completed',
             updatedAt: now,
@@ -88,7 +88,8 @@ async function setupWorks(page: Page, availability = 'full') {
     await page.route('**/api/chat/session/*', async route => {
         const id = route.request().url().split('/').pop();
         if (route.request().method() === 'PATCH') {
-            works = works.map(work => (work.id === id ? { ...work, title: route.request().postDataJSON().title } : work));
+            const patch = route.request().postDataJSON();
+            works = works.map(work => (work.id === id ? { ...work, title: patch.retryWorkTitle ? 'Top posts by appearances' : patch.title } : work));
             return route.fulfill({ json: { code: 0, data: {} } });
         }
         if (route.request().method() === 'DELETE') {
@@ -99,7 +100,7 @@ async function setupWorks(page: Page, availability = 'full') {
             json: {
                 code: 0,
                 data: {
-                    session: { id, type: 'global' },
+                    session: { id, type: 'global', metadata: failedTitle && !works.find(work => work.id === id)?.title ? { workTitleSource: 'failed' } : {} },
                     messages:
                         id === 'work-1'
                             ? [
@@ -860,4 +861,55 @@ test('Embedded report offers view, block editing and Source without saving on mo
     await expect.poll(() => saves).toBe(1);
     await expect(editor).toHaveCount(0);
     await expectAppHealthy(appErrors);
+});
+
+test('Work opens saved answer citations in dialogs and keeps the conversation in place', async ({ page }) => {
+    await setupWorks(page);
+    const { session } = await (await page.request.get('/api/auth/get-session')).json();
+    const source = '/' + encodeURIComponent(session.activeOrganizationId) + '/knowledge/model';
+    const markdown = [
+        '[Top posts · 23b1f934152c](' + new URL(source + '?tab=queries&query=query-1', page.url()) + ')',
+        '[Ranking metrics.md · 8cf2a7c0deda](' + source + '?tab=documents&file=doc-1)',
+        '[External site](https://example.org/)',
+    ].join('\n\n');
+    await page.route('**/api/chat/session/work-1', route =>
+        route.fulfill({
+            json: { code: 0, data: { session: { id: 'work-1', type: 'global' }, messages: [{ id: 'cited', role: 'assistant', parts: [{ type: 'text', text: markdown }] }] } },
+        }),
+    );
+    await page.route('**/api/actions/execute', route => {
+        const { actionId, input } = route.request().postDataJSON();
+        if (actionId === 'knowledge.getVerifiedQuery' && input.id === 'query-1') return route.fulfill({ json: { ok: true, data: { sql: 'SELECT top_posts' } } });
+        if (actionId === 'knowledge.getKnowledgeSource' && input.id === 'doc-1') {
+            return route.fulfill({
+                json: { ok: true, data: { id: input.id, fileName: 'Ranking metrics.md', format: 'markdown', updatedAt: now, contentText: 'Each snapshot counts once.' } },
+            });
+        }
+        return route.fallback();
+    });
+    await page.reload();
+    const url = page.url();
+    for (const [label, content] of [
+        ['Top posts · 23b1f934152c', 'SELECT top_posts'],
+        ['Ranking metrics.md · 8cf2a7c0deda', 'Each snapshot counts once.'],
+    ]) {
+        const trigger = page.getByRole('button', { name: label });
+        await trigger.click();
+        const dialog = page.getByRole('dialog');
+        await expect(dialog).toContainText(content);
+        await page.keyboard.press('Escape');
+        await expect(dialog).toHaveCount(0);
+        await expect(trigger).toBeFocused();
+        await expect(page).toHaveURL(url);
+        expect(page.context().pages()).toHaveLength(1);
+    }
+    await page.getByRole('button', { name: 'External site' }).click();
+    await expect(page.locator('[data-streamdown="link-safety-modal"]')).toBeVisible();
+});
+
+test('opening a previously untitled Work refreshes its title in the sidebar and header', async ({ page }) => {
+    await setupWorks(page, 'full', true);
+    await expect(page.getByText('Top posts by appearances', { exact: true })).toHaveCount(2);
+    await page.reload();
+    await expect(page.getByText('Top posts by appearances', { exact: true })).toHaveCount(2);
 });

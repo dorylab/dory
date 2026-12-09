@@ -3,7 +3,7 @@ import type { PhrasingContent } from 'mdast';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 
-import { MessageResponse } from '@/components/ai-elements/message';
+import { WorkAnswerMarkdown } from '@/components/work-documents/work-answer-markdown';
 import { Suggestion } from '@/components/ai-elements/suggestion';
 
 const parser = unified().use(remarkParse);
@@ -59,7 +59,7 @@ export function ChatAnswer({ text, onSelect, disabled }: { text: string; onSelec
     const parts = useMemo(() => splitChoices(text), [text]);
     return parts.map((part, index) =>
         typeof part === 'string' ? (
-            part.trim() && <MessageResponse key={index}>{part}</MessageResponse>
+            part.trim() && <WorkAnswerMarkdown key={index}>{part}</WorkAnswerMarkdown>
         ) : (
             <ul key={index} className="my-3 flex flex-col items-start gap-2">
                 {part.map((choice, choiceIndex) => (
