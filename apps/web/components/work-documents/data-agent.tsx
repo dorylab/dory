@@ -124,6 +124,19 @@ export function DataAgent() {
     const databases = useAgentDatabases(organization, options.data?.connections ?? emptyConnections, selectedScope);
     const scope = databases.scope;
     const history = useQuery({ queryKey: ['agent-history', organization, chatId], queryFn: () => apiFetchSessionDetail(chatId), enabled: chatId !== newId });
+    const client = useQueryClient();
+    const lastTitleRetry = useRef<string | null>(null);
+    const { mutate: retryTitle } = useMutation({
+        mutationFn: (id: string) => workRequest(`/api/chat/session/${encodeURIComponent(id)}`, { retryWorkTitle: true }),
+        onSuccess: () => client.invalidateQueries({ queryKey: ['data-agent', organization] }),
+    });
+    const titleSource = history.data?.detail.session.metadata?.workTitleSource;
+    useEffect(() => {
+        if (session && !session.title && titleSource === 'failed' && lastTitleRetry.current !== chatId) {
+            lastTitleRetry.current = chatId;
+            retryTitle(chatId);
+        }
+    }, [chatId, session, titleSource, retryTitle]);
     const reports = useQuery({
         queryKey: ['work-documents', organization, chatId],
         queryFn: () => workRequest<{ documents: WorkDocumentSummary[] }>(`/api/work-documents?chatId=${encodeURIComponent(chatId)}`),
