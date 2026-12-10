@@ -32,9 +32,27 @@ for (const provider of ['pglite', 'postgres'] as const) {
                     const journal = JSON.parse(await readFile(new URL('meta/_journal.json', dir), 'utf8')) as { entries: { tag: string }[] };
                     for (const { tag } of journal.entries) {
                         if (upgrade && tag === '0060_organization_roles') await exec(fixtures);
+                        if (upgrade && tag === '0062_feature_permissions') {
+                            await exec(`INSERT INTO organization_roles(id,organization_id,role,permission) VALUES
+                                ('legacy','org','legacy','{"workspace":["read"],"member":["update"],"sql":["write"]}'),
+                                ('directory','org','directory','{"workspace":["write"],"knowledge":["read","write"]}'),
+                                ('empty','org','empty','{}')`);
+                        }
                         await exec(await readFile(new URL(tag + '.sql', dir), 'utf8'));
                     }
-                    if (!upgrade) await exec(fixtures);
+                    if (upgrade) {
+                        await exec(`DO $$ BEGIN
+                            IF (SELECT permission::jsonb FROM organization_roles WHERE id='legacy') IS DISTINCT FROM
+                                '{"workspace":["read"],"work":["read"],"report":["read"],"artifact":["read"],"comparison":["read"],"runHistory":["read"],"member":["update"],"sql":["write"]}'::jsonb
+                                OR (SELECT permission::jsonb->'knowledge' FROM organization_roles WHERE id='directory') IS DISTINCT FROM '["read","write","organize"]'::jsonb
+                                OR (SELECT permission::jsonb->'runHistory' FROM organization_roles WHERE id='directory') IS DISTINCT FROM '[]'::jsonb
+                                OR (SELECT permission::jsonb FROM organization_roles WHERE id='empty') IS DISTINCT FROM '{}'::jsonb
+                            THEN RAISE EXCEPTION 'Incorrect legacy feature grants'; END IF;
+                        END $$`);
+                    } else await exec(fixtures);
+                    await exec("UPDATE members SET role='dataAnalyst' WHERE id='b'");
+                    await exec("INSERT INTO invitation(id,email,organization_id,role,status,expires_at,inviter_id) VALUES ('analyst-invite','analyst@example.test','org','dataAnalyst','pending',now()+interval '1 day','a')");
+                    await checkpoint("INSERT INTO organization_roles(id,organization_id,role,permission) VALUES ('shadow','org','dataAnalyst','{}')");
                     await exec("INSERT INTO organization_roles(id,organization_id,role,permission) VALUES ('r','org','analyst','{}')");
                     await exec("UPDATE members SET role='analyst' WHERE id='b'");
                     await checkpoint("DELETE FROM organization_roles WHERE id='r'");

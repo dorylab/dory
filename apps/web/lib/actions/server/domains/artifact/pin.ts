@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { defineWebAction } from '../../define-web-action';
-import { writeWorkspace } from '../../policies';
+import { writeArtifact } from '../../policies';
 import { artifactMutationOutputSchema } from './shared';
 
 export const artifactPinAction = defineWebAction({
@@ -11,7 +11,7 @@ export const artifactPinAction = defineWebAction({
     risk: 'low',
     inputSchema: z.object({ artifactId: z.string().min(1) }),
     outputSchema: artifactMutationOutputSchema,
-    permissions: writeWorkspace,
+    permissions: writeArtifact,
     scopes: ['query:read'],
     actors: ['user'],
     audit: { allowInputFields: ['artifactId'], resource: (_ctx, input) => ({ type: 'artifact', id: input.artifactId }) },

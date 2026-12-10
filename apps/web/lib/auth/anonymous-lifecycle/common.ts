@@ -46,10 +46,10 @@ export async function buildAnonymousOrganizationValues(userId: string) {
     };
 }
 
-export async function buildDefaultOrganizationValues(userId: string, email: string | null | undefined) {
-    const locale = await getServerLocale();
-    const t = (key: string, values?: Record<string, unknown>) => translate(locale, key, values);
-    const name = t('Auth.TeamName', { name: email ?? t('Auth.TeamDefaultName') });
+export function buildDefaultOrganizationValues(userId: string, email: string | null | undefined, displayName?: string | null) {
+    const profileName = displayName?.trim();
+    const owner = profileName && profileName !== email?.trim() ? profileName : email?.split('@')[0]?.trim();
+    const name = owner ? `${owner}’s Team` : 'My Team';
 
     return {
         name,

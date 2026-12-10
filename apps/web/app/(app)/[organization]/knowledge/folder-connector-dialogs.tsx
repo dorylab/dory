@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { wholeFolder, type SyncRule, type SyncEntry } from '@dory/shared/utils/knowledge-sync-selection';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SyncSelectionTree } from './sync-selection-tree';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
@@ -235,7 +236,7 @@ export function DriveFolderDialog({
                                     </Button>
                                 </div>
                             ) : (
-                                <p role="status">{t('RangeLoading')}</p>
+                                <DelayedLoader label={t('RangeLoading')} />
                             ))}
                         {!loadingScope && !reconnectOnly && (
                             <SyncSelectionTree

@@ -5,6 +5,7 @@ import type { Table, Row } from '@tanstack/react-table';
 import { flexRender } from '@tanstack/react-table';
 import { cn } from '@dory/web-utils';
 import { useTranslations } from 'next-intl';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 type ColumnMeta = {
     className?: string;
@@ -125,7 +126,7 @@ export function StickyDataTable<TData>({
             {/* 空态 / 加载 覆盖层，不参与 table 布局，避免拉扯表头 */}
             {isEmpty && (
                 <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-muted-foreground">
-                    {loading ? loadingText : resolvedEmptyText}
+                    {loading ? <DelayedLoader variant="skeleton" className="p-4" label={loadingText} /> : resolvedEmptyText}
                 </div>
             )}
         </div>

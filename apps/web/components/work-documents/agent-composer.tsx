@@ -7,9 +7,10 @@ import type { Editor } from '@tiptap/core';
 import { useParams } from 'next/navigation';
 import Image from 'next/image';
 import { useTranslations } from 'next-intl';
-import { ArrowUp, AtSign, FileText, Folder, Loader2, Paperclip, Square, X } from 'lucide-react';
+import { ArrowUp, AtSign, FileText, Folder, Paperclip, Square, X } from 'lucide-react';
 
 import { Button } from '@/registry/new-york-v4/ui/button';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import {
     PromptInputActionMenu,
     PromptInputActionMenuContent,
@@ -368,7 +369,7 @@ export function AgentComposer({
                         aria-label={t('Send')}
                         disabled={invalidReferences || locked || !ready || (!text.trim() && !files.length && !references.length && !report)}
                     >
-                        {reading || upload.isPending ? <Loader2 className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}
+                        {reading || upload.isPending ? <DelayedLoader variant="inline" /> : <ArrowUp className="size-4" />}
                     </Button>
                 )}
             </div>

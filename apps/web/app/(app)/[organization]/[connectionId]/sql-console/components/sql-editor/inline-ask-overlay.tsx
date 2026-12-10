@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { Loader2, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { cn } from '@dory/web-utils';
 import { Textarea } from '@/registry/new-york-v4/ui/textarea';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 type InlineAskOverlayProps = {
     open: boolean;
@@ -79,7 +80,7 @@ export function InlineAskOverlay({ open, promptDraft, isGenerating, clarificatio
                     {isGenerating ? (
                         <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
                             <span className="inline-flex items-center gap-2">
-                                <Loader2 className="h-4 w-4 animate-spin" />
+                                <DelayedLoader variant="inline" className="h-4 w-4" />
                                 {t('InlineAsk.Generating')}
                             </span>
                         </div>

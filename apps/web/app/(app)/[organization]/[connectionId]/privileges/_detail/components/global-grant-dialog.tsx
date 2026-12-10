@@ -4,9 +4,9 @@ import { useEffect } from 'react';
 import { useAtom } from 'jotai';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { Button } from '@/registry/new-york-v4/ui/button';
-import { Loader2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { globalGrantSelectedPrivilegesAtom } from '../stores/dialog-atoms';
 
 type GlobalGrantDialogProps = {
@@ -76,7 +76,7 @@ export function GlobalGrantDialog({
                         {t('Actions.Cancel')}
                     </Button>
                     <Button onClick={() => onConfirm(selectedPrivileges)} disabled={!selectedPrivileges.length || loading}>
-                        {loading ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}
+                        {loading ? <DelayedLoader variant="inline" className="mr-2 size-4" /> : null}
                         {t('Actions.Confirm')}
                     </Button>
                 </DialogFooter>

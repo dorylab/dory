@@ -5,9 +5,14 @@ export const organizationStatements = {
     ac: ['read', 'create', 'update', 'delete'],
     connection: ['read', 'create', 'update', 'delete'],
     workspace: ['read', 'write'],
+    work: ['read', 'write'],
+    report: ['read', 'write'],
+    comparison: ['read', 'write'],
+    artifact: ['read', 'write'],
+    runHistory: ['read'],
     data: ['read'],
     sql: ['read', 'write'],
-    knowledge: ['read', 'write', 'manage'],
+    knowledge: ['read', 'write', 'organize', 'manage'],
     imports: ['run'],
     exports: ['run'],
     monitoring: ['read'],
@@ -36,12 +41,32 @@ export const builtinGrants = {
         organization: ['read'],
         member: ['read'],
         workspace: ['read', 'write'],
-        knowledge: ['read', 'write'],
+        work: ['read', 'write'],
+        report: ['read', 'write'],
+        comparison: ['read', 'write'],
+        artifact: ['read', 'write'],
+        runHistory: ['read'],
+        knowledge: ['read', 'write', 'organize'],
         connection: ['read'],
         data: ['read'],
         sql: ['read', 'write'],
     },
-    viewer: { organization: ['read'], member: ['read'], workspace: ['read'] },
+    // Camel case keeps this built-in distinct from every existing lowercase custom role key.
+    dataAnalyst: {
+        organization: ['read'],
+        member: ['read'],
+        workspace: ['read'],
+        work: ['read', 'write'],
+        report: ['read', 'write'],
+        comparison: ['read'],
+        artifact: ['read'],
+        runHistory: ['read'],
+        connection: ['read'],
+        data: ['read'],
+        sql: ['read'],
+        exports: ['run'],
+    },
+    viewer: { organization: ['read'], member: ['read'], report: ['read'] },
 } as const satisfies Record<string, OrganizationGrants>;
 
 export function isBuiltinRole(role: string): role is keyof typeof builtinGrants {
@@ -49,7 +74,7 @@ export function isBuiltinRole(role: string): role is keyof typeof builtinGrants 
 }
 
 export function validRoleKey(value: unknown): value is string {
-    return typeof value === 'string' && /^[a-z][a-z0-9_-]{0,63}$/.test(value) && !(value in Object.prototype);
+    return typeof value === 'string' && (isBuiltinRole(value) || (/^[a-z][a-z0-9_-]{0,63}$/.test(value) && !(value in Object.prototype)));
 }
 
 export function validCustomGrants(value: unknown): value is OrganizationGrants {

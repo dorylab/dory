@@ -63,3 +63,9 @@ SELECT 'invitation', organization_id, id, role FROM invitation
 WHERE status = 'pending' AND expires_at > now()
   AND role NOT IN ('admin', 'member', 'viewer');
 ```
+
+### Feature-based roles
+
+Migration 0062 copies an existing custom role’s workspace access to Work, Reports, schema comparisons and artifacts. Workspace readers also retain Agent run history. A new custom role starts with every feature off. Partial grants appear as custom access and survive edits to other features.
+
+Upgrade the authority and all enforcement processes together, including standalone CLI and embedded Desktop servers, before assigning independent feature levels. Pause role edits during the upgrade. Older processes enforce the shared workspace grant and cannot enforce a split between Work and Reports. Before rolling back, explicitly reconcile custom roles that grant different levels for these features. Viewer now opens saved reports. Data Analyst can create Work and reports, run read-only queries and export results.

@@ -114,7 +114,7 @@ export function generateMcpToken() {
 
 async function requirePersonalTokenAccess(db: DBService, organizationId: string, userId: string) {
     const access = await resolveDoryOrganizationAccess(db, organizationId, userId);
-    if (!access.isMember || !access.permissions.workspace.read) throw Object.assign(new Error('Organization access denied.'), { status: 403 });
+    if (!access.isMember) throw Object.assign(new Error('Organization access denied.'), { status: 403 });
 }
 
 export async function listDoryMcpTokens(db: DBService, organizationId: string, userId: string) {

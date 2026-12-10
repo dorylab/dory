@@ -1,11 +1,12 @@
 'use client';
 
-import { AlertTriangle, CheckCircle2, History, RefreshCw } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, History } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { cn } from '@/registry/new-york-v4/lib/utils';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import type { ExecMeta } from './Toolbar';
 import { formatBytes, formatCompactDuration } from './utils/format';
 
@@ -47,7 +48,7 @@ export const ResultStatusBar: React.FC<
         <div className={cn('flex w-full flex-wrap items-center gap-2 border-t bg-card px-3 py-1.5 text-xs text-muted-foreground', className)}>
             {isRunning ? (
                 <span className="inline-flex items-center gap-1.5">
-                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                    <DelayedLoader variant="inline" className="size-3.5" />
                     <span>{runningRemote ? t('ResultStatus.Running') : t('ResultStatus.Displaying')}…</span>
                 </span>
             ) : errorMessage ? (

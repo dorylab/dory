@@ -6,7 +6,7 @@ import { isAnalysisDatabaseAllowed } from '@dory/shared/utils/analysis-scope';
 import { describeTableOperation } from '@/lib/ai/tools/dory-tool-operations';
 import { chatContextSchema, referenceKey, type ChatReference } from '@/lib/chat-context/types';
 import { textWithMentionIds, validMentionSpans } from '@/lib/chat-context/mentions';
-import { canReadWorkspace, resolveOrganizationAccess } from '@/lib/server/authz';
+import { canReadWork, resolveOrganizationAccess } from '@/lib/server/authz';
 
 type Owner = { organizationId: string; userId: string };
 
@@ -16,7 +16,7 @@ export async function resolveChatContext(db: DBService, owner: Owner, raw: unkno
     if (context.mentionSpans && !validMentionSpans(text, context.references, context.mentionSpans)) throw new DatabaseError('Invalid resource mention positions.', 400);
     if (!context.references.length) return { ...context, instruction: '' };
     const access = await resolveOrganizationAccess(owner.organizationId, owner.userId);
-    if (!canReadWorkspace(access)) throw new DatabaseError('Reference access denied.', 403);
+    if (!canReadWork(access)) throw new DatabaseError('Reference access denied.', 403);
     const references: ChatReference[] = [];
     const snapshots: unknown[] = [];
     const seen = new Set<string>();
@@ -28,6 +28,7 @@ export async function resolveChatContext(db: DBService, owner: Owner, raw: unkno
         if (reference.kind === 'table') {
             if (
                 !access?.permissions.connection.read ||
+                !access.permissions.data.read ||
                 !scope.connectionIds.includes(reference.connectionId) ||
                 !isAnalysisDatabaseAllowed(scope, reference.connectionId, reference.database)
             ) {
@@ -37,6 +38,7 @@ export async function resolveChatContext(db: DBService, owner: Owner, raw: unkno
             references.push({ ...reference, title: reference.table });
             snapshots.push({ referenceKey: key, ...reference, title: reference.table, columns: schema.columns.slice(0, 100), truncated: schema.columns.length > 100 });
         } else if (reference.kind === 'report') {
+            if (!access?.permissions.report?.read) throw new DatabaseError('Report access denied.', 403);
             const target = { ...owner, documentId: reference.id };
             const document = reference.revision ? await db.workDocuments.getVersion({ ...target, revision: reference.revision }) : await db.workDocuments.get(target);
             if (document.archivedAt) throw new DatabaseError('Referenced report is archived.', 409);
@@ -53,6 +55,7 @@ export async function resolveChatContext(db: DBService, owner: Owner, raw: unkno
                 evidenceIds: document.content.evidence.map(item => item.artifactId),
             });
         } else {
+            if (!access?.permissions.artifact?.read) throw new DatabaseError('Artifact access denied.', 403);
             const artifact = await db.artifacts.get({ organizationId: owner.organizationId, userId: owner.userId, chatId, artifactId: reference.id });
             if (artifact.status !== 'ready') throw new DatabaseError('Referenced artifact is no longer available. Re-run its query.', 409);
             if (artifact.workId && !(await db.works.getById({ ...owner, workId: artifact.workId }))) throw new DatabaseError('Artifact access denied.', 403);

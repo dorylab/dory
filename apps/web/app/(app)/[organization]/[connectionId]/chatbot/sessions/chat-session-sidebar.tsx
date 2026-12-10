@@ -7,9 +7,10 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
 import { ScrollArea } from '@/registry/new-york-v4/ui/scroll-area';
-import { ChevronDown, Loader2, MoreHorizontal, PlusIcon, RefreshCw } from 'lucide-react';
+import { ChevronDown, MoreHorizontal, PlusIcon, RefreshCw } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { type ChatSessionItem } from '../core/types';
 
 export type ChatSessionSidebarProps = {
@@ -215,7 +216,7 @@ export default function ChatSessionSidebar({
         if (loadingSessions) {
             return (
                 <div className="flex h-full items-center justify-center text-muted-foreground py-8">
-                    <Loader2 className="h-5 w-5 animate-spin" />
+                    <DelayedLoader variant="inline" className="h-5 w-5" />
                 </div>
             );
         }
@@ -293,7 +294,7 @@ export default function ChatSessionSidebar({
                                                     return (
                                                         <span className="flex min-w-0 items-center gap-2">
                                                             <span className="truncate text-sm font-medium">{highlightMatch(sessionTitle)}</span>
-                                                            {isRenamePending ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" /> : null}
+                                                            {isRenamePending ? <DelayedLoader variant="inline" className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : null}
                                                         </span>
                                                     );
                                                 })()}
@@ -345,7 +346,7 @@ export default function ChatSessionSidebar({
                             className="max-w-[260px] justify-between gap-2 rounded-lg border-muted-foreground/20 bg-background/80 text-sm font-medium shadow-sm"
                         >
                             <span className="truncate">{selectedTitle}</span>
-                            {loadingSessions ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
+                            {loadingSessions ? <DelayedLoader variant="inline" className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
                         </Button>
                     </PopoverTrigger>
                     <PopoverContent align="end" className="w-72 p-0">
@@ -368,7 +369,7 @@ export default function ChatSessionSidebar({
                                         className="h-7 w-7"
                                         title={t('Sessions.New')}
                                     >
-                                        {creatingSession ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlusIcon className="h-4 w-4" />}
+                                        {creatingSession ? <DelayedLoader variant="inline" className="h-4 w-4" /> : <PlusIcon className="h-4 w-4" />}
                                     </Button>
                                 </div>
                             </div>
@@ -384,7 +385,7 @@ export default function ChatSessionSidebar({
                     </PopoverContent>
                 </Popover>
                 <Button variant="ghost" size="icon" onClick={onCreate} disabled={creatingSession} className="h-8 w-8" title={t('Sessions.New')}>
-                    {creatingSession ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlusIcon className="h-4 w-4" />}
+                    {creatingSession ? <DelayedLoader variant="inline" className="h-4 w-4" /> : <PlusIcon className="h-4 w-4" />}
                 </Button>
             </div>
         );
@@ -401,7 +402,7 @@ export default function ChatSessionSidebar({
                         </Button>
                     ) : null}
                     <Button size="sm" onClick={onCreate} disabled={creatingSession} title={t('Sessions.New')}>
-                        {creatingSession ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlusIcon className="h-4 w-4" />}
+                        {creatingSession ? <DelayedLoader variant="inline" className="h-4 w-4" /> : <PlusIcon className="h-4 w-4" />}
                     </Button>
                 </div>
             </div>

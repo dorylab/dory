@@ -1,5 +1,6 @@
 'use client';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { useReportUpdates } from '@/components/work-documents/report-update-context';
 import type { ConnectionType } from '@dory/shared/types/connections';
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
@@ -269,7 +270,7 @@ const SQLEditor = forwardRef<SQLEditorHandle, SQLEditorProps>(
                             {activeTab.content ? (
                                 <pre className="min-h-full whitespace-pre-wrap px-14 py-1 font-mono text-sm leading-5 text-foreground">{activeTab.content}</pre>
                             ) : (
-                                <div className="flex h-full items-center justify-center text-sm text-muted-foreground">{t('Editor.Loading')}</div>
+                                <DelayedLoader className="h-full" label={t('Editor.Loading')} />
                             )}
                         </div>
                     ) : null}

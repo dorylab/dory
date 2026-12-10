@@ -65,17 +65,19 @@ test('organization role, invitations, transfer and revocation use live permissio
         const newRole = page.getByRole('button', { name: 'New role' });
         await expect(page.getByRole('dialog')).toHaveCount(0);
         await page.getByRole('table').getByRole('button', { name: 'Owner', exact: true }).click();
-        await expect(page.getByRole('dialog').getByRole('checkbox').first()).toBeDisabled();
+        await expect(page.getByRole('dialog').getByText('Read and write SQL', { exact: true })).toBeVisible();
+        await expect(page.getByRole('dialog').getByRole('combobox')).toHaveCount(0);
         await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
         await newRole.click();
         await page.getByRole('textbox', { name: 'Role identifier' }).fill(key);
-        await page.getByRole('group', { name: 'SQL', exact: true }).getByRole('checkbox', { name: 'Read', exact: true }).check();
-        await page.getByRole('group', { name: 'Exports', exact: true }).getByRole('checkbox', { name: 'Run' }).check();
+        await page.getByRole('combobox', { name: 'SQL console' }).click();
+        await page.getByRole('option', { name: 'Read-only queries' }).click();
+        await page.getByRole('switch', { name: 'Export data' }).click();
         await page.getByRole('button', { name: 'Save role' }).click();
         await expect(page.getByRole('dialog')).toHaveCount(0);
         await page.getByRole('table').getByRole('button', { name: key, exact: true }).click();
         const editRole = page.getByRole('dialog', { name: key });
-        await expect(editRole.getByRole('group', { name: 'SQL', exact: true }).getByRole('checkbox', { name: 'Read', exact: true })).toBeChecked();
+        await expect(editRole.getByRole('combobox', { name: 'SQL console' })).toHaveText('Read-only queries');
         await editRole.getByRole('button', { name: 'Cancel' }).click();
         await page.goto('/' + org.slug + '/settings/members');
         const allMembers = page.getByRole('tab', { name: 'All Members' });
@@ -159,6 +161,84 @@ test('organization role, invitations, transfer and revocation use live permissio
         expect(denied.status()).toBe(403);
         const directoryResult = await (await page.request.get('/api/organization/members', { params: { organizationId: org.id, search: guest.email } })).json();
         const memberId = directoryResult.members[0].id;
+        const pages = async () => Promise.all(['/api/data-agent', '/api/work-documents'].map(async url => (await invited.request.get(url)).status()));
+        expect((await command('update-member-role', { memberId, role: 'dataAnalyst' })).ok()).toBe(true);
+        expect(await pages()).toEqual([200, 200]);
+        const createReport = await invited.request.post('/api/actions/execute', {
+            data: { organizationId: org.id, actionId: 'report.create', input: {
+                requestId: 'rbac-' + id, title: 'Saved report', body: 'Quarterly notes.', visuals: [], scope: { connectionIds: [] },
+            } },
+        });
+        expect(createReport.status(), await createReport.text()).toBe(200);
+        const reportUrl = '/api/work-documents/' + (await createReport.json()).data.document.id;
+        expect((await command('update-member-role', { memberId, role: 'viewer' })).ok()).toBe(true);
+        expect(await pages()).toEqual([403, 200]);
+        expect((await invited.request.post('/api/chat/sessions', { data: { type: 'global' } })).status()).toBe(403);
+        expect((await invited.request.post('/api/chat', { data: { messages: [] } })).status()).toBe(403);
+        const teams = await (await invited.request.get('/api/auth/organization/list')).json() as Array<{ id: string; name: string; slug: string }>;
+        const personal = teams.find(team => team.id !== org.id)!;
+        expect((await invited.request.post('/api/auth/organization/set-active', { data: { organizationId: personal.id } })).ok()).toBe(true);
+        expect((await invited.request.post('/api/chat', { headers: { 'x-dory-organization-id': org.id }, data: { messages: [] } })).status()).toBe(403);
+        const workspacePage = await invited.newPage();
+        const taskListOrganizations = new Set<string>();
+        workspacePage.on('request', request => {
+            if (request.method() !== 'POST' || new URL(request.url()).pathname !== '/api/actions/execute') return;
+            const body = request.postDataJSON();
+            if (body.actionId === 'knowledge.listDocumentGenerationTasks') taskListOrganizations.add(body.organizationId);
+        });
+        await workspacePage.goto('/' + personal.slug + '/work');
+        await dismissFirstVisitAlbum(workspacePage);
+        const accountMenu = workspacePage.getByRole('button', { name: new RegExp(guest.name) });
+        await expect(accountMenu).toContainText('Owner');
+        await expect.poll(() => taskListOrganizations.has(personal.id)).toBe(true);
+        await workspacePage.getByRole('button', { name: 'Teams', exact: true }).click();
+        const target = workspacePage.getByRole('option', { name: org.name, exact: true });
+        await expect(workspacePage.getByRole('option', { name: personal.name, exact: true })).toHaveAttribute('aria-current', 'true');
+        await target.hover();
+        await expect(workspacePage.getByText('Your role cannot browse data sources in this team.')).toBeVisible();
+        expect((await (await invited.request.get('/api/auth/get-session')).json()).session.activeOrganizationId).toBe(personal.id);
+        await workspacePage.keyboard.press('Escape');
+
+        expect((await command('update-member-role', { memberId, role: 'dataAnalyst' })).ok()).toBe(true);
+        await workspacePage.getByRole('button', { name: 'Teams', exact: true }).click();
+        await target.hover();
+        const previewSource = workspacePage.getByRole('region', { name: 'Data Sources' }).getByRole('button', { name: 'RBAC fixture' });
+        await expect(previewSource).toBeVisible();
+        await expect(previewSource).not.toHaveAttribute('aria-current');
+        expect((await (await invited.request.get('/api/auth/get-session')).json()).session.activeOrganizationId).toBe(personal.id);
+        await previewSource.click();
+        await expect(workspacePage).toHaveURL(url => url.pathname === '/' + org.slug + '/' + connectionId + '/sql-console', { timeout: 60_000 });
+        expect((await (await invited.request.get('/api/auth/get-session')).json()).session.activeOrganizationId).toBe(org.id);
+        await workspacePage.getByRole('button', { name: 'Teams', exact: true }).click();
+        await target.hover();
+        await expect(previewSource).toHaveAttribute('aria-current', 'page');
+        await expect(previewSource.locator('svg.lucide-check')).toBeVisible();
+        await expect(previewSource).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        await workspacePage.getByRole('option', { name: personal.name, exact: true }).click();
+        await expect(workspacePage).toHaveURL('/' + personal.slug + '/connections', { timeout: 60_000 });
+        taskListOrganizations.clear();
+        expect((await command('update-member-role', { memberId, role: 'viewer' })).ok()).toBe(true);
+        await workspacePage.getByRole('button', { name: 'Teams', exact: true }).click();
+        await target.hover();
+        await expect(workspacePage.getByText('Your role cannot browse data sources in this team.')).toBeVisible();
+        expect((await (await invited.request.get('/api/auth/get-session')).json()).session.activeOrganizationId).toBe(personal.id);
+        await target.click();
+        await expect(workspacePage).toHaveURL(new URL('/' + org.slug + '/reports', origin).href);
+        await expect(accountMenu).toContainText('Viewer');
+        await workspacePage.goto('/' + org.slug + '/work');
+        await expect(workspacePage.getByRole('link', { name: 'Go to workspace' })).toBeVisible();
+        expect(taskListOrganizations.has(org.id)).toBe(false);
+        await workspacePage.close();
+        const savedReport = await invited.request.get(reportUrl);
+        expect(savedReport.status()).toBe(200);
+        expect(await savedReport.text()).toContain('Quarterly notes.');
+        expect((await invited.request.get(reportUrl + '?export=1')).status()).toBe(403);
+        expect((await invited.request.patch(reportUrl, { data: { action: 'archive', archived: true } })).status()).toBe(403);
+        expect((await command('update-role', { roleName: key, data: { permission: { work: ['read'] } } })).ok()).toBe(true);
+        expect((await command('update-member-role', { memberId, role: key })).ok()).toBe(true);
+        expect(await pages()).toEqual([200, 403]);
+        expect((await command('update-role', { roleName: key, data: { permission: { report: ['read'] } } })).ok()).toBe(true);
+        expect(await pages()).toEqual([403, 200]);
         for (const role of ['owner', ['member', 'viewer']]) expect((await command('update-member-role', { memberId, role })).ok()).toBe(false);
         expect((await command('update-member-role', { memberId, role: 'admin' })).ok()).toBe(true);
         const selfEdit = await invited.request.post('/api/auth/organization/update-member-role', { data: { organizationId: org.id, memberId, role: 'member' } });
@@ -217,4 +297,51 @@ test('anonymous workspace survives signup with one active owner', async ({ page,
     const directory = await page.request.get('/api/organization/members', { params: { organizationId: current.organizationId } });
     expect(directory.status(), await directory.text()).toBe(200);
     expect((await directory.json()).members.filter((m: { role: string }) => m.role === 'owner').map((m: { userId: string }) => m.userId)).toEqual([current.userId]);
+});
+
+test('invite before registration opens the inviting workspace without creating a personal one', async ({ page, playwright, baseURL }) => {
+    test.setTimeout(150_000);
+    const origin = new URL(baseURL!).origin;
+    const owner = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { origin } });
+    const id = randomUUID();
+    const email = 'invited-' + id + '@example.test';
+    try {
+        const signup = await owner.post('/api/auth/sign-up/email', {
+            data: { name: 'Workspace owner', email: 'owner-' + id + '@example.test', password: 'Example-password-12345' },
+        });
+        expect(signup.status(), await signup.text()).toBe(200);
+        const [team] = await (await owner.get('/api/auth/organization/list')).json();
+        const invitation = await owner.post('/api/auth/organization/invite-member', { data: { organizationId: team.id, email: email.toUpperCase(), role: 'viewer' } });
+        expect(invitation.status(), await invitation.text()).toBe(200);
+        const path = '/organization/accept-invitation?invitationId=' + (await invitation.json()).id;
+        await page.goto(path);
+        await page.getByRole('link', { name: 'Sign up', exact: true }).click();
+        await page.locator('input[name=name]').fill('Invited viewer');
+        await page.locator('input[name=email]').fill(email);
+        await page.locator('input[name=password]').fill('Example-password-12345');
+        await page.locator('button[type=submit]').click();
+        const accept = page.getByRole('button', { name: 'Accept invitation' });
+        await expect(accept).toBeVisible({ timeout: 40_000 });
+        expect(await (await page.request.get('/api/auth/organization/list')).json()).toEqual([]);
+        const reportPageRequests: string[] = [];
+        page.on('request', request => {
+            if (request.resourceType() === 'fetch') reportPageRequests.push(new URL(request.url()).pathname);
+        });
+        await accept.click();
+        await expect(page).toHaveURL('/' + team.slug + '/reports', { timeout: 40_000 });
+        await expect(page.getByText('No reports yet', { exact: true })).toBeVisible();
+        expect(reportPageRequests).not.toContain('/api/data-agent');
+        expect(reportPageRequests).not.toContain('/api/result-sets/cleanup');
+        await expect(page.getByRole('combobox', { name: 'Analysis scope' })).toHaveCount(0);
+        await expect(page.locator('[data-sonner-toast]').filter({ hasText: /forbidden/i })).toHaveCount(0);
+        expect((await page.request.get('/api/data-agent')).status()).toBe(403);
+        expect((await page.request.post('/api/result-sets/cleanup')).status()).toBe(403);
+        const session = await (await page.request.get('/api/auth/get-session')).json();
+        expect(session.session.activeOrganizationId).toBe(team.id);
+        expect((await (await page.request.get('/api/auth/organization/list')).json()).map((org: { id: string }) => org.id)).toEqual([team.id]);
+        await page.goto(path);
+        await expect(page.getByRole('alert').filter({ hasText: 'This invitation is unavailable' })).toBeVisible();
+    } finally {
+        await owner.dispose();
+    }
 });

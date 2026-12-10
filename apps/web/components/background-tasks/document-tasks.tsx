@@ -3,18 +3,28 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { DocumentGenerationTask } from '@dory/shared/types/knowledge-document-draft';
-import { CheckCircle2, ClipboardList, Loader2, TriangleAlert } from 'lucide-react';
+import { CheckCircle2, ClipboardList, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { useFormatter, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 
+import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import { executeActionClient } from '@/lib/actions/client';
 import { documentTaskHref, documentTasksKey } from '@/lib/client/document-generation-tasks';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 const emptyTasks: DocumentGenerationTask[] = [];
-export function DocumentTasks({ organizationId, userId }: { organizationId: string; userId: string }) {
+type DocumentTasksProps = { organizationId: string; userId: string };
+
+export function DocumentTasks(props: DocumentTasksProps) {
+    const permissions = useOrganizationPermissions();
+    if (!permissions?.data?.read || !permissions.knowledge?.read) return null;
+    return <DocumentTaskNotifications {...props} />;
+}
+
+function DocumentTaskNotifications({ organizationId, userId }: DocumentTasksProps) {
     const t = useTranslations('Knowledge.Tasks');
     const format = useFormatter();
     const [open, setOpen] = useState(false);
@@ -76,7 +86,7 @@ export function DocumentTasks({ organizationId, userId }: { organizationId: stri
             >
                 <PopoverTrigger asChild>
                     <Button variant="outline" className="gap-2 bg-popover text-popover-foreground shadow-md" aria-label={t('Title')}>
-                        {running ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <ClipboardList className="size-4" aria-hidden="true" />}
+                        {running ? <DelayedLoader variant="inline" aria-hidden="true" /> : <ClipboardList className="size-4" aria-hidden="true" />}
                         <span aria-live="polite">{running ? t('RunningCount', { count: running }) : ready ? t('ReadyCount', { count: ready }) : t('Title')}</span>
                         {query.error && <TriangleAlert className="size-4 text-destructive" aria-hidden="true" />}
                     </Button>
@@ -91,9 +101,7 @@ export function DocumentTasks({ organizationId, userId }: { organizationId: stri
                             </Button>
                         </div>
                     ) : query.isPending ? (
-                        <p role="status" className="p-4 text-sm text-muted-foreground">
-                            {t('Loading')}
-                        </p>
+                        <DelayedLoader variant="skeleton" className="p-4" label={t('Loading')} />
                     ) : !tasks.length ? (
                         <p className="p-4 text-sm text-muted-foreground">{t('Empty')}</p>
                     ) : (
@@ -102,7 +110,7 @@ export function DocumentTasks({ organizationId, userId }: { organizationId: stri
                                 <li key={task.id} className="space-y-2 p-4">
                                     <div className="flex items-start gap-2">
                                         {task.status === 'running' || task.status === 'queued' ? (
-                                            <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin" aria-hidden="true" />
+                                            <DelayedLoader variant="inline" className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                                         ) : task.status === 'failed' ? (
                                             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
                                         ) : (

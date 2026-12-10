@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createParser, parseAsIndex, useQueryStates } from 'nuqs';
 import { toast } from 'sonner';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { fetchTablePreview } from '../../lib/fetch-table-preview';
 import { isSuccess } from '@/lib/result';
 import { currentConnectionAtom } from '@/shared/stores/app.store';
@@ -1140,7 +1141,7 @@ function DataPreviewInner({
                     </Tooltip>
                 </div>
                 <Button variant="ghost" size="sm" className="gap-2" onClick={handleRefresh} disabled={refreshing}>
-                    <RotateCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+                    {refreshing ? <DelayedLoader variant="inline" className="h-4 w-4" /> : <RotateCw className="h-4 w-4" />}
                     {t('Refresh')}
                 </Button>
                 <Popover>
@@ -1336,7 +1337,7 @@ function DataPreviewInner({
                     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
                         <div>{error}</div>
                         <Button variant="outline" size="sm" onClick={handleRefresh} disabled={refreshing}>
-                            <RotateCw className={`mr-2 h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+                            {refreshing ? <DelayedLoader variant="inline" className="mr-2 h-4 w-4" /> : <RotateCw className="mr-2 h-4 w-4" />}
                             {t('Refresh')}
                         </Button>
                     </div>
@@ -1354,7 +1355,7 @@ function DataPreviewInner({
                 {previewControls}
                 {previewProgress}
                 <div className="flex min-h-0 flex-1">
-                    <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-muted-foreground">{hasUserRequestedPreviewUpdate ? null : t('Loading Data')}</div>
+                    <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-muted-foreground">{hasUserRequestedPreviewUpdate ? null : <DelayedLoader />}</div>
                 </div>
                 {sidePanels}
                 {commitDialog}

@@ -4,6 +4,8 @@ import type { AnalysisScope } from '@dory/shared/types/work-document';
 import { tool } from 'ai';
 import { z } from 'zod';
 
+import { resolveOrganizationAccess } from './authz';
+import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { workDraftSchema, workPatchSchema } from '@/lib/work-documents/schema';
 
 import { assertDocumentWrite, emptyWorkContent, patchWorkDocument, saveWorkDraft } from './work-documents';
@@ -72,6 +74,10 @@ export function createWorkDocumentTools(options: {
         await options.db.works.assertChatTurn({ ...owner, workId, requestId: options.requestId });
         return workId;
     };
+    async function assertReportRead() {
+        const access = await resolveOrganizationAccess(owner.organizationId, owner.userId);
+        if (!access?.isMember || !access.permissions.report?.read) throw new DatabaseError('Report access denied.', 403);
+    }
     return {
         currentId: () => producedId,
         currentRevision: () => producedRevision,
@@ -79,6 +85,7 @@ export function createWorkDocumentTools(options: {
         targetId: () => currentId,
         required: () => Boolean(options.requireReport || options.requireUpdate || producedId),
         completionStatus: async (): Promise<'missing' | 'draft' | 'ready'> => {
+            await assertReportRead();
             const id = currentId ?? (await options.db.workDocuments.findByCreationKey({ ...owner, creationKey: options.creationKey }))?.id;
             if (!id) return 'missing';
             const document = await options.db.workDocuments.agentView({ ...owner, requestId: options.requestId, documentId: id });
@@ -86,6 +93,7 @@ export function createWorkDocumentTools(options: {
         },
         assertReady: async () => {
             if (!options.requireReport && !options.requireUpdate && !producedId) return;
+            await assertDocumentWrite(owner);
             if (!currentId && options.requireReport) {
                 currentId = (await options.db.workDocuments.findByCreationKey({ ...owner, creationKey: options.creationKey }))?.id ?? null;
                 if (!currentId) throw new Error('Create and save the requested report before completing this turn.');
@@ -119,6 +127,7 @@ export function createWorkDocumentTools(options: {
             if (currentId) await options.db.workDocuments.discardAgent({ ...owner, documentId: currentId, requestId: options.requestId });
         },
         instructions: async (local = false) => {
+            if (currentId) await assertReportRead();
             const current = currentId ? await options.db.workDocuments.agentView({ ...owner, requestId: options.requestId, documentId: currentId }) : null;
             return [
                 'Attach evidence to substantive findings with a paragraph-end [Evidence](dory://evidence-group/GROUP_ID) link and evidenceGroups:[{id:GROUP_ID,references:[{artifactId:RETURNED_ARTIFACT_ID,explanation:"How this result supports or qualifies the claim"}]}]. One group belongs to one prose paragraph and can cite several query results. Use existing report evidence or results from the current Work. Keep the stable group ID when editing or moving its paragraph; remove its link to remove that association. Omit evidenceGroups on updates to preserve existing groups, or provide the complete list when editing associations. Never invent IDs or claim these citations verify correctness. A changed paragraph or reference needs human review; an agent cannot mark it reviewed. Existing [Source](dory://evidence/ARTIFACT_ID) citations remain supported.',
@@ -197,7 +206,10 @@ export function createWorkDocumentTools(options: {
                 description:
                     'Read the latest report, human changes, visual registry and revision. editTarget identifies the exact field to copy oldText anchors from. content.markdown is a rendered representation when editTarget.field is content.body.',
                 inputSchema: z.object({ documentId: z.string() }),
-                execute: async input => agentDocument(await options.db.workDocuments.agentView({ ...owner, requestId: options.requestId, documentId: input.documentId })),
+                execute: async input => {
+                    await assertReportRead();
+                    return agentDocument(await options.db.workDocuments.agentView({ ...owner, requestId: options.requestId, documentId: input.documentId }));
+                },
             }),
             updateWorkReport: tool({
                 description:

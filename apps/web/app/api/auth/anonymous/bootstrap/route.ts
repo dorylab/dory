@@ -31,7 +31,6 @@ export async function POST(req: NextRequest) {
         const organization = await bootstrapAnonymousOrganization({
             auth,
             session,
-            headers: req.headers,
         });
 
         const response = NextResponse.json({

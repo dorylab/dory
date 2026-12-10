@@ -3,11 +3,12 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Loader2, Sparkles, ArrowRight } from 'lucide-react';
+import { Sparkles, ArrowRight } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { authClient } from '@/lib/auth-client';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/registry/new-york-v4/ui/card';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { HeroBackground } from '../(auth)/components/bg';
 
 type WelcomePageClientProps = {
@@ -91,7 +92,7 @@ export default function WelcomePageClient({ resumeAnonymousSession = false }: We
                         <Button className="w-full" size="lg" disabled={loading} onClick={handleStart}>
                             {loading ? (
                                 <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                    <DelayedLoader variant="inline" className="mr-2 h-4 w-4" />
                                     {t('Starting')}
                                 </>
                             ) : (

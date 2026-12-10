@@ -1,7 +1,11 @@
 'use client';
 
-import { Loader2 } from 'lucide-react';
-import { useParams } from 'next/navigation';
+import { pageCapability, firstWorkspacePage } from '@/lib/organization/feature-navigation';
+import { hasCapability } from '@dory/shared/types/organization';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
+import { useCurrentOrganizationAccess } from '../organization-context';
+import Link from 'next/link';
+import { useParams, usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { ReactNode, useEffect } from 'react';
 import { useAtom, useAtomValue } from 'jotai';
@@ -11,10 +15,15 @@ import { databasesAtom, tablesAtom } from '@/shared/stores/app.store';
 import { connectionLoadingMessageAtom, connectionSwitchingAtom } from '../../connections/states';
 
 export function AppContentShell({ children }: { children: ReactNode }) {
-    const params = useParams<{ connectionId?: string | string[]; connection?: string | string[] }>();
+    const path = usePathname();
+    const access = useCurrentOrganizationAccess();
+    const permissions = !access.isError ? access.data?.permissions : undefined;
+    const labels = useTranslations('OrganizationSettings.Management.Features');
+    const params = useParams<{ organization: string; connectionId?: string | string[]; connection?: string | string[] }>();
     const t = useTranslations('AppSidebar');
     const routeConnectionParam = params?.connectionId ?? params?.connection;
     const routeConnectionId = Array.isArray(routeConnectionParam) ? routeConnectionParam[0] : routeConnectionParam;
+    const required = pageCapability(path, routeConnectionId);
     const [connectionSwitching, setConnectionSwitching] = useAtom(connectionSwitchingAtom);
     const loadingMessage = useAtomValue(connectionLoadingMessageAtom);
     const databasesState = useAtomValue(databasesAtom);
@@ -46,10 +55,21 @@ export function AppContentShell({ children }: { children: ReactNode }) {
 
     return (
         <div className={cn('relative flex min-h-0 min-w-0 flex-1 flex-col overflow-auto', routeConnectionId && 'md:border-l')}>
-            {children}
+            {!required || (permissions && hasCapability(permissions, required)) ? (
+                children
+            ) : permissions || access.isError ? (
+                <div className="m-auto space-y-3 p-6 text-center">
+                    <p>{labels('Unavailable')}</p>
+                    <Link className="text-sm underline" href={`/${params.organization}/${firstWorkspacePage(permissions)}`}>
+                        {labels('GoHome')}
+                    </Link>
+                </div>
+            ) : (
+                <DelayedLoader variant="inline" label={labels('Loading')} className="m-auto size-5" />
+            )}
             {connectionSwitching ? (
                 <div className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-background/95 text-foreground">
-                    <Loader2 className="h-6 w-6 animate-spin text-primary" />
+                    <DelayedLoader variant="inline" className="h-6 w-6 text-primary" />
                     <div className="text-sm font-medium">{t('SQLConsole')}</div>
                     {loadingMessage ? <div className="text-xs text-muted-foreground">{loadingMessage}</div> : null}
                 </div>

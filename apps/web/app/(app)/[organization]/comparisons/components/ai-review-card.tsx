@@ -1,11 +1,12 @@
 'use client';
 
-import { Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { RefreshCw, Sparkles } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import type { ComparisonRunClient } from '@/lib/comparison/client-types';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/registry/new-york-v4/ui/card';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 export function AiReviewCard({ run, retrying, onRetry }: { run: ComparisonRunClient; retrying: boolean; onRetry: () => void }) {
     const t = useTranslations('SchemaCompare');
@@ -27,7 +28,7 @@ export function AiReviewCard({ run, retrying, onRetry }: { run: ComparisonRunCli
                 {canRetry ? (
                     <CardAction>
                         <Button variant="outline" size="sm" onClick={onRetry} disabled={retrying}>
-                            {retrying ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+                            {retrying ? <DelayedLoader variant="inline" /> : <RefreshCw />}
                             {run.aiReviewStatus === 'pending' ? t('AI.Generate') : t('AI.Retry')}
                         </Button>
                     </CardAction>
@@ -38,7 +39,7 @@ export function AiReviewCard({ run, retrying, onRetry }: { run: ComparisonRunCli
                     <p className="rounded-lg bg-violet-500/5 px-3 py-2.5 text-sm text-muted-foreground">{t('AI.NotNeeded')}</p>
                 ) : run.aiReviewStatus === 'pending' || run.aiReviewStatus === 'running' ? (
                     <div className="flex items-center rounded-lg bg-violet-500/5 px-3 py-2.5 text-sm text-muted-foreground">
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        <DelayedLoader variant="inline" className="mr-2 h-4 w-4" />
                         {t('AI.Generating')}
                     </div>
                 ) : review ? (

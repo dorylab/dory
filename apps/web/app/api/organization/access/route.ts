@@ -6,7 +6,7 @@ import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
 import { ErrorCodes } from '@dory/shared/errors';
 import { ResponseUtil } from '@/lib/result';
 import { NextResponse } from 'next/server';
-import { resolveOrganizationAccess } from '@/lib/server/authz';
+import { resolveOrganizationDirectoryAccess } from '@/lib/server/authz';
 import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
 
 export const runtime = 'nodejs';
@@ -26,7 +26,7 @@ const sessionAccess = withUserHandler(async ({ req, session, userId }) => {
         );
     }
 
-    const access = await resolveOrganizationAccess(organizationId, userId);
+    const access = await resolveOrganizationDirectoryAccess(organizationId, userId);
     if (!access?.isMember) {
         return NextResponse.json(
             ResponseUtil.error({

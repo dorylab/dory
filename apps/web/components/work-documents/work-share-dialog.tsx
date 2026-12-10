@@ -13,6 +13,7 @@ import { formatWorkValue } from '@/lib/work-documents/render';
 import { downloadShare, shareCsv, shareFilename } from '@/lib/work-documents/share';
 import { loadSharePreview } from '@/lib/work-documents/share-client';
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 const ChartResultCard = dynamic(() => import('@/components/@dory/ui/ai/charts-result').then(module => module.ChartResultCard), { ssr: false });
 const Charts = dynamic(() => import('@/app/(app)/[organization]/[connectionId]/sql-console/components/result-table/components/charts').then(module => module.Charts), {
@@ -124,9 +125,7 @@ export function WorkShareDialog({ work, onClose }: { work: AgentWorkSummary; onC
                     </p>
                 ) : null}
                 {output?.available && preview.isPending ? (
-                    <p role="status" className="text-sm text-muted-foreground">
-                        {t('Loading')}
-                    </p>
+                    <DelayedLoader label={t('Loading')} />
                 ) : null}
                 {preview.isError ? (
                     <div role="alert" className="text-sm text-destructive">

@@ -5,12 +5,13 @@ import { cn } from '@dory/web-utils';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Label } from '@/registry/new-york-v4/ui/label';
-import { Loader2, RefreshCcw, Mail } from 'lucide-react';
+import { RefreshCcw, Mail } from 'lucide-react';
 import { authFetch } from '@/lib/client/auth-fetch';
 import { useTranslations } from 'next-intl';
 import { authClient } from '@/lib/auth-client';
 import { getEmailVerificationCallbackURL } from '@/lib/client/auth-runtime';
 import { refreshDesktopAuthSnapshot } from '@/lib/client/desktop-auth-snapshot';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 export function VerifyEmailPanel(props: {
     defaultEmail: string;
@@ -144,7 +145,7 @@ export function VerifyEmailPanel(props: {
             {err && <p className="text-sm text-red-600 dark:text-red-400">{err}</p>}
             {callbackLoading && (
                 <p className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <DelayedLoader variant="inline" className="h-4 w-4" />
                     {t('SignIn.Submitting')}
                 </p>
             )}
@@ -162,7 +163,7 @@ export function VerifyEmailPanel(props: {
                 )}
 
                 <Button type="button" onClick={resend} disabled={resendLoading || cooldown > 0} className="inline-flex w-full items-center justify-center gap-2">
-                    {resendLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}
+                    {resendLoading ? <DelayedLoader variant="inline" className="h-4 w-4" /> : <RefreshCcw className="h-4 w-4" />}
                     {cooldown > 0 ? t('VerifyEmail.ResendCooldown', { seconds: cooldown }) : t('VerifyEmail.Resend')}
                 </Button>
             </div>

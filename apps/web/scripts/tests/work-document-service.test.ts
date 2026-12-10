@@ -36,6 +36,7 @@ test('report tools preserve human edits, validate and retain evidence, reject in
         const owner = { organizationId: 'reports-org', userId: 'reports-user' };
         await database.insert(schema.user).values({ id: owner.userId, name: 'Report user', email: 'reports@example.test' });
         await database.insert(schema.organizations).values({ id: owner.organizationId, name: 'Reports', ownerUserId: owner.userId });
+        await database.insert(schema.organizationMembers).values({ ...owner, role: 'owner', status: 'active' });
         await t.test('auto scope permits zero sources while manual scope and knowledge remain explicit', async () => {
             const { validateAnalysisScope } = await import('@/lib/server/work-documents');
             const scope = await validateAnalysisScope(db, owner, { connectionIds: [], connectionMode: 'auto', knowledgeMode: 'auto' });

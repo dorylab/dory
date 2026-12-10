@@ -17,6 +17,7 @@ import { parseAsArrayOf, parseAsInteger, parseAsJson, parseAsString, parseAsStri
 import { getChatCompletion } from '@/lib/ai/chat-response-state';
 import type { ChatSubmission } from '@/lib/chat-context/types';
 import { authClient } from '@/lib/auth-client';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { WorkModelSelector } from './work-model-selector';
 import { WORK_MODEL_UNAVAILABLE, workSelectionFields, workSelectionKey, type WorkModelCatalog } from '@/lib/work-documents/model-selection';
 import { workRequest } from '@/lib/work-documents/client';
@@ -27,6 +28,7 @@ import { apiFetchSessionDetail } from '@/app/(app)/[organization]/[connectionId]
 import type { ChatSessionItem } from '@/app/(app)/[organization]/[connectionId]/chatbot/core/types';
 import MessageRenderer from '@/app/(app)/[organization]/[connectionId]/chatbot/thread/message-render';
 
+import { useOrganizationId, useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import { AgentComposer } from './agent-composer';
 import { AgentMessageReports } from './agent-message-reports';
 import { AgentArtifactPreview, AgentQueryPreview } from './agent-resource-preview';
@@ -57,6 +59,7 @@ function sessionScope(session?: AgentSession): AnalysisScope {
 }
 
 export function DataAgent() {
+    const canEdit = Boolean(useOrganizationPermissions()?.work?.write);
     const { organization } = useParams<{ organization: string }>();
     const locale = useLocale();
     const t = useTranslations('WorkDocuments');
@@ -236,6 +239,7 @@ export function DataAgent() {
                 loading={options.isPending}
                 chatId={chatId}
                 disabled={editingReport}
+                readOnly={!canEdit}
                 onCreate={newChat}
                 actions={actions}
                 onSelect={id => {
@@ -301,7 +305,7 @@ export function DataAgent() {
                             >
                                 {workT('Export')}
                             </Button>
-                            {currentWork ? <WorkMenu work={currentWork} actions={actions} disabled={editingReport || actions.mutation.isPending} /> : null}
+                            {currentWork ? <WorkMenu work={currentWork} actions={actions} disabled={!canEdit || editingReport || actions.mutation.isPending} /> : null}
                         </div>
                     </header>
                     <AgentReportLayout
@@ -337,7 +341,7 @@ export function DataAgent() {
                                 </p>
                             ) : null}
                             {loading ? (
-                                <p className="p-6">{t('Loading')}</p>
+                                <DelayedLoader key={chatId} variant="skeleton" className="p-6" label={t('Loading')} />
                             ) : (
                                 <AgentConversation
                                     key={chatId}
@@ -351,7 +355,7 @@ export function DataAgent() {
                                     reportRevision={state.revision ?? openDocument.data?.document.revision ?? null}
                                     prompt={prompt}
                                     handoffDraft={handoffDraft}
-                                    blocked={editingReport}
+                                    blocked={!canEdit || editingReport}
                                     ready={databases.ready && options.isSuccess}
                                     onBusy={value => {
                                         if (activeChatId.current === chatId) setBusy(value);
@@ -365,7 +369,7 @@ export function DataAgent() {
                                             models={options.data?.models ?? []}
                                             scope={scope}
                                             databases={databases}
-                                            disabled={editingReport || options.isPending}
+                                            disabled={!canEdit || editingReport || options.isPending}
                                             onChange={value => {
                                                 if (!editingReport) void setState(scopeState(value));
                                             }}
@@ -409,7 +413,7 @@ export function DataAgent() {
                     </AgentResources>
                 </div>
             </Popover>
-            <WorkActionDialog actions={actions} disabled={editingReport} />
+            <WorkActionDialog actions={actions} disabled={!canEdit || editingReport} />
             {sharing && currentWork ? <WorkShareDialog key={chatId} work={currentWork} onClose={() => setSharing(false)} /> : null}
         </div>
     );
@@ -457,6 +461,7 @@ function AgentConversation({
     const t = useTranslations('WorkDocuments');
     const chatT = useTranslations('Chatbot');
     const client = useQueryClient();
+    const organizationId = useOrganizationId();
     const { organization } = useParams<{ organization: string }>();
     const { data: viewer } = authClient.useSession();
     const catalog = useQuery({
@@ -578,7 +583,10 @@ function AgentConversation({
                         parts: [{ type: 'text', text: message.text }, ...message.files],
                         metadata,
                     },
-                    { body: { chatId, analysisScope: scope, documentId, ...workSelectionFields(modelId), resumeMessageId, ...metadata } },
+                    {
+                        headers: { 'x-dory-organization-id': organizationId },
+                        body: { chatId, analysisScope: scope, documentId, ...workSelectionFields(modelId), resumeMessageId, ...metadata },
+                    },
                 )
                     .catch(() => {
                         rejected = true;
@@ -602,7 +610,7 @@ function AgentConversation({
                 throw error;
             }
         },
-        [busy, blocked, ready, scope, sendMessage, chatId, documentId, reportRevision, reports, onBusy, onStarted, messages, modelId, chats, client, organization, setMessages],
+        [busy, blocked, ready, scope, sendMessage, chatId, documentId, reportRevision, reports, onBusy, onStarted, messages, modelId, chats, client, organization, organizationId, setMessages],
     );
     useEffect(() => {
         if (prompt && prompt.id !== lastPrompt.current && !busy && !blocked && ready) {

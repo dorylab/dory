@@ -18,6 +18,7 @@ import { getPreviewColumnNames } from '@/lib/agent-runs/report';
 import type { ArtifactDetail } from '@/lib/artifacts/types';
 import { REPORT_SNAPSHOT_ROW_LIMIT } from '@/lib/work-documents/evidence-preview';
 import { workVisualSchema } from '@/lib/work-documents/schema';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SearchableSelect } from '@/components/@dory/ui/searchable-select';
 
 import { ReportVisual } from './report-body';
@@ -208,7 +209,7 @@ export default function ReportComponentDialog({
                                     placeholder={t('SelectSource')}
                                     enableAll={Boolean(source) && !sourceQuery}
                                     allLabel={t('SelectSource')}
-                                    emptyText={artifacts.isLoading ? artifactText('Loading') : undefined}
+                                    emptyText={artifacts.isLoading ? <DelayedLoader label={artifactText('Loading')} /> : undefined}
                                     triggerSize="default"
                                     popoverClassName="w-(--radix-popover-trigger-width)"
                                 />
@@ -420,9 +421,7 @@ export default function ReportComponentDialog({
                                     <ReportVisual key={source} visual={visual} evidence={previewEvidence} />
                                 </>
                             ) : loadingPreview ? (
-                                <p role="status" className="text-sm text-muted-foreground">
-                                    {previewText('LoadingPreview')}
-                                </p>
+                                <DelayedLoader label={previewText('LoadingPreview')} />
                             ) : sourceUnavailable || previewError ? (
                                 <p role="alert" className="text-sm text-destructive">
                                     {sourceUnavailable ? t('ComponentSourceUnavailable') : previewText(previewFailed ? 'PreviewFailed' : 'PreviewUnavailable')}

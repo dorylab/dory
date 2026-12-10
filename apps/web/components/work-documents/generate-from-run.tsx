@@ -5,12 +5,12 @@ import { useParams } from 'next/navigation';
 import { useEffect } from 'react';
 import type { RunReportStatus } from '@dory/shared/types/work-document';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { authFetch } from '@/lib/client/auth-fetch';
 import { workRequest } from '@/lib/work-documents/client';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 export function GenerateWorkFromRun({ runId }: { runId: string }) {
     const t = useTranslations('WorkDocuments');
@@ -57,7 +57,7 @@ export function GenerateWorkFromRun({ runId }: { runId: string }) {
     return (
         <div className="grid justify-items-start gap-1">
             <Button variant="outline" aria-busy={running} disabled={running || generation.isPending} onClick={() => start.mutate()}>
-                {running && <Loader2 className="size-4 animate-spin" aria-hidden />}
+                {running && <DelayedLoader variant="inline" aria-hidden />}
                 {t('CreateWork')}
             </Button>
             {!running && error && (

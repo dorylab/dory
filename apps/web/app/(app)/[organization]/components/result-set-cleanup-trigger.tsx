@@ -3,12 +3,14 @@
 import { useEffect } from 'react';
 
 import { cleanupExpiredResultSets } from '@/lib/organization/api';
+import { useOrganizationPermissions } from './organization-context';
 
 const CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 export function ResultSetCleanupTrigger({ organizationId }: { organizationId: string }) {
+    const canCleanUp = useOrganizationPermissions()?.organization.update;
     useEffect(() => {
-        if (!organizationId || typeof window === 'undefined') return;
+        if (!canCleanUp || !organizationId || typeof window === 'undefined') return;
 
         const storageKey = `dory:result-set-cleanup:last-run:${organizationId}`;
         const now = Date.now();
@@ -20,7 +22,7 @@ export function ResultSetCleanupTrigger({ organizationId }: { organizationId: st
         void cleanupExpiredResultSets().catch(() => {
             window.localStorage.removeItem(storageKey);
         });
-    }, [organizationId]);
+    }, [canCleanUp, organizationId]);
 
     return null;
 }

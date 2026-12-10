@@ -10,7 +10,7 @@ import { emptyWorkContent, saveWorkDraft, validateAnalysisScope } from '@/lib/se
 import { analysisScopeSchema, reportEvidenceGroupsSchema, reviewedEvidenceGroupIdsSchema, workVisualSchema } from '@/lib/work-documents/schema';
 
 import { defineWebAction } from '../../define-web-action';
-import { readWorkspace, writeWorkspace } from '../../policies';
+import { readReport, writeReport } from '../../policies';
 import type { WebActionServices } from '../../types';
 
 const contentInput = z.object({
@@ -55,7 +55,7 @@ const reportCreate = defineWebAction({
     requiresConfirmation: false,
     inputSchema: contentInput.extend({ requestId: z.string().min(1).max(200), sourceWorkId: z.string().optional(), scope: analysisScopeSchema }),
     outputSchema: documentOutput,
-    permissions: writeWorkspace,
+    permissions: writeReport,
     scopes: ['write'],
     actors: ['user', 'agent', 'mcp', 'automation'],
     mcp: {
@@ -68,8 +68,9 @@ const reportCreate = defineWebAction({
         if (ctx.services.agentTurn) throw new DatabaseError('Use the turn-bound createWorkReport or dory_finish_work report tool in the built-in Work.', 409);
         const db = ctx.services.db;
         const target = owner(ctx);
-        const scope = await validateAnalysisScope(db, target, input.scope);
+        const scope = await validateAnalysisScope(db, target, input.scope, 'report');
         assertScope(ctx, scope);
+        if (input.sourceWorkId && !ctx.access.permissions.work?.read) throw new DatabaseError('Work access denied.', 403);
         const run = input.sourceWorkId ? await db.works.getById({ ...target, workId: input.sourceWorkId }) : null;
         if (input.sourceWorkId && !run) throw new DatabaseError('Source Work unavailable.', 404);
         const document = await db.workDocuments.create({
@@ -111,7 +112,7 @@ const reportGet = defineWebAction({
     risk: 'read',
     inputSchema: z.object({ documentId: z.string().min(1), publicationId: z.string().optional(), revision: z.number().int().positive().optional() }),
     outputSchema: documentOutput,
-    permissions: readWorkspace,
+    permissions: readReport,
     scopes: ['query:read'],
     actors: ['user', 'agent', 'mcp', 'automation'],
     mcp: {
@@ -135,7 +136,7 @@ const reportUpdate = defineWebAction({
     requiresConfirmation: false,
     inputSchema: contentInput.extend({ documentId: z.string().min(1), expectedRevision: z.number().int().positive() }),
     outputSchema: documentOutput,
-    permissions: writeWorkspace,
+    permissions: writeReport,
     scopes: ['write'],
     actors: ['user', 'agent', 'mcp', 'automation'],
     mcp: {

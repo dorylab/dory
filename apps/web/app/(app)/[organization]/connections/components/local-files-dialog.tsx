@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, Database, FileSearch, FolderOpen, Loader2 } from 'lucide-react';
+import { ChevronDown, Database, FileSearch, FolderOpen } from 'lucide-react';
 import { toast } from 'sonner';
 import { isDesktopRuntime } from '@dory/shared/runtime';
 
@@ -15,6 +15,7 @@ import { isSuccess } from '@/lib/result';
 import type { LocalFileRelationManifest, LocalFilesInspectResponse } from '@dory/shared/types/local-files';
 import type { ConnectionListItem } from '@dory/shared/types/connections';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { createLocalFiles, getLocalFilesDataset, inspectLocalFiles, updateLocalFiles } from '../api';
 
 type LocalFilesDialogProps = {
@@ -315,7 +316,7 @@ export function LocalFilesDialog({ open, onOpenChange, onSuccess, mode = 'create
                             ) : null}
                             {!isDesktop ? (
                                 <Button type="button" variant="secondary" onClick={() => handleInspect()} disabled={busy}>
-                                    {inspecting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSearch className="h-4 w-4" />}
+                                    {inspecting ? <DelayedLoader variant="inline" className="h-4 w-4" /> : <FileSearch className="h-4 w-4" />}
                                     Preview
                                 </Button>
                             ) : null}
@@ -324,7 +325,7 @@ export function LocalFilesDialog({ open, onOpenChange, onSuccess, mode = 'create
 
                     {loadingDataset ? (
                         <div className="text-muted-foreground flex items-center gap-2 text-sm">
-                            <Loader2 className="h-4 w-4 animate-spin" />
+                            <DelayedLoader variant="inline" className="h-4 w-4" />
                             Loading Open Files dataset
                         </div>
                     ) : null}
@@ -381,7 +382,7 @@ export function LocalFilesDialog({ open, onOpenChange, onSuccess, mode = 'create
                         Cancel
                     </Button>
                     <Button type="button" onClick={handleSave} disabled={!canSave || busy}>
-                        {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                        {creating ? <DelayedLoader variant="inline" className="h-4 w-4" /> : null}
                         {isEditMode ? 'Save Changes' : 'Open'}
                     </Button>
                 </DialogFooter>

@@ -16,6 +16,7 @@ import { buildReportWorkspacePath, reportRunWorkspacePath, type ReportRunOrigin 
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 const artifactUrl = createSerializer({ report: parseAsString, revision: parseAsInteger, publication: parseAsString, snapshot: parseAsString });
 export type ReportEvidenceSelection = { artifactId: string; componentId?: string } | { groupId: string };
@@ -192,7 +193,7 @@ function EvidenceData({
                         className="max-w-sm"
                     />
                     {fullMode && full.isPending ? (
-                        <p role="status">{t('Loading')}</p>
+                        <DelayedLoader label={t('Loading')} />
                     ) : fullMode && full.isError ? (
                         <p role="alert" className="text-destructive">
                             {t('FullFailed')}
@@ -406,7 +407,7 @@ export function ReportEvidencePanel({
                                             {item.explanation && <span className="text-sm font-normal">{item.explanation}</span>}
                                         </>
                                     ) : (
-                                        <span className="text-xs text-muted-foreground">{t(!saved ? 'PendingSnapshot' : query.isPending ? 'Loading' : 'Restricted')}</span>
+                                        <span className="text-xs text-muted-foreground">{saved && query.isPending ? <DelayedLoader variant="inline" /> : t(saved ? 'Restricted' : 'PendingSnapshot')}</span>
                                     )}
                                 </Button>
                             );
@@ -417,9 +418,7 @@ export function ReportEvidencePanel({
                         {t('PendingSnapshot')}
                     </p>
                 ) : selected?.isPending ? (
-                    <p role="status" className="px-6 pb-6">
-                        {t('Loading')}
-                    </p>
+                    <DelayedLoader className="px-6 pb-6" label={t('Loading')} />
                 ) : selected?.data ? (
                     <>
                         {group && entries[index].item.explanation && <p className="shrink-0 px-6 pb-3 text-sm">{entries[index].item.explanation}</p>}

@@ -36,7 +36,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ workId: st
     }
 
     const access = await resolveOrganizationAccess(organizationId, userId);
-    if (!access?.isMember || !access.permissions.workspace.write) {
+    if (!access?.isMember || !access.permissions.work?.write) {
         return NextResponse.json(ResponseUtil.error({ code: ErrorCodes.FORBIDDEN, message: 'Forbidden.' }), { status: 403 });
     }
 

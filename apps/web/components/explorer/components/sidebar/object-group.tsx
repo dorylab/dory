@@ -1,10 +1,11 @@
 'use client';
 
-import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { cn } from '@dory/web-utils';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { TableContextMenu } from '@/components/table-context-menu/table-context-menu';
 import type { RenameTableTarget, TableContextTarget } from '@/components/table-context-menu/types';
 import type { GroupState, SidebarListTarget, SidebarObjectKind, SidebarObjectTarget, SidebarSelection, SidebarListKind, TargetOption } from './types';
@@ -75,7 +76,7 @@ export function ObjectGroup({
                     className="cursor-pointer rounded p-0.5 text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                     aria-label={`${isExpanded ? t('Collapse') : t('Expand')} ${group.label}`}
                 >
-                    {isLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                    {isLoading ? <DelayedLoader variant="inline" className="h-3.5 w-3.5" /> : isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
                 </button>
                 <span className="flex-1 truncate px-1 py-0.5 text-xs text-sidebar-foreground/70 select-none">{`${group.label} (${entries.length})`}</span>
             </div>

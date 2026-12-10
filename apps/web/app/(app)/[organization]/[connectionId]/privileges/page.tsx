@@ -2,10 +2,11 @@
 
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Users as UsersIcon, ShieldCheck } from 'lucide-react';
+import { Users as UsersIcon, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import {
     createClickHouseRoleApi,
     createClickHouseUserApi,
@@ -365,7 +366,7 @@ export default function PrivilegesPage() {
                             disabled={deleteUserMutation.isPending}
                         >
                             {deleteUserMutation.isPending ? (
-                                <Loader2 className="mr-2 size-4 animate-spin" />
+                                <DelayedLoader variant="inline" className="mr-2 size-4" />
                             ) : null}
                             {t('Actions.ConfirmDelete')}
                         </AlertDialogAction>
@@ -389,7 +390,7 @@ export default function PrivilegesPage() {
                             disabled={deleteRoleMutation.isPending}
                         >
                             {deleteRoleMutation.isPending ? (
-                                <Loader2 className="mr-2 size-4 animate-spin" />
+                                <DelayedLoader variant="inline" className="mr-2 size-4" />
                             ) : null}
                             {t('Actions.ConfirmDelete')}
                         </AlertDialogAction>

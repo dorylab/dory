@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { refreshQueryLibraries } from '@/lib/knowledge-query-cache';
 import { executeActionClient } from '@/lib/actions/client';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { KnowledgeBaseCheckboxes } from '@/components/knowledge/query-knowledge-target';
 import { Button } from '@/registry/new-york-v4/ui/button';
@@ -109,7 +110,7 @@ export function EditSavedQueryDialog({
                     <SmartCodeBlock label="SQL" type="sql" value={sqlText} onValueChange={setSqlText} copyLabel={sqlOverview('CopySql')} />
                     <fieldset className="space-y-2 border-t pt-2" disabled={save.isPending}>
                         <legend className="text-sm font-medium">{t('Memberships')}</legend>
-                        {options.isPending && <p className="text-sm text-muted-foreground">{t('Loading')}</p>}
+                        {options.isPending && <DelayedLoader label={t('Loading')} />}
                         {options.isError && (
                             <p className="text-sm text-destructive" role="alert">
                                 {options.error.message}

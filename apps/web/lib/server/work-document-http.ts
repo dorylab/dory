@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { resolveAgentWorkspaceTarget } from '@/lib/agent-runs/workspace-url';
 import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
 import { getSessionFromRequest } from '@/lib/auth/session';
-import { canReadWorkspace, resolveOrganizationAccess } from '@/lib/server/authz';
+import { canReadWork, resolveOrganizationAccess } from '@/lib/server/authz';
 import { parseWorkRevision } from '@/lib/work-documents/revision';
 import { getApiLocale } from '@/app/api/utils/i18n';
 import { workDraftSchema } from '@/lib/work-documents/schema';
@@ -24,12 +24,15 @@ export async function documentHttp(req: NextRequest, documentId?: string) {
         const organizationId = resolveCurrentOrganizationId(session);
         if (!userId || !organizationId) throw new DatabaseError('Unauthorized.', 401);
         const owner = { userId, organizationId };
-        if (!canReadWorkspace(await resolveOrganizationAccess(organizationId, userId))) throw new DatabaseError('Forbidden.', 403);
+        const access = await resolveOrganizationAccess(organizationId, userId);
+        if (!access?.isMember || !access.permissions.report?.read) throw new DatabaseError('Forbidden.', 403);
         const db = await getDBService();
         const search = new URL(req.url).searchParams;
+        if (search.has('export') && !access.permissions.exports.run) throw new DatabaseError('Export access denied.', 403);
         if (req.method === 'GET') {
             const runId = search.get('runId');
             if (!documentId && runId) {
+                if (!access.permissions.work?.read && !access.permissions.runHistory?.read) throw new DatabaseError('Run access denied.', 403);
                 return Response.json(await getRunReportStatus(db, { ...owner, workId: runId }));
             }
             if (documentId) {
@@ -45,7 +48,7 @@ export async function documentHttp(req: NextRequest, documentId?: string) {
                 // Older reports may carry their originating run only on their evidence.
                 const evidenceRuns = new Set(document.content.evidence.map(item => item.runId).filter(Boolean));
                 const workId = document.content.sourceWorkId ?? (evidenceRuns.size === 1 ? [...evidenceRuns][0] : null);
-                const snapshot = workId ? await db.works.getSnapshot({ ...owner, workId }) : null;
+                const snapshot = workId && canReadWork(access) ? await db.works.getSnapshot({ ...owner, workId }) : null;
                 const targetWorkspace = snapshot && resolveAgentWorkspaceTarget(snapshot);
                 const fallbackConnection = document.scope.connectionIds[0];
                 const workspace =
@@ -72,6 +75,7 @@ export async function documentHttp(req: NextRequest, documentId?: string) {
         }
         await assertDocumentWrite(owner);
         if (!documentId && req.method === 'POST') {
+            if (!access.permissions.work?.write) throw new DatabaseError('Work access denied.', 403);
             const input = z.object({ runId: z.string().min(1) }).parse(await req.json());
             const generation = await startRunReport(db, { ...owner, workId: input.runId }, req);
             return Response.json(generation, { status: generation.status === 'running' ? 202 : 200 });
@@ -110,7 +114,7 @@ export async function dataAgentHttp(req: NextRequest) {
         const organizationId = resolveCurrentOrganizationId(session);
         if (!userId || !organizationId) throw new DatabaseError('Unauthorized.', 401);
         const access = await resolveOrganizationAccess(organizationId, userId);
-        if (!canReadWorkspace(access)) throw new DatabaseError('Forbidden.', 403);
+        if (!canReadWork(access)) throw new DatabaseError('Forbidden.', 403);
         const db = await getDBService();
         const view = new URL(req.url).searchParams.get('view');
         if (view === 'deployed-work-models') return Response.json({ provider: await deployedWorkProvider(db, organizationId) });

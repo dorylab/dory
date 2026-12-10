@@ -2396,9 +2396,10 @@ test('Reports library filters, renames, archives and returns with its filters in
     const archived = { ...makeDocument(), id: 'doc-archived', title: 'Archived report', archivedAt: now, sourceLabels: [] as string[] };
     const documents = [active, archived];
     let failArchive = false;
-    await page.route('**/api/data-agent', route =>
-        route.fulfill({ json: { connections: [{ id: connection.connection.id, name: 'Orders' }], models: [], sessions: [], works: [] } }),
-    );
+    await page.route('**/api/actions/execute', route => {
+        if (route.request().postDataJSON().actionId !== 'connection.list') return route.fallback();
+        return route.fulfill({ json: { ok: true, data: { connections: [createWorkbenchConnection({ id: connection.connection.id, name: 'Orders' })] } } });
+    });
     await page.route('**/api/work-documents?*', route => {
         const search = new URL(route.request().url()).searchParams;
         const state = search.get('archiveState') ?? (search.get('archived') === 'true' ? 'all' : 'active');

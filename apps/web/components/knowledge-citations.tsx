@@ -11,6 +11,7 @@ import { useOrganizationId } from '@/app/(app)/[organization]/components/organiz
 import { executeActionClient } from '@/lib/actions/client';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { Button } from '@/registry/new-york-v4/ui/button';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 const SourceViewer = dynamic(() => import('@/app/(app)/[organization]/knowledge/knowledge-sources-panel').then(module => module.SourceViewer));
 
@@ -46,9 +47,7 @@ function KnowledgeTextPreview({ preview, organization, onClose }: { preview: Kno
                     <DialogTitle className="min-w-0 break-words pr-8">{preview.title}</DialogTitle>
                 </DialogHeader>
                 {query.isPending || query.isFetching ? (
-                    <p role="status" className="text-sm text-muted-foreground">
-                        {t('ViewerLoading')}
-                    </p>
+                    <DelayedLoader label={t('ViewerLoading')} />
                 ) : query.isError ? (
                     <div role="alert" className="flex items-center gap-3 text-sm">
                         {t('ViewerLoadFailed')}

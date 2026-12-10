@@ -24,7 +24,7 @@ export function OrganizationAppShell({
     enterpriseLicense: boolean;
 }) {
     return (
-        <OrganizationIdProvider organizationId={organizationId}>
+        <OrganizationIdProvider organizationId={organizationId} userId={initialUser?.id ?? null}>
             <ReleaseAlbumProvider key={initialUser?.id} userId={initialUser?.id}>
                 <DocumentTasks key={organizationId + initialUser?.id} organizationId={organizationId} userId={initialUser?.id ?? ''} />
                 <ResultSetCleanupTrigger organizationId={organizationId} />

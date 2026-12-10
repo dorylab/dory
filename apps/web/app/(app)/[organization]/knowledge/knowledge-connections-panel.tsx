@@ -11,6 +11,7 @@ import { executeActionClient } from '@/lib/actions/client';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { DriveFolderDialog, LocalFolderDialog } from './folder-connector-dialogs';
 import { GitHubConnectorDialog, SourceViewer, type KnowledgeSourceSummary } from './knowledge-sources-panel';
 import { LinearConnectorDialog, type KnowledgeConnectorView } from './linear-connector-dialog';
@@ -305,9 +306,7 @@ export function KnowledgeSourcesPanel({
                                     </p>
                                 )}
                                 {connections.isPending && (
-                                    <p role="status" className="text-sm text-muted-foreground">
-                                        {sources('Loading')}
-                                    </p>
+                                    <DelayedLoader label={sources('Loading')} />
                                 )}
                                 {selected && (
                                     <>

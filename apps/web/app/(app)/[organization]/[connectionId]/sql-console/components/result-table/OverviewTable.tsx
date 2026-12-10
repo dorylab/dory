@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, CheckCircle2, EllipsisVerticalIcon, RefreshCw, Square } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, EllipsisVerticalIcon, Square } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { cn } from '@dory/web-utils';
@@ -10,6 +10,7 @@ import { Badge } from '@/registry/new-york-v4/ui/badge';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import type { OverviewItem } from './types';
 import { formatBytes, formatCompactDuration, formatRelativeTimestamp, getResultSetStorageLabel } from './utils/format';
 
@@ -19,7 +20,7 @@ function StatusBadge({ status }: { status: OverviewItem['status'] }) {
     if (status === 'running') {
         return (
             <Badge variant="outline" className="gap-1.5">
-                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                <DelayedLoader variant="inline" className="size-3.5" />
                 {t('Overview.StatusRunning')}
             </Badge>
         );

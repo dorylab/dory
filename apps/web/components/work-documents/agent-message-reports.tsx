@@ -4,13 +4,14 @@ import { useEffect } from 'react';
 import type { UIMessage } from 'ai';
 import type { WorkDocumentSummary } from '@dory/shared/types/work-document';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, Check, FileText, Loader2 } from 'lucide-react';
+import { ArrowUpRight, Check, FileText } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import type { ChatMetadata } from '@/lib/chat-context/types';
 import { workRequest } from '@/lib/work-documents/client';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
 import { getToolName, getToolOutput } from '@/app/(app)/[organization]/[connectionId]/chatbot/thread/message-tool-compat';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 function reportPreview(document: WorkDocumentSummary) {
     const preview = (document.summary ?? '')
@@ -92,7 +93,7 @@ export function AgentMessageReports({
         const intent = (prompt?.metadata as ChatMetadata | undefined)?.outputIntent;
         return generating && (intent === 'report' || getMessageReportIds(message).length > 0) ? (
             <p role="status" className="my-3 flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="size-4 animate-spin" />
+                <DelayedLoader variant="inline" />
                 {t('Generating')}
             </p>
         ) : null;
@@ -132,7 +133,7 @@ export function AgentMessageReports({
                                     {document.status === 'ready' ? (
                                         <Check aria-hidden="true" className="size-3.5" />
                                     ) : generating ? (
-                                        <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+                                        <DelayedLoader variant="inline" aria-hidden="true" className="size-3.5" />
                                     ) : null}
                                     {t(
                                         failed

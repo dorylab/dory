@@ -12,15 +12,15 @@ export default async function Page() {
     if (!currentOrganizationId) {
         const fallbackOrganization = bootstrap.organization;
         if (fallbackOrganization) {
-            redirect(`/${fallbackOrganization.slug}/connections`);
+            redirect(`/${fallbackOrganization.slug}`);
         }
 
         if (isAnonymousUser(session.user)) {
             redirect('/sign-in');
         }
 
-        redirect('/create-organization');
+        redirect('/organization/accept-invitation');
     }
 
-    redirect(`/${bootstrap.organization?.slug ?? currentOrganizationId}/connections`);
+    redirect(`/${bootstrap.organization?.slug ?? currentOrganizationId}`);
 }

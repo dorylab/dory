@@ -9,7 +9,7 @@ import { withOrganizationPermission } from '@/app/api/utils/with-organization-ha
 
 export const runtime = 'nodejs';
 
-export const POST = withOrganizationPermission('workspace.write', async ({ req, db, organizationId }) => {
+export const POST = withOrganizationPermission('work.write', async ({ req, db, organizationId }) => {
     try {
         const body = (await req.json()) as {
             model?: string | null;

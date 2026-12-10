@@ -899,5 +899,22 @@
     "bps": true,
     "folderMillis": 1796774400000,
     "hash": "302174b2393304742a9330e8963a7cd56fae76a831a8c060d1e4bbdea522fd21"
+  },
+  {
+    "sql": [
+      "CREATE OR REPLACE FUNCTION dory_check_assigned_role() RETURNS trigger LANGUAGE plpgsql AS $$\nBEGIN\n    IF NEW.role IN ('admin','member','dataAnalyst','viewer') OR (TG_TABLE_NAME = 'members' AND NEW.role = 'owner') THEN RETURN NEW; END IF;\n    PERFORM id FROM organization_roles WHERE organization_id = NEW.organization_id AND role = NEW.role FOR KEY SHARE;\n    IF NOT FOUND THEN RAISE EXCEPTION 'Unknown or reserved organization role'; END IF;\n    RETURN NEW;\nEND $$;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1796860800000,
+    "hash": "02e3b23a5e95a9b27fc56dc35754f4ced1be667f41dc129f3a3c6f630eb78972"
+  },
+  {
+    "sql": [
+      "-- Existing roles keep the feature access previously checked through workspace.\nUPDATE organization_roles\nSET permission = (jsonb_build_object(\n    'work', permission::jsonb->'workspace',\n    'report', permission::jsonb->'workspace',\n    'comparison', permission::jsonb->'workspace',\n    'artifact', permission::jsonb->'workspace',\n    'runHistory', CASE WHEN (permission::jsonb->'workspace') @> '[\"read\"]'::jsonb\n                       THEN '[\"read\"]'::jsonb ELSE '[]'::jsonb END\n) || permission::jsonb)::text\nWHERE jsonb_typeof(permission::jsonb->'workspace') = 'array';\n",
+      "\n-- Folder edits and connector maintenance previously used the workspace writer flag.\nUPDATE organization_roles\nSET permission = jsonb_set(permission::jsonb, '{knowledge}', (permission::jsonb->'knowledge') || '[\"organize\"]'::jsonb)::text\nWHERE (permission::jsonb->'workspace') @> '[\"write\"]'::jsonb\n  AND ((permission::jsonb->'knowledge') ?| ARRAY['read','write'])\n  AND NOT ((permission::jsonb->'knowledge') ? 'organize');\n"
+    ],
+    "bps": true,
+    "folderMillis": 1796947200000,
+    "hash": "6dc3025015b7060cf7c19bcbe09a0962addb6e9f69ea65b7af334d631802c18a"
   }
 ]

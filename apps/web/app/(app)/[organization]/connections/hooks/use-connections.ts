@@ -58,10 +58,11 @@ function useConnectionsCache() {
     return { setAll, getSnapshot, invalidate };
 }
 
-export function useConnections(organizationId?: string) {
+export function useConnections(organizationId?: string, enabled = true) {
     const syncConnections = useSyncConnectionsState();
 
     return useQuery<ConnectionListItem[]>({
+        enabled,
         queryKey: organizationId ? [...CONNECTIONS_QUERY_KEY, { organizationId }] : CONNECTIONS_QUERY_KEY,
         queryFn: async () => {
             const res = (await getConnections(organizationId)) as ConnectionListResponse;

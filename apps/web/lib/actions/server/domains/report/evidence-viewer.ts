@@ -2,7 +2,7 @@ import type { ReportEvidenceInspection, ReportEvidenceRows } from '@dory/shared/
 import { z } from 'zod';
 import { inspectReportEvidence, readReportEvidenceRows } from '@/lib/server/report-evidence';
 import { defineWebAction } from '../../define-web-action';
-import { readWorkspace } from '../../policies';
+import { readReport } from '../../policies';
 
 const referenceSchema = z.object({
     documentId: z.string().min(1),
@@ -20,7 +20,7 @@ export const reportEvidenceActions = [
         domain: 'report',
         kind: 'query',
         risk: 'read',
-        permissions: readWorkspace,
+        permissions: readReport,
         scopes: ['query:read'],
         actors: ['user'],
         inputSchema: referenceSchema,
@@ -32,7 +32,7 @@ export const reportEvidenceActions = [
         domain: 'report',
         kind: 'query',
         risk: 'read',
-        permissions: readWorkspace,
+        permissions: readReport,
         scopes: ['query:read'],
         actors: ['user'],
         inputSchema: referenceSchema.extend({ offset: z.number().int().nonnegative().default(0), limit: z.number().int().min(1).max(100).default(25) }),
@@ -44,7 +44,7 @@ export const reportEvidenceActions = [
         domain: 'report',
         kind: 'query',
         risk: 'read',
-        permissions: readWorkspace,
+        permissions: readReport,
         scopes: ['query:read'],
         actors: ['user'],
         inputSchema: z.object({ artifactId: z.string().min(1) }),

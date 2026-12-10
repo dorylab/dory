@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { ArrowDownToLine, Copy, Loader2, Pencil, Play, TerminalSquare } from 'lucide-react';
+import { ArrowDownToLine, Copy, Pencil, Play, TerminalSquare } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 
@@ -10,6 +10,7 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator,
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { Input } from '@/registry/new-york-v4/ui/input';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import type { RenameTableTarget, TableContextTarget } from './types';
 
 type TableContextMenuProps = {
@@ -135,7 +136,7 @@ export function TableContextMenu({ children, target, onNewQuery, onQuickQuery, o
                                 {t('Cancel')}
                             </Button>
                             <Button type="button" disabled={isRenaming || !renameDraft.trim()} onClick={() => void handleRenameConfirm()}>
-                                {isRenaming ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                                {isRenaming ? <DelayedLoader variant="inline" className="mr-2 h-4 w-4" /> : null}
                                 {t('Rename')}
                             </Button>
                         </DialogFooter>

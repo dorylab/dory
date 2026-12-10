@@ -5,14 +5,16 @@ import { useParams } from 'next/navigation';
 import { parseAsStringLiteral, useQueryState } from 'nuqs';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
-import { Plus, Search } from 'lucide-react';
+import { EllipsisVertical, Plus, Search } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/registry/new-york-v4/ui/avatar';
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/registry/new-york-v4/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Label } from '@/registry/new-york-v4/ui/label';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { useOrganizationRoleLabel } from '@/lib/organization/use-role-label';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { RoleDirectory } from '../roles/role-directory';
 import {
     AlertDialog,
@@ -118,7 +120,7 @@ function Directory({ slug, rolesOnly, showHeader }: { slug: string; rolesOnly: b
                     {error.message}
                 </p>
             )}
-            {(access.isLoading || (rolesOnly && roles.isLoading)) && <p role="status">{t('Loading')}</p>}
+            {(access.isLoading || (rolesOnly && roles.isLoading)) && <DelayedLoader label={t('Loading')} />}
             {rolesOnly ? (
                 permissions?.ac.read &&
                 roles.data && (
@@ -234,13 +236,15 @@ function Directory({ slug, rolesOnly, showHeader }: { slug: string; rolesOnly: b
                                             <TableHead className="pl-4">{t('Name')}</TableHead>
                                             <TableHead className="hidden md:table-cell">{t('Email')}</TableHead>
                                             <TableHead>{t('Role')}</TableHead>
-                                            <TableHead>{t('Manage')}</TableHead>
+                                            <TableHead className="w-px pr-4 text-right">{t('Manage')}</TableHead>
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
                                         {members.data?.members.map(member => {
                                             const self = member.userId === access.data?.userId;
                                             const editable = !self && roles.data?.some(role => role.role === member.role && role.manageable);
+                                            const canRemove = editable && permissions.member.delete;
+                                            const canTransfer = !self && permissions.organization.transfer && (member.status === null || member.status === 'active');
                                             return (
                                                 <TableRow key={member.id}>
                                                     <TableCell className="pl-4">
@@ -272,30 +276,34 @@ function Directory({ slug, rolesOnly, showHeader }: { slug: string; rolesOnly: b
                                                             roleLabel(member.role)
                                                         )}
                                                     </TableCell>
-                                                    <TableCell className="space-x-2">
-                                                        {editable && permissions.member.delete && (
-                                                            <Button
-                                                                variant="outline"
-                                                                size="sm"
-                                                                disabled={busy}
-                                                                onClick={() =>
-                                                                    confirm(t('Remove') + ' · ' + member.email, () =>
-                                                                        removeMember({ organizationId: org, memberIdOrEmail: member.id }),
-                                                                    )
-                                                                }
-                                                            >
-                                                                {t('Remove')}
-                                                            </Button>
-                                                        )}
-                                                        {!self && permissions.organization.transfer && (member.status === null || member.status === 'active') && (
-                                                            <Button
-                                                                variant="outline"
-                                                                size="sm"
-                                                                disabled={busy}
-                                                                onClick={() => confirm(t('Transfer') + ' → ' + member.email, () => api.transfer(org, member.id))}
-                                                            >
-                                                                {t('Transfer')}
-                                                            </Button>
+                                                    <TableCell className="pr-4 text-right">
+                                                        {(canRemove || canTransfer) && (
+                                                            <DropdownMenu>
+                                                                <DropdownMenuTrigger asChild>
+                                                                    <Button variant="ghost" size="icon-sm" disabled={busy} aria-label={t('Manage') + ' · ' + member.email}>
+                                                                        <EllipsisVertical aria-hidden />
+                                                                    </Button>
+                                                                </DropdownMenuTrigger>
+                                                                <DropdownMenuContent align="end">
+                                                                    {canTransfer && (
+                                                                        <DropdownMenuItem onSelect={() => confirm(t('Transfer') + ' → ' + member.email, () => api.transfer(org, member.id))}>
+                                                                            {t('Transfer')}
+                                                                        </DropdownMenuItem>
+                                                                    )}
+                                                                    {canRemove && (
+                                                                        <DropdownMenuItem
+                                                                            variant="destructive"
+                                                                            onSelect={() =>
+                                                                                confirm(t('Remove') + ' · ' + member.email, () =>
+                                                                                    removeMember({ organizationId: org, memberIdOrEmail: member.id }),
+                                                                                )
+                                                                            }
+                                                                        >
+                                                                            {t('Remove')}
+                                                                        </DropdownMenuItem>
+                                                                    )}
+                                                                </DropdownMenuContent>
+                                                            </DropdownMenu>
                                                         )}
                                                     </TableCell>
                                                 </TableRow>
@@ -305,7 +313,7 @@ function Directory({ slug, rolesOnly, showHeader }: { slug: string; rolesOnly: b
                                 </Table>
                                 {(members.isLoading || members.data?.total === 0) && (
                                     <p role="status" className="px-4 py-6 text-center text-sm text-muted-foreground">
-                                        {t(members.isLoading ? 'Loading' : 'Empty')}
+                                        {members.isLoading ? <DelayedLoader /> : t('Empty')}
                                     </p>
                                 )}
                                 <div className="flex items-center justify-end gap-3 border-t px-4 py-2 text-sm">
@@ -324,7 +332,7 @@ function Directory({ slug, rolesOnly, showHeader }: { slug: string; rolesOnly: b
                         <TabsContent value="invitations" className="divide-y rounded-lg border">
                             {(invites.isLoading || (invites.isSuccess && pendingInvites.length === 0)) && (
                                 <p role="status" className="px-4 py-6 text-center text-sm text-muted-foreground">
-                                    {t(invites.isLoading ? 'Loading' : 'NoPendingInvitations')}
+                                    {invites.isLoading ? <DelayedLoader /> : t('NoPendingInvitations')}
                                 </p>
                             )}
                             {pendingInvites.map(i => (

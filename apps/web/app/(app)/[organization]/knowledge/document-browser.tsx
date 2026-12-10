@@ -24,6 +24,7 @@ import {
 import { useTranslations } from 'next-intl';
 import { parseAsString, useQueryStates } from 'nuqs';
 import { useRouter } from 'next/navigation';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { KnowledgeNavigation, TreeDisclosure, treeRowClassName, modelActionParser, serializeKnowledge, type ModelAction, type NavigationIndex } from './knowledge-navigation';
 import { KnowledgeSourcesPanel } from './knowledge-connections-panel';
 import { QUERY_FOLDER, type NavigationHit } from '@dory/shared/utils/knowledge-directory';
@@ -877,7 +878,7 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                         fileContent(selected)
                     ) : visibleId ? (
                         <p role="status" className="text-sm text-muted-foreground">
-                            {loading ? t('Loading') : !loadError ? t('MissingFile') : null}
+                            {loading ? <DelayedLoader /> : !loadError ? t('MissingFile') : null}
                         </p>
                     ) : (
                         <>
@@ -930,7 +931,7 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                                     </>
                                 ) : (
                                     <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-                                        {loading ? t('Loading') : !unknownFolder && !loadError ? t('Empty') : null}
+                                        {loading ? <DelayedLoader /> : !unknownFolder && !loadError ? t('Empty') : null}
                                         {!current.managed && !unknownFolder && !loading && !loadError && generateButton}
                                     </div>
                                 )}
@@ -981,7 +982,7 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                             <p role="alert">{generation.error.message}</p>
                         ) : (
                             <p role="status">
-                                {generationDetail ? taskText('Phase.' + generationDetail.phase) : generation.isPending ? taskText('Loading') : taskText('Unavailable')}
+                                {generationDetail ? taskText('Phase.' + generationDetail.phase) : generation.isPending ? <DelayedLoader /> : taskText('Unavailable')}
                             </p>
                         )}
                         <DialogFooter>

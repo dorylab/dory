@@ -54,6 +54,14 @@ async function fetchCloudOrganizationAccess(organizationId: string): Promise<Clo
     };
 }
 
+// Browsing the directory does not activate the target organization.
+export async function resolveDesktopDirectoryAccess(organizationId: string, userId: string) {
+    const session = await getSessionFromRequest();
+    if (session?.user?.id !== userId) return null;
+    const result = await fetchCloudOrganizationAccess(organizationId);
+    return result.status === 'granted' && result.access.userId === userId && result.access.organizationId === organizationId ? result.access : null;
+}
+
 export async function resolveDesktopOrganizationAccessResult(organizationId: string, userId: string): Promise<DesktopOrganizationAccessResult> {
     const session = await getSessionFromRequest();
     const sessionUserId = session?.user?.id ?? null;

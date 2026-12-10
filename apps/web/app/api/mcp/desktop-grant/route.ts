@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
         }
 
         const access = await resolveOrganizationAccess(organizationId, userId);
-        if (!access?.isMember || !access.permissions.workspace.read || !access.permissions.connection.read) {
+        if (!access?.isMember) {
             return NextResponse.json(
                 ResponseUtil.error({
                     code: ErrorCodes.FORBIDDEN,

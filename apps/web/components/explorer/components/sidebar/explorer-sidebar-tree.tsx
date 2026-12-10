@@ -1,9 +1,10 @@
 'use client';
 
-import { Boxes, ChevronDown, ChevronRight, Database, Eye, FolderTree, Loader2, Sigma, Table } from 'lucide-react';
+import { Boxes, ChevronDown, ChevronRight, Database, Eye, FolderTree, Sigma, Table } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { cn } from '@dory/web-utils';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import type { RenameTableTarget, TableContextTarget } from '@/components/table-context-menu/types';
 
 import { ObjectGroup } from './object-group';
@@ -281,7 +282,7 @@ function DatabaseNode({
                     aria-label={`${isExpanded ? t('Collapse') : t('Expand')} ${dbName}`}
                 >
                     {isExpanded && isDatabaseLoading ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <DelayedLoader variant="inline" className="h-3.5 w-3.5" />
                     ) : isExpanded ? (
                         <ChevronDown className="h-3.5 w-3.5" />
                     ) : (

@@ -7,6 +7,7 @@ import { ChevronDown, ChevronRight, FileText, LibraryBig, MoreHorizontal, Search
 import { useTranslations } from 'next-intl';
 import { createSerializer, parseAsString, parseAsStringLiteral } from 'nuqs';
 import { buildDocumentDirectory, providers, QUERY_FOLDER, ROOT, type DirectoryData, type NavigationHit } from '@dory/shared/utils/knowledge-directory';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { getRootFolders } from './document-directory';
 import { DirectoryFolderIcon } from './source-logo';
 import type { KnowledgeSourceSummary } from './knowledge-sources-panel';
@@ -78,9 +79,7 @@ function ExpandedModel({
     if (error) return <li role="alert">{error.message}</li>;
     if (!index)
         return (
-            <li role="status" className="text-sm text-muted-foreground">
-                {t('Documents.Loading')}
-            </li>
+            <li><DelayedLoader label={t('Documents.Loading')} /></li>
         );
     const hit = (kind: NavigationHit['kind'], id: string, name: string) => select({ kind, id, name, modelId: model.id, path: [model.name, name] });
     function leaf(kind: 'document' | 'query', id: string, name: string) {
@@ -223,9 +222,7 @@ export function KnowledgeNavigation({
                             <>
                                 {results.isError && <li role="alert">{results.error.message}</li>}
                                 {results.isFetching && (
-                                    <li role="status" className="text-sm text-muted-foreground">
-                                        {t('Documents.Loading')}
-                                    </li>
+                                    <li><DelayedLoader label={t('Documents.Loading')} /></li>
                                 )}
                                 {results.data?.pages[0]?.total === 0 && <li className="text-sm text-muted-foreground">{t('Documents.NoMatches')}</li>}
                                 {results.data?.pages

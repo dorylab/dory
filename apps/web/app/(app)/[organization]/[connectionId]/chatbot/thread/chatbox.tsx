@@ -14,10 +14,10 @@ import { toast } from 'sonner';
 import type { StickToBottomContext } from 'use-stick-to-bottom';
 
 import type { ChatSubmission } from '@/lib/chat-context/types';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { AssistantFallbackCard } from '@/components/@dory/ui/ai/assistant-fallback';
 import type { SqlResultManualExecutionMode } from '@/components/@dory/ui/ai/sql-result/type';
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation';
-import { Loader } from '@/components/ai-elements/loader';
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from '@/components/ai-elements/prompt-input';
 import { AgentComposer } from '@/components/work-documents/agent-composer';
 import { AgentMessageReports, useChatReports } from '@/components/work-documents/agent-message-reports';
@@ -539,7 +539,7 @@ const ChatBotComp = ({
                     ))}
 
                     {error && <AssistantFallbackCard key="global-error" reason={error.message} />}
-                    {showGlobalLoader && <Loader />}
+                    {showGlobalLoader && <DelayedLoader variant="inline" />}
                 </ConversationContent>
 
                 <ConversationScrollButton />

@@ -35,6 +35,8 @@ type Props = {
     unavailable: boolean;
     disabled: boolean;
     onCancel: () => void;
+    canEdit: boolean;
+    canWork: boolean;
     canExport: boolean;
     versions: Array<{ revision: number; version?: number; sourceChatId?: string | null; source: string; createdAt: string }>;
     latestRevision?: number;
@@ -139,7 +141,7 @@ export function ReportToolbar(p: Props) {
                                             · v{item.version ?? item.revision}
                                             {item.revision === p.latestRevision && ` · ${t('VersionHistory.Latest')}`}
                                         </DropdownMenuRadioItem>
-                                        {item.sourceChatId && (
+                                        {p.canWork && item.sourceChatId && (
                                             <DropdownMenuItem onSelect={() => p.onSourceChat(item.sourceChatId!)}>{t('VersionHistory.OpenChat')}</DropdownMenuItem>
                                         )}
                                     </div>
@@ -173,7 +175,7 @@ export function ReportToolbar(p: Props) {
                 </span>
             )}
             {p.document.archivedAt && <span className="report-toolbar-secondary text-xs text-muted-foreground">{t('Archived')}</span>}
-            <Button className="report-toolbar-secondary h-7 shrink-0 px-2.5 text-xs" size="sm" variant="outline" disabled={p.disabled} onClick={p.onContinue}>
+            <Button className="report-toolbar-secondary h-7 shrink-0 px-2.5 text-xs" size="sm" variant="outline" disabled={p.disabled || !p.canWork} onClick={p.onContinue}>
                 {t('Continue')}
             </Button>
             {p.editing && (
@@ -212,7 +214,7 @@ export function ReportToolbar(p: Props) {
                         <DropdownMenuContent align="end">
                             <DropdownMenuRadioGroup value={p.mode} onValueChange={value => p.onMode(value as ReportMode)}>
                                 {(['view', 'blocks', 'source'] as const).map(mode => (
-                                    <DropdownMenuRadioItem key={mode} value={mode} disabled={p.unavailable || (mode !== 'view' && p.disabled) || (mode === 'view' && p.saving)}>
+                                    <DropdownMenuRadioItem key={mode} value={mode} disabled={p.unavailable || (mode !== 'view' && (!p.canEdit || p.disabled)) || (mode === 'view' && p.saving)}>
                                         {r(mode === 'view' ? 'ViewMode' : mode === 'blocks' ? 'BlockMode' : 'SourceMode')}
                                     </DropdownMenuRadioItem>
                                 ))}
@@ -229,7 +231,7 @@ export function ReportToolbar(p: Props) {
                                 variant={p.mode === mode ? 'secondary' : 'ghost'}
                                 className="h-6 px-2 text-xs"
                                 aria-pressed={p.mode === mode}
-                                disabled={p.unavailable || (mode !== 'view' && p.disabled) || (mode === 'view' && p.saving)}
+                                disabled={p.unavailable || (mode !== 'view' && (!p.canEdit || p.disabled)) || (mode === 'view' && p.saving)}
                                 onClick={() => p.onMode(mode)}
                             >
                                 {r(mode === 'view' ? 'ViewMode' : mode === 'blocks' ? 'BlockMode' : 'SourceMode')}
@@ -242,7 +244,7 @@ export function ReportToolbar(p: Props) {
                     <Button size="sm" className="h-7 px-2 text-xs" variant="ghost" disabled={p.saving} onClick={p.onCancel}>
                         {t('Resources.Cancel')}
                     </Button>
-                    <Button size="sm" className="h-7 px-2 text-xs" disabled={p.saving || p.disabled} onClick={p.onEdit}>
+                    <Button size="sm" className="h-7 px-2 text-xs" disabled={!p.canEdit || p.saving || p.disabled} onClick={p.onEdit}>
                         {t('Save')}
                     </Button>
                 </>
@@ -273,7 +275,7 @@ export function ReportToolbar(p: Props) {
                                     {t('ConnectedWorkspace.OpenWorkspace')}
                                 </DropdownMenuItem>
                             )}
-                            <DropdownMenuItem disabled={p.disabled} onSelect={p.onContinue}>
+                            <DropdownMenuItem disabled={!p.canWork || p.disabled} onSelect={p.onContinue}>
                                 {t('Continue')}
                             </DropdownMenuItem>
                             {p.editing && (

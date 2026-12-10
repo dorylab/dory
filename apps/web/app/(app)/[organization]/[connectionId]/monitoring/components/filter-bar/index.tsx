@@ -7,7 +7,7 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/registry/new-york-v4/ui/select';
 import { Card, CardContent } from '@/registry/new-york-v4/ui/card';
 import { ToggleGroup, ToggleGroupItem } from '@/registry/new-york-v4/ui/toggle-group';
-import { RefreshCcw, RotateCcw } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import type { TimeRange, QueryType } from '@dory/shared/types/monitoring';
 import type { ClickHouseUser } from '@dory/shared/types/privileges';
 import type { ResponseObject } from '@dory/shared';
@@ -16,6 +16,7 @@ import { executeActionClient } from '@/lib/actions/client';
 import { isSuccess } from '@/lib/result';
 import { useAtomValue } from 'jotai';
 import { currentConnectionAtom } from '@/shared/stores/app.store';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { useQueryInsightsFilters, useQueryInsightsLoadingValue } from '../../state';
 import { DEFAULT_FILTERS } from '../../constants';
 import { DatabasesSelect } from '@/components/@dory/ui/database-select';
@@ -247,7 +248,7 @@ export function QueryInsightsFilterBar({ users = [], databases = [], onRefresh, 
 
                     <Button type="button" size="control" variant="outline" className="relative w-[70px]" onClick={handleApply} disabled={isBusy}>
                         <span className={isBusy ? 'opacity-0' : 'opacity-100'}>{t('Actions.Apply')}</span>
-                        {isBusy && <RefreshCcw className="absolute left-1/2 top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 animate-spin" />}
+                        {isBusy && <DelayedLoader variant="inline" className="absolute left-1/2 top-1/2 size-3 -translate-x-1/2 -translate-y-1/2" />}
                     </Button>
                 </div>
             </CardContent>

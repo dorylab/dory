@@ -1,13 +1,14 @@
 'use client';
 
 import type { ComponentProps, ReactNode } from 'react';
-import { Loader2, RefreshCw, Search } from 'lucide-react';
+import { RefreshCw, Search } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { DatabaseSelect } from '@/app/(app)/[organization]/components/sql-console-sidebar/database-select';
 import { SchemaSelect } from '@/app/(app)/[organization]/components/sql-console-sidebar/schema-select';
 import { TableList } from '@/app/(app)/[organization]/components/sql-console-sidebar/table-list';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 /** Shared source browser; callers supply scoped data and supported actions. */
 export function SqlSourceSidebar({
@@ -57,7 +58,7 @@ export function SqlSourceSidebar({
                     aria-label={t('Refresh tables')}
                     title={t('Refresh tables')}
                 >
-                    {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                    {refreshing ? <DelayedLoader variant="inline" className="h-4 w-4" /> : <RefreshCw className="h-4 w-4" />}
                 </Button>
             </div>
             {notice}

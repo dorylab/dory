@@ -31,7 +31,7 @@ function serializeSession(session: ChatSessionRecord) {
 /**
  * GET /api/chat/sessions?type=global|copilot
  */
-export const GET = withOrganizationPermission('workspace.read', async ({ req, db, session, userId, organizationId }) => {
+export const GET = withOrganizationPermission('work.read', async ({ req, db, session, userId, organizationId }) => {
     const locale = await getApiLocale();
     const { searchParams } = new URL(req.url);
     const type = (searchParams.get('type') as ChatSessionType | null) ?? 'global';
@@ -88,7 +88,7 @@ export const GET = withOrganizationPermission('workspace.read', async ({ req, db
 /**
  * POST /api/chat/sessions
  */
-export const POST = withOrganizationPermission('workspace.write', async ({ req, db, session, userId, organizationId }) => {
+export const POST = withOrganizationPermission('work.write', async ({ req, db, session, userId, organizationId }) => {
     const locale = await getApiLocale();
     console.log('POST /api/chat/sessions called', userId, organizationId);
 

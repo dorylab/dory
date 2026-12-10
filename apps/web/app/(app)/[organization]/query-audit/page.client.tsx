@@ -4,8 +4,10 @@ import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, Maximize2, RefreshCw, Search } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { format as formatSql } from 'sql-formatter';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { DataTablePagination } from '@/components/@dory/ui/data-table-pagination';
 import { DataSourceCell } from '@/components/data-source/data-source-cell';
@@ -88,6 +90,7 @@ const SOURCE_GROUP_OPTIONS: Array<{ value: SourceGroupFilter; label: string }> =
 ];
 
 export default function QueryAuditPageClient({ organizationId, showHeader = true, embedded = false }: QueryAuditPageClientProps) {
+    const t = useTranslations('OrganizationSettings.QueryAudit');
     const [searchText, setSearchText] = useState('');
     const [submittedSearchText, setSubmittedSearchText] = useState('');
     const [status, setStatus] = useState<StatusFilter>('all');
@@ -136,10 +139,10 @@ export default function QueryAuditPageClient({ organizationId, showHeader = true
                 <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-1">
                         <h1 className="text-2xl font-semibold tracking-tight">Query Audit</h1>
-                        <p className="text-sm text-muted-foreground">SQL query audit records for this organization.</p>
+                        <p className="text-sm text-muted-foreground">{t('Description')}</p>
                     </div>
                     <Button variant="outline" size="sm" className="gap-2" onClick={() => query.refetch()} disabled={query.isFetching}>
-                        <RefreshCw className={cn('size-4', query.isFetching && 'animate-spin')} />
+                        {query.isFetching ? <DelayedLoader variant="inline" className="size-4" /> : <RefreshCw className="size-4" />}
                         Refresh
                     </Button>
                 </div>
@@ -178,7 +181,7 @@ export default function QueryAuditPageClient({ organizationId, showHeader = true
                     </Select>
                     {!showHeader ? (
                         <Button variant="ghost" size="icon" className="size-9" onClick={() => query.refetch()} disabled={query.isFetching} aria-label="Refresh" title="Refresh">
-                            <RefreshCw className={cn('size-4', query.isFetching && 'animate-spin')} />
+                            {query.isFetching ? <DelayedLoader variant="inline" className="size-4" /> : <RefreshCw className="size-4" />}
                         </Button>
                     ) : null}
                     <Button type="submit" variant="secondary">

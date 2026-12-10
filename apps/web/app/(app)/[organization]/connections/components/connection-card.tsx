@@ -1,5 +1,6 @@
 'use client';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { DataSourceCard } from '@/components/data-source/data-source-card';
 import { OverflowTooltip } from '@/components/overflow-tooltip';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
@@ -7,7 +8,7 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/registry/new-york-v4/ui/tooltip';
 import { ConnectionCheckStatus, ConnectionListItem } from '@dory/shared/types/connections';
-import { BrainCircuit, Copy, Edit2, EllipsisVertical, FolderOpen, Loader2, Server, Trash2, User } from 'lucide-react';
+import { BrainCircuit, Copy, Edit2, EllipsisVertical, FolderOpen, Server, Trash2, User } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useHasMounted } from '@/hooks/use-has-mounted';
@@ -149,7 +150,7 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
                 <div className="flex h-9 w-9 items-center justify-center">
                     {connectLoading ? (
                         <div className="flex h-9 w-9 items-center justify-center text-xs text-muted-foreground">
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <DelayedLoader variant="inline" className="h-3.5 w-3.5" />
                         </div>
                     ) : (
                         statusIndicator

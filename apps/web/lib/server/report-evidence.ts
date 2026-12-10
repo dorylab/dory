@@ -21,7 +21,7 @@ export async function inspectReportEvidence(ctx: Context, reference: ReportEvide
         fullResultAvailable: Boolean(
             artifact?.sourceResultSetId && artifact.resultSet?.dataAvailability === 'full' && artifact.resultSet.status === 'success' && artifact.resultSet.limited === false,
         ),
-        canOpenWorkspace: Boolean(evidence.sql && ctx.access.permissions.workspace.write),
+        canOpenWorkspace: Boolean(evidence.sql && ctx.access.permissions.sql?.read),
     };
 }
 

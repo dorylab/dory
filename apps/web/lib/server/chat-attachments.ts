@@ -8,7 +8,7 @@ import type { FileUIPart, UIMessage } from 'ai';
 import { z } from 'zod';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
-import { canReadWorkspace, resolveOrganizationAccess } from './authz';
+import { canReadWork, resolveOrganizationAccess } from './authz';
 import {
     attachmentLimits,
     attachmentMediaType,
@@ -45,7 +45,7 @@ export async function chatAttachmentHttp(req: NextRequest, id?: string) {
         const userId = session?.user?.id;
         const organizationId = resolveCurrentOrganizationId(session);
         if (!userId || !organizationId) throw new DatabaseError('Unauthorized.', 401);
-        if (!canReadWorkspace(await resolveOrganizationAccess(organizationId, userId))) throw new DatabaseError('Forbidden.', 403);
+        if (!canReadWork(await resolveOrganizationAccess(organizationId, userId))) throw new DatabaseError('Forbidden.', 403);
         const owner = { userId, organizationId };
         if (req.method === 'DELETE' && id) {
             const discarded = await store()
@@ -165,7 +165,7 @@ export const attachmentReadSchema = z.object({
     query: z.string().min(1).max(512).optional(),
 });
 export async function resolveChatAttachment(db: DBService, owner: ChatAttachmentOwner, chatId: string, input: { attachmentId?: string; messageId?: string; filename?: string }) {
-    if (!canReadWorkspace(await resolveOrganizationAccess(owner.organizationId, owner.userId))) throw unavailable();
+    if (!canReadWork(await resolveOrganizationAccess(owner.organizationId, owner.userId))) throw unavailable();
     if (!(await db.chat.readSession({ ...owner, sessionId: chatId }))) throw unavailable();
     const messages = await db.chat.listMessages({ ...owner, sessionId: chatId });
     let found: FileUIPart | undefined;

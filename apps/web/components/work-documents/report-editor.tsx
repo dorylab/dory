@@ -8,17 +8,14 @@ import { useTranslations } from 'next-intl';
 
 import { editableReport, parseReport, reportEmbeds, reportTagSource } from '@/lib/work-documents/report-core';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { ReportBody } from './report-body';
 import type { ReportBlockEditorHandle } from './report-block-editor';
 import type { ComponentDialogHandle } from './report-component-dialog';
 
 function EditorLoading() {
     const t = useTranslations('WorkDocuments');
-    return (
-        <p role="status" className="py-4 text-sm text-muted-foreground">
-            {t('Loading')}
-        </p>
-    );
+    return <DelayedLoader variant="skeleton" className="py-4" label={t('Loading')} />;
 }
 const BlockEditor = dynamic(() => import('./report-block-editor'), { ssr: false, loading: EditorLoading });
 const SourceEditor = dynamic(() => import('./source-editor'), { ssr: false });

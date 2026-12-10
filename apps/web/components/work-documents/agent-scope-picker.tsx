@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/registry/new-york-v4/ui/button';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import {
     PromptInputButton,
     PromptInputCommand,
@@ -17,7 +18,7 @@ import type { ConnectionType } from '@dory/shared/types/connections';
 import { getAnalysisDatabases } from '@dory/shared/utils/analysis-scope';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 import { useQueries } from '@tanstack/react-query';
-import { Brain, Check, ChevronDown, ChevronRight, Database, Layers, Loader2, Sparkles } from 'lucide-react';
+import { Brain, Check, ChevronDown, ChevronRight, Database, Layers, Sparkles } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { executeActionClient } from '@/lib/actions/client';
@@ -295,10 +296,7 @@ export function AgentScopePicker({
                                                     </div>
                                                 )}
                                                 {result.isPending && (
-                                                    <div role="status" className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground">
-                                                        <Loader2 aria-hidden className="size-3.5 animate-spin" />
-                                                        {t('Loading')}
-                                                    </div>
+                                                    <DelayedLoader className="px-2 py-1.5" label={t('Loading')} />
                                                 )}
                                                 {result.isError && (
                                                     <div role="alert" className="flex items-center justify-between gap-2 px-2 py-0.5 text-xs text-destructive">
@@ -350,7 +348,7 @@ export function AgentScopePicker({
                             ))}
                             {query && !visibleGroups.length && !visibleUnavailableIds.length && (
                                 <p role="status" className="px-2 py-3 text-center text-xs text-muted-foreground">
-                                    {t(searchingDatabases ? 'Loading' : 'NoResults')}
+                                    {searchingDatabases ? <DelayedLoader /> : t('NoResults')}
                                 </p>
                             )}
                         </PromptInputCommandList>

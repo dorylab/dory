@@ -186,8 +186,6 @@
             "ResendCooldown": "再送信 ({seconds}s)",
             "Resend": "認証メールを再送信"
         },
-        "TeamName": "{name} の組織",
-        "TeamDefaultName": "デフォルト",
         "AnonymousWorkspace": {
             "Name": "ゲストワークスペース",
             "LinkedName": "インポートされたゲストワークスペース"
@@ -1195,7 +1193,7 @@
     "Welcome": {
         "Badge": "匿名モード",
         "Title": "匿名ワークスペースですぐ始めて、作業が必要になったらアップグレード。",
-        "Description": "アカウントを作成せずにすぐ Dory を試せます。一時的なワークスペースを作成し、後でサインインしたときにも組織データを引き継ぎます。",
+        "Description": "アカウントを作成せずにすぐ Dory を試せます。一時的なワークスペースを作成し、後でサインインしたときにもチームデータを引き継ぎます。",
         "CardTitle": "すぐに Dory を始める",
         "CardDescription": "ワンクリックで匿名アカウントと個人用ワークスペースを作成します。",
         "Start": "匿名アカウントで始める",
@@ -1207,7 +1205,7 @@
         "Highlights": {
             "Instant": "初回利用前に登録は不要です。",
             "Private": "現在のセッションに限定された一時ワークスペースです。",
-            "Upgrade": "後でサインインしても組織を失いません。"
+            "Upgrade": "後でサインインしてもチームを失いません。"
         },
         "Errors": {
             "StartFailed": "匿名ワークスペースの開始に失敗しました。もう一度お試しください。"
@@ -2630,7 +2628,7 @@
         "Errors": {
             "BodyParseFailed": "リクエスト本文の解析に失敗しました",
             "InvalidParams": "無効なパラメーターです",
-            "MissingOrganizationContext": "組織コンテキストがないか、認証されていません",
+            "MissingOrganizationContext": "チームコンテキストがないか、認証されていません",
             "InternalError": "内部サーバーエラー",
             "Unauthorized": "認証されていません"
         },
@@ -2741,7 +2739,7 @@
                     "Description": "ユーザーの質問に最も関連する文書断片を取得し、回答のためのコンテキストを返します。"
                 },
                 "ListConnections": {
-                    "Description": "現在の組織で利用できるデータソースを、シークレットを含めずに一覧します。"
+                    "Description": "現在のチームで利用できるデータソースを、シークレットを含めずに一覧します。"
                 },
                 "ListDatabases": {
                     "Description": "現在の Dory データソースのデータベースを一覧します。"
@@ -2963,7 +2961,7 @@
         "Expires": "有効期限",
         "Scopes": "アクセス権",
         "RequestUnavailable": "この認可リクエストは利用できません。",
-        "MissingOrganization": "MCP アクセスを承認する前に、組織を選択または作成してください。",
+        "MissingOrganization": "MCP アクセスを承認する前に、チームを選択または作成してください。",
         "Approve": "承認",
         "Deny": "拒否",
         "Approved": "MCP アクセスを承認しました。ターミナルに戻れます。",
@@ -3409,14 +3407,14 @@
                     "Label": "ロール"
                 },
                 "Organization": {
-                    "Label": "組織情報",
-                    "Title": "組織",
+                    "Label": "チーム情報",
+                    "Title": "チーム",
                     "Description": "現在の作業を離れずにこのワークスペースを管理します。"
                 },
                 "Ai": {
                     "Label": "AI",
                     "Title": "AI 設定",
-                    "Description": "この組織で利用できるモデルを設定します。"
+                    "Description": "このチームで利用できるモデルを設定します。"
                 },
                 "Storage": {
                     "Label": "ストレージ",
@@ -3649,7 +3647,7 @@
                 "ServiceDisabled": "Agent サービスアカウントを無効化し、トークンを取り消しました。",
                 "ServiceDisableFailed": "Agent サービスアカウントを無効化できませんでした。",
                 "ServiceConnectionCount": "{count} 件の接続に制限",
-                "ServiceAllConnections": "組織内のすべての接続",
+                "ServiceAllConnections": "チーム内のすべての接続",
                 "RotateServiceToken": "トークンをローテーション",
                 "DisableServiceAccount": "無効化",
                 "ServiceAccountsEmpty": "Agent サービスアカウントはまだありません。",
@@ -3710,7 +3708,7 @@
             "InitFailed": "データベースの初期化に失敗しました。設定または接続状態を確認してください。",
             "NotInitialized": "データベースが初期化されていません",
             "ConnectionCreateFailed": "データソースの作成に失敗しました",
-            "NotOrganizationMember": "あなたは組織メンバーではありません",
+            "NotOrganizationMember": "あなたはチームメンバーではありません",
             "NotAdmin": "管理者権限がありません",
             "ConnectionIdentityCreateFailed": "データソース ID 情報の作成に失敗しました",
             "ConnectionIdentityUpdateFailed": "データソース ID 情報の更新に失敗しました: レコードが見つからないか、権限が不足しています",
@@ -4444,7 +4442,7 @@
             "LinearVerifyKey": "API Key を検証して保存",
             "LinearUpdateApiKey": "API Key を更新",
             "LinearKeySaved": "API Key を検証して保存しました。",
-            "LinearSharedKeyNotice": "この Key は同じ Dory 組織内で、この Linear ワークスペースに接続するすべてのナレッジで共有されます。更新すると関連する接続が直ちに再同期されます。",
+            "LinearSharedKeyNotice": "この Key は同じ Dory チーム内で、この Linear ワークスペースに接続するすべてのナレッジで共有されます。更新すると関連する接続が直ちに再同期されます。",
             "LinearHourlySync": "毎時同期",
             "LinearTitle": "Linear に接続",
             "LinearDescription": "Linear API Key を入力し、プロジェクトを選択して毎時同期します。",
@@ -4562,8 +4560,29 @@
         },
         "VerifiedQueryCount": "検証済みクエリ {count} 件"
     },
+    "TeamNavigation": {
+        "SingleTeamHint": "作成または参加したチームがここに表示されます。",
+        "CreateHint": "メンバーを招待してワークスペースを共有できます。",
+        "SwitchFailed": "チームを切り替えられませんでした。",
+        "SearchPlaceholder": "チーム…",
+        "Name": "チーム名",
+        "Creating": "作成中…",
+        "CreateFailed": "チームを作成できませんでした。もう一度お試しください。",
+        "Search": "チームを検索",
+        "ShowSources": "{name}のデータソースを表示",
+        "NoSourceAccess": "このチームのデータソースを閲覧する権限がありません。",
+        "Invitations": "チームへの招待",
+        "CheckEmail": "メールアドレスを確認するか、メールの招待リンクを開いてください。",
+        "InvalidInvitation": "このアカウントではこの招待を利用できません。",
+        "NoInvitations": "保留中の招待はありません。",
+        "InviteAs": "{role}として{organization}に参加します。",
+        "Accept": "招待を受ける",
+        "Decline": "辞退",
+        "Create": "チームを作成"
+    },
     "AppSidebar": {
-        "OrganizationSettings": "組織設定",
+        "SwitchWorkspace": "チームを切り替え",
+        "SwitchOrganization": "チーム",
         "DataSources": "データソース",
         "Knowledge": "ナレッジ",
         "Artifacts": "成果物",
@@ -4593,8 +4612,8 @@
         "StarNotificationDescription": "GitHub でスターを付けて、このプロジェクトを広めてください。",
         "StarNotificationAction": "GitHub でスター",
         "DismissStarNotification": "GitHub スター案内を閉じる",
-        "Organization": "組織",
-        "OrganizationSetting": "組織設定",
+        "Organization": "チーム",
+        "OrganizationSetting": "チーム設定",
         "QueryAudit": "クエリ監査",
         "LogOut": "ログアウト",
         "Update": "更新",
@@ -4748,7 +4767,7 @@
             "FileDescription": "この {format} ファイルはワークスペースの保持期間中利用できます。",
             "Renamed": "Artifact の名前を変更しました。",
             "ChartSaved": "チャートを Artifacts に保存しました。",
-            "ShareCopied": "組織内リンクをコピーしました。",
+            "ShareCopied": "チーム内リンクをコピーしました。",
             "AgentTaskCopied": "外部 Agent 用タスクをコピーしました。",
             "MoreActions": "その他の操作",
             "Delete": "削除",
@@ -5146,13 +5165,14 @@
     },
     "OrganizationSettings": {
         "Management": {
-            "Changed": "この組織に切り替えてください。",
+            "Changed": "このチームに切り替えてください。",
             "People": "メンバー",
             "Roles": "ロール",
             "BuiltinRoles": {
                 "owner": "所有者",
                 "admin": "管理者",
                 "member": "メンバー",
+                "dataAnalyst": "データアナリスト",
                 "viewer": "閲覧者"
             },
             "RoleType": "種類",
@@ -5183,12 +5203,57 @@
             "Expired": "期限切れ",
             "Resend": "再送",
             "Revoke": "取り消す",
-            "Leave": "組織から退出",
-            "ConfirmChange": "この変更を組織に適用しますか？",
+            "Leave": "チームから退出",
+            "ConfirmChange": "この変更をチームに適用しますか？",
             "Cancel": "キャンセル",
             "Confirm": "確認",
+            "Features": {
+                "BrowseAndSave": "閲覧とクエリ保存",
+                "Unavailable": "この機能へのアクセス権がありません。",
+                "GoHome": "ワークスペースへ",
+                "Loading": "読み込み中",
+                "Sources": "データソース",
+                "SQL": "SQL コンソール",
+                "Work": "作業",
+                "Reports": "レポート",
+                "Knowledge": "ナレッジベース",
+                "Import": "データのインポート",
+                "Export": "データのエクスポート",
+                "Compare": "スキーマ比較",
+                "Artifacts": "成果物",
+                "History": "エージェントの実行履歴",
+                "Monitoring": "モニタリング",
+                "Audit": "チーム監査",
+                "DbAccounts": "DB アカウント管理",
+                "OrgProfile": "チーム情報",
+                "Members": "メンバー",
+                "Invites": "招待",
+                "AI": "AI の設定",
+                "Roles": "ロール管理",
+                "Transfer": "所有権の移譲",
+                "DeleteOrg": "チームの削除",
+                "Billing": "請求管理",
+                "Allowed": "許可",
+                "None": "アクセスなし",
+                "Custom": "カスタム権限",
+                "List": "接続一覧を表示",
+                "Browse": "テーブルとデータを閲覧",
+                "Manage": "管理",
+                "Query": "読み取り専用クエリ",
+                "ChangeData": "SQL の読み書き",
+                "View": "閲覧",
+                "Collaborate": "作業の作成と実行",
+                "Edit": "作成と編集",
+                "More": "その他の機能",
+                "Team": "チーム設定"
+            },
             "Resources": {
-                "organization": "組織",
+                "work": "作業",
+                "report": "レポート",
+                "artifact": "成果物",
+                "comparison": "スキーマ比較",
+                "runHistory": "エージェントの実行履歴",
+                "organization": "チーム",
                 "member": "メンバー",
                 "invitation": "招待",
                 "ac": "ロール管理",
@@ -5200,12 +5265,13 @@
                 "imports": "インポート",
                 "exports": "エクスポート",
                 "monitoring": "モニタリング",
-                "audit": "組織監査",
+                "audit": "チーム監査",
                 "databaseAccounts": "データベースアカウント",
                 "aiSettings": "AI 設定",
                 "billing": "請求"
             },
             "Actions": {
+                "organize": "フォルダーとコネクターを整理",
                 "read": "読み取り",
                 "write": "書き込み",
                 "update": "更新",
@@ -5217,8 +5283,8 @@
                 "manage": "管理"
             }
         },
-        "Title": "組織設定",
-        "Description": "組織の詳細とアクセス権を管理します。",
+        "Title": "チーム設定",
+        "Description": "チームの詳細とアクセス権を管理します。",
         "Nav": {
             "Organization": "一般",
             "Members": "メンバー",
@@ -5228,19 +5294,19 @@
         },
         "Organization": {
             "CardTitle": "詳細",
-            "CardDescription": "組織 URL に使われる公開名とスラッグを更新します。",
+            "CardDescription": "チーム URL に使われる公開名とスラッグを更新します。",
             "Fields": {
                 "Name": "名前",
                 "Slug": "スラッグ",
-                "OrganizationId": "組織 ID"
+                "OrganizationId": "チーム ID"
             },
             "Loading": "読み込み中...",
             "Saving": "保存中...",
             "SaveChanges": "変更を保存",
-            "ReadOnlyHint": "現在のロールでは組織設定を更新できません。",
+            "ReadOnlyHint": "現在のロールではチーム設定を更新できません。",
             "Toasts": {
-                "Updated": "組織を更新しました",
-                "UpdateFailed": "組織の更新に失敗しました"
+                "Updated": "チームを更新しました",
+                "UpdateFailed": "チームの更新に失敗しました"
             },
             "Errors": {
                 "SlugRequired": "スラッグは必須です",
@@ -5249,7 +5315,7 @@
         },
         "Members": {
             "Title": "メンバー",
-            "Description": "この組織にアクセスできるメンバーを表示します。",
+            "Description": "このチームにアクセスできるメンバーを表示します。",
             "LoadFailed": "メンバーの読み込みに失敗しました。",
             "Empty": "メンバーが見つかりません。",
             "Table": {
@@ -5261,46 +5327,46 @@
         },
         "QueryAudit": {
             "Title": "Query Audit",
-            "Description": "この組織の SQL クエリ監査レコード。"
+            "Description": "このチームの SQL クエリ監査レコード。"
         },
         "Ai": {
             "Title": "AI 設定",
-            "Description": "この組織で利用できる AI モデルとプロバイダーを設定します。",
+            "Description": "このチームで利用できる AI モデルとプロバイダーを設定します。",
             "Loading": "AI 設定を読み込んでいます...",
             "LoadFailed": "AI 設定を読み込めませんでした。",
             "Saving": "保存中...",
             "Deleting": "削除中...",
             "Testing": "テスト中...",
-            "ReadOnlyHint": "現在のロールでは組織の AI プロバイダーを更新できません。",
+            "ReadOnlyHint": "現在のロールではチームの AI プロバイダーを更新できません。",
             "Providers": {
                 "Title": "AI モデル",
-                "Description": "この組織で利用できる AI サービスとモデルを管理します。",
+                "Description": "このチームで利用できる AI サービスとモデルを管理します。",
                 "CurrentDefault": "現在のデフォルト"
             },
             "Groups": {
                 "SystemTitle": "Dory AI",
-                "SystemDescription": "現在の Dory デプロイで設定されたデフォルトの AI サービスです。組織側の設定は不要です。",
+                "SystemDescription": "現在の Dory デプロイで設定されたデフォルトの AI サービスです。チーム側の設定は不要です。",
                 "OrganizationTitle": "カスタム AI",
                 "OrganizationDescription": "OpenAI、Claude、OpenAI API 互換モデルなど、自分の AI サービスを接続します。",
                 "OrganizationLockedProTitle": "Pro にアップグレードするとカスタム AI を追加できます",
                 "OrganizationLockedEnterpriseTitle": "Enterprise Edition でカスタム AI を追加できます",
-                "OrganizationLockedDescription": "自分の API キーを使って、この組織専用のモデルを設定できます。",
+                "OrganizationLockedDescription": "自分の API キーを使って、このチーム専用のモデルを設定できます。",
                 "OrganizationEmptyTitle": "カスタム AI はまだありません",
-                "OrganizationEmptyDescription": "自分の API キーとモデルを追加すると、この組織で Dory AI を上書きできます。"
+                "OrganizationEmptyDescription": "自分の API キーとモデルを追加すると、このチームで Dory AI を上書きできます。"
             },
             "SystemProvider": {
                 "Label": "Dory AI",
                 "Meta": "Dory AI",
                 "Description": "現在の Dory デプロイで設定されたデフォルトの AI モデルです。",
-                "ActiveDescription": "この組織が現在使用しているデフォルトモデルです。",
-                "EnvironmentDescription": "現在の Dory デプロイによって管理されます。組織側の設定は不要です。",
+                "ActiveDescription": "このチームが現在使用しているデフォルトモデルです。",
+                "EnvironmentDescription": "現在の Dory デプロイによって管理されます。チーム側の設定は不要です。",
                 "OssReadOnly": "Dory によって管理されています。"
             },
             "OrganizationProvider": {
                 "Label": "カスタム AI",
                 "Meta": "カスタム AI",
                 "Description": "自分の API キーとモデルを使用します。",
-                "ActiveDescription": "この組織が現在使用しているカスタムモデルです。"
+                "ActiveDescription": "このチームが現在使用しているカスタムモデルです。"
             },
             "Badges": {
                 "Default": "デフォルト",
@@ -5323,13 +5389,13 @@
             "Upgrade": {
                 "EnterpriseTitle": "カスタム AI は Enterprise Edition で利用できます。",
                 "ProTitle": "カスタム AI は Dory Pro で利用できます。",
-                "Description": "組織ごとに自分の API キーとモデルを使用できます。",
-                "EnterpriseDescription": "Enterprise Edition では、この組織向けにカスタム AI を設定できます。Dory AI は引き続きデフォルトで利用できます。",
-                "ProDescription": "アップグレードすると、この組織向けにカスタム AI を設定できます。Dory AI は引き続きデフォルトで利用できます。"
+                "Description": "チームごとに自分の API キーとモデルを使用できます。",
+                "EnterpriseDescription": "Enterprise Edition では、このチーム向けにカスタム AI を設定できます。Dory AI は引き続きデフォルトで利用できます。",
+                "ProDescription": "アップグレードすると、このチーム向けにカスタム AI を設定できます。Dory AI は引き続きデフォルトで利用できます。"
             },
             "Form": {
                 "AddTitle": "カスタム AI を追加",
-                "AddDescription": "この組織に自分の AI サービスを接続します。",
+                "AddDescription": "このチームに自分の AI サービスを接続します。",
                 "ApiKeyStorageInstance": "API キーはこの Dory インスタンスに安全に保存されます。",
                 "ApiKeyStorageDesktop": "API キーはこのデバイスにローカル保存されます。",
                 "EditTitle": "カスタム AI を編集",
@@ -5337,7 +5403,7 @@
             },
             "DeleteDialog": {
                 "Title": "カスタム AI を削除しますか？",
-                "Description": "{provider} はこの組織から完全に削除されます。AI 機能は次に利用可能なデフォルトへフォールバックします。"
+                "Description": "{provider} はこのチームから完全に削除されます。AI 機能は次に利用可能なデフォルトへフォールバックします。"
             },
             "Fields": {
                 "Provider": "AI サービス",
@@ -5382,14 +5448,14 @@
                 "Title": "Dory AI",
                 "Description": "現在の Dory デプロイで設定されたデフォルトの AI サービスです。",
                 "ModelDescription": "Dory が提供するデフォルトの AI モデルです。",
-                "ActiveModelDescription": "この組織が現在使用しているデフォルトモデルです。",
+                "ActiveModelDescription": "このチームが現在使用しているデフォルトモデルです。",
                 "UnavailableDescription": "Dory AI は一時的に利用できません。"
             },
             "AdminAi": {
                 "Title": "システム管理者提供",
                 "Description": "このデプロイ向けにシステム管理者が設定したデフォルトの AI サービスです。",
                 "ModelDescription": "システム管理者が提供するデフォルトの AI モデルです。",
-                "ActiveModelDescription": "この組織が現在使用しているデフォルトモデルです。",
+                "ActiveModelDescription": "このチームが現在使用しているデフォルトモデルです。",
                 "UnavailableDescription": "システム管理者に AI 設定の完了を依頼してください。"
             },
             "LocalAi": {
@@ -5432,8 +5498,8 @@
         },
         "Billing": {
             "Title": "プランとサブスクリプション",
-            "Description": "現在の組織プランと請求オプションを確認します。",
-            "UnavailableDescription": "組織の請求情報を読み込めません。",
+            "Description": "現在のチームプランと請求オプションを確認します。",
+            "UnavailableDescription": "チームの請求情報を読み込めません。",
             "CurrentPlan": "現在のプラン",
             "Loading": "読み込み中...",
             "LoadingBillingStatus": "請求状況を読み込み中...",
@@ -5488,19 +5554,19 @@
             },
             "Status": {
                 "CancelAtPeriodEnd": "Pro は {date} まで有効です。現在の請求期間の終了時にキャンセルされます。",
-                "NoSubscription": "この組織には有料サブスクリプションがありません。",
-                "Canceled": "有料サブスクリプションはキャンセルされました。組織は Hobby のままです。",
-                "Inactive": "最後の有料サブスクリプションはアクティブではありません。Stripe が有効またはトライアル中の Pro を報告するまで、組織は Hobby のままです。",
+                "NoSubscription": "このチームには有料サブスクリプションがありません。",
+                "Canceled": "有料サブスクリプションはキャンセルされました。チームは Hobby のままです。",
+                "Inactive": "最後の有料サブスクリプションはアクティブではありません。Stripe が有効またはトライアル中の Pro を報告するまで、チームは Hobby のままです。",
                 "Reported": "Stripe が最新のサブスクリプション状態を {status} と報告しています。"
             },
             "Errors": {
-                "OrganizationNotFound": "組織が見つかりません",
+                "OrganizationNotFound": "チームが見つかりません",
                 "CheckoutFailed": "チェックアウトの開始に失敗しました",
                 "NoManageableSubscription": "管理可能なサブスクリプションが見つかりません",
                 "PortalFailed": "請求ポータルを開けませんでした",
                 "LoadBillingFailed": "請求状況の読み込みに失敗しました。",
-                "LoadOrganizationFailed": "組織情報の読み込みに失敗しました。",
-                "UnresolvedFromUrl": "この URL から現在の組織を解決できませんでした。"
+                "LoadOrganizationFailed": "チーム情報の読み込みに失敗しました。",
+                "UnresolvedFromUrl": "この URL から現在のチームを解決できませんでした。"
             }
         }
     },

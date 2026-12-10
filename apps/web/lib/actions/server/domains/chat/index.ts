@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { chartPresentationSchema } from '@/lib/charts/schema';
 
 import { defineWebAction } from '../../define-web-action';
-import { writeWorkspace } from '../../policies';
+import { writeWork } from '../../policies';
 
 export const chatChartUpdateAction = defineWebAction({
     id: 'chat.chart.update',
@@ -12,7 +12,7 @@ export const chatChartUpdateAction = defineWebAction({
     risk: 'low',
     desktopAuth: 'local-workspace',
     actors: ['user'],
-    permissions: writeWorkspace,
+    permissions: writeWork,
     inputSchema: z
         .object({
             sessionId: z.string().min(1),

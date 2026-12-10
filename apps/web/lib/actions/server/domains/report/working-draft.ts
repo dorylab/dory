@@ -14,7 +14,7 @@ import { applyWorkingResult, changeReportDraft, initialWorkingState, materialize
 
 import { attachmentReadAccess } from '../../attachment-access';
 import { defineWebAction } from '../../define-web-action';
-import { readWorkspace, writeWorkspace } from '../../policies';
+import { readReport, writeReport } from '../../policies';
 import type { WebActionServices } from '../../types';
 
 const referenceSchema = z.object({
@@ -71,7 +71,7 @@ const context = defineWebAction({
     risk: 'read',
     inputSchema: referenceSchema,
     outputSchema: z.custom<ReportAnalysisContext>(),
-    permissions: readWorkspace,
+    permissions: readReport,
     scopes: ['query:read'],
     actors: ['user'],
     handler: async (ctx, reference) => {
@@ -119,7 +119,7 @@ const save = defineWebAction({
     kind: 'command',
     risk: 'write',
     requiresConfirmation: false,
-    permissions: writeWorkspace,
+    permissions: writeReport,
     scopes: ['query:write'],
     actors: ['user'],
     inputSchema: editSchema.extend({
@@ -224,7 +224,7 @@ const apply = defineWebAction({
     kind: 'command',
     risk: 'write',
     requiresConfirmation: false,
-    permissions: writeWorkspace,
+    permissions: writeReport,
     scopes: ['query:write'],
     actors: ['user'],
     inputSchema: editSchema.extend({
@@ -329,7 +329,7 @@ const saveVersion = defineWebAction({
     kind: 'command',
     risk: 'write',
     requiresConfirmation: false,
-    permissions: writeWorkspace,
+    permissions: writeReport,
     scopes: ['query:write'],
     actors: ['user'],
     inputSchema: editSchema.extend({ requestId: z.string().uuid() }),

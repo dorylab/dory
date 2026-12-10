@@ -10,7 +10,7 @@ import { loadReportEvidence, optionalArtifact, reportWorkspaceContext } from '@/
 
 import { defineWebAction } from '../../define-web-action';
 import { actionOperationContext } from '../../operation-context';
-import { readWorkspace, writeWorkspace } from '../../policies';
+import { readReport, writeReport } from '../../policies';
 import type { WebActionServices } from '../../types';
 import { executeSqlActionStream } from '../query/execute-operation';
 import { reportEvidenceActions } from './evidence-viewer';
@@ -36,7 +36,7 @@ const contextAction = defineWebAction({
     risk: 'read',
     inputSchema: reportEvidenceReferenceSchema,
     outputSchema: z.custom<ReportWorkspaceContext>(),
-    permissions: readWorkspace,
+    permissions: readReport,
     scopes: ['query:read'],
     actors: ['user'],
     handler: reportWorkspaceContext,
@@ -52,7 +52,7 @@ const sourceAction = defineWebAction({
         schema: z.string().nullable().optional(),
     }),
     outputSchema: z.custom<ReportWorkspaceSourceInfo>(),
-    permissions: readWorkspace,
+    permissions: readReport,
     scopes: ['query:read'],
     actors: ['user'],
     handler: async (ctx, reference): Promise<ReportWorkspaceSourceInfo> => {
@@ -80,6 +80,7 @@ const sourceAction = defineWebAction({
                 return { available: false, reason: error instanceof Error ? error.message : 'Database connection unavailable.', tables: [] };
             }
         }
+        if (!ctx.access.permissions.data?.read) return { source, available, reason, tables: [] };
         try {
             const tables = await prepareReportAttachments(ctx.services.db, owner(ctx), evidence.attachmentSource!, ctx.services.req?.signal);
             return { available, reason, tables: tables.map(({ name, filename, columns }) => ({ name, filename, columns })) };
@@ -95,7 +96,7 @@ const detailsAction = defineWebAction({
     risk: 'read',
     inputSchema: reportEvidenceReferenceSchema,
     outputSchema: z.object({ artifact: z.unknown().nullable(), reports: z.array(z.object({ id: z.string(), title: z.string() })) }),
-    permissions: readWorkspace,
+    permissions: readReport,
     scopes: ['query:read'],
     actors: ['user'],
     handler: async (ctx, reference) => {
@@ -123,12 +124,12 @@ const executeAction = defineWebAction({
         tabId: z.string().optional(),
     }),
     outputSchema: z.custom<ReportWorkspaceResult>(),
-    permissions: writeWorkspace,
+    permissions: writeReport,
     scopes: ['query:write'],
     actors: ['user'],
     audit: { sourceByActor: { user: 'user_sql_console' }, allowInputFields: ['documentId', 'artifactId', 'revision', 'snapshotId', 'requestId'] },
     handler: async (ctx, input): Promise<ReportWorkspaceResult> => {
-        if (input.workingDraft && !ctx.access.permissions.workspace.write) throw new DatabaseError('Workspace edit access required.', 403);
+        if (input.workingDraft && !ctx.access.permissions.report?.write) throw new DatabaseError('Workspace edit access required.', 403);
         const { source, evidence } = await resolveWorkspaceSource(ctx, input);
         if (source.kind === 'unavailable') throw new DatabaseError(source.reason, 409);
         const sessionId = randomUUID();
@@ -264,7 +265,7 @@ const importResultAction = defineWebAction({
     requiresConfirmation: false,
     inputSchema: z.object({ documentId: z.string(), baseRevision: z.number().int().positive(), tabId: z.string(), resultSetId: z.string() }),
     outputSchema: z.unknown(),
-    permissions: writeWorkspace,
+    permissions: writeReport,
     scopes: ['query:write'],
     actors: ['user'],
     handler: async (ctx, input) => {

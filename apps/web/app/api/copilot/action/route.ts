@@ -9,7 +9,7 @@ import { translate } from '@dory/i18n/translate';
 import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { isLocalMissingAiEnvError } from '@/lib/ai/execution/route-dispatch';
 
-export const POST = withOrganizationPermission('workspace.write', async ({ req, organizationId, userId }) => {
+export const POST = withOrganizationPermission('work.write', async ({ req, organizationId, userId }) => {
     const locale = await getServerLocale();
     try {
         const body = (await req.json()) as { intent?: ActionIntent; input?: CopilotFixInput; model?: string | null };

@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import { executeActionClient } from '@/lib/actions/client';
 import { Checkbox } from '@/registry/new-york-v4/ui/checkbox';
 import { Input } from '@/registry/new-york-v4/ui/input';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 export function KnowledgeBaseCheckboxes({
     models,
@@ -74,7 +75,7 @@ export function QueryKnowledgeTarget({ target, disabled }: { target: ReturnType<
                 <fieldset className="space-y-2 border-t pt-2" disabled={disabled}>
                     <legend className="text-sm font-medium">{tQueries('Memberships')}</legend>
                     {target.models.isPending ? (
-                        <p className="text-sm text-muted-foreground">{t('LoadingDomains')}</p>
+                        <DelayedLoader label={t('LoadingDomains')} />
                     ) : target.models.isError ? (
                         <p className="text-sm text-destructive" role="alert">
                             {target.models.error.message}

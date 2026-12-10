@@ -36,7 +36,7 @@ function serializeSession(session: ChatSessionRecord) {
 /**
  * POST /api/chat/session/copilot
  */
-export const POST = withOrganizationPermission('workspace.write', async ({ req, db, session, userId, organizationId }) => {
+export const POST = withOrganizationPermission('work.write', async ({ req, db, session, userId, organizationId }) => {
     const locale = await getApiLocale();
     let payload: any = null;
     try {
@@ -115,7 +115,7 @@ export const POST = withOrganizationPermission('workspace.write', async ({ req, 
 /**
  * GET /api/chat/session/copilot?tabId=...
  */
-export const GET = withOrganizationPermission('workspace.read', async ({ req, db, session, userId, organizationId }) => {
+export const GET = withOrganizationPermission('work.read', async ({ req, db, session, userId, organizationId }) => {
     const locale = await getApiLocale();
     const { searchParams } = new URL(req.url);
     const tabId = (searchParams.get('tabId') ?? '').trim();

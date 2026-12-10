@@ -5,11 +5,12 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
 
 import type { ClickHouseRole } from '@dory/shared/types/privileges';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import {
     fetchClickHouseRole,
     fetchPrivilegeTargets,
@@ -473,7 +474,7 @@ export default function RolePrivilegesPage() {
             ) : isLoading ? (
                 <Card className="flex-1">
                     <CardContent className="flex h-full items-center justify-center text-muted-foreground">
-                        <Loader2 className="mr-2 size-4 animate-spin" /> {t('RolePage.Loading')}
+                        <DelayedLoader label={t('RolePage.Loading')} />
                     </CardContent>
                 </Card>
             ) : hasError || !role ? (

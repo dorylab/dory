@@ -80,7 +80,7 @@ async function ensureDefaultOrganization(auth: any, db: PostgresDBClient, userId
         return existingOrganizationId;
     }
 
-    const defaults = await buildDefaultOrganizationValues(userId, email);
+    const defaults = buildDefaultOrganizationValues(userId, email, deriveInitUserName(email));
     const organization = await createProvisionedOrganization({
         auth,
         userId,

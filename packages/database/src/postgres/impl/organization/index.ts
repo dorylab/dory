@@ -159,6 +159,15 @@ export class PostgresOrganizationsRepository {
         return this.db.select().from(invitation).where(eq(invitation.organizationId, organizationId)).orderBy(invitation.createdAt, invitation.id);
     }
 
+    async hasPendingInvitationForEmail(email: string) {
+        const [match] = await this.db
+            .select({ id: invitation.id })
+            .from(invitation)
+            .where(and(eq(invitation.email, email.trim().toLowerCase()), eq(invitation.status, 'pending'), gt(invitation.expiresAt, new Date())))
+            .limit(1);
+        return Boolean(match);
+    }
+
     async pendingInvitation(organizationId: string, email: string) {
         const [row] = await this.db
             .select()

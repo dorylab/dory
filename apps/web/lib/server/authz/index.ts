@@ -1,5 +1,5 @@
 import { shouldProxyAuthRequest } from '@/lib/auth/auth-proxy';
-import { resolveDesktopOrganizationAccess } from './authz.desktop';
+import { resolveDesktopDirectoryAccess, resolveDesktopOrganizationAccess } from './authz.desktop';
 import { resolveLocalOrganizationAccess } from './authz.local';
 import type { OrganizationAccess } from './types';
 
@@ -10,12 +10,16 @@ export function resolveOrganizationAccess(organizationId: string, userId: string
     return shouldProxyAuthRequest() ? resolveDesktopOrganizationAccess(organizationId, userId) : resolveLocalOrganizationAccess(organizationId, userId);
 }
 
-export function canReadWorkspace(access: Pick<OrganizationAccess, 'isMember' | 'permissions'> | null): boolean {
-    return Boolean(access?.isMember && access.permissions.workspace.read);
+export function resolveOrganizationDirectoryAccess(organizationId: string, userId: string) {
+    return shouldProxyAuthRequest() ? resolveDesktopDirectoryAccess(organizationId, userId) : resolveLocalOrganizationAccess(organizationId, userId);
 }
 
-export function canWriteWorkspace(access: Pick<OrganizationAccess, 'isMember' | 'permissions'> | null): boolean {
-    return Boolean(access?.isMember && access.permissions.workspace.write);
+export function canReadWork(access: Pick<OrganizationAccess, 'isMember' | 'permissions'> | null): boolean {
+    return Boolean(access?.isMember && access.permissions.work?.read);
+}
+
+export function canWriteReport(access: Pick<OrganizationAccess, 'isMember' | 'permissions'> | null): boolean {
+    return Boolean(access?.isMember && access.permissions.report?.write);
 }
 
 export function canManageConnections(access: Pick<OrganizationAccess, 'isMember' | 'permissions'> | null): boolean {

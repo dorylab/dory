@@ -9,7 +9,7 @@ import { isAiQuotaExceededError, toAiQuotaExceededResponse } from '@/lib/ai/usag
 
 export const runtime = 'nodejs';
 
-export const POST = withOrganizationPermission('workspace.write', async ({ req, db, organizationId, userId }) => {
+export const POST = withOrganizationPermission('work.write', async ({ req, db, organizationId, userId }) => {
     try {
         const body = (await req.json()) as {
             instructions?: string;

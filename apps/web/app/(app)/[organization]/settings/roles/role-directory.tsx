@@ -4,11 +4,11 @@ import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Plus } from 'lucide-react';
 
-import { isBuiltinRole, organizationStatements, validCustomGrants, validRoleKey, type OrganizationGrants, type OrganizationPermissionMap } from '@dory/shared/types/organization';
+import { isBuiltinRole, validRoleKey, type OrganizationGrants, type OrganizationPermissionMap } from '@dory/shared/types/organization';
 import { organizationManagement as api, type RoleOption } from '@/lib/organization/api';
 import { useOrganizationRoleLabel } from '@/lib/organization/use-role-label';
 import { Button } from '@/registry/new-york-v4/ui/button';
-import { Checkbox } from '@/registry/new-york-v4/ui/checkbox';
+import { RoleFeatures } from './role-features';
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/registry/new-york-v4/ui/dialog';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Label } from '@/registry/new-york-v4/ui/label';
@@ -80,28 +80,7 @@ function RoleDialog({ role, org, permissions, busy, error, resetError, run }: Ro
                                 <Input id="new-role-key" value={key} required disabled={busy} onChange={e => setKey(e.target.value)} />
                             </div>
                         )}
-                        <div className="divide-y rounded-md border px-3">
-                            {Object.entries(organizationStatements).map(([resource, actions]) => {
-                                const current: readonly string[] = grants[resource as keyof OrganizationGrants] ?? [];
-                                return (
-                                    <fieldset key={resource} className="flex flex-wrap gap-3 py-3">
-                                        <legend className="float-left me-3 min-w-28 text-sm font-medium">{t('Resources.' + resource)}</legend>
-                                        {actions.map(action => (
-                                            <label key={action} className="flex items-center gap-2 text-sm">
-                                                <Checkbox
-                                                    checked={current.includes(action)}
-                                                    disabled={!editable || busy || !validCustomGrants({ [resource]: [action] })}
-                                                    onCheckedChange={checked =>
-                                                        setGrants({ ...grants, [resource]: checked ? [...current, action] : current.filter(a => a !== action) })
-                                                    }
-                                                />
-                                                {t('Actions.' + action)}
-                                            </label>
-                                        ))}
-                                    </fieldset>
-                                );
-                            })}
-                        </div>
+                        <RoleFeatures grants={grants} permissions={permissions} onChange={setGrants} readOnly={!editable} builtin={Boolean(role?.builtin)} busy={busy} />
                         {role && !role.builtin && <p className="text-sm text-muted-foreground">{t('RoleUsage')}</p>}
                     </div>
                     {error && (

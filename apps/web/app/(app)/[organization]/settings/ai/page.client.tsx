@@ -1,5 +1,6 @@
 'use client';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { WorkModelSettings } from './work-model-settings';
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -8,7 +9,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { Bot, Check, CircleCheck, CircleHelp, Copy, Cpu, ExternalLink, FlaskConical, KeyRound, Loader2, LockKeyhole, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { Bot, Check, CircleCheck, CircleHelp, Copy, Cpu, ExternalLink, FlaskConical, KeyRound, LockKeyhole, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { CopyButton } from '@/components/@dory/ui/copy-button';
 import { Alert, AlertDescription } from '@/registry/new-york-v4/ui/alert';
 import {
@@ -1325,7 +1326,7 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
 
                     <DialogFooter className="sm:justify-between">
                         <Button variant="outline" onClick={testForm} disabled={!canManageProviders || isFormBusy}>
-                            {isTestingProvider ? <Loader2 className="size-4 animate-spin" /> : <FlaskConical className="size-4" />}
+                            {isTestingProvider ? <DelayedLoader variant="inline" /> : <FlaskConical className="size-4" />}
                             {isTestingProvider ? t('Testing') : t('Actions.TestProvider')}
                         </Button>
                         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -1333,7 +1334,7 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
                                 {t('Actions.Cancel')}
                             </Button>
                             <Button onClick={saveForm} disabled={!canManageProviders || isFormBusy}>
-                                {isSaving ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />}
+                                {isSaving ? <DelayedLoader variant="inline" /> : <KeyRound className="size-4" />}
                                 {isSaving ? t('Saving') : formMode?.type === 'edit' ? t('Actions.SaveChanges') : t('Actions.AddProvider')}
                             </Button>
                         </div>
@@ -1411,7 +1412,7 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
                             }}
                             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                         >
-                            {deleteMutation.isPending ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                            {deleteMutation.isPending ? <DelayedLoader variant="inline" /> : <Trash2 className="size-4" />}
                             {deleteMutation.isPending ? t('Deleting') : t('Actions.Delete')}
                         </AlertDialogAction>
                     </AlertDialogFooter>

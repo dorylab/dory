@@ -1,4 +1,5 @@
 'use client';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { AddVerifiedQueryDialog } from '@/components/knowledge/add-verified-query-dialog';
 import { EditSavedQueryDialog } from '@/components/knowledge/edit-saved-query-dialog';
@@ -26,7 +27,7 @@ import { Textarea } from '@/registry/new-york-v4/ui/textarea';
 import type { ConnectionListItem } from '@dory/shared/types/connections';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { IconFileTypeSql } from '@tabler/icons-react';
-import { ArrowRight, BookOpen, FileText, LibraryBig, Loader2, MoreHorizontal, Plus, RotateCw, Trash2, UserRound } from 'lucide-react';
+import { ArrowRight, BookOpen, FileText, LibraryBig, MoreHorizontal, Plus, RotateCw, Trash2, UserRound } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { parseAsString, useQueryState } from 'nuqs';
 import { toast } from 'sonner';
@@ -324,7 +325,7 @@ function KnowledgeLanding({ organizationSlug, navigation }: { organizationSlug: 
         enabled: !models.length && navigation.canWrite,
         queryFn: () => executeActionClient<{ connections: ConnectionListItem[] }>('connection.list', {}, { organizationId: organization }),
     });
-    if (models.length) return <p className="p-6 text-sm text-muted-foreground">{t('LoadingModel')}</p>;
+    if (models.length) return <DelayedLoader variant="skeleton" className="p-6" label={t('LoadingModel')} />;
     const sources = connections.data?.connections;
     const canCreate = navigation.canWrite && Boolean(sources?.length);
     const openCreate = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -366,10 +367,7 @@ function KnowledgeLanding({ organizationSlug, navigation }: { organizationSlug: 
         );
     } else if (navigation.canWrite) {
         nextStep = (
-            <p role="status" className="flex min-h-9 items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 aria-hidden="true" className="size-4 motion-safe:animate-spin" />
-                {t('Landing.LoadingSources')}
-            </p>
+            <DelayedLoader variant="skeleton" className="min-h-9 p-4" label={t('Landing.LoadingSources')} />
         );
     }
     return (
@@ -520,7 +518,7 @@ function KnowledgeModelDetail({ organizationSlug, knowledgeModelId, navigation }
         onSuccess: (tab, query) =>
             router.push(`/${encodeURIComponent(organizationSlug)}/${encodeURIComponent(query.sourceConnectionId)}/sql-console?tabId=${encodeURIComponent(tab.tabId)}`),
     });
-    if (modelQuery.isLoading) return <div className="p-8 text-sm text-muted-foreground">{t('LoadingModel')}</div>;
+    if (modelQuery.isLoading) return <DelayedLoader variant="skeleton" className="p-8" label={t('LoadingModel')} />;
     if (!modelQuery.data) return <div className="p-8 text-sm text-destructive">{t('ModelNotFound')}</div>;
     const model = modelQuery.data;
     const selectedQuery = queries.data?.queries.find(item => item.id === selectedQueryId);
@@ -632,7 +630,7 @@ function KnowledgeModelDetail({ organizationSlug, knowledgeModelId, navigation }
                             {queries.isError ? (
                                 <p role="alert">{queries.error.message}</p>
                             ) : queries.isPending ? (
-                                <p>{t('LoadingModel')}</p>
+                                <DelayedLoader variant="skeleton" className="p-4" label={t('LoadingModel')} />
                             ) : selectedQueryId && selectedQuery ? (
                                 renderQueryDetail(selectedQuery)
                             ) : filteredQueries?.length ? (
@@ -782,7 +780,7 @@ export function KnowledgePage() {
                 {navigation.error.message}
             </p>
         );
-    if (!navigation.data) return <p className="p-6 text-sm">{t('LoadingModel')}</p>;
+    if (!navigation.data) return <DelayedLoader variant="skeleton" className="p-6" label={t('LoadingModel')} />;
     return params.knowledgeModelId ? (
         <KnowledgeModelDetail key={params.knowledgeModelId} organizationSlug={params.organization} knowledgeModelId={params.knowledgeModelId} navigation={navigation.data} />
     ) : (

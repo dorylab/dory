@@ -5,6 +5,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { LinearLogo } from './linear-logo';
 
 import { executeActionClient } from '@/lib/actions/client';
@@ -135,7 +136,7 @@ export function LinearConnectorDialog({
                     </DialogTitle>
                     <DialogDescription>{t('LinearDescription')}</DialogDescription>
                 </DialogHeader>
-                {setup.isLoading ? <p role="status">{t('Loading')}</p> : null}
+                {setup.isLoading ? <DelayedLoader label={t('Loading')} /> : null}
                 {setup.error ? (
                     <p role="alert" className="text-sm text-destructive">
                         {setup.error.message}
@@ -236,9 +237,7 @@ export function LinearConnectorDialog({
                                 ) : null}
                                 <div className="max-h-56 space-y-2 overflow-auto rounded-md border p-3">
                                     {projects.isLoading ? (
-                                        <p role="status" className="text-sm text-muted-foreground">
-                                            {t('Loading')}
-                                        </p>
+                                        <DelayedLoader label={t('Loading')} />
                                     ) : null}
                                     {projects.error ? (
                                         <p role="alert" className="text-sm text-destructive">

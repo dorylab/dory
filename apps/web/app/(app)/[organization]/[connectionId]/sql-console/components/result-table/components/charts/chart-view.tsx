@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 
 import { ChartConfig } from '@/registry/new-york-v4/ui/chart';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { ChartCanvas } from '@/components/charts/chart-canvas';
 import { ChartControlBar } from './chart-control-bar';
 import { AggregatedChartData, ChartState } from '@/components/charts/chart-shared';
@@ -264,9 +265,7 @@ export function ChartView(props: {
             {!quickControls && chartState.title && <h3 className="px-4 pt-3 text-sm font-semibold">{chartState.title}</h3>}
             {chartState.description && <p className="px-4 text-xs text-muted-foreground">{chartState.description}</p>}
             {props.loading ? (
-                <div role="status" className="m-auto p-4 text-sm text-muted-foreground">
-                    {results('LoadingResults')}
-                </div>
+                <DelayedLoader className="m-auto p-4" label={results('LoadingResults')} />
             ) : (
                 <ChartCanvas
                     options={chartState.options}

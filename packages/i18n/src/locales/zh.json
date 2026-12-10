@@ -190,8 +190,6 @@
             "ResendCooldown": "重发 ({seconds}s)",
             "Resend": "重发验证邮件"
         },
-        "TeamName": "{name}的团队",
-        "TeamDefaultName": "默认",
         "AnonymousWorkspace": {
             "Name": "访客工作区",
             "LinkedName": "导入的访客工作区"
@@ -1199,7 +1197,7 @@
     "Welcome": {
         "Badge": "匿名模式",
         "Title": "先用匿名工作区体验，等需要工作时再登录。",
-        "Description": "无需注册即可直接进入 Dory。我们会先为你创建一个临时工作区，之后登录时保留当前组织和数据。",
+        "Description": "无需注册即可直接进入 Dory。我们会先为你创建一个临时工作区，之后登录时保留当前 Team 和数据。",
         "CardTitle": "立即进入 Dory",
         "CardDescription": "点击一次即可创建匿名账号和默认工作区。",
         "Start": "匿名开始使用",
@@ -1211,7 +1209,7 @@
         "Highlights": {
             "Instant": "第一次使用前不强制注册。",
             "Private": "临时工作区仅绑定当前会话。",
-            "Upgrade": "后续登录也不会丢失当前组织。"
+            "Upgrade": "后续登录也不会丢失当前 Team。"
         },
         "Errors": {
             "StartFailed": "匿名工作区启动失败，请稍后重试。"
@@ -2634,7 +2632,7 @@
         "Errors": {
             "BodyParseFailed": "请求体解析失败",
             "InvalidParams": "参数校验失败",
-            "MissingOrganizationContext": "用户未登录或缺少团队信息",
+            "MissingOrganizationContext": "用户未登录或缺少 Team 信息",
             "InternalError": "服务器内部错误",
             "Unauthorized": "用户未登录",
             "FullAccountRequired": "请先登录后再保存和管理 SQL。"
@@ -2747,7 +2745,7 @@
                     "Description": "检索与用户问题最相关的文档片段，返回若干上下文段落用于回答。"
                 },
                 "ListConnections": {
-                    "Description": "列出当前组织可用的数据源，不返回密钥。"
+                    "Description": "列出当前 Team 可用的数据源，不返回密钥。"
                 },
                 "ListDatabases": {
                     "Description": "列出当前 Dory 数据源中的数据库。"
@@ -2969,7 +2967,7 @@
         "Expires": "过期时间",
         "Scopes": "权限",
         "RequestUnavailable": "这个授权请求不可用。",
-        "MissingOrganization": "请先选择或创建一个组织，再批准 MCP 访问。",
+        "MissingOrganization": "请先选择或创建一个 Team，再批准 MCP 访问。",
         "Approve": "批准",
         "Deny": "拒绝",
         "Approved": "已批准 MCP 访问。你可以回到终端。",
@@ -3415,14 +3413,14 @@
                     "Label": "角色"
                 },
                 "Organization": {
-                    "Label": "组织资料",
-                    "Title": "组织",
+                    "Label": "Team 资料",
+                    "Title": "Team",
                     "Description": "不离开当前工作流即可管理这个工作区。"
                 },
                 "Ai": {
                     "Label": "AI",
                     "Title": "AI 配置",
-                    "Description": "配置当前组织可使用的 AI 模型与 Provider。"
+                    "Description": "配置当前 Team 可使用的 AI 模型与 Provider。"
                 },
                 "Storage": {
                     "Label": "存储",
@@ -3655,7 +3653,7 @@
                 "ServiceDisabled": "Agent 服务账号已禁用，其令牌已撤销。",
                 "ServiceDisableFailed": "禁用 Agent 服务账号失败。",
                 "ServiceConnectionCount": "仅限 {count} 个连接",
-                "ServiceAllConnections": "组织内全部连接",
+                "ServiceAllConnections": "Team 内全部连接",
                 "RotateServiceToken": "轮换令牌",
                 "DisableServiceAccount": "禁用",
                 "ServiceAccountsEmpty": "暂无 Agent 服务账号。",
@@ -3716,7 +3714,7 @@
             "InitFailed": "数据库初始化失败，请检查配置或连接状态",
             "NotInitialized": "数据库未初始化",
             "ConnectionCreateFailed": "创建数据源失败",
-            "NotOrganizationMember": "你不是 Organization 成员",
+            "NotOrganizationMember": "你不是 Team 成员",
             "NotAdmin": "你没有 Admin 权限",
             "ConnectionIdentityCreateFailed": "创建数据源身份失败",
             "ConnectionIdentityUpdateFailed": "更新数据源身份失败，记录不存在或无权限",
@@ -4232,8 +4230,8 @@
             "Description": "把指标定义、业务规则和已验证的 SQL 放在一起，供 Dory 分析数据时参考。",
             "SourceRequired": "创建知识库需要至少一个数据源。",
             "GoToSources": "前往数据源",
-            "SharedTitle": "这里会展示团队共享的知识库",
-            "SharedHint": "可以请有编辑权限的团队成员创建第一个知识库。",
+            "SharedTitle": "这里会展示 Team 共享的知识库",
+            "SharedHint": "可以请有编辑权限的 Team 成员创建第一个知识库。",
             "LoadingSources": "正在加载数据源…",
             "LoadError": "无法加载数据源。",
             "Retry": "重试",
@@ -4450,7 +4448,7 @@
             "LinearVerifyKey": "验证并保存 API Key",
             "LinearUpdateApiKey": "更新 API Key",
             "LinearKeySaved": "API Key 已验证并保存。",
-            "LinearSharedKeyNotice": "同一 Dory 组织中，连接此 Linear workspace 的知识库共用此 Key。替换后，所有关联连接器会立即重新同步。",
+            "LinearSharedKeyNotice": "同一 Dory Team 中，连接此 Linear workspace 的知识库共用此 Key。替换后，所有关联连接器会立即重新同步。",
             "LinearHourlySync": "每小时同步",
             "LinearTitle": "连接 Linear",
             "LinearDescription": "输入 Linear API Key，选择项目后每小时自动同步。",
@@ -4568,8 +4566,29 @@
         },
         "VerifiedQueryCount": "{count} 个已验证查询"
     },
+    "TeamNavigation": {
+        "SingleTeamHint": "你创建或加入的 Team 都会显示在这里。",
+        "CreateHint": "邀请成员，在同一个工作区协作。",
+        "SwitchFailed": "切换 Team 失败。",
+        "SearchPlaceholder": "Teams…",
+        "Name": "Team 名称",
+        "Creating": "正在创建…",
+        "CreateFailed": "创建 Team 失败，请重试。",
+        "Search": "搜索 Teams",
+        "ShowSources": "查看{name}的数据源",
+        "NoSourceAccess": "你在该 Team 的角色没有浏览数据源的权限。",
+        "Invitations": "Team 邀请",
+        "CheckEmail": "请验证邮箱，或打开邮件中的邀请链接继续。",
+        "InvalidInvitation": "此邀请已失效或不属于当前账号。",
+        "NoInvitations": "暂无待接受的邀请。",
+        "InviteAs": "以{role}身份加入{organization}。",
+        "Accept": "接受邀请",
+        "Decline": "拒绝",
+        "Create": "Create Team"
+    },
     "AppSidebar": {
-        "OrganizationSettings": "组织设置",
+        "SwitchWorkspace": "切换 Team",
+        "SwitchOrganization": "Teams",
         "DataSources": "数据源",
         "Knowledge": "知识库",
         "Artifacts": "产物",
@@ -4599,8 +4618,8 @@
         "GitHubDiscussions": "GitHub 讨论区",
         "ReportIssue": "报告问题",
         "X": "X",
-        "Organization": "组织",
-        "OrganizationSetting": "组织设置",
+        "Organization": "Team",
+        "OrganizationSetting": "Team 设置",
         "QueryAudit": "查询审计",
         "LogOut": "退出登录",
         "Update": "更新",
@@ -4754,7 +4773,7 @@
             "FileDescription": "此 {format} 文件将在工作区保留周期内保持可用。",
             "Renamed": "Artifact 已重命名。",
             "ChartSaved": "图表已保存到 Artifacts。",
-            "ShareCopied": "组织内链接已复制。",
+            "ShareCopied": "Team 内链接已复制。",
             "AgentTaskCopied": "外部 Agent 任务已复制。",
             "MoreActions": "更多操作",
             "Delete": "删除",
@@ -5152,13 +5171,14 @@
     },
     "OrganizationSettings": {
         "Management": {
-            "Changed": "请切换到此组织以管理其成员。",
+            "Changed": "请切换到此 Team 以管理其成员。",
             "People": "成员",
             "Roles": "角色",
             "BuiltinRoles": {
                 "owner": "所有者",
                 "admin": "管理员",
                 "member": "成员",
+                "dataAnalyst": "数据分析师",
                 "viewer": "查看者"
             },
             "RoleType": "类型",
@@ -5189,12 +5209,57 @@
             "Expired": "已过期",
             "Resend": "重发",
             "Revoke": "撤销",
-            "Leave": "退出组织",
-            "ConfirmChange": "确认对当前组织执行此操作？",
+            "Leave": "退出 Team",
+            "ConfirmChange": "确认对当前 Team 执行此操作？",
             "Cancel": "取消",
             "Confirm": "确认",
+            "Features": {
+                "BrowseAndSave": "浏览表和数据并管理查询",
+                "Unavailable": "你没有使用此功能的权限。",
+                "GoHome": "返回工作区",
+                "Loading": "加载中",
+                "Sources": "数据源",
+                "SQL": "SQL 控制台",
+                "Work": "工作",
+                "Reports": "报告",
+                "Knowledge": "知识库",
+                "Import": "导入数据",
+                "Export": "导出数据",
+                "Compare": "结构对比",
+                "Artifacts": "产物",
+                "History": "Agent 运行历史",
+                "Monitoring": "监控",
+                "Audit": "Team 审计",
+                "DbAccounts": "管理数据库账号",
+                "OrgProfile": "Team 资料",
+                "Members": "成员",
+                "Invites": "邀请",
+                "AI": "配置 AI",
+                "Roles": "管理角色",
+                "Transfer": "转移所有权",
+                "DeleteOrg": "删除 Team",
+                "Billing": "管理计费",
+                "Allowed": "允许",
+                "None": "无权限",
+                "Custom": "自定义权限",
+                "List": "查看连接列表",
+                "Browse": "浏览表和数据",
+                "Manage": "管理",
+                "Query": "仅运行只读查询",
+                "ChangeData": "执行读写 SQL",
+                "View": "查看",
+                "Collaborate": "创建和运行工作",
+                "Edit": "创建和编辑",
+                "More": "更多功能",
+                "Team": "Team 设置"
+            },
             "Resources": {
-                "organization": "组织",
+                "work": "工作",
+                "report": "报告",
+                "artifact": "产物",
+                "comparison": "结构对比",
+                "runHistory": "Agent 运行历史",
+                "organization": "Team",
                 "member": "成员",
                 "invitation": "邀请",
                 "ac": "角色管理",
@@ -5206,12 +5271,13 @@
                 "imports": "导入",
                 "exports": "导出",
                 "monitoring": "监控",
-                "audit": "组织审计",
+                "audit": "Team 审计",
                 "databaseAccounts": "数据库账号",
                 "aiSettings": "AI 配置",
                 "billing": "计费"
             },
             "Actions": {
+                "organize": "管理目录和连接器",
                 "read": "读取",
                 "write": "写入",
                 "update": "编辑",
@@ -5223,8 +5289,8 @@
                 "manage": "管理"
             }
         },
-        "Title": "组织设置",
-        "Description": "管理组织信息和访问权限。",
+        "Title": "Team 设置",
+        "Description": "管理 Team 信息和访问权限。",
         "Nav": {
             "Organization": "通用",
             "Members": "成员",
@@ -5234,19 +5300,19 @@
         },
         "Organization": {
             "CardTitle": "基本信息",
-            "CardDescription": "更新组织 URL 中展示的组织名称和 slug。",
+            "CardDescription": "更新 Team URL 中展示的 Team 名称和 slug。",
             "Fields": {
                 "Name": "名称",
                 "Slug": "Slug",
-                "OrganizationId": "组织 ID"
+                "OrganizationId": "Team ID"
             },
             "Loading": "加载中...",
             "Saving": "保存中...",
             "SaveChanges": "保存更改",
-            "ReadOnlyHint": "你当前的角色不允许修改组织设置。",
+            "ReadOnlyHint": "你当前的角色不允许修改 Team 设置。",
             "Toasts": {
-                "Updated": "组织已更新",
-                "UpdateFailed": "更新组织失败"
+                "Updated": "Team 已更新",
+                "UpdateFailed": "更新 Team 失败"
             },
             "Errors": {
                 "SlugRequired": "Slug 不能为空",
@@ -5255,7 +5321,7 @@
         },
         "Members": {
             "Title": "成员",
-            "Description": "查看当前组织的访问成员。",
+            "Description": "查看当前 Team 的访问成员。",
             "LoadFailed": "加载成员失败。",
             "Empty": "暂无成员。",
             "Table": {
@@ -5267,46 +5333,46 @@
         },
         "QueryAudit": {
             "Title": "Query Audit",
-            "Description": "当前组织的 SQL 查询审计记录。"
+            "Description": "当前 Team 的 SQL 查询审计记录。"
         },
         "Ai": {
             "Title": "AI 配置",
-            "Description": "配置当前组织可使用的 AI 模型与 Provider。",
+            "Description": "配置当前 Team 可使用的 AI 模型与 Provider。",
             "Loading": "正在加载 AI 配置...",
             "LoadFailed": "加载 AI 配置失败。",
             "Saving": "保存中...",
             "Deleting": "删除中...",
             "Testing": "测试中...",
-            "ReadOnlyHint": "你当前的角色不能修改组织 AI Provider。",
+            "ReadOnlyHint": "你当前的角色不能修改 Team AI Provider。",
             "Providers": {
                 "Title": "AI 模型",
-                "Description": "管理当前组织可使用的 AI 服务与模型。",
+                "Description": "管理当前 Team 可使用的 AI 服务与模型。",
                 "CurrentDefault": "当前默认"
             },
             "Groups": {
                 "SystemTitle": "Dory AI",
-                "SystemDescription": "由当前 Dory 部署配置的默认 AI 服务，无需组织手动配置。",
+                "SystemDescription": "由当前 Dory 部署配置的默认 AI 服务，无需 Team 手动配置。",
                 "OrganizationTitle": "自定义 AI",
                 "OrganizationDescription": "连接你自己的 AI 服务，例如 OpenAI、Claude 或兼容 OpenAI API 的模型。",
                 "OrganizationLockedProTitle": "升级到 Pro 后可添加自定义 AI",
                 "OrganizationLockedEnterpriseTitle": "使用 Enterprise Edition 后可添加自定义 AI",
-                "OrganizationLockedDescription": "使用自己的 API Key，为当前组织配置专属模型。",
+                "OrganizationLockedDescription": "使用自己的 API Key，为当前 Team 配置专属模型。",
                 "OrganizationEmptyTitle": "暂无自定义 AI",
-                "OrganizationEmptyDescription": "添加自己的 API Key 与模型后，可为当前组织覆盖 Dory AI。"
+                "OrganizationEmptyDescription": "添加自己的 API Key 与模型后，可为当前 Team 覆盖 Dory AI。"
             },
             "SystemProvider": {
                 "Label": "Dory AI",
                 "Meta": "Dory AI",
                 "Description": "由当前 Dory 部署配置的默认 AI 模型。",
-                "ActiveDescription": "当前组织正在使用的默认模型。",
-                "EnvironmentDescription": "由当前 Dory 部署管理，无需组织手动配置。",
+                "ActiveDescription": "当前 Team 正在使用的默认模型。",
+                "EnvironmentDescription": "由当前 Dory 部署管理，无需 Team 手动配置。",
                 "OssReadOnly": "由 Dory 托管。"
             },
             "OrganizationProvider": {
                 "Label": "自定义 AI",
                 "Meta": "自定义 AI",
                 "Description": "使用自己的 API Key 与模型。",
-                "ActiveDescription": "当前组织正在使用的自定义模型。"
+                "ActiveDescription": "当前 Team 正在使用的自定义模型。"
             },
             "Badges": {
                 "Default": "默认",
@@ -5329,13 +5395,13 @@
             "Upgrade": {
                 "EnterpriseTitle": "自定义 AI 是 Enterprise Edition 功能",
                 "ProTitle": "自定义 AI 是 Pro 功能",
-                "Description": "为每个组织配置自己的 API Key 与模型。",
-                "EnterpriseDescription": "使用 Enterprise Edition 后可以为当前组织配置自定义 AI。Dory AI 仍可默认使用。",
-                "ProDescription": "升级后可以为当前组织配置自定义 AI。Dory AI 仍可默认使用。"
+                "Description": "为每个 Team 配置自己的 API Key 与模型。",
+                "EnterpriseDescription": "使用 Enterprise Edition 后可以为当前 Team 配置自定义 AI。Dory AI 仍可默认使用。",
+                "ProDescription": "升级后可以为当前 Team 配置自定义 AI。Dory AI 仍可默认使用。"
             },
             "Form": {
                 "AddTitle": "添加自定义 AI",
-                "AddDescription": "为当前组织连接你自己的 AI 服务。",
+                "AddDescription": "为当前 Team 连接你自己的 AI 服务。",
                 "ApiKeyStorageInstance": "API Key 会由当前 Dory 实例安全保存。",
                 "ApiKeyStorageDesktop": "API Key 会保存在这台设备本地。",
                 "EditTitle": "编辑自定义 AI",
@@ -5343,7 +5409,7 @@
             },
             "DeleteDialog": {
                 "Title": "删除自定义 AI？",
-                "Description": "这会从当前组织永久删除 {provider}。AI 功能会回退到下一个可用默认模型。"
+                "Description": "这会从当前 Team 永久删除 {provider}。AI 功能会回退到下一个可用默认模型。"
             },
             "Fields": {
                 "Provider": "AI 服务",
@@ -5388,14 +5454,14 @@
                 "Title": "Dory AI",
                 "Description": "由当前 Dory 部署配置的默认 AI 服务。",
                 "ModelDescription": "Dory 提供的默认 AI 模型。",
-                "ActiveModelDescription": "当前组织正在使用的默认模型。",
+                "ActiveModelDescription": "当前 Team 正在使用的默认模型。",
                 "UnavailableDescription": "Dory AI 暂不可用。"
             },
             "AdminAi": {
                 "Title": "系统管理员提供",
                 "Description": "由系统管理员为当前部署配置的默认 AI 服务。",
                 "ModelDescription": "由系统管理员提供的默认 AI 模型。",
-                "ActiveModelDescription": "当前组织正在使用的默认模型。",
+                "ActiveModelDescription": "当前 Team 正在使用的默认模型。",
                 "UnavailableDescription": "请联系系统管理员完成 AI 配置。"
             },
             "LocalAi": {
@@ -5438,8 +5504,8 @@
         },
         "Billing": {
             "Title": "套餐与订阅",
-            "Description": "查看当前组织套餐和账单选项。",
-            "UnavailableDescription": "无法加载组织账单信息。",
+            "Description": "查看当前 Team 套餐和账单选项。",
+            "UnavailableDescription": "无法加载 Team 账单信息。",
             "CurrentPlan": "当前套餐",
             "Loading": "加载中...",
             "LoadingBillingStatus": "正在加载账单状态...",
@@ -5494,19 +5560,19 @@
             },
             "Status": {
                 "CancelAtPeriodEnd": "Pro 将持续有效到 {date}。取消会在当前计费周期结束时生效。",
-                "NoSubscription": "当前组织没有生效中的付费订阅。",
-                "Canceled": "付费订阅已取消，组织当前保持在 Hobby 套餐。",
-                "Inactive": "最近一次付费订阅当前未生效。在 Stripe 报告为 active 或 trialing 的 Pro 订阅之前，组织会保持在 Hobby 套餐。",
+                "NoSubscription": "当前 Team 没有生效中的付费订阅。",
+                "Canceled": "付费订阅已取消，Team 当前保持在 Hobby 套餐。",
+                "Inactive": "最近一次付费订阅当前未生效。在 Stripe 报告为 active 或 trialing 的 Pro 订阅之前，Team 会保持在 Hobby 套餐。",
                 "Reported": "Stripe 返回的最新订阅状态为 {status}。"
             },
             "Errors": {
-                "OrganizationNotFound": "未找到组织",
+                "OrganizationNotFound": "未找到 Team",
                 "CheckoutFailed": "发起结账失败",
                 "NoManageableSubscription": "没有可管理的订阅",
                 "PortalFailed": "打开账单门户失败",
                 "LoadBillingFailed": "加载账单状态失败。",
-                "LoadOrganizationFailed": "加载组织详情失败。",
-                "UnresolvedFromUrl": "无法从当前 URL 解析出组织信息。"
+                "LoadOrganizationFailed": "加载 Team 详情失败。",
+                "UnresolvedFromUrl": "无法从当前 URL 解析出 Team 信息。"
             }
         }
     },

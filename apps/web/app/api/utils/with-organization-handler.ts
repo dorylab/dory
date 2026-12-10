@@ -102,6 +102,10 @@ export function withUserHandler(handler: UserHandlerFn) {
 }
 
 export function withOrganizationPermission(permission: OrganizationCapability, handler: ManagedOrganizationHandlerFn) {
+    return withOrganizationMember(handler, permission);
+}
+
+export function withOrganizationMember(handler: ManagedOrganizationHandlerFn, permission?: OrganizationCapability) {
     return async function routeHandler(req: NextRequest): Promise<Response> {
         const locale = await getApiLocale();
         const session = await getSessionFromRequest(req);
@@ -142,7 +146,7 @@ export function withOrganizationPermission(permission: OrganizationCapability, h
                 );
             }
 
-            if (!hasCapability(access.permissions, permission)) {
+            if (permission && !hasCapability(access.permissions, permission)) {
                 return NextResponse.json(
                     ResponseUtil.error({
                         code: ErrorCodes.FORBIDDEN,
