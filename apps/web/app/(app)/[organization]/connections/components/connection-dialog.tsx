@@ -4,7 +4,7 @@ import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { type FieldErrors, type FieldValues, type Resolver, useForm, useWatch } from 'react-hook-form';
-import { FlaskConical, KeyRound, Loader2, Lock, Server, Shield, Tags, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { FlaskConical, KeyRound, Lock, Server, Shield, Tags, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
 import { cn } from '@dory/web-utils';
@@ -17,6 +17,7 @@ import { ScrollArea } from '@/registry/new-york-v4/ui/scroll-area';
 
 import type { ConnectionListItem } from '@dory/shared/types/connections';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import SSHConnectionForm from './forms/ssh/ssh-form';
 import { TLSConnectionForm } from './forms/tls/tls-form';
 import ConnectionForm, { ConnectionMetadataForm } from './forms/connection';
@@ -607,7 +608,7 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                                     disabled={submitting || testing || isCreatingLocalDatabase}
                                     data-testid="test-connection"
                                 >
-                                    {testing ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <FlaskConical className="mr-1 h-3.5 w-3.5" />}
+                                    {testing ? <DelayedLoader variant="inline" className="mr-1 h-3.5 w-3.5" /> : <FlaskConical className="mr-1 h-3.5 w-3.5" />}
                                     {testing ? t('Testing Connection') : tc('TestConnection')}
                                 </Button>
                                 {isCreatingLocalDatabase ? <p className="max-w-64 text-xs text-muted-foreground">{tc('New Database Test Hint')}</p> : null}
@@ -617,7 +618,7 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                                     {t('Cancel')}
                                 </Button>
                                 <Button type="submit" disabled={submitting} data-testid="save-connection">
-                                    {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                    {submitting && <DelayedLoader variant="inline" className="mr-2 h-4 w-4" />}
                                     {submitting ? (isEditMode ? t('Saving') : t('Creating')) : isEditMode ? t('Save Changes') : t('Create Connection')}
                                 </Button>
                             </div>

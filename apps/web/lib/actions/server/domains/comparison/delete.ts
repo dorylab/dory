@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { defineWebAction } from '../../define-web-action';
-import { writeWorkspace } from '../../policies';
+import { writeComparison } from '../../policies';
 
 export const comparisonDeleteAction = defineWebAction({
     id: 'comparison.delete',
@@ -10,7 +10,7 @@ export const comparisonDeleteAction = defineWebAction({
     risk: 'destructive',
     inputSchema: z.object({ comparisonId: z.string().min(1) }).strict(),
     outputSchema: z.object({ deleted: z.array(z.string()) }).strict(),
-    permissions: writeWorkspace,
+    permissions: writeComparison,
     scopes: ['comparisons:write'],
     actors: ['user', 'mcp', 'automation'],
     handler: async (ctx, input) => {

@@ -8,7 +8,7 @@ import type { AnalysisScope, WorkDocumentContent, WorkEvidence } from '@dory/sha
 import { isAnalysisDatabaseAllowed } from '@dory/shared/utils/analysis-scope';
 import { z } from 'zod';
 
-import { canWriteWorkspace, resolveOrganizationAccess } from '@/lib/server/authz';
+import { canWriteReport, resolveOrganizationAccess } from '@/lib/server/authz';
 import { reconcileReportEvidenceGroups } from '@/lib/work-documents/evidence-groups';
 import { REPORT_SNAPSHOT_ROW_LIMIT } from '@/lib/work-documents/evidence-preview';
 import { reportNumber } from '@/lib/work-documents/format';
@@ -23,10 +23,10 @@ import { reportChatChartAxes, resolveReportChatCharts } from './report-chat-char
 type Owner = { organizationId: string; userId: string };
 export const emptyWorkContent = (): WorkDocumentContent => ({ markdown: '', visuals: [], evidence: [], knowledge: [] });
 
-export async function validateAnalysisScope(db: DBService, owner: Owner, raw: unknown): Promise<AnalysisScope> {
+export async function validateAnalysisScope(db: DBService, owner: Owner, raw: unknown, feature: 'report' | 'work' = 'work'): Promise<AnalysisScope> {
     const scope = analysisScopeSchema.parse(raw);
     const access = await resolveOrganizationAccess(owner.organizationId, owner.userId);
-    if (!access?.isMember || !access.permissions.workspace.read) throw new DatabaseError('Analysis access denied.', 403);
+    if (!access?.isMember || !access.permissions[feature]?.read) throw new DatabaseError('Analysis access denied.', 403);
     const available = access.permissions.connection.read ? await db.connections.list(owner.organizationId) : [];
     const connectionMode = scope.connectionMode ?? (scope.connectionIds.length ? 'manual' : 'auto');
     const knowledgeMode = scope.knowledgeMode ?? (scope.knowledgeModelId ? 'manual' : 'auto');
@@ -43,12 +43,13 @@ export async function validateAnalysisScope(db: DBService, owner: Owner, raw: un
 }
 
 export async function assertDocumentWrite(owner: Owner) {
-    if (!canWriteWorkspace(await resolveOrganizationAccess(owner.organizationId, owner.userId))) throw new DatabaseError('Workspace write access required.', 403);
+    if (!canWriteReport(await resolveOrganizationAccess(owner.organizationId, owner.userId))) throw new DatabaseError('Report edit access required.', 403);
 }
 
 export async function reportComponentSources(db: DBService, input: Owner & { documentId: string; query?: string; artifactId?: string }) {
     const [document, access] = await Promise.all([db.workDocuments.get(input), resolveOrganizationAccess(input.organizationId, input.userId)]);
-    const scope = access?.permissions.connection.read ? document.scope : { ...document.scope, connectionIds: [] };
+    if (!access?.permissions.artifact?.read) return { rows: [] };
+    const scope = access.permissions.connection.read ? document.scope : { ...document.scope, connectionIds: [] };
     return { rows: await db.artifacts.listReportSources({ ...input, scope, chatId: document.chatId }) };
 }
 
@@ -59,6 +60,7 @@ export async function reportEvidenceCandidates(db: DBService, input: Owner & { d
     const workId = document.content.sourceWorkId;
     if (!workId || !(await db.works.getById({ ...input, workId }))) return { artifacts: [...candidates.values()] };
     const access = await resolveOrganizationAccess(input.organizationId, input.userId);
+    if (!access?.permissions.work?.read || !access.permissions.artifact?.read) return { artifacts: [...candidates.values()] };
     for (const item of await db.artifacts.listByWork({ ...input, workId })) {
         if (candidates.has(item.id)) continue;
         try {

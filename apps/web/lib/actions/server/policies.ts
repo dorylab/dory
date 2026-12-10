@@ -3,6 +3,13 @@ import type { WebActionServices } from './types';
 
 export const readWorkspace: ActionPermissionRequirement[] = [{ resource: 'workspace', action: 'read' }];
 export const writeWorkspace: ActionPermissionRequirement[] = [{ resource: 'workspace', action: 'write' }];
+export const writeWork: ActionPermissionRequirement[] = [{ resource: 'work', action: 'write' }];
+export const readReport: ActionPermissionRequirement[] = [{ resource: 'report', action: 'read' }];
+export const writeReport: ActionPermissionRequirement[] = [{ resource: 'report', action: 'write' }];
+export const readComparison: ActionPermissionRequirement[] = [{ resource: 'comparison', action: 'read' }];
+export const writeComparison: ActionPermissionRequirement[] = [{ resource: 'comparison', action: 'write' }];
+export const readArtifact: ActionPermissionRequirement[] = [{ resource: 'artifact', action: 'read' }];
+export const writeArtifact: ActionPermissionRequirement[] = [{ resource: 'artifact', action: 'write' }];
 export const readConnection: ActionPermissionRequirement[] = [
     { resource: 'workspace', action: 'read' },
     { resource: 'connection', action: 'read' },
@@ -30,7 +37,7 @@ const operationRequirements: Partial<Record<ActionId, ActionPermissionRequiremen
     'query.cancel': [{ resource: 'sql', action: 'read' }],
     'query.auditSearch': [{ resource: 'audit', action: 'read' }],
     'report.workspace.execute': [
-        { resource: 'workspace', action: 'read' },
+        { resource: 'report', action: 'read' },
         { resource: 'sql', action: 'read' },
     ],
     'table.commitUpdates': [{ resource: 'sql', action: 'write' }],
@@ -45,7 +52,7 @@ const operationRequirements: Partial<Record<ActionId, ActionPermissionRequiremen
     'table.export.cancel': [{ resource: 'exports', action: 'run' }],
     'table.export.list': [{ resource: 'exports', action: 'run' }],
     'comparison.run.create': [
-        { resource: 'workspace', action: 'write' },
+        { resource: 'comparison', action: 'write' },
         { resource: 'data', action: 'read' },
     ],
 };

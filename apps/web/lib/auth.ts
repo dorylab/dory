@@ -10,6 +10,7 @@ import Stripe from 'stripe';
 import { and, eq, isNull, or } from 'drizzle-orm';
 import { createCachedAsyncFactory } from '@dory/auth-core';
 import type { PostgresDBClient } from '@dory/shared';
+import { getDBService } from '@dory/database';
 import { getClient } from '@dory/database/postgres/client';
 import { getDatabaseProvider } from '@dory/database/provider';
 import { schema } from '@dory/database/schema';
@@ -32,6 +33,7 @@ import { isDesktopAuthRequest, PERMANENT_SESSION_EXPIRES_AT, resolveSessionLifet
 const REQUIRE_EMAIL_VERIFICATION = parseEnvFlag(process.env.NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION);
 
 type AuthUser = {
+    name?: string | null;
     id: string;
     email: string | null;
     emailVerified: boolean;
@@ -190,7 +192,7 @@ function createAuth() {
          * Shared helper: create a default organization + member relation through better-auth.
          * The plugin owns the organization/member writes.
          */
-        async function ensureDefaultOrganizationForUser(auth: any, userId: string, email: string | null | undefined) {
+        async function ensureDefaultOrganizationForUser(auth: any, userId: string, email: string | null | undefined, name?: string | null) {
             if (isDesktop) {
                 return;
             }
@@ -200,7 +202,12 @@ function createAuth() {
                 return;
             }
 
-            const defaults = await buildDefaultOrganizationValues(userId, email);
+            if (email) {
+                const db = await getDBService();
+                if (await db.organizations.hasPendingInvitationForEmail(email)) return;
+            }
+
+            const defaults = buildDefaultOrganizationValues(userId, email, name);
             const created = await createProvisionedOrganization({
                 auth,
                 userId,
@@ -256,6 +263,7 @@ function createAuth() {
                     },
                 }),
                 organization({
+                    allowUserToCreateOrganization: user => !isAnonymousUser(user),
                     ac: organizationAc,
                     roles: organizationRoles,
                     dynamicAccessControl: { enabled: true },
@@ -329,7 +337,7 @@ function createAuth() {
                         beforeDeleteOrganization: async ({organization, user}) => {
                             const {getDBService} = await import('@dory/database');
                             const removed = await (await getDBService()).organizations.deleteOwnedOrganization(organization.id, user.id);
-                            if (!removed) throw new Error('Only the current owner can delete this organization.');
+                            if (!removed) throw new Error('Only the current owner can delete this team.');
                         },
                         beforeCreateOrganization: async ({ organization, user }) => {
                             return {
@@ -580,7 +588,7 @@ function createAuth() {
                                     requireEmailVerification: REQUIRE_EMAIL_VERIFICATION,
                                 })
                             ) {
-                                await ensureDefaultOrganizationForUser(auth as any, user.id, user.email);
+                                await ensureDefaultOrganizationForUser(auth as any, user.id, user.email, user.name);
                             }
                         },
                     },
@@ -719,8 +727,7 @@ function createAuth() {
                         }
                     }
 
-                    await ensureDefaultOrganizationForUser(auth as any, user.id, user.email);
-                    console.log(`[auth] user ${user.email} verified by email, default organization created via afterEmailVerification`);
+                    await ensureDefaultOrganizationForUser(auth as any, user.id, user.email, user.name);
                 },
             },
 

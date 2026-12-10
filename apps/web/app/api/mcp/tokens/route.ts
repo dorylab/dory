@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
-import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationMember } from '@/app/api/utils/with-organization-handler';
 import { ResponseUtil } from '@/lib/result';
 import { ErrorCodes } from '@dory/shared/errors';
 import { generateMcpToken, MCP_ALLOWED_SCOPES, MCP_DEFAULT_SCOPES } from '@/lib/server/mcp/auth';
@@ -14,7 +14,7 @@ const bodySchema = z.object({
     scopes: z.array(z.enum(MCP_ALLOWED_SCOPES)).optional(),
 });
 
-export const POST = withOrganizationPermission('workspace.read', async ({ req, db, organizationId, userId }) => {
+export const POST = withOrganizationMember(async ({ req, db, organizationId, userId }) => {
     const locale = await getApiLocale();
     const t = (key: string) => translateApi(key, undefined, locale);
 

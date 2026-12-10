@@ -1,5 +1,6 @@
 'use client';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { ReportVersionRemoved } from './report-version-removed';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -63,7 +64,7 @@ export function ReportAnalysisWorkspace({ organization, reference, intercepted =
                 hideHeader={Boolean(context.data)}
                 preferBack={intercepted}
                 closeHref={reportWorkspaceReturnPath(organization, reference)}
-                title={context.data?.draft.state.title ?? t('Loading')}
+                title={context.data?.draft.state.title ?? t('Title')}
                 backLabel={context.data?.draft.state.title ?? t('Back')}
                 closeLabel={t('Close')}
                 description={t('Description')}
@@ -80,10 +81,10 @@ export function ReportAnalysisWorkspace({ organization, reference, intercepted =
                     />
                 ) : context.error?.message === 'REPORT_VERSION_REMOVED' ? (
                     <ReportVersionRemoved organization={organization} documentId={reference.documentId} />
+                ) : context.error ? (
+                    <p className="p-6" role="alert">{workspaceErrorMessage(context.error, t('Unavailable'))}</p>
                 ) : (
-                    <p className="p-6" role={context.error ? 'alert' : 'status'}>
-                        {context.error ? workspaceErrorMessage(context.error, t('Unavailable')) : t('Loading')}
-                    </p>
+                    <DelayedLoader variant="skeleton" className="p-6" />
                 )}
             </AgentWorkspaceDrawer>
         </Provider>

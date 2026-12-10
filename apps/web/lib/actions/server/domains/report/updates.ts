@@ -15,7 +15,7 @@ import { changeReportDraft, initialWorkingState, materializeWorkingContent } fro
 import { REPORT_SNAPSHOT_ROW_LIMIT } from '@/lib/work-documents/evidence-preview';
 import { optionalArtifact } from '@/lib/server/report-workspace-context';
 import { defineWebAction } from '../../define-web-action';
-import { readWorkspace, writeWorkspace } from '../../policies';
+import { readReport, writeReport } from '../../policies';
 import type { WebActionServices } from '../../types';
 
 type Context = ActionContext<WebActionServices>;
@@ -87,7 +87,7 @@ const load = defineWebAction({
     kind: 'query',
     risk: 'read',
     scopes: ['query:read'],
-    permissions: readWorkspace,
+    permissions: readReport,
     actors: ['user'],
     inputSchema: key,
     outputSchema: z.custom<ReportUpdateContext>(),
@@ -132,7 +132,7 @@ const save = defineWebAction({
     risk: 'write',
     requiresConfirmation: false,
     scopes: ['query:write'],
-    permissions: writeWorkspace,
+    permissions: writeReport,
     actors: ['user'],
     inputSchema: edit.extend({ items: z.array(itemSchema).max(200) }),
     outputSchema: z.object({ draftRevision: revision }),
@@ -277,7 +277,7 @@ function commitAction(decide: Decide) {
         risk: 'write',
         requiresConfirmation: false,
         scopes: ['query:write', 'analysis:run'],
-        permissions: writeWorkspace,
+        permissions: writeReport,
         actors: ['user'],
         inputSchema: edit.extend({ requestId: z.string().uuid() }),
         outputSchema: z.object({

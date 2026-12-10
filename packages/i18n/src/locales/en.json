@@ -186,8 +186,6 @@
             "ResendCooldown": "Resend ({seconds}s)",
             "Resend": "Resend verification email"
         },
-        "TeamName": "{name}'s organization",
-        "TeamDefaultName": "Default",
         "AnonymousWorkspace": {
             "Name": "Guest workspace",
             "LinkedName": "Imported guest workspace"
@@ -1195,7 +1193,7 @@
     "Welcome": {
         "Badge": "Anonymous mode",
         "Title": "Start with an anonymous workspace, upgrade only when you need Work.",
-        "Description": "Explore Dory immediately without creating an account. We will create a temporary workspace for you and keep your organization data when you later sign in.",
+        "Description": "Explore Dory immediately without creating an account. We will create a temporary workspace for you and keep your team data when you later sign in.",
         "CardTitle": "Enter Dory instantly",
         "CardDescription": "Create an anonymous account and a personal workspace with one click.",
         "Start": "Start with anonymous account",
@@ -1207,7 +1205,7 @@
         "Highlights": {
             "Instant": "No signup wall before first use.",
             "Private": "Temporary workspace scoped to your session.",
-            "Upgrade": "Sign in later without losing your organization."
+            "Upgrade": "Sign in later without losing your team."
         },
         "Errors": {
             "StartFailed": "Failed to start anonymous workspace. Please try again."
@@ -2630,7 +2628,7 @@
         "Errors": {
             "BodyParseFailed": "Failed to parse request body",
             "InvalidParams": "Invalid parameters",
-            "MissingOrganizationContext": "Missing organization context or not authenticated",
+            "MissingOrganizationContext": "Missing team context or not authenticated",
             "InternalError": "Internal server error",
             "Unauthorized": "Unauthorized",
             "FullAccountRequired": "Please sign in to save and manage SQL."
@@ -2743,7 +2741,7 @@
                     "Description": "Retrieve the most relevant document snippets for the user's question and return context passages for answering."
                 },
                 "ListConnections": {
-                    "Description": "List data sources available in the current organization without returning secrets."
+                    "Description": "List data sources available in the current team without returning secrets."
                 },
                 "ListDatabases": {
                     "Description": "List databases for the current Dory data source."
@@ -2965,7 +2963,7 @@
         "Expires": "Expires",
         "Scopes": "Access",
         "RequestUnavailable": "This authorization request is unavailable.",
-        "MissingOrganization": "Choose or create an organization before approving MCP access.",
+        "MissingOrganization": "Choose or create a team before approving MCP access.",
         "Approve": "Approve",
         "Deny": "Deny",
         "Approved": "MCP access approved. You can return to your terminal.",
@@ -3411,14 +3409,14 @@
                     "Label": "Roles"
                 },
                 "Organization": {
-                    "Label": "Organization details",
-                    "Title": "Organization",
+                    "Label": "Team details",
+                    "Title": "Team",
                     "Description": "Manage this workspace without leaving your current flow."
                 },
                 "Ai": {
                     "Label": "AI",
                     "Title": "AI Configuration",
-                    "Description": "Configure the models available to this organization."
+                    "Description": "Configure the models available to this team."
                 },
                 "Storage": {
                     "Label": "Storage",
@@ -3651,7 +3649,7 @@
                 "ServiceDisabled": "Agent service account disabled and its tokens revoked.",
                 "ServiceDisableFailed": "Failed to disable Agent service account.",
                 "ServiceConnectionCount": "Limited to {count} connections",
-                "ServiceAllConnections": "All organization connections",
+                "ServiceAllConnections": "All team connections",
                 "RotateServiceToken": "Rotate token",
                 "DisableServiceAccount": "Disable",
                 "ServiceAccountsEmpty": "No Agent service accounts yet.",
@@ -3712,7 +3710,7 @@
             "InitFailed": "Database initialization failed. Please check configuration or connection status.",
             "NotInitialized": "Database not initialized",
             "ConnectionCreateFailed": "Failed to create data source",
-            "NotOrganizationMember": "You are not a organization member",
+            "NotOrganizationMember": "You are not a team member",
             "NotAdmin": "You do not have admin privileges",
             "ConnectionIdentityCreateFailed": "Failed to create data source identity",
             "ConnectionIdentityUpdateFailed": "Failed to update data source identity: record not found or insufficient permissions",
@@ -4446,7 +4444,7 @@
             "LinearVerifyKey": "Verify and save API Key",
             "LinearUpdateApiKey": "Update API Key",
             "LinearKeySaved": "API Key verified and saved.",
-            "LinearSharedKeyNotice": "All knowledge bases connected to this Linear workspace in your Dory organization share this key. Replacing it immediately syncs the associated connections.",
+            "LinearSharedKeyNotice": "All knowledge bases connected to this Linear workspace in your Dory team share this key. Replacing it immediately syncs the associated connections.",
             "LinearHourlySync": "Syncs hourly",
             "LinearTitle": "Connect Linear",
             "LinearDescription": "Connect a Linear workspace with an API Key, then select projects to sync hourly.",
@@ -4564,8 +4562,29 @@
         },
         "VerifiedQueryCount": "{count, plural, one {# verified query} other {# verified queries}}"
     },
+    "TeamNavigation": {
+        "SingleTeamHint": "Teams you create or join will appear here.",
+        "CreateHint": "Invite others to a shared workspace.",
+        "SwitchFailed": "Couldn’t switch teams.",
+        "SearchPlaceholder": "Teams…",
+        "Name": "Team name",
+        "Creating": "Creating…",
+        "CreateFailed": "Couldn’t create the team. Please try again.",
+        "Search": "Search teams",
+        "ShowSources": "Show data sources for {name}",
+        "NoSourceAccess": "Your role cannot browse data sources in this team.",
+        "Invitations": "Team invitations",
+        "CheckEmail": "Verify your email or open the invitation link in your inbox to continue.",
+        "InvalidInvitation": "This invitation is unavailable for this account.",
+        "NoInvitations": "You have no pending invitations.",
+        "InviteAs": "Join {organization} as {role}.",
+        "Accept": "Accept invitation",
+        "Decline": "Decline",
+        "Create": "Create Team"
+    },
     "AppSidebar": {
-        "OrganizationSettings": "Organization settings",
+        "SwitchWorkspace": "Switch team",
+        "SwitchOrganization": "Teams",
         "DataSources": "Data Sources",
         "Knowledge": "Knowledge base",
         "Artifacts": "Artifacts",
@@ -4595,8 +4614,8 @@
         "StarNotificationDescription": "Give the project a GitHub star to help more people discover it.",
         "StarNotificationAction": "Star on GitHub",
         "DismissStarNotification": "Dismiss GitHub star prompt",
-        "Organization": "Organization",
-        "OrganizationSetting": "Organization settings",
+        "Organization": "Team",
+        "OrganizationSetting": "Team settings",
         "QueryAudit": "Query Audit",
         "LogOut": "Log out",
         "Update": "Update",
@@ -4750,7 +4769,7 @@
             "FileDescription": "This {format} file stays available for the workspace retention period.",
             "Renamed": "Artifact renamed.",
             "ChartSaved": "Chart saved to Artifacts.",
-            "ShareCopied": "Organization link copied.",
+            "ShareCopied": "Team link copied.",
             "AgentTaskCopied": "Task for external Agent copied.",
             "MoreActions": "More actions",
             "Delete": "Delete",
@@ -5148,13 +5167,14 @@
     },
     "OrganizationSettings": {
         "Management": {
-            "Changed": "Switch to this organization to manage its members.",
+            "Changed": "Switch to this team to manage its members.",
             "People": "Members",
             "Roles": "Roles",
             "BuiltinRoles": {
                 "owner": "Owner",
                 "admin": "Admin",
                 "member": "Member",
+                "dataAnalyst": "Data analyst",
                 "viewer": "Viewer"
             },
             "RoleType": "Type",
@@ -5185,12 +5205,57 @@
             "Expired": "Expired",
             "Resend": "Resend",
             "Revoke": "Revoke",
-            "Leave": "Leave organization",
-            "ConfirmChange": "Apply this change to the organization?",
+            "Leave": "Leave team",
+            "ConfirmChange": "Apply this change to the team?",
             "Cancel": "Cancel",
             "Confirm": "Confirm",
+            "Features": {
+                "BrowseAndSave": "Browse and save queries",
+                "Unavailable": "You don’t have access to this feature.",
+                "GoHome": "Go to workspace",
+                "Loading": "Loading",
+                "Sources": "Data sources",
+                "SQL": "SQL console",
+                "Work": "Work",
+                "Reports": "Reports",
+                "Knowledge": "Knowledge base",
+                "Import": "Import data",
+                "Export": "Export data",
+                "Compare": "Schema comparisons",
+                "Artifacts": "Artifacts",
+                "History": "Agent run history",
+                "Monitoring": "Monitoring",
+                "Audit": "Team audit",
+                "DbAccounts": "Manage database accounts",
+                "OrgProfile": "Team details",
+                "Members": "Members",
+                "Invites": "Invitations",
+                "AI": "Configure AI",
+                "Roles": "Manage roles",
+                "Transfer": "Transfer ownership",
+                "DeleteOrg": "Delete team",
+                "Billing": "Manage billing",
+                "Allowed": "Allowed",
+                "None": "No access",
+                "Custom": "Custom access",
+                "List": "List connections",
+                "Browse": "Browse tables and data",
+                "Manage": "Manage",
+                "Query": "Read-only queries",
+                "ChangeData": "Read and write SQL",
+                "View": "View",
+                "Collaborate": "Create and run work",
+                "Edit": "Create and edit",
+                "More": "More features",
+                "Team": "Team settings"
+            },
             "Resources": {
-                "organization": "Organization",
+                "work": "Work",
+                "report": "Reports",
+                "artifact": "Artifacts",
+                "comparison": "Schema comparisons",
+                "runHistory": "Agent run history",
+                "organization": "Team",
                 "member": "Members",
                 "invitation": "Invitations",
                 "ac": "Role administration",
@@ -5202,12 +5267,13 @@
                 "imports": "Imports",
                 "exports": "Exports",
                 "monitoring": "Monitoring",
-                "audit": "Organization audit",
+                "audit": "Team audit",
                 "databaseAccounts": "Database accounts",
                 "aiSettings": "AI configuration",
                 "billing": "Billing"
             },
             "Actions": {
+                "organize": "Organize folders and connectors",
                 "read": "Read",
                 "write": "Write",
                 "update": "Update",
@@ -5219,8 +5285,8 @@
                 "manage": "Manage"
             }
         },
-        "Title": "Organization settings",
-        "Description": "Manage organization details and access.",
+        "Title": "Team settings",
+        "Description": "Manage team details and access.",
         "Nav": {
             "Organization": "General",
             "Members": "Members",
@@ -5230,19 +5296,19 @@
         },
         "Organization": {
             "CardTitle": "Details",
-            "CardDescription": "Update the public name and slug used in the organization URL.",
+            "CardDescription": "Update the public name and slug used in the team URL.",
             "Fields": {
                 "Name": "Name",
                 "Slug": "Slug",
-                "OrganizationId": "Organization ID"
+                "OrganizationId": "Team ID"
             },
             "Loading": "Loading...",
             "Saving": "Saving...",
             "SaveChanges": "Save changes",
-            "ReadOnlyHint": "Your current role does not allow updating organization settings.",
+            "ReadOnlyHint": "Your current role does not allow updating team settings.",
             "Toasts": {
-                "Updated": "Organization updated",
-                "UpdateFailed": "Failed to update organization"
+                "Updated": "Team updated",
+                "UpdateFailed": "Failed to update team"
             },
             "Errors": {
                 "SlugRequired": "Slug is required",
@@ -5251,7 +5317,7 @@
         },
         "Members": {
             "Title": "Members",
-            "Description": "View people with access to this organization.",
+            "Description": "View people with access to this team.",
             "LoadFailed": "Failed to load members.",
             "Empty": "No members found.",
             "Table": {
@@ -5263,46 +5329,46 @@
         },
         "QueryAudit": {
             "Title": "Query Audit",
-            "Description": "SQL query audit records for this organization."
+            "Description": "SQL query audit records for this team."
         },
         "Ai": {
             "Title": "AI Configuration",
-            "Description": "Configure the models available to this organization.",
+            "Description": "Configure the models available to this team.",
             "Loading": "Loading AI configuration...",
             "LoadFailed": "Failed to load AI configuration.",
             "Saving": "Saving...",
             "Deleting": "Deleting...",
             "Testing": "Testing...",
-            "ReadOnlyHint": "Your current role does not allow updating organization AI providers.",
+            "ReadOnlyHint": "Your current role does not allow updating team AI providers.",
             "Providers": {
                 "Title": "AI Models",
-                "Description": "Manage the AI services and models available to this organization.",
+                "Description": "Manage the AI services and models available to this team.",
                 "CurrentDefault": "Current default"
             },
             "Groups": {
                 "SystemTitle": "Dory AI",
-                "SystemDescription": "Default AI service configured for this Dory deployment. No organization setup required.",
+                "SystemDescription": "Default AI service configured for this Dory deployment. No team setup required.",
                 "OrganizationTitle": "Custom AI",
                 "OrganizationDescription": "Connect your own AI service, such as OpenAI, Claude, or an OpenAI-compatible model.",
                 "OrganizationLockedProTitle": "Upgrade to Pro to add custom AI",
                 "OrganizationLockedEnterpriseTitle": "Use Enterprise Edition to add custom AI",
-                "OrganizationLockedDescription": "Use your own API key to configure dedicated models for this organization.",
+                "OrganizationLockedDescription": "Use your own API key to configure dedicated models for this team.",
                 "OrganizationEmptyTitle": "No custom AI yet",
-                "OrganizationEmptyDescription": "Add your own API key and model to override Dory AI for this organization."
+                "OrganizationEmptyDescription": "Add your own API key and model to override Dory AI for this team."
             },
             "SystemProvider": {
                 "Label": "Dory AI",
                 "Meta": "Dory AI",
                 "Description": "Default AI model configured for this Dory deployment.",
-                "ActiveDescription": "Default model currently used by this organization.",
-                "EnvironmentDescription": "Managed by the current Dory deployment. No organization setup required.",
+                "ActiveDescription": "Default model currently used by this team.",
+                "EnvironmentDescription": "Managed by the current Dory deployment. No team setup required.",
                 "OssReadOnly": "Managed by Dory."
             },
             "OrganizationProvider": {
                 "Label": "Custom AI",
                 "Meta": "Custom AI",
                 "Description": "Uses your own API key and model.",
-                "ActiveDescription": "Custom model currently used by this organization."
+                "ActiveDescription": "Custom model currently used by this team."
             },
             "Badges": {
                 "Default": "Default",
@@ -5325,13 +5391,13 @@
             "Upgrade": {
                 "EnterpriseTitle": "Custom AI is available in Enterprise Edition.",
                 "ProTitle": "Custom AI is available with Dory Pro.",
-                "Description": "Use your own API key and model for each organization.",
-                "EnterpriseDescription": "Use Enterprise Edition to configure custom AI for this organization. Dory AI remains available by default.",
-                "ProDescription": "Upgrade to configure custom AI for this organization. Dory AI remains available by default."
+                "Description": "Use your own API key and model for each team.",
+                "EnterpriseDescription": "Use Enterprise Edition to configure custom AI for this team. Dory AI remains available by default.",
+                "ProDescription": "Upgrade to configure custom AI for this team. Dory AI remains available by default."
             },
             "Form": {
                 "AddTitle": "Add custom AI",
-                "AddDescription": "Connect your own AI service for this organization.",
+                "AddDescription": "Connect your own AI service for this team.",
                 "ApiKeyStorageInstance": "API keys are stored securely by this Dory instance.",
                 "ApiKeyStorageDesktop": "API keys are stored locally on this device.",
                 "EditTitle": "Edit custom AI",
@@ -5339,7 +5405,7 @@
             },
             "DeleteDialog": {
                 "Title": "Delete custom AI?",
-                "Description": "This will permanently delete {provider} from this organization. AI features will fall back to the next available default."
+                "Description": "This will permanently delete {provider} from this team. AI features will fall back to the next available default."
             },
             "Fields": {
                 "Provider": "AI service",
@@ -5384,14 +5450,14 @@
                 "Title": "Dory AI",
                 "Description": "Default AI service configured by the current Dory deployment.",
                 "ModelDescription": "Default model provided by Dory.",
-                "ActiveModelDescription": "Default model currently used by this organization.",
+                "ActiveModelDescription": "Default model currently used by this team.",
                 "UnavailableDescription": "Dory AI is temporarily unavailable."
             },
             "AdminAi": {
                 "Title": "System admin AI",
                 "Description": "Default AI service configured by the system administrator for this deployment.",
                 "ModelDescription": "Default AI model provided by the system administrator.",
-                "ActiveModelDescription": "Default model currently used by this organization.",
+                "ActiveModelDescription": "Default model currently used by this team.",
                 "UnavailableDescription": "Ask the system administrator to finish AI configuration."
             },
             "LocalAi": {
@@ -5434,8 +5500,8 @@
         },
         "Billing": {
             "Title": "Plans & Subscriptions",
-            "Description": "Review the current organization plan and billing options.",
-            "UnavailableDescription": "Unable to load organization billing.",
+            "Description": "Review the current team plan and billing options.",
+            "UnavailableDescription": "Unable to load team billing.",
             "CurrentPlan": "Current plan",
             "Loading": "Loading...",
             "LoadingBillingStatus": "Loading billing status...",
@@ -5490,19 +5556,19 @@
             },
             "Status": {
                 "CancelAtPeriodEnd": "Pro remains active until {date}. Cancellation is scheduled at the end of the current billing period.",
-                "NoSubscription": "No paid subscription is active for this organization.",
-                "Canceled": "The paid subscription has been canceled. The organization remains on Hobby.",
-                "Inactive": "The last paid subscription is not active. The organization remains on Hobby until Stripe reports an active or trialing Pro subscription.",
+                "NoSubscription": "No paid subscription is active for this team.",
+                "Canceled": "The paid subscription has been canceled. The team remains on Hobby.",
+                "Inactive": "The last paid subscription is not active. The team remains on Hobby until Stripe reports an active or trialing Pro subscription.",
                 "Reported": "Stripe reports the latest subscription status as {status}."
             },
             "Errors": {
-                "OrganizationNotFound": "Organization not found",
+                "OrganizationNotFound": "Team not found",
                 "CheckoutFailed": "Failed to start checkout",
                 "NoManageableSubscription": "No manageable subscription found",
                 "PortalFailed": "Failed to open billing portal",
                 "LoadBillingFailed": "Failed to load billing status.",
-                "LoadOrganizationFailed": "Failed to load organization details.",
-                "UnresolvedFromUrl": "The current organization could not be resolved from this URL."
+                "LoadOrganizationFailed": "Failed to load team details.",
+                "UnresolvedFromUrl": "The current team could not be resolved from this URL."
             }
         }
     },

@@ -5,6 +5,7 @@ import type React from 'react';
 import { getAppBootstrapState } from '@/lib/server/app-bootstrap';
 import { isAnonymousUser } from '@/lib/auth/anonymous-user';
 import { isEnterpriseLicenseForServer } from '@dory/shared/runtime';
+import { WorkspaceActivation } from './components/workspace-activation';
 import { OrganizationAppShell } from './components/organization-app-shell';
 
 export default async function TeamLayout({
@@ -28,35 +29,14 @@ export default async function TeamLayout({
 
     const currentOrganizationId = bootstrap.activeOrganizationId;
 
-    if (!currentOrganizationId) {
-        const fallbackOrganization = bootstrap.organization;
-        if (fallbackOrganization) {
-            redirect(`/${fallbackOrganization.slug}/connections`);
-        }
-
-        if (isAnonymousUser(session.user)) {
-            redirect('/sign-in');
-        }
-
+    const organization = bootstrap.organization;
+    if (!organization) {
+        if (!currentOrganizationId && isAnonymousUser(session.user)) redirect('/sign-in');
         redirect('/create-organization');
     }
 
-    const organization = bootstrap.organization;
-
-    console.log('[organization][layout] resolve', {
-        teamParam,
-        currentOrganizationId,
-        sessionUserId: session.user.id,
-        hasOrganization: Boolean(organization),
-    });
-
-    if (!organization) {
-        console.log('[organization][layout] redirect', {
-            fromOrganization: teamParam,
-            toOrganization: bootstrap.organization?.slug ?? currentOrganizationId,
-            sessionUserId: session.user.id,
-        });
-        redirect('/create-organization');
+    if (organization.id !== currentOrganizationId) {
+        return <WorkspaceActivation id={organization.id} name={organization.name} />;
     }
 
     return (

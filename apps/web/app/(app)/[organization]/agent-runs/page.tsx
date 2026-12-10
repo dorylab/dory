@@ -1,3 +1,5 @@
+import { notFound } from 'next/navigation';
+import { resolveOrganizationAccess } from '@/lib/server/authz';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import { Bot } from 'lucide-react';
@@ -62,9 +64,11 @@ export default async function AgentRunsPage({
         redirect('/sign-in');
     }
 
+    const access = await resolveOrganizationAccess(organizationId, userId);
+    if (!access?.isMember || !access.permissions.runHistory?.read) notFound();
     const db = await getDBService();
     const offset = (page - 1) * pageSize;
-    const [{ rows: works, total }, connections] = await Promise.all([db.works.listPage({ organizationId, userId, limit: pageSize, offset }), db.connections.list(organizationId)]);
+    const [{ rows: works, total }, connections] = await Promise.all([db.works.listPage({ organizationId, userId, limit: pageSize, offset }), access.permissions.connection.read ? db.connections.list(organizationId) : []]);
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
     if (page > totalPages) {
         redirect(pageHref(organization, totalPages, pageSize));

@@ -187,7 +187,7 @@ const knowledgeNavigation = defineWebAction({
     }),
     handler: async ctx => ({
         models: await ctx.services.db.knowledge.directory.models(ctx.organizationId),
-        canWrite: Boolean(ctx.access.permissions.workspace.write),
+        canWrite: Boolean(ctx.access.permissions.knowledge?.organize),
         canManageLinear: ctx.access.permissions.knowledge.manage,
         userId: ctx.userId,
     }),
@@ -245,7 +245,7 @@ const knowledgeListDirectoryAction = defineWebAction({
     actors: [...workspaceUiReadActors],
     handler: async (ctx, input) => ({
         ...(await ctx.services.db.knowledge.directory.list({ organizationId: ctx.organizationId, ...input })),
-        canWrite: Boolean(ctx.access.permissions.workspace.write),
+        canWrite: Boolean(ctx.access.permissions.knowledge?.organize),
     }),
 });
 
@@ -271,7 +271,7 @@ const knowledgeChangeDirectoryAction = defineWebAction({
         ctx.services.db.knowledge.directory.change(
             { organizationId: ctx.organizationId, knowledgeModelId: input.knowledgeModelId },
             input.change,
-            Boolean(ctx.access.permissions.workspace.write),
+            Boolean(ctx.access.permissions.knowledge?.organize),
         ),
 });
 
@@ -797,12 +797,12 @@ export const knowledgeListConnectorsAction = defineWebAction({
         return {
             connectors: connectors.map(connector => {
                 if (connector.provider !== 'drive') return knowledgeConnectorSchema.parse(connector);
-                const writer = ctx.actor.type === 'user' && Boolean(ctx.access.permissions.workspace.write);
+                const writer = ctx.actor.type === 'user' && Boolean(ctx.access.permissions.knowledge?.organize);
                 const canEditScope = writer && connector.driveAuthorizedBy === ctx.userId;
                 const canReconnect = writer && (connector.driveAuthorizedBy ?? connector.createdBy) === ctx.userId;
                 return knowledgeConnectorSchema.parse({ ...connector, canEditScope, canReconnect, syncSelection: canEditScope ? connector.syncSelection : null });
             }),
-            canWrite: Boolean(ctx.access.permissions.workspace.write),
+            canWrite: Boolean(ctx.access.permissions.knowledge?.organize),
             canManageLinear: ctx.access.permissions.knowledge.manage,
         };
     },

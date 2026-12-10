@@ -76,7 +76,11 @@ test('Desktop CLI and MCP recheck current grants and deny old or offline snapsho
     const fetch = t.mock.method(globalThis, 'fetch', async () =>
         Response.json({ data: { access: { ...local, role: 'viewer', permissions: getOrganizationPermissionMap('viewer') } } }),
     );
-    assert.equal((await current()).permissions.sql.read, false);
+    const viewer = (await current()).permissions;
+    assert.equal(viewer.sql.read, false);
+    assert.equal(viewer.report.read, true);
+    assert.equal(viewer.report.write, false);
+    assert.equal(viewer.work.read, false);
     // Electron serves CLI actions in its own web process without a headless storage profile.
     delete process.env.DORY_STORAGE_PROFILE;
     process.env.DORY_RUNTIME = 'desktop';

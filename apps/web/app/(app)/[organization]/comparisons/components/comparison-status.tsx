@@ -1,10 +1,11 @@
 'use client';
 
-import { AlertTriangle, CheckCircle2, Clock3, Loader2, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock3, XCircle } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import type { ComparisonRunClient } from '@/lib/comparison/client-types';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 export function dialectFamilyLabel(family: string) {
     if (family === 'postgres') return 'PostgreSQL';
@@ -41,7 +42,7 @@ export function ComparisonRunStatus({ run }: { run: ComparisonRunClient | null }
     if (run.status === 'running') {
         return (
             <Badge variant="outline">
-                <Loader2 className="animate-spin" />
+                <DelayedLoader variant="inline" />
                 {t('Status.Running')}
             </Badge>
         );

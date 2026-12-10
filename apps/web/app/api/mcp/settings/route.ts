@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
-import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationMember } from '@/app/api/utils/with-organization-handler';
 import { ResponseUtil } from '@/lib/result';
 import { getDefaultMcpScopes, serializeAgentPrincipal, serializeMcpToken } from '@/lib/server/mcp/settings';
 import { createExternalRequestUrl } from '@/lib/server/request-origin';
@@ -11,12 +11,12 @@ function getEndpoint(req: Request) {
     return createExternalRequestUrl(req, '/api/mcp');
 }
 
-export const GET = withOrganizationPermission('workspace.read', async ({ req, db, organizationId, userId, access }) => {
+export const GET = withOrganizationMember(async ({ req, db, organizationId, userId, access }) => {
     const canManage = Boolean(access?.permissions.organization.update);
     const [tokens, serviceAccounts, connections] = await Promise.all([
         db.mcp.listTokensForUser(organizationId, userId),
         canManage ? db.mcp.listAgentPrincipals(organizationId) : Promise.resolve([]),
-        canManage ? db.connections.list(organizationId) : Promise.resolve([]),
+        canManage && access?.permissions.connection.read ? db.connections.list(organizationId) : Promise.resolve([]),
     ]);
 
     return NextResponse.json(

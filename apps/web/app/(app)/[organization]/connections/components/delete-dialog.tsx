@@ -1,6 +1,5 @@
 'use client';
 
-import { Loader } from '@/components/ai-elements/loader';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -14,6 +13,7 @@ import {
 import * as React from 'react';
 import { useTranslations } from 'next-intl';
 import { Trash2 } from 'lucide-react';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 type Props = {
     open: boolean;
@@ -39,7 +39,7 @@ export function DeleteDialog({ open, onConfirm, onCancel, loading }: Props) {
                         {t('Cancel')}
                     </AlertDialogCancel>
                     <AlertDialogAction className="cursor-pointer bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:bg-destructive/60 dark:focus-visible:ring-destructive/40" onClick={onConfirm}>
-                        {loading && <Loader />}
+                        {loading && <DelayedLoader variant="inline" />}
                         {!loading && <Trash2 className="h-4 w-4" />}
                         {t('Confirm')}
                     </AlertDialogAction>

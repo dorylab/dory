@@ -13,6 +13,7 @@ import { getOrganizationAccess } from '@/lib/organization/api';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { SidebarTrigger } from '@/registry/new-york-v4/ui/sidebar';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { useOrganizationId } from '../components/organization-context';
 
 type Section = {
@@ -27,7 +28,7 @@ const sections: Section[] = [
     { slug: 'appearance', label: 'Appearance', icon: Palette, group: 'App' },
     { slug: 'editor', label: 'Editor', icon: Code, group: 'App' },
     { slug: 'data', label: 'Data', icon: Database, group: 'App' },
-    { slug: 'agent-access', label: 'AgentAccess', icon: Cable, group: 'App', capability: 'workspace.read' },
+    { slug: 'agent-access', label: 'AgentAccess', icon: Cable, group: 'App' },
     { slug: 'cli', label: 'DoryCli', icon: SquareTerminal, group: 'App' },
     { slug: 'organization', label: 'Organization', icon: Building2, group: 'Workspace', capability: 'organization.read' },
     { slug: 'members', label: 'members', icon: Users, group: 'Workspace' },
@@ -41,7 +42,6 @@ const groups = ['App', 'Workspace', 'About'] as const;
 
 export function OrganizationSettingsShell({ userId, guest, showBilling, children }: { userId: string; guest: boolean; showBilling: boolean; children: ReactNode }) {
     const t = useTranslations('DoryUI.Settings');
-    const loading = useTranslations('OrganizationSettings.Management');
     const { organization } = useParams<{ organization: string }>();
     const organizationId = useOrganizationId();
     const segment = useSelectedLayoutSegment();
@@ -147,7 +147,7 @@ export function OrganizationSettingsShell({ userId, guest, showBilling, children
                         children
                     ) : active ? (
                         <p role="status" className="text-sm text-muted-foreground">
-                            {pending ? loading('Loading') : t('AccessDenied')}
+                            {pending ? <DelayedLoader /> : t('AccessDenied')}
                         </p>
                     ) : (
                         children

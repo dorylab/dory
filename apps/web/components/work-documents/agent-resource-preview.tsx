@@ -4,12 +4,13 @@ import dynamic from 'next/dynamic';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Skeleton } from '@/registry/new-york-v4/ui/skeleton';
 import { useQuery } from '@tanstack/react-query';
-import { Download, Loader2 } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { executeActionClient } from '@/lib/actions/client';
 import { getPreviewColumnNames } from '@/lib/agent-runs/report';
 import type { ArtifactDetail } from '@/lib/artifacts/types';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SqlResultBody } from '@/components/@dory/ui/ai/sql-result';
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { SavedSqlDetail } from '@/components/agent-runs/chat-tool-activity';
@@ -50,12 +51,7 @@ export function AgentArtifactPreview({ artifactId, page, onPageChange }: { artif
         queryFn: ({ signal }) => executeActionClient<RowsOutput>('resultSet.rows.read', { resultSetId, offset: page * PAGE_SIZE, limit: PAGE_SIZE }, { organizationId, signal }),
     });
     if (detail.isPending)
-        return (
-            <div role="status" className="flex items-center gap-2 p-5">
-                <Loader2 className="size-4 animate-spin" />
-                {t('Loading')}
-            </div>
-        );
+        return <DelayedLoader className="p-5" label={t('Loading')} />;
     if (detail.isError)
         return (
             <div role="alert" className="space-y-3 p-5">
@@ -104,7 +100,7 @@ export function AgentArtifactPreview({ artifactId, page, onPageChange }: { artif
             ) : null}
             {resultSetId && artifact.status === 'ready' ? (
                 rows.isPending ? (
-                    <p role="status">{viewerT('LoadingRows')}</p>
+                    <DelayedLoader label={viewerT('LoadingRows')} />
                 ) : rows.isError ? (
                     <div role="alert" className="space-y-3">
                         <p>{t('LoadFailed')}</p>

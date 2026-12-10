@@ -308,6 +308,10 @@ export async function listInvitations(query?: { organizationId?: string }) {
     });
 }
 
+export async function getInvitation(id: string) {
+    return authOrganizationRequest<OrganizationInvitation>('/organization/get-invitation', { query: { id } });
+}
+
 export async function listUserInvitations(query?: { email?: string }) {
     return authOrganizationRequest<OrganizationInvitation[]>('/organization/list-user-invitations', {
         query,
@@ -322,7 +326,7 @@ export async function cancelInvitation(input: { invitationId: string }) {
 }
 
 export async function acceptInvitation(input: { invitationId: string }) {
-    return authOrganizationRequest<{ success?: boolean }>('/organization/accept-invitation', {
+    return authOrganizationRequest<{ member: OrganizationMember }>('/organization/accept-invitation', {
         method: 'POST',
         body: input,
     });

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { defineWebAction } from '../../define-web-action';
-import { readWorkspace } from '../../policies';
+import { readComparison } from '../../policies';
 import { comparisonRunOutputSchema } from './shared';
 
 export const comparisonRunGetAction = defineWebAction({
@@ -16,7 +16,7 @@ export const comparisonRunGetAction = defineWebAction({
         })
         .strict(),
     outputSchema: comparisonRunOutputSchema,
-    permissions: readWorkspace,
+    permissions: readComparison,
     scopes: ['comparisons:read'],
     actors: ['user', 'agent', 'mcp', 'automation'],
     handler: (ctx, input) => ctx.services.db.comparisons.getRun(ctx.organizationId, input.comparisonId, input.runId),

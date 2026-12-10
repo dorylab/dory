@@ -46,6 +46,7 @@ import posthog from 'posthog-js';
 import { executeActionClient } from '@/lib/actions/client';
 import { authClient } from '@/lib/auth-client';
 import { isAnonymousUser } from '@/lib/auth/anonymous-user';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { AccountRequiredSheet } from '@/components/auth/account-required-sheet';
 
@@ -502,7 +503,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
     const isSearching = searchValue.trim().length > 0;
 
     const emptyHint = useMemo(() => {
-        if (loading) return t('SavedQueries.Loading');
+        if (loading) return <DelayedLoader />;
         if (error) return error;
         if (isSearching) return t('SavedQueries.SearchEmpty');
         return t('SavedQueries.Empty');
@@ -1073,7 +1074,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
                     {shared.isError ? (
                         <p role="alert">{shared.error.message}</p>
                     ) : shared.isPending ? (
-                        <p>{t('SavedQueries.Loading')}</p>
+                        <DelayedLoader label={t('SavedQueries.Loading')} />
                     ) : shared.data.queries.length ? (
                         shared.data.queries.map(query => (
                             <div key={query.id} className="flex items-center">
@@ -1209,7 +1210,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
                                                     </SortableQueryWrapper>
                                                 ))}
                                             </SortableContext>
-                                            {loadingMore ? <div className="py-3 text-center text-xs text-muted-foreground">{t('SavedQueries.Loading')}</div> : null}
+                                            {loadingMore ? <DelayedLoader className="py-3" label={t('SavedQueries.Loading')} /> : null}
                                         </div>
                                         <DragOverlay dropAnimation={null}>
                                             {activeQueryForOverlay && (
@@ -1237,7 +1238,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
                 <div className="flex-1 min-h-0 px-1">
                     <ScrollArea className="h-full pr-2">
                         {historyLoading ? (
-                            <div className="text-xs text-muted-foreground py-6 text-center">{t('SavedQueries.QueryHistoryLoading')}</div>
+                            <DelayedLoader className="py-6" label={t('SavedQueries.QueryHistoryLoading')} />
                         ) : historyError ? (
                             <div className="text-xs text-destructive py-6 text-center">{historyError}</div>
                         ) : historyItems.length === 0 ? (

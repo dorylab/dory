@@ -17,10 +17,10 @@ const mutations = new Set([
     'delete',
 ]);
 function forbidden(): never {
-    throw new APIError('FORBIDDEN', { message: 'This operation exceeds your organization permissions.' });
+    throw new APIError('FORBIDDEN', { message: 'This operation exceeds your team permissions.' });
 }
 function invalid(): never {
-    throw new APIError('BAD_REQUEST', { message: 'Invalid organization role or target.' });
+    throw new APIError('BAD_REQUEST', { message: 'Invalid team role or target.' });
 }
 
 type Session = { user: { id: string }; session: { activeOrganizationId?: unknown } };

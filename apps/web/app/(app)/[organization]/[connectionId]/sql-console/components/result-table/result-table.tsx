@@ -3,6 +3,7 @@
 import React, { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download, MoreHorizontal, RefreshCw } from 'lucide-react';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SqlResults, SqlResultView, SqlResultTablePane, SqlResultChartPane } from '@/components/sql-workspace/sql-result-view';
 
 import { InspectorPanel } from './vtable/InspectorPanel';
@@ -960,10 +961,7 @@ export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, on
         if (isResultMetadataLoading) {
             return (
                 <div className="flex h-full items-center justify-center bg-card text-sm text-muted-foreground">
-                    <Badge variant="outline" className="gap-1">
-                        <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                        {t(isRestoringPersistedResult ? 'Results.RestoringResults' : 'Results.LoadingResults')}
-                    </Badge>
+                    <DelayedLoader label={t(isRestoringPersistedResult ? 'Results.RestoringResults' : 'Results.LoadingResults')} />
                 </div>
             );
         }
@@ -973,7 +971,7 @@ export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, on
             return (
                 <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
                     <Badge variant="outline" className="gap-1">
-                        <RefreshCw className="h-3.5 w-3.5 animate-spin bg-card" />
+                        <DelayedLoader variant="inline" className="size-3.5" />
                         {t('Results.WaitingForResults')}
                     </Badge>
                 </div>
@@ -1106,9 +1104,7 @@ export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, on
                 charts={
                     <>
                         {chartSamplePending && (
-                            <div role="status" className="m-auto p-2 text-sm text-muted-foreground">
-                                {t('Results.LoadingResults')}
-                            </div>
+                            <DelayedLoader className="m-auto p-2" label={t('Results.LoadingResults')} />
                         )}
                         {chartVisible && needsChartSample && savedChartSample.error && (
                             <p role="alert" className="m-auto text-sm">

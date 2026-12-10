@@ -2,7 +2,7 @@ import { buildAgentWorkspacePath } from '@/lib/agent-runs/workspace-url';
 
 import { withOrganizationPermission } from '../../utils/with-organization-handler';
 
-export const GET = withOrganizationPermission('workspace.read', async ({ req, db, userId, organizationId }) => {
+export const GET = withOrganizationPermission('work.read', async ({ req, db, userId, organizationId }) => {
     const workId = req.nextUrl.searchParams.get('workId');
     const requestId = req.nextUrl.searchParams.get('requestId');
     if (!workId) return Response.json({ error: 'Missing workId' }, { status: 400 });

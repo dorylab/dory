@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { defineWebAction } from '../../define-web-action';
-import { readWorkspace } from '../../policies';
+import { readArtifact } from '../../policies';
 import { artifactListOutputSchema, artifactTypeSchema } from './shared';
 
 export const artifactListAction = defineWebAction({
@@ -18,7 +18,7 @@ export const artifactListAction = defineWebAction({
         limit: z.number().int().positive().max(100).optional(),
     }),
     outputSchema: artifactListOutputSchema,
-    permissions: readWorkspace,
+    permissions: readArtifact,
     scopes: ['query:read'],
     actors: ['user', 'agent', 'mcp', 'automation'],
     audit: { allowInputFields: ['query', 'types', 'pinnedOnly', 'offset', 'limit'] },

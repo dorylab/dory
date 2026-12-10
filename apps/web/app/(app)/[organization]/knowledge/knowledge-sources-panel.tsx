@@ -27,6 +27,7 @@ import { toast } from 'sonner';
 import { executeActionClient } from '@/lib/actions/client';
 
 import { wholeFolder, type SyncRule, type SyncEntry } from '@dory/shared/utils/knowledge-sync-selection';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { useConnectorError } from './use-connector-error';
 import { SyncSelectionTree } from './sync-selection-tree';
 import { knowledgeSourceDisplayName } from './knowledge-source-display';
@@ -759,7 +760,7 @@ export function GitHubConnectorDialog({
                                     disabled={repositories.isLoading}
                                 >
                                     <SelectTrigger className="w-full">
-                                        <SelectValue placeholder={repositories.isLoading ? t('GitHubLoadingRepositories') : t('GitHubSelectRepository')} />
+                                        <SelectValue placeholder={repositories.isLoading ? <DelayedLoader variant="inline" label={t('GitHubLoadingRepositories')} /> : t('GitHubSelectRepository')} />
                                     </SelectTrigger>
                                     <SelectContent>
                                         {repositories.data?.repositories.map(repository => (

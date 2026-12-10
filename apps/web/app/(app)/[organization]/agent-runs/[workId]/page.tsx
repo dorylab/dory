@@ -1,3 +1,4 @@
+import { resolveOrganizationAccess } from '@/lib/server/authz';
 import { GenerateWorkFromRun } from '@/components/work-documents/generate-from-run';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
@@ -40,11 +41,13 @@ export default async function AgentRunDetailPage({
 
     if (!userId || !organizationId) redirect('/sign-in');
 
+    const access = await resolveOrganizationAccess(organizationId, userId);
+    if (!access?.isMember || !access.permissions.runHistory?.read) notFound();
     const db = await getDBService();
     const [snapshot, events, connections, persistedFindings, artifacts, agentAssetUsage, chatResponses] = await Promise.all([
         db.works.getSnapshot({ organizationId, userId, workId }),
         db.works.listEvents({ organizationId, userId, workId }),
-        db.connections.list(organizationId),
+        access.permissions.connection.read ? db.connections.list(organizationId) : [],
         db.works.listFindings({ organizationId, userId, workId }),
         db.artifacts.listByWork({ organizationId, workId }),
         db.works.listAgentAssetUsage({ organizationId, userId, workId }),

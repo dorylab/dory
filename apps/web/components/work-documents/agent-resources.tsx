@@ -8,11 +8,12 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/registry/
 import { PopoverContent } from '@/registry/new-york-v4/ui/popover';
 import type { WorkDocumentSummary } from '@dory/shared/types/work-document';
 import type { UIMessage } from 'ai';
-import { ArrowLeft, ChevronDown, Loader2, Terminal, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Terminal, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { executionStatus, useAgentResources } from '@/hooks/use-agent-resources';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { AgentOutputs } from './agent-outputs';
 import { AgentQueries } from './agent-queries';
 
@@ -80,7 +81,7 @@ export function AgentResources({
     ].join(' · ');
     const snapshotFeedback = (
         <>
-            {resources.loading ? <Loader2 aria-label={t('Loading')} className="size-4 animate-spin" /> : null}
+            {resources.loading ? <DelayedLoader variant="inline" label={t('Loading')} className="size-4" /> : null}
             {resources.failed ? (
                 <div role="alert" className="text-sm text-destructive">
                     {t('LoadFailed')}
@@ -129,7 +130,7 @@ export function AgentResources({
                             </Badge>
                         </h3>
                         {outputsIncomplete ? <p className="text-xs text-muted-foreground">{t('LoadedCount')}</p> : null}
-                        {loading ? <Loader2 aria-label={t('Loading')} className="size-4 animate-spin" /> : null}
+                        {loading ? <DelayedLoader variant="inline" label={t('Loading')} className="size-4" /> : null}
                         {error ? (
                             <div role="alert" className="text-sm text-destructive">
                                 {t('ReportsLoadFailed')}

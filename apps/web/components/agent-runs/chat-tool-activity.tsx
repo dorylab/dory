@@ -8,6 +8,7 @@ import { useTranslations } from 'next-intl';
 import { chatToolActivityState, mergeChatToolActivities, type ChatMessageTool, type ChatToolActivity, type ChatToolState } from '@/lib/agent-runs/chat-tool-activity';
 import { querySnapshotOptions } from '@/lib/agent-runs/query-snapshot';
 import { getAgentActivityTitleKey, type AgentRunEventLike } from '@/lib/agent-runs/summary';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SqlResultBody, SqlStatementBlock } from '@/components/@dory/ui/ai/sql-result';
 import type { SqlResultBodyProps } from '@/components/@dory/ui/ai/sql-result/type';
 import { Tool, ToolContent, ToolHeader } from '@/components/ai-elements/tool';
@@ -42,7 +43,7 @@ export function SavedSqlDetail({ workId, sessionId, open, onCopySql, onManualExe
         enabled: open,
     });
     const data = snapshot?.sessions.find(item => item.session.sessionId === sessionId);
-    if (isPending) return <p className="text-muted-foreground">{t('Chat.Loading')}</p>;
+    if (isPending) return <DelayedLoader label={t('Chat.Loading')} />;
     if (isError || !data)
         return (
             <div className="space-y-2 text-muted-foreground">

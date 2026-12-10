@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, CheckCircle2, ChevronDown, Copy, FileText, Loader2, Save } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ChevronDown, Copy, FileText, Save } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 
 import { cn } from '@dory/web-utils';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { OverflowTooltip } from '@/components/overflow-tooltip';
 import { TourProvider, useTour, type TourStep } from '@/components/tour';
 import { buildAgentRunHandoffPrompt } from '@/lib/agent-runs/handoff-prompt';
@@ -335,7 +336,7 @@ export function AgentRunWorkspacePanel({
                         disabled={handoffBusy || saveState === 'saving'}
                         onClick={() => void handleCopyHandoff()}
                     >
-                        {handoffBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Copy className="h-4 w-4" />}
+                        {handoffBusy ? <DelayedLoader variant="inline" className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                         {t('WorkspacePanel.Actions.CopyTask')}
                     </Button>
                 </div>

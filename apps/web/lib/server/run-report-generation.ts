@@ -53,7 +53,7 @@ export async function startRunReport(db: DBService, target: Target, req: NextReq
     after(async () => {
         let next: RunReportGeneration;
         try {
-            await requireBackgroundPermission(db, target.organizationId, target.userId, 'workspace.write');
+            await requireBackgroundPermission(db, target.organizationId, target.userId, 'work.write', 'report.write');
             const documentId = await generate(db, target, run, req, attempt, prompt);
             next = { status: 'ready', requestId: attempt.requestId, documentId };
         } catch (error) {

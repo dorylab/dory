@@ -5,7 +5,7 @@ import { useDeferredValue, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, BarChart3, Bot, Database, Download, FileText, Loader2, MoreHorizontal, PanelTop, Pin, PinOff, Search, Star, Trash2 } from 'lucide-react';
+import { Archive, BarChart3, Bot, Database, Download, FileText, MoreHorizontal, PanelTop, Pin, PinOff, Search, Star, Trash2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { parseAsBoolean, parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs';
 import { toast } from 'sonner';
@@ -32,6 +32,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/registry/new-york-v4/ui/alert-dialog';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 const PAGE_SIZE = 50;
 const TYPES = ['all', 'result_set', 'chart'] as const;
@@ -270,10 +271,7 @@ export function ArtifactsPageClient({ organization }: { organization: string }) 
                 </div>
 
                 {query.isLoading ? (
-                    <div className="flex min-h-64 items-center justify-center text-sm text-muted-foreground">
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        {t('Loading')}
-                    </div>
+                    <DelayedLoader variant="skeleton" className="p-4" label={t('Loading')} />
                 ) : query.data?.rows.length ? (
                     <div className="space-y-6">
                         {TYPE_ORDER.map(type => {

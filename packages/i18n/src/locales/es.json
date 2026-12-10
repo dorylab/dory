@@ -186,8 +186,6 @@
             "ResendCooldown": "Reenviar ({seconds}s)",
             "Resend": "Reenviar correo de verificación"
         },
-        "TeamName": "Organización de {name}",
-        "TeamDefaultName": "Predeterminado",
         "AnonymousWorkspace": {
             "Name": "Espacio de trabajo de invitado",
             "LinkedName": "Espacio de trabajo de invitado importado"
@@ -1195,7 +1193,7 @@
     "Welcome": {
         "Badge": "Modo anónimo",
         "Title": "Empieza con un espacio de trabajo anónimo y mejora solo cuando necesites Trabajo.",
-        "Description": "Explora Dory de inmediato sin crear una cuenta. Crearemos un espacio de trabajo temporal para ti y conservaremos los datos de tu organización cuando más tarde inicies sesión.",
+        "Description": "Explora Dory de inmediato sin crear una cuenta. Crearemos un espacio de trabajo temporal para ti y conservaremos los datos de tu equipo cuando más tarde inicies sesión.",
         "CardTitle": "Entra en Dory al instante",
         "CardDescription": "Crea una cuenta anónima y un espacio de trabajo personal con un solo clic.",
         "Start": "Empezar con una cuenta anónima",
@@ -1207,7 +1205,7 @@
         "Highlights": {
             "Instant": "Sin barrera de registro antes del primer uso.",
             "Private": "Espacio de trabajo temporal limitado a tu sesión.",
-            "Upgrade": "Inicia sesión más tarde sin perder tu organización."
+            "Upgrade": "Inicia sesión más tarde sin perder tu equipo."
         },
         "Errors": {
             "StartFailed": "No se pudo iniciar el espacio de trabajo anónimo. Inténtalo de nuevo."
@@ -2630,7 +2628,7 @@
         "Errors": {
             "BodyParseFailed": "No se pudo analizar el cuerpo de la solicitud",
             "InvalidParams": "Parámetros no válidos",
-            "MissingOrganizationContext": "Falta el contexto de la organización o no hay autenticación",
+            "MissingOrganizationContext": "Falta el contexto del equipo o no hay autenticación",
             "InternalError": "Error interno del servidor",
             "Unauthorized": "No autorizado"
         },
@@ -2741,7 +2739,7 @@
                     "Description": "Recupera los fragmentos de documentos más relevantes para la pregunta del usuario y devuelve pasajes de contexto para responder."
                 },
                 "ListConnections": {
-                    "Description": "Lista las fuentes de datos disponibles en la organización actual sin devolver secretos."
+                    "Description": "Lista las fuentes de datos disponibles en el equipo actual sin devolver secretos."
                 },
                 "ListDatabases": {
                     "Description": "Lista las bases de datos de la fuente de datos Dory actual."
@@ -2963,7 +2961,7 @@
         "Expires": "Caduca",
         "Scopes": "Acceso",
         "RequestUnavailable": "Esta solicitud de autorización no está disponible.",
-        "MissingOrganization": "Elige o crea una organización antes de aprobar el acceso MCP.",
+        "MissingOrganization": "Elige o crea un equipo antes de aprobar el acceso MCP.",
         "Approve": "Aprobar",
         "Deny": "Denegar",
         "Approved": "Acceso MCP aprobado. Puedes volver a la terminal.",
@@ -3409,14 +3407,14 @@
                     "Label": "Roles"
                 },
                 "Organization": {
-                    "Label": "Datos de la organización",
-                    "Title": "Organización",
+                    "Label": "Datos del equipo",
+                    "Title": "Equipo",
                     "Description": "Administra este espacio de trabajo sin salir de tu flujo actual."
                 },
                 "Ai": {
                     "Label": "IA",
                     "Title": "Configuración de IA",
-                    "Description": "Configura los modelos disponibles para esta organización."
+                    "Description": "Configura los modelos disponibles para este equipo."
                 },
                 "Storage": {
                     "Label": "Almacenamiento",
@@ -3645,7 +3643,7 @@
                 "ServiceDisabled": "Cuenta desactivada y tokens revocados.",
                 "ServiceDisableFailed": "No se pudo desactivar la cuenta.",
                 "ServiceConnectionCount": "Limitado a {count} conexiones",
-                "ServiceAllConnections": "Todas las conexiones de la organización",
+                "ServiceAllConnections": "Todas las conexiones del equipo",
                 "RotateServiceToken": "Rotar token",
                 "DisableServiceAccount": "Desactivar",
                 "ServiceAccountsEmpty": "Aún no hay cuentas de servicio.",
@@ -3706,7 +3704,7 @@
             "InitFailed": "La inicialización de la base de datos falló. Revisa la configuración o el estado de la conexión.",
             "NotInitialized": "La base de datos no está inicializada",
             "ConnectionCreateFailed": "No se pudo crear la fuente de datos",
-            "NotOrganizationMember": "No eres miembro de la organización",
+            "NotOrganizationMember": "No eres miembro del equipo",
             "NotAdmin": "No tienes privilegios de administrador",
             "ConnectionIdentityCreateFailed": "No se pudo crear la identidad de la fuente de datos",
             "ConnectionIdentityUpdateFailed": "No se pudo actualizar la identidad de la fuente de datos: registro no encontrado o permisos insuficientes",
@@ -4440,7 +4438,7 @@
             "LinearVerifyKey": "Verificar y guardar API Key",
             "LinearUpdateApiKey": "Actualizar API Key",
             "LinearKeySaved": "API Key verificada y guardada.",
-            "LinearSharedKeyNotice": "Las bases de conocimiento de tu organización Dory conectadas a este espacio de Linear comparten esta clave. Al reemplazarla, se sincronizan los conectores asociados.",
+            "LinearSharedKeyNotice": "Las bases de conocimiento de tu equipo Dory conectadas a este espacio de Linear comparten esta clave. Al reemplazarla, se sincronizan los conectores asociados.",
             "LinearHourlySync": "Sincronización cada hora",
             "LinearTitle": "Conectar Linear",
             "LinearDescription": "Introduce una API Key de Linear y selecciona proyectos para sincronizarlos cada hora.",
@@ -4558,8 +4556,29 @@
         },
         "VerifiedQueryCount": "{count, plural, one {# consulta verificada} other {# consultas verificadas}}"
     },
+    "TeamNavigation": {
+        "SingleTeamHint": "Aquí aparecerán los equipos que crees o a los que te unas.",
+        "CreateHint": "Invita a otras personas a un espacio de trabajo compartido.",
+        "SwitchFailed": "No se pudo cambiar de equipo.",
+        "SearchPlaceholder": "Equipos…",
+        "Name": "Nombre del equipo",
+        "Creating": "Creando…",
+        "CreateFailed": "No se pudo crear el equipo. Inténtalo de nuevo.",
+        "Search": "Buscar equipos",
+        "ShowSources": "Ver fuentes de datos de {name}",
+        "NoSourceAccess": "Tu rol no puede explorar las fuentes de datos de este equipo.",
+        "Invitations": "Invitaciones a equipos",
+        "CheckEmail": "Verifica tu correo o abre el enlace de invitación para continuar.",
+        "InvalidInvitation": "Esta invitación no está disponible para esta cuenta.",
+        "NoInvitations": "No tienes invitaciones pendientes.",
+        "InviteAs": "Únete a {organization} como {role}.",
+        "Accept": "Aceptar invitación",
+        "Decline": "Rechazar",
+        "Create": "Crear equipo"
+    },
     "AppSidebar": {
-        "OrganizationSettings": "Configuración de la organización",
+        "SwitchWorkspace": "Cambiar de equipo",
+        "SwitchOrganization": "Equipos",
         "DataSources": "Fuentes de datos",
         "Knowledge": "Conocimiento",
         "Artifacts": "Artefactos",
@@ -4589,8 +4608,8 @@
         "StarNotificationDescription": "Dale una estrella en GitHub para ayudar a que más gente descubra el proyecto.",
         "StarNotificationAction": "Dar estrella en GitHub",
         "DismissStarNotification": "Cerrar aviso de estrella de GitHub",
-        "Organization": "Organización",
-        "OrganizationSetting": "Configuración de la organización",
+        "Organization": "Equipo",
+        "OrganizationSetting": "Configuración del equipo",
         "QueryAudit": "Auditoría de consultas",
         "LogOut": "Cerrar sesión",
         "Update": "Actualizar",
@@ -4744,7 +4763,7 @@
             "FileDescription": "Este archivo {format} seguirá disponible durante el período de conservación del espacio de trabajo.",
             "Renamed": "Artifact renombrado.",
             "ChartSaved": "Gráfico guardado en Artifacts.",
-            "ShareCopied": "Enlace de la organización copiado.",
+            "ShareCopied": "Enlace del equipo copiado.",
             "AgentTaskCopied": "Tarea para Agent externo copiada.",
             "MoreActions": "Más acciones",
             "Delete": "Eliminar",
@@ -5140,13 +5159,14 @@
     },
     "OrganizationSettings": {
         "Management": {
-            "Changed": "Cambia a esta organización para gestionar sus miembros.",
+            "Changed": "Cambia a este equipo para gestionar sus miembros.",
             "People": "Miembros",
             "Roles": "Roles",
             "BuiltinRoles": {
                 "owner": "Propietario",
                 "admin": "Administrador",
                 "member": "Miembro",
+                "dataAnalyst": "Analista de datos",
                 "viewer": "Lector"
             },
             "RoleType": "Tipo",
@@ -5177,12 +5197,57 @@
             "Expired": "Caducada",
             "Resend": "Reenviar",
             "Revoke": "Revocar",
-            "Leave": "Salir de la organización",
-            "ConfirmChange": "¿Aplicar el cambio a la organización?",
+            "Leave": "Salir del equipo",
+            "ConfirmChange": "¿Aplicar el cambio al equipo?",
             "Cancel": "Cancelar",
             "Confirm": "Confirmar",
+            "Features": {
+                "BrowseAndSave": "Explorar y guardar consultas",
+                "Unavailable": "No tienes acceso a esta función.",
+                "GoHome": "Ir al espacio de trabajo",
+                "Loading": "Cargando",
+                "Sources": "Fuentes de datos",
+                "SQL": "Consola SQL",
+                "Work": "Trabajo",
+                "Reports": "Informes",
+                "Knowledge": "Base de conocimiento",
+                "Import": "Importar datos",
+                "Export": "Exportar datos",
+                "Compare": "Comparación de esquemas",
+                "Artifacts": "Artefactos",
+                "History": "Historial del agente",
+                "Monitoring": "Monitorización",
+                "Audit": "Auditoría del equipo",
+                "DbAccounts": "Gestionar cuentas de base de datos",
+                "OrgProfile": "Datos del equipo",
+                "Members": "Miembros",
+                "Invites": "Invitaciones",
+                "AI": "Configurar IA",
+                "Roles": "Gestionar roles",
+                "Transfer": "Transferir la propiedad",
+                "DeleteOrg": "Eliminar equipo",
+                "Billing": "Gestionar facturación",
+                "Allowed": "Permitido",
+                "None": "Sin acceso",
+                "Custom": "Acceso personalizado",
+                "List": "Ver conexiones",
+                "Browse": "Explorar tablas y datos",
+                "Manage": "Gestionar",
+                "Query": "Consultas de solo lectura",
+                "ChangeData": "Leer y escribir con SQL",
+                "View": "Ver",
+                "Collaborate": "Crear y ejecutar trabajos",
+                "Edit": "Crear y editar",
+                "More": "Más funciones",
+                "Team": "Configuración del equipo"
+            },
             "Resources": {
-                "organization": "Organización",
+                "work": "Trabajo",
+                "report": "Informes",
+                "artifact": "Artefactos",
+                "comparison": "Comparación de esquemas",
+                "runHistory": "Historial del agente",
+                "organization": "Equipo",
                 "member": "Miembros",
                 "invitation": "Invitaciones",
                 "ac": "Administración de roles",
@@ -5200,6 +5265,7 @@
                 "billing": "Facturación"
             },
             "Actions": {
+                "organize": "Organizar carpetas y conectores",
                 "read": "Leer",
                 "write": "Escribir",
                 "update": "Editar",
@@ -5211,8 +5277,8 @@
                 "manage": "Gestionar"
             }
         },
-        "Title": "Configuración de la organización",
-        "Description": "Gestiona los detalles y el acceso de la organización.",
+        "Title": "Configuración del equipo",
+        "Description": "Gestiona los detalles y el acceso del equipo.",
         "Nav": {
             "Organization": "General",
             "Members": "Miembros",
@@ -5222,19 +5288,19 @@
         },
         "Organization": {
             "CardTitle": "Detalles",
-            "CardDescription": "Actualiza el nombre público y el slug usados en la URL de la organización.",
+            "CardDescription": "Actualiza el nombre público y el slug usados en la URL del equipo.",
             "Fields": {
                 "Name": "Nombre",
                 "Slug": "Slug",
-                "OrganizationId": "ID de organización"
+                "OrganizationId": "ID de equipo"
             },
             "Loading": "Cargando...",
             "Saving": "Guardando...",
             "SaveChanges": "Guardar cambios",
-            "ReadOnlyHint": "Tu rol actual no permite actualizar la configuración de la organización.",
+            "ReadOnlyHint": "Tu rol actual no permite actualizar la configuración del equipo.",
             "Toasts": {
-                "Updated": "Organización actualizada",
-                "UpdateFailed": "No se pudo actualizar la organización"
+                "Updated": "Equipo actualizado",
+                "UpdateFailed": "No se pudo actualizar el equipo"
             },
             "Errors": {
                 "SlugRequired": "El slug es obligatorio",
@@ -5243,7 +5309,7 @@
         },
         "Members": {
             "Title": "Miembros",
-            "Description": "Consulta las personas con acceso a esta organización.",
+            "Description": "Consulta las personas con acceso a este equipo.",
             "LoadFailed": "No se pudieron cargar los miembros.",
             "Empty": "No se encontraron miembros.",
             "Table": {
@@ -5255,46 +5321,46 @@
         },
         "QueryAudit": {
             "Title": "Query Audit",
-            "Description": "Registros de auditoría de consultas SQL de esta organización."
+            "Description": "Registros de auditoría de consultas SQL de este equipo."
         },
         "Ai": {
             "Title": "Configuración de IA",
-            "Description": "Configura los modelos y proveedores de IA disponibles para esta organización.",
+            "Description": "Configura los modelos y proveedores de IA disponibles para este equipo.",
             "Loading": "Cargando configuración de IA...",
             "LoadFailed": "No se pudo cargar la configuración de IA.",
             "Saving": "Guardando...",
             "Deleting": "Eliminando...",
             "Testing": "Probando...",
-            "ReadOnlyHint": "Tu rol actual no permite actualizar los proveedores de IA de la organización.",
+            "ReadOnlyHint": "Tu rol actual no permite actualizar los proveedores de IA del equipo.",
             "Providers": {
                 "Title": "Modelos de IA",
-                "Description": "Gestiona los servicios y modelos de IA disponibles para esta organización.",
+                "Description": "Gestiona los servicios y modelos de IA disponibles para este equipo.",
                 "CurrentDefault": "Predeterminado actual"
             },
             "Groups": {
                 "SystemTitle": "Dory AI",
-                "SystemDescription": "Servicio de IA predeterminado configurado para este despliegue de Dory. No requiere configuración de la organización.",
+                "SystemDescription": "Servicio de IA predeterminado configurado para este despliegue de Dory. No requiere configuración del equipo.",
                 "OrganizationTitle": "IA personalizada",
                 "OrganizationDescription": "Conecta tu propio servicio de IA, como OpenAI, Claude o un modelo compatible con la API de OpenAI.",
                 "OrganizationLockedProTitle": "Actualiza a Pro para añadir IA personalizada",
                 "OrganizationLockedEnterpriseTitle": "Usa Enterprise Edition para añadir IA personalizada",
-                "OrganizationLockedDescription": "Usa tu propia clave API para configurar modelos dedicados para esta organización.",
+                "OrganizationLockedDescription": "Usa tu propia clave API para configurar modelos dedicados para este equipo.",
                 "OrganizationEmptyTitle": "Aún no hay IA personalizada",
-                "OrganizationEmptyDescription": "Añade tu propia clave API y modelo para reemplazar Dory AI en esta organización."
+                "OrganizationEmptyDescription": "Añade tu propia clave API y modelo para reemplazar Dory AI en este equipo."
             },
             "SystemProvider": {
                 "Label": "Dory AI",
                 "Meta": "Dory AI",
                 "Description": "Modelo de IA predeterminado configurado para este despliegue de Dory.",
-                "ActiveDescription": "Modelo predeterminado que usa actualmente esta organización.",
-                "EnvironmentDescription": "Gestionado por el despliegue actual de Dory. No requiere configuración de la organización.",
+                "ActiveDescription": "Modelo predeterminado que usa actualmente este equipo.",
+                "EnvironmentDescription": "Gestionado por el despliegue actual de Dory. No requiere configuración del equipo.",
                 "OssReadOnly": "Gestionado por Dory."
             },
             "OrganizationProvider": {
                 "Label": "IA personalizada",
                 "Meta": "IA personalizada",
                 "Description": "Usa tu propia clave API y modelo.",
-                "ActiveDescription": "Modelo personalizado que usa actualmente esta organización."
+                "ActiveDescription": "Modelo personalizado que usa actualmente este equipo."
             },
             "Badges": {
                 "Default": "Predeterminado",
@@ -5317,13 +5383,13 @@
             "Upgrade": {
                 "EnterpriseTitle": "La IA personalizada está disponible en Enterprise Edition.",
                 "ProTitle": "La IA personalizada está disponible con Dory Pro.",
-                "Description": "Usa tu propia clave API y modelo para cada organización.",
-                "EnterpriseDescription": "Usa Enterprise Edition para configurar IA personalizada para esta organización. Dory AI sigue disponible de forma predeterminada.",
-                "ProDescription": "Actualiza para configurar IA personalizada para esta organización. Dory AI sigue disponible de forma predeterminada."
+                "Description": "Usa tu propia clave API y modelo para cada equipo.",
+                "EnterpriseDescription": "Usa Enterprise Edition para configurar IA personalizada para este equipo. Dory AI sigue disponible de forma predeterminada.",
+                "ProDescription": "Actualiza para configurar IA personalizada para este equipo. Dory AI sigue disponible de forma predeterminada."
             },
             "Form": {
                 "AddTitle": "Añadir IA personalizada",
-                "AddDescription": "Conecta tu propio servicio de IA para esta organización.",
+                "AddDescription": "Conecta tu propio servicio de IA para este equipo.",
                 "ApiKeyStorageInstance": "Las claves API se almacenan de forma segura en esta instancia de Dory.",
                 "ApiKeyStorageDesktop": "Las claves API se almacenan localmente en este dispositivo.",
                 "EditTitle": "Editar IA personalizada",
@@ -5331,7 +5397,7 @@
             },
             "DeleteDialog": {
                 "Title": "¿Eliminar IA personalizada?",
-                "Description": "Esto eliminará permanentemente {provider} de esta organización. Las funciones de IA usarán el siguiente valor predeterminado disponible."
+                "Description": "Esto eliminará permanentemente {provider} de este equipo. Las funciones de IA usarán el siguiente valor predeterminado disponible."
             },
             "Fields": {
                 "Provider": "Servicio de IA",
@@ -5376,14 +5442,14 @@
                 "Title": "Dory AI",
                 "Description": "Servicio de IA predeterminado configurado por el despliegue actual de Dory.",
                 "ModelDescription": "Modelo de IA predeterminado proporcionado por Dory.",
-                "ActiveModelDescription": "Modelo predeterminado que usa actualmente esta organización.",
+                "ActiveModelDescription": "Modelo predeterminado que usa actualmente este equipo.",
                 "UnavailableDescription": "Dory AI no está disponible temporalmente."
             },
             "AdminAi": {
                 "Title": "Proporcionado por el administrador del sistema",
                 "Description": "Servicio de IA predeterminado configurado por el administrador del sistema para este despliegue.",
                 "ModelDescription": "Modelo de IA predeterminado proporcionado por el administrador del sistema.",
-                "ActiveModelDescription": "Modelo predeterminado que usa actualmente esta organización.",
+                "ActiveModelDescription": "Modelo predeterminado que usa actualmente este equipo.",
                 "UnavailableDescription": "Pide al administrador del sistema que complete la configuración de IA."
             },
             "LocalAi": {
@@ -5426,8 +5492,8 @@
         },
         "Billing": {
             "Title": "Planes y suscripciones",
-            "Description": "Revisa el plan actual de la organización y las opciones de facturación.",
-            "UnavailableDescription": "No se puede cargar la facturación de la organización.",
+            "Description": "Revisa el plan actual del equipo y las opciones de facturación.",
+            "UnavailableDescription": "No se puede cargar la facturación del equipo.",
             "CurrentPlan": "Plan actual",
             "Loading": "Cargando...",
             "LoadingBillingStatus": "Cargando el estado de facturación...",
@@ -5482,19 +5548,19 @@
             },
             "Status": {
                 "CancelAtPeriodEnd": "Pro seguirá activo hasta {date}. La cancelación está programada al final del período de facturación actual.",
-                "NoSubscription": "No hay ninguna suscripción de pago activa para esta organización.",
-                "Canceled": "La suscripción de pago ha sido cancelada. La organización permanece en Hobby.",
-                "Inactive": "La última suscripción de pago no está activa. La organización permanece en Hobby hasta que Stripe informe una suscripción Pro activa o en prueba.",
+                "NoSubscription": "No hay ninguna suscripción de pago activa para este equipo.",
+                "Canceled": "La suscripción de pago ha sido cancelada. El equipo permanece en Hobby.",
+                "Inactive": "La última suscripción de pago no está activa. El equipo permanece en Hobby hasta que Stripe informe una suscripción Pro activa o en prueba.",
                 "Reported": "Stripe informa que el estado más reciente de la suscripción es {status}."
             },
             "Errors": {
-                "OrganizationNotFound": "Organización no encontrada",
+                "OrganizationNotFound": "Equipo no encontrado",
                 "CheckoutFailed": "No se pudo iniciar el checkout",
                 "NoManageableSubscription": "No se encontró una suscripción gestionable",
                 "PortalFailed": "No se pudo abrir el portal de facturación",
                 "LoadBillingFailed": "No se pudo cargar el estado de facturación.",
-                "LoadOrganizationFailed": "No se pudieron cargar los detalles de la organización.",
-                "UnresolvedFromUrl": "No se pudo resolver la organización actual a partir de esta URL."
+                "LoadOrganizationFailed": "No se pudieron cargar los detalles del equipo.",
+                "UnresolvedFromUrl": "No se pudo resolver el equipo actual a partir de esta URL."
             }
         }
     },

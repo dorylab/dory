@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Download, Loader2, Maximize2 } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Download, Maximize2 } from 'lucide-react';
 import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs';
 import { useTranslations } from 'next-intl';
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
@@ -20,6 +20,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/registry/new-york-v4/ui/table';
 import { Tabs, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 const VIEW_MODES = ['cards', 'table', 'chart'] as const;
 const PAGE_SIZE = 50;
@@ -439,7 +440,7 @@ export function SchemaDiffViewer({ resultSetId, organization }: { resultSetId: s
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                         <Button variant="outline" disabled={exportMutation.isPending}>
-                            {exportMutation.isPending ? <Loader2 className="animate-spin" /> : <Download />}
+                            {exportMutation.isPending ? <DelayedLoader variant="inline" /> : <Download />}
                             {t('Changes.Export')}
                         </Button>
                     </DropdownMenuTrigger>
@@ -451,10 +452,7 @@ export function SchemaDiffViewer({ resultSetId, organization }: { resultSetId: s
             </div>
 
             {rowsQuery.isLoading ? (
-                <div className="flex h-48 items-center justify-center text-muted-foreground">
-                    <Loader2 className="mr-2 animate-spin" />
-                    {t('Loading')}
-                </div>
+                <DelayedLoader variant="skeleton" className="p-4" label={t('Loading')} />
             ) : state.view === 'cards' ? (
                 <div className="grid gap-7 p-4">
                     {groupedRows.map(([objectType, rows]) => (
@@ -598,7 +596,7 @@ export function SchemaDiffViewer({ resultSetId, organization }: { resultSetId: s
                 </div>
             ) : chartQuery.isLoading ? (
                 <div className="flex h-72 items-center justify-center text-muted-foreground">
-                    <Loader2 className="animate-spin" />
+                    <DelayedLoader variant="inline" />
                 </div>
             ) : (
                 <div className="p-6">

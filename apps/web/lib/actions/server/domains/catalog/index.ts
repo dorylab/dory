@@ -3,10 +3,10 @@ import type { WebActionServices } from '../../types';
 import { z } from 'zod';
 
 import { actorConnectionIds } from '@/lib/server/knowledge-access';
-import { AGENT_ASSET_KINDS, readAgentAsset, searchAgentAssets } from '@/lib/server/agent-assets';
+import { AGENT_ASSET_KINDS, parseAgentAssetRef, readAgentAsset, searchAgentAssets } from '@/lib/server/agent-assets';
 
 import { defineWebAction } from '../../define-web-action';
-import { readWorkspace } from '../../policies';
+import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 
 const agentAssetKindSchema = z.enum(AGENT_ASSET_KINDS);
 const agentAssetSummarySchema = z.object({
@@ -27,7 +27,8 @@ const agentAssetSummarySchema = z.object({
 });
 
 function catalogAccess(ctx: ActionContext<WebActionServices>) {
-    if (!ctx.access.permissions.knowledge?.read || !hasActionScope(ctx.actor.scopes, 'knowledge:read', { 'knowledge:read': ['read'] })) return { disabled: true, connectionIds: [] };
+    if (!ctx.access.permissions.knowledge?.read || !hasActionScope(ctx.actor.scopes, 'knowledge:read', { 'knowledge:read': ['read'] }))
+        return { disabled: true, connectionIds: [] };
     return ctx.services.knowledgeAccess;
 }
 
@@ -45,7 +46,6 @@ export const catalogSearchAction = defineWebAction({
         cursor: z.string().optional(),
     }),
     outputSchema: z.object({ assets: z.array(agentAssetSummarySchema), nextCursor: z.string().nullable(), total: z.number().int().nonnegative() }),
-    permissions: readWorkspace,
     scopes: ['assets:read'],
     scopeAliases: {
         'assets:read': ['read', 'query:read'],
@@ -57,14 +57,20 @@ export const catalogSearchAction = defineWebAction({
         description: 'Search verified Knowledge, reference sources, and available Artifacts. Read a selected ref before using it.',
     },
     audit: { allowInputFields: ['query', 'kinds', 'connectionId', 'knowledgeModelId', 'limit', 'cursor'] },
-    handler: (ctx, input) =>
-        searchAgentAssets(ctx.services.db, {
+    handler: (ctx, input) => {
+        const allowed = (input.kinds?.length ? input.kinds : AGENT_ASSET_KINDS).filter(kind =>
+            kind === 'artifact' ? ctx.access.permissions.artifact?.read : ctx.access.permissions.knowledge?.read,
+        );
+        if (!allowed.length) return { assets: [], total: 0, nextCursor: null };
+        return searchAgentAssets(ctx.services.db, {
             organizationId: ctx.organizationId,
             ...input,
+            kinds: allowed,
             workspaceOrigin: ctx.services.workspaceOrigin ?? ctx.services.requestOrigin,
             allowedConnectionIds: actorConnectionIds(ctx.actor.metadata),
             knowledgeAccess: catalogAccess(ctx),
-        }),
+        });
+    },
 });
 
 export const catalogReadAction = defineWebAction({
@@ -92,7 +98,6 @@ export const catalogReadAction = defineWebAction({
             sourceState: z.enum(['current', 'outdated']).optional(),
         }),
     }),
-    permissions: readWorkspace,
     scopes: ['assets:read'],
     scopeAliases: {
         'assets:read': ['read', 'query:read'],
@@ -105,9 +110,12 @@ export const catalogReadAction = defineWebAction({
     },
     audit: { allowInputFields: ['ref', 'contentCursor', 'maxChars', 'previewRows'], resource: (_ctx, input) => ({ type: 'agent_asset', id: input.ref }) },
     handler: async (ctx, input) => {
-        const work = ctx.services.agentTurn
-            ? await ctx.services.db.works.getById({ organizationId: ctx.organizationId, userId: ctx.userId, workId: ctx.services.agentTurn.workId })
-            : null;
+        const required = parseAgentAssetRef(input.ref).kind === 'artifact' ? 'artifact' : 'knowledge';
+        if (!ctx.access.permissions[required]?.read) throw new DatabaseError('Asset access denied.', 403);
+        const work =
+            ctx.services.agentTurn && ctx.access.permissions.work?.read
+                ? await ctx.services.db.works.getById({ organizationId: ctx.organizationId, userId: ctx.userId, workId: ctx.services.agentTurn.workId })
+                : null;
         return readAgentAsset(ctx.services.db, {
             chatId: typeof work?.metadata?.chatId === 'string' ? work.metadata.chatId : null,
             userId: ctx.userId,

@@ -8,7 +8,7 @@ import { withOrganizationPermission } from '../utils/with-organization-handler';
 
 export const runtime = 'nodejs';
 
-export const POST = withOrganizationPermission('workspace.write', async ({ req }) => {
+export const POST = withOrganizationPermission('work.write', async ({ req }) => {
     try {
         return await handleChatRequest(req);
     } catch (error) {

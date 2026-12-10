@@ -1,84 +1,83 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/registry/new-york-v4/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/registry/new-york-v4/ui/card';
-import { acceptInvitation, listUserInvitations, rejectInvitation } from '@/lib/organization/api';
+import { Card, CardContent, CardHeader, CardTitle } from '@/registry/new-york-v4/ui/card';
+import { acceptInvitation, getInvitation, listUserInvitations, rejectInvitation, type OrganizationInvitation } from '@/lib/organization/api';
+import { useOrganizationRoleLabel } from '@/lib/organization/use-role-label';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
-export default function AcceptInvitationClient({ invitationId }: { invitationId: string }) {
-    const router = useRouter();
-    const queryClient = useQueryClient();
-    const invitationsQuery = useQuery({
-        queryKey: ['organization-user-invitations'],
-        queryFn: () => listUserInvitations(),
+export default function AcceptInvitationClient({ invitationId, emailVerified }: { invitationId?: string; emailVerified: boolean }) {
+    const t = useTranslations('TeamNavigation');
+    const common = useTranslations('Common');
+    const roleLabel = useOrganizationRoleLabel();
+    const enabled = emailVerified || Boolean(invitationId);
+    const invitations = useQuery({
+        queryKey: ['organization-user-invitations', invitationId],
+        enabled,
+        retry: false,
+        queryFn: async () =>
+            invitationId
+                ? [await getInvitation(invitationId)]
+                : (await listUserInvitations()).filter(item => item.status === 'pending' && new Date(item.expiresAt).getTime() > Date.now()),
     });
-
-    const invitation = invitationsQuery.data?.find(item => item.id === invitationId);
-
-    const acceptMutation = useMutation({
-        mutationFn: () => acceptInvitation({ invitationId }),
-        onSuccess: async () => {
-            toast.success('Invitation accepted');
-            await queryClient.invalidateQueries({ queryKey: ['organization-user-invitations'] });
-            await queryClient.invalidateQueries({ queryKey: ['organization-list'] });
-            const nextSlug = invitation?.organizationSlug;
-            router.push(nextSlug ? `/${nextSlug}` : '/');
-            router.refresh();
-        },
-        onError: error => {
-            toast.error(error instanceof Error ? error.message : 'Failed to accept invitation');
-        },
-    });
-
-    const rejectMutation = useMutation({
-        mutationFn: () => rejectInvitation({ invitationId }),
-        onSuccess: async () => {
-            toast.success('Invitation rejected');
-            await queryClient.invalidateQueries({ queryKey: ['organization-user-invitations'] });
-            router.push('/');
-        },
-        onError: error => {
-            toast.error(error instanceof Error ? error.message : 'Failed to reject invitation');
+    const decision = useMutation({
+        mutationFn: async ({ invitation, accept }: { invitation: OrganizationInvitation; accept: boolean }) => {
+            if (accept) {
+                const { member } = await acceptInvitation({ invitationId: invitation.id });
+                window.location.assign('/' + encodeURIComponent(invitation.organizationSlug || member.organizationId));
+            } else {
+                await rejectInvitation({ invitationId: invitation.id });
+                window.location.assign('/');
+            }
         },
     });
 
     return (
-        <div className="mx-auto flex min-h-[70vh] max-w-xl items-center px-6 py-12">
+        <main className="mx-auto flex min-h-[70vh] max-w-xl items-center px-6 py-12">
             <Card className="w-full">
                 <CardHeader>
-                    <CardTitle>Organization invitation</CardTitle>
-                    <CardDescription>
-                        {invitation
-                            ? `Join ${invitation.organizationName ?? invitation.organizationId} as ${invitation.role}.`
-                            : 'This invitation may have expired, been cancelled, or belongs to a different email address.'}
-                    </CardDescription>
+                    <CardTitle>{t('Invitations')}</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                    {invitation ? (
-                        <>
-                            <div className="rounded-lg border bg-muted/30 px-4 py-3 text-sm">
-                                <div><strong>Organization:</strong> {invitation.organizationName ?? invitation.organizationId}</div>
-                                <div><strong>Role:</strong> {invitation.role}</div>
-                                <div><strong>Expires:</strong> {new Date(invitation.expiresAt).toLocaleString()}</div>
-                            </div>
-                            <div className="flex gap-3">
-                                <Button onClick={() => acceptMutation.mutate()} disabled={acceptMutation.isPending}>
-                                    {acceptMutation.isPending ? 'Accepting...' : 'Accept invitation'}
-                                </Button>
-                                <Button variant="outline" onClick={() => rejectMutation.mutate()} disabled={rejectMutation.isPending}>
-                                    {rejectMutation.isPending ? 'Rejecting...' : 'Reject invitation'}
-                                </Button>
-                            </div>
-                        </>
+                    {!enabled ? (
+                        <p>{t('CheckEmail')}</p>
+                    ) : invitations.isPending ? (
+                        <DelayedLoader label={common('loading')} />
+                    ) : invitations.isError ? (
+                        <p role="alert">{invitationId ? t('InvalidInvitation') : invitations.error.message}</p>
+                    ) : invitations.data?.length ? (
+                        invitations.data.map(item => (
+                            <section key={item.id} className="space-y-3 rounded-md border p-4">
+                                <p>{t('InviteAs', { organization: item.organizationName ?? item.organizationId, role: roleLabel(item.role) })}</p>
+                                <div className="flex gap-2">
+                                    <Button disabled={decision.isPending} onClick={() => decision.mutate({ invitation: item, accept: true })}>
+                                        {t('Accept')}
+                                    </Button>
+                                    <Button variant="outline" disabled={decision.isPending} onClick={() => decision.mutate({ invitation: item, accept: false })}>
+                                        {t('Decline')}
+                                    </Button>
+                                </div>
+                            </section>
+                        ))
                     ) : (
-                        <Button variant="outline" onClick={() => router.push('/')}>
-                            Back to app
-                        </Button>
+                        <p>{t('NoInvitations')}</p>
                     )}
+                    {decision.isError && <p role="alert">{decision.error.message}</p>}
+                    <div className="flex gap-3">
+                        {invitationId && (
+                            <Button variant="outline" asChild>
+                                <Link href="/">{common('backToHome')}</Link>
+                            </Button>
+                        )}
+                        <Button variant="outline" asChild>
+                            <Link href="/create-organization">{t('Create')}</Link>
+                        </Button>
+                    </div>
                 </CardContent>
             </Card>
-        </div>
+        </main>
     );
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { KnowledgeCitations } from '@/components/knowledge-citations';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSetAtom } from 'jotai';
@@ -394,7 +395,7 @@ export function ResultOverviewPanel(props: {
                                 title={t('Insights.KeyInsights.Refresh')}
                                 onClick={handleRefreshInsights}
                             >
-                                <RefreshCcw className={cn('h-3.5 w-3.5', isInsightLoading ? 'animate-spin' : null)} />
+                                {isInsightLoading ? <DelayedLoader variant="inline" className="h-3.5 w-3.5" /> : <RefreshCcw className="h-3.5 w-3.5" />}
                             </Button>
                         }
                     >

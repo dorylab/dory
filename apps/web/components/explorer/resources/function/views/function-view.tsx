@@ -1,10 +1,11 @@
 'use client';
 
 import * as React from 'react';
-import { FileCode2, Loader2, Play } from 'lucide-react';
+import { FileCode2, Play } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { format as formatSql } from 'sql-formatter';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { CopyButton } from '@/components/@dory/ui/copy-button';
 import { splitQualifiedName, useExplorerConnectionContext } from '@/components/explorer/core/explorer-store';
@@ -221,7 +222,7 @@ export function FunctionView({ resource }: FunctionViewProps) {
     if (loading) {
         return (
             <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                <DelayedLoader variant="inline" className="mr-2 h-4 w-4" />
                 Loading function detail
             </div>
         );

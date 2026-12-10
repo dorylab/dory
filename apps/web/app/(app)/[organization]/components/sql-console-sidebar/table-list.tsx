@@ -3,7 +3,8 @@
 import { Badge } from '@/registry/new-york-v4/ui/badge';
 import { ScrollArea } from '@/registry/new-york-v4/ui/scroll-area';
 import { cn } from '@dory/web-utils';
-import { ChevronDown, ChevronRight, Loader2, Table } from 'lucide-react';
+import { ChevronDown, ChevronRight, Table } from 'lucide-react';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { TableContextMenu } from '@/components/table-context-menu/table-context-menu';
 import type { TableContextTarget } from '@/components/table-context-menu/types';
 import type { RenameTablePayload, SidebarTableItem, TableActionPayload, TableColumn } from './types';
@@ -72,10 +73,7 @@ export function TableList({
         <ScrollArea className="mt-1 min-h-0 w-[calc(100%+0.75rem)] min-w-0 flex-1 -mr-3 space-y-2">
             <div className="min-w-0 pr-3">
                 {loading ? (
-                    <div className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground" aria-live="polite">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        {t('Loading tables')}
-                    </div>
+                    <DelayedLoader className="px-2 py-1.5" label={t('Loading tables')} />
                 ) : tables.length === 0 ? (
                     <div className="px-2 py-1.5 text-xs text-muted-foreground" aria-live="polite">
                         {t('No matching tables found')}
@@ -112,7 +110,7 @@ export function TableList({
                                                     aria-label={`${isExpanded ? t('Collapse') : t('Expand')} ${table.value} ${t('Columns')}`}
                                                 >
                                                     {isLoading ? (
-                                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                                        <DelayedLoader variant="inline" className="h-3.5 w-3.5" />
                                                     ) : isExpanded ? (
                                                         <ChevronDown className="h-3.5 w-3.5" />
                                                     ) : (

@@ -24,7 +24,7 @@ type InlineAskRequestBody = {
     model?: string | null;
 };
 
-export const POST = withOrganizationPermission('workspace.write', async ({ req, organizationId, userId }) => {
+export const POST = withOrganizationPermission('work.write', async ({ req, organizationId, userId }) => {
     const locale = await getServerLocale();
 
     try {

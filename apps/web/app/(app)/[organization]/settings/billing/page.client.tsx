@@ -11,6 +11,7 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 import { Skeleton } from '@/registry/new-york-v4/ui/skeleton';
 import { getOrganizationBillingStatus, openOrganizationBillingPortal, upgradeOrganizationToPro } from '@/lib/billing/api';
 import { getOrganizationAccess, getFullOrganization } from '@/lib/organization/api';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 function formatDate(value: string | null, fallback: string) {
     if (!value) {
@@ -171,7 +172,7 @@ export default function BillingSettingsPageClient({ billingManagementAvailable, 
                     aria-label={t('RefreshBillingStatus')}
                     title={t('RefreshBillingStatus')}
                 >
-                    <RefreshCw className={billingStatusQuery.isFetching ? 'size-4 animate-spin' : 'size-4'} />
+                    {billingStatusQuery.isFetching ? <DelayedLoader variant="inline" /> : <RefreshCw className="size-4" />}
                 </Button>
             ) : null,
         [billingManagementAvailable, billingStatusQuery.isFetching, organization, refreshBillingStatus, t],

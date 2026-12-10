@@ -8,6 +8,7 @@ import { selectionIndex, selectionShrank, toggleSelection, type SyncEntry, type 
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Checkbox } from '@/registry/new-york-v4/ui/checkbox';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { useConnectorError } from './use-connector-error';
 
 type Props = {
@@ -117,9 +118,7 @@ function TreeChildren(props: RowProps & { groupId: string }) {
                 </div>
             )}
             {children.isPending && (
-                <p role="status" className="px-4 py-2 text-xs text-muted-foreground">
-                    {t('RangeLoading')}
-                </p>
+                <DelayedLoader className="px-4 py-2" label={t('RangeLoading')} />
             )}
             {children.isError && (
                 <div className="px-4 py-2 text-sm">

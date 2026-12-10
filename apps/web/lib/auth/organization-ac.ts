@@ -7,5 +7,6 @@ export const organizationRoles = {
     owner: organizationAc.newRole(builtinGrants.owner),
     admin: organizationAc.newRole(builtinGrants.admin),
     member: organizationAc.newRole(builtinGrants.member),
+    dataAnalyst: organizationAc.newRole(builtinGrants.dataAnalyst),
     viewer: organizationAc.newRole(builtinGrants.viewer),
 };
