@@ -2,8 +2,9 @@
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+import { isDesktopRuntime } from '@dory/shared/runtime';
+import { handleDesktopAuthRequest } from '@/lib/auth/desktop-auth-handler';
 import { getAuth } from '@/lib/auth';
-import { proxyAuthRequest, shouldProxyAuthRequest } from '@/lib/auth/auth-proxy';
 import { deleteAnonymousUserLocally } from '@/lib/auth/anonymous';
 import { buildAnonymousDeleteResponse, isLocalAnonymousDeleteRequest } from '@/lib/auth/anonymous-delete';
 import { isAnonymousUser } from '@/lib/auth/anonymous-user';
@@ -23,10 +24,7 @@ function rewriteSetCookie(value: string, isSecureRequest: boolean): string {
     const parts = value.split(';');
     const [nameValue, ...attrs] = parts;
     const normalizedAttrs = attrs.map(attr => attr.trim());
-    const isClearingCookie =
-        /=\s*$/.test(nameValue) ||
-        normalizedAttrs.some(attr => /^max-age=0$/i.test(attr)) ||
-        normalizedAttrs.some(attr => /^expires=/i.test(attr));
+    const isClearingCookie = /=\s*$/.test(nameValue) || normalizedAttrs.some(attr => /^max-age=0$/i.test(attr)) || normalizedAttrs.some(attr => /^expires=/i.test(attr));
 
     let rewrittenNameValue = nameValue;
     if (!isSecureRequest && /^__Secure-/i.test(nameValue)) {
@@ -75,8 +73,9 @@ function rewriteAuthResponse(req: Request, res: Response): Response {
 }
 
 export async function GET(req: Request) {
-    if (shouldProxyAuthRequest()) {
-        return proxyAuthRequest(req);
+    if (isDesktopRuntime()) {
+        const response = await handleDesktopAuthRequest(req);
+        if (response) return response;
     }
     const auth = await getAuth();
     const res = await auth.handler(req);
@@ -84,12 +83,12 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-    if (shouldProxyAuthRequest()) {
-        return proxyAuthRequest(req);
+    if (isDesktopRuntime()) {
+        const response = await handleDesktopAuthRequest(req);
+        if (response) return response;
     }
-    const auth = await getAuth();
     const pathname = new URL(req.url).pathname;
-
+    const auth = await getAuth();
     if (isLocalAnonymousDeleteRequest(pathname)) {
         const session = await auth.api.getSession({
             headers: req.headers,

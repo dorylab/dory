@@ -27,6 +27,7 @@ export async function resolvePrivilegesConnection(
     const locale = await getApiLocale();
     const instance = await ensureConnection(req, {
         organizationId: options?.organizationId,
+        level: req.method === 'GET' ? 'read' : 'write',
         allowQueryConnectionId: true,
         locale,
         messages: {

@@ -29,6 +29,7 @@ export type ResolveAiExecutionTargetOptions = {
     cloudApiBaseUrl?: string | null;
     allowCloudProxy?: boolean;
     includeModel?: boolean;
+    personalAnalysis?: boolean;
 };
 
 async function resolveDb(options: ResolveAiExecutionTargetOptions): Promise<DBService | null> {
@@ -47,13 +48,14 @@ export async function resolveAiExecutionTargetForOrganization<R extends ModelRol
                 ? await db.organizationAiProviders.getResolved(organizationId, options.workModelConfigId)
                 : await db.organizationAiProviders.getDefaultResolved(organizationId)
             : null;
-    const entitlement = db && organizationId ? await resolveOrganizationAiProviderEntitlementForRequest(db, organizationId) : null;
+    const entitlement = db && organizationId && !options.personalAnalysis ? await resolveOrganizationAiProviderEntitlementForRequest(db, organizationId) : null;
     if (options.workModelConfigId && !explicitSystem && (!db || !(await canUseWorkModel(db, provider, entitlement?.capability.enabled ?? false)))) {
         throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 409);
     }
     const defaultModel = options.defaultModelName ?? resolveModelName(role);
     const policy = resolveAiExecutionPolicy({
         organizationProvider: provider,
+        personalAnalysis: options.personalAnalysis,
         workModelConfigId: explicitSystem ? null : options.workModelConfigId,
         organizationCapability: entitlement?.capability ?? null,
         requestedModel: options.modelName ?? null,

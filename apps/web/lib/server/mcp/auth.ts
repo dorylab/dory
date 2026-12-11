@@ -194,6 +194,7 @@ export async function buildMcpAuthContextForToken(record: McpAccessTokenRecord, 
             organizationId: record.organizationId,
             userId: principalId,
             role: 'viewer',
+            sourceScope: issuer.sourceScope,
             // Service principals stay data-source viewers. They may only write their own
             // Dory workspace metadata (Agent Runs, tabs, and Artifacts) after a read-only
             // MCP tool succeeds; database and connection write actions still require scopes
@@ -226,9 +227,10 @@ export async function buildMcpAuthContextForToken(record: McpAccessTokenRecord, 
     }
 
     const tokenConnections = Array.isArray(record.allowedConnectionIds) ? record.allowedConnectionIds : null;
-    const allowedConnectionIds = principalAllowedConnectionIds && tokenConnections
-        ? principalAllowedConnectionIds.filter(id => tokenConnections.includes(id))
-        : principalAllowedConnectionIds ?? tokenConnections;
+    const allowedConnectionIds =
+        principalAllowedConnectionIds && tokenConnections
+            ? principalAllowedConnectionIds.filter(id => tokenConnections.includes(id))
+            : (principalAllowedConnectionIds ?? tokenConnections);
 
     return {
         ok: true,

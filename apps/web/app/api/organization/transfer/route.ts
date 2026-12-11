@@ -1,3 +1,4 @@
+import { isDesktopRuntime } from '@dory/shared/runtime';
 import type { NextRequest } from 'next/server';
 import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { proxyCloudRequest, shouldProxyCloudRequest } from '@/lib/auth/auth-proxy';
@@ -12,5 +13,6 @@ const transfer = withOrganizationPermission('organization.transfer', async ({ re
 });
 
 export function POST(req: NextRequest) {
+    if (isDesktopRuntime()) return new Response(null, { status: 404 });
     return shouldProxyCloudRequest() ? proxyCloudRequest(req) : transfer(req);
 }

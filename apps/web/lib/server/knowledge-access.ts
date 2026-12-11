@@ -28,5 +28,5 @@ export function resolveKnowledgeAccess(scope: KnowledgeScope, authorized: string
 
 export function allowsKnowledge(access: KnowledgeAccess, modelId: string, connections: string[]) {
     const allowed = access.connectionIds;
-    return !access.disabled && (!access.modelId || access.modelId === modelId) && (!allowed || connections.some(id => allowed.includes(id)));
+    return !access.disabled && (!access.modelId || access.modelId === modelId) && (!allowed || (connections.length > 0 && connections.every(id => allowed.includes(id))));
 }

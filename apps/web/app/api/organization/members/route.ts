@@ -1,3 +1,4 @@
+import { isDesktopRuntime } from '@dory/shared/runtime';
 import type { NextRequest } from 'next/server';
 import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { proxyCloudRequest, shouldProxyCloudRequest } from '@/lib/auth/auth-proxy';
@@ -11,5 +12,6 @@ const list = withOrganizationPermission('member.read', async ({ req, db, organiz
 });
 
 export function GET(req: NextRequest) {
+    if (isDesktopRuntime()) return new Response(null, { status: 404 });
     return shouldProxyCloudRequest() ? proxyCloudRequest(req) : list(req);
 }

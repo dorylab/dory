@@ -26,7 +26,9 @@ export const GET = withOrganizationMember(async ({ req, db, organizationId, user
             tokens: tokens.map(serializeMcpToken),
             canManageServiceAccounts: canManage,
             serviceAccounts: serviceAccounts.map(serializeAgentPrincipal),
-            connections: connections.map(item => ({ id: item.connection.id, name: item.connection.name ?? item.connection.id })),
+            connections: connections
+                .filter(item => !access?.sourceScope || access.sourceScope.read.includes(item.connection.id))
+                .map(item => ({ id: item.connection.id, name: item.connection.name ?? item.connection.id })),
         }),
     );
 });

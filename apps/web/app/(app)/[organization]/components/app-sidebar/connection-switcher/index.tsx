@@ -15,6 +15,8 @@ import { useCurrentOrganizationAccess } from '../../organization-context';
 import { useConnections } from '../../../connections/hooks/use-connections';
 import { useConnectConnection } from '../../../connections/hooks/use-connect-connection';
 import { connectionOpenAtom, connectionStatusAtom, connectionListLoadingAtom, connectionSwitchingAtom } from '../../../connections/states';
+import { isDesktopRuntime } from '@dory/shared/runtime';
+import { DesktopSourceDirectory } from './desktop-source-directory';
 import { OrganizationDirectory, type DirectoryOrganization } from './organization-directory';
 
 export function ConnectionSwitcher({ user }: { user: User | null }) {
@@ -23,7 +25,9 @@ export function ConnectionSwitcher({ user }: { user: User | null }) {
     const access = useCurrentOrganizationAccess();
     const permissions = access.isSuccess ? access.data.permissions : undefined;
     const current = access.isSuccess ? access.data.organization : null;
-    const canListConnections = Boolean(connectionId && permissions?.connection.read && permissions.workspace.read);
+    const desktop = isDesktopRuntime();
+    const [open, setMenuOpen] = useState(false);
+    const canListConnections = Boolean((connectionId || (desktop && open)) && permissions?.connection.read && permissions.workspace.read);
     const connections = useConnections(undefined, canListConnections);
     const connection = canListConnections && connections.data?.find(item => item.connection.id === connectionId);
     const { mutate: connectRoute, mutateAsync: connectSource } = useConnectConnection();
@@ -33,8 +37,6 @@ export function ConnectionSwitcher({ user }: { user: User | null }) {
     const setCurrentConnection = useSetAtom(currentConnectionAtom);
     const setStatus = useSetAtom(connectionStatusAtom);
     const setOpen = useSetAtom(connectionOpenAtom);
-    const [open, setMenuOpen] = useState(false);
-
     const setListLoading = useSetAtom(connectionListLoadingAtom);
     const setSwitching = useSetAtom(connectionSwitchingAtom);
     useEffect(() => {
@@ -83,6 +85,34 @@ export function ConnectionSwitcher({ user }: { user: User | null }) {
         },
     });
 
+    const createConnection = () => {
+        setMenuOpen(false);
+        setStatus('New');
+        setCurrentConnection(null);
+        setOpen(true);
+    };
+    if (desktop) {
+        const page = permissions?.sql?.read ? 'sql-console' : permissions?.data?.read ? 'explorer' : permissions?.work?.read ? 'chatbot' : undefined;
+        return (
+            <DesktopSourceDirectory
+                sources={canListConnections ? (connections.data ?? []) : []}
+                sourceId={connectionId}
+                open={open}
+                busy={activate.isPending}
+                loading={access.isPending || connections.isLoading}
+                error={access.error ?? connections.error}
+                canCreate={Boolean(permissions?.connection.create)}
+                canOpen={Boolean(current && page)}
+                onOpenChange={setMenuOpen}
+                onWorkspace={() => router.push('/' + encodeURIComponent(organization) + '/connections')}
+                onChoose={(source, identityId) => {
+                    if (current && page)
+                        activate.mutate({ team: { id: current.id, slug: current.slug || current.id, name: current.name || current.id }, source, identityId, page });
+                }}
+                onCreate={createConnection}
+            />
+        );
+    }
     return (
         <OrganizationDirectory
             user={user}
@@ -93,12 +123,7 @@ export function ConnectionSwitcher({ user }: { user: User | null }) {
             onOpenChange={setMenuOpen}
             busy={activate.isPending}
             onChoose={(team, source, identityId, page) => activate.mutate({ team, source, identityId, page })}
-            onCreateConnection={() => {
-                setMenuOpen(false);
-                setStatus('New');
-                setCurrentConnection(null);
-                setOpen(true);
-            }}
+            onCreateConnection={createConnection}
         />
     );
 }

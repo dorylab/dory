@@ -1,3 +1,4 @@
+import { isDesktopRuntime } from '@dory/shared/runtime';
 import { redirect } from 'next/navigation';
 
 export default async function OrganizationSettingsIndex({
@@ -6,6 +7,6 @@ export default async function OrganizationSettingsIndex({
     params: Promise<{ organization: string }>;
 }) {
     const { organization } = await params;
-    redirect(`/${organization}/settings/organization`);
+    redirect(`/${organization}/settings/${isDesktopRuntime() ? 'appearance' : 'organization'}`);
 }
 

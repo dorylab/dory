@@ -2,13 +2,12 @@ import { NextResponse } from 'next/server';
 
 import { ResponseUtil } from '@/lib/result';
 import { cancelImportRun } from '@/lib/server/imports/service';
-import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 
-import { importErrorResponse } from '../../utils';
+import { importErrorResponse, withImportAccess } from '../../utils';
 
 export const runtime = 'nodejs';
 
-export const POST = withOrganizationPermission('imports.run', async ({ db, organizationId, req }) => {
+export const POST = withImportAccess(async ({ db, organizationId, req }) => {
     try {
         const run = await cancelImportRun(db, organizationId, runIdFromRequest(req));
         return NextResponse.json(ResponseUtil.success(run));

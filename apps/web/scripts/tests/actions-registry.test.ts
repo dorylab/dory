@@ -93,6 +93,28 @@ function testAction(overrides: Partial<Parameters<typeof defineAction>[0]> = {})
     } as any);
 }
 
+test('analysis actions enforce the device data source and the Web role independently', async () => {
+    for (const id of ['ai.tableSummary', 'ai.resultInsights'] as const) {
+        const web = roleContext('member');
+        web.runtime = 'web';
+        await assertAllowed(id, web);
+        await assertDenied(id, { ...web, access: { ...web.access, isMember: false } }, /Missing permission/);
+        const readDenied = { ...web.access.permissions, workspace: { ...web.access.permissions.workspace, read: false } };
+        await assertDenied(id, { ...web, access: { ...web.access, permissions: readDenied } }, /Missing permission workspace:read/);
+
+        const device = {
+            ...web,
+            runtime: 'desktop' as const,
+            services: { db: { connections: { getById: async (org: string, source: string) => org === 'org' && source === 'local' } } },
+        };
+        await assertAllowed(id, device, { connectionId: 'local' });
+        await assertDenied(id, device, /Data source access/, { connectionId: 'other' });
+        await assertDenied(id, { ...device, currentConnectionId: 'other' }, /Data source access/, { connectionId: 'local' });
+        await assertDenied(id, { ...device, access: { ...device.access, permissions: { ...device.access.permissions, data: { read: false } } } }, /Data source access/, { connectionId: 'local' });
+        await assertDenied(id, { ...device, actor: { ...device.actor, metadata: { allowedConnectionIds: [] } } }, /Data source access/, { connectionId: 'local' });
+    }
+});
+
 test('registry rejects duplicate action ids', () => {
     const registry = new ActionRegistry();
     const action = testAction();

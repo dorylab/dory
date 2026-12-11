@@ -1,3 +1,4 @@
+import { historyOwner } from '../organization/history-access';
 import { reportWorkspaceRunId } from '@dory/shared/types/report-updates';
 import type { AnalysisScope, RunReportGeneration } from '@dory/shared/types/work-document';
 import { isAnalysisDatabaseAllowed } from '@dory/shared/utils/analysis-scope';
@@ -389,7 +390,7 @@ export class PostgresWorksRepository {
         if (externalSessionId) {
             const conds = [
                 eq(works.organizationId, input.organizationId),
-                eq(works.userId, input.userId),
+                historyOwner(works, input.userId),
                 eq(works.externalSessionId, externalSessionId),
                 input.tokenId ? eq(works.tokenId, input.tokenId) : isNull(works.tokenId),
                 isNull(works.archivedAt),
@@ -451,7 +452,7 @@ export class PostgresWorksRepository {
                 updatedAt: now,
                 lastActiveAt: now,
             })
-            .where(and(eq(works.workId, work.workId), eq(works.organizationId, input.organizationId), eq(works.userId, input.userId), isNull(works.archivedAt)))
+            .where(and(eq(works.workId, work.workId), eq(works.organizationId, input.organizationId), historyOwner(works, input.userId), isNull(works.archivedAt)))
             .returning();
         if (!row) throw new DatabaseError('Chat Agent Run is no longer available', 409);
         return row as WorkRecord;
@@ -474,7 +475,7 @@ export class PostgresWorksRepository {
                 and(
                     eq(works.workId, input.workId),
                     eq(works.organizationId, input.organizationId),
-                    eq(works.userId, input.userId),
+                    historyOwner(works, input.userId),
                     eq(works.status, 'active'),
                     isNull(works.archivedAt),
                     sql`${works.metadata}->'chatTurn'->>'requestId' = ${input.requestId}`,
@@ -496,7 +497,7 @@ export class PostgresWorksRepository {
                 and(
                     eq(works.workId, input.workId),
                     eq(works.organizationId, input.organizationId),
-                    eq(works.userId, input.userId),
+                    historyOwner(works, input.userId),
                     eq(works.status, 'active'),
                     isNull(works.archivedAt),
                     sql`${works.metadata}->'chatTurn'->>'requestId' = ${input.requestId}`,
@@ -524,7 +525,7 @@ export class PostgresWorksRepository {
                 and(
                     eq(works.workId, input.workId),
                     eq(works.organizationId, input.organizationId),
-                    eq(works.userId, input.userId),
+                    historyOwner(works, input.userId),
                     sql`${works.metadata}->'chatTurn'->>'requestId' = ${input.requestId}`,
                     sql`${works.metadata}->'chatTurn'->'summarySave'->>'status' = 'saving'`,
                 ),
@@ -591,7 +592,7 @@ export class PostgresWorksRepository {
                 and(
                     eq(works.workId, input.workId),
                     eq(works.organizationId, input.organizationId),
-                    eq(works.userId, input.userId),
+                    historyOwner(works, input.userId),
                     eq(works.status, 'active'),
                     isNull(works.archivedAt),
                     sql`${works.metadata}->'chatTurn'->>'requestId' = ${input.requestId}`,
@@ -631,7 +632,7 @@ export class PostgresWorksRepository {
                     and(
                         eq(works.workId, input.workId),
                         eq(works.organizationId, input.organizationId),
-                        eq(works.userId, input.userId),
+                        historyOwner(works, input.userId),
                         eq(works.status, 'active'),
                         isNull(works.archivedAt),
                         sql`${works.metadata}->'chatTurn'->>'requestId' = ${input.requestId}`,
@@ -713,19 +714,13 @@ export class PostgresWorksRepository {
         const [row] = await this.db
             .select()
             .from(works)
-            .where(and(eq(works.workId, params.workId), eq(works.organizationId, params.organizationId), eq(works.userId, params.userId)))
+            .where(and(eq(works.workId, params.workId), eq(works.organizationId, params.organizationId), historyOwner(works, params.userId)))
             .limit(1);
         return (row as WorkRecord | undefined) ?? null;
     }
 
     /** Claim or settle the observed attempt without replacing concurrent chat metadata. */
-    async replaceReportGeneration(input: {
-        organizationId: string;
-        userId: string;
-        workId: string;
-        previous: RunReportGeneration | null;
-        next: RunReportGeneration;
-    }) {
+    async replaceReportGeneration(input: { organizationId: string; userId: string; workId: string; previous: RunReportGeneration | null; next: RunReportGeneration }) {
         const [row] = await this.db
             .update(works)
             .set({ metadata: sql`jsonb_set(coalesce(${works.metadata}, '{}'::jsonb), '{reportGeneration}', ${JSON.stringify(input.next)}::jsonb)` })
@@ -733,7 +728,7 @@ export class PostgresWorksRepository {
                 and(
                     eq(works.workId, input.workId),
                     eq(works.organizationId, input.organizationId),
-                    eq(works.userId, input.userId),
+                    historyOwner(works, input.userId),
                     isNull(works.archivedAt),
                     sql`(${works.metadata}->'reportGeneration') is not distinct from ${input.previous ? JSON.stringify(input.previous) : null}::jsonb`,
                 ),
@@ -749,7 +744,7 @@ export class PostgresWorksRepository {
         return (await this.db
             .select()
             .from(works)
-            .where(and(eq(works.organizationId, params.organizationId), eq(works.userId, params.userId), isNull(works.archivedAt)))
+            .where(and(eq(works.organizationId, params.organizationId), historyOwner(works, params.userId), isNull(works.archivedAt)))
             .orderBy(desc(works.lastActiveAt))
             .limit(params.limit ?? 100)
             .offset(offset)) as WorkRecord[];
@@ -761,7 +756,7 @@ export class PostgresWorksRepository {
         const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(Math.floor(parsedLimit), 100)) : 20;
         const parsedOffset = Number(params.offset ?? 0);
         const offset = Number.isFinite(parsedOffset) ? Math.max(Math.floor(parsedOffset), 0) : 0;
-        const whereCondition = and(eq(works.organizationId, params.organizationId), eq(works.userId, params.userId), isNull(works.archivedAt));
+        const whereCondition = and(eq(works.organizationId, params.organizationId), historyOwner(works, params.userId), isNull(works.archivedAt));
 
         const [rows, totalRows] = await Promise.all([
             this.db.select().from(works).where(whereCondition).orderBy(desc(works.lastActiveAt)).limit(limit).offset(offset),
@@ -780,7 +775,7 @@ export class PostgresWorksRepository {
         const [existing] = await this.db
             .select()
             .from(works)
-            .where(and(eq(works.workId, params.workId), eq(works.organizationId, params.organizationId), eq(works.userId, params.userId), isNull(works.archivedAt)))
+            .where(and(eq(works.workId, params.workId), eq(works.organizationId, params.organizationId), historyOwner(works, params.userId), isNull(works.archivedAt)))
             .limit(1);
         if (!existing) return null;
 
@@ -792,7 +787,7 @@ export class PostgresWorksRepository {
                 updatedAt: now,
                 lastActiveAt: now,
             })
-            .where(and(eq(works.workId, params.workId), eq(works.organizationId, params.organizationId), eq(works.userId, params.userId), isNull(works.archivedAt)))
+            .where(and(eq(works.workId, params.workId), eq(works.organizationId, params.organizationId), historyOwner(works, params.userId), isNull(works.archivedAt)))
             .returning();
 
         if (row) {
@@ -807,7 +802,7 @@ export class PostgresWorksRepository {
                         updatedAt: new Date(),
                         lastActiveAt: existing.lastActiveAt,
                     })
-                    .where(and(eq(works.workId, params.workId), eq(works.organizationId, params.organizationId), eq(works.userId, params.userId)));
+                    .where(and(eq(works.workId, params.workId), eq(works.organizationId, params.organizationId), historyOwner(works, params.userId)));
                 throw error;
             }
         }
@@ -1038,7 +1033,7 @@ export class PostgresWorksRepository {
             const [existingRow] = await tx
                 .select()
                 .from(works)
-                .where(and(eq(works.workId, input.workId), eq(works.organizationId, input.organizationId), eq(works.userId, input.userId)))
+                .where(and(eq(works.workId, input.workId), eq(works.organizationId, input.organizationId), historyOwner(works, input.userId)))
                 .for('update');
             const existing = existingRow as WorkRecord | undefined;
             if (!existing) {
@@ -1156,7 +1151,12 @@ export class PostgresWorksRepository {
                                 .select({ id: works.workId })
                                 .from(works)
                                 .where(
-                                    and(eq(works.workId, sourceWorkId), eq(works.organizationId, input.organizationId), eq(works.userId, input.userId), isNull(works.archivedAt)),
+                                    and(
+                                        eq(works.workId, sourceWorkId),
+                                        eq(works.organizationId, input.organizationId),
+                                        historyOwner(works, input.userId),
+                                        isNull(works.archivedAt),
+                                    ),
                                 );
                             if (!source) throw new DatabaseError('Finding evidence access denied.', 403);
                         }
@@ -1195,7 +1195,7 @@ export class PostgresWorksRepository {
             const [row] = await tx
                 .update(works)
                 .set({ status: input.requestId ? 'active' : input.status, metadata, updatedAt: now, lastActiveAt: now })
-                .where(and(eq(works.workId, input.workId), eq(works.organizationId, input.organizationId), eq(works.userId, input.userId)))
+                .where(and(eq(works.workId, input.workId), eq(works.organizationId, input.organizationId), historyOwner(works, input.userId)))
                 .returning();
 
             if (!row) throw new DatabaseError('Failed to finish Work', 500);
@@ -1220,7 +1220,7 @@ export class PostgresWorksRepository {
                 and(
                     eq(works.workId, input.workId),
                     eq(works.organizationId, input.organizationId),
-                    eq(works.userId, input.userId),
+                    historyOwner(works, input.userId),
                     eq(works.status, 'active'),
                     isNull(works.archivedAt),
                     sql`${works.metadata}->'chatTurn'->>'requestId' = ${input.requestId}`,
@@ -1245,7 +1245,7 @@ export class PostgresWorksRepository {
                 and(
                     eq(works.workId, input.workId),
                     eq(works.organizationId, input.organizationId),
-                    eq(works.userId, input.userId),
+                    historyOwner(works, input.userId),
                     sql`${works.metadata}->'chatTurn'->>'requestId' = ${input.requestId}`,
                 ),
             );
@@ -1257,7 +1257,7 @@ export class PostgresWorksRepository {
             const [work] = await tx
                 .select()
                 .from(works)
-                .where(and(eq(works.workId, input.workId), eq(works.organizationId, input.organizationId), eq(works.userId, input.userId)))
+                .where(and(eq(works.workId, input.workId), eq(works.organizationId, input.organizationId), historyOwner(works, input.userId)))
                 .for('update');
             const turn = work?.metadata?.chatTurn as { requestId?: string; progressCheckpoints?: boolean; summarySave?: { status: string } } | undefined;
             if (!work || work.archivedAt || work.status !== 'active' || turn?.requestId !== input.requestId) throw new DatabaseError('This analysis turn is no longer active', 409);
@@ -1329,7 +1329,7 @@ export class PostgresWorksRepository {
             const [work] = await tx
                 .select()
                 .from(works)
-                .where(and(eq(works.workId, input.workId), eq(works.organizationId, input.organizationId), eq(works.userId, input.userId)))
+                .where(and(eq(works.workId, input.workId), eq(works.organizationId, input.organizationId), historyOwner(works, input.userId)))
                 .for('update');
             const turn = work?.metadata?.chatTurn as { requestId?: string; bridgeJobId?: string } | undefined;
             if (!work || work.archivedAt || work.status !== 'active' || turn?.requestId !== input.requestId || (input.bridge && turn.bridgeJobId !== input.bridge.jobId))
@@ -1363,7 +1363,7 @@ export class PostgresWorksRepository {
                 and(
                     eq(works.workId, input.workId),
                     eq(works.organizationId, input.organizationId),
-                    eq(works.userId, input.userId),
+                    historyOwner(works, input.userId),
                     eq(works.status, 'active'),
                     isNull(works.archivedAt),
                     sql`${works.metadata}->'chatTurn'->>'requestId' = ${input.requestId}`,
@@ -1380,7 +1380,7 @@ export class PostgresWorksRepository {
             .where(
                 and(
                     eq(works.organizationId, input.organizationId),
-                    eq(works.userId, input.userId),
+                    historyOwner(works, input.userId),
                     eq(works.status, 'active'),
                     isNull(works.archivedAt),
                     sql`${works.metadata}->'chatTurn'->>'bridgeJobId' = ${input.jobId}`,

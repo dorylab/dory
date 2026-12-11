@@ -13,6 +13,7 @@ export const works = pgTable(
         workId: text('work_id')
             .primaryKey()
             .$defaultFn(() => newEntityId()),
+        sourceHistory: text('source_history').array().notNull().default([]),
         organizationId: text('organization_id').notNull(),
         userId: text('user_id').notNull(),
         principalType: text('principal_type').$type<WorkPrincipalType>().notNull().default('user'),

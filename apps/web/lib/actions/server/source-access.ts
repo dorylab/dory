@@ -1,0 +1,114 @@
+import { ActionError, type ActionContext } from '@dory/actions';
+import type { WebActionServices } from './types';
+
+function forbidden(): never {
+    throw new ActionError('ACTION_RESOURCE_FORBIDDEN', 'Data source access denied.', { status: 403 });
+}
+
+export function allowedSources(ctx: ActionContext<WebActionServices>, level: 'read' | 'write' = 'read'): string[] | null {
+    const role = ctx.runtime === 'desktop' ? null : ctx.access.sourceScope?.[level];
+    const token = ctx.actor.metadata?.allowedConnectionIds;
+    if (!Array.isArray(token)) return role ?? null;
+    return token.filter((id): id is string => typeof id === 'string' && (!role || role.includes(id)));
+}
+
+export async function authorizeSourceAction(ctx: ActionContext<WebActionServices>, action: string, raw: unknown) {
+    const allowed = allowedSources(ctx);
+    if (!allowed) return;
+    if (
+        [
+            'connection.list',
+            'catalog.search',
+            'catalog.read',
+            'report.get',
+            'report.create',
+            'report.update',
+            'knowledge.list',
+            'knowledge.navigation',
+            'knowledge.listDocumentGenerationTasks',
+            'knowledge.getDocumentGenerationTask',
+            'comparison.list',
+            'artifact.list',
+            'chart.buildChartProfile',
+            'chart.buildResultContext',
+        ].includes(action)
+    )
+        return; // The list handler filters its result.
+    const input = (raw ?? {}) as {
+        id?: string;
+        connectionId?: string;
+        resultSetId?: string;
+        sessionId?: string;
+        resultRef?: { sessionId: string };
+        sourceArtifactId?: string;
+        artifactId?: string;
+        knowledgeModelId?: string;
+        comparisonId?: string;
+        source?: { connectionId: string };
+        target?: { connectionId: string };
+        plan?: { source: { connectionId: string } };
+    };
+    if (action.startsWith('artifact.')) {
+        const artifactId = input.artifactId ?? input.sourceArtifactId;
+        if (!artifactId) forbidden();
+        await ctx.services.db.artifacts.get({ organizationId: ctx.organizationId, userId: ctx.userId, allowedIds: allowed, artifactId });
+        return;
+    }
+    if (action === 'chart.runAnalysis') {
+        if (!input.resultRef || (input.connectionId && !allowed.includes(input.connectionId))) forbidden();
+        const ids = await ctx.services.db.organizations.resultSourceIds(ctx.organizationId, 'session', input.resultRef.sessionId);
+        if (!ids.length || ids.some(id => !id || !allowed.includes(id))) forbidden();
+        return;
+    }
+    if (action.startsWith('comparison.')) {
+        if (input.comparisonId) await ctx.services.db.comparisons.get(ctx.organizationId, input.comparisonId, allowed);
+        if (input.source || input.target) {
+            if (!input.source || !input.target || !allowed.includes(input.source.connectionId) || !allowed.includes(input.target.connectionId)) forbidden();
+        } else if (!input.comparisonId) forbidden();
+        return;
+    }
+    if (
+        [
+            'knowledge.get',
+            'knowledge.queryEntries',
+            'knowledge.listDirectory',
+            'knowledge.listConnectors',
+            'knowledge.update',
+            'knowledge.delete',
+            'knowledge.listVerifiedQueries',
+            'knowledge.listKnowledgeSources',
+        ].includes(action) &&
+        input.knowledgeModelId
+    ) {
+        const model = await ctx.services.db.knowledge.getModel({ organizationId: ctx.organizationId, knowledgeModelId: input.knowledgeModelId });
+        if (!model.dataSources.length || model.dataSources.some(source => !allowed.includes(source.connectionId))) forbidden();
+        return;
+    }
+    const resultId = action.startsWith('resultSet.') ? input.resultSetId : undefined;
+    const sessionId = ['query.session.get', 'query.resultSets.list', 'query.resultSet.viewState.update'].includes(action) ? input.sessionId : undefined;
+    if (resultId || sessionId) {
+        const ids = await ctx.services.db.organizations.resultSourceIds(ctx.organizationId, resultId ? 'result' : 'session', (resultId ?? sessionId)!);
+        if (!ids.length || ids.some(id => !id || !allowed.includes(id))) forbidden();
+        return;
+    }
+
+    let id = (typeof input.connectionId === 'string' && input.connectionId.trim()) || ctx.currentConnectionId?.trim();
+    if (action === 'connection.get') id = input.id;
+    else if (action === 'table.export.create') id = input.plan?.source.connectionId;
+    else if (action === 'ai.resultInsights' || action === 'ai.tableSummary') {
+        if (input.connectionId && ctx.currentConnectionId && input.connectionId !== ctx.currentConnectionId) forbidden();
+    } else if (
+        !(
+            action.startsWith('schema.') ||
+            action.startsWith('table.') ||
+            action.startsWith('savedQuery.') ||
+            ['query.execute', 'query.readOnlyExecute', 'query.cancel', 'connection.connect', 'tab.list', 'tab.create', 'tab.save', 'tab.delete'].includes(action)
+        )
+    ) {
+        // Id-addressed resources need their own persisted provenance before they can
+        // be exposed to a role with a bounded source directory.
+        forbidden();
+    }
+    if (!id || !allowed.includes(id)) forbidden();
+    if (['schema.renameTable', 'table.commitUpdates'].includes(action) && (!ctx.access.permissions.sql.write || !allowedSources(ctx, 'write')?.includes(id))) forbidden();
+}

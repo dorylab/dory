@@ -135,7 +135,7 @@ export function SessionRecoverySync({ initialUserId = null, initialActiveOrganiz
 
         const refreshSnapshot = async (force = false) => {
             const now = Date.now();
-            if (pending || (!force && now - lastRefreshAt < AUTH_SNAPSHOT_REFRESH_MIN_INTERVAL_MS)) {
+            if (!navigator.onLine || pending || (!force && now - lastRefreshAt < AUTH_SNAPSHOT_REFRESH_MIN_INTERVAL_MS)) {
                 return;
             }
 
@@ -180,11 +180,14 @@ export function SessionRecoverySync({ initialUserId = null, initialActiveOrganiz
         };
 
         void refreshSnapshot(true);
+        const onReconnect = () => void refreshSnapshot(true);
+        window.addEventListener('online', onReconnect);
         window.addEventListener('focus', onFocus);
         document.addEventListener('visibilitychange', onVisibilityChange);
 
         return () => {
             disposed = true;
+            window.removeEventListener('online', onReconnect);
             window.removeEventListener('focus', onFocus);
             document.removeEventListener('visibilitychange', onVisibilityChange);
         };

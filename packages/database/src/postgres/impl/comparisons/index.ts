@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { and, count, desc, eq, inArray, lt } from 'drizzle-orm';
 
 import { getDoryArtifactStore, type ComparisonRunArtifactRef, type DoryArtifactStore } from '@dory/artifacts';
@@ -209,12 +210,22 @@ export class PostgresComparisonsRepository {
         return record;
     }
 
-    async get(organizationId: string, comparisonId: string): Promise<ComparisonWithLatestRuns> {
+    private sourceFilter(allowed: string[] | null) {
+        if (!allowed) return undefined;
+        const ids = JSON.stringify(allowed);
+        return sql`(${ids}::jsonb ? (${comparisons.sourceEndpoint}->>'connectionId')
+            AND ${ids}::jsonb ? (${comparisons.targetEndpoint}->>'connectionId')
+            AND NOT EXISTS (SELECT 1 FROM comparison_runs r WHERE r.comparison_id = ${comparisons.id}
+                AND NOT coalesce(${ids}::jsonb ? (r.configuration_snapshot #>> '{source,connectionId}')
+                    AND ${ids}::jsonb ? (r.configuration_snapshot #>> '{target,connectionId}'), false)))`;
+    }
+
+    async get(organizationId: string, comparisonId: string, allowed: string[] | null = null): Promise<ComparisonWithLatestRuns> {
         this.assertInited();
         const [record] = await this.db
             .select()
             .from(comparisons)
-            .where(and(eq(comparisons.organizationId, organizationId), eq(comparisons.id, comparisonId)))
+            .where(and(eq(comparisons.organizationId, organizationId), eq(comparisons.id, comparisonId), this.sourceFilter(allowed)))
             .limit(1);
         if (!record) throw new DatabaseError('Comparison not found', 404);
         const runIds = [record.latestRunId, record.latestSuccessfulRunId].filter((value): value is string => Boolean(value));
@@ -232,13 +243,14 @@ export class PostgresComparisonsRepository {
         };
     }
 
-    async list(organizationId: string, options: { limit?: number; offset?: number } = {}) {
+    async list(organizationId: string, options: { limit?: number; offset?: number } = {}, allowed: string[] | null = null) {
         this.assertInited();
         const limit = Math.max(1, Math.min(options.limit ?? 20, 100));
         const offset = Math.max(0, options.offset ?? 0);
+        const filter = and(eq(comparisons.organizationId, organizationId), this.sourceFilter(allowed));
         const [records, totals] = await Promise.all([
-            this.db.select().from(comparisons).where(eq(comparisons.organizationId, organizationId)).orderBy(desc(comparisons.updatedAt)).limit(limit).offset(offset),
-            this.db.select({ count: count() }).from(comparisons).where(eq(comparisons.organizationId, organizationId)),
+            this.db.select().from(comparisons).where(filter).orderBy(desc(comparisons.updatedAt)).limit(limit).offset(offset),
+            this.db.select({ count: count() }).from(comparisons).where(filter),
         ]);
         const runIds = [...new Set(records.flatMap(record => [record.latestRunId, record.latestSuccessfulRunId]).filter((value): value is string => Boolean(value)))];
         const runRows = runIds.length

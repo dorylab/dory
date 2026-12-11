@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -26,6 +27,8 @@ export type DesktopAuthSnapshotOrganization = {
 };
 
 export type DesktopAuthSnapshot = {
+    sessionBinding?: string;
+    localWorkspace?: DesktopAuthSnapshotOrganization;
     accessTicket?: string;
     version: 1;
     user: DesktopAuthSnapshotUser;
@@ -39,6 +42,8 @@ export type DesktopAuthSnapshot = {
 };
 
 export type DesktopAuthSnapshotInput = {
+    sessionBinding?: string;
+    localWorkspace?: DesktopAuthSnapshotOrganization;
     accessTicket?: string;
     user: DesktopAuthSnapshotUser;
     activeOrganizationId: string | null;
@@ -190,6 +195,9 @@ function parseSnapshot(value: unknown): DesktopAuthSnapshot | null {
 
     return {
         version: DESKTOP_AUTH_SNAPSHOT_VERSION,
+        sessionBinding: asString(record.sessionBinding) ?? undefined,
+        localWorkspace: parseOrganization(record.localWorkspace) ?? undefined,
+        ...(typeof record.accessTicket === 'string' ? { accessTicket: record.accessTicket } : {}),
         user,
         activeOrganizationId,
         organization,
@@ -220,7 +228,9 @@ export function writeDesktopAuthSnapshot(input: DesktopAuthSnapshotInput, option
     const now = options.now ?? Date.now();
     const snapshot: DesktopAuthSnapshot = {
         version: DESKTOP_AUTH_SNAPSHOT_VERSION,
-        ...(input.accessTicket ? {accessTicket: input.accessTicket} : {}),
+        sessionBinding: input.sessionBinding,
+        localWorkspace: input.localWorkspace,
+        ...(input.accessTicket ? { accessTicket: input.accessTicket } : {}),
         user: input.user,
         activeOrganizationId: input.activeOrganizationId,
         organization: input.organization,
@@ -260,7 +270,7 @@ export function buildDesktopAuthSnapshotSession(snapshot: DesktopAuthSnapshot): 
         session: {
             id: `desktop-auth-snapshot:${snapshot.user.id}`,
             userId: snapshot.user.id,
-            activeOrganizationId: snapshot.activeOrganizationId,
+            activeOrganizationId: snapshot.localWorkspace?.id ?? snapshot.activeOrganizationId,
             createdAt: updatedAt,
             updatedAt,
             expiresAt: new Date(snapshot.expiresAt),
@@ -270,15 +280,36 @@ export function buildDesktopAuthSnapshotSession(snapshot: DesktopAuthSnapshot): 
 
 export function buildDesktopAuthSnapshotBootstrapState(snapshot: DesktopAuthSnapshot, options: { organizationSlugOrId?: string | null } = {}): DesktopAuthSnapshotBootstrapState {
     const requestedOrganization = options.organizationSlugOrId ?? null;
-    const snapshotOrganizationMatches =
-        !requestedOrganization ||
-        requestedOrganization === snapshot.activeOrganizationId ||
-        requestedOrganization === snapshot.organization?.id ||
-        requestedOrganization === snapshot.organization?.slug;
+    const organization = snapshot.localWorkspace ?? snapshot.organization;
+    const session = buildDesktopAuthSnapshotSession(snapshot);
+    const activeOrganizationId = session.session.activeOrganizationId;
+    const matches = !requestedOrganization || requestedOrganization === activeOrganizationId || requestedOrganization === organization?.id || requestedOrganization === organization?.slug;
 
-    return {
-        session: buildDesktopAuthSnapshotSession(snapshot),
-        activeOrganizationId: snapshot.activeOrganizationId,
-        organization: snapshotOrganizationMatches ? snapshot.organization : null,
-    };
+    return { session, activeOrganizationId, organization: matches ? organization : null };
+}
+
+/** Bind offline access to the same opaque cookie validated by the authority. */
+export function desktopSessionBinding(headers: Headers, verifiedToken?: string) {
+    const tokens = new Set(
+        (headers.get('cookie') ?? '')
+            .split(';')
+            .map(part => part.trim())
+            .filter(part => /^(?:__Secure-)?better-auth\.session_token=/.test(part))
+            .map(part => part.slice(part.indexOf('=') + 1))
+            .filter(Boolean),
+    );
+    if (tokens.size !== 1) return undefined;
+    const [value] = tokens;
+    if (verifiedToken !== undefined) {
+        try {
+            if (!verifiedToken || decodeURIComponent(value).split('.')[0] !== verifiedToken) return undefined;
+        } catch {
+            return undefined;
+        }
+    }
+    return createHash('sha256').update(value).digest('hex');
+}
+
+export function boundDesktopSnapshot(headers: Headers, snapshot = readDesktopAuthSnapshot()) {
+    return snapshot?.sessionBinding && snapshot.localWorkspace && snapshot.sessionBinding === desktopSessionBinding(headers) ? snapshot : null;
 }

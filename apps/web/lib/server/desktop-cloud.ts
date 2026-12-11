@@ -48,6 +48,7 @@ export async function fetchDesktopCloud(pathname: string, init: RequestInit = {}
             ...init,
             headers: requestHeaders,
             cache: init.cache ?? 'no-store',
+            signal: init.signal ?? AbortSignal.timeout(10000),
         });
 
         return {

@@ -44,6 +44,7 @@ export type ActionActor = {
 };
 
 export type ActionAccess = {
+    sourceScope?: import('@dory/shared/types/source-scope').SourceScope | null;
     isMember: boolean;
     role?: string | null;
     permissions: OrganizationPermissionMap;

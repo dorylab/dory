@@ -1,3 +1,4 @@
+import { historyOwner } from '../organization/history-access';
 import { translateDatabase } from '@dory/database/i18n';
 import { getClient } from '@dory/database/postgres/client';
 import { chatMessages, chatSessions } from '@dory/database/postgres/schemas';
@@ -68,7 +69,7 @@ export class PostgresChatRepository implements ChatRepository {
                 metadata: chatSessions.metadata,
             })
             .from(chatSessions)
-            .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), eq(chatSessions.userId, params.userId)));
+            .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), historyOwner(chatSessions, params.userId)));
 
         if (!session) throw new DatabaseError(translateDatabase('Database.Errors.ChatSessionNotFound'), 404);
         if (!params.allowArchived && session.archivedAt) {
@@ -126,7 +127,7 @@ export class PostgresChatRepository implements ChatRepository {
             .where(
                 and(
                     eq(chatSessions.organizationId, params.organizationId),
-                    eq(chatSessions.userId, params.userId),
+                    historyOwner(chatSessions, params.userId),
                     eq(chatSessions.tabId, params.tabId),
                     eq(chatSessions.type, 'copilot'),
                 ),
@@ -173,7 +174,7 @@ export class PostgresChatRepository implements ChatRepository {
     async listSessions(params: { organizationId: string; userId: string; connectionId?: string; includeArchived?: boolean; type?: ChatSessionType }) {
         this.assertInited();
 
-        const conds = [eq(chatSessions.organizationId, params.organizationId), eq(chatSessions.userId, params.userId)];
+        const conds = [eq(chatSessions.organizationId, params.organizationId), historyOwner(chatSessions, params.userId)];
         if (params.connectionId) conds.push(eq(chatSessions.connectionId, params.connectionId));
         if (!params.includeArchived) conds.push(isNull(chatSessions.archivedAt));
         if (params.type) conds.push(eq(chatSessions.type, params.type));
@@ -192,7 +193,7 @@ export class PostgresChatRepository implements ChatRepository {
         const [record] = await this.db
             .select()
             .from(chatSessions)
-            .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), eq(chatSessions.userId, params.userId)));
+            .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), historyOwner(chatSessions, params.userId)));
 
         return (record as ChatSessionRecord | undefined) ?? null;
     }
@@ -202,11 +203,13 @@ export class PostgresChatRepository implements ChatRepository {
         const { organizationId, userId, sessionId, configId } = params;
         const [row] = await this.db
             .update(chatSessions)
-            .set({ settings: sql`(coalesce(${chatSessions.settings}, '{}'::jsonb) - 'workModelId') || ${JSON.stringify({ workModelConfigId: configId, workModelId: params.modelId ?? undefined })}::jsonb` })
+            .set({
+                settings: sql`(coalesce(${chatSessions.settings}, '{}'::jsonb) - 'workModelId') || ${JSON.stringify({ workModelConfigId: configId, workModelId: params.modelId ?? undefined })}::jsonb`,
+            })
             .where(
                 and(
                     eq(chatSessions.organizationId, organizationId),
-                    eq(chatSessions.userId, userId),
+                    historyOwner(chatSessions, userId),
                     eq(chatSessions.id, sessionId),
                     eq(chatSessions.type, 'global'),
                     isNull(chatSessions.archivedAt),
@@ -232,7 +235,7 @@ export class PostgresChatRepository implements ChatRepository {
                 and(
                     eq(chatSessions.id, owner.sessionId),
                     eq(chatSessions.organizationId, owner.organizationId),
-                    eq(chatSessions.userId, owner.userId),
+                    historyOwner(chatSessions, owner.userId),
                     isNull(chatSessions.archivedAt),
                     isNull(chatSessions.title),
                     sql`${chatSessions.metadata}->>'workTitleSource' in ('pending', 'failed')`,
@@ -255,7 +258,7 @@ export class PostgresChatRepository implements ChatRepository {
                 and(
                     eq(chatSessions.id, owner.sessionId),
                     eq(chatSessions.organizationId, owner.organizationId),
-                    eq(chatSessions.userId, owner.userId),
+                    historyOwner(chatSessions, owner.userId),
                     isNull(chatSessions.archivedAt),
                     sql`${chatSessions.metadata}->>'workTitleSource' = 'generating'`,
                 ),
@@ -300,13 +303,13 @@ export class PostgresChatRepository implements ChatRepository {
             await this.db
                 .update(chatSessions)
                 .set({ ...updatePayload, updatedAt: new Date() } as any)
-                .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), eq(chatSessions.userId, params.userId)));
+                .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), historyOwner(chatSessions, params.userId)));
         }
 
         const [updated] = await this.db
             .select()
             .from(chatSessions)
-            .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), eq(chatSessions.userId, params.userId)));
+            .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), historyOwner(chatSessions, params.userId)));
 
         if (!updated) throw new DatabaseError(translateDatabase('Database.Errors.ChatUpdateSessionNotFound'), 404);
         return updated as ChatSessionRecord;
@@ -319,7 +322,7 @@ export class PostgresChatRepository implements ChatRepository {
         await this.db
             .update(chatSessions)
             .set({ archivedAt: new Date(), updatedAt: new Date() } as any)
-            .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), eq(chatSessions.userId, params.userId)));
+            .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), historyOwner(chatSessions, params.userId)));
     }
 
     /**
@@ -441,7 +444,7 @@ export class PostgresChatRepository implements ChatRepository {
                     updatedAt: now,
                     ...(autoTitle ? { title: autoTitle } : {}),
                 } as any)
-                .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), eq(chatSessions.userId, params.userId)));
+                .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), historyOwner(chatSessions, params.userId)));
 
             if (!inserted) throw new DatabaseError(translateDatabase('Database.Errors.ChatInsertMessageFailed'), 500);
             return inserted as ChatMessageRecord;

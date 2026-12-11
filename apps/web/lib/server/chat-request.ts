@@ -185,6 +185,7 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
 
     const ambientAccess = organizationId && userId ? await resolveOrganizationAccess(organizationId, userId) : null;
     if (!ambientAccess?.isMember || !ambientAccess.permissions.work?.write) throw new DatabaseError('Work edit access required.', 403);
+    if (connectionId && ambientAccess.sourceScope && !ambientAccess.sourceScope.read.includes(connectionId)) throw new DatabaseError('Data source access denied.', 403);
     let resumeUserMessageId: string | undefined;
     if (body.resumeMessageId && db && userId && organizationId && chatIdFromBody) {
         const history = await db.chat.listMessages({ userId, organizationId, sessionId: chatIdFromBody });
@@ -225,7 +226,7 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
         organizationId,
         role: 'chat',
         requestedModel: isWork ? null : requestedModel,
-        workModelConfigId: isWork ? workModelConfigId ?? null : undefined,
+        workModelConfigId: isWork ? (workModelConfigId ?? null) : undefined,
         workModelId,
         includeModel: true,
     });
@@ -305,7 +306,7 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
     const sessionMetadata =
         userId && (chatId || tabId)
             ? {
-                  analysisScope: body.analysisScope ?? null,
+                  analysisScope: analysisScope ?? null,
                   requestedModel: requestedModel ?? null,
                   providerModel: execution.modelName,
                   webSearch: Boolean(webSearch),
@@ -402,7 +403,11 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
         req: req as any,
     });
     if (isWork && !runReport && db && organizationId && userId && chatId && !sessionTitle && currentUserText) {
-        const prompt = uiMessages.filter(message => message.role === 'user').map(extractMessageText).find(Boolean) ?? currentUserText;
+        const prompt =
+            uiMessages
+                .filter(message => message.role === 'user')
+                .map(extractMessageText)
+                .find(Boolean) ?? currentUserText;
         after(generateAgentWorkTitle(db, { organizationId, userId, sessionId: chatId }, prompt, locale, () => ({ ...execution, model })));
     }
 
@@ -474,7 +479,11 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
                                 .join(' ')
                           : (table ?? undefined),
                   allowedConnectionIds:
-                      ambientAccess && !ambientAccess.permissions.connection.read ? [] : analysisScope?.connectionMode === 'auto' ? analysisScope.connectionIds : undefined,
+                      ambientAccess && !ambientAccess.permissions.connection.read
+                          ? []
+                          : analysisScope?.connectionMode === 'auto'
+                            ? analysisScope.connectionIds
+                            : ambientAccess?.sourceScope?.read,
                   review: progressCheckpoints,
                   reuseEvidence: Boolean(
                       targetReportId || contextInput.references.some(ref => ref.kind === 'artifact') || modelHistoryMessages.some(message => message.role === 'assistant'),

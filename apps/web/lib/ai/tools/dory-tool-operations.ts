@@ -1,3 +1,4 @@
+import { currentSourceScope } from '@/lib/server/authz/source-access';
 import { randomUUID } from 'node:crypto';
 import { buildSqlFallbackName } from '@dory/shared/utils/sql-name';
 
@@ -188,7 +189,8 @@ function getConnectionEngine(value?: string | null): DatabaseSummaryEngine {
 
 export async function listConnectionsOperation(context: DoryToolOperationContext) {
     const db = await getDBService();
-    const records = withCredentiallessDefaultIdentities(await db.connections.list(context.organizationId));
+    const [connections, scope] = await Promise.all([db.connections.list(context.organizationId), currentSourceScope(db, context.organizationId, context.userId)]);
+    const records = withCredentiallessDefaultIdentities(scope ? connections.filter(c => scope.read.includes(c.connection.id)) : connections);
     return {
         connections: records.map(item => ({
             id: item.connection.id,

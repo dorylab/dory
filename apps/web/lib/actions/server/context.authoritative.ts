@@ -1,14 +1,18 @@
 import type { NextRequest } from 'next/server';
 
-import type { ActionContext } from '@dory/actions';
+import type { ActionContext, ActionId } from '@dory/actions';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
-import { resolveOrganizationAccess, resolveOrganizationDirectoryAccess } from '@/lib/server/authz';
+import { resolveOrganizationAccess } from '@/lib/server/authz';
 import type { McpAuthContext } from '@/lib/server/mcp/auth';
 import type { WebActionServices } from './types';
 import { createMcpActionContextFromAuth, createUserActionContext, parseActionRequestBody, type ResolvedActionRequest } from './context.shared';
 
-export async function resolveActionRequest(req: NextRequest): Promise<ResolvedActionRequest> {
+export async function resolveActionRequest(
+    req: NextRequest,
+    routeActionId?: ActionId,
+    resolveAccessForAction?: (action: string | undefined, organizationId: string, userId: string) => ReturnType<typeof resolveOrganizationAccess>,
+): Promise<ResolvedActionRequest> {
     const body = await parseActionRequestBody(req);
     const session = await getSessionFromRequest(req);
     const userId = session?.user?.id ?? null;
@@ -22,8 +26,8 @@ export async function resolveActionRequest(req: NextRequest): Promise<ResolvedAc
         throw Object.assign(new Error('Missing organization context.'), { status: 401, code: 'MISSING_ORGANIZATION_CONTEXT' });
     }
 
-    const access = body.actionId === 'connection.list'
-        ? await resolveOrganizationDirectoryAccess(organizationId, userId)
+    const access = resolveAccessForAction
+        ? await resolveAccessForAction(routeActionId ?? body.actionId, organizationId, userId)
         : await resolveOrganizationAccess(organizationId, userId);
     if (!access?.isMember) {
         throw Object.assign(new Error('Forbidden'), { status: 403, code: 'FORBIDDEN' });

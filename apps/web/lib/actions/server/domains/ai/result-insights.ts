@@ -1,3 +1,4 @@
+import { ActionError } from '@dory/actions';
 import { translate } from '@dory/i18n/translate';
 import { normalizeLocale } from '@dory/i18n/locale-storage';
 import { createHash } from 'node:crypto';
@@ -8,7 +9,7 @@ import { buildResultInsightsPrompt } from '@/lib/ai/prompts/tasks/result.insight
 import { defineWebAction } from '../../define-web-action';
 import { readWorkspace } from '../../policies';
 import { unknownOutputSchema } from '../../schemas';
-import type { AiActionContext } from './shared';
+import { assertDesktopAnalysisConnection, type AiActionContext } from './shared';
 
 const column = z.string().min(1);
 const measure = z.object({ column, aggregation: z.enum(['COUNT', 'SUM', 'AVG', 'MIN', 'MAX']) });
@@ -109,20 +110,16 @@ async function runResultInsightsAction(ctx: AiActionContext, payload: Record<str
             .digest('hex');
         if (revision === knownRevision) return { unchanged: true, revision };
         const locale = normalizeLocale(ctx.locale ?? (typeof payload.locale === 'string' ? payload.locale : null));
-        const { runLLMJson } = await import('@/lib/copilot/action/server/llm-json');
-        const result = await runLLMJson({
+        const { generateWorkspaceAnalysisText } = await import('@/lib/ai/workspace-analysis');
+        const { parseJsonFromModelText } = await import('@/lib/copilot/action/server/llm-json');
+        const text = await generateWorkspaceAnalysisText({
             prompt: buildResultInsightsPrompt({ payload: requestFacts, locale }) + workbenchKnowledgePrompt(evidence, 'insight'),
-            schema: resultInsightsResponseSchema,
-            temperature: 0.2,
-            maxOutputTokens: 900,
-            maxRetries: 0,
-            context: {
-                organizationId: ctx.organizationId,
-                userId: ctx.userId,
-                req: ctx.services.req,
-                feature: 'result_insights',
-            },
+            organizationId: ctx.organizationId,
+            userId: ctx.userId,
+            req: ctx.services.req,
+            feature: 'result_insights',
         });
+        const result = resultInsightsResponseSchema.parse(parseJsonFromModelText(text));
         const legacyInsights = ((result.insights ?? []) as ResultInsightText[]).map(stringifyResultInsight).filter(Boolean);
         const sourceItems: ResultInsightItem[] = result.items?.length
             ? (result.items as ResultInsightItem[])
@@ -170,6 +167,7 @@ async function runResultInsightsAction(ctx: AiActionContext, payload: Record<str
             autoRunPolicy: 'confirm_required',
         };
     } catch (error) {
+        if (error instanceof ActionError) throw error;
         console.error('[action/ai.resultInsights] failed:', error);
         return null;
     }
@@ -178,11 +176,13 @@ async function runResultInsightsAction(ctx: AiActionContext, payload: Record<str
 export const aiResultInsightsAction = defineWebAction({
     id: 'ai.resultInsights',
     domain: 'ai',
+    desktopAuth: 'local-workspace',
     kind: 'query',
     risk: 'low',
     inputSchema: z.record(z.string(), z.unknown()),
     outputSchema: unknownOutputSchema,
     permissions: readWorkspace,
+    authorizeResource: assertDesktopAnalysisConnection,
     scopes: ['analysis:run'],
     actors: ['user', 'agent', 'mcp', 'automation'],
     mcp: {

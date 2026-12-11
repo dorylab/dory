@@ -1,3 +1,5 @@
+import * as sourceAccessSchema from './source-access';
+export * from './source-access';
 import * as workDocumentsSchema from './work-documents';
 import * as tabsSchema from './tabs';
 import * as authSchemaSchema from './auth-schema';
@@ -58,6 +60,7 @@ export const schema = {
     ...organizationSchema,
     ...organizationMemberSchema,
     ...connectionsSchema,
+    ...sourceAccessSchema,
     ...savedQueriesSchema,
     ...savedQueryFoldersSchema,
     ...aiUsageSchema,

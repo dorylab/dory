@@ -1,4 +1,4 @@
-import { generateText } from '@/lib/ai/gateway';
+import { generateWorkspaceAnalysisText } from '@/lib/ai/workspace-analysis';
 
 import type { NextRequest } from 'next/server';
 import type { TablePropertiesRow } from '@dory/shared/types/table-info';
@@ -12,8 +12,6 @@ import {
     parseTableSummaryResponse,
     ColumnInput,
 } from '../../core/table-summary';
-import { resolveAiLanguageModel } from '@/lib/ai/execution/resolver';
-import { compileSystemPrompt } from '@/lib/ai/model/compile-system';
 import { resolveModelName } from '@/lib/ai/model/presets';
 
 type GetTableSummaryOptions = {
@@ -29,27 +27,12 @@ type GetTableSummaryOptions = {
     locale?: string | null;
 
     model?: string | null;
-    feature?: string; // Default 'table_summary'
     promptVersion?: number; // Default 2
     algoVersion?: number;
 };
 
 export async function getTableSummary(options: GetTableSummaryOptions) {
-    const {
-        organizationId,
-        userId,
-        req,
-        columns,
-        properties,
-        dbType,
-        database,
-        table,
-        locale,
-        model,
-        feature = 'table_summary',
-        promptVersion = 2,
-        algoVersion,
-    } = options;
+    const { organizationId, userId, req, columns, properties, dbType, database, table, locale, model, promptVersion = 2, algoVersion } = options;
 
     const colList = columns ?? [];
     if (!colList.length) {
@@ -64,21 +47,6 @@ export async function getTableSummary(options: GetTableSummaryOptions) {
     }
 
     const defaultModelName = resolveModelName('table_summary', { variant: colList.length > 50 ? 'fast' : 'default' });
-    const {
-        model: chatModel,
-        preset,
-        modelName: effectiveModelName,
-        providerKey,
-        gateway,
-    } = await resolveAiLanguageModel({
-        role: 'table_summary',
-        organizationId,
-        requestedModel: model ?? null,
-        defaultModelName,
-        req,
-    });
-    const systemPrompt = compileSystemPrompt(preset.system) ?? 'Output JSON only (no code fences or extra text).';
-
     const prompt = buildTableSummaryPrompt({
         dbType,
         database,
@@ -88,23 +56,16 @@ export async function getTableSummary(options: GetTableSummaryOptions) {
         locale,
     });
 
-    const { text } = await generateText({
-        model: chatModel,
-        instructions: systemPrompt,
+    const text = await generateWorkspaceAnalysisText({
+        organizationId,
+        userId,
+        req,
+        feature: 'table_summary',
         prompt,
-        temperature: preset.temperature,
-        topP: 1,
-        maxOutputTokens: preset.maxOutputTokens ?? 512,
-        context: {
-            organizationId,
-            userId: userId ?? null,
-            feature,
-            model: effectiveModelName,
-            provider: providerKey ?? undefined,
-            gateway: gateway ?? undefined,
-            promptVersion,
-            algoVersion,
-        },
+        requestedModel: model,
+        defaultModelName,
+        promptVersion,
+        algoVersion,
     });
 
     const { parsed, cleaned } = parseTableSummaryResponse(text);

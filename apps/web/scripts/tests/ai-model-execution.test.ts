@@ -326,7 +326,7 @@ test('unified AI execution resolver owns cloud runtime, language model, and rout
         'resolveAiLanguageModel',
         'resolveAiRouteProxy',
         'createDoryCloudProxyLanguageModel',
-        'allowCloudProxy: options.allowCloudProxy ?? Boolean(options.req)',
+        'options.allowCloudProxy ?? Boolean(options.req)',
         'defaultModelName: options.defaultModelName',
     ]) {
         assert.equal(source.includes(snippet), true, `resolver should include ${snippet}`);
@@ -367,7 +367,7 @@ test('action and cache AI callers use unified language model resolver', () => {
     const callers = [
         '../../lib/server/sql-naming.ts',
         '../../lib/actions/server/domains/ai/saved-query-metadata.ts',
-        '../../lib/ai/runtime/features/table-summary.ts',
+        '../../lib/ai/workspace-analysis.ts',
         '../../lib/ai/runtime/features/column-tagging.ts',
         '../../lib/ai/runtime/features/schema-explanations.ts',
         '../../lib/copilot/action/server/llm-json.ts',
@@ -379,6 +379,15 @@ test('action and cache AI callers use unified language model resolver', () => {
         assert.equal(source.includes("from '@/lib/ai/execution/action-model'"), false, `${caller} should not import action-model`);
         assert.equal(source.includes("from '@/lib/ai/execution/resolver'"), true, `${caller} should import unified resolver`);
     }
+});
+
+test('desktop personal analysis uses its default provider without a cloud entitlement', () => {
+    const settings = { personalAnalysis: true, useCloudAi: true, cloudApiBaseUrl: 'https://cloud.example.test', defaultModel: 'system' };
+    const decision = resolveAiExecutionPolicy({ ...settings, organizationProvider: provider(), organizationCapability: disabledCapability });
+    assert.equal(decision.source, 'organization');
+    assert.equal(decision.shouldUseCloudProxy, false);
+    assert.equal(resolveAiExecutionPolicy(settings).shouldUseCloudProxy, true);
+    assert.throws(() => resolveAiExecutionPolicy({ ...settings, organizationProvider: provider({ model: '' }) }), /WORK_MODEL_UNAVAILABLE/);
 });
 
 test('table summary passes fast/default preset through defaultModelName', () => {

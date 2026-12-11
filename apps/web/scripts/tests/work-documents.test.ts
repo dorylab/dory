@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { PostgresWorkDocumentsRepository } from '@dory/database/postgres/impl/work-documents';
-import { artifacts, resultSets } from '@dory/database/postgres/schemas';
+import { artifacts, resultSets, user, organizations, organizationMembers } from '@dory/database/postgres/schemas';
 import type { PostgresDBClient } from '@dory/shared';
 import type { WorkDocumentContent, WorkDocumentView } from '@dory/shared/types/work-document';
 import { PGlite } from '@electric-sql/pglite';
@@ -59,6 +59,11 @@ test('private report lifecycle, idempotency, concurrent edits, immutable snapsho
     await repository.init(client);
     const owner = { organizationId: 'org', userId: 'alice' };
     try {
+        await client.insert(user).values({ id: 'alice', name: 'Alice', email: 'alice@example.test', emailVerified: true });
+        for (const id of ['org', 'list-org']) {
+            await client.insert(organizations).values({ id, name: id, ownerUserId: 'alice' });
+            await client.insert(organizationMembers).values({ id: id + '-owner', organizationId: id, userId: 'alice', role: 'owner' });
+        }
         for (const [organizationId, artifactId] of [
             ['org', 'art-1'],
             ['list-org', 'list-art-1'],

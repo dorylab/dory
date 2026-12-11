@@ -1,3 +1,4 @@
+import { ActionError } from '@dory/actions';
 import { z } from 'zod';
 
 import type { ColumnInput } from '@dory/shared';
@@ -6,7 +7,7 @@ import { buildFallbackDetail, buildFallbackHighlights, buildFallbackSnippets, bu
 import { defineWebAction } from '../../define-web-action';
 import { readWorkspace } from '../../policies';
 import { unknownOutputSchema } from '../../schemas';
-import { columnInputSchema, type AiActionContext } from './shared';
+import { assertDesktopAnalysisConnection, columnInputSchema, type AiActionContext } from './shared';
 
 type TableSummaryInput = {
     connectionId?: string | null;
@@ -60,6 +61,7 @@ async function runTableSummaryAction(ctx: AiActionContext, input: TableSummaryIn
             source: 'ai' as const,
         };
     } catch (error) {
+        if (error instanceof ActionError) throw error;
         console.error('[action/ai.tableSummary] failed:', error);
         return fallback;
     }
@@ -68,6 +70,7 @@ async function runTableSummaryAction(ctx: AiActionContext, input: TableSummaryIn
 export const aiTableSummaryAction = defineWebAction({
     id: 'ai.tableSummary',
     domain: 'ai',
+    desktopAuth: 'local-workspace',
     kind: 'query',
     risk: 'low',
     inputSchema: z.object({
@@ -83,6 +86,7 @@ export const aiTableSummaryAction = defineWebAction({
     }),
     outputSchema: unknownOutputSchema,
     permissions: readWorkspace,
+    authorizeResource: assertDesktopAnalysisConnection,
     scopes: ['analysis:run'],
     actors: ['user', 'agent', 'mcp', 'automation'],
     mcp: {

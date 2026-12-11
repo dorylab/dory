@@ -1,3 +1,4 @@
+import { ActionError } from '@dory/actions';
 import { z } from 'zod';
 import { defineWebAction } from '../../define-web-action';
 import { createConnection } from '../../policies';
@@ -21,6 +22,9 @@ export const connectionCreateAction = defineWebAction({
     requiresConfirmation: false,
     handler: async (ctx, input) => {
         const payload = normalizeConnectionCreatePayload(input.payload);
+        if (ctx.runtime !== 'desktop' && ctx.access.role !== 'admin' && ctx.access.role !== 'owner' && payload.connection.environment) {
+            throw new ActionError('ACTION_RESOURCE_FORBIDDEN', 'Only Team admins can assign an environment.');
+        }
         const { createLocalDatabase, ...persistablePayload } = payload;
         let cleanupCreatedDatabase: (() => Promise<void>) | null = null;
 

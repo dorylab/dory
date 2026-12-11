@@ -1,10 +1,10 @@
 import type { OrganizationAccess } from './types';
 
-export type DesktopOrganizationAccessResolution = 'granted_from_cloud' | 'denied' | 'unauthenticated';
+export type DesktopOrganizationAccessResolution = 'granted_from_cloud' | 'granted_locally' | 'denied' | 'unauthenticated';
 
 export type DesktopOrganizationAccessResult =
     | {
-          status: 'granted_from_cloud';
+          status: 'granted_from_cloud' | 'granted_locally';
           access: OrganizationAccess;
       }
     | {

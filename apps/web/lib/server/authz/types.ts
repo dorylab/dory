@@ -4,6 +4,7 @@ export type OrganizationAccessRole = OrganizationRole | null;
 export type OrganizationAccessSource = 'desktop_cloud' | 'local';
 
 export type OrganizationAccess = {
+    sourceScope?: import('@dory/shared/types/source-scope').SourceScope | null;
     source: OrganizationAccessSource;
     organizationId: string;
     userId: string;

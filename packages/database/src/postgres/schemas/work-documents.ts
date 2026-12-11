@@ -8,6 +8,7 @@ export const workDocuments = pgTable(
         id: text('id')
             .primaryKey()
             .$defaultFn(() => `doc_${newEntityId()}`),
+        sourceHistory: text('source_history').array().notNull().default([]),
         organizationId: text('organization_id').notNull(),
         userId: text('user_id').notNull(),
         creationKey: text('creation_key').notNull(),

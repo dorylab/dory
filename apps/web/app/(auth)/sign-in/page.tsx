@@ -1,11 +1,11 @@
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 import { cn } from '@dory/web-utils';
 import { SignInForm } from '@/app/(auth)/components/SignInForm';
 import { getAnonymousRecoveryCookieName, resolveRecoverableAnonymousUser } from '@/lib/auth/anonymous-recovery';
 import { shouldProxyAuthRequest } from '@/lib/auth/auth-proxy';
-import { readDesktopAuthSnapshot } from '@/lib/auth/desktop-auth-snapshot';
+import { boundDesktopSnapshot } from '@/lib/auth/desktop-auth-snapshot';
 import { resolveDesktopSignInState } from '@/lib/auth/desktop-sign-in';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { getRuntimeForServer } from '@dory/shared/runtime';
@@ -46,7 +46,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
     if (runtime === 'desktop') {
         const recoveryToken = (await cookies()).get(getAnonymousRecoveryCookieName())?.value;
         const hasRecoverableAnonymousSession = shouldProxyAuthRequest() ? Boolean(recoveryToken) : Boolean(await resolveRecoverableAnonymousUser(recoveryToken));
-        const signInState = resolveDesktopSignInState(readDesktopAuthSnapshot(), callbackURL, hasRecoverableAnonymousSession);
+        const signInState = resolveDesktopSignInState(boundDesktopSnapshot(await headers()), callbackURL, hasRecoverableAnonymousSession);
 
         if (signInState.redirectTo) {
             redirect(signInState.redirectTo);

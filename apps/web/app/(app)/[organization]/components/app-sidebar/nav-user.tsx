@@ -1,5 +1,6 @@
 'use client';
 
+import { isDesktopRuntime } from '@dory/shared/runtime';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -49,7 +50,7 @@ export function NavUser({ user, organizationId, enterpriseLicense }: { user: Use
     const accessQuery = useCurrentOrganizationAccess();
     const access = accessQuery.isSuccess ? accessQuery.data : undefined;
     const formatRole = useOrganizationRoleLabel();
-    const roleLabel = access?.role ? formatRole(access.role) : null;
+    const roleLabel = !isDesktopRuntime() && access?.role ? formatRole(access.role) : null;
     const canViewQueryAudit = access?.permissions.audit?.read;
     const canUseQueryAudit = enterpriseLicense || plan === 'pro';
     const organizationSlug = params.organization ?? pathname?.split('/').filter(Boolean)[0] ?? '';

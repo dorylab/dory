@@ -30,14 +30,15 @@ export async function validateAnalysisScope(db: DBService, owner: Owner, raw: un
     const available = access.permissions.connection.read ? await db.connections.list(owner.organizationId) : [];
     const connectionMode = scope.connectionMode ?? (scope.connectionIds.length ? 'manual' : 'auto');
     const knowledgeMode = scope.knowledgeMode ?? (scope.knowledgeModelId ? 'manual' : 'auto');
-    const allowed = new Set(available.map(item => item.connection.id));
+    const allowed = new Set(available.map(item => item.connection.id).filter(id => !access.sourceScope || access.sourceScope.read.includes(id)));
     const connectionIds = connectionMode === 'auto' ? [...allowed] : [...new Set(scope.connectionIds)];
     if (connectionIds.some(id => !allowed.has(id))) throw new DatabaseError('A selected data source is unavailable.', 403);
     if (knowledgeMode === 'manual' && !scope.knowledgeModelId) throw new DatabaseError('Select a knowledge base.', 400);
     if (knowledgeMode === 'manual' && scope.knowledgeModelId) {
         if (!access.permissions.knowledge?.read) throw new DatabaseError('Knowledge access denied.', 403);
         const model = await db.knowledge.getModel({ organizationId: owner.organizationId, knowledgeModelId: scope.knowledgeModelId });
-        if (!model.dataSources.some(source => allowed.has(source.connectionId))) throw new DatabaseError('Knowledge base unavailable.', 403);
+        if (!model.dataSources.some(source => allowed.has(source.connectionId)) || (access.sourceScope && model.dataSources.some(source => !allowed.has(source.connectionId))))
+            throw new DatabaseError('Knowledge base unavailable.', 403);
     }
     return { ...scope, connectionMode, knowledgeMode, connectionIds, knowledgeModelId: knowledgeMode === 'manual' ? scope.knowledgeModelId : null };
 }
@@ -131,7 +132,14 @@ export async function saveWorkDraft(
     let chatCharts: ReturnType<typeof resolveReportChatCharts> | undefined;
     if (input.source === 'agent' && existing.chatId && sourceBody.includes('dory://chart/')) {
         const history = await db.chat.listMessages({ ...input, sessionId: existing.chatId });
-        const converted = resolveReportChatCharts(sourceBody, draft.visuals, [...history, ...(input.chatMessages ?? [])], Boolean(draft.format), existing.content.evidence, input.locale);
+        const converted = resolveReportChatCharts(
+            sourceBody,
+            draft.visuals,
+            [...history, ...(input.chatMessages ?? [])],
+            Boolean(draft.format),
+            existing.content.evidence,
+            input.locale,
+        );
         chatCharts = converted;
         draft.visuals = converted.visuals;
         if (draft.format) draft.body = converted.body;
@@ -462,7 +470,8 @@ export async function patchWorkDocument(
         if (!visuals.has(id)) throw new DatabaseError('The visual to embed does not exist in this report. Supply its visual configuration.', 400);
         if (patch.format) {
             if (!parseReport(markdown, [...visuals.values()]).components.some(item => item.visualId === id)) markdown += `\n\n${reportTagSource(visuals.get(id)!)}`;
-        } else if (!markdown.includes(`dory://visual/${id}`)) markdown += `\n\n![${translate(input.locale ?? routing.defaultLocale, 'WorkDocuments.Works.Types.chart')}](dory://visual/${id})`;
+        } else if (!markdown.includes(`dory://visual/${id}`))
+            markdown += `\n\n![${translate(input.locale ?? routing.defaultLocale, 'WorkDocuments.Works.Types.chart')}](dory://visual/${id})`;
     }
     return saveWorkDraft(db, {
         ...input,

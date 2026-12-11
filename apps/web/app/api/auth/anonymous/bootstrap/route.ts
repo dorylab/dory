@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { proxyAuthRequest, shouldProxyAuthRequest } from '@/lib/auth/auth-proxy';
+import { getDesktopGuestSession } from '@/lib/auth/desktop-guest-session';
 import { getAuth } from '@/lib/auth';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { bootstrapAnonymousOrganization } from '@/lib/auth/anonymous';
@@ -12,7 +13,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
-    if (shouldProxyAuthRequest()) {
+    if (shouldProxyAuthRequest() && !(await getDesktopGuestSession(req.headers))) {
         return proxyAuthRequest(req);
     }
 

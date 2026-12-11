@@ -2,13 +2,12 @@ import { NextResponse } from 'next/server';
 
 import { ResponseUtil } from '@/lib/result';
 import { listImportRunEvents } from '@/lib/server/imports/service';
-import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 
-import { importErrorResponse } from '../../utils';
+import { importErrorResponse, withImportAccess } from '../../utils';
 
 export const runtime = 'nodejs';
 
-export const GET = withOrganizationPermission('imports.run', async ({ db, organizationId, req }) => {
+export const GET = withImportAccess(async ({ db, organizationId, req }) => {
     try {
         const url = new URL(req.url);
         const after = Math.max(0, Number.parseInt(url.searchParams.get('after') ?? '0', 10) || 0);

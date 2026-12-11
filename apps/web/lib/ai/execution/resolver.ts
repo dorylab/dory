@@ -33,6 +33,7 @@ export type ResolveAiExecutionOptions<R extends ModelRole> = {
     defaultModelName?: string | null;
     allowCloudProxy?: boolean;
     includeModel?: boolean;
+    purpose?: 'workspace-analysis';
 };
 
 export type AiExecution<R extends ModelRole = ModelRole> = AiExecutionTarget<R> & {
@@ -77,7 +78,9 @@ function resolveRequestOrigin(req: NextRequest): string {
 
 export async function resolveAiExecution<R extends ModelRole>(options: ResolveAiExecutionOptions<R>): Promise<AiExecution<R>> {
     const cloudApiBaseUrl = getCloudApiBaseUrl();
+    const personalAnalysis = USE_CLOUD_AI && options.purpose === 'workspace-analysis';
     const target = await resolveAiExecutionTargetForOrganization(options.role, {
+        personalAnalysis,
         db: options.db,
         organizationId: options.organizationId ?? null,
         modelName: options.requestedModel ?? null,
@@ -86,7 +89,7 @@ export async function resolveAiExecution<R extends ModelRole>(options: ResolveAi
         defaultModelName: options.defaultModelName,
         useCloudAi: USE_CLOUD_AI,
         cloudApiBaseUrl,
-        allowCloudProxy: options.allowCloudProxy ?? Boolean(options.req),
+        allowCloudProxy: personalAnalysis || (options.allowCloudProxy ?? Boolean(options.req)),
         includeModel: options.includeModel,
     });
     const dispatch = resolveAiRouteDispatchPolicy(target);

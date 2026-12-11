@@ -7,6 +7,7 @@ import { isAiProviderApiKeyRequired, isAiProviderBaseUrlRequired, isLocalAiAgent
 export type AiExecutionSource = 'global' | 'organization';
 
 export type AiExecutionPolicyInput = {
+    personalAnalysis?: boolean;
     organizationProvider?: OrganizationAiProviderResolved | null;
     organizationCapability?: OrganizationAiProviderCapability | null;
     workModelConfigId?: string | null;
@@ -54,12 +55,12 @@ export function isOrganizationProviderReadyForExecution(
 
 export function resolveAiExecutionPolicy(input: AiExecutionPolicyInput): AiExecutionPolicy {
     const organizationProvider =
-        (input.organizationCapability?.enabled || isLocalAiAgentProvider(input.organizationProvider?.provider)) &&
+        (input.personalAnalysis || input.organizationCapability?.enabled || isLocalAiAgentProvider(input.organizationProvider?.provider)) &&
         isOrganizationProviderReadyForExecution(input.organizationProvider, input.workModelConfigId)
             ? input.organizationProvider
             : null;
 
-    if (input.workModelConfigId && !organizationProvider) throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 409);
+    if ((input.workModelConfigId || (input.personalAnalysis && input.organizationProvider)) && !organizationProvider) throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 409);
 
     if (organizationProvider) {
         const providerKey = organizationProvider.provider.trim().toLowerCase();

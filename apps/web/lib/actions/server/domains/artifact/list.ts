@@ -1,3 +1,4 @@
+import { allowedSources } from '../../source-access';
 import { z } from 'zod';
 
 import { defineWebAction } from '../../define-web-action';
@@ -22,5 +23,5 @@ export const artifactListAction = defineWebAction({
     scopes: ['query:read'],
     actors: ['user', 'agent', 'mcp', 'automation'],
     audit: { allowInputFields: ['query', 'types', 'pinnedOnly', 'offset', 'limit'] },
-    handler: (ctx, input) => ctx.services.db.artifacts.list({ organizationId: ctx.organizationId, ...input, userId: ctx.userId }),
+    handler: (ctx, input) => ctx.services.db.artifacts.list({ organizationId: ctx.organizationId, ...input, allowedIds: allowedSources(ctx), userId: ctx.userId }),
 });
