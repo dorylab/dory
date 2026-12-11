@@ -1,3 +1,4 @@
+import { allowedSources } from '@/lib/actions/server/source-access';
 import 'server-only';
 
 import { getDBService, type DBService } from '@dory/database';
@@ -6,7 +7,7 @@ import type { KnowledgeCitation } from '@dory/shared/types/knowledge-citation';
 import type { WebActionServices } from '@/lib/actions/server/types';
 import { resolveOrganizationAccess } from './authz';
 import { knowledgeSourceAgentAssetRef, MAX_SOURCE_CHARS, readAgentAsset, searchAgentAssets } from './agent-assets';
-import { actorConnectionIds, type KnowledgeAccess } from './knowledge-access';
+import { type KnowledgeAccess } from './knowledge-access';
 
 export type WorkbenchEvidence = { citation: KnowledgeCitation; text: string; relatedRefs: string[] };
 export type WorkbenchKnowledgeScope = {
@@ -19,7 +20,7 @@ export type WorkbenchKnowledgeScope = {
 
 export function actionKnowledgeScope(ctx: ActionContext<WebActionServices>): KnowledgeAccess {
     const run = ctx.services.knowledgeAccess;
-    const allowed = actorConnectionIds(ctx.actor.metadata);
+    const allowed = allowedSources(ctx);
     const inRun = run?.connectionIds ? run.connectionIds.filter(id => !allowed || allowed.includes(id)) : allowed;
     const current = ctx.actor.type === 'agent' ? ctx.currentConnectionId : null;
     const scopes = ctx.actor.scopes;
@@ -39,7 +40,13 @@ export async function loadWorkbenchKnowledge(scope: WorkbenchKnowledgeScope, que
     try {
         if (!access) {
             const membership = await resolveOrganizationAccess(organizationId, userId);
-            if (!membership?.isMember || !membership.permissions.knowledge?.read || !membership.permissions.connection.read) return [];
+            if (
+                (membership?.sourceScope && !membership.sourceScope.read.includes(connectionId)) ||
+                !membership?.isMember ||
+                !membership.permissions.knowledge?.read ||
+                !membership.permissions.connection.read
+            )
+                return [];
         }
         const db = scope.db ?? (await getDBService());
         if (!(await db.connections.getById(organizationId, connectionId))) return [];

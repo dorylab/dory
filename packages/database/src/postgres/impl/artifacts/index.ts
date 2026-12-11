@@ -1,3 +1,4 @@
+import { isDesktopRuntime } from '@dory/shared/runtime';
 import { getClient } from '@dory/database/postgres/client';
 import { getResultSetRetentionDaysFromOrganizationMetadata } from '@dory/database/postgres/impl/organization';
 import {
@@ -99,6 +100,15 @@ export type ArtifactDetail = ArtifactSummary & {
 
 type ArtifactWorkspaceResultSet = Pick<typeof resultSets.$inferSelect, 'connectionId' | 'tabId' | 'sessionId' | 'setIndex' | 'sql' | 'workId'>;
 
+function artifactScope(userId?: string, allowedIds?: string[] | null) {
+    if (!userId || isDesktopRuntime()) return undefined;
+    const origins = sql`dory_artifact_origins(${artifacts.organizationId}, ${artifacts.id})`;
+    return and(
+        sql`dory_history_visible(${artifacts.organizationId}, ${userId}, ${origins})`,
+        allowedIds ? sql`cardinality(${origins}) > 0 AND NOT EXISTS (SELECT FROM unnest(${origins}) src WHERE NOT (${JSON.stringify(allowedIds)}::jsonb ? src))` : undefined,
+    );
+}
+
 function artifactSearch(query?: string | null) {
     const term = query?.trim();
     if (!term) return undefined;
@@ -197,7 +207,16 @@ export class PostgresArtifactsRepository {
         return row;
     }
 
-    async list(input: { organizationId: string; userId?: string; query?: string | null; types?: ArtifactType[]; pinnedOnly?: boolean; offset?: number; limit?: number }) {
+    async list(input: {
+        organizationId: string;
+        userId?: string;
+        allowedIds?: string[] | null;
+        query?: string | null;
+        types?: ArtifactType[];
+        pinnedOnly?: boolean;
+        offset?: number;
+        limit?: number;
+    }) {
         this.assertInited();
         const conditions = [
             eq(artifacts.organizationId, input.organizationId),
@@ -208,7 +227,7 @@ export class PostgresArtifactsRepository {
         if (input.userId) conditions.push(or(isNull(artifacts.workId), eq(works.userId, input.userId))!);
         if (input.types?.length) conditions.push(inArray(artifacts.type, input.types));
         if (input.pinnedOnly) conditions.push(isNotNull(resultSets.pinnedAt));
-        const where = and(...conditions, artifactSearch(input.query));
+        const where = and(...conditions, artifactScope(input.userId, input.allowedIds), artifactSearch(input.query));
         const findingUsage = this.db
             .select({ artifactId: findingArtifacts.artifactId, usedByCount: count(findingArtifacts.findingId).as('used_by_count') })
             .from(findingArtifacts)
@@ -290,6 +309,7 @@ export class PostgresArtifactsRepository {
                         isNotNull(resultSets.pinnedAt),
                         reportArtifactReference(input.organizationId, artifacts.id),
                     ),
+                    artifactScope(input.userId),
                     inScope,
                     artifactSearch(input.query),
                     input.artifactId ? eq(artifacts.id, input.artifactId) : undefined,
@@ -323,6 +343,7 @@ export class PostgresArtifactsRepository {
             .where(
                 and(
                     eq(artifacts.organizationId, input.organizationId),
+                    artifactScope(input.userId),
                     or(eq(artifacts.workId, input.workId), eq(artifacts.agentRunId, input.workId)),
                     or(isNull(resultSets.attachmentSource), input.userId ? eq(artifacts.createdByActorId, input.userId) : isNull(artifacts.id)),
                 ),
@@ -331,7 +352,7 @@ export class PostgresArtifactsRepository {
         return rows.map(row => this.toSummary(row));
     }
 
-    async get(input: { organizationId: string; artifactId: string; userId?: string; chatId?: string | null }): Promise<ArtifactDetail> {
+    async get(input: { organizationId: string; artifactId: string; allowedIds?: string[] | null; userId?: string; chatId?: string | null }): Promise<ArtifactDetail> {
         this.assertInited();
         const [row] = await this.db
             .select({
@@ -350,7 +371,7 @@ export class PostgresArtifactsRepository {
             .leftJoin(resultSets, and(eq(resultSets.organizationId, artifacts.organizationId), eq(resultSets.id, artifacts.sourceResultSetId)))
             .leftJoin(workQuerySessions, and(eq(workQuerySessions.workId, resultSets.workId), eq(workQuerySessions.sessionId, resultSets.sessionId)))
             .leftJoin(user, eq(user.id, artifacts.createdByActorId))
-            .where(and(eq(artifacts.organizationId, input.organizationId), eq(artifacts.id, input.artifactId)))
+            .where(and(eq(artifacts.organizationId, input.organizationId), eq(artifacts.id, input.artifactId), artifactScope(input.userId, input.allowedIds)))
             .limit(1);
         if (!row) throw new DatabaseError('Artifact not found', 404);
         if (!canReadAttachmentSource(row.resultSet?.attachmentSource, input.userId, input.chatId)) throw new DatabaseError('Private attachment result unavailable.', 403);

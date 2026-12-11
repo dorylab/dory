@@ -1,3 +1,4 @@
+import { allowedSources } from '../../source-access';
 import { z } from 'zod';
 
 import { defineWebAction } from '../../define-web-action';
@@ -24,5 +25,5 @@ export const comparisonListAction = defineWebAction({
     permissions: readComparison,
     scopes: ['comparisons:read'],
     actors: ['user', 'agent', 'mcp', 'automation'],
-    handler: (ctx, input) => ctx.services.db.comparisons.list(ctx.organizationId, input),
+    handler: (ctx, input) => ctx.services.db.comparisons.list(ctx.organizationId, input, allowedSources(ctx)),
 });

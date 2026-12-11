@@ -1,7 +1,11 @@
+import { resolveSourceScope, type SourcePolicy } from '@dory/shared/types/source-scope';
+import { changeSourceAccess, sourceDirectory, type ScopeChange } from './source-access';
+export { SourceAccessError } from './source-access';
+import { comparisonRuns, queryRuns, resultSets, resultSetExports, roleSourcePolicies } from '../../schemas';
 import { getClient } from '@dory/database/postgres/client';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { PostgresDBClient } from '@dory/shared';
-import { and, count, eq, gt, ilike, isNull, or, sql } from 'drizzle-orm';
+import { and, inArray, count, eq, gt, ilike, isNull, or, sql } from 'drizzle-orm';
 import { organizations } from '@dory/database/schema';
 import { organizationMembers, organizationRole, invitation, session, user } from '../../schemas';
 import { translateDatabase } from '@dory/database/i18n';
@@ -65,9 +69,9 @@ export function getResultSetMaxStorageBytesFromOrganizationMetadata(raw?: string
 
 export class PostgresOrganizationsRepository {
     private db!: PostgresDBClient;
-    async init() {
+    async init(client?: PostgresDBClient) {
         try {
-            this.db = (await getClient()) as PostgresDBClient;
+            this.db = client ?? ((await getClient()) as PostgresDBClient);
             if (!this.db) {
                 throw new DatabaseError(translateDatabase('Database.Errors.ConnectionFailed'), 500);
             }
@@ -77,19 +81,95 @@ export class PostgresOrganizationsRepository {
         }
     }
 
+    async resultSourceIds(organizationId: string, kind: 'session' | 'result' | 'export', id: string) {
+        // A comparison or an attachment can have more than one source. Without complete
+        // provenance it is unavailable to a scoped role.
+        const selection = {
+            connectionId: resultSets.connectionId,
+            comparisonId: resultSets.comparisonId,
+            comparisonRunId: resultSets.comparisonRunId,
+            attachment: resultSets.attachmentSource,
+        };
+        const sets =
+            kind === 'export'
+                ? await this.db
+                      .select(selection)
+                      .from(resultSetExports)
+                      .innerJoin(resultSets, eq(resultSets.id, resultSetExports.resultSetId))
+                      .where(and(eq(resultSetExports.organizationId, organizationId), eq(resultSets.organizationId, organizationId), eq(resultSetExports.id, id)))
+                : await this.db
+                      .select(selection)
+                      .from(resultSets)
+                      .where(and(eq(resultSets.organizationId, organizationId), kind === 'result' ? eq(resultSets.id, id) : eq(resultSets.sessionId, id)));
+        const runIds = [...new Set(sets.flatMap(row => (row.comparisonRunId ? [row.comparisonRunId] : [])))];
+        const snapshots = runIds.length
+            ? await this.db
+                  .select({ id: comparisonRuns.id, snapshot: comparisonRuns.configurationSnapshot })
+                  .from(comparisonRuns)
+                  .where(and(eq(comparisonRuns.organizationId, organizationId), inArray(comparisonRuns.id, runIds)))
+            : [];
+        const byRun = new Map(snapshots.map(row => [row.id, row.snapshot]));
+        const ids = sets.flatMap(row => {
+            if (row.attachment) return [null];
+            if (!row.comparisonRunId && !row.comparisonId) return [row.connectionId];
+            const snapshot = row.comparisonRunId && byRun.get(row.comparisonRunId);
+            return snapshot ? [snapshot.source.connectionId, snapshot.target.connectionId] : [null];
+        });
+        if (kind === 'session') {
+            const runs = await this.db
+                .select({ id: queryRuns.connectionId })
+                .from(queryRuns)
+                .where(and(eq(queryRuns.organizationId, organizationId), eq(queryRuns.sessionId, id)));
+            ids.push(...runs.map(run => run.id));
+        }
+        return ids;
+    }
+
+    async listSourcePolicies(organizationId: string) {
+        const rows = await this.db
+            .select({ role: roleSourcePolicies.role, policy: roleSourcePolicies.policy })
+            .from(roleSourcePolicies)
+            .where(eq(roleSourcePolicies.organizationId, organizationId));
+        const policies = new Map(rows.map(row => [row.role, row.policy]));
+        policies.set('owner', { mode: 'all' });
+        policies.set('admin', { mode: 'all' });
+        return policies;
+    }
+
+    async getSourcePolicy(organizationId: string, role: string): Promise<SourcePolicy> {
+        if (role === 'owner' || role === 'admin') return { mode: 'all' };
+        const [row] = await this.db
+            .select({ policy: roleSourcePolicies.policy })
+            .from(roleSourcePolicies)
+            .where(and(eq(roleSourcePolicies.organizationId, organizationId), eq(roleSourcePolicies.role, role)));
+        return row?.policy ?? { mode: 'none' };
+    }
+
+    sourceDirectory(organizationId: string) {
+        return sourceDirectory(this.db, organizationId);
+    }
+
+    changeSourceAccess(organizationId: string, actorId: string, change: ScopeChange) {
+        return changeSourceAccess(this.db, organizationId, actorId, change);
+    }
+
     async resolveAccess(organizationId: string, userId: string) {
         const [row] = await this.db
-            .select({ organization: organizations, role: organizationMembers.role, permission: organizationRole.permission })
+            .select({ organization: organizations, role: organizationMembers.role, permission: organizationRole.permission, policy: roleSourcePolicies.policy })
             .from(organizations)
             .innerJoin(organizationMembers, and(eq(organizationMembers.organizationId, organizations.id), eq(organizationMembers.userId, userId)))
             .leftJoin(organizationRole, and(eq(organizationRole.organizationId, organizations.id), eq(organizationRole.role, organizationMembers.role)))
+            .leftJoin(roleSourcePolicies, and(eq(roleSourcePolicies.organizationId, organizations.id), eq(roleSourcePolicies.role, organizationMembers.role)))
             .where(and(eq(organizations.id, organizationId), or(isNull(organizationMembers.status), eq(organizationMembers.status, 'active'))));
         if (!row || !validRoleKey(row.role) || (row.role === 'owner' && row.organization.ownerUserId !== userId)) return null;
         const grants: unknown = isBuiltinRole(row.role) ? builtinGrants[row.role] : JSON.parse(row.permission ?? 'null');
         if (!isBuiltinRole(row.role) && !validCustomGrants(grants)) return null;
         const { id, name, slug } = row.organization;
+        const policy: SourcePolicy = row.role === 'owner' || row.role === 'admin' ? { mode: 'all' } : (row.policy ?? { mode: 'none' });
+        const sourceScope = resolveSourceScope(policy, policy.mode === 'rules' ? (await this.sourceDirectory(id)).sources : []);
         return {
             source: 'local' as const,
+            sourceScope,
             userId,
             organizationId: id,
             organization: { id, name, slug },
@@ -97,6 +177,14 @@ export class PostgresOrganizationsRepository {
             role: row.role,
             permissions: organizationPermissionMap(isBuiltinRole(row.role) ? builtinGrants[row.role] : validCustomGrants(grants) ? grants : {}),
         };
+    }
+
+    async resolveAnonymousAccess(organizationId: string, userId: string) {
+        const [guest] = await this.db
+            .select({ id: user.id })
+            .from(user)
+            .where(and(eq(user.id, userId), eq(user.isAnonymous, true)));
+        return guest ? this.resolveAccess(organizationId, userId) : null;
     }
 
     async resolveSessionAccess(sessionId: string, organizationId: string) {

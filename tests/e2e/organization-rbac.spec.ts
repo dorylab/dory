@@ -64,10 +64,14 @@ test('organization role, invitations, transfer and revocation use live permissio
         const key = 'analyst-' + id;
         const newRole = page.getByRole('button', { name: 'New role' });
         await expect(page.getByRole('dialog')).toHaveCount(0);
-        await page.getByRole('table').getByRole('button', { name: 'Owner', exact: true }).click();
+        const roleName = (name: string) => page.getByRole('table').getByRole('button', { name, exact: true });
+        const roleMenu = (name: string) => page.getByRole('button', { name: 'Manage · ' + name, exact: true });
+        await roleName('Owner').click();
         await expect(page.getByRole('dialog').getByText('Read and write SQL', { exact: true })).toBeVisible();
         await expect(page.getByRole('dialog').getByRole('combobox')).toHaveCount(0);
         await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+        await expect(roleName('Owner')).toBeFocused();
+        await expect(roleMenu('Member')).toHaveCount(0);
         await newRole.click();
         await page.getByRole('textbox', { name: 'Role identifier' }).fill(key);
         await page.getByRole('combobox', { name: 'SQL console' }).click();
@@ -75,10 +79,32 @@ test('organization role, invitations, transfer and revocation use live permissio
         await page.getByRole('switch', { name: 'Export data' }).click();
         await page.getByRole('button', { name: 'Save role' }).click();
         await expect(page.getByRole('dialog')).toHaveCount(0);
-        await page.getByRole('table').getByRole('button', { name: key, exact: true }).click();
+        await roleName(key).click();
         const editRole = page.getByRole('dialog', { name: key });
         await expect(editRole.getByRole('combobox', { name: 'SQL console' })).toHaveText('Read-only queries');
         await editRole.getByRole('button', { name: 'Cancel' }).click();
+        await roleMenu(key).click();
+        await expect(page.getByRole('menuitem')).toHaveCount(2);
+        await expect(page.getByRole('menuitem', { name: 'Delete role' })).toBeEnabled();
+        await page.getByRole('menuitem', { name: 'Data source access' }).click();
+        const scopeDialog = page.getByRole('dialog');
+        await expect(scopeDialog.getByRole('combobox', { name: 'Data source access' })).toHaveText('No data sources');
+        await scopeDialog.getByRole('combobox', { name: 'Data source access' }).click();
+        await page.getByRole('option', { name: 'Matching rules' }).click();
+        await scopeDialog.getByRole('checkbox', { name: 'RBAC fixture' }).check();
+        await scopeDialog.getByRole('button', { name: 'Save scope' }).click();
+        await expect(scopeDialog).toHaveCount(0);
+        for (const role of ['member', 'viewer', 'dataAnalyst']) {
+            const setScope = await page.request.post('/api/organization/source-access?organizationId=' + org.id, {
+                data: {
+                    action: 'policy',
+                    role,
+                    policy: { mode: 'rules', rules: [{ level: role === 'member' ? 'write' : 'read', connectionIds: [connectionId], tagIds: [], environments: [] }] },
+                },
+            });
+            expect(setScope.status(), await setScope.text()).toBe(200);
+        }
+
         await page.goto('/' + org.slug + '/settings/members');
         const allMembers = page.getByRole('tab', { name: 'All Members' });
         const invitationsTab = page.getByRole('tab', { name: 'Pending invitations' });
@@ -154,6 +180,20 @@ test('organization role, invitations, transfer and revocation use live permissio
         const csv = await invited.request.get(downloadUrl);
         expect(csv.status(), await csv.text()).toBe(200);
         expect(await csv.text()).toContain('42');
+        const scopeUrl = '/api/organization/source-access?organizationId=' + org.id;
+        const savedScope = await (await page.request.get(scopeUrl, { params: { role: key } })).json();
+        expect((await page.request.post(scopeUrl, { data: { action: 'policy', role: key, policy: { mode: 'none' } } })).ok()).toBe(true);
+        expect((await access()).permissions.exports.run).toBe(true);
+        expect((await invited.request.get(downloadUrl)).status()).toBe(403);
+        expect(
+            (
+                await invited.request.post('/api/actions/execute', {
+                    data: { organizationId: org.id, actionId: 'query.readOnlyExecute', input: { connectionId, sql: 'SELECT value FROM sample' } },
+                })
+            ).status(),
+        ).toBe(403);
+        expect((await page.request.post(scopeUrl, { data: { action: 'policy', role: key, policy: savedScope.policy } })).ok()).toBe(true);
+        expect((await invited.request.get(downloadUrl)).status()).toBe(200);
         expect((await command('update-role', { roleName: key, data: { permission: { sql: ['read'] } } })).ok()).toBe(true);
         expect((await access()).permissions.exports.run).toBe(false);
         expect((await invited.request.get(downloadUrl)).status()).toBe(403);
@@ -161,13 +201,69 @@ test('organization role, invitations, transfer and revocation use live permissio
         expect(denied.status()).toBe(403);
         const directoryResult = await (await page.request.get('/api/organization/members', { params: { organizationId: org.id, search: guest.email } })).json();
         const memberId = directoryResult.members[0].id;
+        expect((await command('update-member-role', { memberId, role: 'member' })).ok()).toBe(true);
+        const prodFile = path.join(directory, 'production.sqlite');
+        const prodFixture = new Database(prodFile);
+        prodFixture.exec('CREATE TABLE sample(value integer); INSERT INTO sample VALUES(11)');
+        prodFixture.close();
+        const prod = await page.request.post('/api/actions/execute', {
+            data: {
+                organizationId: org.id,
+                actionId: 'connection.create',
+                input: { payload: { connection: { name: 'Production fixture', type: 'sqlite', engine: 'sqlite', environment: 'prod', database: 'main', path: prodFile } } },
+            },
+        });
+        expect(prod.status(), await prod.text()).toBe(200);
+        const prodId = (await prod.json()).data.connection.id;
+        const queryAsMember = (id: string, sql: string) =>
+            invited.request.post('/api/actions/execute', {
+                data: {
+                    organizationId: org.id,
+                    actionId: 'query.execute',
+                    input: { connectionId: id, sql },
+                },
+            });
+        expect((await queryAsMember(prodId, 'SELECT value FROM sample')).status()).toBe(403);
+        const mixed = await page.request.post(scopeUrl, {
+            data: {
+                action: 'policy',
+                role: 'member',
+                policy: {
+                    mode: 'rules',
+                    rules: [
+                        { level: 'write', connectionIds: [connectionId], environments: [], tagIds: [] },
+                        { level: 'read', connectionIds: [], environments: ['prod'], tagIds: [] },
+                    ],
+                },
+            },
+        });
+        expect(mixed.status(), await mixed.text()).toBe(200);
+        const read = await queryAsMember(prodId, 'SELECT value FROM sample');
+        expect(read.status(), await read.text()).toBe(200);
+        expect((await queryAsMember(prodId, 'UPDATE sample SET value = 12')).status()).toBe(403);
+        const checkProd = new Database(prodFile, { readonly: true });
+        expect(checkProd.prepare('SELECT value FROM sample').pluck().get()).toBe(11);
+        checkProd.close();
+        const write = await queryAsMember(connectionId, 'UPDATE sample SET value = value + 2');
+        expect(write.status(), await write.text()).toBe(200);
+        const checkDev = new Database(file, { readonly: true });
+        expect(checkDev.prepare('SELECT value FROM sample').pluck().get()).toBe(44);
+        checkDev.close();
         const pages = async () => Promise.all(['/api/data-agent', '/api/work-documents'].map(async url => (await invited.request.get(url)).status()));
         expect((await command('update-member-role', { memberId, role: 'dataAnalyst' })).ok()).toBe(true);
         expect(await pages()).toEqual([200, 200]);
         const createReport = await invited.request.post('/api/actions/execute', {
-            data: { organizationId: org.id, actionId: 'report.create', input: {
-                requestId: 'rbac-' + id, title: 'Saved report', body: 'Quarterly notes.', visuals: [], scope: { connectionIds: [] },
-            } },
+            data: {
+                organizationId: org.id,
+                actionId: 'report.create',
+                input: {
+                    requestId: 'rbac-' + id,
+                    title: 'Saved report',
+                    body: 'Quarterly notes.',
+                    visuals: [],
+                    scope: { connectionIds: [] },
+                },
+            },
         });
         expect(createReport.status(), await createReport.text()).toBe(200);
         const reportUrl = '/api/work-documents/' + (await createReport.json()).data.document.id;
@@ -175,7 +271,7 @@ test('organization role, invitations, transfer and revocation use live permissio
         expect(await pages()).toEqual([403, 200]);
         expect((await invited.request.post('/api/chat/sessions', { data: { type: 'global' } })).status()).toBe(403);
         expect((await invited.request.post('/api/chat', { data: { messages: [] } })).status()).toBe(403);
-        const teams = await (await invited.request.get('/api/auth/organization/list')).json() as Array<{ id: string; name: string; slug: string }>;
+        const teams = (await (await invited.request.get('/api/auth/organization/list')).json()) as Array<{ id: string; name: string; slug: string }>;
         const personal = teams.find(team => team.id !== org.id)!;
         expect((await invited.request.post('/api/auth/organization/set-active', { data: { organizationId: personal.id } })).ok()).toBe(true);
         expect((await invited.request.post('/api/chat', { headers: { 'x-dory-organization-id': org.id }, data: { messages: [] } })).status()).toBe(403);

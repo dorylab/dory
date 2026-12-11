@@ -1,4 +1,37 @@
 {
+    "SourceAccess": {
+        "title": "Acceso a fuentes de datos",
+        "all": "Todas las fuentes de datos",
+        "allHelp": "Concede acceso de lectura y escritura a todas las fuentes actuales y futuras.",
+        "grants": "Accesos concedidos",
+        "add": "Añadir acceso",
+        "addCount": "Añadir ({count})",
+        "target": "Objeto autorizado",
+        "type": "Tipo",
+        "level": "Nivel de acceso",
+        "actions": "Acciones",
+        "read": "Solo lectura",
+        "write": "Lectura y escritura",
+        "connectionIds": "Fuente de datos",
+        "environments": "Entorno",
+        "tagIds": "Etiqueta",
+        "legacy": "Condición combinada existente",
+        "condition": "{type}: {name}",
+        "via": "Concedido por {targets}",
+        "search": "Buscar objetos",
+        "dynamic": "El acceso también se aplicará a las fuentes que coincidan con esta selección en el futuro.",
+        "noOptions": "No hay objetos disponibles que coincidan con la búsqueda.",
+        "empty": "Todavía no se ha concedido acceso a ninguna fuente de datos.",
+        "noRead": "Este rol carece del permiso de lectura de datos. Actívalo en los permisos del rol para usar estos accesos.",
+        "preview": "Ver fuentes de datos accesibles ({count})",
+        "noMatches": "No hay fuentes de datos accesibles.",
+        "remove": "Quitar acceso",
+        "save": "Guardar cambios",
+        "saveError": "No se pudieron guardar los accesos. Actualiza la página y vuelve a intentarlo.",
+        "loadError": "No se pudo cargar el acceso a las fuentes de datos. Vuelve a intentarlo.",
+        "limit": "La selección supera el límite de 100 reglas almacenadas. Redúcela antes de guardar.",
+        "missing": "Objeto eliminado ({id})"
+    },
     "ReleaseAlbum": {
         "Label": "Novedades",
         "Previous": "Anterior",
@@ -407,11 +440,11 @@
         "ConnectionMetadata": {
             "EnvironmentOptions": {
                 "None": "Sin entorno",
-                "Dev": "Dev",
-                "Staging": "Staging",
-                "Prod": "Prod",
+                "Dev": "Desarrollo",
+                "Staging": "Preproducción",
+                "Prod": "Producción",
                 "Personal": "Personal",
-                "Shared": "Shared"
+                "Shared": "Compartido"
             },
             "TagColors": {
                 "None": "Sin etiqueta",

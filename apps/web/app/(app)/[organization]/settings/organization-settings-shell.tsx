@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import { useQuery } from '@tanstack/react-query';
 import { Bot, Building2, Cable, Code, CreditCard, Database, HardDrive, Info, Palette, Search, ShieldCheck, SquareTerminal, Users, type LucideIcon } from 'lucide-react';
 
+import { isDesktopRuntime } from '@dory/shared/runtime';
 import { hasCapability, type OrganizationCapability } from '@dory/shared/types/organization';
 import { cn } from '@dory/web-utils';
 import { getOrganizationAccess } from '@/lib/organization/api';
@@ -56,6 +57,7 @@ export function OrganizationSettingsShell({ userId, guest, showBilling, children
     const member = access.data?.isMember && access.data.organizationId === organizationId && access.data.userId === userId;
     const active = sections.find(item => item.slug === segment);
     const visible = sections.filter(section => {
+        if (isDesktopRuntime() && ['organization', 'members', 'roles'].includes(section.slug)) return false;
         if (section.group === 'Workspace' && (guest || !member)) return false;
         if (section.slug === 'billing' && !showBilling) return false;
         return !section.capability || (member && access.data && hasCapability(access.data.permissions, section.capability));

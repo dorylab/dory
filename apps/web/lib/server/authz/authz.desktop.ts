@@ -1,3 +1,8 @@
+import { headers } from 'next/headers';
+import { boundDesktopSnapshot } from '@/lib/auth/desktop-auth-snapshot';
+import { desktopWorkspaceAccess } from './desktop-workspace';
+import { resolveLocalOrganizationAccess } from './authz.local';
+import { isAnonymousUser } from '@/lib/auth/anonymous-user';
 import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { fetchDesktopCloud } from '@/lib/server/desktop-cloud';
@@ -49,17 +54,10 @@ async function fetchCloudOrganizationAccess(organizationId: string): Promise<Clo
         status: 'granted',
         access: {
             ...payload.data.access,
+            sourceScope: null,
             source: 'desktop_cloud',
         },
     };
-}
-
-// Browsing the directory does not activate the target organization.
-export async function resolveDesktopDirectoryAccess(organizationId: string, userId: string) {
-    const session = await getSessionFromRequest();
-    if (session?.user?.id !== userId) return null;
-    const result = await fetchCloudOrganizationAccess(organizationId);
-    return result.status === 'granted' && result.access.userId === userId && result.access.organizationId === organizationId ? result.access : null;
 }
 
 export async function resolveDesktopOrganizationAccessResult(organizationId: string, userId: string): Promise<DesktopOrganizationAccessResult> {
@@ -69,6 +67,13 @@ export async function resolveDesktopOrganizationAccessResult(organizationId: str
     if (sessionUserId !== userId || activeOrganizationId !== organizationId) {
         return { status: sessionUserId ? 'denied' : 'unauthenticated', access: null };
     }
+    const snapshot = boundDesktopSnapshot(await headers());
+    const localAccess = snapshot
+        ? desktopWorkspaceAccess(snapshot, organizationId, userId)
+        : isAnonymousUser(session?.user)
+          ? await resolveLocalOrganizationAccess(organizationId, userId)
+          : null;
+    if (localAccess) return { status: 'granted_locally', access: localAccess };
     return finalizeDesktopOrganizationAccessResult({
         organizationId,
         userId,
@@ -81,4 +86,16 @@ export async function resolveDesktopOrganizationAccessResult(organizationId: str
 export async function resolveDesktopOrganizationAccess(organizationId: string, userId: string): Promise<OrganizationAccess | null> {
     const result = await resolveDesktopOrganizationAccessResult(organizationId, userId);
     return result.access;
+}
+
+export async function resolveDesktopCloudActionAccess(organizationId: string, userId: string) {
+    const session = await getSessionFromRequest();
+    if (session?.user.id !== userId || resolveCurrentOrganizationId(session) !== organizationId) return null;
+    const snapshot = boundDesktopSnapshot(await headers());
+    const cloudId = snapshot ? snapshot.activeOrganizationId : organizationId;
+    if (!cloudId) return null;
+    const result = await fetchCloudOrganizationAccess(cloudId);
+    if (result.status !== 'granted' || result.access.userId !== userId || result.access.organizationId !== cloudId) return null;
+    // Authorization is live, execution remains scoped to this account's device workspace.
+    return { ...result.access, organizationId, organization: snapshot?.localWorkspace ?? result.access.organization };
 }

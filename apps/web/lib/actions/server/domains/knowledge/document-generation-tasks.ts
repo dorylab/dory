@@ -1,3 +1,4 @@
+import { allowedSources } from '../../source-access';
 import { z } from 'zod';
 
 import { documentGenerationExecutionContext, getDocumentGenerationRunner } from '@/lib/server/knowledge-document-generation-worker';
@@ -79,7 +80,9 @@ export const documentGenerationTaskActions = [
         scopes: ['knowledge:read'],
         inputSchema: z.object({}),
         outputSchema: z.object({ tasks: z.array(summary) }),
-        handler: async ctx => ({ tasks: await ctx.services.db.knowledge.documentGeneration.list({ organizationId: ctx.organizationId, userId: ctx.userId }) }),
+        handler: async ctx => ({
+            tasks: await ctx.services.db.knowledge.documentGeneration.list({ organizationId: ctx.organizationId, userId: ctx.userId, allowedIds: allowedSources(ctx) }),
+        }),
     }),
     defineWebAction({
         id: 'knowledge.getDocumentGenerationTask',
@@ -92,7 +95,12 @@ export const documentGenerationTaskActions = [
         inputSchema: z.object({ id }),
         outputSchema: detail,
         handler: async (ctx, input) => {
-            const task = await ctx.services.db.knowledge.documentGeneration.get({ ...input, organizationId: ctx.organizationId, userId: ctx.userId });
+            const task = await ctx.services.db.knowledge.documentGeneration.get({
+                ...input,
+                organizationId: ctx.organizationId,
+                userId: ctx.userId,
+                allowedIds: allowedSources(ctx),
+            });
             await ctx.services.db.knowledge.documentGenerationContext({
                 organizationId: ctx.organizationId,
                 knowledgeModelId: task.knowledgeModelId,

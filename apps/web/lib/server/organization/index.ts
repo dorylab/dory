@@ -99,18 +99,8 @@ export async function getOrganizationBySlugOrIdState(slugOrId: string, userId: s
             };
         }
 
-        if (accessResult.status === 'granted_from_cloud') {
-            const resolvedOrganization = toOrganizationSummary(accessResult.access.organization, currentOrganizationId);
-            if (slugOrId !== resolvedOrganization?.id && slugOrId !== resolvedOrganization?.slug) {
-                return {
-                    organization: null,
-                };
-            }
-
-            return {
-                organization: resolvedOrganization,
-            };
-        }
+        const resolvedOrganization = toOrganizationSummary(accessResult.access.organization, currentOrganizationId);
+        return { organization: slugOrId === resolvedOrganization?.id || slugOrId === resolvedOrganization?.slug ? resolvedOrganization : null };
     }
 
     return {

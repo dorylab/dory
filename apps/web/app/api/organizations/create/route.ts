@@ -1,3 +1,4 @@
+import { isDesktopRuntime } from '@dory/shared/runtime';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { proxyAuthRequest, shouldProxyAuthRequest } from '@/lib/auth/auth-proxy';
@@ -15,6 +16,7 @@ const createOrganizationSchema = z.object({
 });
 
 export async function POST(req: Request) {
+    if (isDesktopRuntime()) return new Response(null, { status: 404 });
     if (shouldProxyAuthRequest()) return proxyAuthRequest(req);
     const session = await getSessionFromRequest();
 

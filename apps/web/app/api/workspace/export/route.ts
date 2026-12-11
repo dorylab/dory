@@ -4,6 +4,7 @@ import { withOrganizationPermission } from '../../utils/with-organization-handle
 import { handleApiError } from '../../utils/handle-error';
 
 export const GET = withOrganizationPermission('exports.run', async ({ db, organizationId, userId, access }) => {
+    if (access?.sourceScope) return NextResponse.json({ message: 'Full workspace access required.' }, { status: 403 });
     try {
         if (!access?.permissions.connection.read || !access.permissions.workspace.read) return NextResponse.json({ message: 'Forbidden' }, { status: 403 });
         // Fetch connections (organization-level)

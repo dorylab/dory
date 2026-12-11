@@ -1,3 +1,4 @@
+import { ActionError } from '@dory/actions';
 import { z } from 'zod';
 import { defineWebAction } from '../../define-web-action';
 import { updateConnection } from '../../policies';
@@ -21,6 +22,11 @@ export const connectionUpdateAction = defineWebAction({
     requiresConfirmation: false,
     handler: async (ctx, input) => {
         const patch = normalizeConnectionUpdatePatch(input.patch);
+        const fields = patch.connection as Record<string, unknown>;
+        if (ctx.runtime !== 'desktop' && ctx.access.role !== 'admin' && ctx.access.role !== 'owner' && fields.environment !== undefined) {
+            const record = await ctx.services.db.connections.getById(ctx.organizationId, input.id);
+            if (fields.environment !== (record?.connection.environment ?? '')) throw new ActionError('ACTION_RESOURCE_FORBIDDEN', 'Only Team admins can change the environment.');
+        }
         const updated = await ctx.services.db.connections.update(ctx.organizationId, input.id, patch as any);
         const syncPayload = sanitizeConnectionSyncPayload(patch);
         await ctx.services.db.syncOperations.enqueue({

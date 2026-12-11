@@ -4,7 +4,7 @@ import type { User } from 'better-auth';
 import type React from 'react';
 import { getAppBootstrapState } from '@/lib/server/app-bootstrap';
 import { isAnonymousUser } from '@/lib/auth/anonymous-user';
-import { isEnterpriseLicenseForServer } from '@dory/shared/runtime';
+import { isDesktopRuntime, isEnterpriseLicenseForServer } from '@dory/shared/runtime';
 import { WorkspaceActivation } from './components/workspace-activation';
 import { OrganizationAppShell } from './components/organization-app-shell';
 
@@ -31,6 +31,7 @@ export default async function TeamLayout({
 
     const organization = bootstrap.organization;
     if (!organization) {
+        if (isDesktopRuntime()) redirect(currentOrganizationId ? '/' : '/sign-in');
         if (!currentOrganizationId && isAnonymousUser(session.user)) redirect('/sign-in');
         redirect('/create-organization');
     }

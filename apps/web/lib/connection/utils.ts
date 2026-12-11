@@ -1,3 +1,6 @@
+import { currentSourceScope } from '@/lib/server/authz/source-access';
+import { DatabaseError } from '@dory/shared/errors/DatabaseError';
+import { isDesktopRuntime } from '@dory/shared/runtime';
 import { getDBService } from '@dory/database';
 
 import '@/lib/drivers/register-database-drivers';
@@ -131,7 +134,11 @@ async function ensurePoolWithLatest(config: BaseConfig, auditSnapshot: SqlAuditC
     return patchDriverPoolForSqlAudit(await ensureDriverPool(config), auditSnapshot);
 }
 
-export async function ensureConnectionPoolForUser(_userId: string, organizationId: string, connectionId: string, identityId?: string | null) {
+export async function ensureConnectionPoolForUser(userId: string, organizationId: string, connectionId: string, identityId?: string | null) {
+    if (!isDesktopRuntime()) {
+        const scope = await currentSourceScope(await getDBService(), organizationId, userId);
+        if (scope && !scope.read.includes(connectionId)) throw new DatabaseError('Data source access denied.', 403);
+    }
     return ensureConnectionPoolForOrganization(organizationId, connectionId, identityId);
 }
 

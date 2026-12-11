@@ -1,3 +1,4 @@
+import { allowedSources } from '../../source-access';
 import { randomUUID } from 'node:crypto';
 import type { ActionContext } from '@dory/actions';
 import { serializableColumns, type DataStream } from '@dory/data-plane';
@@ -457,7 +458,10 @@ async function runSqlExecution(
     const sourceConnectionType = entry.instance.config.type;
     const limitDialect = getSelectLimitDialect(sourceConnectionType);
     if (!ctx.access.permissions.sql?.write && !ctx.access.permissions.sql?.read) throw new Error('SQL execution denied.');
-    const originalStatements = ctx.access.permissions.sql.write
+    const writable = allowedSources(ctx, 'write');
+    const canWrite = ctx.access.permissions.sql.write && (!writable || writable.includes(connectionId));
+    if (!canWrite && !ctx.access.permissions.sql.read) throw new Error('SQL execution denied.');
+    const originalStatements = canWrite
         ? (await splitSqlStatements(input.sql, sourceConnectionType)).filter(statement => !!statement.trim())
         : await getReadonlySqlStatements(input.sql, sourceConnectionType);
     const statements = originalStatements.map(statement => applyLimitToStatement(statement, input.limit, limitDialect));

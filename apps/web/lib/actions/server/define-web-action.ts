@@ -1,3 +1,4 @@
+import { authorizeSourceAction } from './source-access';
 import { defineAction } from '@dory/actions';
 import type {
     ActionActorType,
@@ -20,6 +21,7 @@ export type WebActionRegistration<TInput, TOutput> = Omit<
 > & {
     outputSchema: z.ZodType<TOutput>;
     permissions?: ActionPermissionRequirement[];
+    authorizeResource?: ActionDefinition<TInput, TOutput, WebActionServices>['permission']['resource'];
     scopes?: string[];
     scopeAliases?: Record<string, string[]>;
     actors: ActionActorType[];
@@ -59,7 +61,21 @@ function getDefaultDesktopAuthMode(action: Pick<ActionDefinition<unknown, unknow
 }
 
 export function defineWebAction<TInput, TOutput>(action: WebActionRegistration<TInput, TOutput>) {
-    const { outputSchema, permissions, scopes, scopeAliases, actors, mcp, requiresConfirmation, defaultProjection, projections, audit, desktopAuth, ...definition } = action;
+    const {
+        outputSchema,
+        permissions,
+        authorizeResource,
+        scopes,
+        scopeAliases,
+        actors,
+        mcp,
+        requiresConfirmation,
+        defaultProjection,
+        projections,
+        audit,
+        desktopAuth,
+        ...definition
+    } = action;
     if (definition.risk === 'write' && typeof requiresConfirmation !== 'boolean') {
         throw new Error(`Write action "${definition.id}" must explicitly declare requiresConfirmation.`);
     }
@@ -70,6 +86,10 @@ export function defineWebAction<TInput, TOutput>(action: WebActionRegistration<T
         outputSchema,
         permission: {
             organization: actionRequirements(definition.id, permissions ?? []),
+            resource: async (ctx, input) => {
+                await authorizeSourceAction(ctx, definition.id, input);
+                await authorizeResource?.(ctx, input);
+            },
             scopes: scopes ?? [],
             scopeAliases,
             confirmation:

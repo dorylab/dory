@@ -129,8 +129,12 @@ export async function dataAgentHttp(req: NextRequest) {
         ]);
         return Response.json({
             works: await listAgentWorks(db, { organizationId, userId }, sessions, locale),
-            connections: connections.map(item => ({ id: item.connection.id, name: item.connection.name, type: item.connection.type, defaultDatabase: item.connection.database })),
-            models: models.map(model => ({ id: model.id, name: model.name, connectionIds: model.dataSources.map(source => source.connectionId) })),
+            connections: connections
+                .filter(item => !access?.sourceScope || access.sourceScope.read.includes(item.connection.id))
+                .map(item => ({ id: item.connection.id, name: item.connection.name, type: item.connection.type, defaultDatabase: item.connection.database })),
+            models: models
+                .filter(model => !access?.sourceScope || (model.dataSources.length > 0 && model.dataSources.every(s => access.sourceScope!.read.includes(s.connectionId))))
+                .map(model => ({ id: model.id, name: model.name, connectionIds: model.dataSources.map(source => source.connectionId) })),
             sessions: sessions.map(item => ({
                 id: item.id,
                 title: item.title,

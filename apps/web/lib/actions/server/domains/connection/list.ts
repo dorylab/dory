@@ -1,3 +1,4 @@
+import { allowedSources } from '../../source-access';
 import { z } from 'zod';
 import { defineWebAction } from '../../define-web-action';
 import { readConnection } from '../../policies';
@@ -33,7 +34,9 @@ export const connectionListAction = defineWebAction({
         title: 'List Dory connections',
         description: 'List database connections available to this Dory organization without returning secrets.',
     },
-    handler: async ctx => ({
-        connections: withCredentiallessDefaultIdentities(await ctx.services.db.connections.list(ctx.organizationId)),
-    }),
+    handler: async ctx => {
+        const allowed = allowedSources(ctx);
+        const records = await ctx.services.db.connections.list(ctx.organizationId);
+        return { connections: withCredentiallessDefaultIdentities(allowed ? records.filter(row => allowed.includes(row.connection.id)) : records) };
+    },
 });

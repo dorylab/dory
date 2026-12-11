@@ -1,4 +1,4 @@
-import { requireBackgroundPermission } from '../authz/background';
+import { requireBackgroundSource } from '../authz/background';
 import 'server-only';
 
 import { createHash } from 'node:crypto';
@@ -570,7 +570,8 @@ class ImportRunner {
         let preparedFilteredRows = 0;
         try {
             let run = await getImportRun(this.db, organizationId, runId);
-            await requireBackgroundPermission(this.db, organizationId, run.createdByUserId, 'imports.run');
+            const checkSource = () => requireBackgroundSource(this.db, organizationId, run.createdByUserId, run.connectionId, 'write', 'imports.run');
+            await checkSource();
             if (!run.connectionId || !run.plan || !run.sourceArrowPath) throw new Error('Import run is missing its connection, plan, or source dataset');
             const profile = importRunProfile(run);
             if (!profile) throw new Error('The import profile version is obsolete; analyze the source again');
@@ -590,11 +591,12 @@ class ImportRunner {
             heartbeat = setInterval(() => {
                 void this.db.importRuns
                     .get(organizationId, runId)
-                    .then(current => {
+                    .then(async current => {
+                        await checkSource();
                         if (current?.cancelRequested) controller.abort();
                         return this.db.importRuns.update(organizationId, runId, { heartbeatAt: new Date() });
                     })
-                    .catch(() => undefined);
+                    .catch(error => controller.abort(error));
             }, 2_000);
             heartbeat.unref();
             workDir = await ensureWorkDir(runId);
@@ -639,6 +641,7 @@ class ImportRunner {
             });
 
             let lastProgressAt = 0;
+            await checkSource();
             committedResult = await writer.write({
                 dataSource: prepared.dataSource,
                 plan,

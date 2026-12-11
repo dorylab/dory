@@ -1,5 +1,6 @@
 'use client';
 
+import { isDesktopRuntime } from '@dory/shared/runtime';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { getOrganizationBillingStatus } from '@/lib/billing/api';
@@ -11,6 +12,8 @@ export function useTeamPlan(teamId: string, userId?: string) {
         queryKey: ['team-plan', userId, teamId],
         queryFn: async () => (await getOrganizationBillingStatus(teamId)).plan,
         enabled: Boolean(teamId && userId),
+        meta: { silentError: isDesktopRuntime() },
+        networkMode: 'online',
         staleTime: 60_000,
         retry: false,
     });

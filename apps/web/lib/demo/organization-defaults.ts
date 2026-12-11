@@ -16,6 +16,7 @@ export async function ensureOrganizationDefaults(userId: string, organizationId:
 }
 
 export async function ensureDesktopDemo(snapshot: DesktopAuthSnapshot | null) {
+    if (snapshot?.sessionBinding && snapshot.localWorkspace) return ensureOrganizationDefaults(snapshot.user.id, snapshot.localWorkspace.id);
     if (!snapshot?.activeOrganizationId) return;
     const access = await resolveDesktopTicketAccess(snapshot.activeOrganizationId, snapshot.user.id);
     if (access?.permissions.connection.create) return ensureOrganizationDefaults(snapshot.user.id, access.organizationId);

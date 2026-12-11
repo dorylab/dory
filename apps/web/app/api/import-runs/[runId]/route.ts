@@ -3,13 +3,12 @@ import { NextResponse } from 'next/server';
 import { ResponseUtil } from '@/lib/result';
 import { getImportRun, inspectImportTarget, saveImportPlan } from '@/lib/server/imports/service';
 import { ensureConnection } from '@/lib/server/ensure-connection';
-import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 
-import { importErrorResponse } from '../utils';
+import { importErrorResponse, withImportAccess } from '../utils';
 
 export const runtime = 'nodejs';
 
-export const GET = withOrganizationPermission('imports.run', async ({ db, organizationId, req }) => {
+export const GET = withImportAccess(async ({ db, organizationId, req }) => {
     try {
         const runId = await runIdFromRequest(req);
         return NextResponse.json(ResponseUtil.success(await getImportRun(db, organizationId, runId)));
@@ -18,7 +17,7 @@ export const GET = withOrganizationPermission('imports.run', async ({ db, organi
     }
 });
 
-export const PATCH = withOrganizationPermission('imports.run', async ({ db, organizationId, req }) => {
+export const PATCH = withImportAccess(async ({ db, organizationId, req }) => {
     try {
         const connection = await ensureConnection(req, { organizationId });
         if ('response' in connection) return connection.response;

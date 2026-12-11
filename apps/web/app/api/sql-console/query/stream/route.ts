@@ -49,7 +49,7 @@ function eventLine(event: StreamEnvelope) {
 
 export async function POST(req: NextRequest) {
     try {
-        const { ctx, body } = await resolveActionRequest(req);
+        const { ctx, body } = await resolveActionRequest(req, queryExecuteAction.id);
         const parsedInput = queryExecuteAction.inputSchema.safeParse(body.input ?? {});
         if (!parsedInput.success) {
             throw new ActionError('ACTION_INPUT_INVALID', 'Invalid input for action "query.execute".', {

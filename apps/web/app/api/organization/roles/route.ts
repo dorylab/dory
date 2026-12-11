@@ -1,3 +1,5 @@
+import { coversSourcePolicy } from '@dory/shared/types/source-scope';
+import { isDesktopRuntime } from '@dory/shared/runtime';
 import type { NextRequest } from 'next/server';
 import { withUserHandler } from '@/app/api/utils/with-organization-handler';
 import { proxyCloudRequest, shouldProxyCloudRequest } from '@/lib/auth/auth-proxy';
@@ -10,7 +12,11 @@ const list = withUserHandler(async ({ req, session, db, userId }) => {
     const access = await db.organizations.resolveAccess(org, userId);
     if (!access) return Response.json({ message: 'Forbidden' }, { status: 403 });
     const { permissions } = access;
-    const [custom, usage] = await Promise.all([db.organizations.listRoles(org), permissions.ac.read ? db.organizations.listRoleUsage(org) : []]);
+    const [custom, usage, policies] = await Promise.all([
+        db.organizations.listRoles(org),
+        permissions.ac.read ? db.organizations.listRoleUsage(org) : [],
+        db.organizations.listSourcePolicies(org),
+    ]);
     const roles = [
         ...Object.entries(builtinGrants).map(([role, permission]) => ({ role, permission: permission as OrganizationGrants, builtin: true })),
         ...custom.flatMap(row => {
@@ -22,6 +28,7 @@ const list = withUserHandler(async ({ req, session, db, userId }) => {
         roles.flatMap(role => {
             const manageable =
                 role.role !== 'owner' &&
+                coversSourcePolicy(policies.get(access.role) ?? { mode: 'none' }, policies.get(role.role) ?? { mode: 'none' }) &&
                 Object.entries(role.permission).every(([key, grants]) => {
                     const allowed: Record<string, boolean> = permissions[key as OrganizationPermissionResource];
                     return grants.every(action => allowed[action]);
@@ -34,5 +41,6 @@ const list = withUserHandler(async ({ req, session, db, userId }) => {
 });
 
 export function GET(req: NextRequest) {
+    if (isDesktopRuntime()) return new Response(null, { status: 404 });
     return shouldProxyCloudRequest() ? proxyCloudRequest(req) : list(req);
 }

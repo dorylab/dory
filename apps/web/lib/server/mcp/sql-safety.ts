@@ -1,3 +1,4 @@
+import { ActionError } from '@dory/actions';
 import { getReadOnlyQueryKeywordList, isReadOnlyQuery } from '@/app/api/utils/sql-readonly';
 import { isReadOnlyPostgresStatement } from '@/lib/server/postgres-sql-safety';
 import { splitSqlStatements } from '@/lib/server/sql-splitter';
@@ -23,7 +24,7 @@ export async function getReadonlySqlStatements(sqlText: string, driverType: Driv
     }
 
     if (unsafe) {
-        throw new Error(`Only read-only SQL is allowed (${getReadOnlyQueryKeywordList()}). Rejected statement starts with: ${unsafe.slice(0, 40)}`);
+        throw new ActionError('ACTION_RESOURCE_FORBIDDEN', `Only read-only SQL is allowed (${getReadOnlyQueryKeywordList()}).`, { status: 403 });
     }
 
     return statements;

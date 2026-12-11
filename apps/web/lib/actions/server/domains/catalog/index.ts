@@ -2,7 +2,7 @@ import { hasActionScope, type ActionContext } from '@dory/actions';
 import type { WebActionServices } from '../../types';
 import { z } from 'zod';
 
-import { actorConnectionIds } from '@/lib/server/knowledge-access';
+import { allowedSources } from '../../source-access';
 import { AGENT_ASSET_KINDS, parseAgentAssetRef, readAgentAsset, searchAgentAssets } from '@/lib/server/agent-assets';
 
 import { defineWebAction } from '../../define-web-action';
@@ -63,11 +63,12 @@ export const catalogSearchAction = defineWebAction({
         );
         if (!allowed.length) return { assets: [], total: 0, nextCursor: null };
         return searchAgentAssets(ctx.services.db, {
+            userId: ctx.userId,
             organizationId: ctx.organizationId,
             ...input,
             kinds: allowed,
             workspaceOrigin: ctx.services.workspaceOrigin ?? ctx.services.requestOrigin,
-            allowedConnectionIds: actorConnectionIds(ctx.actor.metadata),
+            allowedConnectionIds: allowedSources(ctx),
             knowledgeAccess: catalogAccess(ctx),
         });
     },
@@ -122,7 +123,7 @@ export const catalogReadAction = defineWebAction({
             organizationId: ctx.organizationId,
             ...input,
             workspaceOrigin: ctx.services.workspaceOrigin ?? ctx.services.requestOrigin,
-            allowedConnectionIds: actorConnectionIds(ctx.actor.metadata),
+            allowedConnectionIds: allowedSources(ctx),
             knowledgeAccess: catalogAccess(ctx),
         });
     },

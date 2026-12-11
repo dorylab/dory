@@ -125,6 +125,7 @@ function Directory({ slug, rolesOnly, showHeader }: { slug: string; rolesOnly: b
                 permissions?.ac.read &&
                 roles.data && (
                     <RoleDirectory
+                        canManageSources={access.data?.role === 'owner' || access.data?.role === 'admin'}
                         org={org}
                         roles={roles.data}
                         permissions={permissions}

@@ -1,3 +1,4 @@
+import { isDesktopRuntime } from '@dory/shared/runtime';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { ResponseUtil } from '@/lib/result';
@@ -72,10 +73,7 @@ function formatTimeSuffix(): string {
     return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
 }
 
-async function resolveUniqueConnectionName(
-    existingNames: Set<string>,
-    desiredName: string,
-): Promise<string> {
+async function resolveUniqueConnectionName(existingNames: Set<string>, desiredName: string): Promise<string> {
     if (!existingNames.has(desiredName)) return desiredName;
     const suffix = `(import ${formatTimeSuffix()})`;
     let candidate = `${desiredName} ${suffix}`;
@@ -92,11 +90,16 @@ function buildFolderScopeKey(folderExportId: string, connectionId: string) {
 }
 
 export const POST = withOrganizationPermission('imports.run', async ({ req, db, organizationId, userId, access }) => {
+    if (access?.sourceScope) return NextResponse.json({ message: 'Full workspace access required.' }, { status: 403 });
     try {
         const payload = await parseJsonBody(req, importSchema);
 
-        if ((payload.connections?.length && !access?.permissions.connection.create) ||
-            ((payload.savedQueries?.length || payload.savedQueryFolders?.length) && !access?.permissions.workspace.write)) {
+        if (payload.connections?.length && access?.role !== 'owner' && access?.role !== 'admin' && !isDesktopRuntime())
+            return NextResponse.json({ message: 'Team admin required to import connection settings.' }, { status: 403 });
+        if (
+            (payload.connections?.length && !access?.permissions.connection.create) ||
+            ((payload.savedQueries?.length || payload.savedQueryFolders?.length) && !access?.permissions.workspace.write)
+        ) {
             return NextResponse.json({ message: 'Forbidden' }, { status: 403 });
         }
 
@@ -141,15 +144,11 @@ export const POST = withOrganizationPermission('imports.run', async ({ req, db, 
 
         // 3. Import folders
         const folderExportIdToNewIdMap = new Map<string, string>();
-        const folderExportIdToDefinitionMap = new Map(
-            (payload.savedQueryFolders ?? []).map(folder => [folder._exportId, folder] as const),
-        );
+        const folderExportIdToDefinitionMap = new Map((payload.savedQueryFolders ?? []).map(folder => [folder._exportId, folder] as const));
 
         if (payload.savedQueryFolders) {
             for (const folder of payload.savedQueryFolders) {
-                const connectionId = folder.connectionName
-                    ? connectionNameToIdMap.get(folder.connectionName)
-                    : null;
+                const connectionId = folder.connectionName ? connectionNameToIdMap.get(folder.connectionName) : null;
 
                 if (!connectionId) {
                     continue;
@@ -171,9 +170,7 @@ export const POST = withOrganizationPermission('imports.run', async ({ req, db, 
         if (payload.savedQueries) {
             for (const query of payload.savedQueries) {
                 // Resolve connectionId from connectionName
-                const connectionId = query.connectionName
-                    ? connectionNameToIdMap.get(query.connectionName)
-                    : null;
+                const connectionId = query.connectionName ? connectionNameToIdMap.get(query.connectionName) : null;
 
                 if (!connectionId) {
                     result.savedQueries.skipped++;
@@ -182,9 +179,7 @@ export const POST = withOrganizationPermission('imports.run', async ({ req, db, 
 
                 // Resolve folderId
                 let folderId = query.folderExportId
-                    ? (folderExportIdToNewIdMap.get(buildFolderScopeKey(query.folderExportId, connectionId))
-                        ?? folderExportIdToNewIdMap.get(query.folderExportId)
-                        ?? null)
+                    ? (folderExportIdToNewIdMap.get(buildFolderScopeKey(query.folderExportId, connectionId)) ?? folderExportIdToNewIdMap.get(query.folderExportId) ?? null)
                     : null;
 
                 if (!folderId && query.folderExportId) {

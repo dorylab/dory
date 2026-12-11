@@ -1,3 +1,4 @@
+import { allowedSources } from '../../source-access';
 import { reportWorkspaceActions } from './workspace';
 import { reportComponentSourcesAction, reportEvidenceCandidatesAction } from './evidence';
 import type { ActionContext } from '@dory/actions';
@@ -32,8 +33,9 @@ function bounded(document: Awaited<ReturnType<DBService['workDocuments']['get']>
     };
 }
 function assertScope(ctx: ActionContext<WebActionServices>, scope: AnalysisScope) {
-    const allowed = ctx.actor.metadata?.allowedConnectionIds;
-    if (Array.isArray(allowed) && scope.connectionIds.some(id => !allowed.includes(id))) throw new DatabaseError('Report is outside the allowed data sources.', 403);
+    const allowed = allowedSources(ctx);
+    if (Array.isArray(allowed) && (!scope.connectionIds.length || scope.connectionIds.some(id => !allowed.includes(id))))
+        throw new DatabaseError('Report is outside the allowed data sources.', 403);
 }
 async function writableReport(ctx: ActionContext<WebActionServices>, documentId: string) {
     const document = await ctx.services.db.workDocuments.get({ ...owner(ctx), documentId });

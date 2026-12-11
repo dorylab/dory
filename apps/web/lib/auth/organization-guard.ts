@@ -1,3 +1,4 @@
+import { coversSourcePolicy } from '@dory/shared/types/source-scope';
 import { APIError } from 'better-auth/api';
 import { getDBService } from '@dory/database';
 import { builtinGrants, isBuiltinRole, validCustomGrants, validRoleKey, type OrganizationPermissionMap } from '@dory/shared/types/organization';
@@ -54,9 +55,8 @@ export async function guardOrganizationOperation(
     if (op === 'accept-invitation') {
         if (!invite || !validRoleKey(invite.role) || invite.role === 'owner') invalid();
         if (!isBuiltinRole(invite.role) && !(await db.getRole(org, invite.role))) invalid();
-        return;
     }
-    const access = await db.resolveAccess(org, userId);
+    const access = await db.resolveAccess(org, op === 'accept-invitation' ? invite!.inviterId : userId);
     if (!access) return forbidden();
     const permissions = access.permissions;
     if (directory && !permissions.member.read) forbidden();
@@ -82,12 +82,21 @@ export async function guardOrganizationOperation(
     }
     async function canDelegate(role: unknown) {
         if (!validRoleKey(role) || role === 'owner') forbidden();
+        if (access?.sourceScope && role !== access.role) {
+            const [actor, target] = await Promise.all([db.getSourcePolicy(org as string, access.role), db.getSourcePolicy(org as string, role)]);
+            if (!coversSourcePolicy(actor, target)) forbidden();
+        }
         const grants = isBuiltinRole(role) ? builtinGrants[role] : JSON.parse((await db.getRole(org as string, role))?.permission ?? 'null');
         if (!isBuiltinRole(role) && !validCustomGrants(grants)) invalid();
         for (const [key, actions] of Object.entries(grants)) {
             const allowed: Record<string, boolean> = permissions[key as keyof OrganizationPermissionMap];
             if (!(actions as string[]).every(action => allowed?.[action] === true)) forbidden();
         }
+    }
+    if (op === 'accept-invitation') {
+        if (!permissions.invitation.create) forbidden();
+        await canDelegate(invite!.role);
+        return;
     }
     if (op === 'invite-member' || op === 'add-member' || op === 'update-member-role') await canDelegate(input.role);
     if (op === 'add-member' && !permissions.member.create) forbidden();

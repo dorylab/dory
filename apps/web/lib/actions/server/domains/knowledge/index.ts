@@ -1,3 +1,4 @@
+import { allowedSources } from '../../source-access';
 import type { ActionContext } from '@dory/actions';
 import type { WebActionServices } from '../../types';
 import { knowledgeSourceAgentAssetRef } from '@/lib/server/agent-assets';
@@ -56,7 +57,11 @@ export const knowledgeListAction = defineWebAction({
     permissions: readKnowledge,
     scopes: ['knowledge:read'],
     actors: [...workspaceUiReadActors],
-    handler: async (ctx, input) => ({ models: await ctx.services.db.knowledge.listModels({ organizationId: ctx.organizationId, ...input }) }),
+    handler: async (ctx, input) => {
+        const allowed = allowedSources(ctx);
+        const models = await ctx.services.db.knowledge.listModels({ organizationId: ctx.organizationId, ...input });
+        return { models: allowed ? models.filter(m => m.dataSources.length && m.dataSources.every(s => allowed.includes(s.connectionId))) : models };
+    },
 });
 
 export const knowledgeGetAction = defineWebAction({
@@ -185,12 +190,23 @@ const knowledgeNavigation = defineWebAction({
         canManageLinear: z.boolean(),
         userId: z.string(),
     }),
-    handler: async ctx => ({
-        models: await ctx.services.db.knowledge.directory.models(ctx.organizationId),
-        canWrite: Boolean(ctx.access.permissions.knowledge?.organize),
-        canManageLinear: ctx.access.permissions.knowledge.manage,
-        userId: ctx.userId,
-    }),
+    handler: async ctx => {
+        const allowed = allowedSources(ctx);
+        const [navigation, models] = await Promise.all([
+            ctx.services.db.knowledge.directory.models(ctx.organizationId),
+            allowed ? ctx.services.db.knowledge.listModels({ organizationId: ctx.organizationId }) : null,
+        ]);
+        const visible =
+            allowed && models
+                ? new Set(models.filter(model => model.dataSources.length && model.dataSources.every(source => allowed.includes(source.connectionId))).map(model => model.id))
+                : null;
+        return {
+            models: visible ? navigation.filter(model => visible.has(model.id)) : navigation,
+            canWrite: Boolean(ctx.access.permissions.knowledge?.organize),
+            canManageLinear: ctx.access.permissions.knowledge.manage,
+            userId: ctx.userId,
+        };
+    },
 });
 const knowledgeQueryEntries = defineWebAction({
     ...directoryRead,

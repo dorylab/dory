@@ -9,8 +9,11 @@ import { newEntityId } from '@dory/shared/id';
 export const chatSessions = pgTable(
     'chat_sessions',
     {
-        id: text('id').primaryKey().$defaultFn(() => newEntityId()),
+        id: text('id')
+            .primaryKey()
+            .$defaultFn(() => newEntityId()),
 
+        sourceHistory: text('source_history').array().notNull().default([]),
         organizationId: text('organization_id').notNull(),
         userId: text('user_id').notNull(),
 
@@ -47,10 +50,7 @@ export const chatSessions = pgTable(
         unique('uq_chat_sessions_id_organization').on(t.id, t.organizationId),
 
         // Type constraint: copilot must have tabId; non-copilot must not
-        check(
-            'ck_chat_sessions_type_tab',
-            sql`((${t.type} = 'copilot' AND ${t.tabId} IS NOT NULL) OR (${t.type} <> 'copilot' AND ${t.tabId} IS NULL))`,
-        ),
+        check('ck_chat_sessions_type_tab', sql`((${t.type} = 'copilot' AND ${t.tabId} IS NOT NULL) OR (${t.type} <> 'copilot' AND ${t.tabId} IS NULL))`),
 
         // List index (active sessions)
         index('idx_chat_sessions_list').on(t.organizationId, t.userId, t.archivedAt, t.lastMessageAt),
@@ -73,7 +73,9 @@ export const chatSessions = pgTable(
 export const chatMessages = pgTable(
     'chat_messages',
     {
-        id: text('id').primaryKey().$defaultFn(() => newEntityId()),
+        id: text('id')
+            .primaryKey()
+            .$defaultFn(() => newEntityId()),
 
         organizationId: text('organization_id').notNull(),
         sessionId: text('session_id').notNull(),

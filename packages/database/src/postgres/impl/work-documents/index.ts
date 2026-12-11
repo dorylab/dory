@@ -1,3 +1,4 @@
+import { historyOwner } from '../organization/history-access';
 import { reportUpdateResults } from '@dory/shared/types/report-updates';
 import { createHash } from 'node:crypto';
 import { getDoryArtifactStore, type DoryArtifactStore } from '@dory/artifacts';
@@ -40,7 +41,7 @@ export class PostgresWorkDocumentsRepository {
         this.db = client ?? (await getClient());
     }
     private owned(input: Target) {
-        return and(eq(workDocuments.id, input.documentId), eq(workDocuments.organizationId, input.organizationId), eq(workDocuments.userId, input.userId));
+        return and(eq(workDocuments.id, input.documentId), eq(workDocuments.organizationId, input.organizationId), historyOwner(workDocuments, input.userId));
     }
     private async numberedHistory(documentIds: string[], db: Pick<PostgresDBClient, 'select'> = this.db) {
         if (!documentIds.length) return [];
@@ -77,7 +78,7 @@ export class PostgresWorkDocumentsRepository {
         const conditions = [
             sql`exists (select 1 from work_document_versions v where v.document_id = ${workDocuments.id})`,
             eq(workDocuments.organizationId, input.organizationId),
-            eq(workDocuments.userId, input.userId),
+            historyOwner(workDocuments, input.userId),
         ];
         const archiveState = input.archiveState ?? (input.archived ? 'all' : 'active');
         if (archiveState === 'active') conditions.push(isNull(workDocuments.archivedAt));
@@ -144,7 +145,7 @@ export class PostgresWorkDocumentsRepository {
             .where(
                 and(
                     eq(workDocuments.organizationId, input.organizationId),
-                    eq(workDocuments.userId, input.userId),
+                    historyOwner(workDocuments, input.userId),
                     reportArtifactReference(input.organizationId, input.artifactId, workDocuments.id),
                 ),
             )
@@ -160,7 +161,7 @@ export class PostgresWorkDocumentsRepository {
             .where(
                 and(
                     eq(workDocuments.organizationId, input.organizationId),
-                    eq(workDocuments.userId, input.userId),
+                    historyOwner(workDocuments, input.userId),
                     eq(workDocuments.creationKey, input.creationKey),
                     isNull(workDocuments.archivedAt),
                 ),
@@ -172,7 +173,7 @@ export class PostgresWorkDocumentsRepository {
             const [retry] = await tx
                 .select()
                 .from(workDocuments)
-                .where(and(eq(workDocuments.organizationId, input.organizationId), eq(workDocuments.userId, input.userId), eq(workDocuments.creationKey, input.creationKey)));
+                .where(and(eq(workDocuments.organizationId, input.organizationId), historyOwner(workDocuments, input.userId), eq(workDocuments.creationKey, input.creationKey)));
             if (retry) return this.withVersion(retry, tx);
             await retainReportEvidence(tx, input.organizationId, input.content.evidence);
             const [created] = await tx
@@ -184,7 +185,9 @@ export class PostgresWorkDocumentsRepository {
                 const [existing] = await tx
                     .select()
                     .from(workDocuments)
-                    .where(and(eq(workDocuments.organizationId, input.organizationId), eq(workDocuments.userId, input.userId), eq(workDocuments.creationKey, input.creationKey)));
+                    .where(
+                        and(eq(workDocuments.organizationId, input.organizationId), historyOwner(workDocuments, input.userId), eq(workDocuments.creationKey, input.creationKey)),
+                    );
                 return this.withVersion(existing!, tx);
             }
             if (input.content.markdown.trim() || input.content.visuals.length) await tx.insert(workDocumentVersions).values(this.version(created, 'agent'));

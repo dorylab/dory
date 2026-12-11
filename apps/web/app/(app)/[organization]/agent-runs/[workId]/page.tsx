@@ -47,7 +47,9 @@ export default async function AgentRunDetailPage({
     const [snapshot, events, connections, persistedFindings, artifacts, agentAssetUsage, chatResponses] = await Promise.all([
         db.works.getSnapshot({ organizationId, userId, workId }),
         db.works.listEvents({ organizationId, userId, workId }),
-        access.permissions.connection.read ? db.connections.list(organizationId) : [],
+        access.permissions.connection.read
+            ? db.connections.list(organizationId).then(rows => rows.filter(r => !access.sourceScope || access.sourceScope.read.includes(r.connection.id)))
+            : [],
         db.works.listFindings({ organizationId, userId, workId }),
         db.artifacts.listByWork({ organizationId, workId }),
         db.works.listAgentAssetUsage({ organizationId, userId, workId }),

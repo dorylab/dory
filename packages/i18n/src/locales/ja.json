@@ -1,4 +1,37 @@
 {
+    "SourceAccess": {
+        "title": "データソースへのアクセス",
+        "all": "すべてのデータソース",
+        "allHelp": "現在および今後追加されるすべてのデータソースへの読み書きを許可します。",
+        "grants": "付与済みの権限",
+        "add": "権限を追加",
+        "addCount": "追加（{count}）",
+        "target": "対象",
+        "type": "種類",
+        "level": "アクセスレベル",
+        "actions": "操作",
+        "read": "読み取り専用",
+        "write": "読み書き",
+        "connectionIds": "データソース",
+        "environments": "環境",
+        "tagIds": "タグ",
+        "legacy": "既存の複合条件",
+        "condition": "{type}：{name}",
+        "via": "付与元：{targets}",
+        "search": "対象を検索",
+        "dynamic": "今後この選択に一致するデータソースにも、自動的に権限が付与されます。",
+        "noOptions": "条件に一致する選択可能な対象はありません。",
+        "empty": "データソースへのアクセスはまだ付与されていません。",
+        "noRead": "このロールにはデータの読み取り権限がありません。付与した権限を使用するには、ロールの権限設定で読み取りを有効にしてください。",
+        "preview": "アクセス可能なデータソースを表示（{count}）",
+        "noMatches": "アクセス可能なデータソースはありません。",
+        "remove": "権限を削除",
+        "save": "変更を保存",
+        "saveError": "権限を保存できませんでした。再読み込みしてから、もう一度お試しください。",
+        "loadError": "データソースへのアクセスを読み込めませんでした。もう一度お試しください。",
+        "limit": "選択内容が保存可能なルール数（100 件）を超えています。対象を減らしてから保存してください。",
+        "missing": "削除済みの対象（{id}）"
+    },
     "ReleaseAlbum": {
         "Label": "今回のアップデート",
         "Previous": "前へ",
@@ -407,11 +440,11 @@
         "ConnectionMetadata": {
             "EnvironmentOptions": {
                 "None": "環境なし",
-                "Dev": "Dev",
-                "Staging": "Staging",
-                "Prod": "Prod",
-                "Personal": "Personal",
-                "Shared": "Shared"
+                "Dev": "開発",
+                "Staging": "ステージング",
+                "Prod": "本番",
+                "Personal": "個人用",
+                "Shared": "共有"
             },
             "TagColors": {
                 "None": "タグなし",

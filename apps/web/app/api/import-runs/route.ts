@@ -5,9 +5,8 @@ import { ResponseUtil } from '@/lib/result';
 import { createImportRun, listImportRuns } from '@/lib/server/imports/service';
 import { X_CONNECTION_ID_KEY } from '@/app/config/app';
 import { ensureConnection } from '@/lib/server/ensure-connection';
-import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 
-import { importErrorResponse } from './utils';
+import { importErrorResponse, withImportAccess } from './utils';
 
 export const runtime = 'nodejs';
 
@@ -16,7 +15,7 @@ const listQuerySchema = z.object({
     offset: z.coerce.number().int().min(0).default(0),
 });
 
-export const GET = withOrganizationPermission('imports.run', async ({ req, db, organizationId }) => {
+export const GET = withImportAccess(async ({ req, db, organizationId }) => {
     try {
         const connection = await ensureConnection(req, { organizationId });
         if ('response' in connection) return connection.response;
@@ -38,7 +37,7 @@ export const GET = withOrganizationPermission('imports.run', async ({ req, db, o
     }
 });
 
-export const POST = withOrganizationPermission('imports.run', async ({ req, db, userId, organizationId }) => {
+export const POST = withImportAccess(async ({ req, db, userId, organizationId }) => {
     try {
         const connectionId = req.headers.get(X_CONNECTION_ID_KEY) ?? req.headers.get(X_CONNECTION_ID_KEY.toLowerCase());
         if (connectionId) {

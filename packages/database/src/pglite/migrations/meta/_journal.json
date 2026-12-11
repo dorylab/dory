@@ -435,6 +435,13 @@
             "when": 1796947200000,
             "tag": "0062_feature_permissions",
             "breakpoints": true
+        },
+        {
+            "idx": 62,
+            "version": "7",
+            "when": 1797033600000,
+            "tag": "0063_role_source_access",
+            "breakpoints": true
         }
     ]
 }

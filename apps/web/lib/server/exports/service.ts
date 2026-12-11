@@ -1,4 +1,4 @@
-import { requireBackgroundPermission } from '../authz/background';
+import { requireBackgroundSource } from '../authz/background';
 import 'server-only';
 
 import { createReadStream } from 'node:fs';
@@ -196,16 +196,18 @@ class ExportRunner {
         const artifacts = getDoryArtifactStore().exportRuns;
         try {
             const plan = parseExportPlan(run.plan);
-            await requireBackgroundPermission(this.db, run.organizationId, run.createdByUserId, 'exports.run', 'data.read');
+            const checkSource = () => requireBackgroundSource(this.db, run.organizationId, run.createdByUserId, plan.source.connectionId, 'read', 'exports.run', 'data.read');
+            await checkSource();
             const pool = await validatePlanForOrganization(run.organizationId, plan);
             heartbeat = setInterval(() => {
                 void this.db.exportRuns
                     .get(run.organizationId, run.id)
-                    .then(current => {
+                    .then(async current => {
+                        await checkSource();
                         if (current?.cancelRequested) controller.abort(new DOMException('The export was canceled', 'AbortError'));
                         return this.db.exportRuns.update(run.organizationId, run.id, { heartbeatAt: new Date() });
                     })
-                    .catch(() => undefined);
+                    .catch(error => controller.abort(error));
             }, 2_000);
             heartbeat.unref();
 
@@ -228,6 +230,7 @@ class ExportRunner {
             workDir = await mkdtemp(path.join(os.tmpdir(), `dory-export-${run.id}-`));
             outputPath = path.join(workDir, fileName);
             const writer = createExportWriter(plan.output.format);
+            await checkSource();
             const result = await writer.write({
                 stream: streamResult.stream,
                 outputPath,

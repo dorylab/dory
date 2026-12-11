@@ -26,6 +26,8 @@ function action(id: ActionId) {
 test('desktop auth metadata marks local workspace actions', () => {
     assert.equal(action('connection.list').desktopAuth, 'local-workspace');
     assert.equal(action('connection.delete').desktopAuth, 'local-workspace');
+    assert.equal(action('ai.tableSummary').desktopAuth, 'local-workspace');
+    assert.equal(action('ai.resultInsights').desktopAuth, 'local-workspace');
     assert.equal(action('tab.list').desktopAuth, 'local-workspace');
     assert.equal(action('savedQuery.list').desktopAuth, 'local-workspace');
     assert.equal(action('schema.listTables').desktopAuth, 'local-workspace');
@@ -59,14 +61,12 @@ test('web action context does not import desktop snapshot auth', () => {
 });
 
 test('desktop auth metadata keeps cloud-backed actions cloud required', () => {
-    assert.equal(action('ai.tableSummary').desktopAuth, 'cloud-required');
-    assert.equal(action('ai.resultInsights').desktopAuth, 'cloud-required');
     assert.equal(action('chart.runAnalysis').desktopAuth, 'cloud-required');
     assert.equal(action('query.auditSearch').desktopAuth, 'cloud-required');
 });
 
-test('desktop and web use the same authoritative action resolver', () => {
-    const source = (file: string) => fs.readFileSync(path.resolve('lib/actions/server', file), 'utf8');
-    assert.equal(source('context.ts'), source('context.desktop.ts'));
-    assert.match(source('context.authoritative.ts'), /await resolveOrganizationAccess/);
+test('desktop only opts local-workspace actions into device authorization', () => {
+    const source = fs.readFileSync(path.resolve('lib/actions/server/context.desktop.ts'), 'utf8');
+    assert.match(source, /desktopAuth === 'local-workspace'/);
+    assert.match(source, /: resolveDesktopCloudActionAccess/);
 });
