@@ -16,6 +16,7 @@ import {
     writeDesktopAuthSnapshot,
     type DesktopAuthSnapshotInput,
 } from '../../lib/auth/desktop-auth-snapshot';
+import { resolveDesktopBillingTarget } from '../../lib/billing/desktop-target';
 import { getDeviceWorkspace } from '../../lib/auth/desktop-workspace-directory';
 import { desktopWorkspaceAccess } from '../../lib/server/authz/desktop-workspace';
 import { PERMANENT_SESSION_EXPIRES_AT } from '../../lib/auth/session-lifetime';
@@ -233,5 +234,24 @@ test('device workspaces survive signing out and isolate accounts that used the s
         if (previous.dir === undefined) delete process.env.DORY_DESKTOP_USER_DATA_PATH;
         else process.env.DORY_DESKTOP_USER_DATA_PATH = previous.dir;
         fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('desktop billing uses the bound cloud organization, never the device workspace as a substitute', () => {
+    const env = desktopEnv(createTempUserDataPath());
+    const localWorkspace = { id: 'local_1', slug: 'device', name: 'Workspace' };
+    const snapshot = writeDesktopAuthSnapshot(snapshotInput({ sessionBinding: 'binding', localWorkspace }), { env });
+    assert.ok(snapshot);
+    const expected = { id: 'org_1', slug: 'team', canManage: true };
+    assert.deepEqual(resolveDesktopBillingTarget(snapshot, 'device'), expected);
+    assert.deepEqual(resolveDesktopBillingTarget(snapshot, 'local_1'), expected);
+    assert.equal(resolveDesktopBillingTarget(null, 'device'), null);
+    assert.equal(resolveDesktopBillingTarget(snapshot, 'other'), null);
+    assert.equal(resolveDesktopBillingTarget({ ...snapshot, sessionBinding: undefined }, 'device'), null);
+    assert.equal(resolveDesktopBillingTarget({ ...snapshot, user: { ...snapshot.user, isAnonymous: true } }, 'device'), null);
+    assert.equal(resolveDesktopBillingTarget({ ...snapshot, activeOrganizationId: 'other' }, 'device'), null);
+    assert.equal(resolveDesktopBillingTarget({ ...snapshot, organization: null }, 'device'), null);
+    for (const access of [null, organizationAccess({ role: 'member' }), organizationAccess({ organizationId: 'other' }), organizationAccess({ userId: 'other' })]) {
+        assert.deepEqual(resolveDesktopBillingTarget({ ...snapshot, access }, 'device'), { ...expected, canManage: false });
     }
 });

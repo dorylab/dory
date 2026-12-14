@@ -153,6 +153,7 @@ function normalizeArrowValue(value: unknown, type: DataType): unknown {
         return Number.isNaN(date.getTime()) ? null : date;
     }
     if (typeof value === 'string') return value;
+    if (value instanceof Float32Array || value instanceof Float64Array) return JSON.stringify(Array.from(value));
     if (typeof value === 'object') return JSON.stringify(value, (_, nested) => (typeof nested === 'bigint' ? nested.toString() : nested));
     return String(value);
 }
@@ -161,6 +162,8 @@ function arrowTypeFor(databaseType?: string | null): { type: DataType; logicalTy
     const type = String(databaseType ?? '')
         .trim()
         .toLowerCase();
+    // Match containers before their element types (e.g. FLOAT[3], STRUCT(id INTEGER)).
+    if (/\b(array|list|struct|tuple|map|vector|halfvec|json|jsonb|object|variant)\b|\[\d*\]$/.test(type)) return { type: new Utf8(), logicalType: 'json' };
     if (/\b(bool|boolean)\b/.test(type) || /tinyint\s*\(\s*1\s*\)/.test(type)) return { type: new Bool(), logicalType: 'boolean' };
     if (/\b(bigint|int8|bigserial|uint64)\b/.test(type)) {
         return { type: /unsigned|uint64/.test(type) ? new Uint64() : new Int64(), logicalType: 'integer' };
@@ -182,7 +185,6 @@ function arrowTypeFor(databaseType?: string | null): { type: DataType; logicalTy
         const timezone = /tz|with time zone/.test(type) ? 'UTC' : null;
         return { type: new TimestampMillisecond(timezone), logicalType: 'datetime' };
     }
-    if (/\b(json|jsonb|array|map|struct|object|variant)\b/.test(type)) return { type: new Utf8(), logicalType: 'json' };
     return { type: new Utf8(), logicalType: 'string' };
 }
 

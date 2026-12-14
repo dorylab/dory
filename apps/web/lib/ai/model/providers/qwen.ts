@@ -1,3 +1,4 @@
+import { normalizeOpenAIBaseURL } from '../openai-responses';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 
 export type QwenOptions = {
@@ -6,10 +7,7 @@ export type QwenOptions = {
 };
 
 export function createQwenProvider(opts: QwenOptions = {}) {
-    const baseURL =
-        opts.baseURL ??
-        process.env.DORY_AI_URL ??
-        'https://dashscope.aliyuncs.com/compatible-mode/v1';
+    const baseURL = opts.baseURL ?? process.env.DORY_AI_URL ?? 'https://dashscope.aliyuncs.com/compatible-mode/v1';
 
     const apiKey = opts.apiKey ?? process.env.DORY_AI_API_KEY;
 
@@ -18,7 +16,7 @@ export function createQwenProvider(opts: QwenOptions = {}) {
     }
 
     return createOpenAICompatible({
-        baseURL,
+        baseURL: normalizeOpenAIBaseURL(baseURL),
         name: 'qwen',
         apiKey,
         // For OpenAI-compatible streaming responses, usage is only returned

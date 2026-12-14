@@ -87,6 +87,11 @@ test('CSV preserves Chinese, multiline values, quotes, empty values and formula 
 test('latest turn status distinguishes stopping, failure, completion and continuation', () => {
     assert.equal(workStatus('error', { chatTurn: { outcome: 'aborted' } }), 'stopped');
     assert.equal(workStatus('error', null), 'failed');
+    assert.equal(workStatus('completed', { chatTurn: { completion: { status: 'failed' } } }), 'failed');
+    assert.equal(workStatus('completed', { chatTurn: { outcome: 'failed', completion: { status: 'completed' } } }), 'failed');
+    assert.equal(workStatus('error', { chatTurn: { completion: { status: 'completed' } } }), 'failed');
+    assert.equal(workStatus('error', { chatTurn: { completion: { status: 'partial' } } }), 'partial');
+    assert.equal(workStatus('completed', { chatTurn: { completion: { status: 'aborted' } } }), 'stopped');
     assert.equal(workStatus('completed', null), 'completed');
     assert.equal(workStatus('active', { chatTurn: { outcome: 'aborted' } }), 'running');
     assert.equal(workStatus(undefined, null), 'idle');
@@ -104,6 +109,7 @@ test('work metadata aggregation, title races and owner isolation use the shared 
         const owner = { organizationId: 'works-org', userId: 'works-user' };
         await database.insert(schema.user).values({ id: owner.userId, name: 'Works user', email: 'works@example.test' });
         await database.insert(schema.organizations).values({ id: owner.organizationId, name: 'Works', ownerUserId: owner.userId });
+        await database.insert(schema.organizationMembers).values({ ...owner, role: 'owner', status: 'active' });
         await db.chat.createGlobalSession({ ...owner, id: 'chat', metadata: { workTitleSource: 'pending' } });
         await db.chat.appendMessage({
             ...owner,
@@ -206,12 +212,12 @@ test('work metadata aggregation, title races and owner isolation use the shared 
             .update(schema.artifacts)
             .set({ id: 'private-artifact' })
             .where((await import('drizzle-orm')).eq(schema.artifacts.sourceResultSetId, reportResult.resultSetId));
-        const savedReport = await db.workDocuments.create({ ...owner, creationKey: 'report', chatId: 'chat', title: report.title, scope: report.scope, content: report.content });
+        const savedReport = await db.workDocuments.create({ ...owner, creationKey: 'report', chatId: 'chat', title: 'Draft report', scope: report.scope, content: report.content });
         await db.workDocuments.update({
             ...owner,
             documentId: savedReport.id,
             expectedRevision: savedReport.revision,
-            title: savedReport.title,
+            title: report.title,
             scope: report.scope,
             content: report.content,
             status: 'ready',

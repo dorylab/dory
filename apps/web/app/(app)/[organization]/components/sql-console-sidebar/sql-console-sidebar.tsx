@@ -1,6 +1,8 @@
 'use client';
 
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
 import { useAtom, useAtomValue } from 'jotai';
 import { SqlSourceSidebar } from '@/components/sql-workspace/sql-source-sidebar';
 import { useDatabases } from '@/hooks/use-databases';
@@ -54,6 +56,11 @@ export function SQLConsoleSidebar({
     const activeDatabase = source?.database ?? globalDatabase;
     const setActiveDatabase = source?.setDatabase ?? setGlobalDatabase;
     const currentConnection = source ? source.connection : globalConnection;
+    const organizationId = useOrganizationId();
+    const queryClient = useQueryClient();
+    const connectionId = source?.connectionId ?? currentConnection?.connection?.id;
+    const identityId = currentConnection?.identities?.find(identity => identity.isDefault)?.id;
+    const scopeKey = JSON.stringify([organizationId, connectionId, identityId]);
     const sidebarConfig = useMemo(() => getSidebarConfig(currentConnection?.connection?.type), [currentConnection?.connection?.type]);
     const isLocalFilesDataset = useMemo(
         () => isLocalFilesDatasetConnection(parseConnectionOptions(currentConnection?.connection?.options)),
@@ -117,7 +124,7 @@ export function SQLConsoleSidebar({
             .map(table => (isLocalFilesDataset ? { ...table, label: getOpenFilesTableLabel(table.value) } : table))
             .map(table => ({
                 ...table,
-                key: buildScopedTableKey(activeDatabase, table.value),
+                key: scopeKey + buildScopedTableKey(activeDatabase, table.value),
             }))
             .filter(table => {
                 if (!sidebarConfig.supportsSchemas || !activeSchema) {
@@ -127,7 +134,7 @@ export function SQLConsoleSidebar({
                 return table.schemaName === activeSchema;
             })
             .filter(table => matchesFilter(table.value, table.label, normalizedFilter));
-    }, [activeDatabase, activeSchema, deferredFilter, isLocalFilesDataset, sidebarConfig, tables]);
+    }, [activeDatabase, activeSchema, deferredFilter, isLocalFilesDataset, sidebarConfig, tables, scopeKey]);
 
     const handleDatabaseChange = (database: string) => {
         setActiveDatabase(database);
@@ -141,6 +148,7 @@ export function SQLConsoleSidebar({
         }
 
         setIsRefreshing(true);
+        queryClient.removeQueries({ queryKey: ['column-fields', organizationId, connectionId, identityId, activeDatabase] });
         setExpandedTableKeys(new Set());
         setColumnsByTableKey({});
         setLoadingTableKeys(new Set());
@@ -157,14 +165,14 @@ export function SQLConsoleSidebar({
         setExpandedTableKeys(prev => {
             const next = new Set(prev);
             if (payload.database) {
-                next.delete(buildScopedTableKey(payload.database, payload.tableName));
+                next.delete(scopeKey + buildScopedTableKey(payload.database, payload.tableName));
             }
             return next;
         });
         setColumnsByTableKey(prev => {
             if (!payload.database) return prev;
             const next = { ...prev };
-            delete next[buildScopedTableKey(payload.database, payload.tableName)];
+            delete next[scopeKey + buildScopedTableKey(payload.database, payload.tableName)];
             return next;
         });
         await refreshTables();
@@ -202,7 +210,7 @@ export function SQLConsoleSidebar({
         });
 
         try {
-            const columns = await getTableColumns(activeDatabase, table.value);
+            const columns = await getTableColumns(activeDatabase, table.value, true);
             setColumnsByTableKey(prev => ({
                 ...prev,
                 [scopedTableKey]: columns || [],
@@ -232,6 +240,7 @@ export function SQLConsoleSidebar({
             refreshDisabled={!activeDatabase}
             onRefresh={() => void handleRefresh()}
             tableList={{
+                fieldScope: connectionId ? { organizationId, connectionId, identityId, database: activeDatabase } : undefined,
                 tables: filteredTables,
                 loading: tablesLoading,
                 activeDatabase,

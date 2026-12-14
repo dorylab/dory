@@ -37,12 +37,13 @@ for (const kind of ['database', 'attachment'] as const) {
                 connectionName: connection.connection.name,
                 sql: 'SELECT level, count FROM logs',
                 capturedAt: '2026-11-03T00:00:00Z',
-                columns: ['level', 'count'],
+                columns: ['level', 'count', 'embedding'],
                 columnTypes: [
                     { name: 'level', type: 'VARCHAR' },
                     { name: 'count', type: 'BIGINT' },
+                    { name: 'embedding', type: 'FLOAT[3]' },
                 ],
-                rows: [{ level: 'error', count: 100 }],
+                rows: [{ level: 'error', count: 100, embedding: '[3,4,0]' }],
                 rowCount: 1,
                 truncated: false,
                 runId: null,
@@ -167,6 +168,12 @@ for (const kind of ['database', 'attachment'] as const) {
         await page.goto(`/${organization}/reports/${reference.documentId}/workspace/${reference.artifactId}?revision=3&componentId=logs`);
         const canvas = page.getByTestId('report-canvas');
         await expect(page.getByRole('tab', { name: 'Report snapshot', exact: true })).toBeVisible();
+        const vector = page.locator('[data-cell="0@@embedding"] [data-renderer="vector"]').first();
+        await expect(vector).toContainText('3D');
+        await vector.getByRole('button').click();
+        const inspector = page.getByTestId('cell-inspector-panel');
+        await expect(inspector).toContainText('Minimum');
+        await inspector.getByRole('button', { name: 'Close', exact: true }).click();
         await expect(canvas.getByText('This report summarizes log traffic.', { exact: true })).toBeVisible();
         await expect(page.getByRole('tab', { name: 'Report structure', exact: true })).toHaveCount(0);
         await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getValue())).toBe(source.evidence.sql);

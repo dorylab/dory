@@ -1,13 +1,11 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { HACKER_NEWS_CONNECTION_PATH, isDemoDuckDbConnectionPath, isDemoSqliteConnectionPath } from './connection-path';
+import { DEMO_DUCKDB_FILENAME, HACKER_NEWS_CONNECTION_PATH, HACKER_NEWS_FILENAME, isDemoDuckDbConnectionPath, isDemoSqliteConnectionPath } from './connection-path';
 
 const DEMO_SQLITE_FILENAME = 'demo.sqlite';
-const DEMO_DUCKDB_FILENAME = 'demo.duckdb';
 const DEMO_SQLITE_DIR = path.join('public', 'resources');
 const DEMO_SQLITE_RELATIVE_PATH = path.join(DEMO_SQLITE_DIR, DEMO_SQLITE_FILENAME);
-const HACKER_NEWS_FILENAME = 'hacker-news-demo.duckdb';
 
 function getDemoSqlitePathCandidates(): string[] {
     return [path.resolve(process.cwd(), DEMO_SQLITE_RELATIVE_PATH), path.resolve(process.cwd(), 'apps', 'web', DEMO_SQLITE_RELATIVE_PATH)];

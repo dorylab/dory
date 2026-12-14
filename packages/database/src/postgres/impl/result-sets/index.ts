@@ -791,7 +791,9 @@ function rowsBySchema(rows: unknown[][], columns: ResultSetColumn[]) {
     });
 }
 
-async function serializeResultRows(rows: unknown[][], columns: ResultSetColumn[]) {
+async function serializeResultRows(reader: import('@duckdb/node-api').DuckDBResultReader, columns: ResultSetColumn[]) {
+    const { duckDbResultValue } = await import('@dory/data-plane/duckdb');
+    const rows = reader.convertRows(duckDbResultValue);
     const stream = rowDataStream({
         columns: dataColumnsForResultRows(rows, columns),
         rows,
@@ -2103,7 +2105,7 @@ export class PostgresResultSetsRepository {
             const filteredCount =
                 countSql != null ? Number(((await connection.runAndReadAll(countSql, query.params as any)).getRowsJson() as unknown[][])[0]?.[0] ?? 0) : unfilteredRowCount;
             const reader = await connection.runAndReadAll(`SELECT *${fromSql}${query.whereSql}${query.orderSql} LIMIT ${limit} OFFSET ${offset}`, query.params as any);
-            const rows = await serializeResultRows(reader.getRowsJson() as unknown[][], columns);
+            const rows = await serializeResultRows(reader, columns);
             return {
                 resultSetId: params.resultSetId,
                 rows,
@@ -2498,7 +2500,7 @@ export class PostgresResultSetsRepository {
 
         return this.withDuckDbResultSetData(params.organizationId, params.resultSetId, async ({ connection, parquetPath }) => {
             const reader = await connection.runAndReadAll(`SELECT * FROM read_parquet(${quoteLiteral(parquetPath)}) LIMIT ${sampleLimit}`);
-            const sampleRows = await serializeResultRows(reader.getRowsJson() as unknown[][], columns);
+            const sampleRows = await serializeResultRows(reader, columns);
             const rowCount = manifest.rowCount ?? record.rowCount ?? null;
             const allowlist = buildColumnAllowlist(columns);
             const columnStats = new Map<string, Record<string, unknown>>();

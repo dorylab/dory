@@ -35,21 +35,35 @@ const cloudCatalogSchema = z.object({
     label: z.string(),
     baseModel: z.string(),
     catalogMode: z.enum(['automatic', 'custom']).optional(),
-    models: z.array(z.object({ id: z.string().min(1), label: z.string().min(1), family: z.string().optional(), api: z.literal('catalog').optional() })).min(1),
+    models: z
+        .array(
+            z.object({
+                id: z.string().min(1),
+                label: z.string().min(1),
+                family: z.string().optional(),
+                api: z.literal('catalog').optional(),
+                supportsTools: z.literal(false).optional(),
+            }),
+        )
+        .min(1),
 });
 
 export function resolveWorkModelId(models: WorkProviderModel[], baseModel: string, selectedId: string | null | undefined, followDefault: boolean) {
     const id = selectedId ?? (followDefault ? models[0]?.id : baseModel);
-    if (!id || !models.some(model => model.id === id)) throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 409);
+    if (!id || !models.some(model => model.id === id && !model.unavailable && model.supportsTools !== false)) throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 409);
     return id;
 }
 
 async function providerCatalog(db: DBService, organizationId: string, config: Omit<WorkProviderCatalog, 'models'>, saved?: WorkProviderModel[]): Promise<WorkProviderCatalog> {
     if (!isCloudflareProvider(config.provider)) return { ...config, models: saved ?? [{ id: config.baseModel, label: config.baseModel }] };
-    if (saved) return { ...config, catalogMode: 'custom', models: saved.map(describeCloudflareWorkModel) };
     const row = config.configId.startsWith('system/') ? null : await db.organizationAiProviders.getResolved(organizationId, config.configId);
     if (!config.configId.startsWith('system/') && !row?.apiKey) throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 409);
     const models = await cloudflareWorkModels(config.baseModel, row ? { apiKey: row.apiKey ?? '', baseURL: row.baseUrl ?? undefined } : undefined);
+    if (saved) {
+        // Retain custom labels and private routes while respecting explicit account capabilities.
+        const byId = new Map(models.map(model => [model.id, model]));
+        return { ...config, catalogMode: 'custom', models: saved.map(model => ({ ...(byId.get(model.id) ?? describeCloudflareWorkModel(model)), ...model })) };
+    }
     return { ...config, catalogMode: 'automatic', models };
 }
 
@@ -58,13 +72,29 @@ export async function organizationWorkProvider(db: DBService, organizationId: st
     return providerCatalog(db, organizationId, { configId: row.id, provider: row.provider, label, baseModel: row.model }, saved);
 }
 
+// The Dory deployment can still list retired routes in older catalogs. Keep
+// saved IDs visible and do not silently switch the user's default or custom gateway.
+const unavailableCloudRoutes = new Set(['openai/o3', 'openai/o3-mini', 'openai/o4-mini', 'deepseek/deepseek-v4-pro', 'alibaba/qwen3-max']);
+
+export function desktopWorkCatalog(source: WorkProviderCatalog, baseUrl: string): WorkProviderCatalog {
+    if (!isCloudflareProvider(source.provider)) return source;
+    const hosted = new URL(baseUrl).origin === 'https://app.getdory.dev';
+    return {
+        ...source,
+        models: source.models.map(model => ({
+            ...describeCloudflareWorkModel(model),
+            ...(hosted && unavailableCloudRoutes.has(model.id) ? { unavailable: true as const } : {}),
+        })),
+    };
+}
+
 export async function deployedWorkProvider(db: DBService, organizationId: string): Promise<WorkProviderCatalog | null> {
     if (USE_CLOUD_AI) {
         const cloud = await fetchDesktopCloud('/api/data-agent?view=deployed-work-models');
         if (!cloud.response?.ok) return null;
         const payload = await cloud.response.json().catch(() => null);
         const parsed = cloudCatalogSchema.safeParse(payload?.provider);
-        return parsed.success ? parsed.data : null;
+        return parsed.success && cloud.baseUrl ? desktopWorkCatalog(parsed.data, cloud.baseUrl) : null;
     }
     const system = getGlobalAiProviderStatusFromEnv();
     if (!system.configured) return null;
@@ -132,6 +162,8 @@ export async function listWorkModels(db: DBService, organizationId: string, user
                 id: provider.configId,
                 providerLabel: provider.label,
                 modelId: model.id,
+                ...(model.unavailable ? { unavailable: true as const } : {}),
+                ...(model.supportsTools === false ? { supportsTools: false as const } : {}),
                 ...(model.family ? { family: model.family } : {}),
                 label: model.label,
                 baseModel: provider.baseModel,

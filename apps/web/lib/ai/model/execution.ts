@@ -2,6 +2,7 @@ import type { DBService } from '@dory/database';
 import { getDBService } from '@dory/database';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { canUseWorkModel, deployedWorkProvider, organizationWorkProvider, resolveWorkModelId } from '@/lib/server/work-model-selection';
+import { isCloudflareProvider } from './cloudflare-work-catalog';
 import { cloudflareCatalogChatModel } from './providers/cloudflare';
 import { WORK_MODEL_UNAVAILABLE } from '@/lib/work-documents/model-selection';
 import { resolveOrganizationAiProviderEntitlementForRequest } from '@/lib/server/organization-ai-providers/entitlement';
@@ -101,6 +102,7 @@ export async function resolveAiExecutionTargetForOrganization<R extends ModelRol
 
     return {
         ...policy,
+        gateway: deploymentProvider && isCloudflareProvider(deploymentProvider) ? 'cloudflare' : policy.gateway,
         cloudWorkConfigId,
         preset,
         model,

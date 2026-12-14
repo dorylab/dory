@@ -101,6 +101,7 @@ export function WorkModelSelector({
     const defaultLabel = defaultName ? t('FollowModelNamed', { model: defaultName }) : t('FollowModel');
     const active = value ? byKey.get(value) : defaultModel;
     const trigger = value ? (active ? modelName(active) : t('ModelUnavailable')) : defaultLabel;
+    const disabledReason = (model?: ModelOption) => (model?.unavailable ? t('ModelUnavailable') : model?.supportsTools === false ? t('ModelNoTools') : null);
     const choose = (key: string | null) => {
         setOpen(false);
         onChange(key);
@@ -124,7 +125,10 @@ export function WorkModelSelector({
                     className="ml-auto h-7 min-w-0 max-w-64 gap-1.5 rounded-full px-2.5 text-xs"
                 >
                     <VendorLogo vendor={active && vendorOf(active)} />
-                    <ModelSelectorName>{trigger}</ModelSelectorName>
+                    <ModelSelectorName>
+                        {trigger}
+                        {disabledReason(active) && ' · ' + disabledReason(active)}
+                    </ModelSelectorName>
                     <ChevronDown className="size-3 shrink-0 opacity-60" />
                 </Button>
             </ModelSelectorTrigger>
@@ -133,9 +137,17 @@ export function WorkModelSelector({
                 <ModelSelectorList className="max-h-[min(60dvh,28rem)]">
                     <ModelSelectorEmpty>{select('Empty')}</ModelSelectorEmpty>
                     <ModelSelectorGroup>
-                        <ModelSelectorItem value="default" keywords={[t('FollowModel'), defaultLabel ?? '']} onSelect={() => choose(null)}>
+                        <ModelSelectorItem
+                            disabled={Boolean(disabledReason(defaultModel))}
+                            value="default"
+                            keywords={[t('FollowModel'), defaultLabel ?? '']}
+                            onSelect={() => choose(null)}
+                        >
                             <VendorLogo vendor={defaultModel && vendorOf(defaultModel)} />
-                            <ModelSelectorName>{defaultLabel}</ModelSelectorName>
+                            <ModelSelectorName>
+                                {defaultLabel}
+                                {disabledReason(defaultModel) && ' · ' + disabledReason(defaultModel)}
+                            </ModelSelectorName>
                             {!value && <Check className="size-4" />}
                         </ModelSelectorItem>
                     </ModelSelectorGroup>
@@ -146,6 +158,7 @@ export function WorkModelSelector({
                                 const detail = details.get(option);
                                 return (
                                     <ModelSelectorItem
+                                        disabled={Boolean(disabledReason(option))}
                                         key={key}
                                         value={key}
                                         keywords={[vendor, option.label, option.family ?? '', option.providerLabel ?? '', option.modelId ?? '']}
@@ -154,6 +167,7 @@ export function WorkModelSelector({
                                         <VendorLogo vendor={vendor} />
                                         <ModelSelectorName>
                                             {option.label}
+                                            {disabledReason(option) && <span className="ml-2 text-xs text-muted-foreground">{disabledReason(option)}</span>}
                                             {detail && <span className="ml-2 text-xs text-muted-foreground">{detail}</span>}
                                         </ModelSelectorName>
                                         {value === key && <Check className="size-4" />}

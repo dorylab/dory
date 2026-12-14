@@ -467,6 +467,14 @@
         "Metadata": "元数据"
     },
     "SQLConsoleSidebar": {
+        "Sampling": "正在采样…",
+        "No access": "无数据读取权限",
+        "Retry fields": "字段加载失败，点击重试",
+        "Sample hint": "展开后仅采样此列，最多读取 {limit} 行。",
+        "Sample rows": "根据此列的 {count} 行样本推断字段，最多读取 {limit} 行。其他行可能包含更多字段。",
+        "Sampled": "已采样 {count} 行",
+        "Truncated": "仅显示部分字段",
+        "Empty fields": "未发现嵌套字段",
         "Select database": "选择数据库",
         "Select schema": "选择模式",
         "Search databases": "搜索数据库...",
@@ -2266,6 +2274,42 @@
             "Queries": "查询"
         },
         "VTable": {
+            "Display": {
+                "Title": "显示为",
+                "auto": "自动识别",
+                "variant": "VARIANT",
+                "VariantPreview": "VARIANT → {type}",
+                "VariantHint": "按每个单元格的实际内容预览",
+                "Types": {
+                    "OBJECT": "对象",
+                    "ARRAY": "数组",
+                    "STRING": "字符串",
+                    "NUMBER": "数值",
+                    "INTEGER": "整数",
+                    "BOOLEAN": "布尔值",
+                    "NULL": "空值",
+                    "Mixed": "混合类型"
+                },
+                "raw": "原文",
+                "vector": "向量",
+                "image": "图片",
+                "audio": "音频",
+                "video": "视频",
+                "json": "JSON / 结构体",
+                "markdown": "Markdown",
+                "binary": "二进制",
+                "Preview": "预览",
+                "Download": "下载",
+                "Load": "加载外部媒体",
+                "Failed": "无法预览",
+                "Play": "播放",
+                "Pause": "暂停",
+                "Seek": "播放进度",
+                "More": "显示更多",
+                "min": "最小值",
+                "max": "最大值",
+                "mean": "均值"
+            },
             "Header": {
                 "RowNumberTitle": "行号"
             },
@@ -2758,6 +2802,14 @@
         },
         "Chat": {
             "Errors": {
+                "Gateway": {
+                    "quota": "网关额度已用完。",
+                    "access-denied": "请检查网关凭据和模型访问权限。",
+                    "rate-limit": "网关已限流，请稍后再试。",
+                    "unavailable": "网关无法提供此模型，请选择其他模型。",
+                    "unsupported-tools": "请选择支持工具调用的模型。",
+                    "invalid-request": "网关拒绝了请求参数。"
+                },
                 "MissingSessionId": "缺少会话 ID",
                 "AnalysisInterrupted": "执行已停止，部分步骤尚未完成。已完成的查询和成果保留，可继续未完成步骤。",
                 "SessionNotFound": "会话不存在",
@@ -5844,6 +5896,7 @@
         "ModelPicker": "AI 模型",
         "FollowModel": "跟随默认",
         "FollowModelNamed": "默认 · {model}",
+        "ModelNoTools": "不支持工具调用",
         "ModelUnavailable": "模型已不可用，请重新选择。",
         "SplitView": {
             "Label": "对话与报告",

@@ -286,6 +286,11 @@
         "family": "OpenAI"
     },
     {
+        "id": "openai/gpt-6.3-astra",
+        "label": "GPT-6.3 Astra",
+        "family": "OpenAI"
+    },
+    {
         "id": "openai/o3",
         "label": "o3",
         "family": "OpenAI"
@@ -315,7 +320,8 @@
     {
         "id": "workers-ai/@cf/aisingapore/gemma-sea-lion-v4-27b-it",
         "label": "gemma-sea-lion-v4-27b-it",
-        "family": "aisingapore"
+        "family": "aisingapore",
+        "supportsTools": false
     },
     {
         "id": "workers-ai/@cf/daily-co/phonellm-mini-alpha-2",
@@ -340,7 +346,8 @@
     {
         "id": "workers-ai/@cf/meta/llama-3.2-11b-vision-instruct",
         "label": "llama-3.2-11b-vision-instruct",
-        "family": "Meta"
+        "family": "Meta",
+        "supportsTools": false
     },
     {
         "id": "workers-ai/@cf/meta/llama-3.3-70b-instruct-fp8-fast",
@@ -355,7 +362,8 @@
     {
         "id": "workers-ai/@cf/mistral/mistral-7b-instruct-v0.2-lora",
         "label": "mistral-7b-instruct-v0.2-lora",
-        "family": "Mistral"
+        "family": "Mistral",
+        "supportsTools": false
     },
     {
         "id": "workers-ai/@cf/mistralai/mistral-small-3.1-24b-instruct",
@@ -375,7 +383,8 @@
     {
         "id": "workers-ai/@cf/qwen/qwen2.5-coder-32b-instruct",
         "label": "qwen2.5-coder-32b-instruct",
-        "family": "Qwen · Alibaba"
+        "family": "Qwen · Alibaba",
+        "supportsTools": false
     },
     {
         "id": "workers-ai/@cf/qwen/qwen3.8-27b",

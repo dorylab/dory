@@ -26,6 +26,18 @@ test('filters incompatible schemas, private models, and retired entries', () => 
     }
 });
 
+test('GPT-6 Responses models are eligible only when the catalog supports tools and streaming', () => {
+    const entry = {
+        ...model,
+        model_id: 'openai/gpt-6.3-astra',
+        request_formats: ['responses'],
+        schema: { input: { properties: { input: {}, tools: {}, stream: {} } } },
+    };
+    assert.equal(catalogEntry(entry)?.id, entry.model_id);
+    assert.equal(catalogEntry({ ...entry, model_id: 'other/gpt-6.3-astra' }), null);
+    assert.equal(catalogEntry({ ...entry, schema: { input: { properties: { input: {}, stream: {} } } } }), null);
+});
+
 test('reads live account pages and excludes snapshot models absent from an authoritative result', async t => {
     const calls = t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
         const url = new URL(input);
@@ -44,5 +56,17 @@ test('catalog read denied still offers cross-vendor chat models and preserves th
     t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 403 }));
     const models = await cloudflareWorkModels(base, { accountId: 'account', gateway: 'gateway', apiKey: 'test-denied' });
     assert.equal(models[0].id, base);
+    assert.equal(models.find(row => row.id === 'openai/gpt-6.3-astra')?.label, 'GPT-6.3 Astra');
     for (const family of ['Kimi', 'GLM', 'MiniMax']) assert.ok(models.some(row => row.family.includes(family)));
+});
+
+test('shared worker schemas cannot override missing or negative function-calling capabilities', () => {
+    const worker = { name: '@cf/example/test', task: { name: 'Text Generation' }, schema: model.schema, properties: [{ property_id: 'context_window', value: 8192 }] };
+    assert.equal(catalogEntry(worker), null);
+    const stored = catalogEntry(worker, undefined, true);
+    assert.equal(stored?.supportsTools, false);
+    const updated = catalogEntry({ ...worker, properties: [{ property_id: 'function_calling', value: true }] }, stored!);
+    assert.ok(updated);
+    assert.equal(updated.supportsTools, undefined);
+    assert.equal(catalogEntry({ ...worker, properties: [{ property_id: 'function_calling', value: 'false' }] }, updated, true)?.supportsTools, false);
 });

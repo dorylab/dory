@@ -385,6 +385,7 @@ export type TablePreviewFilter = {
 };
 
 export type TablePreviewOptions = {
+    columns?: string[];
     limit?: number;
     offset?: number;
     countMode?: 'none' | 'exact';
