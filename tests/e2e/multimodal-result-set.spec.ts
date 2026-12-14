@@ -263,6 +263,9 @@ test('DuckDB VARIANT renders per cell and samples only expanded sidebar columns'
         await tree.getByRole('button', { name: /Insert SELECT for variant_samples/i }).click();
         await expect(cell(3).locator('polyline')).toBeVisible();
         await expect(cell(5).locator('[data-renderer="audio"]')).toBeVisible();
+        await expect(page.getByRole('button', { name: /^(Changes \(|Select row identity|Undo edit|Redo edit)/ })).toHaveCount(0);
+        await expect(page.getByText('Read-only', { exact: true })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Current SQL', exact: true })).toBeVisible();
         const resultId = getResultId();
         expect(resultId).toBeTruthy();
         await page.goto('/' + org + '/artifacts/artifact_' + resultId);

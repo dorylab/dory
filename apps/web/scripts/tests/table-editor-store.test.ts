@@ -27,6 +27,7 @@ const sourceView: TableEditViewSnapshot = {
     sort: { column: 'created_at', direction: 'desc' },
 };
 
+assert.equal(getRowKey({ id: 42 }, []), null);
 const identity = getRowKey({ tenant_id: 'acme', id: 42 }, ['tenant_id', 'id']);
 assert.ok(identity);
 assert.equal(
