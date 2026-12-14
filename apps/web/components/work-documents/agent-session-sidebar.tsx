@@ -13,6 +13,7 @@ import { Input } from '@/registry/new-york-v4/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 export function useAgentWorkActions(organization: string, chatId: string, onCreate: () => void) {
     const client = useQueryClient();
@@ -143,6 +144,7 @@ export function AgentSessionSidebar({
     chatId,
     disabled,
     hidden = false,
+    readOnly,
     onCreate,
     onSelect,
     actions,
@@ -152,6 +154,7 @@ export function AgentSessionSidebar({
     chatId: string;
     disabled: boolean;
     hidden?: boolean;
+    readOnly: boolean;
     onCreate: () => void;
     onSelect: (id: string) => void;
     actions: Actions;
@@ -168,7 +171,7 @@ export function AgentSessionSidebar({
                 <Button
                     size="icon"
                     variant="ghost"
-                    disabled={disabled}
+                    disabled={disabled || readOnly}
                     aria-label={t('New')}
                     title={t('New')}
                     onClick={() => {
@@ -205,9 +208,7 @@ export function AgentSessionSidebar({
             </div>
             <div className="min-h-0 flex-1 overflow-auto p-2">
                 {loading ? (
-                    <p role="status" className="p-3 text-sm text-muted-foreground">
-                        {t('Loading')}
-                    </p>
+                    <DelayedLoader variant="skeleton" className="p-3" label={t('Loading')} />
                 ) : results.length === 0 ? (
                     <p className="p-3 text-sm text-muted-foreground">{t(search.trim() ? 'NoMatches' : 'Empty')}</p>
                 ) : null}
@@ -234,7 +235,7 @@ export function AgentSessionSidebar({
                             </span>
                             {matchedOutput ? <span className="mt-1 block truncate text-xs text-primary">{matchedOutput}</span> : null}
                         </button>
-                        <WorkMenu work={work} actions={actions} disabled={disabled} />
+                        <WorkMenu work={work} actions={actions} disabled={disabled || readOnly} />
                     </div>
                 ))}
             </div>

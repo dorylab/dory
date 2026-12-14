@@ -1,4 +1,5 @@
 'use client';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { ReportVersionRemoved } from './report-version-removed';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryStates, parseAsString } from 'nuqs';
@@ -86,10 +87,10 @@ export function ReportRunWorkspace(initialProps: Props) {
                 />
             ) : context.error?.message === 'REPORT_VERSION_REMOVED' ? (
                 <ReportVersionRemoved organization={props.organization} documentId={props.reference.documentId} />
+            ) : context.error ? (
+                <p className="p-4" role="alert">{context.error.message}</p>
             ) : (
-                <p className="p-4" role={context.error ? 'alert' : 'status'}>
-                    {context.error?.message ?? t('Loading')}
-                </p>
+                <DelayedLoader variant="skeleton" className="p-4" />
             )}
         </AgentWorkspaceDrawer>
     );

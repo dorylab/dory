@@ -5,12 +5,13 @@ import { code } from '@streamdown/code';
 import { math } from '@streamdown/math';
 import { cn } from '@dory/web-utils';
 import mermaid, { type MermaidConfig } from 'mermaid';
-import { CheckIcon, CopyIcon, DownloadIcon, ExpandIcon, Loader2Icon, RotateCcwIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react';
+import { CheckIcon, CopyIcon, DownloadIcon, ExpandIcon, RotateCcwIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { ComponentProps, PointerEvent as ReactPointerEvent } from 'react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CustomRendererProps, PluginConfig } from 'streamdown';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
@@ -240,7 +241,7 @@ function MermaidViewport({ svg, error, isPending, isRendering, onRetry, classNam
         <div className={cn('relative overflow-hidden bg-background', fullscreen ? 'h-full min-h-0' : 'h-[24rem] sm:h-[30rem]', className)} onWheel={handleWheel}>
             {showBusy ? (
                 <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
-                    <Loader2Icon className="h-4 w-4 animate-spin" />
+                    <DelayedLoader variant="inline" className="h-4 w-4" />
                     <span>{isPending ? t('Mermaid.Waiting') : t('Mermaid.Rendering')}</span>
                 </div>
             ) : error ? (

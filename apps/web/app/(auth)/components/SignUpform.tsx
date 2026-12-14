@@ -1,5 +1,4 @@
 'use client';
-import { Loader2 } from 'lucide-react';
 import posthog from 'posthog-js';
 import { cn } from '@dory/web-utils';
 import { Label } from '@/registry/new-york-v4/ui/label';
@@ -8,6 +7,7 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 import Link from 'next/link';
 import { authClient, signInViaGithub, signInViaGoogle } from '@/lib/auth-client';
 import { useState } from 'react';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { InputPassword } from '@/components/originui/input-password';
 import { VerifyEmailPanel } from './verify-email-panel';
 import { Card, CardContent } from '@/registry/new-york-v4/ui/card';
@@ -148,7 +148,7 @@ export function SignUpForm({ className, callbackURL: callbackURLOverride, onRequ
                             <Button type="submit" className="w-full" disabled={loading}>
                                 {loading ? (
                                     <span className="inline-flex items-center gap-2">
-                                        <Loader2 className="size-4 animate-spin" />
+                                        <DelayedLoader variant="inline" />
                                         {t('SignUp.Submitting')}
                                     </span>
                                 ) : (

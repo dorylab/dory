@@ -1,5 +1,8 @@
 'use client';
 
+import { useOrganizationId, useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
+import { useConnections } from '@/app/(app)/[organization]/connections/hooks/use-connections';
+
 import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -16,11 +19,17 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
 import { workRequest } from '@/lib/work-documents/client';
 import { reportListParsers, serializeReportList } from '@/lib/work-documents/list-state';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 type Reports = { documents: WorkDocumentSummary[] };
 const ALL_SOURCES = '__all_sources__';
 
 export function WorkLibrary() {
+    const organizationId = useOrganizationId();
+    const permissions = useOrganizationPermissions();
+    const canListSources = Boolean(permissions?.workspace.read && permissions.connection.read);
+    const sources = useConnections(organizationId, canListSources);
+    const canCreateInWork = Boolean(permissions?.work?.read && permissions.work.write);
     const t = useTranslations('WorkDocuments');
     const locale = useLocale();
     const router = useRouter();
@@ -44,7 +53,7 @@ export function WorkLibrary() {
         enabled: checkEmptyLibrary,
     });
     const firstReport = !hasSearch && (archiveState === 'all' || (checkEmptyLibrary && library.isSuccess && !library.data.documents.length));
-    const sources = useQuery({ queryKey: ['data-agent', organization, locale], queryFn: () => workRequest<{ connections: Array<{ id: string; name: string }> }>('/api/data-agent') });
+    const firstReportMessage = canCreateInWork ? 'Empty' : 'Resources.NoWorks';
     const refresh = async (documentId: string) => {
         await Promise.all([
             client.invalidateQueries({ queryKey: ['work-documents', organization] }),
@@ -90,28 +99,31 @@ export function WorkLibrary() {
                     }}
                     placeholder={t('Search')}
                 />
-                <Select
-                    value={state.connectionId || ALL_SOURCES}
-                    onValueChange={value => {
-                        setRenaming(null);
-                        void setState({ connectionId: value === ALL_SOURCES ? null : value });
-                    }}
-                >
-                    <SelectTrigger className="max-w-full" aria-label={t('Scope')}>
-                        <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value={ALL_SOURCES}>{t('AllSources')}</SelectItem>
-                        {state.connectionId && !sources.data?.connections.some(source => source.id === state.connectionId) ? (
-                            <SelectItem value={state.connectionId}>{t('Library.UnavailableSource')}</SelectItem>
-                        ) : null}
-                        {sources.data?.connections.map(source => (
-                            <SelectItem key={source.id} value={source.id}>
-                                {source.name}
-                            </SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
+                {(canListSources || state.connectionId) && (
+                    <Select
+                        value={state.connectionId || ALL_SOURCES}
+                        onValueChange={value => {
+                            setRenaming(null);
+                            void setState({ connectionId: value === ALL_SOURCES ? null : value });
+                        }}
+                    >
+                        <SelectTrigger className="max-w-full" aria-label={t('Scope')}>
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value={ALL_SOURCES}>{t('AllSources')}</SelectItem>
+                            {state.connectionId && (!canListSources || !sources.data?.some(({ connection }) => connection.id === state.connectionId)) ? (
+                                <SelectItem value={state.connectionId}>{t('Library.UnavailableSource')}</SelectItem>
+                            ) : null}
+                            {canListSources &&
+                                sources.data?.map(({ connection }) => (
+                                    <SelectItem key={connection.id} value={connection.id}>
+                                        {connection.name}
+                                    </SelectItem>
+                                ))}
+                        </SelectContent>
+                    </Select>
+                )}
                 <Select value={archiveState} onValueChange={value => changeArchiveState(value as typeof archiveState)}>
                     <SelectTrigger aria-label={t('Library.Filter')}>
                         <SelectValue />
@@ -131,9 +143,7 @@ export function WorkLibrary() {
                     </Button>
                 </div>
             ) : query.isPending || (checkEmptyLibrary && library.isPending) ? (
-                <p role="status" className="p-6 text-sm text-muted-foreground">
-                    {t('Loading')}
-                </p>
+                <DelayedLoader variant="skeleton" className="p-6" label={t('Loading')} />
             ) : query.data.documents.length === 0 ? (
                 <div className="space-y-3 rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
                     {checkEmptyLibrary && library.isError ? (
@@ -145,13 +155,13 @@ export function WorkLibrary() {
                         </div>
                     ) : (
                         <>
-                            <p>{t(hasSearch ? 'Library.NoMatches' : archiveState === 'archived' ? 'Library.EmptyArchived' : firstReport ? 'Empty' : 'Library.EmptyActive')}</p>
+                            <p>{t(hasSearch ? 'Library.NoMatches' : archiveState === 'archived' ? 'Library.EmptyArchived' : firstReport ? firstReportMessage : 'Library.EmptyActive')}</p>
                             {hasSearch ? (
                                 <Button variant="outline" onClick={() => void setState({ q: null, connectionId: null, archiveState: null, archived: null })}>
                                     {t('Library.ClearFilters')}
                                 </Button>
                             ) : null}
-                            {firstReport ? (
+                            {firstReport && canCreateInWork ? (
                                 <Button variant="link" asChild>
                                     <Link href={`/${organization}/work`}>{t('Library.GoToWork')}</Link>
                                 </Button>
@@ -245,7 +255,7 @@ export function WorkLibrary() {
                                             size="icon"
                                             className="shrink-0"
                                             aria-label={t('Library.Actions', { title: document.title })}
-                                            disabled={Boolean(renaming) || archive.isPending}
+                                            disabled={!permissions?.report?.write || Boolean(renaming) || archive.isPending}
                                         >
                                             <MoreHorizontal className="size-4" />
                                         </Button>

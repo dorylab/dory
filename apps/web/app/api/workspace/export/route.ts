@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server';
 import { ResponseUtil } from '@/lib/result';
-import { withUserAndOrganizationHandler } from '../../utils/with-organization-handler';
+import { withOrganizationPermission } from '../../utils/with-organization-handler';
 import { handleApiError } from '../../utils/handle-error';
 
-export const GET = withUserAndOrganizationHandler(async ({ db, organizationId, userId }) => {
+export const GET = withOrganizationPermission('exports.run', async ({ db, organizationId, userId, access }) => {
+    if (access?.sourceScope) return NextResponse.json({ message: 'Full workspace access required.' }, { status: 403 });
     try {
+        if (!access?.permissions.connection.read || !access.permissions.workspace.read) return NextResponse.json({ message: 'Forbidden' }, { status: 403 });
         // Fetch connections (organization-level)
         const connectionList = await db.connections.list(organizationId);
 

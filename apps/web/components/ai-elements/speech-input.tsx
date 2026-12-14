@@ -2,7 +2,7 @@
 
 import { Button } from "@/registry/new-york-v4/ui/button";
 import { cn } from "@dory/web-utils";
-import { LoaderIcon, MicIcon, SquareIcon } from "lucide-react";
+import { MicIcon, SquareIcon } from "lucide-react";
 import {
   type ComponentProps,
   useCallback,
@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 interface SpeechRecognition extends EventTarget {
   continuous: boolean;
@@ -291,7 +292,7 @@ export const SpeechInput = ({
         onClick={toggleListening}
         {...props}
       >
-        {isProcessing && <LoaderIcon className="size-4 animate-spin" />}
+        {isProcessing && <DelayedLoader variant="inline" />}
         {!isProcessing && isListening && <SquareIcon className="size-4" />}
         {!(isProcessing || isListening) && <MicIcon className="size-4" />}
       </Button>

@@ -12,9 +12,19 @@ import { and, asc, desc, eq, gt, gte, inArray, lt, lte, sql } from 'drizzle-orm'
 
 import { knowledgeDocumentGenerationTasks as tasks, knowledgeFolders, knowledgeModels } from '../../schemas/knowledge';
 
-export type DocumentTaskOwner = { organizationId: string; userId: string };
+export type DocumentTaskOwner = { organizationId: string; userId: string; allowedIds?: string[] | null };
 type TaskRow = typeof tasks.$inferSelect;
-const owner = (input: DocumentTaskOwner) => and(eq(tasks.organizationId, input.organizationId), eq(tasks.createdBy, input.userId));
+const owner = (input: DocumentTaskOwner) =>
+    and(
+        eq(tasks.organizationId, input.organizationId),
+        eq(tasks.createdBy, input.userId),
+        input.allowedIds
+            ? sql`(${JSON.stringify(input.allowedIds)}::jsonb ? (${tasks.input}->>'connectionId'))
+        AND EXISTS (SELECT FROM knowledge_model_sources s WHERE s.knowledge_model_id = ${tasks.knowledgeModelId})
+        AND NOT EXISTS (SELECT FROM knowledge_model_sources s WHERE s.knowledge_model_id = ${tasks.knowledgeModelId}
+            AND NOT (${JSON.stringify(input.allowedIds)}::jsonb ? s.connection_id))`
+            : undefined,
+    );
 const leased = (id: string, token: string) => and(eq(tasks.id, id), eq(tasks.leaseToken, token), eq(tasks.status, 'running'), gt(tasks.leaseExpiresAt, sql`clock_timestamp()`));
 const summaryColumns = {
     id: tasks.id,

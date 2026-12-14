@@ -28,7 +28,14 @@ import { RuntimeHint } from '../components/runtime-hint';
 //     display: 'swap',
 // });
 
-export default async function SignUpPage() {
+export default async function SignUpPage({ searchParams }: { searchParams: Promise<{ callbackURL?: string }> }) {
+    const { callbackURL } = await searchParams;
+    let returnPath = '/';
+    if (typeof callbackURL === 'string' && callbackURL.startsWith('/')) {
+        const origin = 'https://dory.invalid';
+        const url = URL.canParse(callbackURL, origin) ? new URL(callbackURL, origin) : null;
+        if (url?.origin === origin && !url.pathname.startsWith('//')) returnPath = url.pathname + url.search + url.hash;
+    }
     // const theme = (await cookies()).get('theme')?.value;
     return (
         <div
@@ -41,7 +48,7 @@ export default async function SignUpPage() {
         >
             <RuntimeHint className="absolute right-4 top-4 z-20" />
             <div className="relative z-20 w-full max-w-2xl">
-                <SignUpForm />
+                <SignUpForm callbackURL={returnPath} />
             </div>
             <HeroBackground className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center" />
         </div>

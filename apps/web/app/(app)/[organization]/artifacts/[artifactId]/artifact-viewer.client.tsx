@@ -1,11 +1,12 @@
 'use client';
 
+import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, BarChart3, Bot, Check, Database, Download, FileText, Loader2, MoreHorizontal, PanelTop, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
+import { ArrowLeft, BarChart3, Bot, Check, Database, Download, FileText, MoreHorizontal, PanelTop, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { useQueryStates } from 'nuqs';
@@ -16,6 +17,7 @@ import { executeActionClient } from '@/lib/actions/client';
 import { buildArtifactHandoffPrompt } from '@/lib/artifacts/handoff-prompt';
 import { buildArtifactWorkspacePath } from '@/lib/artifacts/workspace-url';
 import { reportArtifactParsers, reportWorkspaceReturnPath } from '@/lib/work-documents/workspace-url';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { DataSourceCell } from '@/components/data-source/data-source-cell';
 import type { ArtifactChartState, ArtifactDetail } from '@/lib/artifacts/types';
@@ -70,6 +72,7 @@ function CompactMetadata({ artifact }: { artifact: ArtifactDetail }) {
 }
 
 export function ArtifactViewerClient({ organization, artifactId, fromAgentRun }: { organization: string; artifactId: string; fromAgentRun: string | null }) {
+    const permissions = useOrganizationPermissions();
     const t = useTranslations('Artifacts.Viewer');
     const agentRunsT = useTranslations('AgentRuns');
     const knowledgeT = useTranslations('Knowledge');
@@ -425,7 +428,7 @@ export function ArtifactViewerClient({ organization, artifactId, fromAgentRun }:
                             rowCount={artifact.rowCount}
                             onCreateChart={() => setShowChartBuilder(true)}
                             onExport={format => exportMutation.mutate(format)}
-                            exportPending={exportMutation.isPending}
+                            exportPending={!permissions?.exports.run || exportMutation.isPending}
                         />
                     ) : null}
                 </div>
@@ -462,7 +465,7 @@ export function ArtifactViewerClient({ organization, artifactId, fromAgentRun }:
                             onClick={() => deleteMutation.mutate()}
                             disabled={deleteMutation.isPending || Boolean(reportReferences.data?.length)}
                         >
-                            {deleteMutation.isPending ? <Loader2 className="animate-spin" /> : null}
+                            {deleteMutation.isPending ? <DelayedLoader variant="inline" /> : null}
                             {t('DeleteDialog.Confirm')}
                         </AlertDialogAction>
                     </AlertDialogFooter>

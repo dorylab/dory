@@ -1,3 +1,4 @@
+import { allowedSources } from '../../source-access';
 import type { ActionContext } from '@dory/actions';
 import type { WebActionServices } from '../../types';
 import { knowledgeSourceAgentAssetRef } from '@/lib/server/agent-assets';
@@ -12,7 +13,7 @@ import { getKnowledgeConnectorSyncRunner } from '@/lib/server/knowledge-connecto
 import { assertLinearAdmin, assertLinearAvailable } from '@/lib/server/linear-credentials';
 
 import { defineWebAction } from '../../define-web-action';
-import { readWorkspace, writeWorkspace } from '../../policies';
+import { readKnowledge, writeKnowledge } from '../../policies';
 import { documentGenerationTaskActions } from './document-generation-tasks';
 import { documentGenerationActions } from './document-generation';
 import { folderConnectorActions } from './folder-connectors';
@@ -53,10 +54,14 @@ export const knowledgeListAction = defineWebAction({
     risk: 'read',
     inputSchema: z.object({ query: z.string().max(160).optional(), connectionId: z.string().optional() }),
     outputSchema: z.object({ models: z.array(knowledgeModelOutputSchema) }),
-    permissions: readWorkspace,
+    permissions: readKnowledge,
     scopes: ['knowledge:read'],
     actors: [...workspaceUiReadActors],
-    handler: async (ctx, input) => ({ models: await ctx.services.db.knowledge.listModels({ organizationId: ctx.organizationId, ...input }) }),
+    handler: async (ctx, input) => {
+        const allowed = allowedSources(ctx);
+        const models = await ctx.services.db.knowledge.listModels({ organizationId: ctx.organizationId, ...input });
+        return { models: allowed ? models.filter(m => m.dataSources.length && m.dataSources.every(s => allowed.includes(s.connectionId))) : models };
+    },
 });
 
 export const knowledgeGetAction = defineWebAction({
@@ -66,7 +71,7 @@ export const knowledgeGetAction = defineWebAction({
     risk: 'read',
     inputSchema: modelIdInput,
     outputSchema: knowledgeModelOutputSchema,
-    permissions: readWorkspace,
+    permissions: readKnowledge,
     scopes: ['knowledge:read'],
     actors: [...workspaceUiReadActors],
     handler: (ctx, input) => ctx.services.db.knowledge.getModel({ organizationId: ctx.organizationId, ...input }),
@@ -80,7 +85,7 @@ export const knowledgeCreateAction = defineWebAction({
     requiresConfirmation: false,
     inputSchema: z.object({ name: z.string().trim().min(1).max(160), description: z.string().max(4000).optional(), connectionIds: z.array(z.string().min(1)).min(1).max(50) }),
     outputSchema: knowledgeModelOutputSchema,
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: (ctx, input) => ctx.services.db.knowledge.createModel({ organizationId: ctx.organizationId, ...input }),
@@ -98,7 +103,7 @@ export const knowledgeUpdateAction = defineWebAction({
         businessContextMd: z.string().max(100_000).optional(),
     }),
     outputSchema: knowledgeModelOutputSchema,
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: (ctx, input) => ctx.services.db.knowledge.updateModel({ organizationId: ctx.organizationId, ...input }),
@@ -111,7 +116,7 @@ export const knowledgeDeleteAction = defineWebAction({
     risk: 'destructive',
     inputSchema: modelIdInput,
     outputSchema: z.object({ id: z.string() }),
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: async (ctx, input) => {
@@ -128,7 +133,7 @@ export const knowledgeAddDataSourceAction = defineWebAction({
     requiresConfirmation: false,
     inputSchema: modelIdInput.extend({ connectionId: z.string().min(1) }),
     outputSchema: knowledgeModelOutputSchema,
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: (ctx, input) => ctx.services.db.knowledge.addDataSource({ organizationId: ctx.organizationId, ...input }),
@@ -142,7 +147,7 @@ export const knowledgeRemoveDataSourceAction = defineWebAction({
     requiresConfirmation: false,
     inputSchema: modelIdInput.extend({ connectionId: z.string().min(1) }),
     outputSchema: knowledgeModelOutputSchema,
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: (ctx, input) => ctx.services.db.knowledge.removeDataSource({ organizationId: ctx.organizationId, ...input }),
@@ -156,7 +161,7 @@ export const knowledgeReplaceDataSourcesAction = defineWebAction({
     requiresConfirmation: false,
     inputSchema: modelIdInput.extend({ connectionIds: z.array(z.string().min(1)).min(1).max(50) }),
     outputSchema: knowledgeModelOutputSchema,
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: (ctx, input) => ctx.services.db.knowledge.replaceDataSources({ organizationId: ctx.organizationId, ...input }),
@@ -171,7 +176,7 @@ const directoryRead = {
     domain: 'knowledge' as const,
     kind: 'query' as const,
     risk: 'read' as const,
-    permissions: readWorkspace,
+    permissions: readKnowledge,
     scopes: ['knowledge:read'],
     actors: [...workspaceUiReadActors],
 };
@@ -185,12 +190,23 @@ const knowledgeNavigation = defineWebAction({
         canManageLinear: z.boolean(),
         userId: z.string(),
     }),
-    handler: async ctx => ({
-        models: await ctx.services.db.knowledge.directory.models(ctx.organizationId),
-        canWrite: Boolean(ctx.access.permissions.workspace.write),
-        canManageLinear: ctx.access.role === 'owner' || ctx.access.role === 'admin',
-        userId: ctx.userId,
-    }),
+    handler: async ctx => {
+        const allowed = allowedSources(ctx);
+        const [navigation, models] = await Promise.all([
+            ctx.services.db.knowledge.directory.models(ctx.organizationId),
+            allowed ? ctx.services.db.knowledge.listModels({ organizationId: ctx.organizationId }) : null,
+        ]);
+        const visible =
+            allowed && models
+                ? new Set(models.filter(model => model.dataSources.length && model.dataSources.every(source => allowed.includes(source.connectionId))).map(model => model.id))
+                : null;
+        return {
+            models: visible ? navigation.filter(model => visible.has(model.id)) : navigation,
+            canWrite: Boolean(ctx.access.permissions.knowledge?.organize),
+            canManageLinear: ctx.access.permissions.knowledge.manage,
+            userId: ctx.userId,
+        };
+    },
 });
 const knowledgeQueryEntries = defineWebAction({
     ...directoryRead,
@@ -240,12 +256,12 @@ const knowledgeListDirectoryAction = defineWebAction({
             }),
         ),
     }),
-    permissions: readWorkspace,
+    permissions: readKnowledge,
     scopes: ['knowledge:read'],
     actors: [...workspaceUiReadActors],
     handler: async (ctx, input) => ({
         ...(await ctx.services.db.knowledge.directory.list({ organizationId: ctx.organizationId, ...input })),
-        canWrite: Boolean(ctx.access.permissions.workspace.write),
+        canWrite: Boolean(ctx.access.permissions.knowledge?.organize),
     }),
 });
 
@@ -264,14 +280,14 @@ const knowledgeChangeDirectoryAction = defineWebAction({
         ]),
     }),
     outputSchema: z.object({ id: entryId }),
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: (ctx, input) =>
         ctx.services.db.knowledge.directory.change(
             { organizationId: ctx.organizationId, knowledgeModelId: input.knowledgeModelId },
             input.change,
-            Boolean(ctx.access.permissions.workspace.write),
+            Boolean(ctx.access.permissions.knowledge?.organize),
         ),
 });
 
@@ -282,7 +298,7 @@ export const knowledgeListKnowledgeSourcesAction = defineWebAction({
     risk: 'read',
     inputSchema: modelIdInput,
     outputSchema: z.object({ sources: z.array(knowledgeSourceSummarySchema) }),
-    permissions: readWorkspace,
+    permissions: readKnowledge,
     scopes: ['knowledge:read'],
     actors: [...workspaceUiReadActors],
     handler: async (ctx, input) => ({ sources: await ctx.services.db.knowledge.listKnowledgeSources({ organizationId: ctx.organizationId, ...input }) }),
@@ -295,7 +311,7 @@ export const knowledgeGetKnowledgeSourceAction = defineWebAction({
     risk: 'read',
     inputSchema: modelIdInput.extend({ id: z.string().min(1), viewed: z.boolean().optional() }),
     outputSchema: knowledgeSourceSchema,
-    permissions: readWorkspace,
+    permissions: readKnowledge,
     scopes: ['knowledge:read'],
     actors: [...readActors],
     mcp: {
@@ -325,7 +341,7 @@ export const knowledgeCreateKnowledgeSourceAction = defineWebAction({
         connectionId: z.string().nullable().optional(),
     }),
     outputSchema: knowledgeSourceSchema,
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: (ctx, input) => ctx.services.db.knowledge.createKnowledgeSource({ organizationId: ctx.organizationId, createdBy: ctx.userId, ...input }),
@@ -344,7 +360,7 @@ export const knowledgeUpdateKnowledgeSourceAction = defineWebAction({
         connectionId: z.string().nullable().optional(),
     }),
     outputSchema: knowledgeSourceSchema,
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: (ctx, input) => ctx.services.db.knowledge.updateKnowledgeSource({ organizationId: ctx.organizationId, ...input }),
@@ -357,7 +373,7 @@ export const knowledgeDeleteKnowledgeSourceAction = defineWebAction({
     risk: 'destructive',
     inputSchema: modelIdInput.extend({ id: z.string().min(1) }),
     outputSchema: z.object({ id: z.string() }),
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: async (ctx, input) => {
@@ -373,7 +389,7 @@ export const knowledgeListVerifiedQueriesAction = defineWebAction({
     risk: 'read',
     inputSchema: modelIdInput.extend({ query: z.string().max(160).optional(), connectionId: z.string().optional() }),
     outputSchema: z.object({ queries: z.array(knowledgeVerifiedQuerySchema) }),
-    permissions: readWorkspace,
+    permissions: readKnowledge,
     scopes: ['knowledge:read'],
     actors: [...workspaceUiReadActors],
     handler: async (ctx, input) => ({ queries: await ctx.services.db.knowledge.listVerifiedQueries({ organizationId: ctx.organizationId, ...input }) }),
@@ -386,7 +402,7 @@ export const knowledgeGetVerifiedQueryAction = defineWebAction({
     risk: 'read',
     inputSchema: modelIdInput.extend({ id: z.string().min(1) }),
     outputSchema: knowledgeVerifiedQuerySchema,
-    permissions: readWorkspace,
+    permissions: readKnowledge,
     scopes: ['knowledge:read'],
     actors: [...readActors],
     mcp: {
@@ -418,7 +434,7 @@ export const knowledgeCreateVerifiedQueryAction = defineWebAction({
         sourceId: z.string().max(240).optional(),
     }),
     outputSchema: knowledgeVerifiedQuerySchema,
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: (ctx, input) => ctx.services.db.knowledge.createVerifiedQuery({ organizationId: ctx.organizationId, createdBy: ctx.userId, ...input }),
@@ -440,7 +456,7 @@ export const knowledgeUpdateVerifiedQueryAction = defineWebAction({
         knowledgeSourceIds: z.array(z.string()).max(100).optional(),
     }),
     outputSchema: knowledgeVerifiedQuerySchema,
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: (ctx, input) => ctx.services.db.knowledge.updateVerifiedQuery({ organizationId: ctx.organizationId, updatedBy: ctx.userId, ...input }),
@@ -453,7 +469,7 @@ export const knowledgeListQuerySourcesAction = defineWebAction({
     risk: 'read',
     inputSchema: modelIdInput.extend({ queryId: z.string().min(1) }),
     outputSchema: z.array(z.object({ sourceId: z.string(), relationType: knowledgeSourceRelationTypeSchema })),
-    permissions: readWorkspace,
+    permissions: readKnowledge,
     scopes: ['knowledge:read'],
     actors: ['user'],
     handler: (ctx, input) => ctx.services.db.knowledge.listQuerySources({ organizationId: ctx.organizationId, ...input }),
@@ -470,7 +486,7 @@ export const knowledgeReplaceQuerySourcesAction = defineWebAction({
         sourceIds: z.array(z.string()).max(100),
     }),
     outputSchema: z.object({ ok: z.literal(true) }),
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: async (ctx, input) => {
@@ -487,7 +503,7 @@ export const knowledgeDeleteVerifiedQueryAction = defineWebAction({
     requiresConfirmation: false,
     inputSchema: modelIdInput.extend({ id: z.string().min(1) }),
     outputSchema: z.object({ id: z.string() }),
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: async (ctx, input) => {
@@ -521,7 +537,7 @@ export const knowledgeSearchKnowledgeAction = defineWebAction({
             }),
         ),
     }),
-    permissions: readWorkspace,
+    permissions: readKnowledge,
     scopes: ['knowledge:read'],
     actors: ['agent', 'mcp'],
     mcp: {
@@ -573,7 +589,7 @@ export const knowledgeSearchVerifiedQueriesAction = defineWebAction({
             }),
         ),
     }),
-    permissions: readWorkspace,
+    permissions: readKnowledge,
     scopes: ['knowledge:read'],
     actors: ['agent', 'mcp'],
     mcp: {
@@ -632,7 +648,7 @@ export const knowledgeGetGitHubConnectorSetupAction = defineWebAction({
     risk: 'read',
     inputSchema: modelIdInput,
     outputSchema: z.object({ configured: z.boolean(), manualOnly: z.boolean(), externalBrowser: z.boolean().optional(), installUrl: z.string().url().nullable() }),
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: async (ctx, input) => {
@@ -664,7 +680,7 @@ export const knowledgeListGitHubRepositoriesAction = defineWebAction({
     risk: 'read',
     inputSchema: githubSessionInput,
     outputSchema: z.object({ repositories: z.array(z.object({ id: z.string(), fullName: z.string(), defaultBranch: z.string(), private: z.boolean() })) }),
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: async (ctx, input) => {
@@ -681,7 +697,7 @@ export const knowledgeListGitHubDirectoriesAction = defineWebAction({
     risk: 'read',
     inputSchema: githubSessionInput.extend({ repositoryId: z.string().min(1) }),
     outputSchema: z.object({ directories: z.array(z.string()) }),
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: async (ctx, input) => {
@@ -710,7 +726,7 @@ const githubCatalogueAction = defineWebAction({
     domain: 'knowledge',
     kind: 'query',
     risk: 'read',
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     inputSchema: z.union([githubEditInput, githubSessionInput.extend({ repositoryId: z.string().min(1) })]),
@@ -731,7 +747,7 @@ const editGitHubSelectionAction = defineWebAction({
     kind: 'command',
     risk: 'write',
     requiresConfirmation: false,
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     inputSchema: githubEditInput.extend({ revision: z.number().int().nonnegative(), syncSelection: syncSelectionSchema }),
@@ -739,7 +755,7 @@ const editGitHubSelectionAction = defineWebAction({
     handler: async (ctx, input) => {
         const { entries, previous } = await existingGitHub(ctx, input);
         const syncSelection = validateGitHubSelection(entries, input.syncSelection, previous);
-        const result = await ctx.services.db.knowledge.editGitHubSelection({ ...input, organizationId: ctx.organizationId, syncSelection });
+        const result = await ctx.services.db.knowledge.editGitHubSelection({ requestedBy: ctx.userId, ...input, organizationId: ctx.organizationId, syncSelection });
         getKnowledgeConnectorSyncRunner(ctx.services.db).wake();
         return result;
     },
@@ -753,7 +769,7 @@ export const knowledgeCreateGitHubConnectorAction = defineWebAction({
     requiresConfirmation: false,
     inputSchema: githubSessionInput.extend({ repositoryId: z.string().min(1), rootPath: z.string().max(2000), syncSelection: syncSelectionSchema.optional() }),
     outputSchema: knowledgeConnectorSchema,
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: async (ctx, input) => {
@@ -788,7 +804,7 @@ export const knowledgeListConnectorsAction = defineWebAction({
     risk: 'read',
     inputSchema: modelIdInput,
     outputSchema: z.object({ connectors: z.array(knowledgeConnectorSchema), canWrite: z.boolean(), canManageLinear: z.boolean() }),
-    permissions: readWorkspace,
+    permissions: readKnowledge,
     scopes: ['knowledge:read'],
     actors: [...readActors],
     handler: async (ctx, input) => {
@@ -797,13 +813,13 @@ export const knowledgeListConnectorsAction = defineWebAction({
         return {
             connectors: connectors.map(connector => {
                 if (connector.provider !== 'drive') return knowledgeConnectorSchema.parse(connector);
-                const writer = ctx.actor.type === 'user' && Boolean(ctx.access.permissions.workspace.write);
+                const writer = ctx.actor.type === 'user' && Boolean(ctx.access.permissions.knowledge?.organize);
                 const canEditScope = writer && connector.driveAuthorizedBy === ctx.userId;
                 const canReconnect = writer && (connector.driveAuthorizedBy ?? connector.createdBy) === ctx.userId;
                 return knowledgeConnectorSchema.parse({ ...connector, canEditScope, canReconnect, syncSelection: canEditScope ? connector.syncSelection : null });
             }),
-            canWrite: Boolean(ctx.access.permissions.workspace.write),
-            canManageLinear: ctx.access.role === 'owner' || ctx.access.role === 'admin',
+            canWrite: Boolean(ctx.access.permissions.knowledge?.organize),
+            canManageLinear: ctx.access.permissions.knowledge.manage,
         };
     },
 });
@@ -816,7 +832,7 @@ export const knowledgeSyncConnectorAction = defineWebAction({
     requiresConfirmation: false,
     inputSchema: z.object({ connectorId: z.string().min(1) }),
     outputSchema: z.object({ queued: z.boolean() }),
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: async (ctx, input) => {
@@ -827,7 +843,7 @@ export const knowledgeSyncConnectorAction = defineWebAction({
         }
         if (connector.provider === 'local') throw new Error('Select the local directory on this device to sync.');
         if (connector.status === 'disabled') throw new Error('Reconnect the knowledge connector before syncing.');
-        await ctx.services.db.knowledge.queueConnectorSync({ connectorId: connector.id });
+        await ctx.services.db.knowledge.queueConnectorSync({ connectorId: connector.id, requestedBy: ctx.userId });
         getKnowledgeConnectorSyncRunner(ctx.services.db).wake();
         return { queued: true };
     },
@@ -840,7 +856,7 @@ export const knowledgeDeleteConnectorAction = defineWebAction({
     risk: 'destructive',
     inputSchema: z.object({ connectorId: z.string().min(1) }),
     outputSchema: z.object({ id: z.string() }),
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: async (ctx, input) => {

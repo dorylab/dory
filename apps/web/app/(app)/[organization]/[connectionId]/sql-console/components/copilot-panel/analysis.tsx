@@ -1,9 +1,10 @@
 'use client';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { KnowledgeCitations } from '@/components/knowledge-citations';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
-import { ArrowLeft, Clipboard, FileText, Loader2, Play, Sparkles } from 'lucide-react';
+import { ArrowLeft, Clipboard, FileText, Play, Sparkles } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Button } from '@/registry/new-york-v4/ui/button';
@@ -767,7 +768,7 @@ export default function AnalysisActions(props: AnalysisActionsProps) {
 
                     <div className="flex flex-1 items-center justify-center px-6 py-16">
                         <div className="flex flex-col items-center gap-3 text-center">
-                            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                            <DelayedLoader variant="inline" className="h-5 w-5 text-muted-foreground" />
                             <div className="text-sm font-medium text-foreground">{t('Insights.Analysis.LoadingTitle')}</div>
                             <div className="max-w-72 text-xs leading-relaxed text-muted-foreground">{t('Insights.Analysis.LoadingDescription')}</div>
                         </div>

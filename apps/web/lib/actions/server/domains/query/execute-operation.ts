@@ -1,3 +1,4 @@
+import { allowedSources } from '../../source-access';
 import { randomUUID } from 'node:crypto';
 import type { ActionContext } from '@dory/actions';
 import { serializableColumns, type DataStream } from '@dory/data-plane';
@@ -11,6 +12,7 @@ import { buildSqlFallbackName } from '@dory/shared/utils/sql-name';
 import { ensureConnectionPoolForUser } from '@/lib/connection/utils';
 import { runWithSqlAudit } from '@/lib/server/sql-audit';
 import { createSqlNamer } from '@/lib/server/sql-naming';
+import { getReadonlySqlStatements } from '@/lib/server/mcp/sql-safety';
 import { splitSqlStatements } from '@/lib/server/sql-splitter';
 
 import type { WebActionServices } from '../../types';
@@ -455,7 +457,13 @@ async function runSqlExecution(
     const { entry } = await ensureConnectionPoolForUser(ctx.userId, ctx.organizationId, connectionId, input.identityId ?? null);
     const sourceConnectionType = entry.instance.config.type;
     const limitDialect = getSelectLimitDialect(sourceConnectionType);
-    const originalStatements = (await splitSqlStatements(input.sql, sourceConnectionType)).filter(statement => !!statement.trim());
+    if (!ctx.access.permissions.sql?.write && !ctx.access.permissions.sql?.read) throw new Error('SQL execution denied.');
+    const writable = allowedSources(ctx, 'write');
+    const canWrite = ctx.access.permissions.sql.write && (!writable || writable.includes(connectionId));
+    if (!canWrite && !ctx.access.permissions.sql.read) throw new Error('SQL execution denied.');
+    const originalStatements = canWrite
+        ? (await splitSqlStatements(input.sql, sourceConnectionType)).filter(statement => !!statement.trim())
+        : await getReadonlySqlStatements(input.sql, sourceConnectionType);
     const statements = originalStatements.map(statement => applyLimitToStatement(statement, input.limit, limitDialect));
 
     if (!statements.length) {

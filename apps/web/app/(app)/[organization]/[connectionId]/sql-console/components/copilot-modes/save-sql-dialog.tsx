@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Textarea } from '@/registry/new-york-v4/ui/textarea';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { QueryKnowledgeTarget, useQueryKnowledgeTarget } from '@/components/knowledge/query-knowledge-target';
 import { SearchableSelect, type SelectOption } from '@/components/@dory/ui/searchable-select';
 import { useAtomValue } from 'jotai';
@@ -63,7 +64,7 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
     }, [defaultTitle]);
 
     const folderEmptyText = useMemo(() => {
-        return loadingFolders ? t('SaveSql.LoadingFolders') : t('SaveSql.FolderEmpty');
+        return loadingFolders ? <DelayedLoader /> : t('SaveSql.FolderEmpty');
     }, [loadingFolders, t]);
     const callbackURL = useMemo(() => {
         const query = searchParams?.toString();

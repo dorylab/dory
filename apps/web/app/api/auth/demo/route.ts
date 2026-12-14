@@ -1,3 +1,4 @@
+import { buildDefaultOrganizationValues } from '@/lib/auth/anonymous';
 import { getAuth } from '@/lib/auth';
 import { appendClearAnonymousRecoveryCookieHeader } from '@/lib/auth/anonymous-recovery';
 import { buildSessionOrganizationPatch } from '@/lib/auth/migration-state';
@@ -20,16 +21,6 @@ const DEMO_USER = {
 };
 
 const LEGACY_DEMO_EMAILS = ['demo@example.com', 'demo@dory.local'];
-
-function slugifyOrganizationName(name: string) {
-    const normalized = name
-        .toLowerCase()
-        .trim()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '');
-
-    return normalized || 'workspace';
-}
 
 export async function POST(req: NextRequest) {
     const runtime = getRuntimeForServer() ?? 'web';
@@ -115,8 +106,7 @@ export async function POST(req: NextRequest) {
     const existingMemberships = await db.organizations.listByUser(userId);
     if (existingMemberships.length === 0) {
         const now = new Date();
-        const name = `${DEMO_USER.name}'s Workspace`;
-        const slug = `${slugifyOrganizationName(name)}-${userId.slice(0, 8)}`;
+        const { name, slug } = buildDefaultOrganizationValues(userId, DEMO_USER.email, DEMO_USER.name);
         const postgres = await getClient();
 
         const insertedOrganizations = await postgres

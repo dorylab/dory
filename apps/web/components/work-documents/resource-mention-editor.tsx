@@ -8,7 +8,7 @@ import { history, undo, redo, closeHistory } from '@tiptap/pm/history';
 import { Plugin } from '@tiptap/pm/state';
 import { useTranslations } from 'next-intl';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
-import { ArrowLeft, AtSign, ChevronRight, Loader2, X } from 'lucide-react';
+import { ArrowLeft, AtSign, ChevronRight, X } from 'lucide-react';
 
 import { Popover, PopoverAnchor, PopoverContent } from '@/registry/new-york-v4/ui/popover';
 import { Button } from '@/registry/new-york-v4/ui/button';
@@ -17,6 +17,7 @@ import { useChatReferences } from '@/lib/chat-context/use-references';
 import { defaultReferences, mentionLabel, referenceInScope, type ReferenceCategory } from '@/lib/chat-context/mentions';
 import { buildMentionDocument, serializeMentionDocument, type MentionDraft } from '@/lib/chat-context/mention-document';
 import { chatReferenceSchema, referenceKey, type ChatReference } from '@/lib/chat-context/types';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { ResourceIcon } from './resource-icon';
 import type { RecentReference } from '@/lib/chat-context/recent-references';
 
@@ -393,10 +394,7 @@ export function ResourceMentionEditor(props: Props) {
                     </div>
                     <div className="min-h-0 max-h-[340px] overflow-y-auto p-1" role="listbox" id={id} aria-label={t('References')} aria-busy={!fresh || candidates.loading}>
                         {(!fresh || candidates.loading) && (
-                            <div role="status" className="flex items-center gap-2 p-2 text-xs text-muted-foreground">
-                                <Loader2 className="size-3 animate-spin" />
-                                {t('Loading')}
-                            </div>
+                            <DelayedLoader className="p-2" label={t('Loading')} />
                         )}
                         {candidates.error && (
                             <div role="alert" className="px-2 py-1 text-xs text-destructive">

@@ -3,8 +3,9 @@
 import type { ComponentProps, ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import { Group, Panel, Separator } from 'react-resizable-panels';
-import { Loader2, Play, Square } from 'lucide-react';
+import { Play, Square } from 'lucide-react';
 import { Button } from '@/registry/new-york-v4/ui/button';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 const SQLEditor = dynamic(() => import('@/app/(app)/[organization]/[connectionId]/sql-console/components/sql-editor'), { ssr: false });
 
@@ -43,7 +44,7 @@ export function SqlQueryToolbar({
                             onClick={onRun}
                             data-testid="run-query"
                         >
-                            {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                            {running ? <DelayedLoader variant="inline" className="h-4 w-4" /> : <Play className="h-4 w-4" />}
                             {runLabel}
                         </Button>
                         {runOptions}

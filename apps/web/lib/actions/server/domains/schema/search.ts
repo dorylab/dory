@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { searchSchemaOperation } from '@/lib/ai/tools/dory-tool-operations';
 import { defineWebAction } from '../../define-web-action';
 import { actionOperationContext, actorAuditSource } from '../../operation-context';
-import { readConnection } from '../../policies';
+import { readData } from '../../policies';
 import { unknownOutputSchema } from '../../schemas';
 
 export const schemaSearchAction = defineWebAction({
@@ -19,7 +19,7 @@ export const schemaSearchAction = defineWebAction({
         identityId: z.string().min(1).optional(),
     }),
     outputSchema: unknownOutputSchema,
-    permissions: readConnection,
+    permissions: readData,
     scopes: ['schema:read'],
     actors: ['user', 'agent', 'mcp', 'automation'],
     mcp: {

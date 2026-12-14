@@ -4,13 +4,14 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { useQueries } from '@tanstack/react-query';
 import { useAtom, useAtomValue } from 'jotai';
 import { useParams } from 'next/navigation';
-import { Eye, Loader2, Search, Table } from 'lucide-react';
+import { Eye, Search, Table } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { cn } from '@dory/web-utils';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { ScrollArea } from '@/registry/new-york-v4/ui/scroll-area';
 import { Skeleton } from '@/registry/new-york-v4/ui/skeleton';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { TableContextMenu } from '@/components/table-context-menu/table-context-menu';
 import type { RenameTableTarget, TableContextTarget } from '@/components/table-context-menu/types';
 import { useDatabases } from '@/hooks/use-databases';
@@ -546,7 +547,7 @@ export function ExplorerSidebar({
                             <div className="space-y-1">
                                 {localFilesModel.loading ? (
                                     <div className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground">
-                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                        <DelayedLoader variant="inline" className="h-3.5 w-3.5" />
                                         Loading
                                     </div>
                                 ) : null}

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { defineWebAction } from '../../define-web-action';
-import { readWorkspace, writeWorkspace } from '../../policies';
+import { readKnowledge, writeKnowledge } from '../../policies';
 import { knowledgeConnectorSchema } from './shared';
 import { assertLinearAdmin, assertLinearAvailable, saveLinearApiKey, withLinearAccess, linearConfigured, linearRuntimeAvailable } from '@/lib/server/linear-credentials';
 import { listLinearProjects, validateLinearProjectIds } from '@/lib/server/linear-client';
@@ -23,12 +23,12 @@ export const knowledgeGetLinearConnectorSetupAction = defineWebAction({
         canManage: z.boolean(),
         credentials: z.array(z.object({ id: z.string(), workspaceId: z.string(), workspaceName: z.string(), status: z.enum(['active', 'invalid']), version: z.number() })),
     }),
-    permissions: readWorkspace,
+    permissions: readKnowledge,
     scopes: ['knowledge:read'],
     actors: ['user'],
     handler: async (ctx, input) => {
         await ctx.services.db.knowledge.getModel({ organizationId: ctx.organizationId, ...input });
-        const canManage = ctx.access.role === 'owner' || ctx.access.role === 'admin';
+        const canManage = ctx.access.permissions.knowledge.manage;
         return {
             available: linearRuntimeAvailable(),
             configured: linearConfigured(),
@@ -46,7 +46,7 @@ export const knowledgeSaveLinearApiKeyAction = defineWebAction({
     requiresConfirmation: false,
     inputSchema: modelInput.extend({ apiKey: z.string().trim().min(1).max(4096), credentialId: z.string().min(1).optional(), connectorId: z.string().min(1).optional() }),
     outputSchema: z.object({ id: z.string(), workspaceId: z.string(), workspaceName: z.string(), status: z.enum(['active', 'invalid']), version: z.number() }),
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     audit: { allowInputFields: ['knowledgeModelId', 'credentialId'] },
@@ -68,7 +68,7 @@ export const knowledgeListLinearProjectsAction = defineWebAction({
         nodes: z.array(z.object({ id: z.string(), name: z.string(), url: z.string() })),
         pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
     }),
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: async (ctx, input) => {
@@ -86,7 +86,7 @@ export const knowledgeCreateLinearConnectorAction = defineWebAction({
     requiresConfirmation: false,
     inputSchema: selectionInput,
     outputSchema: knowledgeConnectorSchema,
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: async (ctx, input) => {
@@ -95,7 +95,7 @@ export const knowledgeCreateLinearConnectorAction = defineWebAction({
         await ctx.services.db.knowledge.getModel({ organizationId: ctx.organizationId, knowledgeModelId: input.knowledgeModelId });
         await withLinearAccess(ctx.services.db, ctx.organizationId, input.credentialId, token => validateLinearProjectIds(token, input.projectIds));
         const connector = await ctx.services.db.knowledge.createLinearConnector({ ...input, organizationId: ctx.organizationId, createdBy: ctx.userId });
-        await ctx.services.db.knowledge.queueConnectorSync({ connectorId: connector.id });
+        await ctx.services.db.knowledge.queueConnectorSync({ connectorId: connector.id, requestedBy: ctx.userId });
         getKnowledgeConnectorSyncRunner(ctx.services.db).wake();
         return knowledgeConnectorSchema.parse(connector);
     },
@@ -109,7 +109,7 @@ export const knowledgeUpdateLinearProjectsAction = defineWebAction({
     requiresConfirmation: false,
     inputSchema: z.object({ connectorId: z.string(), projectIds: selectionInput.shape.projectIds }),
     outputSchema: knowledgeConnectorSchema,
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: async (ctx, input) => {
@@ -118,8 +118,8 @@ export const knowledgeUpdateLinearProjectsAction = defineWebAction({
         const connector = await ctx.services.db.knowledge.getConnector({ organizationId: ctx.organizationId, connectorId: input.connectorId });
         if (connector.provider !== 'linear' || !connector.credentialId) throw new Error('Not a Linear connector.');
         await withLinearAccess(ctx.services.db, ctx.organizationId, connector.credentialId, token => validateLinearProjectIds(token, input.projectIds));
-        const updated = await ctx.services.db.knowledge.updateLinearProjects({ ...input, organizationId: ctx.organizationId });
-        await ctx.services.db.knowledge.queueConnectorSync({ connectorId: connector.id });
+        const updated = await ctx.services.db.knowledge.updateLinearProjects({ requestedBy: ctx.userId, ...input, organizationId: ctx.organizationId });
+        await ctx.services.db.knowledge.queueConnectorSync({ connectorId: connector.id, requestedBy: ctx.userId });
         getKnowledgeConnectorSyncRunner(ctx.services.db).wake();
         return knowledgeConnectorSchema.parse(updated);
     },

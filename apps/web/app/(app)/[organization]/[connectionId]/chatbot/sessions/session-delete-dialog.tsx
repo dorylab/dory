@@ -12,7 +12,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/registry/new-york-v4/ui/alert-dialog';
-import { Loader2 } from 'lucide-react';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 type SessionDeleteDialogProps = {
     open: boolean;
@@ -54,7 +54,7 @@ export default function SessionDeleteDialog({ open, sessionTitle, loading, onCon
                             }
                         }}
                     >
-                        {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        {loading && <DelayedLoader variant="inline" className="mr-2 h-4 w-4" />}
                         {t('Sessions.ConfirmDelete')}
                     </AlertDialogAction>
                 </AlertDialogFooter>

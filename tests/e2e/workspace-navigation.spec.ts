@@ -32,8 +32,7 @@ for (const [locale, messages] of Object.entries({ en, zh, ja, es })) {
         await expect(page.getByPlaceholder(messages.WorkDocuments.Search)).toBeVisible();
         if (locale === 'zh') await page.screenshot({ path: testInfo.outputPath('reports-navigation-zh.png'), fullPage: true });
         await expect(page.getByRole('combobox', { name: messages.WorkDocuments.Scope, exact: true })).toHaveText(messages.WorkDocuments.AllSources);
-        await page.getByRole('button', { name: messages.Connections['All Connections'], exact: true }).click();
-        await page.getByRole('menuitem', { name: messages.Connections['All Connections'], exact: true }).click();
+        await navigation.getByRole('link', { name: messages.AppSidebar.Chatbot, exact: true }).click();
         await page.waitForURL(`**/${organization}/work`);
         await expect(page.getByTestId('data-agent')).toBeVisible();
         await expect(navigation.getByRole('link', { name: messages.AppSidebar.Chatbot, exact: true })).toHaveAttribute('data-active', 'true');

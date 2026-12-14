@@ -5,8 +5,9 @@ import { Alert, AlertDescription, AlertTitle } from '@/registry/new-york-v4/ui/a
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Card, CardContent } from '@/registry/new-york-v4/ui/card';
 import { Skeleton } from '@/registry/new-york-v4/ui/skeleton';
-import { CheckCircle2, Loader2, RotateCw } from 'lucide-react';
+import { CheckCircle2, RotateCw } from 'lucide-react';
 import type { TableStats } from '@dory/shared/types/table-info';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { tableQueryKeys } from '../../table-queries';
 import { executeActionClient } from '@/lib/actions/client';
 import { useTranslations } from 'next-intl';
@@ -83,7 +84,7 @@ export function TableHealthReportCard({ tableStats, databaseName, tableName, con
                     disabled={!hasStats || loading}
                     title={t('Reanalyze')}
                 >
-                    {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCw className="h-4 w-4" />}
+                    {loading ? <DelayedLoader variant="inline" className="h-4 w-4" /> : <RotateCw className="h-4 w-4" />}
                 </Button>
             </div>
             <Card>

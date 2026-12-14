@@ -1,3 +1,4 @@
+import { historyOwner } from '../organization/history-access';
 import type { PostgresDBClient } from '@dory/shared';
 import type { WorkVisual } from '@dory/shared/types/work-document';
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
@@ -13,7 +14,7 @@ export async function readWorkSources(db: PostgresDBClient, owner: { organizatio
         .where(
             and(
                 eq(chatSessions.organizationId, owner.organizationId),
-                eq(chatSessions.userId, owner.userId),
+                historyOwner(chatSessions, owner.userId),
                 eq(chatSessions.type, 'global'),
                 isNull(chatSessions.archivedAt),
                 inArray(chatSessions.id, chatIds),
@@ -28,7 +29,7 @@ export async function readWorkSources(db: PostgresDBClient, owner: { organizatio
             .where(
                 and(
                     eq(works.organizationId, owner.organizationId),
-                    eq(works.userId, owner.userId),
+                    historyOwner(works, owner.userId),
                     isNull(works.archivedAt),
                     or(
                         inArray(
@@ -59,7 +60,7 @@ export async function readWorkSources(db: PostgresDBClient, owner: { organizatio
             .where(
                 and(
                     eq(workDocuments.organizationId, owner.organizationId),
-                    eq(workDocuments.userId, owner.userId),
+                    historyOwner(workDocuments, owner.userId),
                     inArray(workDocuments.chatId, chatIds),
                     isNull(workDocuments.archivedAt),
                 ),

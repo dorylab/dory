@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useQuery } from '@tanstack/react-query';
-import { AlertCircle, BarChart3, Download, Loader2 } from 'lucide-react';
+import { AlertCircle, BarChart3, Download } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs';
 
@@ -14,12 +14,13 @@ import { VTableFilters } from '@/app/(app)/[organization]/[connectionId]/sql-con
 import type { ColumnFilter, VTableInspectorPayload, VTableRemoteSource } from '@/app/(app)/[organization]/[connectionId]/sql-console/components/result-table/vtable/type';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 const VTable = dynamic(() => import('@/app/(app)/[organization]/[connectionId]/sql-console/components/result-table/vtable'), {
     ssr: false,
     loading: () => (
         <div className="flex h-full items-center justify-center text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <DelayedLoader variant="inline" className="h-4 w-4" />
         </div>
     ),
 });
@@ -199,7 +200,7 @@ export function ArtifactResultTable({
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="sm" className="h-8 gap-1.5" disabled={exportPending}>
-                                {exportPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                                {exportPending ? <DelayedLoader variant="inline" className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
                                 {t('Export')}
                             </Button>
                         </DropdownMenuTrigger>
@@ -212,10 +213,7 @@ export function ArtifactResultTable({
             </div>
             <div ref={setInspectorContainer} className="relative min-h-0 flex-1">
                 {initialQuery.isLoading ? (
-                    <div className="absolute inset-0 z-20 flex items-center justify-center bg-card text-sm text-muted-foreground">
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        {t('LoadingRows')}
-                    </div>
+                    <DelayedLoader className="absolute inset-0 z-20 bg-card" label={t('LoadingRows')} />
                 ) : null}
                 {initialQuery.isError || remoteError ? (
                     <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-card px-6 text-center text-sm text-muted-foreground">

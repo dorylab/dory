@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { withManagedOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
 import { testOrganizationAiProviderConfig, getOrganizationAiProviderTestErrorMessage } from '@/lib/server/organization-ai-providers/test-provider';
 import { isAiProviderApiKeyRequired, isAiProviderAvailable, isAiProviderBaseUrlRequired, isAiProviderModelAllowed, isLocalAiAgentProvider } from '@dory/ee/ai/provider-options';
@@ -21,7 +21,7 @@ const testSchema = z.object({
     apiKey: z.string().trim().max(2000).optional().nullable(),
 });
 
-export const POST = withManagedOrganizationHandler(async ({ req, db, organizationId }) => {
+export const POST = withOrganizationPermission('aiSettings.manage', async ({ req, db, organizationId }) => {
     const locale = await getApiLocale();
     const parsed = testSchema.safeParse(await req.json().catch(() => ({})));
 

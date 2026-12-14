@@ -25,7 +25,7 @@ type SearchableSelectProps = {
     searchPlaceholder?: string;
 
     placeholder?: string;
-    emptyText?: string;
+    emptyText?: React.ReactNode;
     groupLabel?: string;
 
     enableAll?: boolean;

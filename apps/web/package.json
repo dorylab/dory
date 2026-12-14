@@ -205,6 +205,7 @@
         "next-intl": "^4.16.2",
         "next-runtime-env": "^3.3.0",
         "next-themes": "^0.4.6",
+        "nodemailer": "^10.6.5",
         "npm": "^11.12.1",
         "nuqs": "^2.10.3",
         "pg": "^8.20.0",
@@ -275,6 +276,7 @@
         "eslint-plugin-unused-imports": "^4.4.1",
         "prettier": "^3.8.1",
         "prettier-plugin-tailwindcss": "^0.7.2",
+        "smtp-server": "^3.21.9",
         "typescript": "^6.0.2",
         "wrangler": "^4.113.0"
     }

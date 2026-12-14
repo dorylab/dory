@@ -4,7 +4,7 @@ import { createProvisionedOrganization } from '@/lib/auth/organization-provision
 import { schema } from '@dory/database/schema';
 import { AuthSessionLike, buildAnonymousOrganizationValues, findFirstActiveOrganizationIdForUser, getDb } from './common';
 
-export async function bootstrapAnonymousOrganization(params: { auth: any; session: AuthSessionLike; headers?: Headers }) {
+export async function bootstrapAnonymousOrganization(params: { auth: any; session: AuthSessionLike }) {
     const db = await getDb();
     const userId = params.session.user?.id ?? null;
     const sessionToken = params.session.session?.token ?? null;
@@ -19,7 +19,6 @@ export async function bootstrapAnonymousOrganization(params: { auth: any; sessio
         const defaults = await buildAnonymousOrganizationValues(userId);
         const created = await createProvisionedOrganization({
             auth: params.auth,
-            headers: params.headers,
             userId,
             name: defaults.name,
             slug: defaults.slug,

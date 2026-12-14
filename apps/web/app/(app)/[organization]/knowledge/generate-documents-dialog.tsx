@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Textarea } from '@/registry/new-york-v4/ui/textarea';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { MarkdownViewer, type KnowledgeSourceSummary } from './knowledge-sources-panel';
 import { knowledgeSourceDisplayName } from './knowledge-source-display';
 import type { KnowledgeModelView } from './knowledge-page.client';
@@ -307,7 +308,7 @@ export function GenerateDocumentsDialog({ task, model, organization, sources, cu
                                                 {row.name}
                                             </label>
                                         ))}
-                                        {(databases.isFetching || tables.isFetching) && <span role="status">{t('Loading')}</span>}
+                                        {(databases.isFetching || tables.isFetching) && <DelayedLoader label={t('Loading')} />}
                                         {tables.data && !visibleTables.length && <span>{t('NoTables')}</span>}
                                     </div>
                                     {[databases, tables].map(

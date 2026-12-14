@@ -469,7 +469,7 @@ export class PostgresMcpRepository {
             .where(eq(mcpAccessTokens.id, id));
     }
 
-    async revokeToken(organizationId: string, id: string): Promise<boolean> {
+    async revokeToken(organizationId: string, id: string, userId: string): Promise<boolean> {
         const rows = await this.db
             .update(mcpAccessTokens)
             .set({
@@ -477,7 +477,7 @@ export class PostgresMcpRepository {
                 revokedAt: new Date(),
                 updatedAt: new Date(),
             })
-            .where(and(eq(mcpAccessTokens.organizationId, organizationId), eq(mcpAccessTokens.id, id), isNull(mcpAccessTokens.revokedAt)))
+            .where(and(eq(mcpAccessTokens.organizationId, organizationId), eq(mcpAccessTokens.id, id), eq(mcpAccessTokens.createdByUserId, userId), isNull(mcpAccessTokens.revokedAt)))
             .returning({ id: mcpAccessTokens.id });
 
         return rows.length > 0;

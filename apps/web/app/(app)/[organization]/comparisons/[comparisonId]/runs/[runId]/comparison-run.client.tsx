@@ -3,10 +3,11 @@
 import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Check, ChevronRight, Clock3, Copy, GitCommitHorizontal, Loader2, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronRight, Clock3, Copy, GitCommitHorizontal, ShieldAlert } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { CopyButton } from '@/components/@dory/ui/copy-button';
 import { SchemaDiffViewer } from '@/components/result-set-artifact/schema-diff-viewer';
 import type { ComparisonClient, ComparisonRunClient } from '@/lib/comparison/client-types';
@@ -50,12 +51,7 @@ export function ComparisonRunClientPage({ organization, comparisonId, runId }: {
     }, [reviewMutation, runQuery.data]);
 
     if (comparisonQuery.isLoading || runQuery.isLoading || !comparisonQuery.data || !runQuery.data) {
-        return (
-            <div className="flex h-screen items-center justify-center text-muted-foreground">
-                <Loader2 className="mr-2 animate-spin" />
-                {t('Loading')}
-            </div>
-        );
+        return <DelayedLoader variant="skeleton" className="p-4" label={t('Loading')} />;
     }
 
     const comparison = comparisonQuery.data;
@@ -157,7 +153,7 @@ export function ComparisonRunClientPage({ organization, comparisonId, runId }: {
                 {run.status === 'running' ? (
                     <Card>
                         <CardContent className="flex h-32 items-center justify-center text-muted-foreground">
-                            <Loader2 className="mr-2 animate-spin" />
+                            <DelayedLoader variant="inline" className="mr-2" />
                             {t('Detail.Capturing')}
                         </CardContent>
                     </Card>

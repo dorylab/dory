@@ -14,8 +14,9 @@ import {
     DropdownMenuTrigger,
 } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
-import { Archive, CircleDotDashed, Copy, Download, EllipsisVertical, FileImage, Loader2, RotateCcw, Settings2, Pencil } from 'lucide-react';
+import { Archive, CircleDotDashed, Copy, Download, EllipsisVertical, FileImage, RotateCcw, Settings2, Pencil } from 'lucide-react';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import type { ChartState } from '@/components/charts/chart-shared';
 import { chartBucketHint } from '@/components/charts/result-chart-labels';
 import { useTranslations } from 'next-intl';
@@ -80,7 +81,7 @@ export function ChartControlBar(props: {
                     <div className="flex shrink-0 items-center gap-0.5 pt-0.5">
                         {onSaveArtifact && saveArtifactPlacement === 'inline' ? (
                             <Button type="button" size="sm" className="mr-1 h-7 gap-1.5" onClick={onSaveArtifact} disabled={saveArtifactPending || saveArtifactDisabled}>
-                                {saveArtifactPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Archive className="h-3.5 w-3.5" />}
+                                {saveArtifactPending ? <DelayedLoader variant="inline" className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
                                 {saveArtifactLabel ?? t('SaveChart')}
                             </Button>
                         ) : null}
