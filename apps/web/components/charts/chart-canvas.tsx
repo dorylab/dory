@@ -4,13 +4,19 @@ import React from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import type { ChartOptions } from '@dory/shared/types/chat-chart';
 import { formatChartNumber, chartNumber } from '@dory/shared/utils/chat-chart';
-import { Area, AreaChart, Bar, BarChart, Brush, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, Scatter, ScatterChart, XAxis, YAxis } from 'recharts';
+import { Area, AreaChart, Bar, BarChart, Brush, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, Scatter, ScatterChart, usePlotArea, XAxis, YAxis } from 'recharts';
 
 import { cn } from '@/registry/new-york-v4/lib/utils';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/registry/new-york-v4/ui/chart';
 
 import { AggregatedChartData, ALL_SERIES_KEY, ChartEmptyState, ChartType, NONE_VALUE } from './chart-shared';
+
+// Recharts positions the tooltip inside the plot, excluding axes and margins.
+function useTooltipWidth() {
+    const plot = usePlotArea();
+    return Math.min(320, plot?.width ?? 320);
+}
 
 function toFiniteNumber(value: unknown) {
     if (typeof value === 'number') {
@@ -609,6 +615,7 @@ function ScatterTooltipContent(
     },
 ) {
     const { active, payload, yAxisLabel } = props;
+    const maxWidth = useTooltipWidth();
     if (!active || !payload?.length) {
         return null;
     }
@@ -622,11 +629,11 @@ function ScatterTooltipContent(
     const y = toFiniteNumber(point.yValue) ?? 0;
 
     return (
-        <div className="grid min-w-[10rem] gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl">
-            <div className="font-medium">{x}</div>
+        <div style={{ maxWidth }} className="grid grid-cols-1 gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl">
+            <div className="truncate font-medium">{x}</div>
             <div className="flex items-center justify-between gap-3">
-                <span className="text-muted-foreground">{yAxisLabel}</span>
-                <span className="text-foreground font-mono font-medium tabular-nums">{props.formatValue(y)}</span>
+                <span className="truncate text-muted-foreground">{yAxisLabel}</span>
+                <span className="shrink-0 text-foreground font-mono font-medium tabular-nums">{props.formatValue(y)}</span>
             </div>
         </div>
     );
@@ -644,6 +651,7 @@ function ChartFilterTooltipContent(
     },
 ) {
     const { filterEnabled, chartConfig, xAxisLabel, yAxisLabel } = props;
+    const maxWidth = useTooltipWidth();
     if (!props.active || !props.payload?.length) {
         return null;
     }
@@ -651,7 +659,9 @@ function ChartFilterTooltipContent(
     return (
         <ChartTooltipContent
             {...props}
-            className="min-w-[9rem]"
+            style={{ maxWidth }}
+            className="min-w-0 grid-cols-1"
+            labelClassName="truncate"
             formatter={(value, name, item, index) => {
                 const dataKey = String((item as { dataKey?: string | number } | undefined)?.dataKey ?? name);
                 const seriesLabel =
@@ -662,16 +672,16 @@ function ChartFilterTooltipContent(
                           : (chartConfig[dataKey]?.label ?? name);
                 const defaultRow = (
                     <>
-                        <div className="flex items-center gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
                             <div
                                 className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
                                 style={{
                                     backgroundColor: item.color ?? item.payload?.fill ?? 'currentColor',
                                 }}
                             />
-                            <span className="text-muted-foreground">{seriesLabel}</span>
+                            <span className="truncate text-muted-foreground">{seriesLabel}</span>
                         </div>
-                        <span className="text-foreground font-mono font-medium tabular-nums">{props.formatValue(value)}</span>
+                        <span className="shrink-0 text-foreground font-mono font-medium tabular-nums">{props.formatValue(value)}</span>
                     </>
                 );
 
