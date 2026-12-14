@@ -9,7 +9,7 @@ async function refresh(root: string) {
         const directory = path.join(root, 'src/content', name);
         for (const file of await readdir(directory)) {
             if (!file.endsWith('.json')) continue;
-            const model = catalogEntry(JSON.parse(await readFile(path.join(directory, file), 'utf8')));
+            const model = catalogEntry(JSON.parse(await readFile(path.join(directory, file), 'utf8')), undefined, true);
             if (model) models.push(model);
         }
     }

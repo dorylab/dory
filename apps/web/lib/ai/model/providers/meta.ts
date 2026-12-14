@@ -1,3 +1,4 @@
+import { normalizeOpenAIBaseURL } from '../openai-responses';
 import { getDefaultAiProviderBaseUrl } from '@dory/ee/ai/provider-options';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 
@@ -16,7 +17,7 @@ export function createMetaProvider(options: MetaProviderOptions = {}) {
 
     const provider = createOpenAICompatible({
         apiKey,
-        baseURL,
+        baseURL: normalizeOpenAIBaseURL(baseURL),
         name: 'meta',
         includeUsage: true,
     });

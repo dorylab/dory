@@ -2798,6 +2798,14 @@
         },
         "Chat": {
             "Errors": {
+                "Gateway": {
+                    "quota": "The gateway quota is exhausted.",
+                    "access-denied": "Check the gateway credentials and model access.",
+                    "rate-limit": "The gateway is rate limiting requests. Try again later.",
+                    "unavailable": "The gateway cannot serve this model. Choose another model.",
+                    "unsupported-tools": "Choose a model that supports tool calling.",
+                    "invalid-request": "The gateway rejected the request parameters."
+                },
                 "MissingSessionId": "Missing session ID",
                 "AnalysisInterrupted": "Analysis stopped because its progress updates could not be validated or the progress limit was reached. Some steps remain unfinished. Rely only on returned query results; generated SQL alone does not mean it was executed. Please retry to complete the analysis.",
                 "SessionNotFound": "Session not found",
@@ -5884,6 +5892,7 @@
         "ModelPicker": "AI model",
         "FollowModel": "Follow default",
         "FollowModelNamed": "Default · {model}",
+        "ModelNoTools": "Tool calling unsupported",
         "ModelUnavailable": "Model unavailable. Choose another model.",
         "SplitView": {
             "Label": "Conversation and report",

@@ -1,4 +1,4 @@
-import { cloudflareWorkError } from '@/lib/ai/errors';
+import { cloudflareWorkError, modelErrorKind } from '@/lib/ai/model-errors';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 
@@ -1038,7 +1038,9 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
 
                 responseError = formatChatToolError(error);
                 if (work && execution.gateway === 'cloudflare' && !responseError.startsWith('TOOL_INPUT_INVALID')) {
-                    responseError = cloudflareWorkError(execution.modelName, error);
+                    const kind = modelErrorKind(error);
+                    const hint = kind ? translateApi(`Api.Chat.Errors.Gateway.${kind}`, undefined, locale) : null;
+                    responseError = [hint, cloudflareWorkError(execution.modelName, error)].filter(Boolean).join(' ');
                 }
                 return responseError;
             },

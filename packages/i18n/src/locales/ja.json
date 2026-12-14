@@ -2797,6 +2797,14 @@
         },
         "Chat": {
             "Errors": {
+                "Gateway": {
+                    "quota": "ゲートウェイの利用枠を使い切りました。",
+                    "access-denied": "ゲートウェイの認証情報とモデルのアクセス権を確認してください。",
+                    "rate-limit": "リクエストが制限されています。しばらくしてから再試行してください。",
+                    "unavailable": "このモデルは利用できません。別のモデルを選択してください。",
+                    "unsupported-tools": "ツール呼び出しに対応したモデルを選択してください。",
+                    "invalid-request": "ゲートウェイがリクエストのパラメータを拒否しました。"
+                },
                 "MissingSessionId": "セッション ID がありません",
                 "SessionNotFound": "セッションが見つかりません",
                 "FetchSessionFailed": "セッション詳細の取得に失敗しました",
@@ -5882,6 +5890,7 @@
         "ModelPicker": "AI モデル",
         "FollowModel": "既定のモデルを使用",
         "FollowModelNamed": "既定 · {model}",
+        "ModelNoTools": "ツール呼び出し非対応",
         "ModelUnavailable": "このモデルは利用できません。別のモデルを選択してください。",
         "SplitView": {
             "Label": "会話とレポート",

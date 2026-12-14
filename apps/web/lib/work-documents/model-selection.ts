@@ -1,4 +1,4 @@
-export type WorkProviderModel = { id: string; label: string; family?: string; api?: 'catalog' };
+export type WorkProviderModel = { id: string; label: string; family?: string; api?: 'catalog'; supportsTools?: false; unavailable?: true };
 export type WorkProviderCatalog = {
     configId: string;
     provider: string;
@@ -21,7 +21,7 @@ export function workSelectionFields(key: string | null) {
 }
 
 export type WorkModelCatalog = {
-    aiModelOptions: { id: string; label: string; modelId?: string; providerLabel?: string; family?: string; baseModel?: string }[];
+    aiModelOptions: { id: string; label: string; modelId?: string; providerLabel?: string; family?: string; baseModel?: string; supportsTools?: false; unavailable?: true }[];
     defaultModelLabel: string | null;
     defaultModelKey?: string | null;
     userId: string;

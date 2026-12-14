@@ -13,7 +13,11 @@ test('Work remembers a device preference, restores each session, and preserves a
         workModelConfigId: 'system/cloudflare' as string | null,
         workModelId: 'custom-glm/b' as string | null,
     };
-    let options = models;
+    let options = [
+        ...models,
+        { ...models[0], modelId: 'text-only', label: 'Text only', supportsTools: false },
+        { ...models[0], modelId: 'openai/o3', label: 'Retired', unavailable: true },
+    ];
     let requestModel: string | null | undefined;
     await page.route('**/api/data-agent', route => route.fulfill({ json: { connections: [], models: [], sessions: [session] } }));
     await page.route('**/api/data-agent?view=ai-models', route =>
@@ -44,6 +48,8 @@ test('Work remembers a device preference, restores each session, and preserves a
     await picker.click();
     const dialog = page.getByRole('dialog', { name: 'AI model' });
     await expect(dialog.getByRole('group', { name: 'Moonshot AI' })).toBeVisible();
+    await expect(dialog.getByRole('option', { name: /Text only.*Tool calling unsupported/ })).toHaveAttribute('aria-disabled', 'true');
+    await expect(dialog.getByRole('option', { name: /Retired.*Model unavailable/ })).toHaveAttribute('aria-disabled', 'true');
     await dialog.getByRole('combobox').fill('Moonshot');
     await expect(page.getByRole('option', { name: models[1].label })).toHaveCount(0);
     await page.getByRole('option', { name: models[0].label }).click();
@@ -81,7 +87,16 @@ test('the Work API rejects an unknown model before creating a conversation', asy
     const { aiModelOptions } = await catalog.json();
     expect(Array.isArray(aiModelOptions)).toBe(true);
     for (const option of aiModelOptions)
-        expect(Object.keys(option).sort()).toEqual(['baseModel', ...('family' in option ? ['family'] : []), 'id', 'label', 'modelId', 'providerLabel']);
+        expect(Object.keys(option).sort()).toEqual([
+            'baseModel',
+            ...('family' in option ? ['family'] : []),
+            'id',
+            'label',
+            'modelId',
+            'providerLabel',
+            ...('supportsTools' in option ? ['supportsTools'] : []),
+            ...('unavailable' in option ? ['unavailable'] : []),
+        ]);
     const response = await request.post('/api/chat', {
         data: {
             chatId,

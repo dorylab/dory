@@ -1,7 +1,7 @@
 import { needsOpenAIResponses } from './openai-responses';
 
 /** Fields shared by Cloudflare's account API and the public cloudflare-docs catalog. */
-export type CloudflareWorkModel = { id: string; label: string; family: string; api?: 'catalog' };
+export type CloudflareWorkModel = { id: string; label: string; family: string; api?: 'catalog'; supportsTools?: false };
 
 const families: Record<string, string> = {
     moonshotai: 'Kimi · Moonshot AI',
@@ -32,7 +32,7 @@ function supportsTools(schema: unknown, responses: boolean, inherited: Record<st
     return [node.anyOf, node.oneOf].some(branches => Array.isArray(branches) && branches.some(branch => supportsTools(branch, responses, props)));
 }
 
-export function catalogEntry(value: unknown, known?: CloudflareWorkModel): CloudflareWorkModel | null {
+export function catalogEntry(value: unknown, known?: CloudflareWorkModel, includeUnsupported = false): CloudflareWorkModel | null {
     const row = object(value);
     if (row.deprecated || row.private || (Array.isArray(row.tags) && row.tags.some(tag => /^deprecated$/i.test(String(tag))))) return null;
     const worker = typeof row.name === 'string' && row.name.startsWith('@cf/');
@@ -49,12 +49,28 @@ export function catalogEntry(value: unknown, known?: CloudflareWorkModel): Cloud
     if (Array.isArray(row.request_formats) && !supported) return null;
     const schema = object(row.schema).input;
     const toolProperty = properties.find(p => p.property_id === 'function_calling')?.value;
-    if (toolProperty === 'false' || object(row.metadata)['Function Calling'] === 'No') return null;
-    const declaresTools = worker ? toolProperty === 'true' : Array.isArray(row.tags) && row.tags.includes('Function Calling') && supported;
-    if (schema ? !supportsTools(schema, responses) : !known && !declaresTools) return null;
-    if (!schema && !task && !known) return null;
+    // Several Workers AI entries share a generic schema with a tools field even
+    // though the model does not advertise function calling.
+    const advertisesTools = toolProperty === 'true' || toolProperty === true || object(row.metadata)['Function Calling'] === 'Yes';
+    const incompatibleSchema = Boolean(schema && !supportsTools(schema, responses));
+    if (incompatibleSchema && !known) return null;
+    const noTools =
+        incompatibleSchema ||
+        toolProperty === 'false' ||
+        toolProperty === false ||
+        object(row.metadata)['Function Calling'] === 'No' ||
+        (worker && !advertisesTools && (properties.length > 0 || known?.supportsTools === false));
+    if (noTools && !includeUnsupported) return null;
+    const declaresTools = worker ? advertisesTools : Array.isArray(row.tags) && row.tags.includes('Function Calling') && supported;
+    if (!schema && !known && (!task || (!declaresTools && !noTools))) return null;
     const parts = id.split('/');
     const author = worker ? parts[2] : parts[0];
     const label = worker ? parts.slice(3).join('/') : typeof row.name === 'string' ? row.name : (known?.label ?? id);
-    return { id, label, family: families[author] ?? author, ...(!worker && author !== 'openai' ? { api: 'catalog' as const } : {}) };
+    return {
+        id,
+        label,
+        ...(noTools ? { supportsTools: false as const } : {}),
+        family: families[author] ?? author,
+        ...(!worker && author !== 'openai' ? { api: 'catalog' as const } : {}),
+    };
 }

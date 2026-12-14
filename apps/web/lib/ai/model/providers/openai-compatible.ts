@@ -1,5 +1,5 @@
 import { createOpenAI } from '@ai-sdk/openai';
-import { needsOpenAIResponses, normalizeOpenAIBaseURL } from '../openai-responses';
+import { needsOpenAIResponses, normalizeOpenAIBaseURL, normalizeReasoningRequest } from '../openai-responses';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 
 export type OpenAICompatibleProviderOptions = {
@@ -22,6 +22,7 @@ export function createOpenAICompatibleProvider(options: OpenAICompatibleProvider
         baseURL,
         name: options.name ?? 'openai-compatible',
         includeUsage: true,
+        transformRequestBody: normalizeReasoningRequest,
     });
 
     return {

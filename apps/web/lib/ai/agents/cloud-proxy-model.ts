@@ -1,6 +1,8 @@
 import 'server-only';
 
 import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4GenerateResult, LanguageModelV4StreamPart, LanguageModelV4StreamResult } from '@ai-sdk/provider';
+import { modelErrorDetails } from '../model-errors';
+import { cloudflareProxyOptions } from '../model/cloudflare-compat';
 import type { ModelRole } from '@/lib/ai/model/types';
 
 type DoryCloudProxyLanguageModelOptions = {
@@ -24,12 +26,22 @@ function withoutAbortSignal(options: LanguageModelV4CallOptions): Omit<LanguageM
     return rest;
 }
 
-function parseSseJsonStream<T>(stream: ReadableStream<Uint8Array>): ReadableStream<T> {
+function cloudError(value: unknown) {
+    const details = modelErrorDetails(value);
+    return Object.assign(new Error(details.message), details);
+}
+
+function parsePart(data: string): LanguageModelV4StreamPart {
+    const part = JSON.parse(data) as LanguageModelV4StreamPart;
+    return part.type === 'error' ? { ...part, error: cloudError(part.error) } : part;
+}
+
+function parseSseJsonStream(stream: ReadableStream<Uint8Array>) {
     const decoder = new TextDecoder();
     let buffer = '';
 
     return stream.pipeThrough(
-        new TransformStream<Uint8Array, T>({
+        new TransformStream<Uint8Array, LanguageModelV4StreamPart>({
             transform(chunk, controller) {
                 buffer += decoder.decode(chunk, { stream: true });
 
@@ -44,7 +56,7 @@ function parseSseJsonStream<T>(stream: ReadableStream<Uint8Array>): ReadableStre
                         if (!line.startsWith('data:')) continue;
                         const data = line.slice(5).trim();
                         if (!data || data === '[DONE]') continue;
-                        controller.enqueue(JSON.parse(data) as T);
+                        controller.enqueue(parsePart(data));
                     }
                 }
             },
@@ -57,7 +69,7 @@ function parseSseJsonStream<T>(stream: ReadableStream<Uint8Array>): ReadableStre
                     .filter(data => data && data !== '[DONE]');
 
                 for (const data of dataLines) {
-                    controller.enqueue(JSON.parse(data) as T);
+                    controller.enqueue(parsePart(data));
                 }
             },
         }),
@@ -68,7 +80,13 @@ async function assertOk(response: Response) {
     if (response.ok) return;
 
     const text = await response.text().catch(() => '');
-    throw new Error(text || `Cloud model request failed with ${response.status}`);
+    throw cloudError({
+        message: text || `Cloud model request failed with ${response.status}`,
+        responseBody: text,
+        statusCode: response.status,
+        code: response.headers.get('x-dory-model-error-code'),
+        responseHeaders: response.headers,
+    });
 }
 
 export function createDoryCloudProxyLanguageModel(options: DoryCloudProxyLanguageModelOptions): LanguageModelV4 {
@@ -79,14 +97,19 @@ export function createDoryCloudProxyLanguageModel(options: DoryCloudProxyLanguag
         const headers = new Headers(options.headers);
         headers.set('content-type', 'application/json');
 
+        const forwarded = withoutAbortSignal(callOptions);
         return fetch(path, {
             method: 'POST',
+            redirect: 'error',
             headers,
             body: JSON.stringify({
                 model: options.model ?? null,
                 workModelConfigId: options.workModelConfigId,
                 role: options.role ?? null,
-                callOptions: withoutAbortSignal(callOptions),
+                callOptions:
+                    (options.workModelConfigId === 'system/cloudflare' || options.workModelConfigId === 'system/cloudflare-gateway') && options.model
+                        ? cloudflareProxyOptions(options.model, forwarded)
+                        : forwarded,
             }),
             signal,
         });
@@ -106,8 +129,9 @@ export function createDoryCloudProxyLanguageModel(options: DoryCloudProxyLanguag
             const response = await post(streamUrl, callOptions, callOptions.abortSignal);
             await assertOk(response);
 
+            if (!response.body) throw new Error('Empty cloud model stream.');
             return {
-                stream: response.body ? parseSseJsonStream<LanguageModelV4StreamPart>(response.body) : new ReadableStream(),
+                stream: parseSseJsonStream(response.body),
                 response: {
                     headers: headersToObject(response.headers),
                 },

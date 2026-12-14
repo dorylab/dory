@@ -2,6 +2,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createAiGateway } from 'ai-gateway-provider';
 import { createOpenAI as createGatewayOpenAI } from 'ai-gateway-provider/providers/openai';
 import { createUnified } from 'ai-gateway-provider/providers/unified';
+import { normalizeGatewayBody } from '../cloudflare-compat';
 import { needsOpenAIResponses } from '../openai-responses';
 
 export type CloudflareGatewayOptions = {
@@ -73,7 +74,7 @@ export function createCloudflareGatewayProvider(options: CloudflareGatewayOption
         gateway,
         apiKey: token,
     });
-    const unified = createUnified();
+    const unified = createUnified({ transformRequestBody: normalizeGatewayBody });
     // Let AI Gateway supply upstream credentials and retain the configured gateway's billing and logs.
     const openai = createGatewayOpenAI({ baseURL: 'https://api.openai.com/v1' });
 
@@ -96,7 +97,7 @@ export function cloudflareCatalogChatModel(model: string, options: CloudflareGat
         includeUsage: true,
         transformRequestBody: body => {
             // Catalog models such as Kimi require their own sampling defaults.
-            const request = { ...body };
+            const request = normalizeGatewayBody(body);
             delete request.temperature;
             return request;
         },
