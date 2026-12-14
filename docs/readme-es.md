@@ -13,17 +13,45 @@
   <a href="https://sourceforge.net/projects/dorystudio/"><img src="https://b.sf-syn.com/badge_img/4073857/oss-users-love-us-white" alt="Distinción Users Love Us de SourceForge" width="125" /></a>
 </p>
 
-Pídele a un agente que consulte tu base de datos y prepare un informe con las definiciones de métricas de tu equipo. ¿Quieres comprobar una cifra? Abre el SQL y los resultados del gráfico, ajusta la consulta, vuelve a ejecutarla y actualiza el mismo informe.
+Usa Dory como cliente SQL para explorar bases de datos, ejecutar consultas y crear gráficos con los resultados. En Work también puedes pedirle a un agente de IA que prepare un informe con las definiciones de métricas de tu equipo.
 
 [🌐 Probar Dory en línea](https://app.getdory.dev/sign-in) · [💻 Descargar Dory Desktop](https://github.com/dorylab/dory/releases) · [📦 Primeros pasos](#primeros-pasos) · [🔗 Conectar Codex o Claude Code](#conectar-un-agente-externo) · [🏠 Alojamiento propio](https://www.getdory.dev/docs/deploy/self-hosting)
 
 Puedes probar Dory sin registrarte. En la pantalla de inicio de sesión, selecciona **Probar Dory sin una cuenta** (**Try Dory without an account** en inglés).
 
-## 🎯 ¿Qué dominios tuvieron más publicaciones distintas entre los diez primeros puestos de Hacker News?
+## ✨ SQL Client
 
-**Decide cómo contar las publicaciones.** Una publicación puede aparecer entre los diez primeros puestos en varias capturas del ranking. En el proyecto de ejemplo Hacker News Demo, la base de conocimiento indica que cada publicación cuenta una sola vez para su dominio. Con ese criterio, el agente sitúa a GitHub en primer lugar con 110 publicaciones en todo el período.
+Abre varias consultas en pestañas, revisa los resultados debajo del editor y guarda las que uses a menudo. En el mismo editor puedes abrir la consulta SQL que genera un gráfico de un informe.
 
-![Informe que clasifica los dominios de Hacker News por publicaciones distintas en los diez primeros puestos durante todo el período](../public/readme/hn-report.png)
+![Explorador de bases de datos, editor SQL con pestañas y resultados de una consulta en Dory](../public/actions.png)
+
+| Tarea | Qué puedes hacer en Dory |
+| --- | --- |
+| Explorar una base de datos | Examina tablas, columnas y otros objetos. Consulta las claves primarias y externas y las relaciones entre esquemas en el diagrama. |
+| Escribir consultas | Edita SQL en varias pestañas. Pide al asistente de IA que explique, reescriba o corrija una consulta teniendo en cuenta el esquema. |
+| Analizar resultados | Revisa varios conjuntos de resultados, busca y filtra filas, crea gráficos o exporta los datos. |
+| Reutilizar consultas | Consulta el historial de ejecución, guarda las consultas frecuentes y abre las pestañas SQL y los resultados que haya dejado el agente. |
+
+<details>
+<summary>Ver el diagrama del esquema y las herramientas de ClickHouse</summary>
+
+Puedes buscar tablas, filtrar por esquema, mostrar solo las columnas que son claves y exportar el diagrama en PNG o SVG.
+
+![Diagrama del esquema con las columnas y las relaciones entre tablas](../public/schema-graph.png)
+
+En ClickHouse puedes revisar consultas lentas, errores, latencia y volumen de consultas por unidad de tiempo. Filtra la actividad por usuario o base de datos y administra usuarios, roles y permisos en todo el clúster.
+
+![Panel de ClickHouse con la actividad de las consultas y su latencia](../public/monitor-overview.png)
+
+</details>
+
+## 🎯 Work → Base de conocimiento → Informe
+
+En **Work**, selecciona la fuente de datos de ejemplo **Hacker News Demo** y prueba esta pregunta.
+
+> ¿Qué cinco dominios tuvieron más publicaciones entre los diez primeros puestos de Hacker News durante todo el período? Prepara un informe con un gráfico de barras que muestre el número de publicaciones de cada dominio.
+
+El agente aplica el criterio de la base de conocimiento **Hacker News Rankings**. Una publicación puede figurar entre los diez primeros puestos en varias capturas de la clasificación, pero solo cuenta una vez para su dominio.
 
 <details>
 <summary>🧠 Ver el criterio de clasificación en la base de conocimiento del proyecto</summary>
@@ -32,11 +60,15 @@ Puedes probar Dory sin registrarte. En la pantalla de inicio de sesión, selecci
 
 </details>
 
-**¿Siguen en cabeza los mismos dominios en la última semana?** Abre el SQL del gráfico desde el informe y limita el intervalo a los últimos siete días del conjunto de datos. Conserva el criterio de recuento y vuelve a ejecutar la consulta para ver cuántas publicaciones tuvo cada dominio.
+En el informe de todo el período, GitHub ocupa el primer puesto con 110 publicaciones distintas y la BBC queda en quinto lugar.
+
+![Informe que clasifica los dominios de Hacker News por publicaciones distintas en los diez primeros puestos durante todo el período](../public/readme/hn-report.png)
+
+**¿Cambia la clasificación en la última semana?** En el informe, selecciona **Abrir SQL Workspace**. Limita la consulta del gráfico a los últimos siete días del conjunto de datos y vuelve a ejecutarla sin cambiar el criterio de recuento.
 
 ![Editor SQL con el filtro de los últimos siete días y la nueva clasificación por dominio](../public/readme/hn-sql.png)
 
-**Actualiza el informe con los nuevos resultados.** GitHub sigue en cabeza con 19 publicaciones. La BBC, quinta en el período completo, sube al segundo puesto en la última semana con 5 publicaciones. Así queda el gráfico en el mismo informe.
+Usa los nuevos resultados para reemplazar el gráfico del mismo informe. Selecciona **Actualizar informe** y comprueba que el resumen coincida con el gráfico antes de guardar. GitHub sigue en cabeza con 19 publicaciones y la BBC sube al segundo puesto con 5.
 
 ![Informe actualizado con GitHub en primer lugar y la BBC en segundo en los últimos siete días](../public/readme/hn-updated.png)
 
@@ -79,32 +111,6 @@ Ejecuta tu primera consulta en el espacio de trabajo SQL o elige una fuente de d
 | <img src="../apps/web/public/images/logos/sqlserver.svg" alt="" width="18" height="18" /> SQL Server | ✅ Compatible |
 | <img src="../apps/web/public/images/logos/oracle.svg" alt="" width="18" height="18" /> Oracle | ✅ Compatible |
 | <img src="../apps/web/public/images/logos/snowflake.svg" alt="" width="18" height="18" /> Snowflake | ✅ Compatible |
-
-## ✨ Un espacio de trabajo para el SQL de cada día
-
-Usa Dory como cliente SQL para explorar esquemas, escribir consultas y revisar resultados. Al abrir una consulta desde un informe, puedes seguir trabajando en el mismo editor.
-
-![Explorador de bases de datos, editor SQL con pestañas y resultados de una consulta en Dory](../public/actions.png)
-
-| Tarea | Qué puedes hacer en Dory |
-| --- | --- |
-| Explorar una base de datos | Examina tablas, columnas y otros objetos. Consulta las claves primarias y externas y las relaciones entre esquemas en el diagrama. |
-| Escribir consultas | Edita SQL en varias pestañas. Pide al asistente de IA que explique, reescriba o corrija una consulta teniendo en cuenta el esquema. |
-| Analizar resultados | Revisa varios conjuntos de resultados, busca y filtra filas, crea gráficos o exporta los datos. |
-| Reutilizar consultas | Consulta el historial de ejecución, guarda las consultas frecuentes y abre las pestañas SQL y los resultados que haya dejado el agente. |
-
-<details>
-<summary>Ver el diagrama del esquema y las herramientas de ClickHouse</summary>
-
-Puedes buscar tablas, filtrar por esquema, mostrar solo las columnas que son claves y exportar el diagrama en PNG o SVG.
-
-![Diagrama del esquema con las columnas y las relaciones entre tablas](../public/schema-graph.png)
-
-En ClickHouse puedes revisar consultas lentas, errores, latencia y volumen de consultas por unidad de tiempo. Filtra la actividad por usuario o base de datos y administra usuarios, roles y permisos en todo el clúster.
-
-![Panel de ClickHouse con la actividad de las consultas y su latencia](../public/monitor-overview.png)
-
-</details>
 
 <a name="conectar-un-agente-externo"></a>
 
