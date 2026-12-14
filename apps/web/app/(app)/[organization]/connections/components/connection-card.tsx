@@ -174,7 +174,7 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
                 </div>
             )}
 
-            <div className="grid min-h-6 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
+            <div className="grid min-h-6 grid-cols-[2.25rem_minmax(0,1fr)] items-center gap-x-1">
                 <Server className="mx-auto h-3.5 w-3.5 text-muted-foreground" />
                 <OverflowTooltip text={locationLabel} className="block min-w-0 max-w-full truncate text-sm text-muted-foreground" />
             </div>

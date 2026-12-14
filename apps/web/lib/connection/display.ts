@@ -1,5 +1,5 @@
 import type { ConnectionListItem } from '@dory/shared/types/connections';
-import { isDemoSqliteConnectionPath } from '@/lib/demo/connection-path';
+import { DEMO_DUCKDB_FILENAME, HACKER_NEWS_CONNECTION_PATH, HACKER_NEWS_FILENAME, isDemoDuckDbConnectionPath, isDemoSqliteConnectionPath } from '@/lib/demo/connection-path';
 
 function parseConnectionOptions(raw: unknown): Record<string, unknown> {
     if (!raw) return {};
@@ -67,6 +67,15 @@ export function getConnectionLocationLabel(connection?: ConnectionListItem['conn
         if (options.managedBy === 'local-files' && options.mode === 'localFilesDataset' && typeof options.sourcePath === 'string') {
             return options.sourcePath;
         }
+        if (options.mode === 'motherduck') {
+            const database = connection.database?.trim().replace(/^md:/i, '').split(/[?#]/, 1)[0];
+            return database ? `md:${database}` : 'MotherDuck';
+        }
+
+        const path = connection.path?.trim();
+        if (path === HACKER_NEWS_CONNECTION_PATH) return `Built-in ${HACKER_NEWS_FILENAME}`;
+        if (isDemoDuckDbConnectionPath(path)) return `Built-in ${DEMO_DUCKDB_FILENAME}`;
+        if (path) return path;
     }
 
     if (connection.type === 'sqlite') {
