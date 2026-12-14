@@ -1,6 +1,6 @@
 import { and, eq, isNull, or, inArray } from 'drizzle-orm';
 import type { PostgresDBClient } from '@dory/shared';
-import { isBuiltinRole } from '@dory/shared/types/organization';
+import { isBuiltinRole, validCustomGrants, type OrganizationGrants } from '@dory/shared/types/organization';
 import type { SourceDirectory, SourcePolicy } from '@dory/shared/types/source-scope';
 import { connections, organizationMembers, organizationRole, organizations, roleSourcePolicies, sourceAccessTags, sourceTagAssignments } from '../../schemas';
 
@@ -31,7 +31,7 @@ export async function sourceDirectory(db: Reader, organizationId: string): Promi
 }
 
 export type ScopeChange =
-    | { action: 'policy'; role: string; policy: SourcePolicy }
+    | { action: 'policy'; role: string; roleId?: string; permission?: OrganizationGrants; policy: SourcePolicy }
     | { action: 'createTag'; name: string }
     | { action: 'deleteTag'; id: string }
     | { action: 'assignTags'; connectionId: string; tagIds: string[] };
@@ -68,13 +68,22 @@ export async function changeSourceAccess(db: PostgresDBClient, organizationId: s
             case 'policy': {
                 const { role, policy } = change;
                 if (role === 'owner' || role === 'admin') throw new SourceAccessError('This role has full access.');
+                if (change.permission !== undefined && (isBuiltinRole(role) || !validCustomGrants(change.permission))) {
+                    throw new SourceAccessError('Invalid custom role permissions.');
+                }
                 if (!isBuiltinRole(role)) {
                     const [custom] = await tx
                         .select({ id: organizationRole.id })
                         .from(organizationRole)
                         .where(and(eq(organizationRole.role, role), eq(organizationRole.organizationId, organizationId)))
                         .for('share');
-                    if (!custom) throw new SourceAccessError('Unknown role.');
+                    if (!custom || (change.roleId && change.roleId !== custom.id)) throw new SourceAccessError('Unknown role.', 409);
+                    if (change.permission !== undefined) {
+                        await tx
+                            .update(organizationRole)
+                            .set({ permission: JSON.stringify(change.permission), updatedAt: new Date() })
+                            .where(eq(organizationRole.id, custom.id));
+                    }
                 }
                 if (policy.mode === 'rules' && policy.rules.some(r => r.connectionIds.some(id => !sourceIds.has(id)) || r.tagIds.some(id => !tagIds.has(id)))) {
                     throw new SourceAccessError('Unknown data source or tag.');

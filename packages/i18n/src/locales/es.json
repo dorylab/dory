@@ -1,5 +1,9 @@
 {
     "SourceAccess": {
+        "scope": "Alcance de las fuentes de datos",
+        "noGrants": "Sin accesos",
+        "grantCount": "{count, plural, one {# acceso} other {# accesos}}",
+        "createdScopeError": "El rol se ha creado. No se pudieron confirmar sus accesos a fuentes de datos. Revisa el alcance y vuelve a guardar.",
         "title": "Acceso a fuentes de datos",
         "all": "Todas las fuentes de datos",
         "allHelp": "Concede acceso de lectura y escritura a todas las fuentes actuales y futuras.",
@@ -27,7 +31,6 @@
         "noMatches": "No hay fuentes de datos accesibles.",
         "remove": "Quitar acceso",
         "save": "Guardar cambios",
-        "saveError": "No se pudieron guardar los accesos. Actualiza la página y vuelve a intentarlo.",
         "loadError": "No se pudo cargar el acceso a las fuentes de datos. Vuelve a intentarlo.",
         "limit": "La selección supera el límite de 100 reglas almacenadas. Redúcela antes de guardar.",
         "missing": "Objeto eliminado ({id})"

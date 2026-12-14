@@ -21,7 +21,7 @@ const list = withUserHandler(async ({ req, session, db, userId }) => {
         ...Object.entries(builtinGrants).map(([role, permission]) => ({ role, permission: permission as OrganizationGrants, builtin: true })),
         ...custom.flatMap(row => {
             const permission: unknown = JSON.parse(row.permission);
-            return validCustomGrants(permission) ? [{ role: row.role, permission, builtin: false }] : [];
+            return validCustomGrants(permission) ? [{ id: row.id, role: row.role, permission, builtin: false }] : [];
         }),
     ];
     return Response.json(

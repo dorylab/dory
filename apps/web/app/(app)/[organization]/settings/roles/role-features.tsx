@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { Database, SquareTerminal, Bot, FileChartColumn, BrainCircuit, Import, Download } from 'lucide-react';
 import { Checkbox } from '@/registry/new-york-v4/ui/checkbox';
 import { useTranslations } from 'next-intl';
 import { hasCapability, type OrganizationGrants, type OrganizationPermissionMap } from '@dory/shared/types/organization';
@@ -16,7 +17,18 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { Switch } from '@/registry/new-york-v4/ui/switch';
 
+const featureIcons = new Map([
+    ['Sources', Database],
+    ['SQL', SquareTerminal],
+    ['Work', Bot],
+    ['Reports', FileChartColumn],
+    ['Knowledge', BrainCircuit],
+    ['Import', Import],
+    ['Export', Download],
+]);
+
 type Props = {
+    sourceAccess?: ReactNode;
     grants: OrganizationGrants;
     permissions: OrganizationPermissionMap;
     onChange: (grants: OrganizationGrants) => void;
@@ -25,12 +37,13 @@ type Props = {
     busy: boolean;
 };
 
-export function RoleFeatures({ grants, permissions, onChange, readOnly, builtin, busy }: Props) {
+export function RoleFeatures({ grants, permissions, onChange, readOnly, builtin, busy, sourceAccess }: Props) {
     const t = useTranslations('OrganizationSettings.Management');
     const [fineTune, setFineTune] = useState<string | null>(null);
     function row(feature: RoleFeature) {
         const label = t('Features.' + feature.label);
         const value = selectedLevel(feature, grants);
+        const Icon = featureIcons.get(feature.label);
         const caps = featureCapabilities(feature);
         const details = caps
             .filter(cap => includesGrant(grants, cap))
@@ -41,7 +54,10 @@ export function RoleFeatures({ grants, permissions, onChange, readOnly, builtin,
             .join(', ');
         return (
             <div key={feature.label} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
-                <span className="font-medium">{label}</span>
+                <span className="flex items-center gap-2 font-medium">
+                    {Icon && <Icon aria-hidden="true" className="size-4 text-muted-foreground" />}
+                    {label}
+                </span>
                 {readOnly ? (
                     <span className="max-w-full text-muted-foreground">{value === 'Custom' ? details : t('Features.' + value)}</span>
                 ) : feature.levels[0].label === 'Allowed' ? (
@@ -74,6 +90,7 @@ export function RoleFeatures({ grants, permissions, onChange, readOnly, builtin,
                         </SelectContent>
                     </Select>
                 )}
+                {feature.label === 'Sources' && sourceAccess}
                 {!readOnly && (value === 'Custom' || fineTune === feature.label) && (
                     <div role="group" aria-label={label} className="grid w-full gap-2 rounded-md bg-muted/50 p-3 sm:grid-cols-2">
                         {caps.map(cap => {
