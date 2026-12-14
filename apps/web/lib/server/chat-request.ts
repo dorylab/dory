@@ -900,10 +900,10 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
                     const progressStopped = turn?.requestId === requestId && turn.progressStopped === true;
                     completionMetadata = buildChatCompletionMetadata({
                         message: event.responseMessage,
-                        finishReason: event.finishReason,
+                        finishReason: event.outcome?.status === 'failed' ? 'error' : event.finishReason,
                         responseError,
                         progressError: progressStopped ? translateApi('Api.Chat.Errors.AnalysisInterrupted', undefined, locale) : null,
-                        isAborted: event.isAborted,
+                        isAborted: event.isAborted || event.outcome?.status === 'aborted',
                     });
                     if (work && isLocalAiAgentProvider(execution.providerKey)) {
                         const saved = (await db.works.listChatResponses({ organizationId, userId, workId: work.workId })).find(
@@ -952,8 +952,8 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
                     const completion = summarizeChatCompletion({
                         message: event.responseMessage,
                         actions: checkpoint?.actions ?? persistedCheckpoint?.actions ?? [],
-                        aborted: event.isAborted,
-                        error: completionMetadata.responseError,
+                        aborted: completionMetadata.responseStatus === 'aborted',
+                        failed: completionMetadata.responseStatus === 'failed',
                         chartRequired: requireChart || /(?:加|补|生成|创建|绘制).{0,16}图|(?:add|create|draw).{0,30}chart/i.test(currentUserText),
                         report:
                             reports?.required() || requireReportUpdate || contextInput.outputIntent === 'report'
@@ -1008,7 +1008,7 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
                     await chatRun?.fail();
                 } finally {
                     if (reportCompletionError) await chatRun?.fail();
-                    await chatRun?.finish(event).catch(error => console.error('[chat] failed to finish Agent Run', error));
+                    await chatRun?.finish(event, completionMetadata?.completion).catch(error => console.error('[chat] failed to finish Agent Run', error));
                 }
             },
             onError: error => {

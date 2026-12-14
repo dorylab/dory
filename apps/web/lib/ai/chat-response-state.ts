@@ -77,6 +77,7 @@ export function summarizeChatCompletion(input: {
     actions: CheckpointAction[];
     aborted: boolean;
     error?: string | null;
+    failed?: boolean;
     report?: ChatCompletion['report'];
     chartRequired?: boolean;
 }): ChatCompletion {
@@ -112,7 +113,7 @@ export function summarizeChatCompletion(input: {
         .map(action => action.failure?.code ?? 'TOOL_FAILED');
     if (input.report && !input.report.saved) unfinished.push('REPORT_NOT_SAVED');
     if (input.chartRequired && !input.report?.saved && !completed.includes('chartBuilder')) unfinished.push('CHART_NOT_CREATED');
-    if (input.error) unfinished.push('EXECUTION_INTERRUPTED');
+    if (input.failed || input.error) unfinished.push('EXECUTION_INTERRUPTED');
     const hasContent = input.message.parts.some(part => part.type === 'text' && part.text.trim()) || completed.length > 0 || input.report?.saved;
     const status = input.aborted ? 'aborted' : unfinished.length ? (hasContent ? 'partial' : 'failed') : hasContent ? 'completed' : 'failed';
     return { status, completed, unfinished: [...new Set(unfinished)], report: input.report, canContinue: status !== 'completed' && !unfinished.includes('ACCESS_DENIED') };

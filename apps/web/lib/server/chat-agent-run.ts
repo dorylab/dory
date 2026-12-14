@@ -1,4 +1,5 @@
 import type { DBService } from '@dory/database';
+import type { ChatCompletion } from '@dory/shared/types/chat-completion';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 
 type ChatRunEnd = {
@@ -32,14 +33,14 @@ export function createChatAgentRunLifecycle(options: {
     let finishPromise: Promise<void> | undefined;
     let hasError = false;
 
-    const finish = (event: ChatRunEnd): Promise<void> => {
+    const finish = (event: ChatRunEnd, completion?: ChatCompletion): Promise<void> => {
         if (finishPromise) return finishPromise;
         if (!workPromise) return Promise.resolve();
 
         const outcome =
-            event.isAborted || options.signal.aborted || event.outcome?.status === 'aborted'
+            event.isAborted || options.signal.aborted || event.outcome?.status === 'aborted' || completion?.status === 'aborted'
                 ? 'aborted'
-                : hasError || event.outcome?.status === 'failed' || event.finishReason === 'error'
+                : hasError || completion?.status === 'failed' || event.outcome?.status === 'failed' || event.finishReason === 'error'
                   ? 'failed'
                   : event.outcome?.status === 'completed' || (event.finishReason && event.finishReason !== 'unknown' && event.finishReason !== 'other')
                     ? 'completed'
