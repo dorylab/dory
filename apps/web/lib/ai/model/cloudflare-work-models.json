@@ -286,6 +286,11 @@
         "family": "OpenAI"
     },
     {
+        "id": "openai/gpt-6.3-astra",
+        "label": "GPT-6.3 Astra",
+        "family": "OpenAI"
+    },
+    {
         "id": "openai/o3",
         "label": "o3",
         "family": "OpenAI"
