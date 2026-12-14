@@ -9,7 +9,7 @@ export function useColumns(scopedConnectionId?: string) {
     const [columnsCache, setColumnsCache] = useAtom(columnsCacheAtom);
     const currentConnection = useAtomValue(currentConnectionAtom);
 
-    const refresh = async (database: string, table: string) => {
+    const refresh = async (database: string, table: string, force = false) => {
         const connectionId = scopedConnectionId ?? currentConnection?.connection?.id;
         if (!connectionId) {
             return;
@@ -25,7 +25,7 @@ export function useColumns(scopedConnectionId?: string) {
 
         const cacheKey = buildColumnCacheKey(connectionId, database, table);
         const cachedColumns = cacheKey ? (columnsCache[cacheKey]?.columns ?? null) : null;
-        if (cachedColumns) {
+        if (cachedColumns && !force) {
             setTableColumns(cachedColumns);
             return cachedColumns;
         }

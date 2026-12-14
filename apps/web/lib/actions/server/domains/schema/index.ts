@@ -1,3 +1,4 @@
+import { schemaDescribeColumnFieldsAction } from './describe-column-fields';
 import { schemaListDatabasesAction } from './list-databases';
 import { schemaListTablesAction } from './list-tables';
 import { schemaListSchemasAction } from './list-schemas';
@@ -27,6 +28,7 @@ export const schemaActions = [
     schemaListSequencesAction,
     schemaListExtensionsAction,
     schemaDescribeTableAction,
+    schemaDescribeColumnFieldsAction,
     schemaSearchAction,
     schemaGetDatabaseSummaryAction,
     schemaGetMonitoringSummaryAction,

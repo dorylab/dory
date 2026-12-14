@@ -111,7 +111,7 @@ async function preview(datasource: SnowflakeDatasource, database: string, table:
             : countResult;
     const params = [...previewParams, limit, offset];
     const result = await datasource.queryWithContext<Record<string, unknown>>(
-        `SELECT * FROM ${qualifiedName}${previewClauses.whereSql}${previewClauses.orderBySql} LIMIT ? OFFSET ?`,
+        `SELECT ${buildTableProjection(options?.columns ?? [], quoteSnowflakeIdentifier)} FROM ${qualifiedName}${previewClauses.whereSql}${previewClauses.orderBySql} LIMIT ? OFFSET ?`,
         {
             database: target.database,
             params,

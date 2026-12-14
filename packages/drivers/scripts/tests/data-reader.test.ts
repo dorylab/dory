@@ -120,6 +120,36 @@ for (const driverType of ['postgres', 'neon', 'supabase', 'mysql', 'mariadb', 's
     });
 }
 
+test('sample previews select only the requested column without a count', async t => {
+    const { datasource } = await sqliteFixture(t);
+    const result = await datasource.readTable({ database: 'main', table: 'orders', columns: ['status'], options: { countMode: 'none', limit: 2 } });
+    const page = await collectSerializableDataPage(result.stream, 50);
+    assert.deepEqual(page.rows, [{ status: 'paid' }, { status: 'paid' }]);
+    assert.equal(result.totalRows, null);
+});
+
+for (const [driverType, type] of [
+    ['snowflake', 'VARIANT'],
+    ['clickhouse', 'Variant(Array(Float64), String, UInt64)'],
+]) {
+    test(driverType + ' retains VARIANT metadata and heterogeneous cursor values', async () => {
+        const stream = await dataStreamFromDriverRows(
+            {
+                columns: [{ name: 'value', type }],
+                rows: [[{ nested: { id: 1 } }], [[1, 2]], ['a string'], [false], [42], [null]],
+                rowCount: 6,
+            },
+            { source: 'variant-test', metadata: { driverType } },
+        );
+        const page = await collectSerializableDataPage(stream, 50);
+        assert.equal(page.columns[0].databaseType, type);
+        assert.deepEqual(
+            page.rows.map(row => row.value),
+            ['{"nested":{"id":1}}', '[1,2]', 'a string', 'false', '42', null],
+        );
+    });
+}
+
 async function sqliteFixture(t: test.TestContext) {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'dory-data-reader-'));
     const filePath = path.join(dir, 'data.sqlite');

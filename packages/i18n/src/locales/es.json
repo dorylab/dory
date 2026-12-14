@@ -463,6 +463,13 @@
         "Metadata": "Metadatos"
     },
     "SQLConsoleSidebar": {
+        "Sampling": "Muestreando…",
+        "No access": "Sin permiso para leer datos",
+        "Retry fields": "Error al cargar campos. Reintentar",
+        "Sample rows": "Inferido de una muestra de {count} filas",
+        "Sampled": "Muestra",
+        "Truncated": "Resultados parciales",
+        "Empty fields": "No se encontraron campos anidados",
         "Select database": "Seleccionar base de datos",
         "Select schema": "Seleccionar esquema",
         "Search databases": "Buscar bases de datos...",
@@ -2265,6 +2272,7 @@
             "Display": {
                 "Title": "Mostrar como",
                 "auto": "Automático",
+                "variant": "VARIANT",
                 "raw": "Texto original",
                 "vector": "Vector",
                 "image": "Imagen",

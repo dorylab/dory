@@ -467,6 +467,13 @@
         "Metadata": "元数据"
     },
     "SQLConsoleSidebar": {
+        "Sampling": "正在采样…",
+        "No access": "无数据读取权限",
+        "Retry fields": "字段加载失败，点击重试",
+        "Sample rows": "根据 {count} 行样本推断",
+        "Sampled": "采样",
+        "Truncated": "仅显示部分字段",
+        "Empty fields": "未发现嵌套字段",
         "Select database": "选择数据库",
         "Select schema": "选择模式",
         "Search databases": "搜索数据库...",
@@ -2269,6 +2276,7 @@
             "Display": {
                 "Title": "显示为",
                 "auto": "自动识别",
+                "variant": "VARIANT",
                 "raw": "原文",
                 "vector": "向量",
                 "image": "图片",

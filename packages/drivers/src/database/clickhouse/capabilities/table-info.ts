@@ -243,7 +243,7 @@ async function getTablePreview(datasource: ClickhouseDatasource, database: strin
               })
             : countResult;
     const result = await datasource.queryWithContext<Record<string, unknown>>(
-        `SELECT * FROM {db:Identifier}.{tbl:Identifier}${preview.whereSql}${preview.orderBySql} LIMIT {limit:UInt64} OFFSET {offset:UInt64}`,
+        `SELECT ${buildTableProjection(options?.columns ?? [], quoteClickhouseIdentifier)} FROM {db:Identifier}.{tbl:Identifier}${preview.whereSql}${preview.orderBySql} LIMIT {limit:UInt64} OFFSET {offset:UInt64}`,
         {
             database,
             params: {

@@ -463,6 +463,13 @@
         "Metadata": "メタデータ"
     },
     "SQLConsoleSidebar": {
+        "Sampling": "サンプリング中…",
+        "No access": "データの読み取り権限がありません",
+        "Retry fields": "読み込みに失敗しました。再試行",
+        "Sample rows": "{count} 行のサンプルから推定",
+        "Sampled": "サンプル",
+        "Truncated": "一部のみ表示",
+        "Empty fields": "ネストしたフィールドがありません",
         "Select database": "データベースを選択",
         "Select schema": "スキーマを選択",
         "Search databases": "データベースを検索...",
@@ -2265,6 +2272,7 @@
             "Display": {
                 "Title": "表示形式",
                 "auto": "自動",
+                "variant": "VARIANT",
                 "raw": "元のテキスト",
                 "vector": "ベクトル",
                 "image": "画像",

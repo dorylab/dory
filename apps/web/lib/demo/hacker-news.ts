@@ -4,10 +4,11 @@ import { HACKER_NEWS_CONNECTION_PATH } from './connection-path';
 const schemaDocument = 'Dataset and tables.md';
 const metricsDocument = 'Ranking metrics and top-ten appearances.md';
 
+const variantDocument = 'VARIANT samples.md';
 const multimodalDocument = 'Multimodal samples.md';
 
 export const hackerNewsDemo: DemoDataset = {
-    version: 2,
+    version: 3,
     path: HACKER_NEWS_CONNECTION_PATH,
     name: 'Hacker News Demo',
     description: 'Explore post rankings, top-ten appearances, and domains across 720 Hacker News snapshots from June 21 through July 21, 2026.',
@@ -53,6 +54,13 @@ Use MAX(snapshot_at) from the rankings table to find the latest snapshot in the 
 The main.multimodal_samples table contains 12 synthetic landscapes. Each row pairs a 32-dimensional vector (embedding) with a PNG image (photo), a WAV tone (tone), a WebM video (clip), JSON metadata (metadata), Markdown notes (notes) and a small binary file (payload). All media are embedded and work offline.
 
 Run the verified query "Explore multimodal data" and click a cell to inspect its contents. Use the column's Display as menu to switch between previews and raw values. These samples are independent of the Hacker News data.`,
+        },
+        {
+            sinceVersion: 3,
+            fileName: variantDocument,
+            contentText: `# VARIANT samples
+
+Run "Explore VARIANT data" to see how main.variant_samples stores different types in the same value column. Its 12 examples include nested objects, a list of colors, a vector, embedded media, Markdown, numbers, a boolean, binary data and a null. Expand value in the sidebar to see fields inferred from a sample of rows.`,
         },
     ],
     queries: [
@@ -103,6 +111,17 @@ LIMIT 10;`,
             sql: `-- Explore vectors, images, audio, video, JSON, Markdown and binary files.
 -- Click a cell to open its preview.
 SELECT * FROM main.multimodal_samples;`,
+        },
+        {
+            sinceVersion: 3,
+            title: 'Explore VARIANT data',
+            question: 'How can I inspect different types in a single VARIANT column?',
+            documents: [variantDocument],
+            sql: `-- Explore different data types in a single VARIANT column.
+-- Expand the value column in the sidebar to discover nested fields.
+SELECT id, name, value
+FROM main.variant_samples
+ORDER BY id;`,
         },
     ],
 };

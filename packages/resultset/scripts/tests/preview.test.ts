@@ -175,12 +175,15 @@ try {
         assert.deepEqual(readRows[0], { id: '1', name: 'Ada', active: true, amount: 12.5 });
         assert.deepEqual(readRows[1], { id: '2', name: 'Grace', active: false, amount: null });
 
-        const sample = await connection.runAndReadAll("SELECT [3,4,0]::FLOAT[3] AS embedding, {'id': 1, 'name': 'Ada'} AS info, from_hex('0089FF5C00') AS bytes");
+        const sample = await connection.runAndReadAll(
+            "SELECT [3,4,0]::FLOAT[3] AS embedding, {'id': 1, 'name': 'Ada'} AS info, from_hex('0089FF5C00') AS bytes, {'a':true}::VARIANT::JSON::VARCHAR as mixed_value",
+        );
         const columns = sample.columnNames().map((name, index) => ({ name, type: sample.columnTypes()[index]!.toString() }));
+        columns[3]!.type = 'VARIANT';
         const page = (reader: typeof sample) =>
             collectSerializableDataPage(rowDataStream({ columns, rows: reader.convertRows(duckDbResultValue), metadata: { source: 'test' } }), 1);
         const first = await page(sample);
-        assert.deepEqual(first.rows[0], { embedding: '[3,4,0]', info: '{"id":1,"name":"Ada"}', bytes: 'AIn/XAA=' });
+        assert.deepEqual(first.rows[0], { embedding: '[3,4,0]', info: '{"id":1,"name":"Ada"}', bytes: 'AIn/XAA=', mixed_value: '{"a":true}' });
         const roundTrip = await writer.write({
             artifactId: 'mixed',
             dataStream: rowDataStream({ columns, rows: sample.convertRows(duckDbResultValue), metadata: { source: 'test' } }),

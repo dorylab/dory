@@ -15,6 +15,22 @@ async function demoWorkspace(page: Page) {
     return { action, connections };
 }
 
+async function captureResultId(page: Page) {
+    let resultId: string | undefined;
+    await page.route('**/api/sql-console/query/stream', async route => {
+        const response = await route.fetch();
+        const body = await response.text();
+        const events = body
+            .trim()
+            .split('\n')
+            .map(line => JSON.parse(line));
+        const payload = events.find(event => event.type === 'session-finished')?.payload;
+        resultId = payload?.queryResultSets?.[0]?.resultSetId;
+        await route.fulfill({ response, body });
+    });
+    return () => resultId;
+}
+
 test('DuckDB multimodal cells preserve bytes, controls, display preferences and external media consent', async ({ page }) => {
     test.setTimeout(180000);
     await page.emulateMedia({ colorScheme: 'light' });
@@ -34,18 +50,7 @@ test('DuckDB multimodal cells preserve bytes, controls, display preferences and 
         requests.push(route.request().url());
         return route.fulfill({ status: 404 });
     });
-    let resultId: string | undefined;
-    await page.route('**/api/sql-console/query/stream', async route => {
-        const response = await route.fetch();
-        const body = await response.text();
-        const events = body
-            .trim()
-            .split('\n')
-            .map(line => JSON.parse(line));
-        const payload = events.find(event => event.type === 'session-finished')?.payload;
-        resultId = payload?.queryResultSets?.[0]?.resultSetId;
-        await route.fulfill({ response, body });
-    });
+    const getResultId = await captureResultId(page);
     try {
         await page.addInitScript(({ connectionId, tabId }) => localStorage.setItem('sqlconsole:activeTabId:' + connectionId, tabId), { connectionId, tabId });
         await page.goto('/');
@@ -108,6 +113,7 @@ test('DuckDB multimodal cells preserve bytes, controls, display preferences and 
         await menu.click();
         await page.getByRole('menuitemradio', { name: 'Auto' }).click();
         await expect(cell('embedding')).toContainText('8D');
+        const resultId = getResultId();
         expect(resultId).toBeTruthy();
         await page.emulateMedia({ colorScheme: 'dark' });
         await page.evaluate(() => localStorage.setItem('theme', 'dark'));
@@ -197,6 +203,72 @@ test('bundled multimodal samples render in English and long chart titles stay in
                 })
                 .toBeLessThanOrEqual(bounds.x + bounds.width + 1);
         }
+    } finally {
+        await action('tab.delete', { connectionId, tabId });
+    }
+});
+
+test('DuckDB VARIANT renders per cell and samples only expanded sidebar columns', async ({ page }) => {
+    test.setTimeout(155000);
+    await page.setViewportSize({ width: 1750, height: 1400 });
+    const { action, connections } = await demoWorkspace(page);
+    const connectionId = connections.find((entry: { connection: { type: string } }) => entry.connection.type === 'duckdb').connection.id;
+    const { tabId } = await action('tab.create', { connectionId, content: 'SELECT id, name, value FROM main.variant_samples ORDER BY id;' });
+    const samples: string[] = [];
+    const getResultId = await captureResultId(page);
+    page.on('request', req => {
+        if (!req.url().endsWith('/api/actions/execute')) return;
+        const body = req.postDataJSON();
+        if (body.actionId === 'schema.describeColumnFields') samples.push(body.input.column);
+    });
+    try {
+        await page.addInitScript(({ connectionId, tabId }) => localStorage.setItem('sqlconsole:activeTabId:' + connectionId, tabId), { connectionId, tabId });
+        await page.goto('/');
+        const org = new URL(page.url()).pathname.split('/')[1];
+        await page.goto('/' + org + '/' + connectionId + '/sql-console');
+        await page.getByTestId('run-query').click();
+        const grid = page.getByTestId('vtable-surface').filter({ visible: true });
+        const cell = (row: number) => grid.locator('[data-cell="' + row + '@@value"]');
+        await expect(cell(0).locator('[data-renderer]')).toHaveAttribute('data-renderer', 'json', { timeout: 35000 });
+        for (const [i, kind] of ['json', 'json', 'json', 'vector', 'image', 'audio', 'video', 'markdown', 'variant', 'variant', 'binary', 'variant'].entries()) {
+            await expect(cell(i).locator('[data-renderer]')).toHaveAttribute('data-renderer', kind);
+        }
+        await expect(cell(8)).toHaveText('0.97');
+        await expect(cell(11)).toHaveText('NULL');
+        await cell(1).getByRole('button').click();
+        const panel = page.getByTestId('cell-inspector-panel');
+        await expect(panel).toContainText('VARIANT → OBJECT');
+        await panel.getByRole('button', { name: 'Close', exact: true }).click();
+        const tree = page.getByTestId('sql-source-sidebar');
+        await tree.getByRole('button', { name: /Expand variant_samples/ }).click();
+        const value = tree.locator('[data-column-field="value"]');
+        const toggle = value.getByRole('button', { name: /value.*VARIANT/i });
+        await expect(toggle).toBeVisible();
+        expect(samples).toEqual([]);
+        await toggle.click();
+        await expect(value).toContainText('Sampled · 12');
+        await value.getByRole('button', { name: /attributes/i }).click();
+        await expect(value).toContainText('score');
+        await expect(value).toContainText('BOOLEAN');
+        await expect(value).not.toContainText('Tide');
+        await toggle.click();
+        await toggle.click();
+        await expect(value).toContainText('Sampled · 12');
+        expect(samples).toEqual(['value']);
+        await tree.getByRole('button', { name: /Expand multimodal_samples/ }).click();
+        const meta = tree.locator('[data-column-field="metadata"]');
+        await meta.getByRole('button', { name: /metadata/i }).click();
+        await expect(meta).toContainText('palette');
+        expect(samples).toEqual(['value', 'metadata']);
+        await tree.getByRole('button', { name: /Insert SELECT for variant_samples/i }).click();
+        await expect(cell(3).locator('polyline')).toBeVisible();
+        await expect(cell(5).locator('[data-renderer="audio"]')).toBeVisible();
+        const resultId = getResultId();
+        expect(resultId).toBeTruthy();
+        await page.goto('/' + org + '/artifacts/artifact_' + resultId);
+        await expect(cell(1).locator('[data-renderer="json"]')).toBeVisible();
+        await expect(cell(3)).toContainText('32D');
+        await expect(cell(9).locator('[data-renderer="variant"]')).toHaveText('true');
     } finally {
         await action('tab.delete', { connectionId, tabId });
     }
