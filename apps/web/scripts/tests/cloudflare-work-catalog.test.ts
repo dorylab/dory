@@ -26,6 +26,18 @@ test('filters incompatible schemas, private models, and retired entries', () => 
     }
 });
 
+test('GPT-6 Responses models are eligible only when the catalog supports tools and streaming', () => {
+    const entry = {
+        ...model,
+        model_id: 'openai/gpt-6.3-astra',
+        request_formats: ['responses'],
+        schema: { input: { properties: { input: {}, tools: {}, stream: {} } } },
+    };
+    assert.equal(catalogEntry(entry)?.id, entry.model_id);
+    assert.equal(catalogEntry({ ...entry, model_id: 'other/gpt-6.3-astra' }), null);
+    assert.equal(catalogEntry({ ...entry, schema: { input: { properties: { input: {}, stream: {} } } } }), null);
+});
+
 test('reads live account pages and excludes snapshot models absent from an authoritative result', async t => {
     const calls = t.mock.method(globalThis, 'fetch', async (input: URL | string) => {
         const url = new URL(input);

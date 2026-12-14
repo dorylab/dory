@@ -1,3 +1,5 @@
+import { createOpenAI } from '@ai-sdk/openai';
+import { needsOpenAIResponses, normalizeOpenAIBaseURL } from '../openai-responses';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 
 export type OpenAICompatibleProviderOptions = {
@@ -6,11 +8,6 @@ export type OpenAICompatibleProviderOptions = {
     name?: string;
 };
 
-function normalizeBaseURL(baseURL: string) {
-    const trimmed = baseURL.trim().replace(/\/+$/, '');
-    return trimmed.replace(/\/chat\/completions$/i, '');
-}
-
 export function createOpenAICompatibleProvider(options: OpenAICompatibleProviderOptions = {}) {
     const apiKey = options.apiKey === undefined ? process.env.DORY_AI_API_KEY : options.apiKey;
 
@@ -18,7 +15,7 @@ export function createOpenAICompatibleProvider(options: OpenAICompatibleProvider
     if (!rawBaseURL) {
         throw new Error('DORY_AI_URL is required');
     }
-    const baseURL = normalizeBaseURL(rawBaseURL);
+    const baseURL = normalizeOpenAIBaseURL(rawBaseURL);
 
     const provider = createOpenAICompatible({
         apiKey: apiKey || 'not-needed',
@@ -28,6 +25,10 @@ export function createOpenAICompatibleProvider(options: OpenAICompatibleProvider
     });
 
     return {
-        chatModel: (modelName: string) => provider.chatModel(modelName),
+        chatModel: (modelName: string) => {
+            if (!needsOpenAIResponses(modelName)) return provider.chatModel(modelName);
+            // Compatible gateways (including OpenRouter) expect the original, possibly qualified ID.
+            return createOpenAI({ apiKey: apiKey || 'not-needed', baseURL }).responses(modelName);
+        },
     };
 }
