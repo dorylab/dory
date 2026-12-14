@@ -1,6 +1,8 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createAiGateway } from 'ai-gateway-provider';
+import { createOpenAI as createGatewayOpenAI } from 'ai-gateway-provider/providers/openai';
 import { createUnified } from 'ai-gateway-provider/providers/unified';
+import { needsOpenAIResponses } from '../openai-responses';
 
 export type CloudflareGatewayOptions = {
     accountId?: string;
@@ -72,10 +74,13 @@ export function createCloudflareGatewayProvider(options: CloudflareGatewayOption
         apiKey: token,
     });
     const unified = createUnified();
+    // Let AI Gateway supply upstream credentials and retain the configured gateway's billing and logs.
+    const openai = createGatewayOpenAI({ baseURL: 'https://api.openai.com/v1' });
 
     return {
         chatModel: (modelName: string) => {
             const normalized = modelName.includes('/') ? modelName : `${defaultProvider}/${modelName}`;
+            if (needsOpenAIResponses(normalized)) return aiGateway(openai.responses(normalized.slice('openai/'.length)));
             return aiGateway(unified(normalized));
         },
     };

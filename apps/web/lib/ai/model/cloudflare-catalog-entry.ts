@@ -1,3 +1,5 @@
+import { needsOpenAIResponses } from './openai-responses';
+
 /** Fields shared by Cloudflare's account API and the public cloudflare-docs catalog. */
 export type CloudflareWorkModel = { id: string; label: string; family: string; api?: 'catalog' };
 
@@ -23,11 +25,11 @@ function object(value: unknown): Record<string, unknown> {
     return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
-function supportsChat(schema: unknown, inherited: Record<string, unknown> = {}): boolean {
+function supportsTools(schema: unknown, responses: boolean, inherited: Record<string, unknown> = {}): boolean {
     const node = object(schema);
     const props = { ...inherited, ...object(node.properties) };
-    if (props.messages && props.stream && props.tools) return true;
-    return [node.anyOf, node.oneOf].some(branches => Array.isArray(branches) && branches.some(branch => supportsChat(branch, props)));
+    if ((props.messages || (responses && props.input)) && props.stream && props.tools) return true;
+    return [node.anyOf, node.oneOf].some(branches => Array.isArray(branches) && branches.some(branch => supportsTools(branch, responses, props)));
 }
 
 export function catalogEntry(value: unknown, known?: CloudflareWorkModel): CloudflareWorkModel | null {
@@ -41,14 +43,15 @@ export function catalogEntry(value: unknown, known?: CloudflareWorkModel): Cloud
     if (typeof sunset === 'string' && Date.parse(sunset) <= Date.now()) return null;
     const task = worker ? object(row.task).name : row.task;
     if (task && task !== 'Text Generation') return null;
-    if (Array.isArray(row.request_formats) && !row.request_formats.includes('chat-completions')) return null;
+    const responses = needsOpenAIResponses(id);
+    const formats = Array.isArray(row.request_formats) ? row.request_formats : [];
+    const supported = formats.includes('chat-completions') || (responses && formats.includes('responses'));
+    if (Array.isArray(row.request_formats) && !supported) return null;
     const schema = object(row.schema).input;
     const toolProperty = properties.find(p => p.property_id === 'function_calling')?.value;
     if (toolProperty === 'false' || object(row.metadata)['Function Calling'] === 'No') return null;
-    const declaresTools = worker
-        ? toolProperty === 'true'
-        : Array.isArray(row.tags) && row.tags.includes('Function Calling') && Array.isArray(row.request_formats) && row.request_formats.includes('chat-completions');
-    if (schema ? !supportsChat(schema) : !known && !declaresTools) return null;
+    const declaresTools = worker ? toolProperty === 'true' : Array.isArray(row.tags) && row.tags.includes('Function Calling') && supported;
+    if (schema ? !supportsTools(schema, responses) : !known && !declaresTools) return null;
     if (!schema && !task && !known) return null;
     const parts = id.split('/');
     const author = worker ? parts[2] : parts[0];
