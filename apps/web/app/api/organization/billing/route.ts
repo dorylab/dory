@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withUserHandler } from '@/app/api/utils/with-organization-handler';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
+import { boundDesktopSnapshot } from '@/lib/auth/desktop-auth-snapshot';
+import { resolveDesktopBillingTarget } from '@/lib/billing/desktop-target';
 import { getOrganizationBillingStatus } from '@/lib/billing/server';
 import { canManageOrganizationBilling } from '@/lib/billing/authz';
 import { proxyCloudRequest, shouldProxyCloudRequest } from '@/lib/auth/auth-proxy';
@@ -46,6 +48,16 @@ const handleGet = withUserHandler(async ({ req, userId }) => {
 
 export async function GET(req: NextRequest) {
     if (shouldProxyCloudRequest()) {
+        // Sidebar badges query the local workspace ID. Explicit cloud team IDs pass through unchanged.
+        const snapshot = boundDesktopSnapshot(req.headers);
+        const id = req.nextUrl.searchParams.get('organizationId');
+        if (id && id === snapshot?.localWorkspace?.id) {
+            const target = resolveDesktopBillingTarget(snapshot, id);
+            if (!target) return new Response(null, { status: 403 });
+            const url = new URL(req.url);
+            url.searchParams.set('organizationId', target.id);
+            return proxyCloudRequest(new Request(url, { headers: req.headers, signal: req.signal }));
+        }
         return proxyCloudRequest(req);
     }
 
