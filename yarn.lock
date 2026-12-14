@@ -3231,6 +3231,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@dory/data-plane@workspace:packages/data-plane"
   dependencies:
+    "@duckdb/node-api": "npm:^1.5.2-r.1"
     "@types/node": "npm:^25.5.2"
     apache-arrow: "npm:^21.2.0"
     tsx: "npm:^4.23.1"

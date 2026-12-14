@@ -2262,6 +2262,29 @@
             "Queries": "Consultas"
         },
         "VTable": {
+            "Display": {
+                "Title": "Mostrar como",
+                "auto": "Automático",
+                "raw": "Texto original",
+                "vector": "Vector",
+                "image": "Imagen",
+                "audio": "Audio",
+                "video": "Vídeo",
+                "json": "JSON / Estructura",
+                "markdown": "Markdown",
+                "binary": "Binario",
+                "Preview": "Vista previa",
+                "Download": "Descargar",
+                "Load": "Cargar contenido externo",
+                "Failed": "Vista previa no disponible",
+                "Play": "Reproducir",
+                "Pause": "Pausar",
+                "Seek": "Posición",
+                "More": "Mostrar más",
+                "min": "Mínimo",
+                "max": "Máximo",
+                "mean": "Media"
+            },
             "Header": {
                 "RowNumberTitle": "Número de fila"
             },

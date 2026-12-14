@@ -252,6 +252,7 @@ test('edits SQLite table rows through the pending changes workflow', async ({ pa
 
     const nameCell = page.locator('[data-cell="0@@name"]');
     await expect(nameCell).toContainText('one');
+    await expect(page.locator('[data-cell="0@@payload"] [data-renderer="json"]')).toHaveCount(1);
     const tableBrowserLayoutBox = await page.getByTestId('table-browser-layout').boundingBox();
     const searchBox = await page.getByPlaceholder('Search (Ctrl/Cmd+F to focus)').boundingBox();
     expect(tableBrowserLayoutBox).not.toBeNull();
@@ -362,13 +363,14 @@ test('edits SQLite table rows through the pending changes workflow', async ({ pa
     await expect(thirdNameCell).toHaveAttribute('data-selected', 'true');
     await expect.poll(() => firstNameCell.evaluate(element => getComputedStyle(element).outlineStyle)).toBe('solid');
     await expect.poll(() => thirdNameCell.evaluate(element => getComputedStyle(element).outlineStyle)).toBe('solid');
-    await expect.poll(() => firstNameCell.evaluate(element => getComputedStyle(element).outlineWidth)).toBe('2px');
-    await expect.poll(() => thirdNameCell.evaluate(element => getComputedStyle(element).outlineWidth)).toBe('2px');
+    await expect.poll(() => firstNameCell.evaluate(element => getComputedStyle(element).outlineWidth)).toBe('1px');
+    await expect.poll(() => thirdNameCell.evaluate(element => getComputedStyle(element).outlineWidth)).toBe('1px');
     await expect.poll(() => firstNameCell.evaluate(element => getComputedStyle(element).boxShadow)).toBe('none');
     await expect.poll(() => thirdNameCell.evaluate(element => getComputedStyle(element).boxShadow)).toBe('none');
     await thirdNameCell.click({ button: 'right' });
     await expect(page.getByRole('menuitem', { name: 'Set selected cells (2)' })).toBeVisible();
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
 
     await thirdNameCell.click({ modifiers: [additiveSelectionModifier] });
     await expect(firstNameCell).toHaveAttribute('data-selected', 'true');
@@ -376,7 +378,9 @@ test('edits SQLite table rows through the pending changes workflow', async ({ pa
 
     await firstNameCell.click();
     await thirdNameCell.click({ modifiers: ['Shift'] });
-    await expect(page.getByText('Type to set all · Cmd/Ctrl+V to paste')).toBeVisible();
+    await expect(page.getByText('Type to set all selected cells, or press Cmd/Ctrl+V to paste.').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Done', exact: true }).first().click();
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
     await gridContainer.focus();
     await page.keyboard.press('b');
     const bulkNameEditor = thirdNameCell.locator('input');
@@ -491,6 +495,7 @@ test('edits SQLite table rows through the pending changes workflow', async ({ pa
     await nameCell.click({ button: 'right' });
     await expect(page.getByRole('menuitem', { name: 'Edit cell' })).toHaveCount(0);
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
     await nameCell.dblclick();
     const nameCellEditor = nameCell.locator('input');
     await expect(nameCellEditor).toBeFocused();
@@ -806,10 +811,10 @@ test('edits SQLite table rows through the pending changes workflow', async ({ pa
     await expect(disabledPasteItem).toBeDisabled();
     await expect(page.getByRole('menuitem', { name: 'Fill down' })).toBeDisabled();
     await expect(page.getByRole('menuitem', { name: 'Set to NULL' })).toBeDisabled();
-    await expect(page.getByRole('menuitem', { name: 'Revert cell change' })).toBeDisabled();
+    await expect(page.getByRole('menuitem', { name: 'Revert this cell' })).toBeDisabled();
     await expect(page.getByRole('menuitem', { name: 'Copy row as JSON' })).toBeVisible();
     await disabledPasteItem.hover();
-    await expect(page.getByText('Select one or more scalar columns as the row identity to enable editing.')).toBeVisible();
+    await expect(page.getByText('Select one or more scalar columns as the row identity to enable editing.').first()).toBeVisible();
     await page.getByRole('menuitem', { name: 'View row details' }).click();
     await expect(inspectorPanel.getByText('Row details', { exact: true })).toBeVisible();
     await inspectorPanel.getByRole('button', { name: 'Close' }).click();
