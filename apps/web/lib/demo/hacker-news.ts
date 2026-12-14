@@ -4,8 +4,10 @@ import { HACKER_NEWS_CONNECTION_PATH } from './connection-path';
 const schemaDocument = 'Dataset and tables.md';
 const metricsDocument = 'Ranking metrics and top-ten appearances.md';
 
+const multimodalDocument = 'Multimodal samples.md';
+
 export const hackerNewsDemo: DemoDataset = {
-    version: 1,
+    version: 2,
     path: HACKER_NEWS_CONNECTION_PATH,
     name: 'Hacker News Demo',
     description: 'Explore post rankings, top-ten appearances, and domains across 720 Hacker News snapshots from June 21 through July 21, 2026.',
@@ -42,6 +44,15 @@ Filter to the top ten, group by items.domain, and count distinct top_rankings.it
 ## Latest snapshot
 
 Use MAX(snapshot_at) from the rankings table to find the latest snapshot in the dataset. Within that snapshot, select ranks 1 through 10 in ascending order. Keep rows with missing details, even when the title is null.`,
+        },
+        {
+            sinceVersion: 2,
+            fileName: multimodalDocument,
+            contentText: `# Multimodal samples
+
+The main.multimodal_samples table contains 12 synthetic landscapes. Each row pairs a 32-dimensional vector (embedding) with a PNG image (photo), a WAV tone (tone), a WebM video (clip), JSON metadata (metadata), Markdown notes (notes) and a small binary file (payload). All media are embedded and work offline.
+
+Run the verified query "Explore multimodal data" and click a cell to inspect its contents. Use the column's Display as menu to switch between previews and raw values. These samples are independent of the Hacker News data.`,
         },
     ],
     queries: [
@@ -83,6 +94,15 @@ WHERE r.rank <= 10 AND NULLIF(TRIM(i.domain), '') IS NOT NULL
 GROUP BY i.domain
 ORDER BY distinct_posts DESC, i.domain
 LIMIT 10;`,
+        },
+        {
+            sinceVersion: 2,
+            title: 'Explore multimodal data',
+            question: 'How can I preview vectors, images, audio, video, JSON, Markdown and binary files in one result set?',
+            documents: [multimodalDocument],
+            sql: `-- Explore vectors, images, audio, video, JSON, Markdown and binary files.
+-- Click a cell to open its preview.
+SELECT * FROM main.multimodal_samples;`,
         },
     ],
 };

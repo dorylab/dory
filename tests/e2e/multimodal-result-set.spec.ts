@@ -1,10 +1,7 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
-test('DuckDB multimodal cells preserve bytes, controls, display preferences and external media consent', async ({ page }) => {
-    test.setTimeout(180000);
-    await page.emulateMedia({ colorScheme: 'light' });
-    await page.setViewportSize({ width: 2520, height: 1024 });
+async function demoWorkspace(page: Page) {
     const { session } = await (await page.request.get('/api/auth/get-session')).json();
     async function action(actionId: string, input: Record<string, unknown>) {
         const response = await page.request.post('/api/actions/execute', {
@@ -15,6 +12,14 @@ test('DuckDB multimodal cells preserve bytes, controls, display preferences and 
         return result.data;
     }
     const { connections } = await action('connection.list', {});
+    return { action, connections };
+}
+
+test('DuckDB multimodal cells preserve bytes, controls, display preferences and external media consent', async ({ page }) => {
+    test.setTimeout(180000);
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.setViewportSize({ width: 2520, height: 1024 });
+    const { action, connections } = await demoWorkspace(page);
     const connectionId = connections.find((entry: { connection: { type: string } }) => entry.connection.type === 'duckdb').connection.id;
     const sql = await readFile('docs/examples/multimodal-resultset.sql', 'utf8');
     const content = sql.replace(
@@ -125,6 +130,73 @@ test('DuckDB multimodal cells preserve bytes, controls, display preferences and 
         await cell('metadata').getByRole('button').click();
         await expect(inspector).toContainText('origin');
         await close();
+    } finally {
+        await action('tab.delete', { connectionId, tabId });
+    }
+});
+
+test('bundled multimodal samples render in English and long chart titles stay inside the tooltip', async ({ page }) => {
+    test.setTimeout(150000);
+    await page.setViewportSize({ width: 2260, height: 1030 });
+    const { action, connections } = await demoWorkspace(page);
+    const connectionId = connections.find((entry: { connection: { name: string } }) => entry.connection.name === 'Hacker News Demo').connection.id;
+    const { tabId } = await action('tab.create', { connectionId, content: 'SELECT * FROM main.multimodal_samples;' });
+    try {
+        await page.addInitScript(({ connectionId, tabId }) => localStorage.setItem('sqlconsole:activeTabId:' + connectionId, tabId), { connectionId, tabId });
+        await page.goto('/');
+        const org = new URL(page.url()).pathname.split('/')[1];
+        await page.goto('/' + org + '/' + connectionId + '/sql-console');
+        await page.getByTestId('run-query').click();
+        const results = page.getByTestId('result-table').filter({ visible: true });
+        const grid = results.getByTestId('vtable-surface').filter({ visible: true });
+        await expect(grid.locator('[data-cell="0@@embedding"]')).toContainText('32D', { timeout: 30000 });
+        await expect(grid.locator('[data-cell="0@@notes"]')).toContainText('Tide');
+        await expect(grid.locator('[data-cell="0@@photo"] img')).toHaveJSProperty('naturalWidth', 320);
+        await expect(grid.locator('[data-cell="0@@clip"] video')).toHaveJSProperty('videoWidth', 320);
+        await expect(grid.locator('[data-cell^="0@@"] [data-renderer]')).toHaveCount(7);
+        await results.getByRole('tab', { name: 'Charts', exact: true }).click();
+        const chart = results.locator('.recharts-wrapper').first();
+        const bar = chart.locator('.recharts-bar-rectangle path').first();
+        await expect(bar).toBeVisible({ timeout: 20000 });
+        for (const [column, mode] of [
+            ['embedding', 'light'],
+            ['metadata', 'light'],
+            ['notes', 'dark'],
+        ]) {
+            const x = results.getByRole('combobox', { name: 'X', exact: true });
+            if ((await x.innerText()).trim() !== column) {
+                await x.click();
+                await page.getByRole('option', { name: column, exact: true }).click();
+                await expect(x).toContainText(column);
+            }
+            await page.evaluate(theme => document.documentElement.classList.toggle('dark', theme === 'dark'), mode);
+            if (mode === 'dark') {
+                await chart.evaluate(node => {
+                    const root = node.closest('[data-chart]')! as HTMLElement;
+                    root.style.width = '285px';
+                });
+                await expect(chart).toHaveCSS('width', '285px');
+            }
+            await page.mouse.move(0, 0);
+            await bar.hover();
+            const tip = chart.locator('.recharts-tooltip-wrapper > div').first();
+            await expect(tip).toBeVisible();
+            await expect(tip).toContainText('Count');
+            await expect(tip.locator('.tabular-nums')).toHaveText('1');
+            const title = tip.locator(':scope > div').first();
+            await expect(title).toHaveCSS('text-overflow', 'ellipsis');
+            await expect(title).toHaveCSS('white-space', 'nowrap');
+            await expect(title).toHaveText(column === 'metadata' ? /palette/ : column === 'notes' ? /Palette/ : /^\[/);
+            expect(await title.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+            const bounds = (await chart.boundingBox())!;
+            expect(await tip.evaluate(el => (el as HTMLElement).offsetWidth)).toBeLessThanOrEqual(320);
+            await expect
+                .poll(async () => {
+                    const rect = (await tip.boundingBox())!;
+                    return rect.x + rect.width;
+                })
+                .toBeLessThanOrEqual(bounds.x + bounds.width + 1);
+        }
     } finally {
         await action('tab.delete', { connectionId, tabId });
     }
