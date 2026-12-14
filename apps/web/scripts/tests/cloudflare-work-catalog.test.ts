@@ -44,5 +44,6 @@ test('catalog read denied still offers cross-vendor chat models and preserves th
     t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 403 }));
     const models = await cloudflareWorkModels(base, { accountId: 'account', gateway: 'gateway', apiKey: 'test-denied' });
     assert.equal(models[0].id, base);
+    assert.equal(models.find(row => row.id === 'openai/gpt-6.3-astra')?.label, 'GPT-6.3 Astra');
     for (const family of ['Kimi', 'GLM', 'MiniMax']) assert.ok(models.some(row => row.family.includes(family)));
 });

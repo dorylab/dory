@@ -68,6 +68,7 @@ export const AI_PROVIDER_OPTIONS: AiProviderOption[] = [
 export const AI_PROVIDER_MODEL_OPTIONS: Partial<Record<OrganizationAiProviderType, AiProviderModelOption[]>> = {
     openai: [
         { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' },
+        { value: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' },
         { value: 'gpt-6.2-astra', label: 'GPT-6.2 Astra' },
         { value: 'gpt-6-luna', label: 'GPT-6 Luna', fast: true },
     ],

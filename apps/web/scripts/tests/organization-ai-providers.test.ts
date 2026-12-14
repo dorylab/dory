@@ -10,6 +10,7 @@ const { getLicenseForServer, normalizeLicense } = await import('@dory/shared/run
 const {
     AI_PROVIDER_OPTIONS,
     getAiProviderIconSrc,
+    getAiProviderModelOptions,
     getDefaultAiProviderBaseUrl,
     getDefaultAiProviderModel,
     isAiProviderApiKeyRequired,
@@ -248,6 +249,17 @@ test('AI provider model options are provider scoped', () => {
     assert.equal(getDefaultAiProviderBaseUrl('qwen'), 'https://dashscope.aliyuncs.com/compatible-mode/v1');
     assert.equal(getDefaultAiProviderBaseUrl('openrouter'), 'https://openrouter.ai/api/v1');
     assert.equal(getDefaultAiProviderBaseUrl('openai-compatible'), '');
+});
+
+test('OpenAI offers GPT-6.3 Astra via Responses without changing the default', async () => {
+    const { createOpenAIProvider } = await import('../../lib/ai/model/providers/openai');
+    const id = 'gpt-6.3-astra';
+    assert.equal(getDefaultAiProviderModel('openai'), 'gpt-6.2-sol');
+    assert.equal(getAiProviderModelOptions('openai').find(option => option.value === id)?.label, 'GPT-6.3 Astra');
+    assert.equal(isAiProviderModelAllowed('openai', id), true);
+    const model = createOpenAIProvider({ apiKey: 'fixture', baseURL: getDefaultAiProviderBaseUrl('openai') }).chatModel(id);
+    assert.equal(model.modelId, id);
+    assert.equal(model.provider, 'openai.responses');
 });
 
 test('a saved legacy model can only be retained on its original provider', () => {

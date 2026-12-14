@@ -50,7 +50,19 @@ for (const runtime of ['web', 'desktop']) {
         expect((await upgrade).postDataJSON()).toMatchObject({ model: 'muse-spark-1.3', baseUrl: 'https://api.meta.ai/v1' });
         await expect(dialog).toBeHidden();
 
-        await page.getByRole('button', { name: 'Add custom AI' }).click();
+        const addProvider = page.getByRole('button', { name: 'Add custom AI' });
+        await addProvider.click();
+        const modelSelect = dialog.getByRole('combobox').nth(1);
+        await expect(modelSelect).toContainText('GPT-6.2 Sol');
+        await modelSelect.click();
+        await page.getByRole('option').filter({ hasText: 'GPT-6.3 Astra' }).click();
+        await dialog.locator('input[type="password"]').fill('fixture-key');
+        const create = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/ai-providers'));
+        await dialog.getByRole('button', { name: 'Add custom AI' }).click();
+        expect((await create).postDataJSON()).toMatchObject({ provider: 'openai', model: 'gpt-6.3-astra' });
+        await expect(dialog).toBeHidden();
+
+        await addProvider.click();
         for (const [provider, model] of [
             ['Kimi', 'Kimi K3.1 Pro'],
             ['GLM', 'GLM-5.4'],
