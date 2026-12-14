@@ -34,6 +34,7 @@
         "pglite:seed:queries": "tsx ../../packages/database/src/pglite/seeds/seed-saved-queries.ts",
         "lint": "eslint .",
         "lint:fix": "eslint . --fix",
+        "models:check": "node --conditions=react-server --import tsx ./scripts/model-check/run.ts",
         "typecheck": "yarn run typecheck:app && yarn run typecheck:support && yarn run typecheck:ui",
         "typecheck:app": "tsc --noEmit --project tsconfig.app.json",
         "typecheck:support": "tsc --noEmit --project tsconfig.support.json",

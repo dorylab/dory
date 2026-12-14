@@ -355,7 +355,7 @@ async function getTablePreview(datasource: PostgresDatasource, database: string,
             : countResult;
     const params = [...previewParams, limit, offset];
     const result = await datasource.queryWithContext<Record<string, unknown>>(
-        `SELECT * FROM ${qualifiedName}${preview.whereSql}${preview.orderBySql} LIMIT $${preview.nextParameterIndex} OFFSET $${preview.nextParameterIndex + 1}`,
+        `SELECT ${buildTableProjection(options?.columns ?? [], quoteIdentifier)} FROM ${qualifiedName}${preview.whereSql}${preview.orderBySql} LIMIT $${preview.nextParameterIndex} OFFSET $${preview.nextParameterIndex + 1}`,
         {
             database,
             params,

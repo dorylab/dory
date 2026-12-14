@@ -463,6 +463,14 @@
         "Metadata": "メタデータ"
     },
     "SQLConsoleSidebar": {
+        "Sampling": "サンプリング中…",
+        "No access": "データの読み取り権限がありません",
+        "Retry fields": "読み込みに失敗しました。再試行",
+        "Sample hint": "展開すると、この列のみから最大 {limit} 行を読み取ります。",
+        "Sample rows": "この列の {count} 行からフィールドを推定しました。サンプルは最大 {limit} 行です。他の行には別のフィールドが含まれる場合があります。",
+        "Sampled": "{count} 行をサンプリング",
+        "Truncated": "一部のみ表示",
+        "Empty fields": "ネストしたフィールドがありません",
         "Select database": "データベースを選択",
         "Select schema": "スキーマを選択",
         "Search databases": "データベースを検索...",
@@ -2262,6 +2270,42 @@
             "Queries": "クエリ"
         },
         "VTable": {
+            "Display": {
+                "Title": "表示形式",
+                "auto": "自動",
+                "variant": "VARIANT",
+                "VariantPreview": "VARIANT → {type}",
+                "VariantHint": "セルごとに値に応じたプレビューを表示します",
+                "Types": {
+                    "OBJECT": "オブジェクト",
+                    "ARRAY": "配列",
+                    "STRING": "文字列",
+                    "NUMBER": "数値",
+                    "INTEGER": "整数",
+                    "BOOLEAN": "真偽値",
+                    "NULL": "ヌル値",
+                    "Mixed": "混在"
+                },
+                "raw": "元のテキスト",
+                "vector": "ベクトル",
+                "image": "画像",
+                "audio": "音声",
+                "video": "動画",
+                "json": "JSON / 構造体",
+                "markdown": "Markdown",
+                "binary": "バイナリ",
+                "Preview": "プレビュー",
+                "Download": "ダウンロード",
+                "Load": "外部メディアを読み込む",
+                "Failed": "プレビューできません",
+                "Play": "再生",
+                "Pause": "一時停止",
+                "Seek": "再生位置",
+                "More": "さらに表示",
+                "min": "最小値",
+                "max": "最大値",
+                "mean": "平均値"
+            },
             "Header": {
                 "RowNumberTitle": "行番号"
             },
@@ -2753,6 +2797,14 @@
         },
         "Chat": {
             "Errors": {
+                "Gateway": {
+                    "quota": "ゲートウェイの利用枠を使い切りました。",
+                    "access-denied": "ゲートウェイの認証情報とモデルのアクセス権を確認してください。",
+                    "rate-limit": "リクエストが制限されています。しばらくしてから再試行してください。",
+                    "unavailable": "このモデルは利用できません。別のモデルを選択してください。",
+                    "unsupported-tools": "ツール呼び出しに対応したモデルを選択してください。",
+                    "invalid-request": "ゲートウェイがリクエストのパラメータを拒否しました。"
+                },
                 "MissingSessionId": "セッション ID がありません",
                 "SessionNotFound": "セッションが見つかりません",
                 "FetchSessionFailed": "セッション詳細の取得に失敗しました",
@@ -5838,6 +5890,7 @@
         "ModelPicker": "AI モデル",
         "FollowModel": "既定のモデルを使用",
         "FollowModelNamed": "既定 · {model}",
+        "ModelNoTools": "ツール呼び出し非対応",
         "ModelUnavailable": "このモデルは利用できません。別のモデルを選択してください。",
         "SplitView": {
             "Label": "会話とレポート",

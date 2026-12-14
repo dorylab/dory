@@ -463,6 +463,14 @@
         "Metadata": "Metadatos"
     },
     "SQLConsoleSidebar": {
+        "Sampling": "Muestreando…",
+        "No access": "Sin permiso para leer datos",
+        "Retry fields": "Error al cargar campos. Reintentar",
+        "Sample hint": "Al expandir se leen hasta {limit} filas de esta columna.",
+        "Sample rows": "Los campos se infieren a partir de {count, plural, one {# fila} other {# filas}} de esta columna. Se leen hasta {limit} filas. Otras filas pueden contener más campos.",
+        "Sampled": "{count, plural, one {# fila de muestra} other {# filas de muestra}}",
+        "Truncated": "Resultados parciales",
+        "Empty fields": "No se encontraron campos anidados",
         "Select database": "Seleccionar base de datos",
         "Select schema": "Seleccionar esquema",
         "Search databases": "Buscar bases de datos...",
@@ -2262,6 +2270,42 @@
             "Queries": "Consultas"
         },
         "VTable": {
+            "Display": {
+                "Title": "Mostrar como",
+                "auto": "Automático",
+                "variant": "VARIANT",
+                "VariantPreview": "VARIANT → {type}",
+                "VariantHint": "Mostrar cada celda según su contenido",
+                "Types": {
+                    "OBJECT": "Objeto",
+                    "ARRAY": "Matriz",
+                    "STRING": "Cadena",
+                    "NUMBER": "Número",
+                    "INTEGER": "Entero",
+                    "BOOLEAN": "Booleano",
+                    "NULL": "Nulo",
+                    "Mixed": "Mixto"
+                },
+                "raw": "Texto original",
+                "vector": "Vector",
+                "image": "Imagen",
+                "audio": "Audio",
+                "video": "Vídeo",
+                "json": "JSON / Estructura",
+                "markdown": "Markdown",
+                "binary": "Binario",
+                "Preview": "Vista previa",
+                "Download": "Descargar",
+                "Load": "Cargar contenido externo",
+                "Failed": "Vista previa no disponible",
+                "Play": "Reproducir",
+                "Pause": "Pausar",
+                "Seek": "Posición",
+                "More": "Mostrar más",
+                "min": "Mínimo",
+                "max": "Máximo",
+                "mean": "Media"
+            },
             "Header": {
                 "RowNumberTitle": "Número de fila"
             },
@@ -2753,6 +2797,14 @@
         },
         "Chat": {
             "Errors": {
+                "Gateway": {
+                    "quota": "Se ha agotado la cuota de la pasarela.",
+                    "access-denied": "Revisa las credenciales de la pasarela y el acceso al modelo.",
+                    "rate-limit": "Demasiadas solicitudes. Inténtalo de nuevo más tarde.",
+                    "unavailable": "La pasarela no puede ofrecer este modelo. Elige otro.",
+                    "unsupported-tools": "Elige un modelo que admita llamadas a herramientas.",
+                    "invalid-request": "La pasarela rechazó los parámetros de la solicitud."
+                },
                 "MissingSessionId": "Falta el ID de sesión",
                 "SessionNotFound": "Sesión no encontrada",
                 "FetchSessionFailed": "No se pudieron obtener los detalles de la sesión",
@@ -5832,6 +5884,7 @@
         "ModelPicker": "Modelo de IA",
         "FollowModel": "Usar el predeterminado",
         "FollowModelNamed": "Predeterminado · {model}",
+        "ModelNoTools": "No admite llamadas a herramientas",
         "ModelUnavailable": "Modelo no disponible. Elige otro modelo.",
         "SplitView": {
             "Label": "Conversación e informe",

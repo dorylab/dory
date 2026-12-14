@@ -210,19 +210,17 @@ export function DataAgent() {
             counts: { report: 0, chart: 0, result: 0 },
             outputs: [],
         }));
-    const savedWork = works.find(item => item.id === chatId);
     const lastMessage = (liveMessages.length ? liveMessages : (history.data?.messages ?? [])).at(-1);
     const latestCompletion = lastMessage?.role === 'assistant' ? getChatCompletion(lastMessage) : undefined;
-    const currentWork = savedWork
-        ? {
-              ...savedWork,
-              ...(busy
-                  ? { status: 'running' as const }
-                  : latestCompletion
-                    ? { status: latestCompletion.status === 'aborted' ? ('stopped' as const) : latestCompletion.status }
-                    : {}),
-          }
-        : undefined;
+    const visibleWorks = works.map((item): AgentWorkSummary => {
+        const status = chats.current.get(item.id)?.status;
+        const current = item.id === chatId;
+        if ((current && busy) || status === 'submitted' || status === 'streaming') return { ...item, status: 'running' };
+        if (status === 'error' && item.status !== 'partial' && item.status !== 'stopped') return { ...item, status: 'failed' };
+        if (!current || !latestCompletion || item.status === 'failed' || item.status === 'stopped') return item;
+        return { ...item, status: latestCompletion.status === 'aborted' ? 'stopped' : latestCompletion.status };
+    });
+    const currentWork = visibleWorks.find(item => item.id === chatId);
     const actions = useAgentWorkActions(organization, chatId, newChat);
     const workT = useTranslations('WorkDocuments.Works');
     // Opening a newly created draft must not unmount the streaming conversation.
@@ -231,10 +229,7 @@ export function DataAgent() {
     return (
         <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background text-foreground md:flex-row md:rounded-xl" data-testid="data-agent">
             <AgentSessionSidebar
-                works={works.map(item => {
-                    const status = chats.current.get(item.id)?.status;
-                    return (item.id === chatId && busy) || status === 'submitted' || status === 'streaming' ? { ...item, status: 'running' as const } : item;
-                })}
+                works={visibleWorks}
                 hidden={reportOpen}
                 loading={options.isPending}
                 chatId={chatId}
@@ -488,7 +483,12 @@ function AgentConversation({
         }
     }
     const modelId = selectedKey(savedModelId !== undefined ? savedModelId : chosenModel !== undefined ? chosenModel : preferredModel);
-    const unavailable = Boolean(modelId && catalog.isSuccess && !modelOptions.some(option => workSelectionKey(option.id, option.modelId) === modelId));
+    const effectiveModel = modelId ?? catalog.data?.defaultModelKey;
+    const unavailable = Boolean(
+        effectiveModel &&
+        catalog.isSuccess &&
+        !modelOptions.some(option => workSelectionKey(option.id, option.modelId) === effectiveModel && !option.unavailable && option.supportsTools !== false),
+    );
     const saveModel = useMutation({
         mutationFn: async (configId: string | null) => {
             if (savedModelId !== undefined || sessionCreated.current) await workRequest(`/api/chat/session/${encodeURIComponent(chatId)}`, workSelectionFields(configId));

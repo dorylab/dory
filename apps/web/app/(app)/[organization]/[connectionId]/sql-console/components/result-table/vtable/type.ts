@@ -1,8 +1,11 @@
+import type { CellRendererContext } from './renderers/model';
+
 export type VTableInspectorPayload =
     | {
           row: number;
           col: string;
           value: unknown;
+          context?: CellRendererContext;
       }
     | {
           row: number;
@@ -29,6 +32,9 @@ export interface VTableProps {
     columnMetas: Array<{
         name?: unknown;
         type?: unknown;
+        databaseType?: unknown;
+        dbType?: unknown;
+        logicalType?: unknown;
         nullable?: unknown;
         isPrimaryKey?: unknown;
     }>;

@@ -5,7 +5,8 @@ import path from 'node:path';
 import { createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { DuckDBInstance } from '@duckdb/node-api';
-import { rowDataStream } from '@dory/data-plane';
+import { duckDbResultValue } from '@dory/data-plane/duckdb';
+import { collectSerializableDataPage, rowDataStream } from '@dory/data-plane';
 
 import {
     buildResultSetPreview,
@@ -173,6 +174,29 @@ try {
         const readRows = reader.getRowObjectsJson() as Array<Record<string, unknown>>;
         assert.deepEqual(readRows[0], { id: '1', name: 'Ada', active: true, amount: 12.5 });
         assert.deepEqual(readRows[1], { id: '2', name: 'Grace', active: false, amount: null });
+
+        const sample = await connection.runAndReadAll(
+            "SELECT [3,4,0]::FLOAT[3] AS embedding, {'id': 1, 'name': 'Ada'} AS info, from_hex('0089FF5C00') AS bytes, {'a':true}::VARIANT::JSON::VARCHAR as mixed_value",
+        );
+        const columns = sample.columnNames().map((name, index) => ({ name, type: sample.columnTypes()[index]!.toString() }));
+        columns[3]!.type = 'VARIANT';
+        const page = (reader: typeof sample) =>
+            collectSerializableDataPage(rowDataStream({ columns, rows: reader.convertRows(duckDbResultValue), metadata: { source: 'test' } }), 1);
+        const first = await page(sample);
+        assert.deepEqual(first.rows[0], { embedding: '[3,4,0]', info: '{"id":1,"name":"Ada"}', bytes: 'AIn/XAA=', mixed_value: '{"a":true}' });
+        const roundTrip = await writer.write({
+            artifactId: 'mixed',
+            dataStream: rowDataStream({ columns, rows: sample.convertRows(duckDbResultValue), metadata: { source: 'test' } }),
+            target: null,
+        });
+        const mixedPath = path.join(tempDir, 'mixed.parquet');
+        try {
+            await pipeline(roundTrip!.parts[0]!.data as NodeJS.ReadableStream, createWriteStream(mixedPath));
+            const back = await page(await connection.runAndReadAll('SELECT * FROM read_parquet(?)', [mixedPath]));
+            assert.deepEqual(back.rows, first.rows);
+        } finally {
+            await roundTrip?.cleanup?.();
+        }
 
         const generatedTypesReader = await connection.runAndReadAll(
             `SELECT typeof(id) AS id_type, typeof(name) AS name_type, typeof(bytes) AS bytes_type FROM read_parquet('${generatedParquetPath.replace(/'/g, "''")}') LIMIT 1`,

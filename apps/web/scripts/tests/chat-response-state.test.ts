@@ -93,6 +93,14 @@ test('progress interruption remains a visible failure even when the model ends w
     assert.equal(hasLaterAssistantResponse([failed, user, restored], 0, 'ready'), false);
 });
 
+test('a terminal SDK failure without error text never completes a response with partial output', async () => {
+    const { summarizeChatCompletion } = await import('@/lib/ai/chat-response-state');
+    const metadata = buildChatCompletionMetadata({ message: answer, finishReason: 'error', responseError: null, progressError: null, isAborted: false });
+    const result = summarizeChatCompletion({ message: answer, actions: [], failed: metadata.responseStatus === 'failed', aborted: false });
+    assert.equal(result.status, 'partial');
+    assert.deepEqual(result.unfinished, ['EXECUTION_INTERRUPTED']);
+});
+
 test('recovered tool errors do not turn a successful answer into a failure', () => {
     const options = { message: answer, finishReason: 'stop', responseError: 'Temporary tool error', progressError: null, isAborted: false };
     assert.deepEqual(buildChatCompletionMetadata(options), { finishReason: 'stop', responseStatus: 'completed' });

@@ -12,6 +12,7 @@ import { toast } from 'sonner';
 
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { fetchTablePreview } from '../../lib/fetch-table-preview';
+import { HACKER_NEWS_CONNECTION_PATH } from '@/lib/demo/connection-path';
 import { isSuccess } from '@/lib/result';
 import { currentConnectionAtom } from '@/shared/stores/app.store';
 import { Button } from '@/registry/new-york-v4/ui/button';
@@ -81,6 +82,8 @@ import {
 import { TableEditorPanel } from './table-editor-panel';
 
 type PreviewColumn = {
+    databaseType?: string;
+    logicalType?: string;
     name: string;
     type: string;
     nullable?: boolean;
@@ -220,6 +223,8 @@ function buildColumns(rows: Record<string, unknown>[], resultSet?: PreviewResult
                 ? {
                       name,
                       type: typeof type === 'string' ? type : '',
+                      databaseType: typeof column.databaseType === 'string' ? column.databaseType : undefined,
+                      logicalType: typeof column.logicalType === 'string' ? column.logicalType : undefined,
                       nullable: toOptionalBoolean(column?.nullable ?? column?.isNullable),
                       isPrimaryKey: toOptionalBoolean(column?.isPrimaryKey),
                   }
@@ -543,7 +548,8 @@ function DataPreviewInner({
     }, [identitySelections, primaryKeyColumns, selectableIdentityColumns, sessionKey]);
     const columnsByName = useMemo(() => new Map(columns.map(column => [column.name, column])), [columns]);
     const clickhouseMutationAllowed = resolvedDriver !== 'clickhouse' || /MergeTree$/i.test(tableProperties?.engine ?? '');
-    const mutationAvailable = Boolean(mutationDialect && clickhouseMutationAllowed);
+    const readOnlyDemo = currentConnectionValue?.id === connectionId && currentConnectionValue?.path === HACKER_NEWS_CONNECTION_PATH;
+    const mutationAvailable = Boolean(mutationDialect && clickhouseMutationAllowed && !readOnlyDemo);
     const tableIsEditable = mutationAvailable && identityColumns.length > 0;
     const rows = useMemo(
         () =>
@@ -577,6 +583,10 @@ function DataPreviewInner({
         return rowData ? { row: activeInspectorRowIndex, rowData } : null;
     }, [activeInspectorRowIndex, inspectorMode, inspectorPayload, rows]);
     const editCounts = useMemo(() => getPendingEditCounts(editSession), [editSession]);
+    const hasPendingChanges = editCounts.cellCount > 0;
+    const canUndo = hasPendingChanges && editSession.past.length > 0;
+    const canRedo = editSession.future.length > 0;
+    if (!hasPendingChanges && editorPanelOpen) setEditorPanelOpen(false);
     const pendingUpdates = useMemo(() => pendingRowsToUpdates(editSession), [editSession]);
     const updateBatch = useMemo<TableUpdateBatch | null>(() => {
         if (!databaseName || !tableName || !identityColumns.length || !pendingUpdates.length) return null;
@@ -873,6 +883,7 @@ function DataPreviewInner({
 
     const handleInspectorOpen = useCallback((open: boolean) => {
         setInspectorOpen(open);
+        if (!open) setIdentityPopoverOpen(false);
         if (open) {
             setEditorPanelOpen(false);
         } else {
@@ -981,10 +992,18 @@ function DataPreviewInner({
 
     const applyIdentitySelection = useCallback(
         (nextIdentity: string[]) => {
+            if (activeInspectorRowIndex != null) {
+                const row = baseRows[activeInspectorRowIndex].rowData;
+                setActiveInspectorRow({
+                    rowIndex: activeInspectorRowIndex,
+                    rowKey: getRowKey(row, nextIdentity)?.rowKey ?? null,
+                    viewIdentity: currentViewIdentity,
+                });
+            }
             setIdentitySelections(current => ({ ...current, [sessionKey]: nextIdentity }));
             setIdentityPopoverOpen(false);
         },
-        [sessionKey, setIdentitySelections],
+        [activeInspectorRowIndex, baseRows, currentViewIdentity, sessionKey, setIdentitySelections],
     );
 
     const handleApplyIdentity = useCallback(() => {
@@ -1002,48 +1021,12 @@ function DataPreviewInner({
     const rowsLabel = rowsSummaryValue != null ? t('Pagination.RowsLabel', { rows: rowsSummaryValue.toLocaleString() }) : null;
     const showSelectionEditTooltip = tableIsEditable && selectionSummary.cellCount > 1 && !selectionEditHintDismissed;
 
-    const previewControls = (
-        <div className="flex items-center justify-between w-full gap-3 flex-none">
-            <div className="flex min-w-0 items-center gap-2">
-                <VTableSearchBar
-                    query={searchInput}
-                    className="w-72 pl-0"
-                    onQueryChange={handleQueryInputChange}
-                    onClearQuery={handleClearQuery}
-                    onSearchSubmit={handleSearchSubmit}
-                />
-                {totalRowsLabel && <div className="shrink-0 rounded-sm border bg-muted/40 px-2 py-1 text-xs tabular-nums text-muted-foreground">{totalRowsLabel}</div>}
-                {selectionSummary.cellCount > 0 || selectionSummary.rowCount > 0 ? (
-                    <div className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground">
-                        {showSelectionEditTooltip ? (
-                            <Tooltip open>
-                                <TooltipTrigger asChild>
-                                    <span>
-                                        {t('Editor.SelectionSummary', {
-                                            cells: selectionSummary.cellCount,
-                                            rows: selectionSummary.rowCount,
-                                        })}
-                                    </span>
-                                </TooltipTrigger>
-                                <TooltipContent side="bottom" align="start" sideOffset={8} className="flex items-center gap-2">
-                                    <span>{t('Editor.SelectionEditTooltip')}</span>
-                                    <Button type="button" variant="secondary" size="sm" className="h-6 px-2 text-xs" onClick={() => setSelectionEditHintDismissed(true)}>
-                                        {t('Editor.SelectionEditTooltipDone')}
-                                    </Button>
-                                </TooltipContent>
-                            </Tooltip>
-                        ) : (
-                            <span>
-                                {t('Editor.SelectionSummary', {
-                                    cells: selectionSummary.cellCount,
-                                    rows: selectionSummary.rowCount,
-                                })}
-                            </span>
-                        )}
-                    </div>
-                ) : null}
+    const editControls =
+        columns.length > 0 && (inspectorMode === 'row' || !tableIsEditable) ? (
+            <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
                 {mutationAvailable && selectableIdentityColumns.length > 0 ? (
                     <Popover
+                        modal
                         open={identityPopoverOpen}
                         onOpenChange={open => {
                             setIdentityPopoverOpen(open);
@@ -1098,48 +1081,81 @@ function DataPreviewInner({
                         <TooltipContent>
                             {resolvedDriver === 'clickhouse' && !clickhouseMutationAllowed
                                 ? t('Editor.UnsupportedClickHouseEngine')
-                                : mutationDialect
+                                : mutationAvailable
                                   ? t('Editor.NoIdentity')
                                   : t('Editor.UnsupportedDriver')}
                         </TooltipContent>
                     </Tooltip>
                 ) : null}
             </div>
+        ) : null;
+
+    const previewControls = (
+        <div className="flex items-center justify-between w-full gap-3 flex-none">
             <div className="flex min-w-0 items-center gap-2">
-                <div className="flex items-center">
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <span className="inline-flex">
-                                <Button
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    aria-label={t('Editor.Undo')}
-                                    disabled={editSession.past.length === 0}
-                                    onClick={() => updateEditSession(undoTableEdit)}
-                                >
-                                    <Undo2 className="h-4 w-4" />
-                                </Button>
+                <VTableSearchBar
+                    query={searchInput}
+                    className="w-72 pl-0"
+                    onQueryChange={handleQueryInputChange}
+                    onClearQuery={handleClearQuery}
+                    onSearchSubmit={handleSearchSubmit}
+                />
+                {totalRowsLabel && <div className="shrink-0 rounded-sm border bg-muted/40 px-2 py-1 text-xs tabular-nums text-muted-foreground">{totalRowsLabel}</div>}
+                {selectionSummary.cellCount > 0 || selectionSummary.rowCount > 0 ? (
+                    <div className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground">
+                        {showSelectionEditTooltip ? (
+                            <Tooltip open>
+                                <TooltipTrigger asChild>
+                                    <span>
+                                        {t('Editor.SelectionSummary', {
+                                            cells: selectionSummary.cellCount,
+                                            rows: selectionSummary.rowCount,
+                                        })}
+                                    </span>
+                                </TooltipTrigger>
+                                <TooltipContent side="bottom" align="start" sideOffset={8} className="flex items-center gap-2">
+                                    <span>{t('Editor.SelectionEditTooltip')}</span>
+                                    <Button type="button" variant="secondary" size="sm" className="h-6 px-2 text-xs" onClick={() => setSelectionEditHintDismissed(true)}>
+                                        {t('Editor.SelectionEditTooltipDone')}
+                                    </Button>
+                                </TooltipContent>
+                            </Tooltip>
+                        ) : (
+                            <span>
+                                {t('Editor.SelectionSummary', {
+                                    cells: selectionSummary.cellCount,
+                                    rows: selectionSummary.rowCount,
+                                })}
                             </span>
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom">{t('Editor.Undo')}</TooltipContent>
-                    </Tooltip>
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <span className="inline-flex">
-                                <Button
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    aria-label={t('Editor.Redo')}
-                                    disabled={editSession.future.length === 0}
-                                    onClick={() => updateEditSession(redoTableEdit)}
-                                >
-                                    <Redo2 className="h-4 w-4" />
-                                </Button>
-                            </span>
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom">{t('Editor.Redo')}</TooltipContent>
-                    </Tooltip>
-                </div>
+                        )}
+                    </div>
+                ) : null}
+            </div>
+            <div className="flex min-w-0 items-center gap-2">
+                {canUndo || canRedo ? (
+                    <div className="flex items-center">
+                        {canUndo && (
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button variant="ghost" size="icon-sm" aria-label={t('Editor.Undo')} onClick={() => updateEditSession(undoTableEdit)}>
+                                        <Undo2 className="h-4 w-4" />
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent side="bottom">{t('Editor.Undo')}</TooltipContent>
+                            </Tooltip>
+                        )}
+                        {canRedo && (
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button variant="ghost" size="icon-sm" aria-label={t('Editor.Redo')} onClick={() => updateEditSession(redoTableEdit)}>
+                                        <Redo2 className="h-4 w-4" />
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent side="bottom">{t('Editor.Redo')}</TooltipContent>
+                            </Tooltip>
+                        )}
+                    </div>
+                ) : null}
                 <Button variant="ghost" size="sm" className="gap-2" onClick={handleRefresh} disabled={refreshing}>
                     {refreshing ? <DelayedLoader variant="inline" className="h-4 w-4" /> : <RotateCw className="h-4 w-4" />}
                     {t('Refresh')}
@@ -1164,20 +1180,18 @@ function DataPreviewInner({
                         </div>
                     </PopoverContent>
                 </Popover>
-                <Button
-                    variant={editorPanelOpen ? 'secondary' : 'outline'}
-                    size="sm"
-                    className={`gap-2 tabular-nums ${
-                        editCounts.cellCount > 0
-                            ? 'border-orange-500/40 text-orange-700 hover:border-orange-500/60 hover:text-orange-800 dark:text-orange-300 dark:hover:text-orange-200'
-                            : ''
-                    }`}
-                    onClick={handleShowPendingChanges}
-                >
-                    <PanelRightOpen className="h-4 w-4" />
-                    {t('Editor.Changes', { count: editCounts.cellCount })}
-                    {editCounts.cellCount > 0 ? <span data-testid="pending-changes-indicator" className="size-2 rounded-full bg-orange-500" aria-hidden="true" /> : null}
-                </Button>
+                {hasPendingChanges && (
+                    <Button
+                        variant={editorPanelOpen ? 'secondary' : 'outline'}
+                        size="sm"
+                        className="gap-2 tabular-nums border-orange-500/40 text-orange-700 hover:border-orange-500/60 hover:text-orange-800 dark:text-orange-300 dark:hover:text-orange-200"
+                        onClick={handleShowPendingChanges}
+                    >
+                        <PanelRightOpen className="h-4 w-4" />
+                        {t('Editor.Changes', { count: editCounts.cellCount })}
+                        <span data-testid="pending-changes-indicator" className="size-2 rounded-full bg-orange-500" aria-hidden="true" />
+                    </Button>
+                )}
             </div>
         </div>
     );
@@ -1217,8 +1231,9 @@ function DataPreviewInner({
                 setInspectorWidth={setInspectorWidth}
                 columnMetas={columns}
                 getCellEditState={getCellEditState}
-                onCellChange={handleCellChange}
+                onCellChange={tableIsEditable ? handleCellChange : undefined}
                 onRevertCell={handleRevertCellAt}
+                editControls={editControls}
                 pendingChangesCount={editCounts.cellCount}
                 onShowPendingChanges={handleShowPendingChanges}
             />

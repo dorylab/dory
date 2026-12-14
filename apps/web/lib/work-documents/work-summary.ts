@@ -3,10 +3,12 @@ import type { AgentWorkOutput, AgentWorkStatus, AgentWorkSummary } from '@dory/s
 export function workStatus(status: string | null | undefined, metadata: Record<string, unknown> | null): AgentWorkStatus {
     const turn = metadata?.chatTurn as { outcome?: string; completion?: { status: string } } | undefined;
     if (status === 'active') return 'running';
-    if (turn?.completion?.status === 'partial') return 'partial';
-    if (turn?.completion?.status === 'completed') return 'completed';
-    if (turn?.outcome === 'aborted') return 'stopped';
-    return status === 'completed' ? 'completed' : status === 'error' ? 'failed' : 'idle';
+    const completion = turn?.completion?.status;
+    if (turn?.outcome === 'aborted' || completion === 'aborted') return 'stopped';
+    if (completion === 'partial') return 'partial';
+    // Older runs may have contradictory SDK, response and persistence results.
+    if (status === 'error' || turn?.outcome === 'failed' || completion === 'failed') return 'failed';
+    return status === 'completed' || completion === 'completed' ? 'completed' : 'idle';
 }
 
 export function workCounts(outputs: AgentWorkOutput[]): AgentWorkSummary['counts'] {

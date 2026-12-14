@@ -1807,6 +1807,49 @@ test('one report generation displays v1 across cards, completion and history des
     await expectAppHealthy(appErrors);
 });
 
+test('failed Work status wins over stale completion in both the header and sidebar after reload', async ({ page, appErrors }) => {
+    await mockWorkbenchApis(page, { initialConnections: [connection] });
+    const session = { workModelConfigId: 'gateway', id: 'failed-chat', title: 'News analysis', type: 'global', connectionId: null };
+    const work = { ...session, status: 'completed', updatedAt: now, counts: { report: 0, chart: 0, result: 0 }, outputs: [] };
+    const messages = [
+        { id: 'request', role: 'user', parts: [{ type: 'text', text: 'Show top stories' }] },
+        {
+            id: 'answer',
+            role: 'assistant',
+            parts: [{ type: 'text', text: 'Previous answer' }],
+            metadata: { completion: { status: 'completed', completed: [], unfinished: [], canContinue: false } },
+        },
+    ];
+    await page.route('**/api/data-agent', route => route.fulfill({ json: { connections: [], models: [], sessions: [session], works: [work] } }));
+    await page.route('**/api/data-agent?view=ai-models', route =>
+        route.fulfill({ json: { userId: 'user', organizationId: 'org', aiModelOptions: [{ id: 'gateway', label: 'GPT-6.1 Sol' }] } }),
+    );
+    await page.route('**/api/chat', route => route.fulfill({
+        contentType: 'text/event-stream',
+        headers: { 'x-vercel-ai-ui-message-stream': 'v1' },
+        body: 'data: {"type":"start","messageId":"failed"}\n\ndata: {"type":"error","errorText":"Gateway rejected tools"}\n\ndata: [DONE]\n\n',
+    }));
+    await page.route('**/api/chat/session/failed-chat', route => route.fulfill({ json: { code: 0, data: { session, messages } } }));
+    await page.route('**/api/work-documents?*', route => route.fulfill({ json: { documents: [] } }));
+    await page.goto('/');
+    const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
+    await page.goto(`/${organization}/work?chat=failed-chat&panel=closed`);
+    await expect(page.getByTestId('work-header')).toContainText('Completed');
+    await page.getByRole('textbox', { name: /Ask a question/ }).fill('Show more news');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByText('Gateway rejected tools').first()).toBeVisible();
+    for (let i = 0; i < 2; i++) {
+        await expect(page.getByText('Previous answer', { exact: true })).toBeVisible();
+        await expect(page.getByTestId('work-header')).toContainText('Failed');
+        await expect(page.getByRole('button', { name: /News analysis.*Failed/ })).toBeVisible();
+        if (i === 0) {
+            work.status = 'failed';
+            await page.reload();
+        }
+    }
+    await expectAppHealthy(appErrors);
+});
+
 test('partial completion preserves the answer, resumes a new request and survives reload', async ({ page, appErrors }, testInfo) => {
     await mockWorkbenchApis(page, { initialConnections: [connection] });
     const session = { workModelConfigId: 'resume-model', id: 'recovery-chat', title: 'CSV analysis', type: 'global', connectionId: null };

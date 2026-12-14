@@ -1,0 +1,29 @@
+// Work needs function tools. GPT-6 models require Responses for tools with reasoning.
+export function needsOpenAIResponses(model: string): boolean {
+    return /^(?:openai\/)?gpt-6(?:[.-]|$)/i.test(model);
+}
+
+export function normalizeOpenAIBaseURL(url: string) {
+    return url
+        .trim()
+        .replace(/\/+$/, '')
+        .replace(/\/(?:chat\/completions|responses)$/i, '');
+}
+
+export function isOpenAIReasoningModel(model: string) {
+    return /^(?:openai\/)?o(?:3|4)(?:-|$)/i.test(model);
+}
+
+// OpenAI-compatible transports don't apply the native SDK's o-series capability rules.
+export function normalizeReasoningRequest(body: Record<string, unknown>) {
+    if (typeof body.model !== 'string' || !isOpenAIReasoningModel(body.model)) return body;
+
+    const request = { ...body };
+    if (request.max_tokens != null) request.max_completion_tokens ??= request.max_tokens;
+    delete request.max_tokens;
+    delete request.temperature;
+    delete request.top_p;
+    delete request.presence_penalty;
+    delete request.frequency_penalty;
+    return request;
+}
