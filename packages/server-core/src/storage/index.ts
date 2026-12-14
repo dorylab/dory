@@ -124,7 +124,7 @@ export function resolveDoryStorageProfile(options: ResolveDoryStorageProfileOpti
     const secrets = ensureSecretsFile(secretsPath);
     const pglitePath =
         options.pglitePath !== undefined
-            ? path.resolve(expandHome(options.pglitePath))
+            ? path.resolve(/* turbopackIgnore: true */ expandHome(options.pglitePath))
             : profile === 'desktop'
               ? path.join(userDataDir, 'data', 'database')
               : path.join(userDataDir, 'data', 'database');

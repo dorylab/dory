@@ -11,9 +11,10 @@ import {
     TableHeader,
     TableRow,
 } from '@/registry/new-york-v4/ui/table';
-import { Loader2, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { toDisplayList } from '../utils';
 
 export type RolesSectionProps = {
@@ -39,9 +40,7 @@ export function RolesSection({ isBusy, isLoading, roles, onCreate, onEdit, onDel
             </CardHeader>
             <CardContent className="flex-1 overflow-auto">
                 {isLoading ? (
-                    <div className="flex h-full items-center justify-center text-muted-foreground">
-                        <Loader2 className="mr-2 size-4 animate-spin" /> {t('Roles.Loading')}
-                    </div>
+                    <DelayedLoader className="h-full" label={t('Roles.Loading')} />
                 ) : hasRoles ? (
                     <Table>
                         <TableHeader>

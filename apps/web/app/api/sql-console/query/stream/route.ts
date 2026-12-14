@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { ActionError, assertActionAllowed, toActionError } from '@dory/actions';
 import type { NextRequest } from 'next/server';
+import { queryReadOnlyExecuteAction } from '@/lib/actions/server/domains/query/read-only-execute';
 import { queryExecuteAction } from '@/lib/actions/server/domains/query/execute';
 import { executeSqlActionStream, type QueryExecutionStreamEvent } from '@/lib/actions/server/domains/query/execute-operation';
 import { resolveActionRequest } from '@/lib/actions/server/context';
@@ -48,7 +49,7 @@ function eventLine(event: StreamEnvelope) {
 
 export async function POST(req: NextRequest) {
     try {
-        const { ctx, body } = await resolveActionRequest(req);
+        const { ctx, body } = await resolveActionRequest(req, queryExecuteAction.id);
         const parsedInput = queryExecuteAction.inputSchema.safeParse(body.input ?? {});
         if (!parsedInput.success) {
             throw new ActionError('ACTION_INPUT_INVALID', 'Invalid input for action "query.execute".', {
@@ -61,10 +62,25 @@ export async function POST(req: NextRequest) {
             throw new ActionError('ACTION_ACTOR_NOT_ALLOWED', `Actor type "${ctx.actor.type}" is not allowed to execute action "query.execute".`, { status: 403 });
         }
 
-        await assertActionAllowed(ctx as any, queryExecuteAction as any, parsedInput.data, {
+        const action = ctx.access.permissions.sql?.write ? queryExecuteAction : queryReadOnlyExecuteAction;
+        await assertActionAllowed(ctx as any, action as any, parsedInput.data, {
             confirmationToken: body.confirmationToken,
         });
 
+        let workId: string | undefined;
+        const requested = body.input && typeof body.input === 'object' && 'reportWorkId' in body.input ? body.input.reportWorkId : undefined;
+        if (typeof requested === 'string') {
+            const { tabId, connectionId } = parsedInput.data;
+            if (
+                !tabId ||
+                !connectionId ||
+                !(await ctx.services.db.works.getById({ organizationId: ctx.organizationId, userId: ctx.userId, workId: requested })) ||
+                !(await ctx.services.db.tabState.loadTabState(tabId, ctx.userId, connectionId, requested))
+            ) {
+                throw new ActionError('ACTION_INPUT_INVALID', 'The query tab does not belong to this workspace.', { status: 403 });
+            }
+            workId = requested;
+        }
         const encoder = new TextEncoder();
         const stream = new ReadableStream<Uint8Array>({
             start(controller) {
@@ -97,7 +113,7 @@ export async function POST(req: NextRequest) {
                                 actionRunId,
                                 auditSource: queryExecuteAction.audit.sourceByActor?.[ctx.actor.type] ?? ctx.auditSource ?? null,
                             },
-                            parsedInput.data,
+                            { ...parsedInput.data, workId },
                             {
                                 signal: req.signal,
                                 onEvent: emit,

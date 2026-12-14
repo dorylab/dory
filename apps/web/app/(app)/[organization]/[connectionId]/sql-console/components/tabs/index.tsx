@@ -4,9 +4,10 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/registry/new-york-v4/ui/context-menu';
 import { Input } from '@/registry/new-york-v4/ui/input';
-import { Plus, Loader2, FileText, X, Sparkles, Pencil, CircleOff, Table as TableIcon } from 'lucide-react';
+import { Plus, FileText, X, Sparkles, Pencil, CircleOff, Table as TableIcon } from 'lucide-react';
 import { ScrollArea, ScrollBar } from '@/registry/new-york-v4/ui/scroll-area';
 import { SQLTab } from '@dory/shared/types/tabs';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { OverflowTooltip } from '@/components/overflow-tooltip';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
@@ -21,7 +22,7 @@ interface SQLTabsProps {
     closeOtherTabs: (tabId: string) => void | Promise<void>;
     updateTab: (tabId: string, patch: Partial<SQLTab>, options?: { immediate?: boolean }) => Promise<void> | void;
     reorderTabs: (sourceId: string, targetId: string, options?: { persist?: boolean }) => void;
-    onRequestAITitle: (tab: SQLTab) => Promise<void> | void;
+    onRequestAITitle?: (tab: SQLTab) => Promise<void> | void;
     onHeightChange?: (height: number) => void;
     headerAccessory?: ReactNode;
 }
@@ -82,7 +83,7 @@ export function SQLTabs({
 
     const handleRequestAITitle = useCallback(
         (tab: SQLTab) => {
-            if (tab.tabType !== 'sql') return;
+            if (tab.tabType !== 'sql' || !onRequestAITitle) return;
 
             setRenamingTabs(prev => ({ ...prev, [tab.tabId]: true }));
             Promise.resolve(onRequestAITitle(tab))
@@ -126,16 +127,18 @@ export function SQLTabs({
                         <Pencil className="w-4 h-4 mr-2" />
                         {t('Tabs.Rename')}
                     </Item>
-                    <Item
-                        disabled={isRenaming || tab.tabType !== 'sql'}
-                        onSelect={() => {
-                            setActiveTabId(tab.tabId);
-                            handleRequestAITitle(tab);
-                        }}
-                    >
-                        {isRenaming ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Sparkles className="w-4 h-4 mr-2" />}
-                        {t('Tabs.GenerateAiTitle')}
-                    </Item>
+                    {onRequestAITitle && (
+                        <Item
+                            disabled={isRenaming || tab.tabType !== 'sql'}
+                            onSelect={() => {
+                                setActiveTabId(tab.tabId);
+                                handleRequestAITitle(tab);
+                            }}
+                        >
+                            {isRenaming ? <DelayedLoader variant="inline" className="w-4 h-4 mr-2" /> : <Sparkles className="w-4 h-4 mr-2" />}
+                            {t('Tabs.GenerateAiTitle')}
+                        </Item>
+                    )}
                     <Separator />
                     <Item onSelect={() => handleCloseTab(tab.tabId)} className="text-destructive focus:text-destructive">
                         <X className="w-4 h-4 mr-2" />
@@ -154,7 +157,7 @@ export function SQLTabs({
                 </>
             );
         },
-        [handleCloseOthers, openRenameDialog, handleRequestAITitle, handleCloseTab, renamingTabs, setActiveTabId, t, tabs],
+        [handleCloseOthers, openRenameDialog, handleRequestAITitle, handleCloseTab, renamingTabs, setActiveTabId, t, tabs, onRequestAITitle],
     );
 
     const handleAddTab = useCallback(async () => {
@@ -372,7 +375,7 @@ export function SQLTabs({
                             {t('Actions.Cancel')}
                         </Button>
                         <Button onClick={handleRenameConfirm} disabled={submittingRename || !renameDraft.trim()}>
-                            {submittingRename && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                            {submittingRename && <DelayedLoader variant="inline" className="w-4 h-4 mr-2" />}
                             {t('Actions.Save')}
                         </Button>
                     </DialogFooter>

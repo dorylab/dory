@@ -1,3 +1,6 @@
+import * as sourceAccessSchema from './source-access';
+export * from './source-access';
+import * as workDocumentsSchema from './work-documents';
 import * as tabsSchema from './tabs';
 import * as authSchemaSchema from './auth-schema';
 import * as authRelationsSchema from './auth-relations';
@@ -6,7 +9,6 @@ import * as auditSchema from './audit';
 import * as organizationSchema from './organizations/organizations';
 import * as organizationMemberSchema from './organizations/organization-members';
 import * as connectionsSchema from './connections';
-import * as aiSchemaCache from './ai-schema-cache';
 import * as savedQueriesSchema from './saved-queries';
 import * as savedQueryFoldersSchema from './saved-query-folders';
 import * as aiUsageSchema from './ai-usage';
@@ -21,6 +23,8 @@ import * as importRunsSchema from './import-runs';
 import * as exportRunsSchema from './export-runs';
 import * as artifactsSchema from './artifacts';
 import * as findingsSchema from './findings';
+import * as knowledgeSchema from './knowledge';
+export * from './work-documents';
 
 export * from './tabs';
 export * from './auth-schema';
@@ -30,7 +34,6 @@ export * from './audit';
 export * from './organizations/organization-members';
 export * from './organizations/organizations';
 export * from './connections';
-export * from './ai-schema-cache';
 export * from './saved-queries';
 export * from './saved-query-folders';
 export * from './ai-usage';
@@ -45,8 +48,10 @@ export * from './import-runs';
 export * from './export-runs';
 export * from './artifacts';
 export * from './findings';
+export * from './knowledge';
 
 export const schema = {
+    ...workDocumentsSchema,
     ...tabsSchema,
     ...authSchemaSchema,
     ...authRelationsSchema,
@@ -55,7 +60,7 @@ export const schema = {
     ...organizationSchema,
     ...organizationMemberSchema,
     ...connectionsSchema,
-    ...aiSchemaCache,
+    ...sourceAccessSchema,
     ...savedQueriesSchema,
     ...savedQueryFoldersSchema,
     ...aiUsageSchema,
@@ -70,6 +75,7 @@ export const schema = {
     ...exportRunsSchema,
     ...artifactsSchema,
     ...findingsSchema,
+    ...knowledgeSchema,
 };
 
 export type DBSchema = typeof schema;

@@ -1,44 +1,37 @@
-import type { InsightRewriteRequest, InsightRewriteResponse } from './result-set-insights';
+'use client';
+
+import { useRef } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
 import { executeActionClient } from '@/lib/actions/client';
+import type { InsightRewriteRequest, InsightRewriteResponse } from './result-set-insights';
 
-const insightRewriteCache = new Map<string, InsightRewriteResponse | null>();
-const insightRewriteInflight = new Map<string, Promise<InsightRewriteResponse | null>>();
-
-export function makeInsightRewriteCacheKey(request: InsightRewriteRequest | null | undefined) {
-    return request ? JSON.stringify(request) : null;
-}
-
-export function getCachedInsightRewrite(cacheKey: string | null | undefined) {
-    return cacheKey ? insightRewriteCache.get(cacheKey) : undefined;
-}
-
-export function invalidateCachedInsightRewrite(cacheKey: string | null | undefined) {
-    if (!cacheKey) return;
-    insightRewriteCache.delete(cacheKey);
-    insightRewriteInflight.delete(cacheKey);
-}
-
-export async function fetchInsightRewrite(cacheKey: string) {
-    if (insightRewriteCache.has(cacheKey)) {
-        return insightRewriteCache.get(cacheKey) ?? null;
+export function useResultInsightRewrite(request: InsightRewriteRequest | null, connectionId?: string | null) {
+    const organizationId = useOrganizationId();
+    const client = useQueryClient();
+    const key = ['result-insights', organizationId, connectionId, request] as const;
+    const forceRefresh = useRef(false);
+    const query = useQuery({
+        queryKey: key,
+        enabled: Boolean(request && connectionId),
+        staleTime: 0,
+        refetchOnMount: 'always',
+        retry: false,
+        queryFn: async ({ signal }) => {
+            const previous = client.getQueryData<InsightRewriteResponse | null>(key);
+            const knownRevision = forceRefresh.current ? undefined : previous?.revision;
+            forceRefresh.current = false;
+            const result = await executeActionClient<InsightRewriteResponse | { unchanged: true } | null>(
+                'ai.resultInsights',
+                { ...request, connectionId, knownRevision },
+                { currentConnectionId: connectionId, signal },
+            );
+            return result && 'unchanged' in result ? (previous ?? null) : result;
+        },
+    });
+    function refresh() {
+        forceRefresh.current = true;
+        return query.refetch();
     }
-
-    const inflight = insightRewriteInflight.get(cacheKey);
-    if (inflight) return inflight;
-
-    const request = executeActionClient<InsightRewriteResponse | null>('ai.resultInsights', JSON.parse(cacheKey))
-        .then(payload => {
-            insightRewriteCache.set(cacheKey, payload);
-            return payload;
-        })
-        .catch(() => {
-            insightRewriteCache.set(cacheKey, null);
-            return null;
-        })
-        .finally(() => {
-            insightRewriteInflight.delete(cacheKey);
-        });
-
-    insightRewriteInflight.set(cacheKey, request);
-    return request;
+    return { rewritten: query.isFetching || query.isError ? null : (query.data ?? null), loading: query.isFetching, refresh };
 }

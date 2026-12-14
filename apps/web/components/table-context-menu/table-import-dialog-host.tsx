@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSetAtom } from 'jotai';
-import { CheckCircle2, Circle, Loader2, XCircle } from 'lucide-react';
+import { CheckCircle2, Circle, XCircle } from 'lucide-react';
 import { useQueryStates } from 'nuqs';
 import { useTranslations } from 'next-intl';
 import { useParams } from 'next/navigation';
@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { tableImportParsers } from '@/lib/client/import-entry-query';
 import { schemaMetadataRefreshAtom } from '@/shared/stores/app.store';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import type { TableContextTarget } from './types';
 
 type TableImportRun = {
@@ -177,7 +178,7 @@ export function TableImportDialogHost({ maxFileBytes }: { maxFileBytes: number }
                         <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-medium">{importTargetLabel}</p>
                             <p className="mt-0.5 text-xs text-muted-foreground">
-                                {backgroundRun ? importT(`Status.${backgroundRun.status}`) : importT('Loading')}
+                                {backgroundRun ? importT(`Status.${backgroundRun.status}`) : <DelayedLoader variant="inline" />}
                                 {backgroundRun?.phase ? ` · ${backgroundRun.phase}` : ''}
                             </p>
                         </div>
@@ -210,7 +211,7 @@ function resolveImportRows(run?: TableImportRun) {
 
 function ImportStatusIcon({ status }: { status?: ImportRunStatus }) {
     if (!status || status === 'uploading' || status === 'analyzing' || ACTIVE_IMPORT_RUN_STATUSES.includes(status)) {
-        return <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-primary" />;
+        return <DelayedLoader variant="inline" className="mt-0.5 size-4 shrink-0 text-primary" />;
     }
     if (status === 'completed') return <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />;
     if (status === 'failed' || status === 'commit_unknown') return <XCircle className="mt-0.5 size-4 shrink-0 text-destructive" />;

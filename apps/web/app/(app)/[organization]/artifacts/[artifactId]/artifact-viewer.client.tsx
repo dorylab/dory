@@ -1,18 +1,23 @@
 'use client';
 
+import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, BarChart3, Bot, Check, Database, Download, FileText, Loader2, MoreHorizontal, PanelTop, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
+import { ArrowLeft, BarChart3, Bot, Check, Database, Download, FileText, MoreHorizontal, PanelTop, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
+import { useQueryStates } from 'nuqs';
+import type { ReportArtifactUsage } from '@dory/shared/types/report-workspace';
 
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
 import { executeActionClient } from '@/lib/actions/client';
 import { buildArtifactHandoffPrompt } from '@/lib/artifacts/handoff-prompt';
 import { buildArtifactWorkspacePath } from '@/lib/artifacts/workspace-url';
+import { reportArtifactParsers, reportWorkspaceReturnPath } from '@/lib/work-documents/workspace-url';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { DataSourceCell } from '@/components/data-source/data-source-cell';
 import type { ArtifactChartState, ArtifactDetail } from '@/lib/artifacts/types';
@@ -31,7 +36,9 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/registry/new-york-v4/ui/alert-dialog';
+import { ArtifactProvenance } from '@/components/artifacts/artifact-provenance';
 import { ArtifactResultTable } from './artifact-result-table';
+import { AddVerifiedQueryDialog } from '@/components/knowledge/add-verified-query-dialog';
 
 const ArtifactCharts = dynamic(() => import('../../[connectionId]/sql-console/components/result-table/components/charts').then(module => module.Charts), {
     ssr: false,
@@ -47,11 +54,9 @@ type RowsOutput = {
 
 function CompactMetadata({ artifact }: { artifact: ArtifactDetail }) {
     const t = useTranslations('Artifacts.Viewer');
-    const metadata = [
-        t(`Types.${artifact.type}`),
-        artifact.rowCount == null ? null : t('RowsCount', { count: artifact.rowCount.toLocaleString() }),
-        t('SnapshotStatus'),
-    ].filter(Boolean);
+    const metadata = [t(`Types.${artifact.type}`), artifact.rowCount == null ? null : t('RowsCount', { count: artifact.rowCount.toLocaleString() }), t('SnapshotStatus')].filter(
+        Boolean,
+    );
     return (
         <div className="text-sm text-muted-foreground">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -67,8 +72,12 @@ function CompactMetadata({ artifact }: { artifact: ArtifactDetail }) {
 }
 
 export function ArtifactViewerClient({ organization, artifactId, fromAgentRun }: { organization: string; artifactId: string; fromAgentRun: string | null }) {
+    const permissions = useOrganizationPermissions();
     const t = useTranslations('Artifacts.Viewer');
     const agentRunsT = useTranslations('AgentRuns');
+    const knowledgeT = useTranslations('Knowledge');
+    const evidenceT = useTranslations('WorkDocuments.Evidence');
+    const [reportContext] = useQueryStates(reportArtifactParsers);
     const router = useRouter();
     const organizationId = useOrganizationId();
     const queryClient = useQueryClient();
@@ -77,17 +86,24 @@ export function ArtifactViewerClient({ organization, artifactId, fromAgentRun }:
     const [showChartBuilder, setShowChartBuilder] = useState(false);
     const [chartState, setChartState] = useState<ArtifactChartState | null>(null);
     const [deleteOpen, setDeleteOpen] = useState(false);
+    const [addToKnowledgeOpen, setAddToKnowledgeOpen] = useState(false);
     const artifactQuery = useQuery({
+        refetchInterval: query => (query.state.dataUpdateCount < 21 && query.state.data?.namingSource === 'pending' ? 1000 : false),
         queryKey: ['artifact', organizationId, artifactId],
         queryFn: () => executeActionClient<ArtifactDetail>('artifact.get', { artifactId }, { organizationId }),
     });
     const artifact = artifactQuery.data;
+    const reportReferences = useQuery({
+        queryKey: ['artifact-report-references', organizationId, artifactId],
+        enabled: Boolean(artifact),
+        queryFn: ({ signal }) => executeActionClient<ReportArtifactUsage[]>('report.evidence.references', { artifactId }, { organizationId, signal }),
+    });
     useEffect(() => {
         if (!artifact) return;
-        setTitle(artifact.title);
+        if (!editing) setTitle(artifact.title);
         setChartState(artifact.chartState);
         setShowChartBuilder(artifact.type === 'chart');
-    }, [artifact]);
+    }, [artifact, editing]);
 
     const chartRowsQuery = useQuery({
         queryKey: ['artifact-chart-rows', organizationId, artifact?.sourceResultSetId],
@@ -190,10 +206,18 @@ export function ArtifactViewerClient({ organization, artifactId, fromAgentRun }:
     }
 
     const TypeIcon = artifact.type === 'result_set' ? Database : artifact.type === 'chart' ? BarChart3 : FileText;
-    const backHref = fromAgentRun
-        ? `/${encodeURIComponent(organization)}/agent-runs/${encodeURIComponent(fromAgentRun)}`
-        : `/${encodeURIComponent(organization)}/artifacts`;
-    const backLabel = fromAgentRun ? `${agentRunsT('List.Title')} - ${artifact.runTitle ?? fromAgentRun}` : t('Back');
+    const fromReport = Boolean(reportContext.report && reportContext.revision && reportContext.revision > 0);
+    const backHref = fromReport
+        ? reportWorkspaceReturnPath(organization, {
+              documentId: reportContext.report!,
+              revision: reportContext.revision!,
+              artifactId,
+              publicationId: reportContext.publication ?? undefined,
+          })
+        : fromAgentRun
+          ? `/${encodeURIComponent(organization)}/agent-runs/${encodeURIComponent(fromAgentRun)}`
+          : `/${encodeURIComponent(organization)}/artifacts`;
+    const backLabel = fromReport ? evidenceT('BackToReport') : fromAgentRun ? `${agentRunsT('List.Title')} - ${artifact.runTitle ?? fromAgentRun}` : t('Back');
     return (
         <div className="h-dvh overflow-hidden bg-n8">
             <main className="container mx-auto flex h-full min-h-0 flex-col gap-3 px-12 pb-6 pt-4 lg:px-12 xl:px-8 2xl:px-4">
@@ -233,7 +257,9 @@ export function ArtifactViewerClient({ organization, artifactId, fromAgentRun }:
                                 </button>
                             )}
                             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-                                <span>{t('CreatedAt')} · {new Date(artifact.createdAt).toLocaleString()}</span>
+                                <span>
+                                    {t('CreatedAt')} · {new Date(artifact.createdAt).toLocaleString()}
+                                </span>
                                 {artifact.connectionName ? (
                                     <>
                                         <span aria-hidden="true">·</span>
@@ -265,6 +291,11 @@ export function ArtifactViewerClient({ organization, artifactId, fromAgentRun }:
                                 <Bot />
                                 {t('ContinueWithAgent')}
                             </Button>
+                            {artifact.connectionId && artifact.resultSet?.sql ? (
+                                <Button variant="outline" onClick={() => setAddToKnowledgeOpen(true)}>
+                                    {knowledgeT('AddToKnowledge')}
+                                </Button>
+                            ) : null}
                             <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
                                     <Button variant="outline" size="icon" aria-label={t('MoreActions')}>
@@ -297,28 +328,7 @@ export function ArtifactViewerClient({ organization, artifactId, fromAgentRun }:
                     </div>
                     <Card>
                         <CardContent className={artifact.resultSet?.sql ? 'grid gap-6 p-4 text-sm lg:grid-cols-2' : 'grid gap-4 p-4 text-sm'}>
-                            <div className="grid content-start gap-4">
-                                {artifact.workId ? (
-                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                                        <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('ProducedBy')}</span>
-                                        <Link href={`/${encodeURIComponent(organization)}/agent-runs/${encodeURIComponent(artifact.workId)}?fromArtifact=${encodeURIComponent(artifact.id)}`} className="font-medium text-primary hover:underline">
-                                            {t('AgentRun', { title: artifact.runTitle ?? artifact.workId })}
-                                        </Link>
-                                    </div>
-                                ) : null}
-                                <div className="grid gap-2">
-                                    <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('EvidenceFor')}</span>
-                                    {artifact.usedBy.length ? (
-                                        artifact.usedBy.map(finding => (
-                                            <Link key={finding.findingId} href={`/${encodeURIComponent(organization)}/agent-runs/${encodeURIComponent(finding.workId)}?fromArtifact=${encodeURIComponent(artifact.id)}`} className="text-primary hover:underline">
-                                                {finding.title}
-                                            </Link>
-                                        ))
-                                    ) : (
-                                        <span className="text-muted-foreground">{t('NoEvidence')}</span>
-                                    )}
-                                </div>
-                            </div>
+                            <ArtifactProvenance artifact={artifact} organization={organization} />
                             {artifact.resultSet?.sql ? (
                                 <div className="min-w-0 border-t pt-4 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
                                     <SmartCodeBlock label={t('SourceQuery')} value={artifact.resultSet.sql} type="sql" maxHeightClassName="max-h-64" variant="bare" />
@@ -326,6 +336,32 @@ export function ArtifactViewerClient({ organization, artifactId, fromAgentRun }:
                             ) : null}
                         </CardContent>
                     </Card>
+                    {reportReferences.data?.length ? (
+                        <div className="space-y-1 text-sm">
+                            <p className="font-medium">{evidenceT('UsedInReports')}</p>
+                            <div className="flex flex-wrap gap-x-4 gap-y-1">
+                                {reportReferences.data.map(report => (
+                                    <Link
+                                        key={report.id}
+                                        href={
+                                            report.revision
+                                                ? reportWorkspaceReturnPath(organization, {
+                                                      documentId: report.id,
+                                                      revision: report.revision,
+                                                      publicationId: report.publicationId,
+                                                      artifactId,
+                                                  })
+                                                : `/${encodeURIComponent(organization)}/reports/${encodeURIComponent(report.id)}`
+                                        }
+                                        className="text-primary hover:underline"
+                                    >
+                                        {report.title}
+                                    </Link>
+                                ))}
+                            </div>
+                            <p className="text-xs text-muted-foreground">{evidenceT('RelatedVersions')}</p>
+                        </div>
+                    ) : null}
                 </header>
 
                 <div className="min-h-0 flex-1">
@@ -392,25 +428,44 @@ export function ArtifactViewerClient({ organization, artifactId, fromAgentRun }:
                             rowCount={artifact.rowCount}
                             onCreateChart={() => setShowChartBuilder(true)}
                             onExport={format => exportMutation.mutate(format)}
-                            exportPending={exportMutation.isPending}
+                            exportPending={!permissions?.exports.run || exportMutation.isPending}
                         />
                     ) : null}
                 </div>
             </main>
+            <AddVerifiedQueryDialog
+                open={addToKnowledgeOpen}
+                onOpenChange={setAddToKnowledgeOpen}
+                connectionId={artifact.connectionId}
+                sql={artifact.resultSet?.sql}
+                sourceType="artifact"
+                sourceId={artifact.id}
+                initialTitle={artifact.title}
+            />
             <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
                 <AlertDialogContent>
                     <AlertDialogHeader>
                         <AlertDialogTitle>{t('DeleteDialog.Title')}</AlertDialogTitle>
                         <AlertDialogDescription>{t('DeleteDialog.Description', { title: artifact.title })}</AlertDialogDescription>
+                        {reportReferences.data?.length ? (
+                            <div className="text-sm">
+                                <p>{evidenceT('UsedInReports')}</p>
+                                <ul>
+                                    {reportReferences.data.map(report => (
+                                        <li key={report.id}>{report.title}</li>
+                                    ))}
+                                </ul>
+                            </div>
+                        ) : null}
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                         <AlertDialogCancel disabled={deleteMutation.isPending}>{t('DeleteDialog.Cancel')}</AlertDialogCancel>
                         <AlertDialogAction
                             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                             onClick={() => deleteMutation.mutate()}
-                            disabled={deleteMutation.isPending}
+                            disabled={deleteMutation.isPending || Boolean(reportReferences.data?.length)}
                         >
-                            {deleteMutation.isPending ? <Loader2 className="animate-spin" /> : null}
+                            {deleteMutation.isPending ? <DelayedLoader variant="inline" /> : null}
                             {t('DeleteDialog.Confirm')}
                         </AlertDialogAction>
                     </AlertDialogFooter>

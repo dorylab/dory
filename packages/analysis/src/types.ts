@@ -111,6 +111,7 @@ export type AnalysisArtifact =
     | { type: 'chart_spec'; spec: Record<string, unknown> };
 
 export type AnalysisOutcome = {
+    knowledgeCitations?: import('@dory/shared/types/knowledge-citation').KnowledgeCitation[];
     summary: string;
     headline: string;
     analysisState?: AnalysisState;

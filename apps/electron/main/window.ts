@@ -122,7 +122,7 @@ export function createMainWindow({ preloadPath, log }: CreateMainWindowOptions) 
 
 export function loadMainWindowUrl(targetUrl: string, log: LogFn, options: LoadMainWindowUrlOptions = {}) {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    log('[electron] loadMainWindowUrl ->', targetUrl);
+    log('[electron] loadMainWindowUrl ->', new URL(targetUrl).pathname);
     isMainAppLoaded = false;
     const targetOrigin = new URL(targetUrl).origin;
     let appLoadFinished = false;

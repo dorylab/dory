@@ -1,8 +1,11 @@
+import { getDesktopGuestSession } from './desktop-guest-session';
 import { headers } from 'next/headers';
 import type { NextRequest } from 'next/server';
 import { cache } from 'react';
 import { createSessionResolver } from '@dory/auth-core';
 
+import { refreshDesktopWorkspace } from '@/lib/server/desktop-workspace-session';
+import { desktopSessionBinding, boundDesktopSnapshot, buildDesktopAuthSnapshotSession } from './desktop-auth-snapshot';
 import { getAuth } from '../auth';
 import { createAuthProxyHeaders, shouldProxyAuthRequest } from './auth-proxy.desktop';
 import { getCloudApiBaseUrl } from '@/lib/cloud/url';
@@ -17,6 +20,21 @@ const resolveSession = createSessionResolver({
 });
 
 async function resolveSessionFromHeaders(reqHeaders: Headers, url: string | null) {
+    let snapshot = boundDesktopSnapshot(reqHeaders);
+    if (!snapshot) {
+        const guest = await getDesktopGuestSession(reqHeaders);
+        if (guest) return guest;
+        if (shouldProxyAuthRequest()) {
+            if (!desktopSessionBinding(reqHeaders)) return null;
+            const refreshed = await refreshDesktopWorkspace({ headers: reqHeaders });
+            if (!refreshed.ok) return null;
+            snapshot = boundDesktopSnapshot(reqHeaders);
+        }
+    }
+    if (snapshot?.localWorkspace) {
+        return buildDesktopAuthSnapshotSession(snapshot);
+    }
+    if (shouldProxyAuthRequest()) return null;
     return resolveSession({
         headers: reqHeaders,
         url,

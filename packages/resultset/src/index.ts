@@ -1,10 +1,9 @@
+import type { ChatAttachmentSource } from '@dory/shared/types/chat-attachment';
 import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-
-import pl from 'nodejs-polars';
 
 import { writeDataStreamToArrowIpcFile, type DataStream } from '@dory/data-plane';
 
@@ -22,7 +21,7 @@ export type ResultSetColumn = {
 export type ResultSetOperation = 'select' | 'insert' | 'update' | 'delete' | 'ddl' | 'unknown' | (string & {});
 export type ResultSetStatus = 'success' | 'error' | 'canceled' | (string & {});
 export type ResultSetKind = 'sql-result-set' | 'schema-diff';
-export type ResultSetSourceType = 'query-run' | 'comparison' | 'derived' | 'imported' | 'manual';
+export type ResultSetSourceType = 'query-run' | 'comparison' | 'derived' | 'imported' | 'manual' | 'chat-attachment';
 export type ResultSetActorType = 'user' | 'agent' | 'mcp' | 'automation' | (string & {});
 export type ResultSetDataAvailability = 'none' | 'preview-only' | 'full';
 
@@ -59,6 +58,7 @@ export type ResultSetManifest = {
     kind: ResultSetKind;
     status: ResultSetStatus;
     source: {
+        attachmentSource?: ChatAttachmentSource;
         type: ResultSetSourceType;
         queryRunId?: string | null;
         connectionId?: string | null;
@@ -75,6 +75,7 @@ export type ResultSetManifest = {
     };
     sql?: {
         text?: string | null;
+        sessionSqlHash?: string;
         dialect?: string | null;
         operation?: ResultSetOperation | null;
     };
@@ -194,6 +195,7 @@ export class ParquetResultSetDataWriter implements ResultSetDataWriter {
             const writeResult = await writeDataStreamToArrowIpcFile(input.dataStream, arrowPath);
             if (!input.dataStream.schema.fields.length) return null;
 
+            const { default: pl } = await import('nodejs-polars');
             await mkdir(dataDir, { recursive: true });
             let byteSize = 0;
             const offsets = writeResult.rowCount === 0 ? [0] : Array.from({ length: Math.ceil(writeResult.rowCount / partRows) }, (_, index) => index * partRows);

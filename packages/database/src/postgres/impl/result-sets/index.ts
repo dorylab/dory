@@ -1,14 +1,19 @@
+import { chartTimeBucketWidth, MAX_TIME_BUCKETS } from '@dory/shared/utils/chart-time-buckets';
+import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
-
-import { and, asc, eq, lte, ne, notInArray, sql } from 'drizzle-orm';
-
 import { getDoryArtifactStore, joinObjectPath, safeObjectPathPart, type DoryArtifactStore } from '@dory/artifacts';
 import { collectSerializableDataPage, createDataSchema, prefetchSerializableDataStream, rowDataStream, schemaToIpc, serializableColumns, type DataStream } from '@dory/data-plane';
 import { getClient } from '@dory/database/postgres/client';
+import {
+    DEFAULT_RESULT_SET_MAX_STORAGE_BYTES,
+    DEFAULT_RESULT_SET_RETENTION_DAYS,
+    getResultSetMaxStorageBytesFromOrganizationMetadata,
+    getResultSetRetentionDaysFromOrganizationMetadata,
+} from '@dory/database/postgres/impl/organization';
 import {
     agentRunResultSets,
     artifacts as artifactCatalogTable,
@@ -19,12 +24,6 @@ import {
     resultSets as resultSetsTable,
     workQueryResultSets,
 } from '@dory/database/postgres/schemas';
-import {
-    DEFAULT_RESULT_SET_MAX_STORAGE_BYTES,
-    DEFAULT_RESULT_SET_RETENTION_DAYS,
-    getResultSetMaxStorageBytesFromOrganizationMetadata,
-    getResultSetRetentionDaysFromOrganizationMetadata,
-} from '@dory/database/postgres/impl/organization';
 import {
     buildResultSetPreview,
     configureResultSetDuckDb,
@@ -38,9 +37,21 @@ import {
     type ResultSetDataWriterResult,
     type ResultSetManifest,
 } from '@dory/resultset';
+import type { PostgresDBClient } from '@dory/shared';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { newEntityId } from '@dory/shared/id';
-import type { PostgresDBClient } from '@dory/shared';
+import { canReadAttachmentSource, type ChatAttachmentSource } from '@dory/shared/types/chat-attachment';
+import type { NamingMetadata, NamingSource } from '@dory/shared/utils/sql-name';
+import { and, asc, eq, isNotNull, isNull, lte, ne, not, notInArray, sql } from 'drizzle-orm';
+
+import {
+    discardUnreferencedResultData,
+    isReportExportReferenced,
+    isReportResultSetReferenced,
+    lockResultSet,
+    reportExportReference,
+    reportResultSetReference,
+} from '../work-documents/evidence-retention';
 
 const DEFAULT_PREVIEW_ROWS = 200;
 const DEFAULT_ROW_LIMIT = 1000;
@@ -66,6 +77,7 @@ type QueryResultSetInput = Record<string, unknown> & {
 };
 
 export type PersistQueryResultSetInput = {
+    attachmentSource?: ChatAttachmentSource;
     organizationId: string;
     userId: string;
     connectionId?: string | null;
@@ -169,6 +181,8 @@ export type ResultSetSearch = {
 };
 
 export type ResultSetQueryOperations = {
+    userId?: string;
+    chatId?: string | null;
     sorts?: ResultSetSort[];
     filters?: ResultSetFilter[];
     search?: ResultSetSearch | null;
@@ -181,6 +195,7 @@ export type ResultSetChartReadInput = ResultSetQueryOperations & {
     yKey: string;
     groupKey?: string | null;
     chartType?: string | null;
+    timeAxis?: boolean;
 };
 
 export type ResultSetExportCreateOutput = {
@@ -238,7 +253,7 @@ export type QuerySessionReadOutput = {
     source: string | null;
 };
 
-export type SessionResultSetMeta = {
+export type SessionResultSetMeta = NamingMetadata & {
     sessionId: string;
     setIndex: number;
     sqlText: string;
@@ -776,7 +791,9 @@ function rowsBySchema(rows: unknown[][], columns: ResultSetColumn[]) {
     });
 }
 
-async function serializeResultRows(rows: unknown[][], columns: ResultSetColumn[]) {
+async function serializeResultRows(reader: import('@duckdb/node-api').DuckDBResultReader, columns: ResultSetColumn[]) {
+    const { duckDbResultValue } = await import('@dory/data-plane/duckdb');
+    const rows = reader.convertRows(duckDbResultValue);
     const stream = rowDataStream({
         columns: dataColumnsForResultRows(rows, columns),
         rows,
@@ -804,23 +821,28 @@ export class PostgresResultSetsRepository {
         private readonly fullDataWriter: ResultSetDataWriter = createDefaultResultSetDataWriter(),
     ) {}
 
-    async init() {
-        const client = await getClient();
+    async init(injectedClient?: PostgresDBClient) {
+        const client = injectedClient ?? (await getClient());
         if (!client) throw new DatabaseError('Database connection failed', 500);
         this.db = client as PostgresDBClient;
     }
 
     async deleteResultSet(input: { organizationId: string; resultSetId: string }): Promise<void> {
         this.assertInited();
-        const record = await this.getRecord(input.organizationId, input.resultSetId);
-        const exports = await this.db
-            .select()
-            .from(resultSetExports)
-            .where(and(eq(resultSetExports.organizationId, input.organizationId), eq(resultSetExports.resultSetId, input.resultSetId)));
-        await Promise.all(exports.map(item => this.artifacts.objectStore.delete(item.objectPath).catch(() => undefined)));
-        await this.db.delete(resultSetExports).where(and(eq(resultSetExports.organizationId, input.organizationId), eq(resultSetExports.resultSetId, input.resultSetId)));
-        await this.artifacts.resultSets.deleteResultSet(record.artifactRefJson).catch(() => undefined);
-        await this.deleteResultSetRecord(input.organizationId, input.resultSetId, new Date());
+        await this.db.transaction(async tx => {
+            const record = await lockResultSet(tx, input.organizationId, input.resultSetId);
+            if (!record) throw new DatabaseError('Result set not found', 404);
+            if (await isReportResultSetReferenced(tx, input.organizationId, input.resultSetId))
+                throw new DatabaseError('This result is retained by a report or report version and cannot be deleted.', 409);
+            const exports = await tx
+                .select()
+                .from(resultSetExports)
+                .where(and(eq(resultSetExports.organizationId, input.organizationId), eq(resultSetExports.resultSetId, input.resultSetId)));
+            await Promise.all(exports.map(item => this.artifacts.objectStore.delete(item.objectPath)));
+            await tx.delete(resultSetExports).where(and(eq(resultSetExports.organizationId, input.organizationId), eq(resultSetExports.resultSetId, input.resultSetId)));
+            await this.artifacts.resultSets.deleteResultSet(record.artifactRefJson);
+            await this.deleteResultSetRecord(input.organizationId, input.resultSetId, new Date(), tx);
+        });
     }
 
     async persistDerivedResultSet(input: PersistDerivedResultSetInput): Promise<PersistDerivedResultSetOutput> {
@@ -942,7 +964,7 @@ export class PostgresResultSetsRepository {
                 });
             }
         } catch (error) {
-            await this.artifacts.resultSets.deleteResultSet(ref).catch(() => undefined);
+            await discardUnreferencedResultData(this.db, this.artifacts, input.organizationId, artifactId, ref).catch(() => undefined);
             throw error;
         }
 
@@ -1029,7 +1051,8 @@ export class PostgresResultSetsRepository {
             kind: 'sql-result-set',
             status,
             source: {
-                type: 'query-run',
+                type: input.attachmentSource ? 'chat-attachment' : 'query-run',
+                attachmentSource: input.attachmentSource,
                 queryRunId,
                 connectionId: input.connectionId ?? null,
                 connectionType: sourceConnectionType,
@@ -1043,6 +1066,7 @@ export class PostgresResultSetsRepository {
             },
             sql: {
                 text: resultSet.sqlText || input.sessionSqlText,
+                ...(input.workId ? { sessionSqlHash: createHash('sha256').update(input.sessionSqlText.trim()).digest('hex') } : {}),
                 dialect: input.database ?? null,
                 operation: getString(resultSet.sqlOp) ?? 'unknown',
             },
@@ -1124,7 +1148,8 @@ export class PostgresResultSetsRepository {
                 sessionId: input.sessionId,
                 setIndex: resultSet.setIndex,
                 sourceQueryRunId: queryRunId,
-                sourceType: 'query-run',
+                attachmentSource: input.attachmentSource,
+                sourceType: input.attachmentSource ? 'chat-attachment' : 'query-run',
                 kind: 'sql-result-set',
                 status,
                 rowCount,
@@ -1147,14 +1172,16 @@ export class PostgresResultSetsRepository {
             });
             await this.registerResultSetArtifact({
                 organizationId: input.organizationId,
+                temporary: input.source === 'report-workspace',
                 resultSetId: artifactId,
                 title: getString(resultSet.title) ?? `${getString(resultSet.sqlOp) ?? 'Result Set'} ${artifactId.slice(3, 11)}`,
+                namingSource: resultSet.namingSource === 'rule' ? 'rule' : 'manual',
                 connectionId: input.connectionId ?? null,
                 workId: input.workId ?? null,
                 agentRunId: input.agentRunId ?? null,
                 comparisonId: null,
                 comparisonRunId: null,
-                sourceType: 'query-run',
+                sourceType: input.attachmentSource ? 'chat-attachment' : 'query-run',
                 actorType,
                 actorId: input.userId,
                 byteSize: persistedManifest.byteSize ?? 0,
@@ -1172,7 +1199,7 @@ export class PostgresResultSetsRepository {
                 });
             }
         } catch (error) {
-            await this.artifacts.resultSets.deleteResultSet(ref).catch(() => undefined);
+            await discardUnreferencedResultData(this.db, this.artifacts, input.organizationId, artifactId, ref).catch(() => undefined);
             throw error;
         }
 
@@ -1247,7 +1274,8 @@ export class PostgresResultSetsRepository {
             kind: 'sql-result-set',
             status: previewStatus,
             source: {
-                type: 'query-run',
+                type: input.attachmentSource ? 'chat-attachment' : 'query-run',
+                attachmentSource: input.attachmentSource,
                 queryRunId,
                 connectionId: input.connectionId ?? null,
                 connectionType: sourceConnectionType,
@@ -1261,6 +1289,7 @@ export class PostgresResultSetsRepository {
             },
             sql: {
                 text: resultSet.sqlText || input.sessionSqlText,
+                ...(input.workId ? { sessionSqlHash: createHash('sha256').update(input.sessionSqlText.trim()).digest('hex') } : {}),
                 dialect: input.database ?? null,
                 operation: getString(resultSet.sqlOp) ?? 'unknown',
             },
@@ -1330,7 +1359,8 @@ export class PostgresResultSetsRepository {
                 sessionId: input.sessionId,
                 setIndex: resultSet.setIndex,
                 sourceQueryRunId: queryRunId,
-                sourceType: 'query-run',
+                attachmentSource: input.attachmentSource,
+                sourceType: input.attachmentSource ? 'chat-attachment' : 'query-run',
                 kind: 'sql-result-set',
                 status: previewStatus,
                 rowCount: initialRowCount,
@@ -1352,14 +1382,16 @@ export class PostgresResultSetsRepository {
             });
             await this.registerResultSetArtifact({
                 organizationId: input.organizationId,
+                temporary: input.source === 'report-workspace',
                 resultSetId: artifactId,
                 title: getString(resultSet.title) ?? `${getString(resultSet.sqlOp) ?? 'Result Set'} ${artifactId.slice(3, 11)}`,
+                namingSource: resultSet.namingSource === 'rule' ? 'rule' : 'manual',
                 connectionId: input.connectionId ?? null,
                 workId: input.workId ?? null,
                 agentRunId: input.agentRunId ?? null,
                 comparisonId: null,
                 comparisonRunId: null,
-                sourceType: 'query-run',
+                sourceType: input.attachmentSource ? 'chat-attachment' : 'query-run',
                 actorType,
                 actorId: input.userId,
                 byteSize: previewManifest.byteSize ?? 0,
@@ -1378,7 +1410,7 @@ export class PostgresResultSetsRepository {
             }
         } catch (error) {
             await prefetched.stream.close().catch(() => undefined);
-            await this.artifacts.resultSets.deleteResultSet(previewRef).catch(() => undefined);
+            await discardUnreferencedResultData(this.db, this.artifacts, input.organizationId, artifactId, previewRef).catch(() => undefined);
             throw error;
         }
 
@@ -1671,7 +1703,11 @@ export class PostgresResultSetsRepository {
 
         const deleteExportRows = async (expiredOnly: boolean) => {
             while (true) {
-                const conditions = [eq(resultSetExports.organizationId, params.organizationId)];
+                const conditions = [
+                    eq(resultSetExports.organizationId, params.organizationId),
+                    isNotNull(resultSetExports.expiresAt),
+                    not(reportExportReference(params.organizationId, resultSetExports.id)),
+                ];
                 if (expiredOnly) conditions.push(lte(resultSetExports.expiresAt, now));
                 if (params.protectedExportId) conditions.push(ne(resultSetExports.id, params.protectedExportId));
                 if (failedExportIds.size) conditions.push(notInArray(resultSetExports.id, [...failedExportIds]));
@@ -1685,10 +1721,17 @@ export class PostgresResultSetsRepository {
                 scanned += rows.length;
                 for (const row of rows) {
                     try {
-                        await this.artifacts.objectStore.delete(row.objectPath);
-                        await Promise.all([
-                            this.db.delete(resultSetExports).where(and(eq(resultSetExports.organizationId, params.organizationId), eq(resultSetExports.id, row.id))),
-                            this.db
+                        const deleted = await this.db.transaction(async tx => {
+                            if (row.resultSetId) {
+                                const result = await lockResultSet(tx, params.organizationId, row.resultSetId);
+                                if (result?.pinnedAt) return false;
+                            }
+                            if (await isReportExportReferenced(tx, params.organizationId, row.id)) return false;
+                            const [current] = await tx.select().from(resultSetExports).where(eq(resultSetExports.id, row.id)).for('update');
+                            if (!current || !current.expiresAt || (expiredOnly && current.expiresAt > now)) return false;
+                            await this.artifacts.objectStore.delete(current.objectPath);
+                            await tx.delete(resultSetExports).where(and(eq(resultSetExports.organizationId, params.organizationId), eq(resultSetExports.id, row.id)));
+                            await tx
                                 .delete(artifactCatalogTable)
                                 .where(
                                     and(
@@ -1696,10 +1739,13 @@ export class PostgresResultSetsRepository {
                                         eq(artifactCatalogTable.type, 'file'),
                                         eq(artifactCatalogTable.resourceId, row.id),
                                     ),
-                                ),
-                        ]);
-                        deletedExports += 1;
-                        bytesFreed += row.byteSize;
+                                );
+                            return true;
+                        });
+                        if (deleted) {
+                            deletedExports += 1;
+                            bytesFreed += row.byteSize;
+                        } else failedExportIds.add(row.id);
                     } catch (error) {
                         failures += 1;
                         failedExportIds.add(row.id);
@@ -1712,7 +1758,12 @@ export class PostgresResultSetsRepository {
 
         const deleteResultRows = async (expiredOnly: boolean) => {
             while (true) {
-                const conditions = [eq(resultSetsTable.organizationId, params.organizationId)];
+                const conditions = [
+                    eq(resultSetsTable.organizationId, params.organizationId),
+                    isNull(resultSetsTable.pinnedAt),
+                    isNotNull(resultSetsTable.expiresAt),
+                    not(reportResultSetReference(params.organizationId, resultSetsTable.id)),
+                ];
                 if (expiredOnly) conditions.push(lte(resultSetsTable.expiresAt, now));
                 if (params.protectedResultSetId) conditions.push(ne(resultSetsTable.id, params.protectedResultSetId));
                 if (failedResultSetIds.size) conditions.push(notInArray(resultSetsTable.id, [...failedResultSetIds]));
@@ -1726,10 +1777,18 @@ export class PostgresResultSetsRepository {
                 scanned += rows.length;
                 for (const row of rows) {
                     try {
-                        await this.artifacts.resultSets.deleteResultSet(row.artifactRefJson);
-                        await this.deleteResultSetRecord(params.organizationId, row.id, now);
-                        deletedResultSets += 1;
-                        bytesFreed += row.byteSize ?? 0;
+                        const deleted = await this.db.transaction(async tx => {
+                            const current = await lockResultSet(tx, params.organizationId, row.id);
+                            if (!current || current.pinnedAt || !current.expiresAt || (expiredOnly && current.expiresAt > now)) return false;
+                            if (await isReportResultSetReferenced(tx, params.organizationId, row.id)) return false;
+                            await this.artifacts.resultSets.deleteResultSet(current.artifactRefJson);
+                            await this.deleteResultSetRecord(params.organizationId, row.id, now, tx);
+                            return true;
+                        });
+                        if (deleted) {
+                            deletedResultSets += 1;
+                            bytesFreed += row.byteSize ?? 0;
+                        } else failedResultSetIds.add(row.id);
                     } catch (error) {
                         failures += 1;
                         failedResultSetIds.add(row.id);
@@ -1775,7 +1834,7 @@ export class PostgresResultSetsRepository {
         return this.cleanupWorkspaceStorage(params);
     }
 
-    async getQuerySession(params: { organizationId: string; sessionId: string }): Promise<QuerySessionReadOutput | null> {
+    async getQuerySession(params: { userId?: string; chatId?: string | null; organizationId: string; sessionId: string }): Promise<QuerySessionReadOutput | null> {
         this.assertInited();
 
         const [runs, sets] = await Promise.all([
@@ -1791,6 +1850,7 @@ export class PostgresResultSetsRepository {
                 .orderBy(asc(resultSetsTable.setIndex), asc(resultSetsTable.createdAt)),
         ]);
 
+        if (sets.some(row => !canReadAttachmentSource(row.attachmentSource, params.userId, params.chatId))) throw new DatabaseError('Private attachment result unavailable.', 403);
         if (!runs.length && !sets.length) return null;
 
         const statuses = [...runs.map(row => row.status), ...sets.map(row => row.status)].filter(Boolean);
@@ -1820,7 +1880,13 @@ export class PostgresResultSetsRepository {
         };
     }
 
-    async listSessionResultSets(params: { organizationId: string; sessionId: string }): Promise<SessionResultSetMeta[]> {
+    async listSessionResultSets(params: {
+        userId?: string;
+        chatId?: string | null;
+        organizationId: string;
+        sessionId: string;
+        includeProfile?: boolean;
+    }): Promise<SessionResultSetMeta[]> {
         this.assertInited();
 
         const [rows, runs] = await Promise.all([
@@ -1828,8 +1894,19 @@ export class PostgresResultSetsRepository {
                 .select({
                     resultSet: resultSetsTable,
                     fallbackConnectionType: connections.type,
+                    title: artifactCatalogTable.title,
+                    namingSource: artifactCatalogTable.namingSource,
+                    namingRequestId: artifactCatalogTable.namingRequestId,
                 })
                 .from(resultSetsTable)
+                .leftJoin(
+                    artifactCatalogTable,
+                    and(
+                        eq(artifactCatalogTable.organizationId, resultSetsTable.organizationId),
+                        eq(artifactCatalogTable.resourceId, resultSetsTable.id),
+                        eq(artifactCatalogTable.type, 'result_set'),
+                    ),
+                )
                 .leftJoin(connections, and(eq(connections.id, resultSetsTable.connectionId), eq(connections.organizationId, resultSetsTable.organizationId)))
                 .where(and(eq(resultSetsTable.organizationId, params.organizationId), eq(resultSetsTable.sessionId, params.sessionId)))
                 .orderBy(asc(resultSetsTable.setIndex), asc(resultSetsTable.createdAt)),
@@ -1839,6 +1916,8 @@ export class PostgresResultSetsRepository {
                 .where(and(eq(queryRuns.organizationId, params.organizationId), eq(queryRuns.sessionId, params.sessionId)))
                 .orderBy(asc(queryRuns.setIndex), asc(queryRuns.createdAt)),
         ]);
+        if (rows.some(row => !canReadAttachmentSource(row.resultSet.attachmentSource, params.userId, params.chatId)))
+            throw new DatabaseError('Private attachment result unavailable.', 403);
         const runsByResultSetId = new Map(runs.map(row => [row.resultSetId, row]));
         const runsBySetIndex = new Map(runs.map(row => [row.setIndex, row]));
 
@@ -1846,14 +1925,17 @@ export class PostgresResultSetsRepository {
             rows.map(async joinedRow => {
                 const row = joinedRow.resultSet;
                 const [stats, legacySourceDatabaseName] = await Promise.all([
-                    this.readProfile({
-                        organizationId: params.organizationId,
-                        resultSetId: row.id,
-                        sampleRows: 200,
-                    })
-                        .then(profile => profile.stats)
-                        .catch(() => null),
-                    row.sourceDatabaseName
+                    params.includeProfile === false
+                        ? Promise.resolve(null)
+                        : this.readProfile({
+                              userId: params.userId,
+                              organizationId: params.organizationId,
+                              resultSetId: row.id,
+                              sampleRows: 200,
+                          })
+                              .then(profile => profile.stats)
+                              .catch(() => null),
+                    row.sourceDatabaseName || params.includeProfile === false
                         ? Promise.resolve(null)
                         : this.artifacts.resultSets
                               .readManifest(row.artifactRefJson as ResultSetArtifactRef)
@@ -1869,7 +1951,9 @@ export class PostgresResultSetsRepository {
                     setIndex: row.setIndex ?? 0,
                     sqlText: row.sql ?? '',
                     sqlOp: row.operation ?? null,
-                    title: null,
+                    title: joinedRow.title,
+                    namingSource: joinedRow.namingSource ?? undefined,
+                    namingRequestId: joinedRow.namingRequestId,
                     columns: row.schemaJson ?? [],
                     stats,
                     viewState: row.viewState ?? null,
@@ -1941,8 +2025,9 @@ export class PostgresResultSetsRepository {
         return [...persistedResultSets, ...errorRuns].sort((a, b) => a.setIndex - b.setIndex);
     }
 
-    async updateResultSetViewState(params: { organizationId: string; sessionId: string; setIndex: number; viewState: unknown | null }) {
+    async updateResultSetViewState(params: { userId?: string; chatId?: string | null; organizationId: string; sessionId: string; setIndex: number; viewState: unknown | null }) {
         this.assertInited();
+        await this.getQuerySession(params);
 
         await this.db
             .update(resultSetsTable)
@@ -1954,12 +2039,20 @@ export class PostgresResultSetsRepository {
             .execute();
     }
 
+    async matchesExecutedBatch(input: { organizationId: string; userId: string; resultSetId: string; sql: string }) {
+        const record = await this.getRecord(input.organizationId, input.resultSetId);
+        if (!canReadAttachmentSource(record.attachmentSource, input.userId)) throw new DatabaseError('Private attachment result unavailable.', 403);
+        const manifest = await this.artifacts.resultSets.readManifest(record.artifactRefJson as ResultSetArtifactRef);
+        return manifest.sql?.sessionSqlHash === createHash('sha256').update(input.sql.trim()).digest('hex');
+    }
+
     async readRows(
         params: { organizationId: string; resultSetId: string; offset?: number | null; limit?: number | null } & ResultSetQueryOperations,
     ): Promise<ReadResultRowsOutput> {
         this.assertInited();
 
         const record = await this.getRecord(params.organizationId, params.resultSetId);
+        if (!canReadAttachmentSource(record.attachmentSource, params.userId, params.chatId)) throw new DatabaseError('Private attachment result unavailable.', 403);
 
         const offset = normalizeOffset(params.offset);
         const limit = normalizeLimit(params.limit);
@@ -2012,7 +2105,7 @@ export class PostgresResultSetsRepository {
             const filteredCount =
                 countSql != null ? Number(((await connection.runAndReadAll(countSql, query.params as any)).getRowsJson() as unknown[][])[0]?.[0] ?? 0) : unfilteredRowCount;
             const reader = await connection.runAndReadAll(`SELECT *${fromSql}${query.whereSql}${query.orderSql} LIMIT ${limit} OFFSET ${offset}`, query.params as any);
-            const rows = await serializeResultRows(reader.getRowsJson() as unknown[][], columns);
+            const rows = await serializeResultRows(reader, columns);
             return {
                 resultSetId: params.resultSetId,
                 rows,
@@ -2038,6 +2131,7 @@ export class PostgresResultSetsRepository {
         this.assertInited();
 
         const record = await this.getRecord(params.organizationId, params.resultSetId);
+        if (!canReadAttachmentSource(record.attachmentSource, params.userId, params.chatId)) throw new DatabaseError('Private attachment result unavailable.', 403);
         const artifactRef = record.artifactRefJson as ResultSetArtifactRef;
         const manifest = await this.artifacts.resultSets.readManifest(artifactRef);
         const columns = manifest.schema ?? record.schemaJson ?? [];
@@ -2118,13 +2212,9 @@ export class PostgresResultSetsRepository {
             }
         } catch (error) {
             try {
-                await this.artifacts.objectStore.delete(objectPath);
                 if (exportRegistered) {
-                    await Promise.all([
-                        this.db.delete(resultSetExports).where(eq(resultSetExports.id, exportId)),
-                        this.db.delete(artifactCatalogTable).where(eq(artifactCatalogTable.resourceId, exportId)),
-                    ]);
-                }
+                    await this.deleteExport({ organizationId: params.organizationId, exportId });
+                } else await this.artifacts.objectStore.delete(objectPath);
             } catch (cleanupError) {
                 console.warn('[resultSets] failed to discard rejected export; retaining its database record for retry', {
                     exportId,
@@ -2144,7 +2234,7 @@ export class PostgresResultSetsRepository {
         };
     }
 
-    async openExport(params: { organizationId: string; exportId: string }): Promise<ResultSetExportObject> {
+    async openExport(params: { userId?: string; chatId?: string | null; organizationId: string; exportId: string }): Promise<ResultSetExportObject> {
         this.assertInited();
 
         const [record] = await this.db
@@ -2152,27 +2242,12 @@ export class PostgresResultSetsRepository {
             .from(resultSetExports)
             .where(and(eq(resultSetExports.organizationId, params.organizationId), eq(resultSetExports.id, params.exportId)))
             .limit(1);
-        if (record?.expiresAt && record.expiresAt.getTime() <= Date.now()) {
-            try {
-                await this.artifacts.objectStore.delete(record.objectPath);
-                await Promise.all([
-                    this.db.delete(resultSetExports).where(eq(resultSetExports.id, record.id)),
-                    this.db
-                        .delete(artifactCatalogTable)
-                        .where(
-                            and(
-                                eq(artifactCatalogTable.organizationId, params.organizationId),
-                                eq(artifactCatalogTable.type, 'file'),
-                                eq(artifactCatalogTable.resourceId, record.id),
-                            ),
-                        ),
-                ]);
-            } catch (error) {
-                console.warn('[resultSets] expired export cleanup failed during download; retaining record for retry', {
-                    exportId: record.id,
-                    error: getErrorMessage(error),
-                });
-            }
+        if (record?.resultSetId) {
+            const source = await this.getRecord(params.organizationId, record.resultSetId);
+            if (!canReadAttachmentSource(source.attachmentSource, params.userId, params.chatId)) throw new DatabaseError('Private attachment result unavailable.', 403);
+        }
+        if (record?.expiresAt && record.expiresAt.getTime() <= Date.now() && !(await isReportExportReferenced(this.db, params.organizationId, record.id))) {
+            // Deletion belongs to cleanup, which locks against concurrent report saves.
             throw new DatabaseError('Result set export has expired', 404);
         }
 
@@ -2207,35 +2282,38 @@ export class PostgresResultSetsRepository {
     async deleteExport(params: { organizationId: string; exportId: string }): Promise<void> {
         this.assertInited();
 
-        const [record] = await this.db
-            .select({ objectPath: resultSetExports.objectPath })
-            .from(resultSetExports)
-            .where(and(eq(resultSetExports.organizationId, params.organizationId), eq(resultSetExports.id, params.exportId)))
-            .limit(1);
-        if (record) {
+        const deleted = await this.db.transaction(async tx => {
+            const [source] = await tx
+                .select()
+                .from(resultSetExports)
+                .where(and(eq(resultSetExports.organizationId, params.organizationId), eq(resultSetExports.id, params.exportId)));
+            if (!source) return false;
+            if (source.resultSetId) await lockResultSet(tx, params.organizationId, source.resultSetId);
+            if (await isReportExportReferenced(tx, params.organizationId, source.id))
+                throw new DatabaseError('This result is retained by a report or report version and cannot be deleted.', 409);
+            const [record] = await tx.select().from(resultSetExports).where(eq(resultSetExports.id, source.id)).for('update');
+            if (!record) return true;
             await this.artifacts.objectStore.delete(record.objectPath);
-            await Promise.all([
-                this.db.delete(resultSetExports).where(and(eq(resultSetExports.organizationId, params.organizationId), eq(resultSetExports.id, params.exportId))),
-                this.db
-                    .delete(artifactCatalogTable)
-                    .where(
-                        and(
-                            eq(artifactCatalogTable.organizationId, params.organizationId),
-                            eq(artifactCatalogTable.type, 'file'),
-                            eq(artifactCatalogTable.resourceId, params.exportId),
-                        ),
+            await tx.delete(resultSetExports).where(and(eq(resultSetExports.organizationId, params.organizationId), eq(resultSetExports.id, params.exportId)));
+            await tx
+                .delete(artifactCatalogTable)
+                .where(
+                    and(
+                        eq(artifactCatalogTable.organizationId, params.organizationId),
+                        eq(artifactCatalogTable.type, 'file'),
+                        eq(artifactCatalogTable.resourceId, params.exportId),
                     ),
-            ]);
-            return;
-        }
-
-        await this.artifacts.objectStore.deletePrefix(this.exportPrefix(params.organizationId, params.exportId));
+                );
+            return true;
+        });
+        if (!deleted) await this.artifacts.objectStore.deletePrefix(this.exportPrefix(params.organizationId, params.exportId));
     }
 
     async readChart(params: ResultSetChartReadInput) {
         this.assertInited();
 
         const record = await this.getRecord(params.organizationId, params.resultSetId);
+        if (!canReadAttachmentSource(record.attachmentSource, params.userId, params.chatId)) throw new DatabaseError('Private attachment result unavailable.', 403);
         const artifactRef = record.artifactRefJson as ResultSetArtifactRef;
         const manifest = await this.artifacts.resultSets.readManifest(artifactRef);
         const columns = manifest.schema ?? record.schemaJson ?? [];
@@ -2329,16 +2407,41 @@ export class PostgresResultSetsRepository {
                 };
             }
 
-            const xExpr = `COALESCE(CAST(${columnSql(xColumn)} AS VARCHAR), '(empty)')`;
+            const type = normalizeProfileColumnType(xColumn, []);
+            const timeline =
+                (params.chartType === 'line' || params.chartType === 'area' || params.chartType === 'bar') && (params.timeAxis ?? (type === 'date' || type === 'datetime'));
             const groupExpr = groupColumn ? `COALESCE(CAST(${columnSql(groupColumn)} AS VARCHAR), '(empty)')` : null;
-            const selectParts = [`${xExpr} AS xLabel`, `${metric.sql} AS ${quoteIdentifier(metricAlias)}`];
-            const groupParts = [xExpr];
-            if (groupExpr) {
-                selectParts.splice(1, 0, `${groupExpr} AS seriesLabel`);
-                groupParts.push(groupExpr);
+            // Restrict vertex and series counts before rendering. Aggregate the underlying rows
+            // after assigning buckets so averages and distinct counts stay correct.
+            const ctes = [`filtered AS (SELECT * ${fromSql} ${query.whereSql})`];
+            let xExpr = `COALESCE(CAST(${columnSql(xColumn)} AS VARCHAR), '(empty)')`;
+            let validTime = '';
+            let bucketed = false;
+            if (timeline) {
+                const timestamp = `TRY_CAST(${columnSql(xColumn)} AS TIMESTAMPTZ)`;
+                const boundsReader = await connection.runAndReadAll(
+                    `SELECT MIN(epoch_ms(${timestamp})) AS first_ms, MAX(epoch_ms(${timestamp})) AS last_ms, COUNT(DISTINCT ${timestamp}) AS distinct_times ${fromSql}${query.whereSql}`,
+                    query.params as any,
+                );
+                const bounds = boundsReader.getRowObjectsJson()[0];
+                if (bounds?.first_ms == null) return { data: [], series: [], bucketHint: null };
+                const width = chartTimeBucketWidth(Number(bounds.first_ms), Number(bounds.last_ms));
+                bucketed = Number(bounds.distinct_times) > MAX_TIME_BUCKETS;
+                const tick = bucketed ? `make_timestamp_ms((FLOOR(epoch_ms(${timestamp}) / ${width})::BIGINT) * ${width})` : `timezone('UTC', ${timestamp})`;
+                const format = bucketed && width % 86_400_000 === 0 ? '%Y-%m-%d' : '%Y-%m-%dT%H:%M:%S.%fZ';
+                xExpr = `strftime(${tick}, '${format}')`;
+                validTime = `WHERE ${timestamp} IS NOT NULL`;
             }
 
-            const sql = `SELECT ${selectParts.join(', ')}${fromSql}${query.whereSql} GROUP BY ${groupParts.join(', ')} ORDER BY ${quoteIdentifier(metricAlias)} DESC NULLS LAST LIMIT 500`;
+            let seriesSelect = '';
+            if (groupExpr) {
+                ctes.push(`top_series AS (SELECT ${groupExpr} AS label FROM filtered ${validTime} GROUP BY 1 ORDER BY COUNT(*) DESC, label LIMIT 5)`);
+                seriesSelect = `, CASE WHEN ${groupExpr} IN (SELECT label FROM top_series) THEN ${groupExpr} ELSE 'Others' END AS seriesLabel`;
+            }
+            const order = timeline ? 'xLabel' : `${quoteIdentifier(metricAlias)} DESC NULLS LAST`;
+            const sql = `WITH ${ctes.join(', ')}
+                SELECT ${xExpr} AS xLabel${seriesSelect}, ${metric.sql} AS ${quoteIdentifier(metricAlias)}
+                FROM filtered ${validTime} GROUP BY ${groupExpr ? '1, 2' : '1'} ORDER BY ${order} LIMIT 500`;
             const rows = ((await connection.runAndReadAll(sql, query.params as any)).getRowObjectsJson() as Record<string, unknown>[]) ?? [];
             if (!groupExpr) {
                 return {
@@ -2347,7 +2450,7 @@ export class PostgresResultSetsRepository {
                         [metricAlias]: row[metricAlias],
                     })),
                     series: [{ key: metricAlias, label: metric.label }],
-                    bucketHint: rows.length >= 500 ? 'Limited to top 500 groups' : null,
+                    bucketHint: bucketed && rows.length ? `Auto-bucketed to ${rows.length} groups` : rows.length >= 500 ? 'Limited to top 500 groups' : null,
                 };
             }
 
@@ -2367,15 +2470,22 @@ export class PostgresResultSetsRepository {
             return {
                 data: [...dataByX.values()],
                 series: [...series.entries()].map(([key, label]) => ({ key, label })),
-                bucketHint: rows.length >= 500 ? 'Limited to top 500 grouped points' : null,
+                bucketHint: bucketed && dataByX.size ? `Auto-bucketed to ${dataByX.size} groups` : rows.length >= 500 ? 'Limited to top 500 grouped points' : null,
             };
         });
     }
 
-    async readProfile(params: { organizationId: string; resultSetId: string; sampleRows?: number | null }): Promise<ResultSetProfileReadOutput> {
+    async readProfile(params: {
+        userId?: string;
+        chatId?: string | null;
+        organizationId: string;
+        resultSetId: string;
+        sampleRows?: number | null;
+    }): Promise<ResultSetProfileReadOutput> {
         this.assertInited();
 
         const record = await this.getRecord(params.organizationId, params.resultSetId);
+        if (!canReadAttachmentSource(record.attachmentSource, params.userId, params.chatId)) throw new DatabaseError('Private attachment result unavailable.', 403);
         const artifactRef = record.artifactRefJson as ResultSetArtifactRef;
         const manifest = await this.artifacts.resultSets.readManifest(artifactRef);
         const columns = manifest.schema ?? record.schemaJson ?? [];
@@ -2390,7 +2500,7 @@ export class PostgresResultSetsRepository {
 
         return this.withDuckDbResultSetData(params.organizationId, params.resultSetId, async ({ connection, parquetPath }) => {
             const reader = await connection.runAndReadAll(`SELECT * FROM read_parquet(${quoteLiteral(parquetPath)}) LIMIT ${sampleLimit}`);
-            const sampleRows = await serializeResultRows(reader.getRowsJson() as unknown[][], columns);
+            const sampleRows = await serializeResultRows(reader, columns);
             const rowCount = manifest.rowCount ?? record.rowCount ?? null;
             const allowlist = buildColumnAllowlist(columns);
             const columnStats = new Map<string, Record<string, unknown>>();
@@ -2460,23 +2570,25 @@ export class PostgresResultSetsRepository {
         });
     }
 
-    private async deleteResultSetRecord(organizationId: string, resultSetId: string, now: Date) {
+    private async deleteResultSetRecord(organizationId: string, resultSetId: string, now: Date, db: Pick<PostgresDBClient, 'delete' | 'update'> = this.db) {
         await Promise.all([
-            this.db.delete(artifactCatalogTable).where(and(eq(artifactCatalogTable.organizationId, organizationId), eq(artifactCatalogTable.sourceResultSetId, resultSetId))),
-            this.db.delete(agentRunResultSets).where(eq(agentRunResultSets.resultSetId, resultSetId)),
-            this.db
+            db.delete(artifactCatalogTable).where(and(eq(artifactCatalogTable.organizationId, organizationId), eq(artifactCatalogTable.sourceResultSetId, resultSetId))),
+            db.delete(agentRunResultSets).where(eq(agentRunResultSets.resultSetId, resultSetId)),
+            db
                 .update(queryRuns)
                 .set({ resultSetId: null, updatedAt: now })
                 .where(and(eq(queryRuns.organizationId, organizationId), eq(queryRuns.resultSetId, resultSetId))),
-            this.db.update(workQueryResultSets).set({ resultSetId: null, artifactRefJson: null }).where(eq(workQueryResultSets.resultSetId, resultSetId)),
+            db.update(workQueryResultSets).set({ resultSetId: null, artifactRefJson: null }).where(eq(workQueryResultSets.resultSetId, resultSetId)),
         ]);
-        await this.db.delete(resultSetsTable).where(and(eq(resultSetsTable.organizationId, organizationId), eq(resultSetsTable.id, resultSetId)));
+        await db.delete(resultSetsTable).where(and(eq(resultSetsTable.organizationId, organizationId), eq(resultSetsTable.id, resultSetId)));
     }
 
     private async registerResultSetArtifact(input: {
+        temporary?: boolean;
         organizationId: string;
         resultSetId: string;
         title: string;
+        namingSource?: NamingSource;
         connectionId: string | null;
         workId: string | null;
         agentRunId: string | null;
@@ -2496,7 +2608,9 @@ export class PostgresResultSetsRepository {
                 organizationId: input.organizationId,
                 type: 'result_set',
                 title: input.title.slice(0, 160),
+                namingSource: input.namingSource ?? 'manual',
                 status: 'ready',
+                visibility: input.temporary ? 'workspace' : 'catalog',
                 resourceId: input.resultSetId,
                 sourceResultSetId: input.resultSetId,
                 connectionId: input.connectionId,

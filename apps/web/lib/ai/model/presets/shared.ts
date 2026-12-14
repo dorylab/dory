@@ -26,7 +26,7 @@ const BASE_PRESETS: Record<ModelRole, BasePreset> = {
     chat: {
         temperature: 0.7,
         system: {
-            persona: 'Dory Data Agent',
+            persona: 'Dory Work',
             language: 'auto',
             output: { kind: 'text' },
             rules: ['Be specific and actionable.'],
@@ -98,12 +98,12 @@ const BASE_PRESETS: Record<ModelRole, BasePreset> = {
 };
 
 export function createModelPresets(models: Record<ModelRole, string>) {
-    const envModel = process.env.DORY_AI_MODEL;
+    const envModel = process.env.DORY_AI_MODEL?.trim();
     const presets = {} as Record<ModelRole, Preset>;
     (Object.keys(BASE_PRESETS) as ModelRole[]).forEach((role) => {
         presets[role] = {
             ...BASE_PRESETS[role],
-            model: envModel ?? models[role],
+            model: envModel || models[role],
         };
     });
     return presets;

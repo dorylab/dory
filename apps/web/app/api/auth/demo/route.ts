@@ -1,3 +1,4 @@
+import { buildDefaultOrganizationValues } from '@/lib/auth/anonymous';
 import { getAuth } from '@/lib/auth';
 import { appendClearAnonymousRecoveryCookieHeader } from '@/lib/auth/anonymous-recovery';
 import { buildSessionOrganizationPatch } from '@/lib/auth/migration-state';
@@ -5,7 +6,7 @@ import { getDBService } from '@dory/database';
 import { getClient } from '@dory/database/postgres/client';
 import { schema } from '@dory/database/schema';
 import { proxyAuthRequest, shouldProxyAuthRequest } from '@/lib/auth/auth-proxy';
-import { ensureDemoConnection } from '@/lib/demo/ensure-demo-connection';
+import { ensureOrganizationDefaults } from '@/lib/demo/organization-defaults';
 import { getRuntimeForServer } from '@dory/shared/runtime';
 import { serializeSignedCookie } from 'better-call';
 import { NextRequest, NextResponse } from 'next/server';
@@ -20,16 +21,6 @@ const DEMO_USER = {
 };
 
 const LEGACY_DEMO_EMAILS = ['demo@example.com', 'demo@dory.local'];
-
-function slugifyOrganizationName(name: string) {
-    const normalized = name
-        .toLowerCase()
-        .trim()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '');
-
-    return normalized || 'workspace';
-}
 
 export async function POST(req: NextRequest) {
     const runtime = getRuntimeForServer() ?? 'web';
@@ -74,11 +65,10 @@ export async function POST(req: NextRequest) {
     let userId: string;
 
     if (!existing) {
-        const createdUser = await ctx.internalAdapter.createUser({
-            email: DEMO_USER.email,
-            name: DEMO_USER.name,
-            emailVerified: true,
-        });
+        const createdUser = await ctx.internalAdapter.createUser(
+            { email: DEMO_USER.email, name: DEMO_USER.name, emailVerified: true },
+            { method: 'email-password' },
+        );
 
         userId = createdUser.id;
 
@@ -116,8 +106,7 @@ export async function POST(req: NextRequest) {
     const existingMemberships = await db.organizations.listByUser(userId);
     if (existingMemberships.length === 0) {
         const now = new Date();
-        const name = `${DEMO_USER.name}'s Workspace`;
-        const slug = `${slugifyOrganizationName(name)}-${userId.slice(0, 8)}`;
+        const { name, slug } = buildDefaultOrganizationValues(userId, DEMO_USER.email, DEMO_USER.name);
         const postgres = await getClient();
 
         const insertedOrganizations = await postgres
@@ -147,11 +136,11 @@ export async function POST(req: NextRequest) {
         });
     }
 
-    // Ensure demo SQLite connection exists for the user's organization
+    // Install the bundled dataset and its knowledge for the demo workspace.
     const memberships = await db.organizations.listByUser(userId);
     if (memberships.length > 0) {
         try {
-            await ensureDemoConnection(db, userId, memberships[0]!.organizationId);
+            await ensureOrganizationDefaults(userId, memberships[0]!.organizationId);
         } catch (error) {
             console.warn('[demo] failed to ensure demo connection:', error);
         }

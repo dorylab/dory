@@ -24,7 +24,7 @@ export type AnonymousOwnershipMigration = {
 
 export type AnonymousOwnershipTablePolicy = {
     table: string;
-    strategy: 'migrate' | 'no-migrate';
+    strategy: 'migrate' | 'no-migrate' | 'retain-source';
     migrationId?: string;
     reason?: string;
 };

@@ -4,10 +4,10 @@ import { useEffect } from 'react';
 import { useAtom, useSetAtom } from 'jotai';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { Button } from '@/registry/new-york-v4/ui/button';
-import { Loader2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { formatPrivilegeLabelForScope } from '@/shared/privileges';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import {
     resetScopedRevokeDialogAtom,
     scopedRevokeContextAtom,
@@ -97,7 +97,7 @@ export function ScopedRevokeDialog({ open, onOpenChange, onConfirm, loading }: S
                         {t('Actions.Cancel')}
                     </Button>
                     <Button variant="destructive" onClick={handleConfirm} disabled={!context || !selectedPrivileges.length || loading}>
-                        {loading ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}
+                        {loading ? <DelayedLoader variant="inline" className="mr-2 size-4" /> : null}
                         {t('Actions.Revoke')}
                     </Button>
                 </DialogFooter>

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
+import type { ActionContext } from '@dory/actions';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { ActionContext } from '@dory/actions';
-import { getOrganizationPermissionMap } from '@/lib/auth/organization-ac';
+
 import type { WebActionServices } from '@/lib/actions/server/types';
+import { getOrganizationPermissionMap } from '@/lib/auth/organization-ac';
 
 const require = createRequire(import.meta.url);
 const serverOnlyPath = require.resolve('server-only');
@@ -24,6 +25,9 @@ const [{ getPublicDoryMcpTools, structuredMcpFacadeError }, { registerDoryMcpToo
 
 function createWorksMock() {
     const events: any[] = [];
+    const activities: any[] = [];
+    const knowledgeUsage: any[] = [];
+    const finishInputs: any[] = [];
     const works = new Map<string, any>();
     let nextId = 1;
     const now = new Date('2026-06-01T00:00:00.000Z');
@@ -133,8 +137,27 @@ function createWorksMock() {
 
     return {
         events,
+        activities,
+        knowledgeUsage,
+        finishInputs,
         works,
+        getById: async (input: any) => findByWorkId(input),
+        assertChatTurn: async (input: any) => {
+            const work = findByWorkId(input);
+            if (!work || work.metadata?.chatTurn?.requestId !== input.requestId) {
+                throw Object.assign(new Error('Chat turn is no longer current.'), { code: 'TURN_NOT_FOUND' });
+            }
+            return work;
+        },
+        summarizeInput: (input: unknown) => input,
         create: async (input: any) => {
+            if (input.workId) {
+                const existing = findByWorkId(input);
+                if (!existing || existing.archivedAt || existing.status === 'archived') {
+                    throw Object.assign(new Error(`Work not found: ${input.workId}.`), { code: 'WORK_NOT_FOUND', status: 404 });
+                }
+                return prepareExisting(existing, input);
+            }
             if (input.externalSessionId) {
                 const existing = findByExternalSessionId(input);
                 if (existing) return prepareExisting(existing, input);
@@ -154,7 +177,23 @@ function createWorksMock() {
             events.push(event);
             return { ...event, id: events.length, createdAt: now };
         },
+        recordAgentActivity: async (activity: any) => {
+            activities.push(activity);
+            return { ...activity, activityId: `activity-${activities.length}`, createdAt: now };
+        },
+        recordAgentAssetUsageEvent: async (usage: any, event: any) => {
+            const existing = knowledgeUsage.find(item => item.workId === usage.workId && item.assetRef === usage.assetRef);
+            if (existing) {
+                existing.useCount += 1;
+                existing.assetSnapshot = usage.assetSnapshot;
+            } else {
+                knowledgeUsage.push({ ...usage, useCount: 1 });
+            }
+            events.push({ ...event, workId: usage.workId, organizationId: usage.organizationId, userId: usage.userId });
+            return { ...event, id: events.length, createdAt: now };
+        },
         finishWithSummary: async (input: any) => {
+            finishInputs.push(input);
             const work = works.get(input.workId);
             if (!work || work.organizationId !== input.organizationId || work.userId !== input.userId) {
                 throw Object.assign(new Error(`Work not found: ${input.workId}.`), {
@@ -188,7 +227,6 @@ function createWorksMock() {
             work.lastActiveAt = now;
             return work;
         },
-        summarizeInput: (input: unknown) => input,
         saveSqlSnapshot: async () => {},
     };
 }
@@ -231,6 +269,10 @@ function createContext(
         services: {
             requestOrigin: 'https://dory.test',
             ...services,
+            db: {
+                ...services.db,
+                works: (services.db as any).works ?? createWorksMock(),
+            },
         },
         ...overrides,
     };
@@ -282,32 +324,42 @@ test('public Dory MCP catalog is limited to high-level facade tools', () => {
             'dory_analyze_database_changes',
             'dory_artifacts',
             'dory_compare_schema',
+            'dory_create_report',
             'dory_create_work',
             'dory_explore_schema',
             'dory_finish_work',
+            'dory_get_report',
             'dory_get_schema_graph',
             'dory_list_connections',
+            'dory_publish_progress',
+            'dory_query_attachment',
             'dory_read',
+            'dory_read_asset',
+            'dory_read_attachment',
             'dory_run_readonly_sql',
             'dory_saved_queries',
+            'dory_search_assets',
+            'dory_search_attachment',
+            'dory_update_report',
             'dory_workspace_tabs',
             'dory_write',
         ],
     );
 });
 
-test('public Dory MCP descriptions scope work context to query and workspace tools', () => {
+test('public Dory MCP descriptions require semantic context for database analysis', () => {
     const createWork = getTool('dory_create_work');
     const write = getTool('dory_write');
     const listConnections = getTool('dory_list_connections');
 
-    assert.match(createWork.description, /query, analysis, SQL, schema exploration, schema comparison, workspace tab, or saved query tools/);
+    assert.match(createWork.description, /original userQuestion/);
+    assert.match(createWork.description, /semanticContext/);
     assert.doesNotMatch(createWork.description, /every later Dory tool call/);
     assert.match(write.description, /connection\.create, connection\.update, and connection\.delete/);
     assert.match(write.description, /do not require workId/);
     assert.doesNotMatch(write.description, /Call dory_create_work/);
-    assert.match(listConnections.description, /Requires an existing workId/);
-    assert.match(listConnections.description, /Call dory_create_work before query/);
+    assert.match(listConnections.description, /Without a workId this is recorded as Agent activity/);
+    assert.doesNotMatch(listConnections.description, /Requires an existing workId/);
 });
 
 test('dory_read and dory_write split MCP-runnable actions without adding domain-specific tools', async () => {
@@ -771,6 +823,62 @@ test('dory_create_work returns a workspace URL', async () => {
     assert.equal(output.work.workId, 'work-1');
 });
 
+test('dory_create_work returns and records relevant semantic model context', async () => {
+    const works = createWorksMock();
+    const ctx = createContext(
+        {
+            db: {
+                works,
+                knowledge: {
+                    searchCatalog: async () => ({
+                        bases: [{ id: 'model-1', name: 'Commerce', connectionIds: ['conn-1'], rulesId: 'rules', guideExcerpt: '' }],
+                        verified: [{ id: 'q', knowledgeModelId: 'model-1', sourceConnectionId: 'conn-1', title: 'Show sales', question: 'Sales', savedQueryId: 'sq', revision: 1 }],
+                        documents: [],
+                    }),
+                    getAnalysisRules: async () => ({ id: 'rules', contentText: 'Revenue uses SUM(orders.amount)' }),
+                    listAnalysisRuleCandidates: async () => [{ modelId: 'model-1', name: 'Commerce', sourceId: 'rules', connectionId: 'conn-1' }],
+                },
+            },
+        } as unknown as WebActionServices,
+        ['read'],
+    );
+
+    const output = (await getTool('dory_create_work').execute(ctx, { connectionId: 'conn-1', userQuestion: 'Show sales' })) as any;
+    assert.match(output.semanticContext, /SUM\(orders\.amount\)/);
+    assert.equal(output.firstReadRef, 'dory://knowledge/model-1/queries/q');
+    assert.equal(output.knowledgeCandidates[0].ref, output.firstReadRef);
+    assert.equal(works.knowledgeUsage.length, 1);
+    assert.deepEqual(
+        output.semanticModelsUsed.map((item: any) => item.modelRevision),
+        [works.knowledgeUsage[0].revision],
+    );
+    assert.equal(works.knowledgeUsage[0].assetKind, 'knowledge_source');
+    assert.match(works.knowledgeUsage[0].revision, /^[a-f0-9]{64}$/);
+    assert.equal(works.knowledgeUsage[0].assetRef, 'dory://knowledge/model-1/sources/rules');
+});
+
+test('dory_create_work fails open when semantic context resolution fails', async () => {
+    const works = createWorksMock();
+    const ctx = createContext(
+        {
+            db: {
+                works,
+                knowledge: { listAnalysisRuleCandidates: async () => Promise.reject(new Error('semantic resolver unavailable')) },
+            },
+        } as unknown as WebActionServices,
+        ['read'],
+    );
+
+    const output = (await getTool('dory_create_work').execute(ctx, { connectionId: 'conn-1', userQuestion: 'Show revenue' })) as any;
+    assert.equal(output.workId, 'work-1');
+    assert.match(output.semanticContext, /could not be loaded/);
+    assert.deepEqual(output.semanticModelsUsed, []);
+    assert.equal(
+        works.events.some(event => event.errorCode === 'SEMANTIC_CONTEXT_FAILED'),
+        true,
+    );
+});
+
 test('dory_create_work uses workspace origin before auth request origin', async () => {
     const ctx = createContext({
         db: {
@@ -851,6 +959,9 @@ test('dory_create_work derives a short Agent Run title from the user question', 
 
     const output = (await getTool('dory_create_work').execute(ctx, { question: '使用 dory 查询 play 数据库，分析 Hacker News 最热帖子的特性' })) as any;
 
+    const sql = await getTool('dory_create_work').execute({ ...ctx, locale: 'es' }, { userQuestion: 'SELECT COUNT(*) FROM orders' });
+    assert.ok(sql && typeof sql === 'object' && 'title' in sql);
+    assert.equal(sql.title, 'orders recuento');
     assert.equal(output.title, 'Hacker News 最热帖子的特性');
     assert.equal(works.works.get(output.workId)?.title, 'Hacker News 最热帖子的特性');
 });
@@ -870,6 +981,59 @@ test('dory_create_work is idempotent for an external session', async () => {
     assert.equal(second.workId, 'work-1');
     assert.equal(second.connectionId, 'conn-1');
     assert.equal(works.works.size, 1);
+});
+
+test('dory_create_work continues a Chat Run across MCP tokens without replacing its session or metadata', async () => {
+    const works = createWorksMock();
+    const original = await works.create({
+        organizationId: 'org-1',
+        userId: 'user-1',
+        externalSessionId: 'chat:chat-1',
+        connectionId: 'conn-1',
+        metadata: { source: 'internal_chat', chatId: 'chat-1', chatTurn: { requestId: 'turn-1' }, agentRunSummary: { findings: ['existing'] } },
+    });
+    const ctx = createContext({ db: { works } } as unknown as WebActionServices);
+    const output = (await getTool('dory_create_work').execute(ctx, {
+        workId: original.workId,
+        requestId: 'turn-1',
+        externalSessionId: 'another-agent',
+        connectionId: 'conn-1',
+    })) as typeof original;
+    assert.equal(output.workId, original.workId);
+    assert.equal(output.externalSessionId, 'chat:chat-1');
+    assert.equal(works.works.size, 1);
+    assert.deepEqual(original.metadata, { source: 'internal_chat', chatId: 'chat-1', chatTurn: { requestId: 'turn-1' }, agentRunSummary: { findings: ['existing'] } });
+    assert.equal(original.tokenId, null);
+    await assert.rejects(() => getTool('dory_create_work').execute(ctx, { workId: original.workId }), { code: 'TURN_REQUIRED' });
+    await assert.rejects(() => getTool('dory_create_work').execute(ctx, { workId: original.workId, requestId: 'stale-turn' }), { code: 'TURN_NOT_FOUND' });
+});
+
+test('dory_create_work rejects invalid continuation instead of creating another Run', async () => {
+    const works = createWorksMock();
+    const ctx = createContext({ db: { works } } as unknown as WebActionServices);
+    const input = { externalSessionId: 'external-1', connectionId: 'conn-1' };
+    const original = (await getTool('dory_create_work').execute(ctx, input)) as { workId: string };
+    for (const invalidCtx of [ctx, { ...ctx, userId: 'other-user' }, { ...ctx, organizationId: 'other-org' }]) {
+        await assert.rejects(() => getTool('dory_create_work').execute(invalidCtx, { ...input, workId: invalidCtx === ctx ? 'missing' : original.workId }), {
+            code: 'WORK_NOT_FOUND',
+        });
+    }
+    await assert.rejects(() => getTool('dory_create_work').execute(ctx, { workId: original.workId, connectionId: 'other-connection' }), { code: 'WORK_CONNECTION_MISMATCH' });
+    await assert.rejects(() => getTool('dory_create_work').execute(ctx, { ...input, workId: '   ' }));
+    works.works.get(original.workId).archivedAt = new Date();
+    await assert.rejects(() => getTool('dory_create_work').execute(ctx, { ...input, workId: original.workId }), { code: 'WORK_NOT_FOUND' });
+    assert.equal(works.works.size, 1);
+});
+
+test('external conversations stay separate even when titles match; unidentified calls remain independent', async () => {
+    const works = createWorksMock();
+    const ctx = createContext({ db: { works } } as unknown as WebActionServices);
+    const ids = [];
+    for (const externalSessionId of ['first', 'second', undefined, undefined]) {
+        const output = (await getTool('dory_create_work').execute(ctx, { externalSessionId, title: 'Same question' })) as { workId: string };
+        ids.push(output.workId);
+    }
+    assert.equal(new Set(ids).size, 4);
 });
 
 test('dory_create_work can fill a default title when reusing an external session', async () => {
@@ -927,6 +1091,106 @@ test('dory_finish_work persists agent summary metadata and status', async () => 
     assert.equal(works.works.get(work.workId)?.status, 'completed');
     assert.equal(works.events.at(-1)?.toolName, 'dory_finish_work');
     assert.equal(works.events.at(-1)?.status, 'success');
+});
+
+test('dory_finish_work can finish a setup check without inventing analytical findings', async () => {
+    const works = createWorksMock();
+    const ctx = createContext({ db: { works } } as unknown as WebActionServices);
+    const work = (await getTool('dory_create_work').execute(ctx, { connectionId: 'conn-1', title: 'Check semantic context' })) as any;
+    const output = (await getTool('dory_finish_work').execute(ctx, {
+        workId: work.workId,
+        status: 'completed',
+        summaryTitle: 'Semantic context check completed',
+        findings: [],
+        steps: ['Confirmed that semantic context was automatically applied.'],
+    })) as any;
+
+    assert.equal(output.status, 'completed');
+    assert.deepEqual(output.findings, []);
+    assert.deepEqual(works.finishInputs.at(-1)?.findings, []);
+    assert.deepEqual(output.steps, ['Confirmed that semantic context was automatically applied.']);
+});
+
+test('dory_finish_work accepts a structured, evidence-backed primary Finding', async () => {
+    const works = createWorksMock();
+    const ctx = createContext({
+        db: {
+            works,
+        },
+    } as unknown as WebActionServices);
+
+    const work = (await getTool('dory_create_work').execute(ctx, { connectionId: 'conn-1', title: 'Validate payment incident' })) as any;
+    await getTool('dory_finish_work').execute(ctx, {
+        workId: work.workId,
+        status: 'completed',
+        findings: [
+            {
+                title: 'Atlas Pay failure rate was 36.84% during the incident week.',
+                evidenceArtifactIds: ['artifact-payment-incident'],
+                isPrimary: true,
+                presentation: {
+                    metricLabel: 'Atlas Pay failure rate',
+                    metricValue: '36.84',
+                    metricUnit: '%',
+                    timeframe: '2026-05-11 to 2026-05-17',
+                    dimensions: ['Atlas Pay', 'payments'],
+                    facts: [
+                        { label: 'Failed payments', value: '7' },
+                        { label: 'Total payments', value: '19' },
+                    ],
+                },
+            },
+        ],
+        steps: ['Ran read-only payment incident query', 'Preserved the result set as evidence'],
+    });
+
+    assert.deepEqual(works.finishInputs.at(-1)?.findings, [
+        {
+            title: 'Atlas Pay failure rate was 36.84% during the incident week.',
+            evidenceArtifactIds: ['artifact-payment-incident'],
+            isPrimary: true,
+            presentation: {
+                metricLabel: 'Atlas Pay failure rate',
+                metricValue: '36.84',
+                metricUnit: '%',
+                timeframe: '2026-05-11 to 2026-05-17',
+                dimensions: ['Atlas Pay', 'payments'],
+                facts: [
+                    { label: 'Failed payments', value: '7' },
+                    { label: 'Total payments', value: '19' },
+                ],
+            },
+        },
+    ]);
+});
+
+test('dory_finish_work preserves Agent-authored trend conclusions and selected facts without deriving a summary', async () => {
+    const works = createWorksMock();
+    const ctx = createContext({ db: { works } } as unknown as WebActionServices);
+    const work = (await getTool('dory_create_work').execute(ctx, { connectionId: 'conn-1', title: '月度净收入与订单趋势' })) as { workId: string };
+    const finding = {
+        title: '净收入在 3 月达峰后回落',
+        content: '3 月净收入与订单数均达峰，随后净收入连续三个月回落，6 月较峰值下降 9.10%。',
+        evidenceArtifactIds: ['artifact-monthly'],
+        isPrimary: true,
+        presentation: {
+            timeframe: '2026 年 1—6 月',
+            facts: [
+                { label: '3 月峰值净收入', value: '199,414.66' },
+                { label: '6 月净收入', value: '181,273.27' },
+                { label: '较峰值下降', value: '9.10%' },
+            ],
+        },
+    };
+
+    await getTool('dory_finish_work').execute(ctx, {
+        workId: work.workId,
+        status: 'completed',
+        findings: [finding],
+        steps: ['Analyzed the monthly SQL results.'],
+    });
+
+    assert.deepEqual(works.finishInputs.at(-1)?.findings, [finding]);
 });
 
 test('dory_finish_work appends continuation findings and steps without replacing existing summary', async () => {
@@ -1001,26 +1265,134 @@ test('dory_finish_work rejects work owned by another user', async () => {
     );
 });
 
-test('ordinary MCP facade tools require an existing work context', async () => {
+test('non-SQL MCP facade tools record standalone Agent activity without creating a work', async () => {
+    const works = createWorksMock();
     const ctx = createContext({
         db: {
-            works: createWorksMock(),
+            works,
             connections: {
                 list: async () => [],
             },
         },
     } as unknown as WebActionServices);
 
-    await assertRejectsCode(() => getTool('dory_list_connections').execute(ctx, { includeRecent: true }), 'MISSING_WORK_CONTEXT');
-    await assertRejectsCode(
-        () =>
-            getTool('dory_compare_schema').execute(ctx, {
-                current: { connectionId: 'current', database: 'app' },
-                desired: { connectionId: 'desired', database: 'app' },
-            }),
-        'MISSING_WORK_CONTEXT',
+    const output = (await getTool('dory_list_connections').execute(ctx, { includeRecent: true })) as any;
+    assert.deepEqual(output.connections, []);
+    assert.equal(works.works.size, 0);
+    assert.equal(works.activities[0].toolName, 'dory_list_connections');
+    const work = (await getTool('dory_create_work').execute(ctx, { title: 'SQL analysis', connectionId: 'conn-1' })) as any;
+    await getTool('dory_list_connections').execute(ctx, { workId: work.work.workId, includeRecent: true });
+    assert.equal(works.works.size, 1);
+    assert.equal(works.events.at(-1)?.toolName, 'dory_list_connections');
+    assert.equal(getTool('dory_compare_schema').inputSchema.safeParse({ comparisonId: 'cmp_1' }).success, true);
+    assert.equal(getTool('dory_analyze_database_changes').inputSchema.safeParse({ runId: 'cmprun_1' }).success, true);
+});
+
+test('knowledge search returns summaries while successful detail reads record immutable usage', async () => {
+    const works = createWorksMock();
+    const source = {
+        id: 'source-age',
+        organizationId: 'org-1',
+        knowledgeModelId: 'model-1',
+        connectionId: 'conn-1',
+        fileName: 'Age.md',
+        format: 'markdown',
+        contentText: 'Customer age in whole years.',
+        byteSize: 28,
+        systemRole: null,
+        createdBy: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        folderId: null,
+        projectId: null,
+        projectName: null,
+        connectorId: null,
+        connectorProvider: null,
+        sourceUrl: null,
+        remotePath: null,
+        remoteRevision: null,
+    };
+    const model = { id: 'model-1', name: 'Customer profile', updatedAt: new Date(), businessContextMd: 'Customer guide' };
+    const knowledge = {
+        listModels: async () => [model],
+        searchKnowledgeSources: async () => [source],
+        getModel: async () => model,
+        getKnowledgeSource: async ({ id }: { id: string }) => {
+            if (id !== source.id) throw new Error('Knowledge source not found.');
+            return source;
+        },
+    };
+    const ctx = createContext(
+        {
+            db: { works, knowledge },
+        } as unknown as WebActionServices,
+        ['knowledge:read', 'analysis:run'],
     );
-    await assertRejectsCode(() => getTool('dory_analyze_database_changes').execute(ctx, { runId: 'cmprun_1' }), 'MISSING_WORK_CONTEXT');
+    const work = (await getTool('dory_create_work').execute(ctx, { title: 'Knowledge run', connectionId: 'conn-1' })) as any;
+    works.events.length = 0;
+
+    const standaloneSearch = (await getTool('dory_read').execute(ctx, {
+        operation: 'run',
+        actionId: 'knowledge.searchKnowledge',
+        input: { connectionId: 'conn-1', query: 'age' },
+    })) as any;
+    assert.equal(standaloneSearch.data.models[0].knowledgeSources[0].fileName, 'Age.md');
+    assert.equal(works.activities[0].actionId, 'knowledge.searchKnowledge');
+
+    const search = (await getTool('dory_read').execute(ctx, {
+        operation: 'run',
+        actionId: 'knowledge.searchKnowledge',
+        input: { connectionId: 'conn-1', query: 'age' },
+        workId: work.workId,
+        projection: 'mcp',
+    })) as any;
+    assert.equal(search.data.models[0].knowledgeSources[0].fileName, 'Age.md');
+    assert.equal('contentText' in search.data.models[0].knowledgeSources[0], false);
+    assert.equal(works.knowledgeUsage.length, 0);
+    assert.equal(works.events[0].actionId, 'knowledge.searchKnowledge');
+
+    for (let read = 0; read < 2; read += 1) {
+        await getTool('dory_read').execute(ctx, {
+            operation: 'run',
+            actionId: 'knowledge.getKnowledgeSource',
+            input: { knowledgeModelId: 'model-1', id: source.id, connectionId: 'conn-1' },
+            workId: work.workId,
+            projection: 'mcp',
+        });
+    }
+    assert.equal(works.knowledgeUsage.length, 1);
+    assert.equal(works.knowledgeUsage[0].useCount, 2);
+    assert.deepEqual(works.knowledgeUsage[0].assetSnapshot, {
+        title: 'Age.md',
+        knowledgeModelId: 'model-1',
+        knowledgeModelName: 'Customer profile',
+        deepLink: '/org-1/knowledge/model-1?tab=documents&file=source-age',
+    });
+    assert.equal(works.events.filter(event => event.actionId === 'knowledge.getKnowledgeSource').length, 2);
+
+    await assert.rejects(() =>
+        getTool('dory_read').execute(ctx, {
+            operation: 'run',
+            actionId: 'knowledge.getKnowledgeSource',
+            input: { knowledgeModelId: 'model-1', id: 'missing', connectionId: 'conn-1' },
+            workId: work.workId,
+        }),
+    );
+    assert.equal(works.knowledgeUsage.length, 1);
+    assert.equal(works.knowledgeUsage[0].useCount, 2);
+});
+
+test('generic full knowledge lists are not exposed through dory_read', async () => {
+    const ctx = createContext({ db: {} } as unknown as WebActionServices, ['knowledge:read']);
+    const output = (await getTool('dory_read').execute(ctx, { operation: 'list' })) as any;
+    const actionIds = output.actions.map((action: any) => action.id);
+
+    assert.equal(actionIds.includes('knowledge.get'), false);
+    assert.equal(actionIds.includes('knowledge.listDefinitions'), false);
+    assert.equal(actionIds.includes('knowledge.listVerifiedQueries'), false);
+    assert.equal(actionIds.includes('knowledge.listKnowledgeSources'), false);
+    assert.ok(actionIds.includes('knowledge.searchKnowledge'));
+    assert.ok(!actionIds.includes('knowledge.getDefinition'));
 });
 
 test('schema Comparison MCP contracts accept saved and create-and-run paths', () => {
@@ -1087,6 +1459,10 @@ test('registered MCP schema does not require SQL success fields for error output
         assert.equal(required.includes('result'), false);
         assert.equal(required.includes('columns'), false);
         assert.equal(required.includes('rowCount'), false);
+        const artifactSchema = (readonlyTool.outputSchema.properties as any).artifacts.items;
+        assert.ok(artifactSchema.properties.namingSource);
+        assert.ok(artifactSchema.properties.namingRequestId);
+        assert.deepEqual(artifactSchema.required.sort(), ['artifactId', 'resultSetId', 'rowCount', 'title']);
         assert.ok((readonlyTool.outputSchema.properties as any)?.error, 'Expected error envelope in SQL output schema.');
     } finally {
         await client.close().catch(() => undefined);
@@ -1187,7 +1563,10 @@ test('dory_workspace_tabs manages SQL and table workspace tabs through internal 
         },
     } as unknown as WebActionServices);
     const tool = getTool('dory_workspace_tabs');
-    const work = (await getTool('dory_create_work').execute(ctx, { connectionId: 'conn-1', externalSessionId: 'session-1', title: 'Workspace tabs' })) as any;
+    const initialWork = (await getTool('dory_create_work').execute(ctx, { connectionId: 'conn-1', externalSessionId: 'session-1', title: 'Workspace tabs' })) as any;
+    const work = (await getTool('dory_create_work').execute(ctx, { connectionId: 'conn-1', externalSessionId: 'session-1' })) as any;
+    assert.equal(work.workId, initialWork.workId);
+    assert.equal(works.works.size, 1);
 
     const listed = (await tool.execute(ctx, { operation: 'list', connectionId: 'conn-1', workId: work.workId })) as any;
     assert.equal(listed.tabs.length, 1);
@@ -1248,6 +1627,12 @@ test('dory_workspace_tabs manages SQL and table workspace tabs through internal 
         tabId: 'tab-1',
     });
     assert.deepEqual(deleted, ['tab-1']);
+    const finished = (await getTool('dory_finish_work').execute(ctx, { workId: work.workId, status: 'completed', findings: [], steps: ['Updated workspace'] })) as {
+        work: { workId: string };
+    };
+    assert.equal(finished.work.workId, initialWork.workId);
+    assert.equal(works.works.size, 1);
+    assert.ok(works.events.every(event => event.workId === initialWork.workId));
 });
 
 test('dory_workspace_tabs reports tab work mismatches clearly', async () => {
@@ -1347,4 +1732,66 @@ test('dory_saved_queries dispatches v1 operations and preserves write scope chec
             }),
         /Missing action scope "saved_queries:write"/,
     );
+});
+
+test('MCP Artifact previews read persisted rows within the authorized organization', async () => {
+    const readInputs: unknown[] = [];
+    const artifact = {
+        id: 'artifact-1',
+        type: 'result_set',
+        title: 'Evidence',
+        status: 'ready',
+        resourceId: 'rs-1',
+        parentArtifactId: null,
+        sourceResultSetId: 'rs-1',
+        connectionId: 'conn-1',
+        connectionName: 'Commerce',
+        workId: null,
+        agentRunId: null,
+        runTitle: null,
+        comparisonId: null,
+        comparisonName: null,
+        sourceType: 'query-run',
+        createdByActorType: 'mcp',
+        createdByActorId: 'user-1',
+        createdByName: 'Demo User',
+        rowCount: 1,
+        byteSize: 100,
+        fileName: null,
+        fileFormat: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        expiresAt: null,
+        pinnedAt: null,
+        pinnedByActorId: null,
+        retentionDays: null,
+        usedByCount: 0,
+        chartState: null,
+        resultSet: null,
+        workspaceTarget: null,
+        downloadUrl: null,
+        usedBy: [],
+    };
+    const services = {
+        db: {
+            artifacts: { get: async () => artifact },
+            resultSets: {
+                readRows: async (input: unknown) => {
+                    readInputs.push(input);
+                    return { rows: [{ revenue: 123.45 }], columns: [{ name: 'revenue' }], rowCount: 1 };
+                },
+            },
+        },
+    } as unknown as WebActionServices;
+    const output = (await getTool('dory_artifacts').execute(createContext(services), { artifactId: 'artifact-1', previewRows: 20 })) as { preview: { rows: unknown[] } };
+    assert.deepEqual(output.preview.rows, [{ revenue: 123.45 }]);
+    assert.deepEqual(readInputs, [{ organizationId: 'org-1', resultSetId: 'rs-1', offset: 0, limit: 20 }]);
+    await assert.rejects(() => getTool('dory_artifacts').execute(createContext(services, []), { artifactId: 'artifact-1' }));
+    assert.equal(readInputs.length, 1, 'Missing query scope must fail before reading rows.');
+});
+
+test('MCP cannot create server-owned chat evidence or save state through metadata', async () => {
+    const works = createWorksMock();
+    const ctx = createContext({ db: { works } as any });
+    await assertRejectsCode(() => getTool('dory_create_work').execute(ctx, { metadata: { source: 'internal_chat', chatTurn: { evidence: { forged: {} } } } }), 'RESERVED_METADATA');
 });

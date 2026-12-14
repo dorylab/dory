@@ -1,6 +1,8 @@
 'use client';
 
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
+import { KnowledgeCitations } from '@/components/knowledge-citations';
+import { ArrowLeft } from 'lucide-react';
 
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { ActionResult } from '@/lib/copilot/action/types';
@@ -27,19 +29,21 @@ type ActionHeaderProps = {
 };
 
 type ActionSummaryProps = {
-  title: string;
-  explanation: string;
+    title: string;
+    explanation: string;
+    citations?: ActionResult['knowledgeCitations'];
 };
 
 type ActionSqlPreviewProps = {
   sql: string;
 };
 
-export function ActionSummary({ title, explanation }: ActionSummaryProps) {
+export function ActionSummary({ title, explanation, citations }: ActionSummaryProps) {
     return (
         <div className="flex flex-col gap-2 px-4 pt-4">
             <div className="text-sm font-medium text-foreground">{title}</div>
             <div className="text-xs text-muted-foreground">{explanation}</div>
+            <KnowledgeCitations citations={citations} />
         </div>
     );
 }
@@ -112,7 +116,7 @@ export function ActionResultPanel({
             <div className="flex-1 min-h-0 overflow-auto">
                 {running ? (
                     <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        <DelayedLoader variant="inline" className="mr-2 h-4 w-4" />
                         {runningText}
                     </div>
                 ) : errorMessage ? (
@@ -123,7 +127,7 @@ export function ActionResultPanel({
                     </div>
                 ) : result ? (
                     <>
-                        <ActionSummary title={result.title} explanation={result.explanation} />
+                        <ActionSummary title={result.title} explanation={result.explanation} citations={result.knowledgeCitations} />
                         <ActionReview
                             original={originalSql ?? ''}
                             modified={result.fixedSql}
@@ -131,7 +135,7 @@ export function ActionResultPanel({
                             onCopy={() => onCopy?.()}
                             onApply={() => onApply?.()}
                             copyDisabled={isActionDisabled}
-                            applyDisabled={isActionDisabled}
+                            applyDisabled={isActionDisabled || result.needsClarification}
                             headerRightSlot={undoButton}
                         />
                     </>

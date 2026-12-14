@@ -6,7 +6,7 @@ import nextEnv from '@next/env';
 import { migratePgliteDB } from '@dory/database/pglite/migrate-pglite';
 import { getDatabaseProvider } from '@dory/database/provider';
 import { ensureFileUrl, extractFilePath } from '@dory/database/pglite/url';
-import { resolveDemoSqlitePath } from '@/lib/demo/paths';
+import { backfillOrganizationDefaults } from '../lib/demo/organization-defaults';
 import { resetPgliteClient } from '@dory/database/postgres/client/pglite';
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -38,16 +38,10 @@ async function bootstrapPglite() {
     await migratePgliteDB();
 
     // Close the PGlite client so the process can exit after bootstrap
-    await resetPgliteClient();
-}
-
-async function verifyDemoSqlite() {
-    const demoPath = resolveDemoSqlitePath();
     try {
-        await fs.access(demoPath);
-        console.log('[dev] fixed demo sqlite =', demoPath);
-    } catch (error) {
-        console.warn('[dev] fixed demo sqlite missing:', demoPath, error);
+        await backfillOrganizationDefaults();
+    } finally {
+        await resetPgliteClient();
     }
 }
 
@@ -59,11 +53,8 @@ export async function bootstrapLocalDev() {
     if (dbType === 'pglite') {
         await bootstrapPglite();
     } else {
-        // Other types (postgres / mysql) usually don't need bootstrap in dev
-        console.log('[dev] skip dev bootstrap');
+        await backfillOrganizationDefaults();
     }
-
-    await verifyDemoSqlite();
 }
 
 // Allow direct tsx execution

@@ -1,8 +1,9 @@
 'use client';
 
+import { ReleaseAlbumProvider } from '@/components/release-album/release-album-provider';
+import { DocumentTasks } from '@/components/background-tasks/document-tasks';
 import type { User } from 'better-auth';
 import { SidebarInset, SidebarProvider } from '@/registry/new-york-v4/ui/sidebar';
-import { SettingsProvider } from '../../components/settings/settings';
 import { AppContentShell } from './app-sidebar/app-content-shell';
 import { AppSidebar } from './app-sidebar/app-sidebar';
 import { ConnectionDialogRoot } from '../connections/components/connection-dialog-root';
@@ -14,31 +15,18 @@ export function OrganizationAppShell({
     defaultOpen,
     initialUser,
     organizationId,
-    runtime,
-    billingManagementAvailable,
-    desktopBillingHandoff,
     enterpriseLicense,
 }: {
     children: React.ReactNode;
     defaultOpen: boolean;
     initialUser: User | null;
     organizationId: string;
-    runtime: string;
-    billingManagementAvailable: boolean;
-    desktopBillingHandoff: boolean;
     enterpriseLicense: boolean;
 }) {
     return (
-        <OrganizationIdProvider organizationId={organizationId}>
-            <SettingsProvider
-                includeOrganizationSettings
-                includeBillingSettings={billingManagementAvailable || desktopBillingHandoff}
-                currentOrganizationId={organizationId}
-                initialUserId={initialUser?.id ?? null}
-                runtime={runtime}
-                billingManagementAvailable={billingManagementAvailable}
-                desktopBillingHandoff={desktopBillingHandoff}
-            >
+        <OrganizationIdProvider organizationId={organizationId} userId={initialUser?.id ?? null}>
+            <ReleaseAlbumProvider key={initialUser?.id} userId={initialUser?.id}>
+                <DocumentTasks key={organizationId + initialUser?.id} organizationId={organizationId} userId={initialUser?.id ?? ''} />
                 <ResultSetCleanupTrigger organizationId={organizationId} />
                 <div className="flex h-screen min-h-0 flex-col overflow-hidden">
                     <SidebarProvider
@@ -60,12 +48,12 @@ export function OrganizationAppShell({
                             organizationId={organizationId}
                             enterpriseLicense={enterpriseLicense}
                         />
-                        <SidebarInset className="flex min-h-0 min-w-0 flex-col" style={{ height: 'calc(100% - 1rem)' }}>
+                        <SidebarInset tabIndex={-1} className="flex min-h-0 min-w-0 flex-col" style={{ height: 'calc(100% - 1rem)' }}>
                             <AppContentShell>{children}</AppContentShell>
                         </SidebarInset>
                     </SidebarProvider>
                 </div>
-            </SettingsProvider>
+            </ReleaseAlbumProvider>
         </OrganizationIdProvider>
     );
 }

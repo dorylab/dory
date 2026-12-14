@@ -1,9 +1,11 @@
 'use client';
 
+import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Download, Upload, Loader2 } from 'lucide-react';
+import { Download, Upload } from 'lucide-react';
 import { Button } from '@/registry/new-york-v4/ui/button';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SettingsRow } from './SettingsRow';
 import { authFetch } from '@/lib/client/auth-fetch';
 
@@ -14,6 +16,7 @@ type ImportResult = {
 };
 
 export function DataPanel() {
+    const permissions = useOrganizationPermissions();
     const t = useTranslations('DoryUI.Settings');
     const [exporting, setExporting] = useState(false);
     const [importing, setImporting] = useState(false);
@@ -104,8 +107,8 @@ export function DataPanel() {
                 label={t('Data.ExportLabel')}
                 description={t('Data.ExportDescription')}
             >
-                <Button variant="outline" size="sm" onClick={handleExport} disabled={exporting}>
-                    {exporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+                <Button variant="outline" size="sm" onClick={handleExport} disabled={exporting || !permissions?.exports.run || !permissions.connection.read || !permissions.workspace.read}>
+                    {exporting ? <DelayedLoader variant="inline" className="mr-2 h-4 w-4" /> : <Download className="mr-2 h-4 w-4" />}
                     {t('Data.ExportAction')}
                 </Button>
             </SettingsRow>
@@ -114,8 +117,8 @@ export function DataPanel() {
                 label={t('Data.ImportLabel')}
                 description={t('Data.ImportDescription')}
             >
-                <Button variant="outline" size="sm" onClick={handleImport} disabled={importing}>
-                    {importing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
+                <Button variant="outline" size="sm" onClick={handleImport} disabled={importing || !permissions?.imports.run}>
+                    {importing ? <DelayedLoader variant="inline" className="mr-2 h-4 w-4" /> : <Upload className="mr-2 h-4 w-4" />}
                     {t('Data.ImportAction')}
                 </Button>
                 <input

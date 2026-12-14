@@ -1,5 +1,8 @@
 'use client';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
+import { useReportUpdates } from '@/components/work-documents/report-update-context';
+import type { ConnectionType } from '@dory/shared/types/connections';
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 import { useAtomValue } from 'jotai';
 import { useTheme } from 'next-themes';
@@ -36,6 +39,7 @@ declare global {
 }
 
 interface SQLEditorProps {
+    sourceContext?: { connectionId?: string; dialect?: ConnectionType; database?: string };
     tabs: UITabPayload[];
     activeTab: UITabPayload | undefined;
     workspaceActive: boolean;
@@ -46,6 +50,7 @@ interface SQLEditorProps {
     inlineAskMode?: boolean;
     inlineAskPromptDraft?: string;
     inlineAskGenerating?: boolean;
+    inlineAskClarification?: string;
     inlineAskErrorMessage?: string | null;
     onInlineAskPromptChange?: (value: string) => void;
     onInlineAskSubmit?: () => void;
@@ -64,6 +69,7 @@ export interface SQLEditorHandle {
 const SQLEditor = forwardRef<SQLEditorHandle, SQLEditorProps>(
     (
         {
+            sourceContext,
             tabs,
             activeTab,
             workspaceActive,
@@ -74,6 +80,7 @@ const SQLEditor = forwardRef<SQLEditorHandle, SQLEditorProps>(
             inlineAskMode = false,
             inlineAskPromptDraft = '',
             inlineAskGenerating = false,
+            inlineAskClarification,
             inlineAskErrorMessage = null,
             onInlineAskPromptChange,
             onInlineAskSubmit,
@@ -81,6 +88,7 @@ const SQLEditor = forwardRef<SQLEditorHandle, SQLEditorProps>(
         },
         ref,
     ) => {
+        const report = useReportUpdates();
         const { resolvedTheme } = useTheme();
         const currentConnection = useAtomValue(currentConnectionAtom);
         const editorSettings = useAtomValue(sqlEditorSettingsAtom);
@@ -91,9 +99,10 @@ const SQLEditor = forwardRef<SQLEditorHandle, SQLEditorProps>(
         const previousTabIdRef = useRef<string | undefined>(activeTab?.tabId);
         const handleContentChange = useCallback(
             (tabId: string, content: string) => {
+                report?.onEdit(tabId, content);
                 saveContent(tabId, content);
             },
-            [saveContent],
+            [saveContent, report],
         );
         const formatHandlerRef = useRef<(() => void) | null>(null);
 
@@ -103,8 +112,10 @@ const SQLEditor = forwardRef<SQLEditorHandle, SQLEditorProps>(
             workspaceActive,
             editorTheme,
             editorSettings,
-            currentConnectionId: currentConnection?.connection?.id,
-            currentConnectionType: currentConnection?.connection?.type,
+            disableOccurrenceHighlight: Boolean(sourceContext),
+            scopedDatabase: sourceContext?.database,
+            currentConnectionId: sourceContext ? sourceContext.connectionId : currentConnection?.connection?.id,
+            currentConnectionType: sourceContext ? sourceContext.dialect : currentConnection?.connection?.type,
             containerRef,
             onContentChange: handleContentChange,
             onRunQuery,
@@ -116,7 +127,7 @@ const SQLEditor = forwardRef<SQLEditorHandle, SQLEditorProps>(
         useMonacoTheme(monacoRef, editorTheme);
         const { hasSelection, handleCopy, handlePaste, handleCut, handleFormat, handleToggleCase, handleExecuteSelection, handleExecuteSql } = useSqlEditorActions({
             editorRef,
-            currentConnectionType: currentConnection?.connection?.type,
+            currentConnectionType: sourceContext ? sourceContext.dialect : currentConnection?.connection?.type,
             onRunQuery,
             formatHandlerRef,
         });
@@ -259,7 +270,7 @@ const SQLEditor = forwardRef<SQLEditorHandle, SQLEditorProps>(
                             {activeTab.content ? (
                                 <pre className="min-h-full whitespace-pre-wrap px-14 py-1 font-mono text-sm leading-5 text-foreground">{activeTab.content}</pre>
                             ) : (
-                                <div className="flex h-full items-center justify-center text-sm text-muted-foreground">{t('Editor.Loading')}</div>
+                                <DelayedLoader className="h-full" label={t('Editor.Loading')} />
                             )}
                         </div>
                     ) : null}
@@ -267,6 +278,7 @@ const SQLEditor = forwardRef<SQLEditorHandle, SQLEditorProps>(
                         open={inlineAskMode}
                         promptDraft={inlineAskPromptDraft}
                         isGenerating={inlineAskGenerating}
+                        clarification={inlineAskClarification}
                         errorMessage={inlineAskErrorMessage}
                         onPromptChange={value => onInlineAskPromptChange?.(value)}
                         onSubmit={() => onInlineAskSubmit?.()}

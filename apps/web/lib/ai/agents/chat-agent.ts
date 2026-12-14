@@ -1,20 +1,34 @@
+import { MAX_PROGRESS_PUBLICATIONS, type CheckpointResult } from '@dory/shared/types/chat-checkpoints';
+
 import 'server-only';
 
-import { hasToolCall, isStepCount, ToolLoopAgent, type LanguageModel, type StopCondition, type ToolSet } from 'ai';
+import { chartGrainDiagnostic, isChartTimeAxis } from '@dory/shared/utils/chat-chart';
+import { isStepCount, ToolLoopAgent, type LanguageModel, type StopCondition, type ToolSet } from 'ai';
 
+import { getSqlResultFromPart } from '@/lib/agent-runs/sql-result';
 import { recordAiUsage, type AiDebugInput, type AiGatewayContext } from '@/lib/ai/gateway';
+
+import { formatChatToolError, repairWorkToolInput } from './work-tool-input';
+import { emptyQueryReminder } from './empty-query-reminder';
 
 type BuildDoryChatAgentOptions<TOOLS extends ToolSet> = {
     model: LanguageModel;
     tools: TOOLS;
+    hasAttachments?: boolean;
     instructions: string;
     temperature?: number;
     maxSteps?: number;
+    structuredCompletion?: boolean;
+    onToolInputError?: (call: { toolName: string; toolCallId: string; input: string }, error: unknown) => Promise<boolean>;
+    onSummaryInputError?: (error: unknown) => Promise<void>;
+    checkpoint?: { inspect: () => Promise<CheckpointResult | null>; invalid: () => Promise<unknown> };
+    requiredReport?: { status: () => Promise<'missing' | 'draft' | 'ready' | null> };
     headers?: Record<string, string | undefined> | null;
     context: AiGatewayContext;
     requestId: string;
     startedAt?: number;
     debugInput?: AiDebugInput;
+    recordUsage?: typeof recordAiUsage;
 };
 
 function isManualExecutionRequired(value: unknown): boolean {
@@ -39,17 +53,121 @@ function stopAfterManualSqlResult<TOOLS extends ToolSet>(): StopCondition<TOOLS>
 
 export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChatAgentOptions<TOOLS>) {
     const startedAt = options.startedAt ?? Date.now();
+    let invalidInputStopped = false;
 
     return new ToolLoopAgent({
         model: options.model,
         tools: options.tools,
         toolsContext: {} as never,
+        repairToolCall: async ({ toolCall, error }) => {
+            if (toolCall.toolName === 'publishProgress') {
+                await options.checkpoint?.invalid();
+                return null;
+            }
+            if (toolCall.toolName === 'finishAnalysis') {
+                await options.onSummaryInputError?.(error);
+                return null;
+            }
+            const repaired = repairWorkToolInput(toolCall.toolName, toolCall.input);
+            if (!repaired) {
+                invalidInputStopped ||= Boolean(await options.onToolInputError?.(toolCall, new Error(formatChatToolError(error))));
+                return null;
+            }
+            await (options.recordUsage ?? recordAiUsage)({
+                requestId: `${options.requestId}:tool-repair:${toolCall.toolCallId}`,
+                context: options.context,
+                input: options.debugInput ?? { instructions: options.instructions, messages: null, prompt: null },
+                latencyMs: Date.now() - startedAt,
+                status: 'ok',
+                outputJson: { kind: 'tool_input_repaired', toolCallId: toolCall.toolCallId, toolName: toolCall.toolName, originalInput: toolCall.input, repairedInput: repaired },
+            });
+            return { ...toolCall, input: repaired };
+        },
         instructions: options.instructions,
         temperature: options.temperature,
-        stopWhen: [isStepCount(options.maxSteps ?? 6), hasToolCall('chartBuilder' as keyof TOOLS & string), stopAfterManualSqlResult<TOOLS>()],
+        stopWhen: [
+            isStepCount((options.maxSteps ?? 12) + (options.checkpoint ? MAX_PROGRESS_PUBLICATIONS + 3 : 0) + 1),
+            ...(options.structuredCompletion ? [] : [stopAfterManualSqlResult<TOOLS>()]),
+            ({ steps }) =>
+                steps.some(step =>
+                    step.toolResults.some(result => {
+                        const output: unknown = result.output;
+                        return result.toolName === 'finishAnalysis' && Boolean(output && typeof output === 'object' && 'ok' in output && output.ok === true);
+                    }),
+                ),
+        ],
+        prepareStep: async ({ stepNumber, steps }) => {
+            const checkpoint = await options.checkpoint?.inspect();
+            const businessSteps = options.checkpoint ? steps.filter(step => step.toolCalls.some(call => call.toolName !== 'publishProgress')).length : stepNumber;
+            const saveAttempted = steps.some(step =>
+                step.toolCalls.some(
+                    call =>
+                        call.toolName === 'finishAnalysis' &&
+                        !step.toolResults.some(result => result.toolCallId === call.toolCallId && result.output && typeof result.output === 'object' && 'control' in result.output),
+                ),
+            );
+            if (invalidInputStopped || saveAttempted || checkpoint?.stopped || businessSteps >= (options.maxSteps ?? 12)) {
+                return {
+                    toolChoice: 'none' as const,
+                    activeTools: [],
+                    instructions: `${options.instructions}\n${saveAttempted ? 'Conclusion saving was already attempted. Do not retry any saving tool. Answer with the available analysis and explain any save failure; do not claim the conclusions were saved.' : checkpoint?.stopped ? 'Execution budget exhausted or recovery stopped. Explain the interruption and which steps remain unfinished. Any SQL without a successful query result is unexecuted; do not present it as completed analysis. Do not call more tools.' : 'Tool budget exhausted. Answer from the available evidence and explain any unfinished work. Do not call more tools or claim unfinished work is complete.'}`,
+                };
+            }
+            const blocked = steps
+                .at(-1)
+                ?.toolResults.find(result => result.output && typeof result.output === 'object' && 'control' in result.output && result.output.control === 'answer_required');
+            if (blocked)
+                return {
+                    toolChoice: 'none' as const,
+                    activeTools: [],
+                    instructions: `${options.instructions}\nExecution recovery stopped. Answer with completed results and unfinished work; do not claim full completion.`,
+                };
+            const reportStatus = await options.requiredReport?.status();
+            const reportPending = Boolean(reportStatus && reportStatus !== 'ready');
+            const reportInstruction = reportPending
+                ? `\nThe requested report is ${reportStatus === 'missing' ? 'not created: call createWorkReport to save its draft' : 'still a draft: gather any necessary verified evidence, readWorkReport and updateWorkReport with status: ready'}. Report tools are available; the server manages execution stages. Do not substitute a Markdown chat response for saving the report. Do not confuse the previous ready report with a successful update in this turn.`
+                : '';
+
+            const queryCompleted = steps
+                .at(-1)
+                ?.toolResults.some(
+                    result =>
+                        ['sqlRunner', 'queryAttachment'].includes(result.toolName) &&
+                        result.output &&
+                        typeof result.output === 'object' &&
+                        !('control' in result.output) &&
+                        (!('ok' in result.output) || result.output.ok !== false),
+                );
+            const chartReminder =
+                queryCompleted && 'chartBuilder' in options.tools
+                    ? '\nBefore answering, consider whether these verified results support a useful trend, comparison or composition chart. If so call chartBuilder with the result Artifact and correct grain. Respect SQL-only/no-chart requests; do not chart a single fact, ambiguous grain or insufficient data. Never substitute YTD for annual values.'
+                    : '';
+            const grainHints = chartReminder
+                ? (steps.at(-1)?.toolResults ?? [])
+                      .flatMap(result => {
+                          if (!['sqlRunner', 'queryAttachment'].includes(result.toolName)) return [];
+                          const query = getSqlResultFromPart(result);
+                          if (!query?.ok) return [];
+                          const rows = query.previewRows ?? [];
+                          const x = Object.keys(rows[0] ?? {}).find(key => isChartTimeAxis({ chartType: 'line', xKey: key }, rows));
+                          const hint = x && chartGrainDiagnostic(rows, x);
+                          return hint ? [`\nChart data check: ${hint}`] : [];
+                      })
+                      .join('')
+                : '';
+            return {
+                toolChoice: reportPending ? ('required' as const) : ('auto' as const),
+                ...(reportStatus
+                    ? {
+                          activeTools: Object.keys(options.tools).filter(name => name !== 'finishAnalysis') as (keyof TOOLS & string)[],
+                      }
+                    : {}),
+                instructions: `${options.instructions}${reportInstruction}${emptyQueryReminder(steps)}${chartReminder}${grainHints}`,
+            };
+        },
         headers: options.headers ?? undefined,
         onEnd: async event => {
-            await recordAiUsage({
+            await (options.recordUsage ?? recordAiUsage)({
                 requestId: options.requestId,
                 context: options.context,
                 input: options.debugInput ?? {

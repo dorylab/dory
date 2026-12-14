@@ -1,10 +1,11 @@
 'use client';
 
-import React, { Activity, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Download, MoreHorizontal, RefreshCw } from 'lucide-react';
-import { cn } from '@dory/web-utils';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
+import { SqlResults, SqlResultView, SqlResultTablePane, SqlResultChartPane } from '@/components/sql-workspace/sql-result-view';
 
-import VTable from './vtable';
 import { InspectorPanel } from './vtable/InspectorPanel';
 import { activeTabIdAtom } from '@/shared/stores/app.store';
 import { runningTabsAtom, sessionIdByTabAtom } from '../../sql-console.store';
@@ -17,19 +18,16 @@ import { OverviewItem, ResultRow } from './types';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
 import { OverviewTable } from './OverviewTable';
 import { currentSessionMetaAtom } from './stores/result-table.atoms';
-import { chartStatesByKeyAtom, viewModesByTabAtom } from './components/charts/stores/chart-state.atoms';
-import { ResultStatusBar } from './ResultStatusBar';
+import { chartStateRevisionAtom, chartStatesByKeyAtom, resultChartStateKey, viewModesByTabAtom } from './components/charts/stores/chart-state.atoms';
 import { makeSetUserPickedAtom, makeActiveSetAtom, makeAutoSetActiveSetAtom, makeSetActiveSetAtom, makeUserPickedAtom } from './stores/active-set.atoms';
 import { useAutoJumpToLastResult } from './hooks/useAutoJumpToLastResult';
 import { SQLErrorAlert } from './components/SQLErrorAlert';
 import { VTableSearchBar } from './components/TableSearchBar';
-import { Charts } from './components/charts';
 import { useTranslations } from 'next-intl';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { useVTableFilters, VTableFilters } from './vtable/VTableFilters';
-import { Tabs, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
-import type { ColumnFilter, VTableRemoteSource } from './vtable/type';
+import type { ColumnFilter, VTableRemoteSource, VTableInspectorPayload as InspectorPayload } from './vtable/type';
 import { getSessionStorageKey, sqlWorkspaceScopeAtom } from '../../workspace-scope';
 import type { ResultSetMeta, ResultSetViewState } from '@/lib/client/type';
 import { isQueryHistoryRestoredSession } from '../../query-history-result-restore';
@@ -41,12 +39,12 @@ import { toast } from 'sonner';
 
 const OVERVIEW_SET = -1;
 const EMPTY_RESULTS: ResultRow[] = [];
-type ResultViewMode = 'table' | 'charts';
 type ResultSessionStatus = 'running' | 'success' | 'error' | 'canceled';
 type ResultSetSummaryMeta = {
     sessionId: string;
     setIndex: number;
     sqlText: string;
+    title?: string | null;
     status: ResultSessionStatus;
     startedAt?: number | null;
     finishedAt?: number | null;
@@ -85,18 +83,10 @@ type ResultTablePaneSnapshot = {
 };
 type ResultTableProps = {
     tabId?: string;
+    isActiveTab?: boolean;
+    onActiveResultChange?: (tabId: string, result: Partial<ResultSetMeta> | null) => void;
+    onOpenCopilot?: () => void;
 };
-type InspectorPayload =
-    | {
-          row: number;
-          col: string;
-          value: unknown;
-      }
-    | {
-          row: number;
-          rowData: Record<string, unknown>;
-      }
-    | null;
 
 function serializeViewFilters(filters: ColumnFilter[]): NonNullable<ResultSetViewState['filters']> {
     return filters.map(filter => ({
@@ -159,11 +149,10 @@ function areNumberArraysEqual(left: number[] | undefined, right: number[] | unde
 
 /* =================================== component =================================== */
 
-export function ResultTable({ tabId: tabIdProp }: ResultTableProps = {}) {
+export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, onActiveResultChange, onOpenCopilot }: ResultTableProps = {}) {
     const t = useTranslations('SqlConsole');
     const organizationId = useOrganizationId();
     const [viewModesByKey, setViewModesByKey] = useAtom(viewModesByTabAtom);
-    const [currentViewMode, setCurrentViewMode] = useState<ResultViewMode>('table');
     const [inspectorOpen, setInspectorOpen] = useState(false);
     const [inspectorMode, setInspectorMode] = useState<'cell' | 'row' | null>(null);
     const [inspectorPayload, setInspectorPayload] = useState<InspectorPayload>(null);
@@ -178,6 +167,7 @@ export function ResultTable({ tabId: tabIdProp }: ResultTableProps = {}) {
     // Atoms
     const activeTabId = useAtomValue(activeTabIdAtom);
     const tabId = tabIdProp ?? activeTabId;
+    const isActiveTab = isActiveTabProp ?? tabId === activeTabId;
     const sessionIdByTab = useAtomValue(sessionIdByTabAtom);
     const sessionIdFromAtom = tabId ? sessionIdByTab[tabId] : undefined;
     const workspaceScope = useAtomValue(sqlWorkspaceScopeAtom);
@@ -227,7 +217,9 @@ export function ResultTable({ tabId: tabIdProp }: ResultTableProps = {}) {
     const [results, setResults] = useState<ResultRow[]>([]);
 
     const storageKey = useMemo(() => (tabId && sessionId ? `${tabId}:${sessionId}#${activeSet}` : 'unknown'), [tabId, sessionId, activeSet]);
-    const viewModeKey = useMemo(() => (tabId && activeSet >= 0 ? `tab:${tabId}:set:${activeSet}` : 'unknown'), [activeSet, tabId]);
+    const viewModeKey = tabId && sessionId && activeSet >= 0 ? resultChartStateKey(tabId, sessionId, activeSet) : 'unknown';
+    const currentViewMode = viewModesByKey[viewModeKey] === 'charts' ? 'charts' : 'table';
+    const chartVisible = currentViewMode === 'charts' && isActiveTab && activeSet >= 0 && sessionMetas.sessionId === sessionId && sessionMetas.setIndex === activeSet;
 
     const noSessionId = !sessionId;
     const isResult = activeSet >= 0;
@@ -264,37 +256,12 @@ export function ResultTable({ tabId: tabIdProp }: ResultTableProps = {}) {
     const [hydratedViewStateKey, setHydratedViewStateKey] = useState<string | null>(null);
     const persistedViewStateRef = useRef<string | null>(null);
     const [chartStatesByKey, setChartStatesByKey] = useAtom(chartStatesByKeyAtom);
-    const [chartStateVersionByTab, setChartStateVersionByTab] = useState<Record<string, number>>({});
-    const [chartSnapshotsBySet, setChartSnapshotsBySet] = useState<Record<number, { rows: Array<{ rowData: Record<string, unknown> }>; columnsRaw?: unknown }>>({});
+    const [chartStateVersionByTab, setChartStateVersionByTab] = useAtom(chartStateRevisionAtom);
     const [tablePaneSnapshotsBySet, setTablePaneSnapshotsBySet] = useState<Record<number, ResultTablePaneSnapshot>>({});
     const [remoteEffectiveRowCountBySet, setRemoteEffectiveRowCountBySet] = useState<Record<number, number | null>>({});
     const remoteEffectiveRowCount = activeSet >= 0 ? (remoteEffectiveRowCountBySet[activeSet] ?? null) : null;
     const rowCount = shouldPrefetchRemoteResult ? (remoteEffectiveRowCount ?? remoteRowCount) : localResults.length;
     const showEmpty = shouldPrefetchRemoteResult ? rowCount === 0 : localResults.length === 0;
-
-    useEffect(() => {
-        const savedViewMode = viewModesByKey[viewModeKey];
-        const nextViewMode: ResultViewMode = savedViewMode === 'charts' ? 'charts' : 'table';
-        setCurrentViewMode(nextViewMode);
-        if (savedViewMode === 'overview') {
-            setViewModesByKey(prev => ({
-                ...prev,
-                [viewModeKey]: 'table',
-            }));
-        }
-    }, [setViewModesByKey, viewModeKey, viewModesByKey]);
-
-    const chartSetIndices = useMemo(() => {
-        const indicesFromSnapshot = Object.keys(chartSnapshotsBySet)
-            .map(value => Number(value))
-            .filter(value => Number.isFinite(value) && value >= 0);
-
-        if (activeSet >= 0 && !indicesFromSnapshot.includes(activeSet)) {
-            indicesFromSnapshot.push(activeSet);
-        }
-
-        return indicesFromSnapshot.sort((a, b) => a - b);
-    }, [activeSet, chartSnapshotsBySet]);
 
     const setUserPickedFalse = useSetAtom(useMemo(() => makeSetUserPickedAtom(tabId, sessionId), [tabId, sessionId]));
 
@@ -550,22 +517,35 @@ export function ResultTable({ tabId: tabIdProp }: ResultTableProps = {}) {
         replaceFilters(deserializeViewFilters(viewState?.filters));
     }, [activeSet, hydratedViewStateKey, replaceFilters, sessionId, sessionMetas.sessionId, sessionMetas.setIndex, sessionMetas.viewState]);
 
-    useEffect(() => {
-        if (activeSet < 0) {
-            return;
-        }
-        if (isRemoteFullResult) {
-            return;
-        }
-
-        setChartSnapshotsBySet(prev => ({
-            ...prev,
-            [activeSet]: {
-                rows: columnFilteredResults as Array<{ rowData: Record<string, unknown> }>,
-                columnsRaw: sessionMetas.columns,
-            },
-        }));
-    }, [activeSet, columnFilteredResults, isRemoteFullResult, sessionMetas.columns]);
+    const chartResultId = isRemoteFullResult && sessionMetas.sessionId === sessionId && sessionMetas.setIndex === activeSet ? remoteResultSetId : null;
+    const needsChartSample = Boolean(chartResultId && chartVisible && !sessionMetas.stats?.autoChartProfile?.columnProfiles.length && !streamedPreviewResults.length);
+    const savedChartSample = useQuery({
+        queryKey: ['result-chart-sample', organizationId, chartResultId],
+        enabled: needsChartSample,
+        staleTime: Infinity,
+        retry: false,
+        queryFn: ({ signal }) => readResultSetRows({ resultSetId: chartResultId!, limit: 50, signal }),
+    });
+    const chartSamplePending = needsChartSample && savedChartSample.isPending;
+    const chartSample = useMemo(() => savedChartSample.data?.rows?.map(rowData => ({ rowData })) ?? streamedPreviewResults, [savedChartSample.data?.rows, streamedPreviewResults]);
+    const remoteChartSource = useMemo<ComponentProps<typeof SqlResultChartPane>['remoteSource']>(() => {
+        if (!chartResultId) return null;
+        return {
+            cacheKey: JSON.stringify([organizationId, chartResultId, remoteOperations.filters, remoteOperations.search]),
+            readChart: (state, signal) =>
+                readResultSetChart({
+                    resultSetId: chartResultId,
+                    xKey: state.xKey,
+                    yKey: state.yKey,
+                    groupKey: state.groupKey,
+                    chartType: state.chartType,
+                    timeAxis: state.timeAxis,
+                    filters: remoteOperations.filters,
+                    search: remoteOperations.search,
+                    signal,
+                }),
+        };
+    }, [organizationId, chartResultId, readResultSetChart, remoteOperations.filters, remoteOperations.search]);
 
     useEffect(() => {
         if (!sessionId || activeSet < 0) {
@@ -790,6 +770,7 @@ export function ResultTable({ tabId: tabIdProp }: ResultTableProps = {}) {
                         sessionId: m.sessionId,
                         setIndex: m.setIndex,
                         sqlText: m.sqlText ?? '',
+                        title: m.title,
                         status,
                         startedAt: m.startedAt ?? null,
                         finishedAt: m.finishedAt ?? null,
@@ -842,6 +823,7 @@ export function ResultTable({ tabId: tabIdProp }: ResultTableProps = {}) {
             return {
                 id: `${m.sessionId}:${m.setIndex}`,
                 setIndex: m.setIndex,
+                title: m.title ?? undefined,
                 sql: m.sqlText || `/* Result ${m.setIndex + 1} */`,
                 status,
                 startedAt: m.startedAt ?? undefined,
@@ -904,6 +886,28 @@ export function ResultTable({ tabId: tabIdProp }: ResultTableProps = {}) {
         return map;
     }, [activeSet, indices, setsMeta, runningTabs, tabId, meta.truncated, meta.source]);
 
+    useEffect(() => {
+        if (!onActiveResultChange || !tabId) return;
+        const selected = setsMeta.find(set => set.sessionId === sessionId && set.setIndex === activeSet);
+        const detail = sessionMetas.sessionId === sessionId && sessionMetas.setIndex === activeSet ? sessionMetas : null;
+        onActiveResultChange(
+            tabId,
+            selected
+                ? {
+                      ...detail,
+                      sessionId: selected.sessionId,
+                      setIndex: selected.setIndex,
+                      sqlText: selected.sqlText,
+                      title: selected.title ?? null,
+                      status: selected.status === 'error' ? 'error' : selected.status === 'running' ? 'running' : 'success',
+                      errorMessage: selected.errorMessage,
+                      startedAt: selected.startedAt,
+                      finishedAt: selected.finishedAt,
+                  }
+                : detail,
+        );
+    }, [activeSet, onActiveResultChange, sessionId, sessionMetas, setsMeta, tabId]);
+
     /* ---------- actions ---------- */
 
     const handleDownloadCsv = useCallback(async () => {
@@ -946,10 +950,7 @@ export function ResultTable({ tabId: tabIdProp }: ResultTableProps = {}) {
         if (isResultMetadataLoading) {
             return (
                 <div className="flex h-full items-center justify-center bg-card text-sm text-muted-foreground">
-                    <Badge variant="outline" className="gap-1">
-                        <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                        {t(isRestoringPersistedResult ? 'Results.RestoringResults' : 'Results.LoadingResults')}
-                    </Badge>
+                    <DelayedLoader label={t(isRestoringPersistedResult ? 'Results.RestoringResults' : 'Results.LoadingResults')} />
                 </div>
             );
         }
@@ -959,7 +960,7 @@ export function ResultTable({ tabId: tabIdProp }: ResultTableProps = {}) {
             return (
                 <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
                     <Badge variant="outline" className="gap-1">
-                        <RefreshCw className="h-3.5 w-3.5 animate-spin bg-card" />
+                        <DelayedLoader variant="inline" className="size-3.5" />
                         {t('Results.WaitingForResults')}
                     </Badge>
                 </div>
@@ -987,109 +988,84 @@ export function ResultTable({ tabId: tabIdProp }: ResultTableProps = {}) {
             );
         }
         if (execMetaBySet?.[activeSet]?.errorMessage) {
-            return <SQLErrorAlert message={execMetaBySet?.[activeSet]?.errorMessage} sql={execMetaBySet?.[activeSet]?.sqlText} />;
+            return <SQLErrorAlert message={execMetaBySet?.[activeSet]?.errorMessage} tabId={tabId} onOpenCopilot={onOpenCopilot} />;
         }
         if (shouldShowWholeResultEmpty) {
             return <div className="h-full bg-card flex items-center justify-center text-sm text-muted-foreground">{t('Results.NoResults')}</div>;
         }
-        const showSharedFilterBar = currentViewMode === 'table' || currentViewMode === 'charts';
-
         return (
-            <div className="flex h-full min-h-0 flex-col bg-card mb-2" data-testid="result-table-content">
-                <div className="border-b bg-muted/30">
-                    <div className="flex min-h-12 items-center justify-between gap-3 w-full px-2 py-1">
-                        <Tabs
-                            value={currentViewMode}
-                            onValueChange={value => {
-                                if (value === 'table' || value === 'charts') {
-                                    setCurrentViewMode(value);
-                                    setViewModesByKey(prev => {
-                                        if (prev[viewModeKey] === value) return prev;
-                                        return {
-                                            ...prev,
-                                            [viewModeKey]: value,
-                                        };
-                                    });
-                                }
-                            }}
-                        >
-                            <div className="flex items-center gap-2">
-                                <TabsList className="h-7 p-[2px]" aria-label="Result view">
-                                    <TabsTrigger value="table" className="h-6 px-3 text-xs cursor-pointer">
-                                        {t('Results.Table')}
-                                    </TabsTrigger>
-                                    <TabsTrigger value="charts" className="h-6 px-3 text-xs cursor-pointer">
-                                        {t('Results.Charts')}
-                                    </TabsTrigger>
-                                </TabsList>
-                            </div>
-                        </Tabs>
-                        {showSharedFilterBar ? (
-                            <div className="flex min-w-0 flex-1 flex-row">
-                                <VTableSearchBar
-                                    query={query}
-                                    className="w-80 max-w-full"
-                                    onQueryChange={setQuery}
-                                    onClearQuery={() => setQuery('')}
-                                    filteredCount={stats.filteredCount}
-                                    totalCount={stats.totalCount}
-                                />
-                                <VTableFilters
-                                    activeFilters={activeFilters}
-                                    columnsRaw={sessionMetas.columns ?? []}
-                                    onUpsertFilter={setColumnFilter}
-                                    onRemoveFilter={removeFilter}
-                                    onClearAllFilters={clearAllFilters}
-                                    className="border-0 bg-transparent px-0 py-0"
-                                />
-                            </div>
-                        ) : (
-                            <div className="h-10 flex-1" />
+            <SqlResultView
+                view={currentViewMode}
+                onViewChange={value => {
+                    setViewModesByKey(prev => {
+                        if (prev[viewModeKey] === value) return prev;
+                        return {
+                            ...prev,
+                            [viewModeKey]: value,
+                        };
+                    });
+                }}
+                filters={
+                    <>
+                        <VTableSearchBar
+                            query={query}
+                            className="w-80 max-w-full"
+                            onQueryChange={setQuery}
+                            onClearQuery={() => setQuery('')}
+                            filteredCount={stats.filteredCount}
+                            totalCount={stats.totalCount}
+                        />
+                        <VTableFilters
+                            activeFilters={activeFilters}
+                            columnsRaw={sessionMetas.columns ?? []}
+                            onUpsertFilter={setColumnFilter}
+                            onRemoveFilter={removeFilter}
+                            onClearAllFilters={clearAllFilters}
+                            className="border-0 bg-transparent px-0 py-0"
+                        />
+                    </>
+                }
+                actions={
+                    <>
+                        {isResult && currentViewMode === 'table' && (
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-7 w-7 mr-1 cursor-pointer"
+                                        title={t('Results.DownloadCsvTitle')}
+                                        aria-label={t('Results.DownloadCsvTitle')}
+                                    >
+                                        <MoreHorizontal className="h-3.5 w-3.5" />
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                    <DropdownMenuItem onSelect={() => void handleDownloadCsv()} disabled={rowCount <= 0} className="cursor-pointer">
+                                        <Download />
+                                        CSV
+                                    </DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
                         )}
-                        <div className="flex items-center gap-1.5 mr-2">
-                            {isResult && currentViewMode === 'table' && (
-                                <DropdownMenu>
-                                    <DropdownMenuTrigger asChild>
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-7 w-7 mr-1 cursor-pointer"
-                                            title={t('Results.DownloadCsvTitle')}
-                                            aria-label={t('Results.DownloadCsvTitle')}
-                                        >
-                                            <MoreHorizontal className="h-3.5 w-3.5" />
-                                        </Button>
-                                    </DropdownMenuTrigger>
-                                    <DropdownMenuContent align="end">
-                                        <DropdownMenuItem onSelect={() => void handleDownloadCsv()} disabled={rowCount <= 0} className="cursor-pointer">
-                                            <Download />
-                                            CSV
-                                        </DropdownMenuItem>
-                                    </DropdownMenuContent>
-                                </DropdownMenu>
-                            )}
-                        </div>
-                    </div>
-                </div>
-                <div className="relative flex min-h-0 flex-1">
-                    {Object.values(tablePaneSnapshotsBySet).map(snapshot => {
-                        const visible =
-                            currentViewMode === 'table' &&
-                            snapshot.setIndex === activeSet &&
-                            sessionMetas.sessionId === snapshot.sessionId &&
-                            sessionMetas.setIndex === snapshot.setIndex &&
-                            hydratedViewStateKey === `${snapshot.sessionId}:${snapshot.setIndex}`;
-                        const paneActiveFilters = visible ? activeFilters : snapshot.activeFilters;
+                    </>
+                }
+                tables={
+                    <>
+                        {Object.values(tablePaneSnapshotsBySet).map(snapshot => {
+                            const visible =
+                                currentViewMode === 'table' &&
+                                snapshot.setIndex === activeSet &&
+                                sessionMetas.sessionId === snapshot.sessionId &&
+                                sessionMetas.setIndex === snapshot.setIndex &&
+                                hydratedViewStateKey === `${snapshot.sessionId}:${snapshot.setIndex}`;
+                            const paneActiveFilters = visible ? activeFilters : snapshot.activeFilters;
 
-                        return (
-                            <div
-                                key={`${snapshot.sessionId}:${snapshot.setIndex}`}
-                                data-testid={`result-set-table-${snapshot.setIndex}`}
-                                aria-hidden={!visible}
-                                inert={!visible}
-                                className={cn('absolute inset-0 min-h-0', visible ? 'z-10 opacity-100' : 'z-0 opacity-0 pointer-events-none')}
-                            >
-                                <VTable
+                            return (
+                                <SqlResultTablePane
+                                    key={`${snapshot.sessionId}:${snapshot.setIndex}`}
+                                    visible={visible}
+                                    testId={`result-set-table-${snapshot.setIndex}`}
                                     results={visible ? (isRemoteFullResult ? EMPTY_RESULTS : columnFilteredResults) : snapshot.results}
                                     columnMetas={visible ? (sessionMetas.columns ?? []) : snapshot.columnMetas}
                                     remoteSource={visible ? remoteSource : snapshot.remoteSource}
@@ -1105,157 +1081,111 @@ export function ResultTable({ tabId: tabIdProp }: ResultTableProps = {}) {
                                     showFiltersBar={false}
                                     initialSort={visible ? sortState : snapshot.initialSort}
                                     selectedRowIndexes={visible ? selectedRowIndexes : snapshot.selectedRowIndexes}
-                                    isActive={visible && tabId === activeTabId}
+                                    isActive={visible && isActiveTab}
                                     serverSideOperations={visible ? isRemoteFullResult : snapshot.serverSideOperations}
                                     onSortChange={visible ? setSortState : undefined}
                                     onSelectedRowIndexesChange={visible ? handleSelectedRowIndexesChange : undefined}
                                 />
-                            </div>
-                        );
-                    })}
-                    {currentViewMode === 'table' && shouldShowFilteredEmpty && (
-                        <div className="absolute inset-0 z-20 flex items-center justify-center bg-card text-sm text-muted-foreground">{t('Results.NoResults')}</div>
-                    )}
-                    <div className={cn('absolute inset-0 min-h-0', currentViewMode === 'charts' ? 'z-10 flex opacity-100' : 'z-0 opacity-0 pointer-events-none')}>
-                        {chartSetIndices.map(setIndex => {
-                            const setChartStateKey = tabId ? `tab:${tabId}:set:${setIndex}` : 'unknown';
-                            const snapshot =
-                                chartSnapshotsBySet[setIndex] ??
-                                (setIndex === activeSet ? { rows: isRemoteFullResult ? [] : columnFilteredResults, columnsRaw: sessionMetas.columns } : undefined);
-                            if (!snapshot) {
-                                return null;
-                            }
-
-                            const setVersion = chartStateVersionByTab[setChartStateKey] ?? 0;
-                            const setInitialState = setChartStateKey !== 'unknown' ? chartStatesByKey[setChartStateKey] : undefined;
-                            const visible = setIndex === activeSet;
-
-                            return (
-                                <Activity key={setChartStateKey} mode={visible ? 'visible' : 'hidden'}>
-                                    <div className={`flex min-h-0 flex-1 flex-col ${visible ? '' : 'hidden'}`}>
-                                        <Charts
-                                            key={`${setChartStateKey}:${setVersion}`}
-                                            rows={snapshot.rows}
-                                            columnsRaw={snapshot.columnsRaw}
-                                            resultStats={setIndex === activeSet ? sessionMetas.stats : undefined}
-                                            remoteSource={
-                                                visible && isRemoteFullResult && remoteResultSetId
-                                                    ? {
-                                                          cacheKey: `${remoteResultSetId}:${remoteOperationKey}:chart`,
-                                                          readChart: state =>
-                                                              readResultSetChart({
-                                                                  resultSetId: remoteResultSetId,
-                                                                  xKey: state.xKey,
-                                                                  yKey: state.yKey,
-                                                                  groupKey: state.groupKey,
-                                                                  chartType: state.chartType,
-                                                                  filters: remoteOperations.filters,
-                                                                  search: remoteOperations.search,
-                                                              }),
-                                                      }
-                                                    : null
-                                            }
-                                            stateKey={setChartStateKey}
-                                            initialState={setInitialState}
-                                            stateSyncEnabled={visible}
-                                            onResetState={() => {
-                                                setChartStatesByKey(prev => {
-                                                    if (!prev[setChartStateKey]) {
-                                                        return prev;
-                                                    }
-
-                                                    const next = { ...prev };
-                                                    delete next[setChartStateKey];
-                                                    return next;
-                                                });
-                                                setChartStateVersionByTab(prev => ({
-                                                    ...prev,
-                                                    [setChartStateKey]: (prev[setChartStateKey] ?? 0) + 1,
-                                                }));
-                                            }}
-                                            onStateChange={nextState => {
-                                                setChartStatesByKey(prev => {
-                                                    const current = prev[setChartStateKey];
-                                                    if (
-                                                        current?.chartType === nextState.chartType &&
-                                                        current?.xKey === nextState.xKey &&
-                                                        current?.yKey === nextState.yKey &&
-                                                        current?.groupKey === nextState.groupKey &&
-                                                        current?.chartColorPreset === nextState.chartColorPreset
-                                                    ) {
-                                                        return prev;
-                                                    }
-
-                                                    return {
-                                                        ...prev,
-                                                        [setChartStateKey]: nextState,
-                                                    };
-                                                });
-                                            }}
-                                            onSaveArtifact={
-                                                visible && remoteResultSetId
-                                                    ? nextState => {
-                                                          void executeActionClient<{ id: string }>(
-                                                              'artifact.chart.create',
-                                                              { sourceArtifactId: `artifact_${remoteResultSetId}`, chartState: nextState },
-                                                              { organizationId },
-                                                          )
-                                                              .then(() => toast.success('Chart saved to Artifacts.'))
-                                                              .catch(error => toast.error(error instanceof Error ? error.message : 'Failed to save chart.'));
-                                                      }
-                                                    : undefined
-                                            }
-                                            onApplyFilters={(filters, options) => {
-                                                if (!visible) {
-                                                    return;
-                                                }
-                                                if (!options?.append) {
-                                                    clearAllFilters();
-                                                }
-
-                                                filters.forEach(filter => {
-                                                    setColumnFilter(filter);
-                                                });
-                                            }}
-                                        />
-                                    </div>
-                                </Activity>
                             );
                         })}
-                    </div>
-                    {currentViewMode === 'table' && (
-                        <InspectorPanel
-                            open={inspectorOpen}
-                            setOpen={setInspectorOpen}
-                            mode={inspectorMode}
-                            payload={inspectorPayload}
-                            rowViewMode={rowViewMode}
-                            setRowViewMode={setRowViewMode}
-                            inspectorWidth={inspectorWidth}
-                            setInspectorWidth={setInspectorWidth}
-                        />
-                    )}
-                </div>
-            </div>
+                    </>
+                }
+                charts={
+                    <>
+                        {chartSamplePending && <DelayedLoader className="m-auto p-2" label={t('Results.LoadingResults')} />}
+                        {chartVisible && needsChartSample && savedChartSample.error && (
+                            <p role="alert" className="m-auto text-sm">
+                                {savedChartSample.error.message}
+                            </p>
+                        )}
+                        {chartVisible && !chartSamplePending && !(needsChartSample && savedChartSample.error) && (
+                            <SqlResultChartPane
+                                quickEdit
+                                visible
+                                key={`${viewModeKey}:${chartStateVersionByTab[viewModeKey] ?? 0}`}
+                                rows={isRemoteFullResult ? chartSample : columnFilteredResults}
+                                columnsRaw={savedChartSample.data?.columns ?? sessionMetas.columns}
+                                resultStats={sessionMetas.stats}
+                                remoteSource={remoteChartSource}
+                                truncated={!isRemoteFullResult && Boolean(execMetaBySet[activeSet]?.truncated)}
+                                stateKey={viewModeKey}
+                                initialState={chartStatesByKey[viewModeKey]}
+                                onResetState={() => {
+                                    setChartStatesByKey(prev => {
+                                        if (!prev[viewModeKey]) {
+                                            return prev;
+                                        }
+
+                                        const next = { ...prev };
+                                        delete next[viewModeKey];
+                                        return next;
+                                    });
+                                    setChartStateVersionByTab(prev => ({
+                                        ...prev,
+                                        [viewModeKey]: (prev[viewModeKey] ?? 0) + 1,
+                                    }));
+                                }}
+                                onCommitState={state => setChartStatesByKey(prev => ({ ...prev, [viewModeKey]: state }))}
+                                onSaveArtifact={
+                                    remoteResultSetId
+                                        ? nextState => {
+                                              void executeActionClient<{ id: string }>(
+                                                  'artifact.chart.create',
+                                                  {
+                                                      sourceArtifactId: `artifact_${remoteResultSetId}`,
+                                                      title: nextState.title?.trim().slice(0, 160) || undefined,
+                                                      chartState: nextState,
+                                                  },
+                                                  { organizationId },
+                                              )
+                                                  .then(() => toast.success('Chart saved to Artifacts.'))
+                                                  .catch(error => toast.error(error instanceof Error ? error.message : 'Failed to save chart.'));
+                                          }
+                                        : undefined
+                                }
+                                onApplyFilters={(filters, options) => {
+                                    if (!options?.append) {
+                                        clearAllFilters();
+                                    }
+
+                                    filters.forEach(filter => {
+                                        setColumnFilter(filter);
+                                    });
+                                }}
+                            />
+                        )}
+                    </>
+                }
+                inspector={
+                    <InspectorPanel
+                        open={inspectorOpen}
+                        setOpen={setInspectorOpen}
+                        mode={inspectorMode}
+                        payload={inspectorPayload}
+                        rowViewMode={rowViewMode}
+                        setRowViewMode={setRowViewMode}
+                        inspectorWidth={inspectorWidth}
+                        setInspectorWidth={setInspectorWidth}
+                    />
+                }
+                empty={
+                    shouldShowFilteredEmpty ? (
+                        <div className="absolute inset-0 z-20 flex items-center justify-center bg-card text-sm text-muted-foreground">{t('Results.NoResults')}</div>
+                    ) : undefined
+                }
+            />
         );
     }
 
     return (
-        <div className="flex h-full flex-col" data-testid="result-table">
-            {/* Top toolbar */}
-            <Toolbar
-                indices={indices}
-                activeSet={activeSet} // -1 = Overview，>=0 = Result i
-                onSetActiveSet={n => {
-                    setActiveSet(n);
-                }}
-            />
-
-            {/* Table area */}
-            {storageLimitApplied ? <div className="border-b bg-muted/50 px-3 py-2 text-xs text-muted-foreground">{t('Results.StorageLimitPreviewOnly')}</div> : null}
-            <div className="flex-1 min-h-0">{renderResult()}</div>
-
-            {isResult && <ResultStatusBar meta={execMetaBySet?.[activeSet]} shouldShowLimitNotice={shouldShowLimitNotice} />}
-        </div>
+        <SqlResults
+            tabs={<Toolbar indices={indices} titles={Object.fromEntries(setsMeta.map(set => [set.setIndex, set.title]))} activeSet={activeSet} onSetActiveSet={setActiveSet} />}
+            notice={storageLimitApplied ? <div className="border-b bg-muted/50 px-3 py-2 text-xs text-muted-foreground">{t('Results.StorageLimitPreviewOnly')}</div> : undefined}
+            meta={execMetaBySet?.[activeSet]}
+            showStatus={isResult}
+            limited={shouldShowLimitNotice}
+        >
+            {renderResult()}
+        </SqlResults>
     );
 }

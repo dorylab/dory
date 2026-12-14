@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
@@ -10,8 +10,9 @@ import { Alert, AlertDescription } from '@/registry/new-york-v4/ui/alert';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Skeleton } from '@/registry/new-york-v4/ui/skeleton';
 import { getOrganizationBillingStatus, openOrganizationBillingPortal, upgradeOrganizationToPro } from '@/lib/billing/api';
-import { getOrganizationAccess, getFullOrganization } from '@/lib/organization/api';
-import { useOptionalSettingsHeaderAction } from '../../../components/settings/settings-header-action';
+import { canManageOrganizationBilling } from '@/lib/billing/authz';
+import { useCurrentOrganizationAccess, useOrganizationId } from '../../components/organization-context';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 function formatDate(value: string | null, fallback: string) {
     if (!value) {
@@ -35,6 +36,7 @@ function formatDate(value: string | null, fallback: string) {
 export type BillingSettingsPageClientProps = {
     billingManagementAvailable: boolean;
     desktopBillingHandoff: boolean;
+    desktopTarget: { id: string; slug: string; canManage: boolean } | null;
 };
 
 function PlanFeatureSkeleton() {
@@ -46,35 +48,30 @@ function PlanFeatureSkeleton() {
     );
 }
 
-export default function BillingSettingsPageClient({ billingManagementAvailable, desktopBillingHandoff }: BillingSettingsPageClientProps) {
+export default function BillingSettingsPageClient({ billingManagementAvailable, desktopBillingHandoff, desktopTarget }: BillingSettingsPageClientProps) {
     const params = useParams<{ organization: string }>();
-    const organizationSlug = params.organization;
+    const router = useRouter();
+    const workspaceId = useOrganizationId();
+    const access = useCurrentOrganizationAccess();
+    const organizationId = desktopBillingHandoff ? desktopTarget?.id : workspaceId;
+    const organizationSlug = desktopBillingHandoff ? desktopTarget?.slug : params.organization;
+    const canManageBilling = billingManagementAvailable && (desktopBillingHandoff ? desktopTarget?.canManage : !access.isError && canManageOrganizationBilling(access.data?.role));
     const t = useTranslations('OrganizationSettings.Billing');
-    const headerAction = useOptionalSettingsHeaderAction();
     const formatWithFallback = (value: string | null) => formatDate(value, t('NotAvailable'));
 
-    const organizationQuery = useQuery({
-        queryKey: ['organization-full', organizationSlug],
-        queryFn: () => getFullOrganization({ organizationSlug }),
-        retry: false,
-    });
-    const accessQuery = useQuery({
-        queryKey: ['organization-access', organizationSlug, organizationQuery.data?.id],
-        queryFn: () => getOrganizationAccess(organizationQuery.data!.id),
-        enabled: Boolean(organizationQuery.data?.id),
-        retry: false,
-    });
     const billingStatusQuery = useQuery({
-        queryKey: ['organization-billing', organizationSlug, organizationQuery.data?.id],
-        queryFn: () => getOrganizationBillingStatus(organizationQuery.data!.id),
-        enabled: Boolean(organizationQuery.data?.id),
+        queryKey: ['organization-billing', workspaceId, access.data?.userId, organizationId],
+        queryFn: () => getOrganizationBillingStatus(organizationId!),
+        enabled: Boolean(organizationId),
         retry: false,
+        meta: { silentError: true },
+        networkMode: 'always',
         refetchOnWindowFocus: desktopBillingHandoff && billingManagementAvailable,
     });
     const refetchBillingStatus = billingStatusQuery.refetch;
 
     useEffect(() => {
-        if (!desktopBillingHandoff || !billingManagementAvailable || !organizationQuery.data?.id) {
+        if (!desktopBillingHandoff || !billingManagementAvailable || !organizationId) {
             return;
         }
 
@@ -84,7 +81,7 @@ export default function BillingSettingsPageClient({ billingManagementAvailable, 
 
         window.addEventListener('focus', handleFocus);
         return () => window.removeEventListener('focus', handleFocus);
-    }, [billingManagementAvailable, desktopBillingHandoff, organizationQuery.data?.id, refetchBillingStatus]);
+    }, [billingManagementAvailable, desktopBillingHandoff, organizationId, refetchBillingStatus]);
 
     const upgradeMutation = useMutation({
         mutationFn: async () => {
@@ -92,11 +89,11 @@ export default function BillingSettingsPageClient({ billingManagementAvailable, 
                 throw new Error(t('DesktopCloudUnavailable'));
             }
 
-            if (!organizationQuery.data?.id) {
+            if (!organizationId || !organizationSlug) {
                 throw new Error(t('Errors.OrganizationNotFound'));
             }
 
-            await upgradeOrganizationToPro(organizationQuery.data.id, organizationSlug);
+            await upgradeOrganizationToPro(organizationId, organizationSlug);
         },
         onError: error => {
             toast.error(error instanceof Error ? error.message : t('Errors.CheckoutFailed'));
@@ -109,11 +106,11 @@ export default function BillingSettingsPageClient({ billingManagementAvailable, 
                 throw new Error(t('DesktopCloudUnavailable'));
             }
 
-            if (!organizationQuery.data?.id || !billingStatusQuery.data?.subscriptionId) {
+            if (!organizationId || !organizationSlug || !billingStatusQuery.data?.subscriptionId) {
                 throw new Error(t('Errors.NoManageableSubscription'));
             }
 
-            await openOrganizationBillingPortal(organizationQuery.data.id, organizationSlug, billingStatusQuery.data.subscriptionId);
+            await openOrganizationBillingPortal(organizationId, organizationSlug, billingStatusQuery.data.subscriptionId);
         },
         onError: error => {
             toast.error(error instanceof Error ? error.message : t('Errors.PortalFailed'));
@@ -121,18 +118,18 @@ export default function BillingSettingsPageClient({ billingManagementAvailable, 
     });
 
     const refreshBillingStatus = useCallback(async () => {
-        await refetchBillingStatus();
-        toast.success(t('RefreshComplete'));
-    }, [refetchBillingStatus, t]);
+        if (!organizationId) {
+            router.refresh();
+            return;
+        }
+        const result = await refetchBillingStatus();
+        if (result.isSuccess) toast.success(t('RefreshComplete'));
+    }, [organizationId, router, refetchBillingStatus, t]);
 
-    const canManageBilling = billingManagementAvailable && accessQuery.data?.role === 'owner';
     const billingStatus = billingStatusQuery.data;
-    const organization = organizationQuery.data;
-    const isOrganizationLoading = organizationQuery.isLoading;
-    const isBillingLoading = organizationQuery.isSuccess && billingStatusQuery.isLoading;
-    const isLoading = isOrganizationLoading || isBillingLoading;
+    const isLoading = billingStatusQuery.isPending;
     const isProPlan = billingStatus?.plan === 'pro';
-    const showProPlan = !isLoading && !billingStatusQuery.isError && billingStatus?.plan !== 'pro';
+    const showProPlan = !isLoading && billingStatus?.plan !== 'pro';
     const currentPeriodEnd = isProPlan ? formatWithFallback(billingStatus?.periodEnd ?? null) : null;
     const currentPlanTitle = billingStatus?.plan === 'pro' ? t('Plan.Pro') : t('Hobby.Title');
     const currentPlanPrice = billingStatus?.plan === 'pro' ? t('Pro.Price') : t('Hobby.Price');
@@ -169,41 +166,28 @@ export default function BillingSettingsPageClient({ billingManagementAvailable, 
                     size="icon"
                     className="size-7"
                     onClick={() => void refreshBillingStatus()}
-                    disabled={billingStatusQuery.isFetching || !organization}
+                    disabled={billingStatusQuery.isFetching}
                     aria-label={t('RefreshBillingStatus')}
                     title={t('RefreshBillingStatus')}
                 >
-                    <RefreshCw className={billingStatusQuery.isFetching ? 'size-4 animate-spin' : 'size-4'} />
+                    {billingStatusQuery.isFetching ? <DelayedLoader variant="inline" /> : <RefreshCw className="size-4" />}
                 </Button>
             ) : null,
-        [billingManagementAvailable, billingStatusQuery.isFetching, organization, refreshBillingStatus, t],
+        [billingManagementAvailable, billingStatusQuery.isFetching, refreshBillingStatus, t],
     );
 
-    useEffect(() => {
-        if (!headerAction) {
-            return;
-        }
-
-        headerAction.setHeaderAction(refreshButton);
-
-        return () => headerAction.setHeaderAction(null);
-    }, [headerAction, refreshButton]);
-
-    if (organizationQuery.isError) {
+    if (!organizationId || billingStatusQuery.isError) {
         return (
-            <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                {organizationQuery.error instanceof Error ? organizationQuery.error.message : t('Errors.LoadOrganizationFailed')}
+            <div role="alert" className="flex items-center justify-between gap-2 rounded-lg border bg-muted/20 px-4 py-3 text-sm">
+                {organizationId ? t('Errors.LoadBillingFailed') : t('DesktopCloudUnavailable')}
+                {refreshButton}
             </div>
         );
     }
 
-    if (!isLoading && !organization) {
-        return <div className="rounded-lg border bg-muted/20 px-4 py-3 text-sm text-muted-foreground">{t('Errors.UnresolvedFromUrl')}</div>;
-    }
-
     return (
         <div className="w-full space-y-6">
-            {!headerAction && refreshButton ? <div className="flex justify-end">{refreshButton}</div> : null}
+            {refreshButton ? <div className="flex justify-end">{refreshButton}</div> : null}
 
             {!billingManagementAvailable ? (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">{t('DesktopCloudUnavailable')}</div>
@@ -232,7 +216,7 @@ export default function BillingSettingsPageClient({ billingManagementAvailable, 
                             <PlanFeatureSkeleton />
                             <PlanFeatureSkeleton />
                         </ul>
-                    ) : !billingStatusQuery.isError ? (
+                    ) : (
                         <ul className="mt-4 space-y-3 text-sm">
                             {isProPlan
                                 ? proFeatures.map(feature => (
@@ -248,9 +232,9 @@ export default function BillingSettingsPageClient({ billingManagementAvailable, 
                                       </li>
                                   ))}
                         </ul>
-                    ) : null}
+                    )}
 
-                    {!isLoading && !billingStatusQuery.isError && !isProPlan ? (
+                    {!isLoading && !isProPlan ? (
                         <Alert className="mt-4 items-center border-primary/20 bg-primary/5 py-2 text-primary [&>svg]:translate-y-0">
                             <Info className="size-4" />
                             <AlertDescription className="text-xs text-primary/80">{t('Hobby.LimitedTimeUnlimitedAlert')}</AlertDescription>
@@ -279,7 +263,7 @@ export default function BillingSettingsPageClient({ billingManagementAvailable, 
                         </ul>
                         <div className="mt-auto pt-5">
                             {canManageBilling ? (
-                                <Button className="w-full" onClick={() => upgradeMutation.mutate()} disabled={upgradeMutation.isPending || isLoading || !organization}>
+                                <Button className="w-full" onClick={() => upgradeMutation.mutate()} disabled={upgradeMutation.isPending || isLoading || !organizationId}>
                                     {upgradeMutation.isPending ? t('Redirecting') : t('UpgradeToPro')}
                                 </Button>
                             ) : null}
@@ -296,7 +280,7 @@ export default function BillingSettingsPageClient({ billingManagementAvailable, 
 
             <div className="flex flex-wrap gap-3">
                 {billingStatus?.isManageable && canManageBilling ? (
-                    <Button variant="outline" onClick={() => portalMutation.mutate()} disabled={portalMutation.isPending || isLoading || !organization}>
+                    <Button variant="outline" onClick={() => portalMutation.mutate()} disabled={portalMutation.isPending || isLoading || !organizationId}>
                         {portalMutation.isPending ? t('Opening') : t('ManageBilling')}
                         {desktopBillingHandoff && !portalMutation.isPending ? <ExternalLink className="size-4" /> : null}
                     </Button>

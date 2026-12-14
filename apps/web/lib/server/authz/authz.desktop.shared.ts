@@ -1,10 +1,10 @@
 import type { OrganizationAccess } from './types';
 
-export type DesktopOrganizationAccessResolution = 'granted_from_cloud' | 'denied' | 'unauthenticated';
+export type DesktopOrganizationAccessResolution = 'granted_from_cloud' | 'granted_locally' | 'denied' | 'unauthenticated';
 
 export type DesktopOrganizationAccessResult =
     | {
-          status: 'granted_from_cloud';
+          status: 'granted_from_cloud' | 'granted_locally';
           access: OrganizationAccess;
       }
     | {
@@ -31,13 +31,7 @@ export function finalizeDesktopOrganizationAccessResult(options: {
     activeOrganizationId: string | null;
     cloudAttempt: CloudOrganizationAccessAttempt;
 }): DesktopOrganizationAccessResult {
-    const {
-        organizationId,
-        userId,
-        sessionUserId,
-        activeOrganizationId,
-        cloudAttempt,
-    } = options;
+    const { organizationId, userId, sessionUserId, activeOrganizationId, cloudAttempt } = options;
 
     if (!sessionUserId || !activeOrganizationId) {
         return {
@@ -53,7 +47,7 @@ export function finalizeDesktopOrganizationAccessResult(options: {
         };
     }
 
-    if (cloudAttempt.status === 'granted') {
+    if (cloudAttempt.status === 'granted' && cloudAttempt.access.organizationId === organizationId && cloudAttempt.access.userId === userId) {
         return {
             status: 'granted_from_cloud',
             access: cloudAttempt.access,

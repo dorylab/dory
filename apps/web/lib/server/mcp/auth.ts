@@ -5,14 +5,11 @@ import type { OrganizationAccess } from '@/lib/server/authz';
 import type { McpAccessTokenRecord } from '@dory/database/postgres/impl/mcp';
 import { isDesktopRuntime } from '@dory/shared/runtime';
 import { getExternalRequestOrigin, getWorkspaceRequestOrigin } from '@/lib/server/request-origin';
+import { getOrganizationPermissionMap } from '@/lib/auth/organization-ac';
 
 export const MCP_TOKEN_PREFIX = 'dory_mcp_';
 export const MCP_DESKTOP_GRANT_HEADER = 'x-dory-mcp-desktop-grant';
-export const MCP_DEFAULT_SCOPES = [
-    'read',
-    'write',
-    'local_ai:run',
-] as const;
+export const MCP_DEFAULT_SCOPES = ['read', 'write', 'local_ai:run'] as const;
 export const MCP_LEGACY_FINE_SCOPES = [
     'connections:read',
     'connections:write',
@@ -27,6 +24,9 @@ export const MCP_LEGACY_FINE_SCOPES = [
     'monitoring:read',
     'comparisons:read',
     'comparisons:write',
+    'knowledge:read',
+    'knowledge:write',
+    'assets:read',
 ] as const;
 export const MCP_LOCAL_AI_SCOPE = 'local_ai:run';
 export const MCP_ALLOWED_SCOPES = [...MCP_DEFAULT_SCOPES, ...MCP_LEGACY_FINE_SCOPES] as const;
@@ -43,6 +43,9 @@ export type McpAuthContext = {
     access: OrganizationAccess;
     requestOrigin?: string | null;
     workspaceOrigin?: string | null;
+    principalType?: 'user' | 'service';
+    principalId?: string;
+    allowedConnectionIds?: string[] | null;
 };
 
 export type McpAuthResult =
@@ -137,6 +140,7 @@ type McpTokenAccessResult =
 
 type McpTokenAccessDeps = {
     resolveAccess?: (organizationId: string, userId: string) => Promise<OrganizationAccess | null>;
+    resolvePrincipal?: (organizationId: string, principalId: string) => Promise<{ enabled: boolean; allowedConnectionIds?: string[] | null } | null>;
 };
 
 type McpDesktopGrantPayload = {
@@ -156,13 +160,65 @@ type McpDesktopGrantAccessDeps = McpTokenAccessDeps & {
 };
 
 async function resolveDefaultMcpTokenAccess(organizationId: string, userId: string) {
+    if (isDesktopRuntime()) {
+        const { resolveDesktopTicketAccess } = await import('../authz/desktop-ticket-client');
+        return resolveDesktopTicketAccess(organizationId, userId);
+    }
     const { resolveOrganizationAccess } = await import('@/lib/server/authz');
     return resolveOrganizationAccess(organizationId, userId);
 }
 
 export async function buildMcpAuthContextForToken(record: McpAccessTokenRecord, deps: McpTokenAccessDeps = {}): Promise<McpTokenAccessResult> {
-    const access = await (deps.resolveAccess ?? resolveDefaultMcpTokenAccess)(record.organizationId, record.createdByUserId);
-    if (!access?.isMember || !access.permissions.workspace.read || !access.permissions.connection.read) {
+    if (record.expiresAt && record.expiresAt <= new Date()) {
+        return { ok: false, status: 401, message: 'MCP bearer token is expired.' };
+    }
+
+    const principalType = record.principalType ?? 'user';
+    const principalId = record.principalId ?? record.createdByUserId;
+    let access: OrganizationAccess | null;
+    let principalAllowedConnectionIds: string[] | null = null;
+    if (principalType === 'service') {
+        const principal = deps.resolvePrincipal
+            ? await deps.resolvePrincipal(record.organizationId, principalId)
+            : await (await getDBService()).mcp.getAgentPrincipal(record.organizationId, principalId);
+        if (!principal?.enabled) {
+            return { ok: false, status: 403, message: 'Agent service account is disabled or unavailable.' };
+        }
+        principalAllowedConnectionIds = Array.isArray(principal.allowedConnectionIds) ? principal.allowedConnectionIds : null;
+        const issuer = await (deps.resolveAccess ?? resolveDefaultMcpTokenAccess)(record.organizationId, record.createdByUserId);
+        if (!issuer?.isMember) return { ok: false, status: 403, message: 'Token issuer no longer has access to this organization.' };
+        const permissions = getOrganizationPermissionMap(null);
+        access = {
+            source: 'local',
+            isMember: true,
+            organizationId: record.organizationId,
+            userId: principalId,
+            role: 'viewer',
+            sourceScope: issuer.sourceScope,
+            // Service principals stay data-source viewers. They may only write their own
+            // Dory workspace metadata (Agent Runs, tabs, and Artifacts) after a read-only
+            // MCP tool succeeds; database and connection write actions still require scopes
+            // the service account never receives.
+            permissions: {
+                ...permissions,
+                organization: { ...permissions.organization, read: issuer.permissions.organization.read },
+                work: issuer.permissions.work ?? permissions.work,
+                report: issuer.permissions.report ?? permissions.report,
+                comparison: issuer.permissions.comparison ?? permissions.comparison,
+                artifact: issuer.permissions.artifact ?? permissions.artifact,
+                runHistory: issuer.permissions.runHistory ?? permissions.runHistory,
+                workspace: { read: issuer.permissions.workspace.read, write: issuer.permissions.workspace.write },
+                connection: { ...permissions.connection, read: issuer.permissions.connection.read },
+                data: { read: issuer.permissions.data.read },
+                sql: { ...permissions.sql, read: issuer.permissions.sql.read },
+                knowledge: { ...permissions.knowledge, read: issuer.permissions.knowledge.read },
+            },
+            organization: { id: record.organizationId },
+        };
+    } else {
+        access = await (deps.resolveAccess ?? resolveDefaultMcpTokenAccess)(record.organizationId, record.createdByUserId);
+    }
+    if (!access?.isMember) {
         return {
             ok: false,
             status: 403,
@@ -170,14 +226,23 @@ export async function buildMcpAuthContextForToken(record: McpAccessTokenRecord, 
         };
     }
 
+    const tokenConnections = Array.isArray(record.allowedConnectionIds) ? record.allowedConnectionIds : null;
+    const allowedConnectionIds =
+        principalAllowedConnectionIds && tokenConnections
+            ? principalAllowedConnectionIds.filter(id => tokenConnections.includes(id))
+            : (principalAllowedConnectionIds ?? tokenConnections);
+
     return {
         ok: true,
         context: {
             tokenId: record.id,
             organizationId: record.organizationId,
-            userId: record.createdByUserId,
+            userId: principalType === 'service' ? principalId : record.createdByUserId,
             scopes: Array.isArray(record.scopes) ? record.scopes : [],
             access,
+            principalType,
+            principalId,
+            allowedConnectionIds,
         },
     };
 }
@@ -292,10 +357,8 @@ export async function buildMcpAuthContextForDesktopGrant(
         };
     }
 
-    const access = deps.resolveAccess
-        ? await deps.resolveAccess(payload.organizationId, payload.userId)
-        : (payload.access ?? (await resolveDefaultMcpTokenAccess(payload.organizationId, payload.userId)));
-    if (!access?.isMember || !access.permissions.workspace.read || !access.permissions.connection.read) {
+    const access = await (deps.resolveAccess ?? resolveDefaultMcpTokenAccess)(payload.organizationId, payload.userId);
+    if (!access?.isMember) {
         return {
             ok: false,
             status: 403,
@@ -311,6 +374,9 @@ export async function buildMcpAuthContextForDesktopGrant(
             userId: payload.userId,
             scopes: payload.scopes,
             access,
+            principalType: 'user',
+            principalId: payload.userId,
+            allowedConnectionIds: null,
         },
     };
 }

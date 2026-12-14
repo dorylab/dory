@@ -11,10 +11,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
 
-export function resolveAiRouteDispatchPolicy(execution: Pick<AiExecutionPolicy, 'shouldUseCloudProxy' | 'modelName'>): AiRouteDispatchPolicy {
+export function resolveAiRouteDispatchPolicy(execution: Pick<AiExecutionPolicy, 'shouldUseCloudProxy' | 'modelName'> & { cloudWorkConfigId?: string }): AiRouteDispatchPolicy {
     return {
         transport: execution.shouldUseCloudProxy ? 'cloud' : 'local',
-        forwardedModel: execution.shouldUseCloudProxy ? null : execution.modelName,
+        forwardedModel: execution.shouldUseCloudProxy && !execution.cloudWorkConfigId ? null : execution.modelName,
     };
 }
 

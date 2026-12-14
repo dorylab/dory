@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertCircle, Loader2 } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import AgentWorkspaceClient from '@/app/(app)/[organization]/[connectionId]/sql-console/agent-workspace-client';
@@ -12,6 +12,7 @@ import type { SqlWorkspaceScope } from '@/app/(app)/[organization]/[connectionId
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
 import { executeActionClient } from '@/lib/actions/client';
 import type { ArtifactDetail } from '@/lib/artifacts/types';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 export function ArtifactWorkspaceDrawerContent({
     artifactId,
@@ -30,17 +31,13 @@ export function ArtifactWorkspaceDrawerContent({
     const organizationId = useOrganizationId();
     const artifactWorkspaceScope = useMemo<SqlWorkspaceScope>(() => ({ workspaceMode: 'artifact', artifactId, connectionId }), [artifactId, connectionId]);
     const query = useQuery({
+        refetchInterval: query => (query.state.dataUpdateCount < 21 && query.state.data?.namingSource === 'pending' ? 1000 : false),
         queryKey: ['artifact', organizationId, artifactId],
         queryFn: () => executeActionClient<ArtifactDetail>('artifact.get', { artifactId }, { organizationId }),
     });
 
     if (query.isLoading) {
-        return (
-            <div className="flex h-full items-center justify-center bg-card text-sm text-muted-foreground">
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                {t('Loading')}
-            </div>
-        );
+        return <DelayedLoader variant="skeleton" className="bg-card p-4" label={t('Loading')} />;
     }
 
     const artifact = query.data;

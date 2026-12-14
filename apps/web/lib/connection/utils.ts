@@ -1,10 +1,15 @@
+import { currentSourceScope } from '@/lib/server/authz/source-access';
+import { DatabaseError } from '@dory/shared/errors/DatabaseError';
+import { isDesktopRuntime } from '@dory/shared/runtime';
 import { getDBService } from '@dory/database';
+
 import '@/lib/drivers/register-database-drivers';
 
-import type { ConnectionListItem, ConnectionSsh, ConnectionTls } from '@dory/shared/types/connections';
-import { BaseConfig } from '@dory/drivers/types';
-import { destroyDriverPool, ensureDriverPool, getDriverPool } from '@dory/drivers/core';
 import { parseConnectionOptions, pickConnectionIdentity } from '@dory/drivers/config';
+import { destroyDriverPool, ensureDriverPool, getDriverPool } from '@dory/drivers/core';
+import { BaseConfig } from '@dory/drivers/types';
+import type { ConnectionListItem, ConnectionSsh, ConnectionTls } from '@dory/shared/types/connections';
+
 import { buildStoredConnectionConfig } from '@/lib/connection/config';
 import { withCredentiallessDefaultIdentity } from '@/lib/connection/credentialless-identity';
 import { createSqlAuditConnectionSnapshot, isSqlAuditConnectionSnapshotCurrent, patchDriverPoolForSqlAudit, type SqlAuditConnectionSnapshot } from '@/lib/server/sql-audit';
@@ -130,6 +135,15 @@ async function ensurePoolWithLatest(config: BaseConfig, auditSnapshot: SqlAuditC
 }
 
 export async function ensureConnectionPoolForUser(userId: string, organizationId: string, connectionId: string, identityId?: string | null) {
+    if (!isDesktopRuntime()) {
+        const scope = await currentSourceScope(await getDBService(), organizationId, userId);
+        if (scope && !scope.read.includes(connectionId)) throw new DatabaseError('Data source access denied.', 403);
+    }
+    return ensureConnectionPoolForOrganization(organizationId, connectionId, identityId);
+}
+
+// Background services use organization-owned credentials, without a browser session.
+export async function ensureConnectionPoolForOrganization(organizationId: string, connectionId: string, identityId?: string | null) {
     const db = await getDBService();
     const record = await db.connections.getById(organizationId, connectionId).then(item => (item ? withLocalFilesSchema(organizationId, item) : item));
 

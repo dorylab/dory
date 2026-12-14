@@ -5,9 +5,15 @@ import { GridCellProps, AutoSizer, MultiGrid, MultiGridProps } from 'react-virtu
 import { toast } from 'sonner';
 import { ColumnFilterPopover } from './ColumnFIlter';
 import { VTableProps, ColWidths, CellKey, VTableCellChange, VTableCellTarget, ck, parseCK } from './type';
-import { formatTooltip, formatValue } from './utils';
+import { InspectorPanel } from './InspectorPanel';
+import { resolvePreview } from './renderers/model';
+import { CellContent } from './renderers';
+import { DisplayMenu, useDisplayModes } from './renderers/display-menu';
+import type { VTableInspectorPayload } from './type';
+import { formatTooltip } from './utils';
 import { ContextMenu, ContextMenuContent, ContextMenuGroup, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/registry/new-york-v4/ui/context-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { buildEqualsFilterFromCell, mapDbTypeToTwoKinds } from './filter';
 import { useTranslations } from 'next-intl';
 import { useVTableFilterUi, useVTableFilters, VTableFilters } from './VTableFilters';
@@ -26,7 +32,7 @@ const REMOTE_MAX_CACHED_SOURCES = 32;
 const REMOTE_PREFETCH_PAGES_BEFORE = 1;
 const REMOTE_PREFETCH_PAGES_AFTER = 2;
 const REMOTE_RESULT_NOT_READY_RETRY_MS = 300;
-const HEADER_TEXT_PAD = 44;
+const HEADER_TEXT_PAD = 66;
 const CELL_TEXT_PAD = 18;
 const FALLBACK_CHAR_WIDTH = 8;
 const PRIMARY_SELECTION_CLASS = 'bg-primary/10 text-foreground';
@@ -68,16 +74,13 @@ function ContextMenuItemWithReason({ disabledReason, disabled, className, childr
 type ColumnMeta = {
     name: string;
     type?: string | null;
+    databaseType?: string;
+    logicalType?: string;
     nullable?: boolean;
     isPrimaryKey?: boolean;
 };
 
-type RawColumnMeta = {
-    name?: unknown;
-    type?: unknown;
-    nullable?: unknown;
-    isPrimaryKey?: unknown;
-};
+type RawColumnMeta = VTableProps['columnMetas'][number];
 
 type GridScrollPane = {
     _scrollingContainer?: HTMLElement;
@@ -174,9 +177,9 @@ export default function VTable({
     colMinWidthMap,
     colMaxWidthMap,
     onStatsChange,
-    setInspectorOpen,
-    setInspectorMode,
-    setInspectorPayload,
+    setInspectorOpen: externalOpen,
+    setInspectorMode: externalMode,
+    setInspectorPayload: externalPayload,
     activeFilters: externalActiveFilters,
     onUpsertFilter: onUpsertExternalFilter,
     onRemoveFilter: onRemoveExternalFilter,
@@ -205,12 +208,20 @@ export default function VTable({
     onActiveRowChange,
 }: VTableProps) {
     const t = useTranslations('SqlConsole');
+    const { displayModes, setMode } = useDisplayModes(storageKey);
+    const [localPayload, setLocalPayload] = useState<VTableInspectorPayload>(null);
+    const [localWidth, setLocalWidth] = useState(360);
+    const [rowView, setRowView] = useState<'table' | 'json'>('table');
+    const [container, setContainer] = useState<HTMLDivElement | null>(null);
+    const setInspectorPayload = externalPayload ?? setLocalPayload;
     const columnsRaw = useMemo<ColumnMeta[]>(() => {
         const rawColumns = columnMetas as RawColumnMeta[];
         return rawColumns
             .filter((column): column is RawColumnMeta & { name: string } => typeof column.name === 'string' && column.name.length > 0)
             .map(column => ({
                 name: column.name,
+                databaseType: typeof column.databaseType === 'string' ? column.databaseType : typeof column.dbType === 'string' ? column.dbType : undefined,
+                logicalType: typeof column.logicalType === 'string' ? column.logicalType : undefined,
                 type: typeof column.type === 'string' || column.type === null ? column.type : undefined,
                 nullable:
                     typeof column.nullable === 'boolean'
@@ -356,16 +367,23 @@ export default function VTable({
             const fontFamily = typeof document === 'undefined' ? 'system-ui, sans-serif' : getComputedStyle(document.body).fontFamily || 'system-ui, sans-serif';
             const headerWidth = measureTextWidth(col, `700 14px ${fontFamily}`) + HEADER_TEXT_PAD;
 
+            const column = columnsRaw.find(item => item.name === col) ?? { name: col };
+            const mode = displayModes.get(col) ?? 'auto';
             let maxCellWidth = 0;
             for (const rowIndex of rowIndices) {
                 const cellValue = isRemote ? remoteRowsRef.current.get(rowIndex)?.rowData?.[col] : results[rowIndex]?.rowData?.[col];
-                const text = formatTooltip(cellValue);
+                // Fit the compact renderer, never the underlying base64 or serialized array.
+                if (mode !== 'raw' && ((typeof cellValue === 'string' && cellValue.length > 4096) || resolvePreview({ value: cellValue, column, mode }).kind !== 'raw')) {
+                    maxCellWidth = Math.max(maxCellWidth, 152);
+                    continue;
+                }
+                const text = formatTooltip(cellValue).slice(0, 512);
                 maxCellWidth = Math.max(maxCellWidth, measureTextWidth(text, `400 14px ${fontFamily}`) + CELL_TEXT_PAD);
             }
 
             return clampColumnWidth(col, Math.max(headerWidth, maxCellWidth, defaultColMinWidth));
         },
-        [clampColumnWidth, defaultColMinWidth, isRemote, measureTextWidth, results],
+        [clampColumnWidth, defaultColMinWidth, isRemote, measureTextWidth, results, columnsRaw, displayModes],
     );
 
     const internalFilters = useVTableFilters({ results, storageKey });
@@ -738,6 +756,7 @@ export default function VTable({
         targets: VTableCellTarget[];
     } | null>(null);
     const editingCancelledRef = useRef(false);
+    const booleanSelectOpenRef = useRef(false);
     const focusCellEditorAtEnd = useCallback((editor: HTMLInputElement | null) => {
         if (!editor || editor.type !== 'text') return;
 
@@ -823,6 +842,7 @@ export default function VTable({
             if (!state.editable) return;
             const value = getDisplayRow(row)?.rowData?.[column];
             editingCancelledRef.current = false;
+            booleanSelectOpenRef.current = false;
             setEditingCell({
                 row,
                 col: column,
@@ -1521,16 +1541,17 @@ export default function VTable({
     const showFilterAction = !operationsDisabled && showInspectActions;
     const openCellInspector = (row: number, col: string) => {
         const v = getDisplayRow(row)?.rowData?.[col];
-        setInspectorMode?.('cell');
-        setInspectorPayload?.({ row, col, value: v });
-        setInspectorOpen?.(true);
+        externalMode?.('cell');
+        const column = columnsRaw.find(c => c.name === col) ?? { name: col };
+        setInspectorPayload({ row, col, value: v, context: { value: v, column, mode: displayModes.get(col) ?? 'auto' } });
+        externalOpen?.(true);
     };
     const openRowInspector = (rowIndex: number) => {
         const rowData = getDisplayRow(rowIndex)?.rowData ?? {};
         onActiveRowChange?.(rowIndex);
-        setInspectorMode?.('row');
-        setInspectorPayload?.({ row: rowIndex, rowData });
-        setInspectorOpen?.(true);
+        externalMode?.('row');
+        setInspectorPayload({ row: rowIndex, rowData });
+        externalOpen?.(true);
     };
     const applyQuickEqualsFilterForCell = useCallback(
         (rowIndex: number, colName: string) => {
@@ -1574,6 +1595,7 @@ export default function VTable({
                         {!operationsDisabled && isSorted && <span className="ml-1">{sortDirection === 'asc' ? '↑' : '↓'}</span>}
                     </button>
 
+                    <DisplayMenu column={col} mode={displayModes.get(col) ?? 'auto'} onChange={mode => setMode(col, mode)} />
                     {!operationsDisabled && <ColumnFilterPopover {...getColumnFilterPopoverProps(col)} />}
 
                     <div
@@ -1723,49 +1745,67 @@ export default function VTable({
                         setSelectedRowIds(editable ? new Set() : new Set([r]));
                     }
                 }}
-                title={cellEditState.readOnlyReason ?? formatTooltip(cellValue)}
+                title={cellEditState.readOnlyReason ?? (typeof cellValue === 'string' && cellValue.length > 256 ? undefined : formatTooltip(cellValue).slice(0, 256))}
             >
                 {isRemoteRowLoading ? (
                     <span className="block h-3 w-20 max-w-[70%] rounded-sm bg-muted" />
                 ) : isEditing ? (
                     cellEditState.kind === 'boolean' ? (
-                        <select
-                            autoFocus
+                        <Select
                             value={editingCell.draft}
-                            className="absolute inset-0 h-full w-full min-w-0 box-border border-0 bg-transparent px-2 text-sm outline-none"
-                            onMouseDown={event => event.stopPropagation()}
-                            onChange={event => setEditingCell(current => (current ? { ...current, draft: event.target.value, error: null } : current))}
-                            onBlur={() => {
-                                if (editingCancelledRef.current) {
-                                    editingCancelledRef.current = false;
-                                    return;
-                                }
-                                commitCellEdit();
+                            onOpenChange={open => {
+                                booleanSelectOpenRef.current = open;
                             }}
-                            onKeyDown={event => {
-                                event.stopPropagation();
-                                if (event.key === 'Escape') {
+                            onValueChange={value => setEditingCell(current => (current ? { ...current, draft: value, error: null } : current))}
+                        >
+                            <SelectTrigger
+                                autoFocus
+                                aria-label={colKeyName}
+                                aria-invalid={Boolean(editingCell.error)}
+                                title={editingCell.error ?? undefined}
+                                className="absolute inset-0 h-full w-full min-w-0 box-border rounded-none border-0 bg-transparent px-2 text-sm shadow-none"
+                                onMouseDown={event => event.stopPropagation()}
+                                onBlur={() => {
+                                    if (booleanSelectOpenRef.current) return;
+                                    if (editingCancelledRef.current) {
+                                        editingCancelledRef.current = false;
+                                        return;
+                                    }
+                                    commitCellEdit();
+                                }}
+                                onKeyDown={event => {
+                                    event.stopPropagation();
+                                    if (event.key === 'Escape') {
+                                        event.preventDefault();
+                                        editingCancelledRef.current = true;
+                                        setEditingCell(null);
+                                        gridContainerRef.current?.focus({ preventScroll: true });
+                                    } else if (event.key === 'Enter') {
+                                        event.preventDefault();
+                                        commitCellEdit();
+                                    } else if (event.key === 'Tab') {
+                                        event.preventDefault();
+                                        commitCellEdit(event.shiftKey ? 'previous' : 'next');
+                                    }
+                                }}
+                            >
+                                <SelectValue placeholder="NULL" />
+                            </SelectTrigger>
+                            <SelectContent
+                                onMouseDown={event => event.stopPropagation()}
+                                onKeyDown={event => event.stopPropagation()}
+                                onPointerDownOutside={() => commitCellEdit()}
+                                onEscapeKeyDown={event => {
                                     event.preventDefault();
                                     editingCancelledRef.current = true;
                                     setEditingCell(null);
                                     gridContainerRef.current?.focus({ preventScroll: true });
-                                } else if (event.key === 'Enter') {
-                                    event.preventDefault();
-                                    commitCellEdit();
-                                } else if (event.key === 'Tab') {
-                                    event.preventDefault();
-                                    commitCellEdit(event.shiftKey ? 'previous' : 'next');
-                                }
-                            }}
-                        >
-                            {editingCell.draft === '' ? (
-                                <option value="" disabled>
-                                    NULL
-                                </option>
-                            ) : null}
-                            <option value="true">true</option>
-                            <option value="false">false</option>
-                        </select>
+                                }}
+                            >
+                                <SelectItem value="true">true</SelectItem>
+                                <SelectItem value="false">false</SelectItem>
+                            </SelectContent>
+                        </Select>
                     ) : (
                         <input
                             ref={focusCellEditorAtEnd}
@@ -1815,9 +1855,14 @@ export default function VTable({
                         />
                     )
                 ) : (
-                    <span className={cn('block min-w-0 w-full truncate', editable && cellValue == null && 'font-mono text-xs italic text-muted-foreground')}>
-                        {editable && cellValue == null ? 'NULL' : formatValue(cellValue)}
-                    </span>
+                    <CellContent
+                        value={cellValue}
+                        column={columnsRaw[columnIndex - 1]}
+                        mode={displayModes.get(colKeyName) ?? 'auto'}
+                        open={() => openCellInspector(r, colKeyName)}
+                        canEdit={cellEditState.editable}
+                        editable={editable}
+                    />
                 )}
             </div>
         );
@@ -1858,30 +1903,14 @@ export default function VTable({
         }
     }, [isRemote, requestRemoteRange, tableRowCount]);
 
-    const hydrateVisibleRemoteCells = useCallback(() => {
-        if (!isRemote) return;
-        const container = gridContainerRef.current;
-        if (!container) return;
-
-        container.querySelectorAll<HTMLElement>('[data-cell]').forEach(element => {
-            const rawCell = element.dataset.cell;
-            if (!rawCell) return;
-            const { row, col } = parseCK(rawCell as CellKey);
-            const displayRow = remoteRowsRef.current.get(row);
-            if (!displayRow) return;
-
-            const content = element.firstElementChild as HTMLElement | null;
-            if (!content) return;
-            const value = displayRow.rowData[col];
-            content.className = 'block truncate min-w-0 w-full';
-            content.textContent = formatValue(value);
-            element.title = formatTooltip(value);
-        });
-    }, [isRemote]);
+    // Re-render through React so page loads never overwrite mounted media or editors.
+    const refreshVisibleCells = useCallback(() => {
+        (gridRef.current as MeasurableMultiGrid | null)?.forceUpdateGrids?.();
+    }, []);
 
     useLayoutEffect(() => {
-        hydrateVisibleRemoteCells();
-    }, [hydrateVisibleRemoteCells, remoteRowsVersion]);
+        refreshVisibleCells();
+    }, [refreshVisibleCells, remoteRowsVersion, displayModes, columnsRaw, sortedResults]);
 
     useEffect(() => {
         const refreshActiveGrid = () => {
@@ -1890,13 +1919,13 @@ export default function VTable({
             const { width, height } = container.getBoundingClientRect();
             if (width > 0 && height > 0) {
                 refreshGridAfterReveal();
-                hydrateVisibleRemoteCells();
+                refreshVisibleCells();
             }
         };
 
         window.addEventListener('dory:sql-tab-activated', refreshActiveGrid);
         return () => window.removeEventListener('dory:sql-tab-activated', refreshActiveGrid);
-    }, [hydrateVisibleRemoteCells, refreshGridAfterReveal]);
+    }, [refreshVisibleCells, refreshGridAfterReveal]);
 
     useLayoutEffect(() => {
         if (!isActive) return;
@@ -1920,7 +1949,7 @@ export default function VTable({
 
             wasVisible = true;
             refreshGridAfterReveal();
-            hydrateVisibleRemoteCells();
+            refreshVisibleCells();
         };
 
         refreshWhenVisible();
@@ -1941,7 +1970,7 @@ export default function VTable({
             resizeObserver.disconnect();
             visibilityObserver.disconnect();
         };
-    }, [hydrateVisibleRemoteCells, refreshGridAfterReveal]);
+    }, [refreshVisibleCells, refreshGridAfterReveal]);
     const getGridColumnWidth = useCallback(
         ({ index }: { index: number }) => {
             if (index === 0) return effectiveIndexColWidth;
@@ -2072,7 +2101,8 @@ export default function VTable({
                     rowCount={tableRowCount + 1}
                     fixedRowCount={1}
                     fixedColumnCount={1}
-                    overscanRowCount={80}
+                    estimatedRowSize={rowHeight}
+                    overscanRowCount={8}
                     overscanColumnCount={2}
                     enableFixedColumnScroll
                     enableFixedRowScroll
@@ -2094,7 +2124,7 @@ export default function VTable({
                 />
             );
         },
-        [columns.length, remoteRowsVersion, stableCellRenderer, stableGridColumnWidth, stableGridRowHeight, stableSectionRendered, tableRowCount],
+        [columns.length, rowHeight, remoteRowsVersion, stableCellRenderer, stableGridColumnWidth, stableGridRowHeight, stableSectionRendered, tableRowCount],
     );
     const gridElement = useMemo(() => <AutoSizer>{renderGrid}</AutoSizer>, [renderGrid]);
 
@@ -2106,7 +2136,7 @@ export default function VTable({
     return (
         <ContextMenu>
             <ContextMenuTrigger asChild>
-                <div className="w-full h-full border overflow-hidden flex flex-col bg-card" data-testid="vtable-surface">
+                <div ref={externalPayload ? undefined : setContainer} className="relative w-full h-full border overflow-hidden flex flex-col bg-card" data-testid="vtable-surface">
                     {showFiltersBar && (
                         <VTableFilters
                             activeFilters={activeFilters}
@@ -2124,6 +2154,21 @@ export default function VTable({
                 </div>
             </ContextMenuTrigger>
 
+            {!externalPayload && localPayload && isActive && (
+                <InspectorPanel
+                    open
+                    setOpen={open => {
+                        if (!open) setLocalPayload(null);
+                    }}
+                    mode={'value' in localPayload ? 'cell' : 'row'}
+                    payload={localPayload}
+                    portalContainer={container}
+                    rowViewMode={rowView}
+                    setRowViewMode={setRowView}
+                    inspectorWidth={localWidth}
+                    setInspectorWidth={setLocalWidth}
+                />
+            )}
             <ContextMenuContent className="w-60">
                 {showInspectActions ? (
                     <ContextMenuGroup>

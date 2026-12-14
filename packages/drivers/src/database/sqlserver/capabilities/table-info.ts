@@ -237,8 +237,8 @@ async function getTablePreview(datasource: SqlServerDatasource, database: string
     const orderBySql = preview.orderBySql || (offset > 0 ? ' ORDER BY (SELECT NULL)' : '');
     const sql =
         offset > 0
-            ? `SELECT * FROM ${qualifiedName}${preview.whereSql}${orderBySql} OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY`
-            : `SELECT TOP (@limit) * FROM ${qualifiedName}${preview.whereSql}${orderBySql}`;
+            ? `SELECT ${buildTableProjection(options?.columns ?? [], quoteSqlServerIdentifier)} FROM ${qualifiedName}${preview.whereSql}${orderBySql} OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY`
+            : `SELECT TOP (@limit) ${buildTableProjection(options?.columns ?? [], quoteSqlServerIdentifier)} FROM ${qualifiedName}${preview.whereSql}${orderBySql}`;
     const result = await datasource.queryWithContext<Record<string, unknown>>(sql, {
         database,
         params,

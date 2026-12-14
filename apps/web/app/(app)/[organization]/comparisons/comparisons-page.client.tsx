@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Clock3, GitCompareArrows, Layers3, Loader2, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowRight, Clock3, GitCompareArrows, Layers3, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 
@@ -11,6 +11,7 @@ import type { ConnectionListItem } from '@dory/shared/types/connections';
 
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
 import { useConnections } from '@/app/(app)/[organization]/connections/hooks/use-connections';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { DataSourceCard } from '@/components/data-source/data-source-card';
 import { DataSourceCell, type DataSourceCellInfo } from '@/components/data-source/data-source-cell';
 import { executeActionClient } from '@/lib/actions/client';
@@ -226,10 +227,7 @@ export function ComparisonsPageClient({ organization }: { organization: string }
                 </header>
 
                 {comparisonsQuery.isLoading ? (
-                    <div className="flex h-48 items-center justify-center text-muted-foreground">
-                        <Loader2 className="mr-2 animate-spin" />
-                        {t('Loading')}
-                    </div>
+                    <DelayedLoader variant="skeleton" className="p-4" label={t('Loading')} />
                 ) : comparisonsQuery.data?.rows.length ? (
                     <section className="grid gap-3 md:grid-cols-2 xl:grid-cols-3 min-[2200px]:grid-cols-4">
                         {comparisonsQuery.data.rows.map(comparison => (
@@ -274,7 +272,7 @@ export function ComparisonsPageClient({ organization }: { organization: string }
                                 if (pendingDelete) deleteMutation.mutate(pendingDelete.id);
                             }}
                         >
-                            {deleteMutation.isPending ? <Loader2 className="animate-spin" /> : <Trash2 />}
+                            {deleteMutation.isPending ? <DelayedLoader variant="inline" /> : <Trash2 />}
                             {t('Delete')}
                         </AlertDialogAction>
                     </AlertDialogFooter>

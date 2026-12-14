@@ -1,9 +1,25 @@
-import type { OrganizationPermissionMap, OrganizationPermissionResource } from '@dory/shared/types/organization';
 import type { DoryRuntime } from '@dory/shared/runtime';
+import type { OrganizationPermissionMap, OrganizationPermissionResource } from '@dory/shared/types/organization';
 import type { z } from 'zod';
 
 export type ActionActorType = 'user' | 'agent' | 'mcp' | 'automation';
-export type ActionDomain = 'connection' | 'schema' | 'table' | 'query' | 'resultSet' | 'artifact' | 'tab' | 'savedQuery' | 'chart' | 'ai' | 'comparison';
+export type ActionDomain =
+    | 'connection'
+    | 'schema'
+    | 'table'
+    | 'query'
+    | 'resultSet'
+    | 'artifact'
+    | 'tab'
+    | 'savedQuery'
+    | 'chart'
+    | 'chat'
+    | 'ai'
+    | 'comparison'
+    | 'knowledge'
+    | 'catalog'
+    | 'work'
+    | 'report';
 export type ActionKind = 'query' | 'command';
 export type ActionRisk = 'read' | 'low' | 'write' | 'destructive';
 export type ActionId = `${ActionDomain}.${string}`;
@@ -28,6 +44,7 @@ export type ActionActor = {
 };
 
 export type ActionAccess = {
+    sourceScope?: import('@dory/shared/types/source-scope').SourceScope | null;
     isMember: boolean;
     role?: string | null;
     permissions: OrganizationPermissionMap;
@@ -136,6 +153,7 @@ export type ActionExecutionEnvelope<TOutput = unknown> = {
 };
 
 export type ActionContext<TServices = unknown> = {
+    signal?: AbortSignal;
     organizationId: string;
     userId: string;
     actor: ActionActor;

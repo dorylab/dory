@@ -1,3 +1,4 @@
+import { ActionError } from '@dory/actions';
 import { z } from 'zod';
 
 import type { ColumnInput } from '@dory/shared';
@@ -6,7 +7,7 @@ import { buildFallbackDetail, buildFallbackHighlights, buildFallbackSnippets, bu
 import { defineWebAction } from '../../define-web-action';
 import { readWorkspace } from '../../policies';
 import { unknownOutputSchema } from '../../schemas';
-import { columnInputSchema, type AiActionContext } from './shared';
+import { assertDesktopAnalysisConnection, columnInputSchema, type AiActionContext } from './shared';
 
 type TableSummaryInput = {
     connectionId?: string | null;
@@ -17,10 +18,7 @@ type TableSummaryInput = {
     model?: string | null;
     catalog?: string | null;
     dbType?: string | null;
-    ignoreCache?: boolean;
 };
-
-type TableSummarySource = 'cache' | 'ai' | 'fallback';
 
 function buildFallbackTableSummary(input: TableSummaryInput, locale?: string | null) {
     const columns = Array.isArray(input.columns) ? input.columns : [];
@@ -30,7 +28,7 @@ function buildFallbackTableSummary(input: TableSummaryInput, locale?: string | n
         highlights: buildFallbackHighlights(columns, locale),
         snippets: buildFallbackSnippets(input.table, columns, locale),
         fromCache: false as const,
-        source: 'fallback' as TableSummarySource,
+        source: 'fallback' as const,
     };
 }
 
@@ -45,27 +43,25 @@ async function runTableSummaryAction(ctx: AiActionContext, input: TableSummaryIn
 
     try {
         const provider = (await import('@/lib/ai/provider')).default;
-        const result = await provider.getTableSummaryWithCache({
+        const result = await provider.getTableSummary({
             organizationId: ctx.organizationId,
             userId: ctx.userId,
             req: ctx.services.req,
-            connectionId,
             columns,
             properties: input.properties ?? null,
             dbType: input.dbType ?? null,
-            catalog: input.catalog ?? null,
             database: input.database ?? null,
             table: input.table ?? null,
             model: input.model ?? null,
-            ignoreCache: Boolean(input.ignoreCache),
             locale: ctx.locale,
         });
 
         return {
             ...result,
-            source: result.fromCache ? ('cache' as const) : ('ai' as const),
+            source: 'ai' as const,
         };
     } catch (error) {
+        if (error instanceof ActionError) throw error;
         console.error('[action/ai.tableSummary] failed:', error);
         return fallback;
     }
@@ -74,6 +70,7 @@ async function runTableSummaryAction(ctx: AiActionContext, input: TableSummaryIn
 export const aiTableSummaryAction = defineWebAction({
     id: 'ai.tableSummary',
     domain: 'ai',
+    desktopAuth: 'local-workspace',
     kind: 'query',
     risk: 'low',
     inputSchema: z.object({
@@ -89,6 +86,7 @@ export const aiTableSummaryAction = defineWebAction({
     }),
     outputSchema: unknownOutputSchema,
     permissions: readWorkspace,
+    authorizeResource: assertDesktopAnalysisConnection,
     scopes: ['analysis:run'],
     actors: ['user', 'agent', 'mcp', 'automation'],
     mcp: {

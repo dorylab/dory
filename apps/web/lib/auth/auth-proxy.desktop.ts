@@ -1,6 +1,6 @@
 import 'server-only';
 import { isDesktopRuntime } from '@dory/shared/runtime';
-import { clearDesktopAuthSnapshot } from '@/lib/auth/desktop-auth-snapshot';
+import { boundDesktopSnapshot, clearDesktopAuthSnapshot, readDesktopAuthSnapshot } from '@/lib/auth/desktop-auth-snapshot';
 import { DORY_DESKTOP_PROTOCOL_HEADER, getDesktopProtocolSchemeForAuth } from '@/lib/auth/desktop-protocol';
 import { appendClearSessionCookieHeaders } from '@/lib/auth/session-cookie-cleanup';
 import { getCloudApiBaseUrl } from '@/lib/cloud/url';
@@ -149,6 +149,7 @@ export async function proxyAuthRequest(req: Request): Promise<Response> {
         headers,
         body,
         redirect: 'manual',
+        signal: ['/api/auth/sign-in/anonymous', '/api/auth/sign-out'].includes(incomingUrl.pathname) ? AbortSignal.timeout(4000) : req.signal,
     });
 
     console.log('[auth-proxy] upstream response', {
@@ -180,7 +181,8 @@ export async function proxyAuthRequest(req: Request): Promise<Response> {
     }
 
     if (upstream.ok && incomingUrl.pathname === '/api/auth/sign-out') {
-        clearDesktopAuthSnapshot();
+        const snapshot = readDesktopAuthSnapshot();
+        if (!snapshot?.sessionBinding || boundDesktopSnapshot(req.headers, snapshot)) clearDesktopAuthSnapshot();
         appendClearSessionCookieHeaders(responseHeaders, req.headers.get('cookie'));
     }
 

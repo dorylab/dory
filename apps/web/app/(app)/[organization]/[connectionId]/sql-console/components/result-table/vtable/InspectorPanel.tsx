@@ -1,26 +1,16 @@
 'use client';
 
+import type { VTableInspectorPayload as InspectorPayload } from './type';
+import { CellDetail } from './renderers';
 import { cn } from '@dory/web-utils';
 import { PanelRightOpen } from 'lucide-react';
-import { useLayoutEffect, useState, useRef } from 'react';
+import { useLayoutEffect, useState, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { CopyButton } from '@/components/@dory/ui/copy-button';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { useTranslations } from 'next-intl';
 import { SQL_CONSOLE_OVERLAY_ID } from '../../sql-console-overlay';
 import { InspectorFieldEditor, type InspectorCellEditState, type InspectorColumnMeta } from './InspectorFieldEditor';
-
-type InspectorPayload =
-    | {
-          row: number;
-          col: string;
-          value: unknown;
-      }
-    | {
-          row: number;
-          rowData: Record<string, unknown>;
-      }
-    | null;
 
 interface InspectorPanelProps {
     open: boolean;
@@ -37,6 +27,7 @@ interface InspectorPanelProps {
     getCellEditState?: (rowIndex: number, column: string) => InspectorCellEditState;
     onCellChange?: (input: { rowIndex: number; column: string; originalValue: unknown; nextValue: unknown }) => void;
     onRevertCell?: (rowIndex: number, column: string) => void;
+    editControls?: ReactNode;
     pendingChangesCount?: number;
     onShowPendingChanges?: () => void;
 }
@@ -56,7 +47,8 @@ export function InspectorPanel({
     getCellEditState,
     onCellChange,
     onRevertCell,
-    pendingChangesCount,
+    editControls,
+    pendingChangesCount = 0,
     onShowPendingChanges,
 }: InspectorPanelProps) {
     const resizeRef = useRef<{ startX: number; startW: number } | null>(null);
@@ -121,7 +113,13 @@ export function InspectorPanel({
                     {mode === 'row' && t('VTable.Inspector.TitleRow')}
                 </div>
                 <div className="flex items-center gap-2">
-                    {cellPayload && <CopyButton size="sm" className="text-xs px-2 py-1 h-auto" text={pretty(cellPayload.value)} />}
+                    {cellPayload && (
+                        <CopyButton
+                            size="sm"
+                            className="text-xs px-2 py-1 h-auto"
+                            text={typeof cellPayload.value === 'object' && cellPayload.value !== null ? JSON.stringify(cellPayload.value) : pretty(cellPayload.value)}
+                        />
+                    )}
                     {rowPayload && rowViewMode === 'json' && (
                         <CopyButton
                             size="sm"
@@ -147,12 +145,16 @@ export function InspectorPanel({
                     </button>
                 </div>
             </header>
+            {editControls}
 
             <div className="flex-1 overflow-auto p-3 text-sm leading-6">
                 {cellPayload && (
                     <>
                         <div className="mb-2 text-xs text-muted-foreground">{t('VTable.Inspector.RowWithColumn', { row: cellPayload.row + 1, column: cellPayload.col })}</div>
-                        <pre className="whitespace-pre-wrap break-words">{pretty(cellPayload.value)}</pre>
+                        <CellDetail
+                            key={JSON.stringify([cellPayload.row, cellPayload.col, cellPayload.context?.mode])}
+                            context={cellPayload.context ?? { value: cellPayload.value, column: { name: cellPayload.col }, mode: 'auto' }}
+                        />
                     </>
                 )}
 
@@ -221,23 +223,19 @@ export function InspectorPanel({
                 )}
             </div>
 
-            {pendingChangesCount !== undefined && onShowPendingChanges ? (
+            {pendingChangesCount > 0 && onShowPendingChanges ? (
                 <div className="shrink-0 border-t p-3">
                     <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        className={cn(
-                            'w-full justify-start gap-2 tabular-nums',
-                            pendingChangesCount > 0 &&
-                                'border-orange-500/40 text-orange-700 hover:border-orange-500/60 hover:text-orange-800 dark:text-orange-300 dark:hover:text-orange-200',
-                        )}
+                        className="w-full justify-start gap-2 tabular-nums border-orange-500/40 text-orange-700 hover:border-orange-500/60 hover:text-orange-800 dark:text-orange-300 dark:hover:text-orange-200"
                         data-testid="inspector-review-changes"
                         onClick={onShowPendingChanges}
                     >
                         <PanelRightOpen className="size-4" aria-hidden="true" />
                         <span className="flex-1 text-left">{editorT('ReviewChanges', { count: pendingChangesCount })}</span>
-                        {pendingChangesCount > 0 ? <span className="size-2 rounded-full bg-orange-500" aria-hidden="true" /> : null}
+                        <span className="size-2 rounded-full bg-orange-500" aria-hidden="true" />
                     </Button>
                 </div>
             ) : null}

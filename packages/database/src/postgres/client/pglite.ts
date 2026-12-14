@@ -1,5 +1,6 @@
 // database/postgres/client/pglite.ts
 import path from 'node:path';
+import { ensurePgliteVersion } from '../../pglite/pg-version-migration';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import * as schemas from '../schemas';
@@ -48,7 +49,8 @@ async function initPglite(): Promise<PostgresDBClient> {
     const dataDir = await resolvePgliteDataDir();
 
     try {
-        const client = globalForPglite.__pgliteClient ?? new PGlite({ dataDir });
+        await ensurePgliteVersion(dataDir);
+        const client = globalForPglite.__pgliteClient ?? await PGlite.create({ dataDir });
         globalForPglite.__pgliteClient = client;
 
         const db = drizzle({ client, schema: schemas }) as unknown as PostgresDBClient;
@@ -71,7 +73,10 @@ async function initPglite(): Promise<PostgresDBClient> {
 
 export function getPgliteClient(): Promise<PostgresDBClient> {
     if (!globalForPglite.__pgliteDbPromise) {
-        globalForPglite.__pgliteDbPromise = initPglite();
+        globalForPglite.__pgliteDbPromise = initPglite().catch(error => {
+            globalForPglite.__pgliteDbPromise = undefined;
+            throw error;
+        });
     }
     return globalForPglite.__pgliteDbPromise;
 }

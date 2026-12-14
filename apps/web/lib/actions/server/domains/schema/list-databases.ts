@@ -1,7 +1,7 @@
 import { listDatabasesOperation } from '@/lib/ai/tools/dory-tool-operations';
 import { defineWebAction } from '../../define-web-action';
 import { actionOperationContext, actorAuditSource } from '../../operation-context';
-import { readConnection } from '../../policies';
+import { readData } from '../../policies';
 import { connectionIdInput, unknownOutputSchema } from '../../schemas';
 
 export const schemaListDatabasesAction = defineWebAction({
@@ -11,7 +11,7 @@ export const schemaListDatabasesAction = defineWebAction({
     risk: 'read',
     inputSchema: connectionIdInput,
     outputSchema: unknownOutputSchema,
-    permissions: readConnection,
+    permissions: readData,
     scopes: ['connections:read'],
     actors: ['user', 'agent', 'mcp', 'automation'],
     mcp: {
