@@ -2,24 +2,30 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { PGlite } from '@electric-sql/pglite';
+import { migrate } from 'drizzle-orm/pglite/migrator';
+import { user, organizations, organizationMembers } from '@dory/database/postgres/schemas';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { PostgresWorksRepository } from '@dory/database/postgres/impl/works';
 import type { PostgresDBClient } from '@dory/shared';
+import { summarizeChatCompletion } from '@/lib/ai/chat-response-state';
+import { workStatus } from '@/lib/work-documents/work-summary';
 import { createChatAgentRunLifecycle } from '@/lib/server/chat-agent-run';
 
-test('Chat Run lifecycle persists terminal states and isolates overlapping turns', async t => {
+async function setupWorks() {
     const client = new PGlite();
-    await client.exec(`CREATE TABLE works (
-        work_id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL,
-        principal_type text NOT NULL DEFAULT 'user', principal_id text, token_id text,
-        connection_id text, external_session_id text, title text NOT NULL, status text NOT NULL,
-        metadata jsonb, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL,
-        last_active_at timestamptz NOT NULL, archived_at timestamptz
-    )`);
-    await client.exec(`CREATE TABLE chat_messages (id text PRIMARY KEY, organization_id text, role text, metadata jsonb)`);
+    const db = drizzle(client);
+    await migrate(db, { migrationsFolder: new URL('../../../../packages/database/src/pglite/migrations', import.meta.url).pathname });
+    await db.insert(user).values({ id: 'user', name: 'Work owner', email: 'work@example.test' });
+    await db.insert(organizations).values({ id: 'org', name: 'Works', ownerUserId: 'user' });
+    await db.insert(organizationMembers).values({ organizationId: 'org', userId: 'user', role: 'owner', status: 'active' });
     const works = new PostgresWorksRepository();
-    await works.init(drizzle(client) as unknown as PostgresDBClient);
+    await works.init(db as unknown as PostgresDBClient);
+    return { client, works };
+}
+
+test('Chat Run lifecycle persists terminal states and isolates overlapping turns', async t => {
+    const { client, works } = await setupWorks();
     const scope = { organizationId: 'org', userId: 'user' };
     const lifecycle = (requestId: string, signal = new AbortController().signal) =>
         createChatAgentRunLifecycle({ works, ...scope, requestId, chatId: 'chat', connectionId: 'connection', signal });
@@ -85,6 +91,29 @@ test('Chat Run lifecycle persists terminal states and isolates overlapping turns
             assert.equal((await works.getById(owned))?.status, 'error');
         });
 
+        await t.test('a terminal failure wins over SDK stop, persists after reload and clears on retry', async () => {
+            const requestId = 'gateway-rejected';
+            const next = lifecycle(requestId);
+            await next.resolve();
+            const completion = summarizeChatCompletion({
+                message: { id: 'empty', role: 'assistant', parts: [] },
+                actions: [],
+                aborted: false,
+                failed: true,
+            });
+            await works.setChatCompletion({ ...owned, requestId, completion });
+            await next.finish({ outcome: { status: 'completed' }, finishReason: 'stop' }, completion);
+            const saved = await works.getById(owned);
+            assert.equal(saved?.status, 'error');
+            assert.equal((saved?.metadata?.chatTurn as { outcome: string }).outcome, 'failed');
+            assert.equal(workStatus(saved?.status, saved?.metadata ?? null), 'failed');
+            const retry = lifecycle('gateway-retry');
+            await retry.resolve();
+            await retry.finish({ finishReason: 'stop' });
+            const recovered = await works.getById(owned);
+            assert.equal(workStatus(recovered?.status, recovered?.metadata ?? null), 'completed');
+        });
+
         await t.test('Chat completion preserves a terminal MCP status and its summary', async () => {
             for (const status of ['completed', 'error']) {
                 const next = lifecycle(`mcp-finished-${status}`);
@@ -140,17 +169,7 @@ test('Chat Run lifecycle persists terminal states and isolates overlapping turns
 });
 
 test('external Run initialization reuses the authenticated session and supports explicit handoff', async () => {
-    const client = new PGlite();
-    await client.exec(`CREATE TABLE works (
-        work_id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL,
-        principal_type text NOT NULL DEFAULT 'user', principal_id text, token_id text,
-        connection_id text, external_session_id text, title text NOT NULL, status text NOT NULL,
-        metadata jsonb, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL,
-        last_active_at timestamptz NOT NULL, archived_at timestamptz
-    )`);
-    await client.exec(`CREATE TABLE chat_messages (id text PRIMARY KEY, organization_id text, role text, metadata jsonb)`);
-    const works = new PostgresWorksRepository();
-    await works.init(drizzle(client) as unknown as PostgresDBClient);
+    const { client, works } = await setupWorks();
     const scope = { organizationId: 'org', userId: 'user', tokenId: 'token', externalSessionId: 'session', title: 'Same question' };
     try {
         const first = await works.create(scope);
