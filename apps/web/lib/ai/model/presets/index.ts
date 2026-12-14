@@ -1,60 +1,39 @@
+import { getRuntimeAiProviderModel } from '@dory/ee/ai/provider-options';
 import type { ModelRole } from '../types';
-import type { Preset } from './shared';
-import { ANTHROPIC_MODEL_PRESETS } from './anthropic';
-import { COMPATIBLE_MODEL_PRESETS } from './compatible';
-import { GOOGLE_MODEL_PRESETS } from './google';
-import { META_MODEL_PRESETS } from './meta';
-import { OPENAI_MODEL_PRESETS } from './openai';
-import { QWEN_MODEL_PRESETS } from './qwen';
-import { xAI_MODEL_PRESETS } from './xai';
-
-const PROVIDER_PRESETS: Record<string, Record<ModelRole, Preset>> = {
-    qwen: QWEN_MODEL_PRESETS,
-    openai: OPENAI_MODEL_PRESETS,
-    anthropic: ANTHROPIC_MODEL_PRESETS,
-    google: GOOGLE_MODEL_PRESETS,
-    xai: xAI_MODEL_PRESETS,
-    meta: META_MODEL_PRESETS,
-    'openai-compatible': COMPATIBLE_MODEL_PRESETS,
-    'codex-agent': OPENAI_MODEL_PRESETS,
-    'claude-code-agent': OPENAI_MODEL_PRESETS,
-};
-
-const PROVIDER_FAST_MODELS: Record<string, string | undefined> = {
-    qwen: 'qwen-turbo',
-    openai: 'gpt-4o-mini',
-    anthropic: 'claude-3-5-haiku-latest',
-    google: 'gemini-1.5-flash-latest',
-    xai: 'grok-2-mini',
-    meta: 'llama-3.1-8b-instruct',
-    'openai-compatible': process.env.DORY_AI_MODEL ?? 'gpt-4o-mini',
-    'codex-agent': 'default',
-    'claude-code-agent': 'default',
-};
+import { createModelPresets } from './shared';
 
 function getProviderKey(providerKey?: string) {
-    return (providerKey ?? process.env.DORY_AI_PROVIDER ?? 'openai').toLowerCase();
+    return (providerKey ?? process.env.DORY_AI_PROVIDER ?? 'openai').trim().toLowerCase();
 }
 
 export function getProviderModelPresets(providerKey?: string) {
-    const key = getProviderKey(providerKey);
-    return PROVIDER_PRESETS[key] ?? OPENAI_MODEL_PRESETS;
+    const provider = getProviderKey(providerKey);
+    const chat = getRuntimeAiProviderModel(provider);
+    const fast = getRuntimeAiProviderModel(provider, 'fast');
+
+    return createModelPresets({
+        action: fast,
+        chat,
+        title: fast,
+        column_tagging: fast,
+        schema_explanation: fast,
+        table_summary: chat,
+        explain: fast,
+        summarize: fast,
+        embedding: provider === 'openai' ? 'text-embedding-3-large' : provider === 'qwen' ? 'text-embedding-v1' : '',
+    });
 }
 
 export function resolveModelName(role: ModelRole, options?: { providerKey?: string; variant?: 'default' | 'fast' }) {
-    const envModel = process.env.DORY_AI_MODEL;
-    if (envModel) {
-        return envModel;
-    }
+    const envModel = process.env.DORY_AI_MODEL?.trim();
+    if (envModel) return envModel;
 
-    const providerKey = getProviderKey(options?.providerKey);
-    const fastModel = PROVIDER_FAST_MODELS[providerKey];
-    if (options?.variant === 'fast' && fastModel) {
-        return fastModel;
-    }
+    const provider = getProviderKey(options?.providerKey);
+    if (role !== 'embedding' && options?.variant === 'fast') return getRuntimeAiProviderModel(provider, 'fast');
 
-    const presets = getProviderModelPresets(providerKey);
-    return presets[role]?.model ?? QWEN_MODEL_PRESETS[role].model;
+    const model = getProviderModelPresets(provider)[role].model;
+    if (!model) throw new Error(`No ${role} model configured for ${provider}.`);
+    return model;
 }
 
 export const MODEL_PRESETS = getProviderModelPresets();

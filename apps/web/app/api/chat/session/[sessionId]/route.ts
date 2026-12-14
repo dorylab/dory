@@ -1,10 +1,13 @@
 // app/api/chat/session/[sessionId]/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { ResponseUtil } from '@/lib/result';
+import { canReadWork, resolveOrganizationAccess } from '@/lib/server/authz';
+import { retryAgentWorkTitle } from '@/lib/server/agent-work-title';
+import { saveWorkModel } from '@/lib/server/work-model-selection';
 import { ErrorCodes } from '@dory/shared/errors';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import type { ChatMessageRecord, ChatSessionRecord } from '@dory/shared';
-import { withUserAndOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
 
 function toIso(value: Date | number | null | undefined) {
@@ -51,7 +54,7 @@ function serializeMessage(message: ChatMessageRecord) {
  * => { session, messages }
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ sessionId: string }> }) {
-    return withUserAndOrganizationHandler(async ({ db, session, userId, organizationId }) => {
+    return withOrganizationPermission('work.read', async ({ db, session, userId, organizationId }) => {
         const locale = await getApiLocale();
         const { sessionId } = await params;
         console.log('Fetching chat session detail for sessionId:', sessionId);
@@ -122,7 +125,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ sess
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ sessionId: string }> }) {
-    return withUserAndOrganizationHandler(async ({ db, session, userId, organizationId }) => {
+    return withOrganizationPermission('work.write', async ({ db, session, userId, organizationId }) => {
         const locale = await getApiLocale();
         const { sessionId } = await params;
         if (!sessionId) {
@@ -142,6 +145,32 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ se
             payload = null;
         }
 
+        if (payload?.retryWorkTitle === true) {
+            if (!canReadWork(await resolveOrganizationAccess(organizationId, userId))) return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
+            await retryAgentWorkTitle(db, { organizationId, userId, sessionId }, locale, req);
+            return NextResponse.json({ ok: true });
+        }
+
+        if (payload && Object.hasOwn(payload, 'workModelConfigId')) {
+            const id: unknown = payload.workModelConfigId;
+            if (id !== null && (typeof id !== 'string' || !id.trim() || id.length > 160)) {
+                return NextResponse.json({ error: 'Invalid model configuration ID.' }, { status: 400 });
+            }
+            if (!canReadWork(await resolveOrganizationAccess(organizationId, userId))) {
+                return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
+            }
+            const model: unknown = payload.workModelId ?? null;
+            if (model !== null && (!id || typeof model !== 'string' || !model.trim() || model.length > 200)) {
+                return NextResponse.json({ error: 'Invalid model ID.' }, { status: 400 });
+            }
+            try {
+                await saveWorkModel(db, { organizationId, userId }, sessionId, id, model);
+                return NextResponse.json({ workModelConfigId: id, workModelId: model });
+            } catch (error) {
+                if (error instanceof DatabaseError) return NextResponse.json({ error: error.message }, { status: error.code });
+                throw error;
+            }
+        }
         const patch: { title?: string | null; metadata?: Record<string, unknown> | null } = {};
         let hasPayload = false;
 
@@ -220,7 +249,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ se
 }
 
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ sessionId: string }> }) {
-    return withUserAndOrganizationHandler(async ({ db, session, userId, organizationId }) => {
+    return withOrganizationPermission('work.write', async ({ db, session, userId, organizationId }) => {
         const locale = await getApiLocale();
         const { sessionId } = await params;
         if (!sessionId) {

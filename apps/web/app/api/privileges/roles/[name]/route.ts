@@ -4,10 +4,10 @@ import { ErrorCodes } from '@dory/shared/errors';
 import { resolvePrivilegesConnection, handlePrivilegesError } from '../../_utils';
 import type { UpdateRolePayload } from '@dory/shared/types/privileges';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
-import { withUserAndOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 
 export async function GET(req: NextRequest, context: { params: Promise<{ name: string }> }) {
-    return withUserAndOrganizationHandler(async ({ req, organizationId }) => {
+    return withOrganizationPermission('databaseAccounts.manage', async ({ req, organizationId }) => {
         const locale = await getApiLocale();
         const resolved = await resolvePrivilegesConnection(req, { organizationId });
         if (resolved.response) return resolved.response;
@@ -31,7 +31,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ name: s
 }
 
 export async function PATCH(req: NextRequest, context: { params: Promise<{ name: string }> }) {
-    return withUserAndOrganizationHandler(async ({ req, organizationId }) => {
+    return withOrganizationPermission('databaseAccounts.manage', async ({ req, organizationId }) => {
         const locale = await getApiLocale();
         const resolved = await resolvePrivilegesConnection(req, { organizationId });
         if (resolved.response) return resolved.response;
@@ -62,7 +62,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ name:
 }
 
 export async function DELETE(req: NextRequest, context: { params: Promise<{ name: string }> }) {
-    return withUserAndOrganizationHandler(async ({ req, organizationId }) => {
+    return withOrganizationPermission('databaseAccounts.manage', async ({ req, organizationId }) => {
         const locale = await getApiLocale();
         const resolved = await resolvePrivilegesConnection(req, { organizationId });
         if (resolved.response) return resolved.response;

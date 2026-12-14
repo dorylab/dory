@@ -252,6 +252,7 @@ test('edits SQLite table rows through the pending changes workflow', async ({ pa
 
     const nameCell = page.locator('[data-cell="0@@name"]');
     await expect(nameCell).toContainText('one');
+    await expect(page.locator('[data-cell="0@@payload"] [data-renderer="json"]')).toHaveCount(1);
     const tableBrowserLayoutBox = await page.getByTestId('table-browser-layout').boundingBox();
     const searchBox = await page.getByPlaceholder('Search (Ctrl/Cmd+F to focus)').boundingBox();
     expect(tableBrowserLayoutBox).not.toBeNull();
@@ -347,6 +348,14 @@ test('edits SQLite table rows through the pending changes workflow', async ({ pa
         await page.setViewportSize(originalViewport);
     }
 
+    const pendingButton = page.getByRole('button', { name: /^Changes \(/ });
+    const undoButton = page.getByRole('button', { name: 'Undo edit', exact: true });
+    const redoButton = page.getByRole('button', { name: 'Redo edit', exact: true });
+    await expect(pendingButton).toHaveCount(0);
+    await expect(undoButton).toHaveCount(0);
+    await expect(redoButton).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Row identity:/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Current SQL', exact: true })).toBeVisible();
     const firstNameCell = page.locator('[data-cell="0@@name"]');
     const secondNameCell = page.locator('[data-cell="1@@name"]');
     const thirdNameCell = page.locator('[data-cell="2@@name"]');
@@ -362,13 +371,14 @@ test('edits SQLite table rows through the pending changes workflow', async ({ pa
     await expect(thirdNameCell).toHaveAttribute('data-selected', 'true');
     await expect.poll(() => firstNameCell.evaluate(element => getComputedStyle(element).outlineStyle)).toBe('solid');
     await expect.poll(() => thirdNameCell.evaluate(element => getComputedStyle(element).outlineStyle)).toBe('solid');
-    await expect.poll(() => firstNameCell.evaluate(element => getComputedStyle(element).outlineWidth)).toBe('2px');
-    await expect.poll(() => thirdNameCell.evaluate(element => getComputedStyle(element).outlineWidth)).toBe('2px');
+    await expect.poll(() => firstNameCell.evaluate(element => getComputedStyle(element).outlineWidth)).toBe('1px');
+    await expect.poll(() => thirdNameCell.evaluate(element => getComputedStyle(element).outlineWidth)).toBe('1px');
     await expect.poll(() => firstNameCell.evaluate(element => getComputedStyle(element).boxShadow)).toBe('none');
     await expect.poll(() => thirdNameCell.evaluate(element => getComputedStyle(element).boxShadow)).toBe('none');
     await thirdNameCell.click({ button: 'right' });
     await expect(page.getByRole('menuitem', { name: 'Set selected cells (2)' })).toBeVisible();
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
 
     await thirdNameCell.click({ modifiers: [additiveSelectionModifier] });
     await expect(firstNameCell).toHaveAttribute('data-selected', 'true');
@@ -376,7 +386,9 @@ test('edits SQLite table rows through the pending changes workflow', async ({ pa
 
     await firstNameCell.click();
     await thirdNameCell.click({ modifiers: ['Shift'] });
-    await expect(page.getByText('Type to set all · Cmd/Ctrl+V to paste')).toBeVisible();
+    await expect(page.getByText('Type to set all selected cells, or press Cmd/Ctrl+V to paste.').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Done', exact: true }).first().click();
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
     await gridContainer.focus();
     await page.keyboard.press('b');
     const bulkNameEditor = thirdNameCell.locator('input');
@@ -387,13 +399,17 @@ test('edits SQLite table rows through the pending changes workflow', async ({ pa
     await expect(secondNameCell).toContainText('bulk-name');
     await expect(thirdNameCell).toContainText('bulk-name');
     await expect(page.getByRole('button', { name: 'Changes (3)', exact: true })).toBeVisible();
+    await expect(undoButton).toBeEnabled();
+    await expect(redoButton).toHaveCount(0);
     const closeToastButton = page.getByRole('button', { name: 'Close toast' }).first();
     await expect(closeToastButton).toBeVisible();
     await closeToastButton.click();
     await gridContainer.press(undoShortcut);
     await expect(firstNameCell).toContainText('one');
     await expect(secondNameCell).toContainText('two');
-    await expect(page.getByRole('button', { name: 'Changes (0)', exact: true })).toBeVisible();
+    await expect(pendingButton).toHaveCount(0);
+    await expect(undoButton).toHaveCount(0);
+    await expect(redoButton).toBeEnabled();
     await gridContainer.press(redoShortcut);
     await expect(firstNameCell).toContainText('bulk-name');
     await gridContainer.press(undoShortcut);
@@ -422,7 +438,7 @@ test('edits SQLite table rows through the pending changes workflow', async ({ pa
     await expect(page.getByText(/Paste not applied:/)).toBeVisible();
     await expect(firstCountCell).toContainText('10');
     await expect(secondCountCell).toContainText('20');
-    await expect(page.getByRole('button', { name: 'Changes (0)', exact: true })).toBeVisible();
+    await expect(pendingButton).toHaveCount(0);
 
     await firstNameCell.click();
     await thirdNameCell.click({ modifiers: ['Shift'] });
@@ -435,7 +451,7 @@ test('edits SQLite table rows through the pending changes workflow', async ({ pa
     await page.getByRole('menuitem', { name: 'Revert selected changes' }).click();
     await expect(secondNameCell).toContainText('two');
     await expect(thirdNameCell).toContainText('name-3');
-    await expect(page.getByRole('button', { name: 'Changes (0)', exact: true })).toBeVisible();
+    await expect(pendingButton).toHaveCount(0);
 
     const firstNoteCell = page.locator('[data-cell="0@@note"]');
     const secondNoteCell = page.locator('[data-cell="1@@note"]');
@@ -453,8 +469,21 @@ test('edits SQLite table rows through the pending changes workflow', async ({ pa
     await secondActiveCell.click({ modifiers: ['Shift'] });
     await secondActiveCell.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Set selected cells (2)' }).click();
-    const bulkBooleanEditor = secondActiveCell.locator('select');
-    await bulkBooleanEditor.selectOption('false');
+    const bulkBooleanEditor = secondActiveCell.getByRole('combobox', { name: 'active' });
+    await bulkBooleanEditor.click();
+    await page.keyboard.press('Escape');
+    await expect(bulkBooleanEditor).toHaveCount(0);
+    await gridScroller.evaluate(element => {
+        element.scrollTop = 0;
+        element.dispatchEvent(new Event('scroll'));
+    });
+    await expect(firstActiveCell).toContainText('true');
+    await expect(secondActiveCell).toContainText('false');
+    await expect(pendingButton).toHaveCount(0);
+    await secondActiveCell.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Set selected cells (2)' }).click();
+    await bulkBooleanEditor.click();
+    await page.getByRole('option', { name: 'false', exact: true }).click();
     await bulkBooleanEditor.press('Enter');
     await expect(firstActiveCell).toContainText('false');
     await expect(secondActiveCell).toContainText('false');
@@ -482,6 +511,7 @@ test('edits SQLite table rows through the pending changes workflow', async ({ pa
     await nameCell.click({ button: 'right' });
     await expect(page.getByRole('menuitem', { name: 'Edit cell' })).toHaveCount(0);
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
     await nameCell.dblclick();
     const nameCellEditor = nameCell.locator('input');
     await expect(nameCellEditor).toBeFocused();
@@ -547,7 +577,8 @@ test('edits SQLite table rows through the pending changes workflow', async ({ pa
     await expect(page.locator('[data-cell="0@@count"]')).toContainText('10');
 
     const activeField = inspectorPanel.locator('[data-testid="row-editor-field"][data-column="active"]');
-    await activeField.getByLabel('active').selectOption('false');
+    await activeField.getByLabel('active').click();
+    await page.getByRole('option', { name: 'False', exact: true }).click();
     await activeField.getByLabel('active').press('Enter');
     await expect(page.locator('[data-cell="0@@active"]')).toContainText('false');
     await activeField.getByRole('button', { name: 'Revert active' }).click();
@@ -753,7 +784,7 @@ test('edits SQLite table rows through the pending changes workflow', async ({ pa
     await page.getByRole('button', { name: 'Commit now' }).click();
     await expect(page.getByRole('alertdialog')).toBeHidden();
     await page.evaluate(() => document.documentElement.classList.remove('dark'));
-    await expect(page.getByRole('button', { name: 'Changes (0)', exact: true })).toBeVisible();
+    await expect(pendingButton).toHaveCount(0);
     await expect(page.getByTestId('pending-changes-indicator')).toHaveCount(0);
     await expect(page.getByTestId('pending-row-indicator')).toHaveCount(0);
     await expect(nameCell).not.toHaveAttribute('data-changed', 'true');
@@ -761,7 +792,10 @@ test('edits SQLite table rows through the pending changes workflow', async ({ pa
     expect(rows[0]).toEqual({ id: 1, name: 'updated', note: null, count: 10, active: true, created_at: '2026-08-01', payload: { source: 'seed' } });
 
     rejectCommit = true;
-    await page.getByRole('button', { name: 'Close editor panel' }).click();
+    await expect(editorPanel).toHaveCount(0);
+    await expect(pendingButton).toHaveCount(0);
+    await expect(undoButton).toHaveCount(0);
+    await expect(redoButton).toHaveCount(0);
     const conflictCell = page.locator('[data-cell="0@@name"]');
     await conflictCell.dblclick();
     const conflictEditor = conflictCell.locator('input');
@@ -783,9 +817,13 @@ test('edits SQLite table rows through the pending changes workflow', async ({ pa
     await page.getByRole('button', { name: 'Clear all' }).click();
     await expect(conflictCell).not.toHaveAttribute('data-changed', 'true');
     await expect(page.getByTestId('pending-changes-indicator')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Close editor panel' }).click();
+    await expect(editorPanel).toHaveCount(0);
+    await expect(pendingButton).toHaveCount(0);
+    await expect(undoButton).toHaveCount(0);
+    await expect(redoButton).toHaveCount(0);
     await page.getByRole('button', { name: /Insert select for read_only/i }).click();
-    await expect(page.getByText('Read-only', { exact: true })).toBeVisible();
+    await expect(page.getByText('Read-only', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Select row identity' })).toHaveCount(0);
     const readOnlyNameCell = page.locator('[data-cell="0@@name"]');
     await readOnlyNameCell.click();
     await expect(inspectorPanel).toHaveCount(0);
@@ -796,18 +834,21 @@ test('edits SQLite table rows through the pending changes workflow', async ({ pa
     await expect(disabledPasteItem).toBeDisabled();
     await expect(page.getByRole('menuitem', { name: 'Fill down' })).toBeDisabled();
     await expect(page.getByRole('menuitem', { name: 'Set to NULL' })).toBeDisabled();
-    await expect(page.getByRole('menuitem', { name: 'Revert cell change' })).toBeDisabled();
+    await expect(page.getByRole('menuitem', { name: 'Revert this cell' })).toBeDisabled();
     await expect(page.getByRole('menuitem', { name: 'Copy row as JSON' })).toBeVisible();
     await disabledPasteItem.hover();
-    await expect(page.getByText('Select one or more scalar columns as the row identity to enable editing.')).toBeVisible();
+    await expect(page.getByText('Select one or more scalar columns as the row identity to enable editing.').first()).toBeVisible();
     await page.getByRole('menuitem', { name: 'View row details' }).click();
     await expect(inspectorPanel.getByText('Row details', { exact: true })).toBeVisible();
-    await inspectorPanel.getByRole('button', { name: 'Close' }).click();
-    await page.getByRole('button', { name: 'Select row identity' }).click();
+    await expect(inspectorPanel.getByTestId('inspector-review-changes')).toHaveCount(0);
+    await expect(inspectorPanel.getByText('Read-only', { exact: true })).toBeVisible();
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await inspectorPanel.getByRole('button', { name: 'Select row identity' }).click();
     await page.getByRole('checkbox').first().click();
     await page.getByRole('button', { name: 'Apply' }).click();
     await expect(page.getByRole('button', { name: 'Row identity: id' })).toBeVisible();
     await expect(page.getByText('Read-only', { exact: true })).toHaveCount(0);
+    await inspectorPanel.getByRole('button', { name: 'Close' }).click();
     const identityCell = page.locator('[data-cell="0@@id"]');
     await identityCell.click();
     await expect(inspectorPanel).toHaveCount(0);

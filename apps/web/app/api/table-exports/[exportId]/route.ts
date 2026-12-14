@@ -1,16 +1,19 @@
+import { includesSources } from '@dory/shared/types/source-scope';
 import { Readable } from 'node:stream';
 
 import { NextResponse } from 'next/server';
 
-import { withUserAndOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { ExportServiceError, openTableExport } from '@/lib/server/exports/service';
 
 export const runtime = 'nodejs';
 
-export const GET = withUserAndOrganizationHandler(async ({ req, db, organizationId }) => {
+export const GET = withOrganizationPermission('exports.run', async ({ access, req, db, organizationId }) => {
     const exportId = decodeURIComponent(req.nextUrl.pathname.split('/').filter(Boolean).pop() ?? '');
     if (!exportId) return NextResponse.json({ error: 'Missing export id.' }, { status: 400 });
     try {
+        if (access?.sourceScope && !includesSources(access.sourceScope, [(await db.exportRuns.get(organizationId, exportId))?.connectionId]))
+            return NextResponse.json({ message: 'Forbidden' }, { status: 403 });
         const file = await openTableExport(db, organizationId, exportId);
         const body = file.stream instanceof Readable ? Readable.toWeb(file.stream) : file.stream;
         const headers = new Headers({

@@ -1,3 +1,4 @@
+import { getOrganizationPermissionMap } from '@dory/shared/types/organization';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -5,6 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 
 import {
+    boundDesktopSnapshot,
+    desktopSessionBinding,
     buildDesktopAuthSnapshotBootstrapState,
     buildDesktopAuthSnapshotSession,
     clearDesktopAuthSnapshot,
@@ -13,6 +16,9 @@ import {
     writeDesktopAuthSnapshot,
     type DesktopAuthSnapshotInput,
 } from '../../lib/auth/desktop-auth-snapshot';
+import { resolveDesktopBillingTarget } from '../../lib/billing/desktop-target';
+import { getDeviceWorkspace } from '../../lib/auth/desktop-workspace-directory';
+import { desktopWorkspaceAccess } from '../../lib/server/authz/desktop-workspace';
 import { PERMANENT_SESSION_EXPIRES_AT } from '../../lib/auth/session-lifetime';
 import type { OrganizationAccess } from '../../lib/server/authz/types';
 
@@ -34,13 +40,7 @@ function organizationAccess(overrides: Partial<OrganizationAccess> = {}): Organi
         userId: 'user_1',
         isMember: true,
         role: 'owner',
-        permissions: {
-            organization: { read: true, update: true, delete: true },
-            member: { read: true, create: true, update: true, delete: true },
-            invitation: { read: true, create: true, cancel: true },
-            workspace: { read: true, write: true },
-            connection: { read: true, create: true, update: true, delete: true },
-        },
+        permissions: getOrganizationPermissionMap('owner'),
         organization: {
             id: 'org_1',
             slug: 'team',
@@ -192,4 +192,66 @@ test('desktop auth snapshot clear removes persisted state', () => {
     clearDesktopAuthSnapshot({ env });
 
     assert.equal(readDesktopAuthSnapshot({ env, now: 2_000 }), null);
+});
+
+test('offline access requires the credential enrolled on this device and its private workspace', () => {
+    const headers = new Headers({ cookie: 'better-auth.session_token=verified.signature' });
+    const sessionBinding = desktopSessionBinding(headers, 'verified');
+    assert.ok(sessionBinding);
+    assert.equal(desktopSessionBinding(headers, 'another-token'), undefined);
+    const input = snapshotInput();
+    const env = desktopEnv(createTempUserDataPath());
+    writeDesktopAuthSnapshot({ ...input, sessionBinding, localWorkspace: input.organization! }, { env });
+    const snapshot = readDesktopAuthSnapshot({ env });
+    assert.ok(snapshot);
+    assert.ok(boundDesktopSnapshot(headers, snapshot));
+    assert.equal(desktopWorkspaceAccess(snapshot, 'org_1', 'user_1')?.permissions.sql.read, true);
+    assert.equal(desktopWorkspaceAccess(snapshot, 'org_1', 'user_1')?.permissions.member.create, false);
+    assert.equal(desktopWorkspaceAccess(snapshot, 'org_2', 'user_1'), null);
+    assert.equal(desktopWorkspaceAccess(snapshot, 'org_1', 'user_2'), null);
+    for (const cookie of ['', 'better-auth.session_token=other', 'better-auth.session_token=verified.signature; __Secure-better-auth.session_token=other']) {
+        assert.equal(boundDesktopSnapshot(new Headers({ cookie }), snapshot), null);
+    }
+    assert.equal(boundDesktopSnapshot(headers, writeDesktopAuthSnapshot(input, { env })), null);
+});
+
+test('device workspaces survive signing out and isolate accounts that used the same cloud team', () => {
+    const dir = createTempUserDataPath();
+    const previous = { runtime: process.env.DORY_RUNTIME, dir: process.env.DORY_DESKTOP_USER_DATA_PATH };
+    process.env.DORY_RUNTIME = 'desktop';
+    process.env.DORY_DESKTOP_USER_DATA_PATH = dir;
+    try {
+        const legacy = { id: 'legacy-workspace', slug: 'original', name: 'Original' };
+        assert.deepEqual(getDeviceWorkspace('first-user', 'First', legacy), legacy);
+        clearDesktopAuthSnapshot();
+        assert.deepEqual(getDeviceWorkspace('first-user', 'Renamed'), legacy);
+        const other = getDeviceWorkspace('second-user', 'Second', legacy);
+        assert.notEqual(other.id, legacy.id);
+        assert.deepEqual(getDeviceWorkspace('second-user', 'Second'), other);
+    } finally {
+        if (previous.runtime === undefined) delete process.env.DORY_RUNTIME;
+        else process.env.DORY_RUNTIME = previous.runtime;
+        if (previous.dir === undefined) delete process.env.DORY_DESKTOP_USER_DATA_PATH;
+        else process.env.DORY_DESKTOP_USER_DATA_PATH = previous.dir;
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('desktop billing uses the bound cloud organization, never the device workspace as a substitute', () => {
+    const env = desktopEnv(createTempUserDataPath());
+    const localWorkspace = { id: 'local_1', slug: 'device', name: 'Workspace' };
+    const snapshot = writeDesktopAuthSnapshot(snapshotInput({ sessionBinding: 'binding', localWorkspace }), { env });
+    assert.ok(snapshot);
+    const expected = { id: 'org_1', slug: 'team', canManage: true };
+    assert.deepEqual(resolveDesktopBillingTarget(snapshot, 'device'), expected);
+    assert.deepEqual(resolveDesktopBillingTarget(snapshot, 'local_1'), expected);
+    assert.equal(resolveDesktopBillingTarget(null, 'device'), null);
+    assert.equal(resolveDesktopBillingTarget(snapshot, 'other'), null);
+    assert.equal(resolveDesktopBillingTarget({ ...snapshot, sessionBinding: undefined }, 'device'), null);
+    assert.equal(resolveDesktopBillingTarget({ ...snapshot, user: { ...snapshot.user, isAnonymous: true } }, 'device'), null);
+    assert.equal(resolveDesktopBillingTarget({ ...snapshot, activeOrganizationId: 'other' }, 'device'), null);
+    assert.equal(resolveDesktopBillingTarget({ ...snapshot, organization: null }, 'device'), null);
+    for (const access of [null, organizationAccess({ role: 'member' }), organizationAccess({ organizationId: 'other' }), organizationAccess({ userId: 'other' })]) {
+        assert.deepEqual(resolveDesktopBillingTarget({ ...snapshot, access }, 'device'), { ...expected, canManage: false });
+    }
 });

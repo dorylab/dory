@@ -28,9 +28,12 @@ export type ResolveAiExecutionOptions<R extends ModelRole> = {
     organizationId?: string | null;
     role: R;
     requestedModel?: string | null;
+    workModelConfigId?: string | null;
+    workModelId?: string | null;
     defaultModelName?: string | null;
     allowCloudProxy?: boolean;
     includeModel?: boolean;
+    purpose?: 'workspace-analysis';
 };
 
 export type AiExecution<R extends ModelRole = ModelRole> = AiExecutionTarget<R> & {
@@ -75,14 +78,18 @@ function resolveRequestOrigin(req: NextRequest): string {
 
 export async function resolveAiExecution<R extends ModelRole>(options: ResolveAiExecutionOptions<R>): Promise<AiExecution<R>> {
     const cloudApiBaseUrl = getCloudApiBaseUrl();
+    const personalAnalysis = USE_CLOUD_AI && options.purpose === 'workspace-analysis';
     const target = await resolveAiExecutionTargetForOrganization(options.role, {
+        personalAnalysis,
         db: options.db,
         organizationId: options.organizationId ?? null,
         modelName: options.requestedModel ?? null,
+        workModelConfigId: options.workModelConfigId,
+        workModelId: options.workModelId,
         defaultModelName: options.defaultModelName,
         useCloudAi: USE_CLOUD_AI,
         cloudApiBaseUrl,
-        allowCloudProxy: options.allowCloudProxy ?? Boolean(options.req),
+        allowCloudProxy: personalAnalysis || (options.allowCloudProxy ?? Boolean(options.req)),
         includeModel: options.includeModel,
     });
     const dispatch = resolveAiRouteDispatchPolicy(target);
@@ -127,6 +134,7 @@ export function resolveAiLanguageModelFromExecution<R extends ModelRole>(
             baseUrl: execution.cloudApiBaseUrl,
             headers: buildCloudForwardHeaders(options.req, execution.cloudApiBaseUrl),
             model: execution.forwardedModel,
+            workModelConfigId: execution.cloudWorkConfigId,
             role: options.role,
         }) as LanguageModel;
     }

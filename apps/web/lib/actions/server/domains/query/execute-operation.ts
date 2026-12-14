@@ -1,8 +1,5 @@
+import { allowedSources } from '../../source-access';
 import { randomUUID } from 'node:crypto';
-
-import { ensureConnectionPoolForUser } from '@/lib/connection/utils';
-import { splitSqlStatements } from '@/lib/server/sql-splitter';
-import { runWithSqlAudit } from '@/lib/server/sql-audit';
 import type { ActionContext } from '@dory/actions';
 import { serializableColumns, type DataStream } from '@dory/data-plane';
 import type { BaseConnection } from '@dory/drivers/core';
@@ -10,6 +7,14 @@ import type { DriverType } from '@dory/drivers/types';
 import { newEntityId } from '@dory/shared/id';
 import type { QuerySource } from '@dory/shared/types/audit';
 import { enforceSelectLimit, type SelectLimitDialect } from '@dory/shared/utils/enforce-select-limit';
+import { buildSqlFallbackName } from '@dory/shared/utils/sql-name';
+
+import { ensureConnectionPoolForUser } from '@/lib/connection/utils';
+import { runWithSqlAudit } from '@/lib/server/sql-audit';
+import { createSqlNamer } from '@/lib/server/sql-naming';
+import { getReadonlySqlStatements } from '@/lib/server/mcp/sql-safety';
+import { splitSqlStatements } from '@/lib/server/sql-splitter';
+
 import type { WebActionServices } from '../../types';
 
 export const MAX_ACTION_STATEMENTS = 100;
@@ -27,6 +32,7 @@ export type QueryExecuteInput = {
     connectionId?: string | null;
     identityId?: string | null;
     database?: string | null;
+    schema?: string | null;
     sql: string;
     stopOnError?: boolean | null;
     sessionId?: string | null;
@@ -72,12 +78,6 @@ export function parseSqlOp(s: string): string {
     if (['CREATE', 'ALTER', 'DROP', 'TRUNCATE', 'RENAME'].includes(first)) return 'DDL';
     if (['BEGIN', 'START', 'COMMIT', 'ROLLBACK', 'SAVEPOINT', 'RELEASE'].includes(first)) return 'TXN';
     return first;
-}
-
-function makeTitle(s: string): string {
-    const op = parseSqlOp(s);
-    const preview = s.trim().slice(0, 40).replace(/\s+/g, ' ');
-    return `${op}: ${preview}`;
 }
 
 function errorField(error: unknown, field: string): unknown {
@@ -264,13 +264,19 @@ function isQuerySource(value?: string | null): value is QuerySource {
     );
 }
 
-async function executeOne(connection: BaseConnection, statement: string, context: { database?: string | null }, options?: { queryId?: string; statementIndex?: number }) {
+async function executeOne(
+    connection: BaseConnection,
+    statement: string,
+    context: { database?: string | null; schema?: string | null; locale?: string | null },
+    options?: { queryId?: string; statementIndex?: number },
+) {
     const startedAt = preciseDateNow();
     const perfStart = performance.now();
 
     try {
         const result = await connection.queryWithContext(statement, {
             database: context.database ?? undefined,
+            schema: context.schema ?? undefined,
             queryId: options?.queryId,
             statementIndex: options?.statementIndex,
         });
@@ -287,7 +293,8 @@ async function executeOne(connection: BaseConnection, statement: string, context
             qrs: {
                 sqlText: statement,
                 sqlOp: parseSqlOp(statement),
-                title: makeTitle(statement),
+                title: buildSqlFallbackName(statement, context.locale),
+                namingSource: 'rule',
                 columns: result.columns ?? null,
                 rowCount,
                 limited: result.limited ?? false,
@@ -314,7 +321,8 @@ async function executeOne(connection: BaseConnection, statement: string, context
             qrs: {
                 sqlText: statement,
                 sqlOp: parseSqlOp(statement),
-                title: makeTitle(statement),
+                title: buildSqlFallbackName(statement, context.locale),
+                namingSource: 'rule',
                 columns: null,
                 rowCount: 0,
                 affectedRows: null,
@@ -340,7 +348,7 @@ async function executeOne(connection: BaseConnection, statement: string, context
 async function executeOneStream(
     connection: BaseConnection,
     statement: string,
-    context: { database?: string | null },
+    context: { database?: string | null; schema?: string | null; locale?: string | null },
     options?: { queryId?: string; statementIndex?: number; signal?: AbortSignal },
 ) {
     const startedAt = preciseDateNow();
@@ -352,6 +360,7 @@ async function executeOneStream(
                 sql: statement,
                 context: {
                     database: context.database ?? undefined,
+                    schema: context.schema ?? undefined,
                     queryId: options?.queryId,
                     statementIndex: options?.statementIndex,
                 },
@@ -367,7 +376,8 @@ async function executeOneStream(
             qrs: {
                 sqlText: statement,
                 sqlOp: parseSqlOp(statement),
-                title: makeTitle(statement),
+                title: buildSqlFallbackName(statement, context.locale),
+                namingSource: 'rule',
                 columns: toResultSetColumns(result),
                 rowCount: result.rowCount ?? null,
                 limited: Boolean(result.metadata.limited),
@@ -394,7 +404,8 @@ async function executeOneStream(
             qrs: {
                 sqlText: statement,
                 sqlOp: parseSqlOp(statement),
-                title: makeTitle(statement),
+                title: buildSqlFallbackName(statement, context.locale),
+                namingSource: 'rule',
                 columns: null,
                 rowCount: 0,
                 affectedRows: null,
@@ -438,6 +449,7 @@ async function runSqlExecution(
         throw new Error('Missing connectionId.');
     }
 
+    const namer = createSqlNamer(ctx, input.database);
     const stopOnError = input.stopOnError ?? false;
     const sessionId = input.sessionId || randomUUID();
     const auditSource = queryAuditSource(ctx, input.source);
@@ -445,9 +457,14 @@ async function runSqlExecution(
     const { entry } = await ensureConnectionPoolForUser(ctx.userId, ctx.organizationId, connectionId, input.identityId ?? null);
     const sourceConnectionType = entry.instance.config.type;
     const limitDialect = getSelectLimitDialect(sourceConnectionType);
-    const statements = (await splitSqlStatements(input.sql, sourceConnectionType))
-        .filter(statement => !!statement.trim())
-        .map(statement => applyLimitToStatement(statement, input.limit, limitDialect));
+    if (!ctx.access.permissions.sql?.write && !ctx.access.permissions.sql?.read) throw new Error('SQL execution denied.');
+    const writable = allowedSources(ctx, 'write');
+    const canWrite = ctx.access.permissions.sql.write && (!writable || writable.includes(connectionId));
+    if (!canWrite && !ctx.access.permissions.sql.read) throw new Error('SQL execution denied.');
+    const originalStatements = canWrite
+        ? (await splitSqlStatements(input.sql, sourceConnectionType)).filter(statement => !!statement.trim())
+        : await getReadonlySqlStatements(input.sql, sourceConnectionType);
+    const statements = originalStatements.map(statement => applyLimitToStatement(statement, input.limit, limitDialect));
 
     if (!statements.length) {
         const now = Math.round(performance.timeOrigin + performance.now());
@@ -485,6 +502,8 @@ async function runSqlExecution(
     }
 
     const sourceDatabaseName = input.database ?? entry.instance.config.database ?? null;
+    await namer.tab(input.tabId, connectionId, input.workId);
+
     return runWithSqlAudit(
         {
             organizationId: ctx.organizationId,
@@ -564,8 +583,18 @@ async function runSqlExecution(
                 });
 
                 const execOne = useStreaming
-                    ? await executeOneStream(entry.instance, statement, { database: input.database }, { queryId: sessionId, statementIndex: i, signal: options?.signal })
-                    : await executeOne(entry.instance, statement, { database: input.database }, { queryId: sessionId, statementIndex: i });
+                    ? await executeOneStream(
+                          entry.instance,
+                          statement,
+                          { database: input.database, schema: input.schema, locale: ctx.locale },
+                          { queryId: sessionId, statementIndex: i, signal: options?.signal },
+                      )
+                    : await executeOne(
+                          entry.instance,
+                          statement,
+                          { database: input.database, schema: input.schema, locale: ctx.locale },
+                          { queryId: sessionId, statementIndex: i },
+                      );
                 let qrs: Record<string, unknown> = {
                     sessionId,
                     setIndex: i,
@@ -635,6 +664,14 @@ async function runSqlExecution(
                         };
                     }
 
+                    if (resultStatus === 'success') {
+                        const naming = await namer.queue(
+                            { type: 'artifact', id: `artifact_${persistedResult.resultSetId}`, organizationId: ctx.organizationId },
+                            statement,
+                            originalStatements[i],
+                        );
+                        if (naming) qrs = { ...qrs, ...naming };
+                    }
                     await publishResult(qrs, persistedResult.previewRows);
                 };
 

@@ -1,19 +1,25 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import { newEntityId } from '@dory/shared/id';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { Folder } from 'lucide-react';
 import { toast } from 'sonner';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { buildSqlFallbackName, isDefaultSqlName } from '@dory/shared/utils/sql-name';
 
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Textarea } from '@/registry/new-york-v4/ui/textarea';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
+import { QueryKnowledgeTarget, useQueryKnowledgeTarget } from '@/components/knowledge/query-knowledge-target';
 import { SearchableSelect, type SelectOption } from '@/components/@dory/ui/searchable-select';
 import { useAtomValue } from 'jotai';
+import { refreshQueryLibraries } from '@/lib/knowledge-query-cache';
 import { executeActionClient } from '@/lib/actions/client';
 import { currentConnectionAtom } from '@/shared/stores/app.store';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { authClient } from '@/lib/auth-client';
 import { isAnonymousUser } from '@/lib/auth/anonymous-user';
 import { AuthLinkSheet } from '@/components/auth/auth-link-sheet';
@@ -29,6 +35,8 @@ type SaveSqlDialogProps = {
 
 export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, onSaved }: SaveSqlDialogProps) {
     const t = useTranslations('SqlConsole');
+    const locale = useLocale();
+    const queryClient = useQueryClient();
     const pathname = usePathname();
     const searchParams = useSearchParams();
     const currentConnection = useAtomValue(currentConnectionAtom);
@@ -39,32 +47,79 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
     const [description, setDescription] = useState('');
     const [folderId, setFolderId] = useState('');
     const [folderOptions, setFolderOptions] = useState<SelectOption[]>([]);
+    const target = useQueryKnowledgeTarget(connectionId, open);
+    const { enabled: addToBusinessKnowledge, setEnabled, setSelectedIds, setNewName } = target;
+    const requestId = useRef('');
     const [loadingFolders, setLoadingFolders] = useState(false);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [authSheetOpen, setAuthSheetOpen] = useState(false);
+    const descriptionEditedRef = useRef(false);
+    const wasOpenRef = useRef(false);
     const isAnonymous = isAnonymousUser(session?.user);
 
     const resolvedDefaultTitle = useMemo(() => {
         const raw = defaultTitle?.trim();
-        return raw && raw.length > 0 ? raw : t('Tabs.NewQuery');
-    }, [defaultTitle, t]);
+        return raw && !isDefaultSqlName(raw) ? raw : '';
+    }, [defaultTitle]);
 
     const folderEmptyText = useMemo(() => {
-        return loadingFolders ? t('SaveSql.LoadingFolders') : t('SaveSql.FolderEmpty');
+        return loadingFolders ? <DelayedLoader /> : t('SaveSql.FolderEmpty');
     }, [loadingFolders, t]);
     const callbackURL = useMemo(() => {
         const query = searchParams?.toString();
         return query ? `${pathname}?${query}` : pathname || '/';
     }, [pathname, searchParams]);
+    const sqlTextForMetadata = useMemo(() => (open && addToBusinessKnowledge ? getSqlText().trim() : ''), [addToBusinessKnowledge, getSqlText, open]);
 
     useEffect(() => {
-        if (!open) return;
+        const opening = open && !wasOpenRef.current;
+        wasOpenRef.current = open;
+        if (!opening) return;
         setTitle(resolvedDefaultTitle);
         setDescription('');
         setFolderId('');
+        setEnabled(false);
+        requestId.current = newEntityId();
+        setSelectedIds([]);
+        setNewName('');
         setError(null);
-    }, [open, resolvedDefaultTitle]);
+        descriptionEditedRef.current = false;
+    }, [open, resolvedDefaultTitle, setEnabled, setSelectedIds, setNewName]);
+
+    const savedQueryMetadata = useQuery({
+        queryKey: ['saved-query-metadata', connectionId, resolvedDefaultTitle, sqlTextForMetadata, locale],
+        enabled: open && addToBusinessKnowledge && !isAnonymous && Boolean(connectionId) && Boolean(sqlTextForMetadata),
+        queryFn: async ({ signal }) => {
+            const controller = new AbortController();
+            const abort = () => controller.abort();
+            const timeout = window.setTimeout(abort, 15_000);
+            signal.addEventListener('abort', abort, { once: true });
+
+            try {
+                return await executeActionClient<{ description: string }>(
+                    'ai.savedQueryMetadata',
+                    {
+                        connectionId,
+                        title: resolvedDefaultTitle || buildSqlFallbackName(sqlTextForMetadata, locale),
+                        sql: sqlTextForMetadata,
+                        database: currentConnection?.connection?.database ?? null,
+                    },
+                    { currentConnectionId: connectionId, signal: controller.signal },
+                );
+            } finally {
+                window.clearTimeout(timeout);
+                signal.removeEventListener('abort', abort);
+            }
+        },
+        retry: false,
+        staleTime: Infinity,
+    });
+
+    useEffect(() => {
+        if (!open || !addToBusinessKnowledge || !savedQueryMetadata.data) return;
+        if (!descriptionEditedRef.current) setDescription(savedQueryMetadata.data.description);
+    }, [savedQueryMetadata.data, addToBusinessKnowledge, open]);
 
     useEffect(() => {
         if (!open || !connectionId || isAnonymous) {
@@ -78,11 +133,7 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
         const loadFolders = async () => {
             setLoadingFolders(true);
             try {
-                const data = await executeActionClient<Array<{ id: string; name: string }>>(
-                    'savedQuery.listFolders',
-                    { connectionId },
-                    { currentConnectionId: connectionId },
-                );
+                const data = await executeActionClient<Array<{ id: string; name: string }>>('savedQuery.listFolders', { connectionId }, { currentConnectionId: connectionId });
 
                 if (cancelled) return;
 
@@ -124,14 +175,14 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
             setError(t('SaveSql.Errors.SqlRequired'));
             return;
         }
-        if (!title.trim()) {
-            setError(t('SaveSql.Errors.TitleRequired'));
-            return;
-        }
         if (!connectionId) {
             const message = t('Tabs.MissingConnectionContext');
             setError(message);
             toast.error(message);
+            return;
+        }
+        if (!target.ready) {
+            setError(t('SaveSql.Errors.DomainRequired'));
             return;
         }
 
@@ -139,23 +190,34 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
         setError(null);
 
         try {
-            await executeActionClient(
-                'savedQuery.create',
-                {
-                    connectionId,
-                    title: title.trim(),
-                    description: description.trim() ? description.trim() : null,
-                    folderId: folderId || null,
-                    sqlText,
-                },
-                { currentConnectionId: connectionId },
-            );
-
-            toast.success(t('SaveSql.Success'));
-            if (typeof window !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('saved-queries-updated'));
+            if (addToBusinessKnowledge) {
+                await executeActionClient(
+                    'knowledge.saveQuery',
+                    {
+                        requestId: requestId.current,
+                        collect: true,
+                        folderId: folderId || null,
+                        knowledgeModelIds: target.knowledgeModelIds.length ? target.knowledgeModelIds : undefined,
+                        newModelName: target.newModelName,
+                        sourceConnectionId: connectionId,
+                        title: title.trim() || buildSqlFallbackName(sqlText, locale),
+                        description: description.trim() || null,
+                        sql: sqlText,
+                        sourceType: 'workspace',
+                    },
+                    { currentConnectionId: connectionId },
+                );
+                await refreshQueryLibraries(queryClient);
+            } else {
+                await executeActionClient(
+                    'savedQuery.create',
+                    { id: requestId.current, connectionId, title: title.trim() || undefined, description: description.trim() || null, folderId: folderId || null, sqlText },
+                    { currentConnectionId: connectionId },
+                );
             }
+            if (!addToBusinessKnowledge) window.dispatchEvent(new CustomEvent('saved-queries-updated'));
             await onSaved?.();
+            toast.success(addToBusinessKnowledge ? t('SaveSql.SuccessWithKnowledge') : t('SaveSql.Success'));
             onOpenChange(false);
         } catch (err) {
             const message = err instanceof Error ? err.message : t('SaveSql.Errors.SaveFailed');
@@ -169,18 +231,34 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
     return (
         <>
             <Dialog open={open} onOpenChange={next => !saving && onOpenChange(next)}>
-                <DialogContent className="sm:max-w-md">
+                <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
                     <DialogHeader>
                         <DialogTitle>{t('SaveSql.Title')}</DialogTitle>
                     </DialogHeader>
                     <div className="grid gap-3">
                         <div className="grid gap-2">
                             <label className="text-sm font-medium">{t('SaveSql.NameLabel')}</label>
-                            <Input value={title} onChange={event => setTitle(event.target.value)} placeholder={t('SaveSql.NamePlaceholder')} />
+                            <Input value={title} onChange={event => setTitle(event.target.value)} placeholder={t('SaveSql.AutoNamePlaceholder')} />
                         </div>
                         <div className="grid gap-2">
-                            <label className="text-sm font-medium">{t('SaveSql.DescriptionLabel')}</label>
-                            <Textarea value={description} onChange={event => setDescription(event.target.value)} placeholder={t('SaveSql.DescriptionPlaceholder')} rows={3} />
+                            <label htmlFor="save-sql-description" className="text-sm font-medium">
+                                {t('SaveSql.DescriptionLabel')}
+                            </label>
+                            <Textarea
+                                id="save-sql-description"
+                                maxLength={4000}
+                                value={description}
+                                onChange={event => {
+                                    descriptionEditedRef.current = true;
+                                    setDescription(event.target.value);
+                                }}
+                                placeholder={savedQueryMetadata.isFetching ? t('SaveSql.GeneratingMetadata') : t('SaveSql.DescriptionPlaceholder')}
+                                rows={3}
+                                disabled={saving}
+                            />
+                            {addToBusinessKnowledge && savedQueryMetadata.isError && !descriptionEditedRef.current && (
+                                <p className="text-xs text-muted-foreground">{t('SaveSql.MetadataGenerationFailed')}</p>
+                            )}
                         </div>
                         <div className="grid gap-2">
                             <label className="text-sm font-medium">{t('SaveSql.FolderLabel')}</label>
@@ -201,13 +279,13 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
                                 />
                             </div>
                         </div>
-                        {error ? <p className="text-sm text-destructive">{error}</p> : null}
+                        <QueryKnowledgeTarget target={target} disabled={saving} />
                     </div>
                     <DialogFooter className="gap-2 sm:gap-0">
                         <Button className="mr-2" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
                             {t('Actions.Cancel')}
                         </Button>
-                        <Button onClick={handleSave} disabled={saving}>
+                        <Button onClick={handleSave} disabled={saving || !target.ready}>
                             {saving ? t('SaveSql.Saving') : t('Actions.Save')}
                         </Button>
                     </DialogFooter>

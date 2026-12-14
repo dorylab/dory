@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, CheckCircle2, EllipsisVerticalIcon, RefreshCw, Square } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, EllipsisVerticalIcon, Square } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { cn } from '@dory/web-utils';
@@ -10,6 +10,7 @@ import { Badge } from '@/registry/new-york-v4/ui/badge';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import type { OverviewItem } from './types';
 import { formatBytes, formatCompactDuration, formatRelativeTimestamp, getResultSetStorageLabel } from './utils/format';
 
@@ -19,7 +20,7 @@ function StatusBadge({ status }: { status: OverviewItem['status'] }) {
     if (status === 'running') {
         return (
             <Badge variant="outline" className="gap-1.5">
-                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                <DelayedLoader variant="inline" className="size-3.5" />
                 {t('Overview.StatusRunning')}
             </Badge>
         );
@@ -96,7 +97,7 @@ export function OverviewTable(props: { items: OverviewItem[]; onOpenResultById?:
                                     <div className="flex min-w-0 flex-1 items-start gap-3 pr-2">
                                         <StatusBadge status={item.status} />
                                         <div className="min-w-0 flex-1">
-                                            <div className="text-xs font-semibold text-foreground">{t('Results.ResultTab', { index: item.setIndex + 1 })}</div>
+                                            <div className="text-xs font-semibold text-foreground">{item.title || t('Results.ResultTab', { index: item.setIndex + 1 })}</div>
                                             <div
                                                 className={cn(
                                                     'mt-1 line-clamp-2 font-mono text-xs font-normal text-muted-foreground',

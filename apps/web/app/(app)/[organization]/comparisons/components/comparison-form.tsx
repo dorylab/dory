@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
-import { ArrowRight, Loader2, Save } from 'lucide-react';
+import { ArrowRight, Save } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 
@@ -27,6 +27,7 @@ import { Checkbox } from '@/registry/new-york-v4/ui/checkbox';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Label } from '@/registry/new-york-v4/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 type EndpointDraft = {
     connectionId: string;
@@ -255,7 +256,7 @@ export function ComparisonForm({ organization, comparison = null }: { organizati
 
             <div className="flex justify-end">
                 <Button type="submit" disabled={!canSave || mutation.isPending} data-testid="save-comparison">
-                    {mutation.isPending ? <Loader2 className="animate-spin" /> : <Save />}
+                    {mutation.isPending ? <DelayedLoader variant="inline" /> : <Save />}
                     {comparison ? t('Create.SaveAndRun') : t('Create.Create')}
                 </Button>
             </div>

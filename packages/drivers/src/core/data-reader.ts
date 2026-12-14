@@ -62,6 +62,7 @@ export function createDriverDataReader(driver: BaseDriver): DriverDataReader {
             const pageWindow = request.window?.kind === 'page' ? request.window : null;
             const previewOptions = {
                 ...request.options,
+                ...(request.columns ? { columns: request.columns } : {}),
                 limit: pageWindow?.limit ?? request.options?.limit,
                 offset: pageWindow?.offset ?? request.options?.offset,
                 countMode: pageWindow?.countMode ?? request.options?.countMode,

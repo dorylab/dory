@@ -1,3 +1,5 @@
+import type { ChartOverride, ChatChartUpdate } from './chat-chart';
+
 // -----------------------------
 // Session
 // -----------------------------
@@ -5,6 +7,8 @@
 export type ChatSessionType = 'copilot' | 'global' | 'task';
 
 export interface ChatSessionSettings {
+    workModelConfigId?: string | null;
+    workModelId?: string | null;
     model?: string; // e.g. "gpt-5.2"
     temperature?: number;
     top_p?: number;
@@ -97,10 +101,18 @@ export interface ChatSessionPatchById {
     lastMessageAt?: Date | null;
 }
 
-
 export type ChatRole = 'system' | 'user' | 'assistant' | 'tool';
 
 export type ChatMessagePart =
+    | {
+          type: `tool-${string}`;
+          toolCallId: string;
+          state: 'input-streaming' | 'input-available' | 'output-available' | 'output-error' | 'output-denied';
+          input?: unknown;
+          output?: unknown;
+          errorText?: string;
+      }
+    | { type: 'file'; filename?: string; mediaType: string; url: string; byteSize?: number }
     | { type: 'text'; text: string }
     | { type: 'code'; lang?: string; text: string }
     | {
@@ -171,6 +183,7 @@ export interface ChatMessageInsert {
 }
 
 export interface ChatRepository {
+    updateChartPresentation(params: ChatChartUpdate & { organizationId: string; userId: string }): Promise<ChartOverride>;
     init(): Promise<void>;
 
     createOrGetCopilotSession(input: ChatSessionCreateOrGetCopilot): Promise<ChatSessionRecord>;
@@ -178,20 +191,17 @@ export interface ChatRepository {
 
     createGlobalSession(input: ChatSessionCreateGlobal): Promise<ChatSessionRecord>;
 
-    listSessions(params: { organizationId: string; userId: string; connectionId: string; includeArchived?: boolean; type?: ChatSessionType }): Promise<ChatSessionRecord[]>;
+    listSessions(params: { organizationId: string; userId: string; connectionId?: string; includeArchived?: boolean; type?: ChatSessionType }): Promise<ChatSessionRecord[]>;
 
     readSession(params: { organizationId: string; sessionId: string; userId: string }): Promise<ChatSessionRecord | null>;
 
     updateSession(params: { organizationId: string; sessionId: string; userId: string; patch: ChatSessionUpdate }): Promise<ChatSessionRecord>;
 
+    setWorkModelConfig(params: { organizationId: string; userId: string; sessionId: string; configId: string | null; modelId?: string | null }): Promise<void>;
+
     archiveSession(params: { organizationId: string; sessionId: string; userId: string }): Promise<void>;
 
-    appendMessage(params: {
-        organizationId: string;
-        sessionId: string;
-        userId: string;
-        message: ChatMessageInsert;
-    }): Promise<ChatMessageRecord>;
+    appendMessage(params: { organizationId: string; sessionId: string; userId: string; message: ChatMessageInsert }): Promise<ChatMessageRecord>;
 
     listMessages(params: { organizationId: string; sessionId: string; userId: string; limit?: number }): Promise<ChatMessageRecord[]>;
 }

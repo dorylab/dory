@@ -1,5 +1,5 @@
 // db/schema/organizations.ts
-import { pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { integer, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import { newEntityId } from '@dory/shared/id';
 import { user } from '../auth-schema';
 
@@ -32,4 +32,14 @@ export const organizations = pgTable(
         // Ensure slug is globally unique
         uniqueIndex('organizations_slug_unique').on(table.slug),
     ],
+);
+
+// Desktop can install workspace resources for a cloud organization without a local organization row.
+export const demoInstallations = pgTable(
+    'demo_installations',
+    {
+        organizationId: text('organization_id').notNull(),
+        version: integer('version').notNull(),
+    },
+    table => [primaryKey({ columns: [table.organizationId, table.version] })],
 );

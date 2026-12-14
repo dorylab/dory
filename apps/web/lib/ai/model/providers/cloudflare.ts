@@ -1,5 +1,9 @@
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createAiGateway } from 'ai-gateway-provider';
+import { createOpenAI as createGatewayOpenAI } from 'ai-gateway-provider/providers/openai';
 import { createUnified } from 'ai-gateway-provider/providers/unified';
+import { normalizeGatewayBody } from '../cloudflare-compat';
+import { needsOpenAIResponses } from '../openai-responses';
 
 export type CloudflareGatewayOptions = {
     accountId?: string;
@@ -36,30 +40,19 @@ function parseGatewayUrl(baseURL?: string | null) {
     }
 }
 
-function resolveConfig(options: CloudflareGatewayOptions): CloudflareGatewayConfig {
+export function resolveCloudflareConfig(options: CloudflareGatewayOptions = {}): CloudflareGatewayConfig {
     const parsed = parseGatewayUrl(options.baseURL ?? process.env.DORY_AI_URL ?? null);
     const accountId =
         options.accountId ??
+        (options.baseURL ? parsed?.accountId : undefined) ??
         process.env.DORY_AI_CF_ACCOUNT_ID ??
         process.env.DORY_AI_CLOUDFLARE_ACCOUNT_ID ??
         parsed?.accountId ??
         '';
     const gateway =
-        options.gateway ??
-        process.env.DORY_AI_CF_GATEWAY ??
-        process.env.DORY_AI_CLOUDFLARE_GATEWAY ??
-        parsed?.gateway ??
-        '';
-    const token =
-        options.cfAigToken ??
-        options.apiKey ??
-        process.env.DORY_AI_CF_AIG_TOKEN ??
-        process.env.DORY_AI_API_KEY ??
-        '';
-    const defaultProvider =
-        options.defaultProvider ??
-        process.env.DORY_AI_CLOUDFLARE_DEFAULT_PROVIDER ??
-        'openai';
+        options.gateway ?? (options.baseURL ? parsed?.gateway : undefined) ?? process.env.DORY_AI_CF_GATEWAY ?? process.env.DORY_AI_CLOUDFLARE_GATEWAY ?? parsed?.gateway ?? '';
+    const token = options.cfAigToken ?? options.apiKey ?? process.env.DORY_AI_CF_AIG_TOKEN ?? process.env.DORY_AI_API_KEY ?? '';
+    const defaultProvider = options.defaultProvider ?? process.env.DORY_AI_CLOUDFLARE_DEFAULT_PROVIDER ?? 'openai';
 
     if (!accountId) {
         throw new Error('DORY_AI_CF_ACCOUNT_ID is required (or set DORY_AI_URL with /v1/{account}/{gateway}/compat)');
@@ -75,18 +68,38 @@ function resolveConfig(options: CloudflareGatewayOptions): CloudflareGatewayConf
 }
 
 export function createCloudflareGatewayProvider(options: CloudflareGatewayOptions = {}) {
-    const { accountId, gateway, token, defaultProvider } = resolveConfig(options);
+    const { accountId, gateway, token, defaultProvider } = resolveCloudflareConfig(options);
     const aiGateway = createAiGateway({
         accountId,
         gateway,
         apiKey: token,
     });
-    const unified = createUnified();
+    const unified = createUnified({ transformRequestBody: normalizeGatewayBody });
+    // Let AI Gateway supply upstream credentials and retain the configured gateway's billing and logs.
+    const openai = createGatewayOpenAI({ baseURL: 'https://api.openai.com/v1' });
 
     return {
         chatModel: (modelName: string) => {
             const normalized = modelName.includes('/') ? modelName : `${defaultProvider}/${modelName}`;
+            if (needsOpenAIResponses(normalized)) return aiGateway(openai.responses(normalized.slice('openai/'.length)));
             return aiGateway(unified(normalized));
         },
     };
+}
+
+/** Route unified catalog IDs through the gateway’s Workers AI endpoint using its existing run token. */
+export function cloudflareCatalogChatModel(model: string, options: CloudflareGatewayOptions = {}) {
+    const { accountId, gateway, token } = resolveCloudflareConfig(options);
+    return createOpenAICompatible({
+        name: 'cloudflare-catalog',
+        baseURL: 'https://gateway.ai.cloudflare.com/v1/' + encodeURIComponent(accountId) + '/' + encodeURIComponent(gateway) + '/compat',
+        headers: { 'cf-aig-authorization': 'Bearer ' + token },
+        includeUsage: true,
+        transformRequestBody: body => {
+            // Catalog models such as Kimi require their own sampling defaults.
+            const request = normalizeGatewayBody(body);
+            delete request.temperature;
+            return request;
+        },
+    }).chatModel('workers-ai/' + model);
 }

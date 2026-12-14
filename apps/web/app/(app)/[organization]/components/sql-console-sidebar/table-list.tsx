@@ -1,9 +1,10 @@
 'use client';
 
-import { Badge } from '@/registry/new-york-v4/ui/badge';
+import { ColumnTree, type FieldScope } from './column-tree';
 import { ScrollArea } from '@/registry/new-york-v4/ui/scroll-area';
 import { cn } from '@dory/web-utils';
-import { ChevronDown, ChevronRight, Loader2, Table } from 'lucide-react';
+import { ChevronDown, ChevronRight, Table } from 'lucide-react';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { TableContextMenu } from '@/components/table-context-menu/table-context-menu';
 import type { TableContextTarget } from '@/components/table-context-menu/types';
 import type { RenameTablePayload, SidebarTableItem, TableActionPayload, TableColumn } from './types';
@@ -11,6 +12,7 @@ import type { RenameTablePayload, SidebarTableItem, TableActionPayload, TableCol
 type TranslationFn = (key: string, values?: Record<string, string | number>) => string;
 
 type TableListProps = {
+    fieldScope?: Omit<FieldScope, 'table'>;
     tables: SidebarTableItem[];
     loading: boolean;
     activeDatabase: string;
@@ -31,6 +33,7 @@ type TableListProps = {
 };
 
 export function TableList({
+    fieldScope,
     tables,
     loading,
     activeDatabase,
@@ -72,10 +75,7 @@ export function TableList({
         <ScrollArea className="mt-1 min-h-0 w-[calc(100%+0.75rem)] min-w-0 flex-1 -mr-3 space-y-2">
             <div className="min-w-0 pr-3">
                 {loading ? (
-                    <div className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground" aria-live="polite">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        {t('Loading tables')}
-                    </div>
+                    <DelayedLoader className="px-2 py-1.5" label={t('Loading tables')} />
                 ) : tables.length === 0 ? (
                     <div className="px-2 py-1.5 text-xs text-muted-foreground" aria-live="polite">
                         {t('No matching tables found')}
@@ -112,7 +112,7 @@ export function TableList({
                                                     aria-label={`${isExpanded ? t('Collapse') : t('Expand')} ${table.value} ${t('Columns')}`}
                                                 >
                                                     {isLoading ? (
-                                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                                        <DelayedLoader variant="inline" className="h-3.5 w-3.5" />
                                                     ) : isExpanded ? (
                                                         <ChevronDown className="h-3.5 w-3.5" />
                                                     ) : (
@@ -138,24 +138,13 @@ export function TableList({
                                         </div>
 
                                         {isExpanded && !isLoading && columns.length > 0 ? (
-                                            <div className="mt-1 space-y-1">
+                                            <div className="ml-6 mb-1 min-w-0">
                                                 {columns.map(column => (
-                                                    <div
-                                                        key={`${table.key}:${column.columnName}`}
-                                                        className="ml-6 flex items-center gap-2 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-muted/30"
-                                                    >
-                                                        <div className="h-2 w-2 shrink-0 rounded-full bg-muted-foreground/40" />
-                                                        <span className="flex-1 truncate" title={column.columnName}>
-                                                            {column.columnName}
-                                                        </span>
-                                                        <Badge
-                                                            variant="outline"
-                                                            className="h-4 max-w-35 cursor-default justify-start truncate px-1 py-0 text-xs text-muted-foreground"
-                                                            title={column.columnType}
-                                                        >
-                                                            {column.columnType}
-                                                        </Badge>
-                                                    </div>
+                                                    <ColumnTree
+                                                        key={column.columnName}
+                                                        field={{ name: column.columnName, type: column.columnType || '—' }}
+                                                        scope={fieldScope ? { ...fieldScope, table: table.value } : undefined}
+                                                    />
                                                 ))}
                                             </div>
                                         ) : null}

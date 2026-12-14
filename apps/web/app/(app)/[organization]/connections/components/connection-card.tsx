@@ -1,5 +1,6 @@
 'use client';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { DataSourceCard } from '@/components/data-source/data-source-card';
 import { OverflowTooltip } from '@/components/overflow-tooltip';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
@@ -7,13 +8,15 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/registry/new-york-v4/ui/tooltip';
 import { ConnectionCheckStatus, ConnectionListItem } from '@dory/shared/types/connections';
-import { Copy, Edit2, EllipsisVertical, FolderOpen, Loader2, Server, Trash2, User } from 'lucide-react';
+import { BrainCircuit, Copy, Edit2, EllipsisVertical, FolderOpen, Server, Trash2, User } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useHasMounted } from '@/hooks/use-has-mounted';
 import { getConnectionLocationLabel } from '@/lib/connection/display';
 import { DatabaseTypeIcon, getDatabaseTypeMeta } from './database-type-icon';
 import { FileTypeIcon, getFileTypeLabel } from './file-type-icon';
 import { getConnectionEnvironmentOption } from '../constants';
+import { AddDataSourceToKnowledgeModelDialog } from '@/components/knowledge/add-data-source-dialog';
 
 type Props = {
     connectionItem: ConnectionListItem;
@@ -55,7 +58,9 @@ function getLocalFilesMeta(connection: ConnectionListItem['connection']) {
 
 export default function ConnectionCard({ connectionItem, id, connectLoading, errorMessage, onEdit, onConnect, onDuplicateRequest, onDeleteRequest }: Props) {
     const t = useTranslations('Connections');
+    const knowledgeT = useTranslations('Knowledge');
     const hasMounted = useHasMounted();
+    const [knowledgeDialogOpen, setKnowledgeDialogOpen] = useState(false);
 
     const connection = connectionItem.connection;
     const locationLabel = getConnectionLocationLabel(connection);
@@ -145,7 +150,7 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
                 <div className="flex h-9 w-9 items-center justify-center">
                     {connectLoading ? (
                         <div className="flex h-9 w-9 items-center justify-center text-xs text-muted-foreground">
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <DelayedLoader variant="inline" className="h-3.5 w-3.5" />
                         </div>
                     ) : (
                         statusIndicator
@@ -169,7 +174,7 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
                 </div>
             )}
 
-            <div className="grid min-h-6 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
+            <div className="grid min-h-6 grid-cols-[2.25rem_minmax(0,1fr)] items-center gap-x-1">
                 <Server className="mx-auto h-3.5 w-3.5 text-muted-foreground" />
                 <OverflowTooltip text={locationLabel} className="block min-w-0 max-w-full truncate text-sm text-muted-foreground" />
             </div>
@@ -215,6 +220,10 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" side="bottom" onClick={e => e.stopPropagation()}>
+                            <DropdownMenuItem onSelect={() => setKnowledgeDialogOpen(true)}>
+                                <BrainCircuit className="h-4 w-4" />
+                                {knowledgeT('AddToKnowledgeModel')}
+                            </DropdownMenuItem>
                             {!isLocalFiles ? (
                                 <DropdownMenuItem
                                     onClick={e => {
@@ -238,6 +247,7 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
                             </DropdownMenuItem>
                         </DropdownMenuContent>
                     </DropdownMenu>
+                    <AddDataSourceToKnowledgeModelDialog open={knowledgeDialogOpen} onOpenChange={setKnowledgeDialogOpen} connectionId={id} />
                 </div>
             </div>
         </DataSourceCard>

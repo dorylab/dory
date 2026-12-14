@@ -1,3 +1,5 @@
+import { notFound } from 'next/navigation';
+import { resolveOrganizationAccess } from '@/lib/server/authz';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import { Bot } from 'lucide-react';
@@ -62,9 +64,16 @@ export default async function AgentRunsPage({
         redirect('/sign-in');
     }
 
+    const access = await resolveOrganizationAccess(organizationId, userId);
+    if (!access?.isMember || !access.permissions.runHistory?.read) notFound();
     const db = await getDBService();
     const offset = (page - 1) * pageSize;
-    const [{ rows: works, total }, connections] = await Promise.all([db.works.listPage({ organizationId, userId, limit: pageSize, offset }), db.connections.list(organizationId)]);
+    const [{ rows: works, total }, connections] = await Promise.all([
+        db.works.listPage({ organizationId, userId, limit: pageSize, offset }),
+        access.permissions.connection.read
+            ? db.connections.list(organizationId).then(rows => rows.filter(r => !access.sourceScope || access.sourceScope.read.includes(r.connection.id)))
+            : [],
+    ]);
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
     if (page > totalPages) {
         redirect(pageHref(organization, totalPages, pageSize));
@@ -117,7 +126,7 @@ export default async function AgentRunsPage({
     });
 
     return (
-        <div className="bg-n8 h-screen overflow-auto">
+        <div className="min-h-full bg-n8">
             <main className="container mx-auto flex flex-col gap-6 px-12 pt-4 pb-12 lg:px-12 lg:pb-12 xl:px-8 xl:pb-8 2xl:px-4 2xl:pb-4">
                 <header className="mb-0 flex items-center justify-between gap-4">
                     <div>

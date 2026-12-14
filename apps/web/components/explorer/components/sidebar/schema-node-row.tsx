@@ -1,9 +1,10 @@
 'use client';
 
-import { ChevronDown, ChevronRight, Layers, Loader2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Layers } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { cn } from '@dory/web-utils';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import type { RenameTableTarget, TableContextTarget } from '@/components/table-context-menu/types';
 import { ObjectGroup } from './object-group';
 import { DEFAULT_GROUP_STATE } from './types';
@@ -78,7 +79,7 @@ export function SchemaNodeRow({
                     aria-label={`${isExpanded ? t('Collapse') : t('Expand')} ${schema.label}`}
                 >
                     {isExpanded && isLoading ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <DelayedLoader variant="inline" className="h-3.5 w-3.5" />
                     ) : isExpanded ? (
                         <ChevronDown className="h-3.5 w-3.5" />
                     ) : (

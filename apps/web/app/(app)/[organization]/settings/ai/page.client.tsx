@@ -1,13 +1,15 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
+import { WorkModelSettings } from './work-model-settings';
+import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import Image from 'next/image';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { Bot, Check, CircleCheck, CircleHelp, Copy, Cpu, ExternalLink, FlaskConical, KeyRound, Loader2, LockKeyhole, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { Bot, Check, CircleCheck, CircleHelp, Copy, Cpu, ExternalLink, FlaskConical, KeyRound, LockKeyhole, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { CopyButton } from '@/components/@dory/ui/copy-button';
 import { Alert, AlertDescription } from '@/registry/new-york-v4/ui/alert';
 import {
@@ -161,12 +163,13 @@ async function createOrganizationProvider(input: ProviderFormInput): Promise<AiP
     return parseAppResponse<AiProvidersPayload>(response);
 }
 
-async function testOrganizationProvider(input: ProviderFormInput): Promise<{ ok: true }> {
+async function testOrganizationProvider(input: ProviderFormInput & { providerId?: string }): Promise<{ ok: true }> {
     const response = await fetch('/api/organization/ai-providers/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({
+            providerId: input.providerId,
             provider: input.provider,
             model: input.model,
             baseUrl: input.baseUrl || null,
@@ -255,7 +258,7 @@ function DefaultModelFieldLabel({ label, hint }: { label: string; hint: string }
 }
 
 function normalizeProvider(value: string | null | undefined): AiProvider {
-    return isAiProviderAvailable(value as AiProvider) ? (value as AiProvider) : 'openai';
+    return value && isAiProviderAvailable(value) ? value : 'openai';
 }
 
 function createDefaultForm(): ProviderFormInput {
@@ -275,6 +278,9 @@ function ProviderStatusBadges({ row, t }: { row: AiProviderRow; t: ReturnType<ty
                 <Badge variant="outline" className="text-muted-foreground">
                     {t('Badges.MissingConfig')}
                 </Badge>
+            ) : null}
+            {row.source === 'organization' && isAiProviderAvailable(row.provider) && !isAiProviderModelAllowed(row.provider, row.model) ? (
+                <Badge variant="outline">{t('Fields.LegacyModel')}</Badge>
             ) : null}
             {row.status === 'disabled' ? <Badge variant="outline">{t('Badges.Disabled')}</Badge> : null}
         </>
@@ -755,10 +761,10 @@ function LocalAiProviderSection({
 
 export type AISettingsPageClientProps = {
     initialRuntime?: string | null;
-    onOpenBillingSettings?: () => void;
 };
 
-export default function AISettingsPageClient({ initialRuntime = null, onOpenBillingSettings }: AISettingsPageClientProps) {
+export default function AISettingsPageClient({ initialRuntime = null }: AISettingsPageClientProps) {
+    const router = useRouter();
     const params = useParams<{ organization: string }>();
     const organizationSlug = params.organization;
     const t = useTranslations('OrganizationSettings.Ai');
@@ -794,24 +800,14 @@ export default function AISettingsPageClient({ initialRuntime = null, onOpenBill
     }, [formMode, providers]);
     const formProvider = form.provider;
     const modelIsManual = isAiProviderModelManual(formProvider);
-    const modelOptions = getAiProviderModelOptions(formProvider);
+    const recommendedModels = getAiProviderModelOptions(formProvider);
+    const savedModel = editingProvider?.provider === formProvider ? editingProvider.model : undefined;
+    const modelOptions = savedModel && !isAiProviderModelAllowed(formProvider, savedModel)
+        ? [...recommendedModels, { value: savedModel, label: `${savedModel} · ${t('Fields.LegacyModel')}` }]
+        : recommendedModels;
     const formProviderLabel = AI_PROVIDER_OPTIONS.find(option => option.value === formProvider)?.label ?? formProvider;
     const baseUrlPlaceholder = getDefaultAiProviderBaseUrl(formProvider) || 'https://api.example.com/v1';
     const formIsSaving = false;
-
-    useEffect(() => {
-        if (formMode?.type !== 'edit' || !editingProvider) return;
-        const provider = normalizeProvider(editingProvider.provider);
-        setForm({
-            provider,
-            model:
-                editingProvider.model && (isAiProviderModelManual(provider) || isAiProviderModelAllowed(provider, editingProvider.model))
-                    ? editingProvider.model
-                    : getDefaultAiProviderModel(provider),
-            baseUrl: editingProvider.baseUrl ?? getDefaultAiProviderBaseUrl(provider),
-            apiKey: '',
-        });
-    }, [editingProvider, formMode]);
 
     const createMutation = useMutation({
         mutationFn: createOrganizationProvider,
@@ -919,6 +915,22 @@ export default function AISettingsPageClient({ initialRuntime = null, onOpenBill
         });
     }
 
+    function updateModel(model: string) {
+        setForm(current => {
+            let baseUrl = current.baseUrl;
+            if (current.provider === 'meta') {
+                const legacyUrl = 'https://api.llama.com/compat/v1';
+                const officialUrl = getDefaultAiProviderBaseUrl('meta');
+                if (baseUrl.replace(/\/+$/, '') === legacyUrl && isAiProviderModelAllowed('meta', model)) {
+                    baseUrl = officialUrl;
+                } else if (baseUrl === officialUrl && model === savedModel && editingProvider?.baseUrl?.replace(/\/+$/, '') === legacyUrl) {
+                    baseUrl = editingProvider.baseUrl;
+                }
+            }
+            return { ...current, model, baseUrl };
+        });
+    }
+
     async function enableLocalAgent(agent: LocalAiAgentStatus) {
         if (!isLocalAiAgentProvider(agent.id)) return;
         const bridge = localAiStatus?.bridges?.find(candidate => candidate.provider === agent.id && candidate.online) ?? null;
@@ -970,16 +982,16 @@ export default function AISettingsPageClient({ initialRuntime = null, onOpenBill
         setFormMode({ type: 'edit', providerId: row.id });
         setForm({
             provider,
-            model: row.model && (isAiProviderModelManual(provider) || isAiProviderModelAllowed(provider, row.model)) ? row.model : getDefaultAiProviderModel(provider),
-            baseUrl: row.baseUrl ?? getDefaultAiProviderBaseUrl(provider),
+            model: row.model,
+            baseUrl: row.baseUrl ?? '',
             apiKey: '',
         });
     }
 
     function saveForm() {
-        if (formMode?.type === 'edit' && editingProvider) {
+        if (formMode?.type === 'edit') {
             patchMutation.mutate({
-                providerId: editingProvider.id,
+                providerId: formMode.providerId,
                 body: {
                     action: 'update',
                     provider: form.provider,
@@ -1001,6 +1013,7 @@ export default function AISettingsPageClient({ initialRuntime = null, onOpenBill
 
     function testForm() {
         testMutation.mutate({
+            providerId: editingProvider?.id,
             provider: form.provider,
             model: form.model.trim(),
             baseUrl: form.baseUrl.trim(),
@@ -1066,11 +1079,7 @@ export default function AISettingsPageClient({ initialRuntime = null, onOpenBill
 
     function openUpgrade() {
         if (upgradeTarget === 'pro') {
-            if (onOpenBillingSettings) {
-                onOpenBillingSettings();
-                return;
-            }
-            window.location.assign(`/${organizationSlug}/settings/billing`);
+            router.push(`/${organizationSlug}/settings/billing`);
             return;
         }
 
@@ -1169,6 +1178,8 @@ export default function AISettingsPageClient({ initialRuntime = null, onOpenBill
                         t={t}
                     />
                 )}
+
+                {canManageAiSettings && <WorkModelSettings organization={organizationSlug} />}
 
                 <LocalAiProviderSection
                     localAiStatus={localAiStatus}
@@ -1274,13 +1285,13 @@ export default function AISettingsPageClient({ initialRuntime = null, onOpenBill
                                     <Input
                                         value={form.model}
                                         onChange={event => setForm(current => ({ ...current, model: event.target.value }))}
-                                        placeholder="gpt-5.4-mini / anthropic/claude-sonnet-4 / your-model-id"
+                                        placeholder={form.provider === 'openai-compatible' ? recommendedModels.map(option => option.value).join(' / ') : t('Fields.ModelIdPlaceholder')}
                                         disabled={!canManageProviders || isFormBusy}
                                         className="pl-9"
                                     />
                                 </div>
                             ) : (
-                                <Select value={form.model} onValueChange={value => setForm(current => ({ ...current, model: value }))} disabled={!canManageProviders || isFormBusy}>
+                                <Select value={form.model} onValueChange={updateModel} disabled={!canManageProviders || isFormBusy}>
                                     <SelectTrigger className="w-full">
                                         <ProviderOptionLabel provider={form.provider} label={modelOptions.find(option => option.value === form.model)?.label ?? form.model} />
                                     </SelectTrigger>
@@ -1315,7 +1326,7 @@ export default function AISettingsPageClient({ initialRuntime = null, onOpenBill
 
                     <DialogFooter className="sm:justify-between">
                         <Button variant="outline" onClick={testForm} disabled={!canManageProviders || isFormBusy}>
-                            {isTestingProvider ? <Loader2 className="size-4 animate-spin" /> : <FlaskConical className="size-4" />}
+                            {isTestingProvider ? <DelayedLoader variant="inline" /> : <FlaskConical className="size-4" />}
                             {isTestingProvider ? t('Testing') : t('Actions.TestProvider')}
                         </Button>
                         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -1323,7 +1334,7 @@ export default function AISettingsPageClient({ initialRuntime = null, onOpenBill
                                 {t('Actions.Cancel')}
                             </Button>
                             <Button onClick={saveForm} disabled={!canManageProviders || isFormBusy}>
-                                {isSaving ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />}
+                                {isSaving ? <DelayedLoader variant="inline" /> : <KeyRound className="size-4" />}
                                 {isSaving ? t('Saving') : formMode?.type === 'edit' ? t('Actions.SaveChanges') : t('Actions.AddProvider')}
                             </Button>
                         </div>
@@ -1401,7 +1412,7 @@ export default function AISettingsPageClient({ initialRuntime = null, onOpenBill
                             }}
                             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                         >
-                            {deleteMutation.isPending ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                            {deleteMutation.isPending ? <DelayedLoader variant="inline" /> : <Trash2 className="size-4" />}
                             {deleteMutation.isPending ? t('Deleting') : t('Actions.Delete')}
                         </AlertDialogAction>
                     </AlertDialogFooter>

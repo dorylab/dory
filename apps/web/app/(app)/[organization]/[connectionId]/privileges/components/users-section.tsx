@@ -12,8 +12,9 @@ import {
     TableHeader,
     TableRow,
 } from '@/registry/new-york-v4/ui/table';
-import { Loader2, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 function renderRoleTags(roles: string[] | undefined, emptyLabel: string) {
     if (!roles || roles.length === 0) return <span className="text-muted-foreground">{emptyLabel}</span>;
@@ -51,9 +52,7 @@ export function UsersSection({ isBusy, isLoading, users, onCreate, onEdit, onDel
             </CardHeader>
             <CardContent className="flex-1 overflow-auto">
                 {isLoading ? (
-                    <div className="flex h-full items-center justify-center text-muted-foreground">
-                        <Loader2 className="mr-2 size-4 animate-spin" /> {t('Users.Loading')}
-                    </div>
+                    <DelayedLoader className="h-full" label={t('Users.Loading')} />
                 ) : hasUsers ? (
                     <Table>
                         <TableHeader>

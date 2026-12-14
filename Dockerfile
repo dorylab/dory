@@ -45,11 +45,6 @@ COPY . .
 
 # Build application and bootstrap script
 RUN yarn run build \
- && cd apps/web \
- && mkdir -p dist-scripts \
- && bun build scripts/bootstrap.ts --target=node --format=esm --outfile=dist-scripts/bootstrap.mjs \
- && cd /app \
- && cp -rn node_modules/@electric-sql/pglite/dist/. apps/web/dist-scripts/ \
  && rm -f apps/web/.next/standalone/.env apps/web/.next/standalone/.env.local \
  && rm -rf \
     apps/web/.next/standalone/apps/web/__registry__ \
@@ -98,7 +93,7 @@ WORKDIR /app
 
 COPY --from=installer --chown=node:node /app/apps/web/.next/standalone ./
 COPY --from=installer --chown=node:node /app/apps/web/public ./apps/web/public
-COPY --from=installer --chown=node:node /app/apps/web/dist-scripts ./dist-scripts
+COPY --from=installer --chown=node:node /app/apps/web/dist-scripts/bootstrap.mjs ./dist-scripts/bootstrap.mjs
 COPY --from=installer --chown=node:node /app/apps/web/.next/static ./apps/web/.next/static
 COPY --from=installer --chown=node:node /app/packages/database/src/postgres/migrations ./postgres-migrations
 

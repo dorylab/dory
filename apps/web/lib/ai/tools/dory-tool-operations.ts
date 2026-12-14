@@ -1,4 +1,8 @@
+import { collectSerializableDataPage } from '@dory/data-plane';
+import { inferColumnFields, isSampledColumn, sampleLimit } from '@/lib/connection/column-fields';
+import { currentSourceScope } from '@/lib/server/authz/source-access';
 import { randomUUID } from 'node:crypto';
+import { buildSqlFallbackName } from '@dory/shared/utils/sql-name';
 
 import { getDBService } from '@dory/database';
 import { buildResultAutoChartProfile } from '@dory/analysis/core/result-chart-profile';
@@ -46,6 +50,8 @@ export const MAX_DORY_TOOL_RESULT_ROWS = 100;
 export const MAX_TABLE_PREVIEW_ROWS = 1000;
 
 export type DoryToolOperationContext = {
+    knowledgeAccess?: import('@/lib/server/knowledge-access').KnowledgeAccess;
+    req?: import('next/server').NextRequest;
     organizationId: string;
     userId: string;
     currentConnectionId?: string | null;
@@ -185,7 +191,8 @@ function getConnectionEngine(value?: string | null): DatabaseSummaryEngine {
 
 export async function listConnectionsOperation(context: DoryToolOperationContext) {
     const db = await getDBService();
-    const records = withCredentiallessDefaultIdentities(await db.connections.list(context.organizationId));
+    const [connections, scope] = await Promise.all([db.connections.list(context.organizationId), currentSourceScope(db, context.organizationId, context.userId)]);
+    const records = withCredentiallessDefaultIdentities(scope ? connections.filter(c => scope.read.includes(c.connection.id)) : connections);
     return {
         connections: records.map(item => ({
             id: item.connection.id,
@@ -223,6 +230,22 @@ export async function describeTableOperation(
 ) {
     const { entry } = await getConnectionEntry(context, input.connectionId, input.identityId);
     return withDoryToolSqlAudit(context, input, metadataAuditSource(context), async () => ({ columns: await entry.instance.describeTable(input.database, input.table) }));
+}
+
+export async function describeColumnFieldsOperation(
+    context: DoryToolOperationContext,
+    input: { connectionId: string; database: string; table: string; column: string; identityId?: string },
+) {
+    const { entry } = await getConnectionEntry(context, input.connectionId, input.identityId);
+    const { database, table, column } = input;
+    return withDoryToolSqlAudit(context, input, metadataAuditSource(context), async () => {
+        const columns = await entry.instance.describeTable(database, table);
+        const target = columns.find(c => c.columnName === column);
+        if (!target || !isSampledColumn(target.columnType ?? '') || !column.trim() || column !== column.trim()) throw new Error('Invalid sample column');
+        const result = await entry.instance.readTable({ database, table, columns: [column], options: { limit: sampleLimit, offset: 0, countMode: 'none' } });
+        const page = await collectSerializableDataPage(result.stream, sampleLimit);
+        return inferColumnFields(page.rows.map(row => row[column]));
+    });
 }
 
 export async function getDatabaseSummaryOperation(
@@ -543,7 +566,8 @@ export async function runReadonlySqlOperation(
             setIndex: index,
             sqlText: statement,
             sqlOp: statement.trim().split(/\s+/)[0]?.toUpperCase() ?? 'SQL',
-            title: statement.trim().slice(0, 80),
+            title: buildSqlFallbackName(statement, context.locale),
+            namingSource: 'rule',
             columns: result.columns ?? null,
             rowCount: result.rowCount ?? rows.length,
             limited: rows.length < (result.rows?.length ?? rows.length) || (result.limited ?? false),
@@ -658,6 +682,9 @@ export async function runAnalysisOperation(
                     trigger: input.trigger as AnalysisTrigger,
                 },
                 connection: entry.instance,
+                req: context.req,
+                knowledgeAccess: context.knowledgeAccess,
+                driverType: entry.instance.config.type,
                 connectionId,
                 tabId: input.tabId ?? null,
                 locale: context.locale ?? routing.defaultLocale,

@@ -10,8 +10,8 @@ import { Card, CardContent } from '@/registry/new-york-v4/ui/card';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Label } from '@/registry/new-york-v4/ui/label';
 import { IconBrandGithub } from '@tabler/icons-react';
-import { Loader2 } from 'lucide-react';
 import { authClient, signInViaGithub, signInViaGoogle } from '@/lib/auth-client';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { InputPassword } from '@/components/originui/input-password';
 import { authFetch } from '@/lib/client/auth-fetch';
 import { useTranslations } from 'next-intl';
@@ -168,7 +168,7 @@ export function SignInForm({
             }
 
             router.refresh();
-            router.push(`/${payload.organizationSlug}/connections`);
+            router.push(callbackURL && callbackURL !== '/' ? callbackURL : `/${payload.organizationSlug}`);
         } catch (nextError) {
             setErr(nextError instanceof Error ? nextError.message : t('SignIn.Guest.StartFailed'));
         } finally {
@@ -195,7 +195,7 @@ export function SignInForm({
             }
 
             const organizationSlug = typeof payload?.organizationSlug === 'string' ? payload.organizationSlug : null;
-            const destination = callbackURL && callbackURL !== '/' ? callbackURL : organizationSlug ? `/${organizationSlug}/connections` : '/';
+            const destination = callbackURL && callbackURL !== '/' ? callbackURL : organizationSlug ? `/${organizationSlug}` : '/';
 
             posthog.capture('user_signed_in', { method: 'demo' });
             router.refresh();
@@ -323,7 +323,7 @@ export function SignInForm({
                                     >
                                         {demoActionLoading ? (
                                             <>
-                                                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                                                <DelayedLoader variant="inline" className="h-4 w-4" aria-hidden="true" />
                                                 <span>{t('SignIn.Submitting')}</span>
                                             </>
                                         ) : (
@@ -355,16 +355,16 @@ export function SignInForm({
                                                     className="text-foreground inline-flex min-h-5 items-center justify-center gap-1.5 align-middle leading-none cursor-pointer underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline disabled:opacity-70"
                                                     disabled={guestActionLoading}
                                                     aria-busy={guestActionLoading}
-                                                onClick={() => {
-                                                    void onGuestContinue();
-                                                }}
-                                                data-testid="guest-sign-in"
+                                                    onClick={() => {
+                                                        void onGuestContinue();
+                                                    }}
+                                                    data-testid="guest-sign-in"
                                                 >
                                                     {guestActionLoading ? (
                                                         <>
-                                                            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                                                            <DelayedLoader variant="inline" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                                                             <span>{t('SignIn.Guest.Starting')}</span>
-                                                </>
+                                                        </>
                                                     ) : (
                                                         t(resumeAnonymousSession ? 'SignIn.Guest.ResumeAction' : 'SignIn.Guest.Link')
                                                     )}

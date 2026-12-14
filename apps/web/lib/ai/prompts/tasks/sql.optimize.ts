@@ -18,6 +18,7 @@ ${languageLine}
 
 Constraints (must follow):
 - Keep results equivalent: rows/aggregations/order must not change
+- For a direct aggregate over one table without redundant computation, keep the original SQL. Adding predicates or index hints can change results.
 - Make only small necessary changes; avoid major rewrites
 - Do not introduce non-existent tables/columns/indexes, do not add EXPLAIN/ANALYZE, do not generate DML (INSERT/UPDATE/DELETE)
 - Prefer reducing full scans, repeated subqueries, and unnecessary computation; consolidate reusable filters

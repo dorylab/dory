@@ -32,6 +32,10 @@ test('anonymous ownership policies cover every ownership-scoped schema table exa
 
     assert.deepEqual(duplicateTables, []);
     assert.deepEqual(policyTables, ownershipScopedTables);
+    for (const policy of policies) {
+        if (policy.strategy === 'migrate') assert.ok(policy.migrationId, policy.table);
+        else assert.ok(policy.reason?.trim(), policy.table);
+    }
 });
 
 test('anonymous ownership registry keeps audit and ai usage tables explicit no-migrate', () => {
@@ -48,10 +52,10 @@ test('anonymous ownership migrations only cover business resources', () => {
 
     assert.deepEqual(
         [...migrationTableSet].sort(),
-        ['aiSchemaCache', 'chatMessages', 'chatSessionState', 'chatSessions', 'connectionIdentities', 'connections', 'savedQueries', 'savedQueryFolders', 'syncOperations', 'tabs'],
+        ['chatMessages', 'chatSessionState', 'chatSessions', 'connectionIdentities', 'connections', 'savedQueries', 'savedQueryCollections', 'savedQueryFolders', 'syncOperations', 'tabs'],
     );
     assert.deepEqual(
         [...noMigrateTableSet].sort(),
-        ['account', 'aiUsageEvents', 'aiUsageTraces', 'invitation', 'organizationMembers', 'queryAudit', 'session'],
+        ['account', 'aiUsageEvents', 'aiUsageTraces', 'demoInstallations', 'invitation', 'organizationMembers', 'organizationRole', 'queryAudit', 'querySaveRequests', 'session'],
     );
 });

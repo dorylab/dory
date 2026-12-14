@@ -110,33 +110,6 @@ replace_file_with_relative_symlink() {
   ln -s "${relative_source}" "${target_path}"
 }
 
-dedupe_pglite_asset_copies() {
-  local pglite_dist_dir="${OUT_DIR}/node_modules/@electric-sql/pglite/dist"
-
-  if [[ ! -d "${pglite_dist_dir}" ]]; then
-    return
-  fi
-
-  for asset_name in pglite.data pglite.wasm initdb.wasm; do
-    replace_file_with_relative_symlink "${OUT_WEB_DIR}/dist-scripts/${asset_name}" "${pglite_dist_dir}/${asset_name}"
-  done
-
-  if [[ -d "${OUT_WEB_NEXT_NODE_MODULES_DIR}" ]]; then
-    while IFS= read -r -d '' traced_pglite_asset; do
-      replace_file_with_relative_symlink "${traced_pglite_asset}" "${pglite_dist_dir}/$(basename "${traced_pglite_asset}")"
-    done < <(find "${OUT_WEB_NEXT_NODE_MODULES_DIR}/@electric-sql" \( -path '*/pglite-*/dist/pglite.data' -o -path '*/pglite-*/dist/pglite.wasm' \) -print0 2>/dev/null)
-  fi
-
-  if [[ -d "${OUT_WEB_DIR}/.next/static/media" ]]; then
-    while IFS= read -r -d '' static_pglite_asset; do
-      case "${static_pglite_asset}" in
-        *.data) replace_file_with_relative_symlink "${static_pglite_asset}" "${pglite_dist_dir}/pglite.data" ;;
-        *.wasm) replace_file_with_relative_symlink "${static_pglite_asset}" "${pglite_dist_dir}/pglite.wasm" ;;
-      esac
-    done < <(find "${OUT_WEB_DIR}/.next/static/media" -type f \( -name 'pglite.*.data' -o -name 'pglite.*.wasm' \) -print0)
-  fi
-}
-
 dedupe_traced_native_binary_copies() {
   if [[ ! -d "${OUT_WEB_NEXT_NODE_MODULES_DIR}" ]]; then
     return
@@ -154,14 +127,19 @@ dedupe_traced_native_binary_copies() {
   fi
 
   local target_arch="${DORY_BUILD_ARCH:-$(uname -m)}"
-  local snowflake_arch
+  local node_arch
   case "${target_arch}" in
-    arm64|aarch64) snowflake_arch="arm64" ;;
-    x64|x86_64|amd64) snowflake_arch="x64" ;;
+    arm64|aarch64) node_arch="arm64" ;;
+    x64|x86_64|amd64) node_arch="x64" ;;
     *) return ;;
   esac
 
-  local snowflake_binary_name="sf_mini_core_0.0.1.darwin-${snowflake_arch}.node"
+  local root_duckdb_library="${OUT_DIR}/node_modules/@duckdb/node-bindings-darwin-${node_arch}/libduckdb.dylib"
+  while IFS= read -r -d '' traced_duckdb_library; do
+    replace_file_with_relative_symlink "${traced_duckdb_library}" "${root_duckdb_library}"
+  done < <(find "${OUT_WEB_NEXT_NODE_MODULES_DIR}" -type f -name libduckdb.dylib -print0)
+
+  local snowflake_binary_name="sf_mini_core_0.0.1.darwin-${node_arch}.node"
   local root_snowflake_binary="${OUT_DIR}/node_modules/snowflake-sdk/dist/lib/minicore/binaries/${snowflake_binary_name}"
   if [[ -f "${root_snowflake_binary}" ]]; then
     while IFS= read -r -d '' traced_snowflake_binary; do
@@ -215,8 +193,9 @@ strip_macho_native_binaries() {
     fi
 
     case "${native_file#${OUT_DIR}/}" in
-      node_modules/@duckdb/node-bindings-darwin-*/libduckdb.dylib)
-        echo "Skipping strip for DuckDB dylib: ${native_file#${OUT_DIR}/}"
+      node_modules/@duckdb/node-bindings-darwin-*/libduckdb.dylib|*/snowflake-sdk*/dist/lib/minicore/binaries/*.darwin-*.node)
+        # Stripping the signed Snowflake addon invalidates its vendor signature.
+        echo "Keeping native binary intact: ${native_file#${OUT_DIR}/}"
         continue
         ;;
     esac
@@ -252,10 +231,10 @@ cp -f "${WEB_DIR}/package.json" "${OUT_WEB_DIR}/package.json"
 
 # Optional .env files
 if [[ -f "${STANDALONE_WEB_SRC}/.env" ]]; then
-  cp -f "${STANDALONE_WEB_SRC}/.env" "${OUT_WEB_DIR}/.env"
+  node "${SCRIPT_DIR}/copy-desktop-env.mjs" "${STANDALONE_WEB_SRC}/.env" "${OUT_WEB_DIR}/.env"
 fi
 if [[ -f "${STANDALONE_WEB_SRC}/.env.local" ]]; then
-  cp -f "${STANDALONE_WEB_SRC}/.env.local" "${OUT_WEB_DIR}/.env.local"
+  node "${SCRIPT_DIR}/copy-desktop-env.mjs" "${STANDALONE_WEB_SRC}/.env.local" "${OUT_WEB_DIR}/.env.local"
 fi
 
 # 3) apps/web/.next
@@ -278,16 +257,21 @@ if [[ -d "${WEB_DIR}/public" ]]; then
   copy_public_assets_to_standalone "${WEB_DIR}/public" "${OUT_WEB_DIR}/public"
 fi
 
-# 5) apps/web/dist-scripts (if exists)
-if [[ -d "${WEB_DIR}/dist-scripts" ]]; then
-  cp -a "${WEB_DIR}/dist-scripts" "${OUT_WEB_DIR}/dist-scripts"
-fi
+# The bootstrap resolves both PGlite engines and their WASM from node_modules.
+mkdir -p "${OUT_WEB_DIR}/dist-scripts"
+cp "${WEB_DIR}/dist-scripts/bootstrap.mjs" "${OUT_WEB_DIR}/dist-scripts/bootstrap.mjs"
 
 if [[ -d "${ROOT_DIR}/node_modules/@duckdb" ]]; then
   echo "Overlaying full DuckDB native packages into standalone output..."
   while IFS= read -r -d '' duckdb_package_dir; do
     copy_node_package_to_standalone "@duckdb/$(basename "${duckdb_package_dir}")"
   done < <(find "${ROOT_DIR}/node_modules/@duckdb" -mindepth 1 -maxdepth 1 -type d -print0)
+fi
+
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  duckdb_library="${OUT_DIR}/node_modules/@duckdb/node-bindings-darwin-$(node -p 'process.arch')/libduckdb.dylib"
+  bash "${SCRIPT_DIR}/build-macos-duckdb.sh" "${duckdb_library}"
+  rm -f "${OUT_WEB_DIR}/public/resources/duckdb/excel.duckdb_extension" "${OUT_WEB_DIR}/public/resources/duckdb/manifest.json"
 fi
 
 copy_node_package_to_standalone "libpg-query"
@@ -384,7 +368,6 @@ fi
 
 rm -rf "${OUT_DIR}/node_modules/dory"
 
-dedupe_pglite_asset_copies
 dedupe_traced_native_binary_copies
 dedupe_traced_shiki_package_copies
 

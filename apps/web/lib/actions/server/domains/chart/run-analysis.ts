@@ -1,3 +1,4 @@
+import { actionKnowledgeScope } from '@/lib/server/workbench-knowledge';
 import { z } from 'zod';
 import { runAnalysisOperation } from '@/lib/ai/tools/dory-tool-operations';
 import { defineWebAction } from '../../define-web-action';
@@ -29,5 +30,6 @@ export const chartRunAnalysisAction = defineWebAction({
         title: 'Run Dory analysis',
         description: 'Run a Dory analysis insight for a SQL result context.',
     },
-    handler: (ctx, input) => runAnalysisOperation(actionOperationContext(ctx, actorAuditSource(ctx, 'ai_analysis')), input),
+    handler: (ctx, input) =>
+        runAnalysisOperation({ ...actionOperationContext(ctx, actorAuditSource(ctx, 'ai_analysis')), req: ctx.services.req, knowledgeAccess: actionKnowledgeScope(ctx) }, input),
 });

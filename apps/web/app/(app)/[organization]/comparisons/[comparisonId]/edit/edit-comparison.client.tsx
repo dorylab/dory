@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Loader2, Pencil } from 'lucide-react';
+import { ArrowLeft, Pencil } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
@@ -10,6 +10,7 @@ import type { ComparisonClient } from '@/lib/comparison/client-types';
 import { executeActionClient } from '@/lib/actions/client';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/registry/new-york-v4/ui/card';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { ComparisonForm } from '../../components/comparison-form';
 
 export function EditComparisonClient({ organization, comparisonId }: { organization: string; comparisonId: string }) {
@@ -21,12 +22,7 @@ export function EditComparisonClient({ organization, comparisonId }: { organizat
     });
 
     if (comparisonQuery.isLoading || !comparisonQuery.data) {
-        return (
-            <div className="flex h-screen items-center justify-center text-muted-foreground">
-                <Loader2 className="mr-2 animate-spin" />
-                {t('Loading')}
-            </div>
-        );
+        return <DelayedLoader variant="skeleton" className="p-4" label={t('Loading')} />;
     }
 
     const comparison = comparisonQuery.data;

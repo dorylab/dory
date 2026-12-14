@@ -1,23 +1,25 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { Loader2, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { cn } from '@dory/web-utils';
 import { Textarea } from '@/registry/new-york-v4/ui/textarea';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 type InlineAskOverlayProps = {
     open: boolean;
     promptDraft: string;
     isGenerating: boolean;
+    clarification?: string;
     errorMessage?: string | null;
     onPromptChange: (value: string) => void;
     onSubmit: () => void;
     onCancel: () => void;
 };
 
-export function InlineAskOverlay({ open, promptDraft, isGenerating, errorMessage, onPromptChange, onSubmit, onCancel }: InlineAskOverlayProps) {
+export function InlineAskOverlay({ open, promptDraft, isGenerating, clarification, errorMessage, onPromptChange, onSubmit, onCancel }: InlineAskOverlayProps) {
     const t = useTranslations('SqlConsole');
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     const promptDraftLengthRef = useRef(promptDraft.length);
@@ -78,12 +80,17 @@ export function InlineAskOverlay({ open, promptDraft, isGenerating, errorMessage
                     {isGenerating ? (
                         <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
                             <span className="inline-flex items-center gap-2">
-                                <Loader2 className="h-4 w-4 animate-spin" />
+                                <DelayedLoader variant="inline" className="h-4 w-4" />
                                 {t('InlineAsk.Generating')}
                             </span>
                         </div>
                     ) : null}
 
+                    {clarification && (
+                        <p role="status" className="mt-4 text-sm text-muted-foreground">
+                            {clarification}
+                        </p>
+                    )}
                     {errorMessage ? <div className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{errorMessage}</div> : null}
                 </div>
             </div>

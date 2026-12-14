@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -7,6 +7,7 @@ import test from 'node:test';
 import { eq, sql } from 'drizzle-orm';
 
 import {
+    ChatAttachmentStore,
     AgentRunArtifactStore,
     ComparisonArtifactStore,
     ExportRunArtifactStore,
@@ -52,6 +53,7 @@ const db = await getClient();
 const objectStore = new FilesystemObjectStore(artifactDir);
 const artifacts: DoryArtifactStore = {
     objectStore,
+    chatAttachments: new ChatAttachmentStore(objectStore, ''),
     resultSets: new ResultSetArtifactStore(objectStore, ''),
     agentRuns: new AgentRunArtifactStore(objectStore, ''),
     comparisons: new ComparisonArtifactStore(objectStore, ''),
@@ -98,6 +100,7 @@ async function initSchema() {
         )
     `);
     await db.execute(sql`CREATE TABLE "works" ("work_id" text PRIMARY KEY, "title" text NOT NULL)`);
+    await db.execute(sql`CREATE TABLE "work_query_sessions" ("work_id" text NOT NULL, "session_id" text NOT NULL, "database" text)`);
     await db.execute(sql`
         CREATE TABLE "query_runs" (
             "id" text PRIMARY KEY NOT NULL,
@@ -136,6 +139,7 @@ async function initSchema() {
             "source_query_run_id" text,
             "comparison_id" text,
             "comparison_run_id" text,
+            "attachment_source" jsonb,
             "source_type" text NOT NULL,
             "kind" text NOT NULL,
             "status" text NOT NULL,
@@ -185,6 +189,8 @@ async function initSchema() {
             "organization_id" text NOT NULL,
             "type" text NOT NULL,
             "title" text NOT NULL,
+            "naming_source" text NOT NULL DEFAULT 'manual',
+            "naming_request_id" text,
             "status" text NOT NULL DEFAULT 'ready',
             "resource_id" text NOT NULL,
             "parent_artifact_id" text,
@@ -213,6 +219,10 @@ async function initSchema() {
             "work_id" text NOT NULL,
             "title" text NOT NULL,
             "content" text,
+            "presentation" jsonb,
+            "is_primary" boolean NOT NULL DEFAULT false,
+            "verified_at" timestamp with time zone,
+            "verified_by_user_id" text,
             "created_at" timestamp with time zone NOT NULL
         )
     `);
@@ -316,6 +326,10 @@ async function initSchema() {
 }
 
 await initSchema();
+for (const migration of ['0038_work_documents', '0041_report_publications', '0042_report_working_drafts', '0043_report_connected_workspace', '0048_report_version_history']) {
+    const migrationSql = await readFile(new URL(`../../../../packages/database/src/pglite/migrations/${migration}.sql`, import.meta.url), 'utf8');
+    for (const statement of migrationSql.split('--> statement-breakpoint').filter(part => part.trim())) await db.execute(sql.raw(statement));
+}
 
 async function createRepositories() {
     const organizationsRepo = new PostgresOrganizationsRepository();

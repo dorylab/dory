@@ -1,10 +1,11 @@
 'use client';
 
+import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Download, FileDown, GripVertical, Loader2, X } from 'lucide-react';
+import { Download, FileDown, GripVertical, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -18,6 +19,7 @@ import { Input } from '@/registry/new-york-v4/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 type ExportRunView = {
     id: string;
@@ -75,6 +77,7 @@ function SortableColumn({ name, checked, onCheckedChange }: { name: string; chec
 }
 
 export function DataPreviewExportPanel({ connectionId, database, table, columns, filters, search, searchColumns, sort, pendingChanges }: DataPreviewExportPanelProps) {
+    const permissions = useOrganizationPermissions();
     const t = useTranslations('TableBrowser.Export');
     const queryClient = useQueryClient();
     const [open, setOpen] = useState(false);
@@ -106,7 +109,7 @@ export function DataPreviewExportPanel({ connectionId, database, table, columns,
     const queryKey = ['table-export-runs', connectionId, database, table] as const;
     const runsQuery = useQuery<ExportListView>({
         queryKey,
-        enabled: Boolean(connectionId && database && table),
+        enabled: Boolean(permissions?.exports.run && connectionId && database && table),
         queryFn: () => executeActionClient<ExportListView>('table.export.list', { connectionId, database, table, limit: 20 }, { currentConnectionId: connectionId }),
         refetchInterval: query => (query.state.data?.rows.some(run => run.status === 'queued' || run.status === 'running') ? 2_000 : false),
     });
@@ -176,11 +179,12 @@ export function DataPreviewExportPanel({ connectionId, database, table, columns,
         });
     };
 
+    if (!permissions?.exports.run || !permissions.data.read) return null;
     return (
         <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger asChild>
                 <Button variant="ghost" size="sm" className="h-6 shrink-0 gap-1.5 px-2 text-xs" data-testid="data-preview-export-trigger">
-                    {activeCount > 0 ? <Loader2 className="size-3.5 animate-spin" /> : <FileDown className="size-3.5" />}
+                    {activeCount > 0 ? <DelayedLoader variant="inline" className="size-3.5" /> : <FileDown className="size-3.5" />}
                     {t('Title')}
                     {activeCount > 0 ? <span className="rounded-full bg-primary/15 px-1.5 text-[10px] text-primary">{activeCount}</span> : null}
                 </Button>
@@ -257,14 +261,14 @@ export function DataPreviewExportPanel({ connectionId, database, table, columns,
                             </DndContext>
                         </div>
                         <Button className="w-full" disabled={selectedColumns.length === 0 || createMutation.isPending} onClick={() => createMutation.mutate()}>
-                            {createMutation.isPending ? <Loader2 className="animate-spin" /> : <FileDown />}
+                            {createMutation.isPending ? <DelayedLoader variant="inline" /> : <FileDown />}
                             {t('Start')}
                         </Button>
                     </TabsContent>
                     <TabsContent value="recent" className="min-h-0 overflow-y-auto p-3">
                         {runsQuery.isLoading ? (
                             <div className="flex h-24 items-center justify-center text-muted-foreground">
-                                <Loader2 className="animate-spin" />
+                                <DelayedLoader variant="inline" />
                             </div>
                         ) : runs.length === 0 ? (
                             <div className="flex h-24 items-center justify-center text-xs text-muted-foreground">{t('NoRuns')}</div>
@@ -275,7 +279,7 @@ export function DataPreviewExportPanel({ connectionId, database, table, columns,
                                     return (
                                         <div key={run.id} className="px-2 py-1.5 text-xs" data-export-run>
                                             <div className="flex min-w-0 items-center gap-2">
-                                                {active ? <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" /> : null}
+                                                {active ? <DelayedLoader variant="inline" className="size-3.5 shrink-0 text-primary" /> : null}
                                                 <div className="min-w-0 flex-1 truncate font-medium">
                                                     {run.fileName ?? `${run.plan.output.format.toUpperCase()} · ${run.plan.columns.length} ${t('ColumnsLabel')}`}
                                                 </div>

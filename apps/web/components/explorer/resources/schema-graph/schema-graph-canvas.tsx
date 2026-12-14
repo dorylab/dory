@@ -45,6 +45,7 @@ import { Input } from '@/registry/new-york-v4/ui/input';
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from '@/registry/new-york-v4/ui/drawer';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
 import type { DatabaseMeta, SchemaGraphColumnMode, SchemaGraphResult, SchemaGraphTable } from '@dory/drivers/types';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { useExplorerConnectionContext } from '@/components/explorer/core/explorer-store';
 
 import '@xyflow/react/dist/style.css';
@@ -509,7 +510,7 @@ function SchemaGraphCanvasInner({ baseParams, database, schema }: SchemaGraphCan
                 ) : null}
                 <ToolbarTooltip label={t('Refresh')}>
                     <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => void graphQuery.refetch()} aria-label={t('Refresh')}>
-                        <RefreshCw className={cn('h-4 w-4', graphQuery.isFetching && 'animate-spin')} />
+                        {graphQuery.isFetching ? <DelayedLoader variant="inline" className="h-4 w-4" /> : <RefreshCw className="h-4 w-4" />}
                     </Button>
                 </ToolbarTooltip>
                 <DropdownMenu>
@@ -530,7 +531,7 @@ function SchemaGraphCanvasInner({ baseParams, database, schema }: SchemaGraphCan
 
             <div className="relative min-h-0 flex-1 overflow-hidden rounded-lg border bg-muted/20">
                 {graphQuery.isPending || schemasQuery.isPending ? (
-                    <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/70 text-sm text-muted-foreground">{t('Loading graph')}</div>
+                    <DelayedLoader className="absolute inset-0 z-10 bg-background/70" label={t('Loading graph')} />
                 ) : null}
                 {graphQuery.isError ? (
                     <div className="absolute inset-0 z-10 flex items-center justify-center p-6 text-center text-sm text-destructive">{t('Failed to load graph')}</div>

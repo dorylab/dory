@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Loader2 } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
@@ -10,6 +10,7 @@ import { executeActionClient } from '@/lib/actions/client';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/registry/new-york-v4/ui/card';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { riskBadgeClass } from './comparison-status';
 
 type DiffRow = {
@@ -62,7 +63,7 @@ export function ComparisonHighlights({ organization, comparisonId, runId, result
             <CardContent className="px-4 pb-4">
                 {rowsQuery.isLoading ? (
                     <div className="flex h-20 items-center justify-center text-muted-foreground">
-                        <Loader2 className="animate-spin" />
+                        <DelayedLoader variant="inline" />
                     </div>
                 ) : (
                     <div className="divide-y">

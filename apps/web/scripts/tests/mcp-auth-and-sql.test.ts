@@ -1,6 +1,9 @@
+import { mcpAuthErrorResponse } from '@dory/shared/utils/mcp-error-response';
+import { getOrganizationPermissionMap } from '@dory/shared/types/organization';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
+import type { DBService } from '@dory/database';
 import type { McpAccessTokenRecord, McpAuthorizationRequestRecord } from '@dory/database/postgres/impl/mcp';
 import { resolveMcpAuthorizationPollState } from '@dory/database/postgres/impl/mcp';
 import type { OrganizationAccess } from '../../lib/server/authz';
@@ -33,6 +36,21 @@ const { clampMcpLimit, matchSchemaSearch, normalizeMonitoringFilters } = await i
 const { getMcpLinkExpiresAt, getMcpLinkScopes, hashMcpLinkVerifier, mcpLinkPollSchema, mcpLinkStartSchema, MCP_LINK_TTL_MS } = await import('../../lib/server/mcp/link');
 const { createExternalRequestUrl, createWorkspaceRequestUrl, getWorkspaceRequestOrigin } = await import('../../lib/server/request-origin');
 
+test('MCP denials retain the pending request id even after membership is revoked', async () => {
+    for (const [body, expectedId] of [
+        ['{"jsonrpc":"2.0","method":"tools/call","id":0}', 0],
+        ['{"jsonrpc":"2.0","method":"tools/call","id":"call-7"}', 'call-7'],
+        ['{}', null],
+        ['invalid', null],
+        [JSON.stringify({ id: 'oversized', data: 'x'.repeat(1024 * 1024) }), null],
+    ] as const) {
+        const request = new Request('http://localhost/api/mcp', { method: 'POST', body });
+        const response = await mcpAuthErrorResponse(request, 403, 'Access denied');
+        assert.equal(response.status, 403);
+        assert.deepEqual(await response.json(), { id: expectedId, jsonrpc: '2.0', error: { code: -32000, message: 'Access denied' } });
+    }
+});
+
 function createAccess(overrides: Partial<OrganizationAccess> = {}): OrganizationAccess {
     return {
         source: 'local' as const,
@@ -40,13 +58,7 @@ function createAccess(overrides: Partial<OrganizationAccess> = {}): Organization
         userId: 'owner-user',
         isMember: true,
         role: 'member' as const,
-        permissions: {
-            organization: { read: true, update: false, delete: false },
-            member: { read: true, create: false, update: false, delete: false },
-            invitation: { read: true, create: false, cancel: false },
-            workspace: { read: true, write: true },
-            connection: { read: true, create: false, update: false, delete: false },
-        },
+        permissions: getOrganizationPermissionMap('member'),
         organization: {
             id: 'org',
             slug: 'org',
@@ -66,6 +78,10 @@ function createTokenRecord(overrides: Partial<McpAccessTokenRecord> = {}): McpAc
         scopes: ['connections:read'],
         enabled: true,
         createdByUserId: 'owner-user',
+        principalType: 'user',
+        principalId: 'owner-user',
+        allowedConnectionIds: null,
+        expiresAt: null,
         lastUsedAt: null,
         revokedAt: null,
         createdAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -173,6 +189,50 @@ test('MCP auth context uses the personal token owner as the execution user', asy
     assert.equal(result.context.userId, 'owner-user');
     assert.equal(result.context.tokenId, 'token-id');
     assert.deepEqual(result.context.scopes, ['connections:read']);
+    assert.equal(result.context.principalType, 'user');
+    assert.equal(result.context.principalId, 'owner-user');
+});
+
+test('MCP auth supports read-only service principals and rejects expired tokens', async () => {
+    const service = await buildMcpAuthContextForToken(
+        createTokenRecord({
+            principalType: 'service',
+            principalId: 'agt-1',
+            allowedConnectionIds: ['conn-1'],
+            scopes: ['read'],
+        }),
+        {
+            resolveAccess: async () => createAccess(),
+            resolvePrincipal: async () => ({ enabled: true, allowedConnectionIds: ['conn-1'] }),
+        },
+    );
+    assert.equal(service.ok, true);
+    if (service.ok) {
+        assert.equal(service.context.userId, 'agt-1');
+        assert.equal(service.context.access.role, 'viewer');
+        assert.equal(service.context.access.permissions.workspace.write, true);
+        assert.equal(service.context.access.permissions.connection.update, false);
+        assert.deepEqual(service.context.allowedConnectionIds, ['conn-1']);
+    }
+
+    const expired = await buildMcpAuthContextForToken(createTokenRecord({ expiresAt: new Date('2026-01-02T00:00:00.000Z') }));
+    assert.equal(expired.ok, false);
+    if (!expired.ok) assert.equal(expired.status, 401);
+});
+
+test('headless MCP carries service connection restrictions into catalog actions', async () => {
+    const { buildDoryMcpAuthContextForTokenRecord } = await import('../../../../packages/server-core/src/tokens');
+    const { createHeadlessActionContext } = await import('../../../../packages/server-core/src/runtime');
+    let enabled = true;
+    const db = { organizations: { resolveAccess: async () => createAccess() }, mcp: { getAgentPrincipal: async () => ({ enabled, allowedConnectionIds: ['finance'] }) } } as unknown as DBService;
+    const record = createTokenRecord({ principalType: 'service', principalId: 'finance-agent', scopes: ['read'] });
+    const auth = await buildDoryMcpAuthContextForTokenRecord(db, record);
+    const context = createHeadlessActionContext({ db, auth });
+    assert.equal(context.userId, 'finance-agent');
+    assert.deepEqual(context.actor.metadata, { principalType: 'service', principalId: 'finance-agent', allowedConnectionIds: ['finance'] });
+    enabled = false;
+    await assert.rejects(buildDoryMcpAuthContextForTokenRecord(db, record), { status: 403 });
+    await assert.rejects(buildDoryMcpAuthContextForTokenRecord(db, { ...record, expiresAt: new Date(0) }), { status: 401 });
 });
 
 test('MCP auth context rejects tokens whose owner no longer has organization access', async () => {
@@ -185,7 +245,7 @@ test('MCP auth context rejects tokens whose owner no longer has organization acc
     assert.equal(result.status, 403);
 });
 
-test('MCP auth context rejects token owners without workspace or connection read access', async () => {
+test('MCP authenticates active members and leaves capability checks to each operation', async () => {
     const noWorkspace = await buildMcpAuthContextForToken(createTokenRecord(), {
         resolveAccess: async () =>
             createAccess({
@@ -195,7 +255,7 @@ test('MCP auth context rejects token owners without workspace or connection read
                 },
             }),
     });
-    assert.equal(noWorkspace.ok, false);
+    assert.equal(noWorkspace.ok, true);
 
     const noConnection = await buildMcpAuthContextForToken(createTokenRecord(), {
         resolveAccess: async () =>
@@ -206,7 +266,7 @@ test('MCP auth context rejects token owners without workspace or connection read
                 },
             }),
     });
-    assert.equal(noConnection.ok, false);
+    assert.equal(noConnection.ok, true);
 });
 
 test('desktop MCP grants are signed, expire, and reject tampering', () => {
@@ -246,11 +306,13 @@ test('desktop MCP grant auth context uses the signed user and organization', asy
     });
 
     const result = await buildMcpAuthContextForDesktopGrant(grant, {
+        resolveAccess: async () => access,
         secret: 'test-secret',
     });
 
     assert.equal(result.ok, true);
     if (!result.ok) return;
+    assert.equal((await buildMcpAuthContextForDesktopGrant(grant, {secret:'test-secret',resolveAccess:async () => null})).ok,false);
     assert.equal(result.context.tokenId, 'desktop-grant');
     assert.equal(result.context.organizationId, 'org');
     assert.equal(result.context.userId, 'owner-user');
@@ -332,11 +394,21 @@ test('web MCP link schemas validate start and poll payloads', () => {
     );
 });
 
-test('web MCP link defaults use existing MCP scopes and ten minute expiry', () => {
+test('web MCP link defaults include local Agent Knowledge scopes and ten minute expiry', () => {
     const now = Date.parse('2026-01-01T00:00:00.000Z');
 
-    assert.deepEqual(getMcpLinkScopes(), [...MCP_DEFAULT_SCOPES]);
+    assert.deepEqual(getMcpLinkScopes(), [...MCP_DEFAULT_SCOPES, 'knowledge:read', 'assets:read']);
     assert.equal(getMcpLinkExpiresAt(now).getTime(), now + MCP_LINK_TTL_MS);
+});
+
+test('local AI MCP links include the read-only Knowledge and Asset scopes', () => {
+    const scopes = getMcpLinkScopes(['connections:read', 'query:read', 'local_ai:run']);
+
+    assert.deepEqual(scopes, ['connections:read', 'query:read', 'local_ai:run', 'read', 'knowledge:read', 'assets:read']);
+});
+
+test('non-local AI MCP links do not receive additional Knowledge scopes', () => {
+    assert.deepEqual(getMcpLinkScopes(['connections:read', 'query:read']), ['connections:read', 'query:read']);
 });
 
 test('web MCP link URLs prefer the externally reachable request host', () => {

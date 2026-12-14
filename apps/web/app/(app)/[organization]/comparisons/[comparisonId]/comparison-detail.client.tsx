@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Clock3, History, Loader2, Pencil, Play, ShieldAlert, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Clock3, History, Pencil, Play, ShieldAlert, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 
@@ -11,6 +11,7 @@ import type { ConnectionListItem } from '@dory/shared/types/connections';
 
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
 import { useConnections } from '@/app/(app)/[organization]/connections/hooks/use-connections';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { DataSourceCell, type DataSourceCellInfo } from '@/components/data-source/data-source-cell';
 import type { ComparisonClient, ComparisonMutationClient, ComparisonRunClient } from '@/lib/comparison/client-types';
 import { executeActionClient } from '@/lib/actions/client';
@@ -132,12 +133,7 @@ export function ComparisonDetailClient({ organization, comparisonId }: { organiz
     }, [comparisonQuery.data?.latestRun, reviewMutation]);
 
     if (comparisonQuery.isLoading || !comparisonQuery.data) {
-        return (
-            <div className="flex h-screen items-center justify-center text-muted-foreground">
-                <Loader2 className="mr-2 animate-spin" />
-                {t('Loading')}
-            </div>
-        );
+        return <DelayedLoader variant="skeleton" className="p-4" label={t('Loading')} />;
     }
 
     const comparison = comparisonQuery.data;
@@ -170,7 +166,7 @@ export function ComparisonDetailClient({ organization, comparisonId }: { organiz
                     </div>
                     <div className="flex flex-wrap gap-2">
                         <Button variant="outline" onClick={() => runMutation.mutate()} disabled={active || runMutation.isPending}>
-                            {runMutation.isPending ? <Loader2 className="animate-spin" /> : <Play />}
+                            {runMutation.isPending ? <DelayedLoader variant="inline" /> : <Play />}
                             {t('Detail.RunNow')}
                         </Button>
                         <Button asChild variant="outline" aria-disabled={active}>
@@ -249,7 +245,7 @@ export function ComparisonDetailClient({ organization, comparisonId }: { organiz
                 {latestRun?.status === 'running' ? (
                     <Card>
                         <CardContent className="flex h-32 items-center justify-center text-muted-foreground">
-                            <Loader2 className="mr-2 animate-spin" />
+                            <DelayedLoader variant="inline" className="mr-2" />
                             {t('Detail.Capturing')}
                         </CardContent>
                     </Card>

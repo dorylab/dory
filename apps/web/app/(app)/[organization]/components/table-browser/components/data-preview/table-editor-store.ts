@@ -225,6 +225,7 @@ export function getRowKey(
     rowKey: string;
     key: Record<string, TableMutationValue>;
 } | null {
+    if (!identityColumns.length) return null;
     const key: Record<string, TableMutationValue> = {};
     for (const column of identityColumns) {
         const value = toTableMutationValue(row[column]);

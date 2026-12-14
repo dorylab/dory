@@ -4,9 +4,9 @@ import { ErrorCodes } from '@dory/shared/errors';
 import { resolvePrivilegesConnection, handlePrivilegesError } from '../_utils';
 import type { CreateRolePayload } from '@dory/shared/types/privileges';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
-import { withUserAndOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 
-export const GET = withUserAndOrganizationHandler(async ({ req, organizationId }) => {
+export const GET = withOrganizationPermission('databaseAccounts.manage', async ({ req, organizationId }) => {
     const locale = await getApiLocale();
     const resolved = await resolvePrivilegesConnection(req, { organizationId });
     if (resolved.response) return resolved.response;
@@ -18,7 +18,7 @@ export const GET = withUserAndOrganizationHandler(async ({ req, organizationId }
     }
 });
 
-export const POST = withUserAndOrganizationHandler(async ({ req, organizationId }) => {
+export const POST = withOrganizationPermission('databaseAccounts.manage', async ({ req, organizationId }) => {
     const locale = await getApiLocale();
     const resolved = await resolvePrivilegesConnection(req, { organizationId });
     if (resolved.response) return resolved.response;

@@ -197,6 +197,251 @@
             "when": 1786204800000,
             "tag": "0028_artifact_workspace_pins",
             "breakpoints": true
+        },
+        {
+            "idx": 28,
+            "version": "7",
+            "when": 1786291200000,
+            "tag": "0029_agent_run_findings",
+            "breakpoints": true
+        },
+        {
+            "idx": 29,
+            "version": "7",
+            "when": 1791518400000,
+            "tag": "0030_knowledge_and_agent_context",
+            "breakpoints": true
+        },
+        {
+            "idx": 30,
+            "version": "7",
+            "when": 1792022400000,
+            "tag": "0031_ossie_020_defaults",
+            "breakpoints": true
+        },
+        {
+            "idx": 31,
+            "version": "7",
+            "when": 1792454400000,
+            "tag": "0032_linear_knowledge_connector",
+            "breakpoints": true
+        },
+        {
+            "idx": 32,
+            "version": "7",
+            "when": 1792483200000,
+            "tag": "0033_linear_api_key",
+            "breakpoints": true
+        },
+        {
+            "idx": 33,
+            "version": "7",
+            "when": 1792483200001,
+            "tag": "0034_knowledge_extraction",
+            "breakpoints": true
+        },
+        {
+            "idx": 34,
+            "version": "7",
+            "when": 1792483200002,
+            "tag": "0035_knowledge_rule_scopes",
+            "breakpoints": true
+        },
+        {
+            "idx": 35,
+            "version": "7",
+            "when": 1792483200003,
+            "tag": "0036_knowledge_organization_completion",
+            "breakpoints": true
+        },
+        {
+            "idx": 36,
+            "version": "7",
+            "when": 1792483200004,
+            "tag": "0037_knowledge_publication",
+            "breakpoints": true
+        },
+        {
+            "idx": 37,
+            "version": "7",
+            "when": 1792627200000,
+            "tag": "0038_work_documents",
+            "breakpoints": true
+        },
+        {
+            "idx": 38,
+            "version": "7",
+            "when": 1793059200000,
+            "tag": "0039_chat_attachment_sources",
+            "breakpoints": true
+        },
+        {
+            "idx": 39,
+            "version": "7",
+            "when": 1793145600000,
+            "tag": "0040_sql_readable_names",
+            "breakpoints": true
+        },
+        {
+            "idx": 40,
+            "version": "7",
+            "when": 1793232000000,
+            "tag": "0041_report_publications",
+            "breakpoints": true
+        },
+        {
+            "idx": 41,
+            "version": "7",
+            "when": 1793318400000,
+            "tag": "0042_report_working_drafts",
+            "breakpoints": true
+        },
+        {
+            "idx": 42,
+            "version": "7",
+            "when": 1793577600000,
+            "tag": "0043_report_connected_workspace",
+            "breakpoints": true
+        },
+        {
+            "idx": 43,
+            "version": "7",
+            "when": 1795132800000,
+            "tag": "0044_knowledge_folders",
+            "breakpoints": true
+        },
+        {
+            "idx": 44,
+            "version": "7",
+            "when": 1795219200000,
+            "tag": "0045_folder_drive_connectors",
+            "breakpoints": true
+        },
+        {
+            "idx": 45,
+            "version": "7",
+            "when": 1795305600000,
+            "tag": "0046_knowledge_analysis_rules",
+            "breakpoints": true
+        },
+        {
+            "idx": 46,
+            "version": "7",
+            "when": 1795392000000,
+            "tag": "0047_knowledge_document_batches",
+            "breakpoints": true
+        },
+        {
+            "idx": 47,
+            "version": "7",
+            "when": 1795478400000,
+            "tag": "0048_report_version_history",
+            "breakpoints": true
+        },
+        {
+            "idx": 48,
+            "version": "7",
+            "when": 1795564800000,
+            "tag": "0049_knowledge_document_generation_tasks",
+            "breakpoints": true
+        },
+        {
+            "idx": 49,
+            "version": "7",
+            "when": 1795651200000,
+            "tag": "0050_document_knowledge",
+            "breakpoints": true
+        },
+        {
+            "idx": 50,
+            "version": "7",
+            "when": 1795651200001,
+            "tag": "0051_unified_queries",
+            "breakpoints": true
+        },
+        {
+            "idx": 51,
+            "version": "7",
+            "when": 1795651200002,
+            "tag": "0052_drop_ai_schema_cache",
+            "breakpoints": true
+        },
+        {
+            "idx": 52,
+            "version": "7",
+            "when": 1795996800000,
+            "tag": "0053_drive_grants",
+            "breakpoints": true
+        },
+        {
+            "idx": 53,
+            "version": "7",
+            "when": 1796083200000,
+            "tag": "0054_sync_selection",
+            "breakpoints": true
+        },
+        {
+            "idx": 54,
+            "version": "7",
+            "when": 1796169600000,
+            "tag": "0055_demo_installations",
+            "breakpoints": true
+        },
+        {
+            "idx": 55,
+            "version": "7",
+            "when": 1796256000000,
+            "tag": "0056_english_hacker_news_demo",
+            "breakpoints": true
+        },
+        {
+            "idx": 56,
+            "version": "7",
+            "when": 1796342400000,
+            "tag": "0057_desktop_github_grants",
+            "breakpoints": true
+        },
+        {
+            "idx": 57,
+            "version": "7",
+            "when": 1796428800000,
+            "tag": "0058_work_provider_models",
+            "breakpoints": true
+        },
+        {
+            "idx": 58,
+            "version": "7",
+            "when": 1796688000000,
+            "tag": "0059_user_locale",
+            "breakpoints": true
+        },
+        {
+            "idx": 59,
+            "version": "7",
+            "when": 1796774400000,
+            "tag": "0060_organization_roles",
+            "breakpoints": true
+        },
+        {
+            "idx": 60,
+            "version": "7",
+            "when": 1796860800000,
+            "tag": "0061_data_analyst_role",
+            "breakpoints": true
+        },
+        {
+            "idx": 61,
+            "version": "7",
+            "when": 1796947200000,
+            "tag": "0062_feature_permissions",
+            "breakpoints": true
+        },
+        {
+            "idx": 62,
+            "version": "7",
+            "when": 1797033600000,
+            "tag": "0063_role_source_access",
+            "breakpoints": true
         }
     ]
 }

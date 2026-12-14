@@ -1,11 +1,12 @@
 import 'server-only';
 
-import { buildSchemaContext, buildSchemaContextForTables, getDefaultSchemaSampleLimits } from '@/lib/ai/prompts';
-import { buildDialectSqlPrompt, SYSTEM_PROMPT } from '@/lib/ai/prompts';
-import type { CopilotEnvelopeV1 } from '@/app/(app)/[organization]/[connectionId]/chatbot/copilot/types/copilot-envelope';
-import { toPromptContext } from '@/app/(app)/[organization]/[connectionId]/chatbot/copilot/copilot-envelope';
 import type { Locale } from '@dory/i18n/routing';
 import type { ConnectionType } from '@dory/shared/types/connections';
+
+import { buildDialectSqlPrompt, buildSchemaContext, buildSchemaContextForTables, CHART_BUILDER_GUIDE, getDefaultSchemaSampleLimits, SYSTEM_PROMPT } from '@/lib/ai/prompts';
+import type { SemanticModelUsage, SemanticModelContextResult } from '@/lib/server/semantic-model-context';
+import { toPromptContext } from '@/app/(app)/[organization]/[connectionId]/chatbot/copilot/copilot-envelope';
+import type { CopilotEnvelopeV1 } from '@/app/(app)/[organization]/[connectionId]/chatbot/copilot/types/copilot-envelope';
 
 export type DoryAgentSchemaTableRef = {
     database?: string | null;
@@ -17,6 +18,8 @@ export type DoryAgentContext = {
     instructions: string;
     schemaContext: string | null;
     schemaContextTables: DoryAgentSchemaTableRef[];
+    semanticContext: string | null;
+    semanticModelsUsed: SemanticModelUsage[];
 };
 
 type BuildDoryAgentContextOptions = {
@@ -31,9 +34,12 @@ type BuildDoryAgentContextOptions = {
     tableSchema?: string | null;
     connectionType?: ConnectionType | null;
     sqlToolEnabled?: boolean;
+    chartToolEnabled?: boolean;
     candidateTables?: DoryAgentSchemaTableRef[] | null;
     copilotEnvelope?: CopilotEnvelopeV1 | null;
     locale?: Locale;
+    question?: string | null;
+    knowledge?: SemanticModelContextResult;
 };
 
 function normalizeSchemaTableRef(value: unknown): DoryAgentSchemaTableRef | null {
@@ -87,6 +93,8 @@ function collectSchemaContextTables(candidateTables?: DoryAgentSchemaTableRef[] 
 export async function buildDoryAgentContext(options: BuildDoryAgentContextOptions): Promise<DoryAgentContext> {
     const schemaContextTables = collectSchemaContextTables(options.candidateTables, options.copilotEnvelope);
     let schemaContext: string | null = null;
+    const semanticContext = options.knowledge?.context ?? null;
+    const semanticModelsUsed = options.knowledge?.models ?? [];
 
     if (options.userId && options.organizationId && options.connectionId) {
         const defaults = getDefaultSchemaSampleLimits();
@@ -125,8 +133,22 @@ export async function buildDoryAgentContext(options: BuildDoryAgentContextOption
     const sqlToolSection = options.sqlToolEnabled ? buildDialectSqlPrompt(options.connectionType ?? null) : '';
 
     return {
-        instructions: [options.baseSystem, options.userLanguageInstruction, SYSTEM_PROMPT, sqlToolSection, copilotContextSection, schemaSection].filter(Boolean).join('\n\n'),
+        instructions: [
+            options.baseSystem,
+            options.userLanguageInstruction,
+            'Use the specified response language for generated reports, including their titles and headings. Supply a title and visual labels in that language when generating a chart. Preserve names explicitly supplied by the user and exact SQL identifiers.',
+            SYSTEM_PROMPT,
+            sqlToolSection,
+            options.chartToolEnabled ? CHART_BUILDER_GUIDE : '',
+            copilotContextSection,
+            semanticContext,
+            schemaSection,
+        ]
+            .filter(Boolean)
+            .join('\n\n'),
         schemaContext,
         schemaContextTables,
+        semanticContext,
+        semanticModelsUsed,
     };
 }

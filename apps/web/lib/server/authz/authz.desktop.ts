@@ -1,26 +1,15 @@
+import { headers } from 'next/headers';
+import { boundDesktopSnapshot } from '@/lib/auth/desktop-auth-snapshot';
+import { desktopWorkspaceAccess } from './desktop-workspace';
+import { resolveLocalOrganizationAccess } from './authz.local';
+import { isAnonymousUser } from '@/lib/auth/anonymous-user';
 import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { fetchDesktopCloud } from '@/lib/server/desktop-cloud';
-import {
-    finalizeDesktopOrganizationAccessResult,
-    type CloudOrganizationAccessAttempt,
-    type DesktopOrganizationAccessResult,
-} from './authz.desktop.shared';
+import { finalizeDesktopOrganizationAccessResult, type CloudOrganizationAccessAttempt, type DesktopOrganizationAccessResult } from './authz.desktop.shared';
 import type { OrganizationAccess } from './types';
 
 export type { DesktopOrganizationAccessResolution, DesktopOrganizationAccessResult } from './authz.desktop.shared';
-
-const DESKTOP_ORGANIZATION_ACCESS_TTL_MS = 60 * 1000;
-
-const desktopOrganizationAccessCache = new Map<
-    string,
-    {
-        expiresAt: number;
-        value: DesktopOrganizationAccessResult;
-    }
->();
-
-const pendingDesktopOrganizationAccess = new Map<string, Promise<DesktopOrganizationAccessResult>>();
 
 async function fetchCloudOrganizationAccess(organizationId: string): Promise<CloudOrganizationAccessAttempt> {
     const cloudResponse = await fetchDesktopCloud(`/api/organization/access?organizationId=${encodeURIComponent(organizationId)}`);
@@ -51,9 +40,7 @@ async function fetchCloudOrganizationAccess(organizationId: string): Promise<Clo
         return { status: 'unreachable' };
     }
 
-    const payload = (await response.json().catch(() => null)) as
-        | { code?: number; data?: { access?: OrganizationAccess | null } }
-        | null;
+    const payload = (await response.json().catch(() => null)) as { code?: number; data?: { access?: OrganizationAccess | null } } | null;
 
     if (payload?.code !== 0) {
         return { status: 'denied' };
@@ -67,6 +54,7 @@ async function fetchCloudOrganizationAccess(organizationId: string): Promise<Clo
         status: 'granted',
         access: {
             ...payload.data.access,
+            sourceScope: null,
             source: 'desktop_cloud',
         },
     };
@@ -76,66 +64,38 @@ export async function resolveDesktopOrganizationAccessResult(organizationId: str
     const session = await getSessionFromRequest();
     const sessionUserId = session?.user?.id ?? null;
     const activeOrganizationId = resolveCurrentOrganizationId(session);
-    const cacheKey = `${sessionUserId ?? 'anonymous'}:${activeOrganizationId ?? 'none'}:${userId}:${organizationId}`;
-    const now = Date.now();
-    const cached = desktopOrganizationAccessCache.get(cacheKey);
-
-    if (cached && cached.expiresAt > now) {
-        console.log('[authz][desktop] resolveDesktopOrganizationAccess:cache-hit', {
-            organizationId,
-            userId,
-            sessionUserId,
-            activeOrganizationId,
-            expiresInMs: cached.expiresAt - now,
-        });
-        return cached.value;
+    if (sessionUserId !== userId || activeOrganizationId !== organizationId) {
+        return { status: sessionUserId ? 'denied' : 'unauthenticated', access: null };
     }
-
-    const pending = pendingDesktopOrganizationAccess.get(cacheKey);
-    if (pending) {
-        console.log('[authz][desktop] resolveDesktopOrganizationAccess:pending-hit', {
-            organizationId,
-            userId,
-            sessionUserId,
-            activeOrganizationId,
-        });
-        return pending;
-    }
-
-    console.log('[authz][desktop] resolveDesktopOrganizationAccess', {
+    const snapshot = boundDesktopSnapshot(await headers());
+    const localAccess = snapshot
+        ? desktopWorkspaceAccess(snapshot, organizationId, userId)
+        : isAnonymousUser(session?.user)
+          ? await resolveLocalOrganizationAccess(organizationId, userId)
+          : null;
+    if (localAccess) return { status: 'granted_locally', access: localAccess };
+    return finalizeDesktopOrganizationAccessResult({
         organizationId,
         userId,
         sessionUserId,
         activeOrganizationId,
+        cloudAttempt: await fetchCloudOrganizationAccess(organizationId),
     });
-
-    const resultPromise = (async () => {
-        const cloudAttempt = await fetchCloudOrganizationAccess(organizationId);
-
-        return finalizeDesktopOrganizationAccessResult({
-            organizationId,
-            userId,
-            sessionUserId,
-            activeOrganizationId,
-            cloudAttempt,
-        });
-    })();
-
-    pendingDesktopOrganizationAccess.set(cacheKey, resultPromise);
-
-    try {
-        const result = await resultPromise;
-        desktopOrganizationAccessCache.set(cacheKey, {
-            expiresAt: now + DESKTOP_ORGANIZATION_ACCESS_TTL_MS,
-            value: result,
-        });
-        return result;
-    } finally {
-        pendingDesktopOrganizationAccess.delete(cacheKey);
-    }
 }
 
 export async function resolveDesktopOrganizationAccess(organizationId: string, userId: string): Promise<OrganizationAccess | null> {
     const result = await resolveDesktopOrganizationAccessResult(organizationId, userId);
     return result.access;
+}
+
+export async function resolveDesktopCloudActionAccess(organizationId: string, userId: string) {
+    const session = await getSessionFromRequest();
+    if (session?.user.id !== userId || resolveCurrentOrganizationId(session) !== organizationId) return null;
+    const snapshot = boundDesktopSnapshot(await headers());
+    const cloudId = snapshot ? snapshot.activeOrganizationId : organizationId;
+    if (!cloudId) return null;
+    const result = await fetchCloudOrganizationAccess(cloudId);
+    if (result.status !== 'granted' || result.access.userId !== userId || result.access.organizationId !== cloudId) return null;
+    // Authorization is live, execution remains scoped to this account's device workspace.
+    return { ...result.access, organizationId, organization: snapshot?.localWorkspace ?? result.access.organization };
 }
