@@ -483,7 +483,12 @@ function AgentConversation({
         }
     }
     const modelId = selectedKey(savedModelId !== undefined ? savedModelId : chosenModel !== undefined ? chosenModel : preferredModel);
-    const unavailable = Boolean(modelId && catalog.isSuccess && !modelOptions.some(option => workSelectionKey(option.id, option.modelId) === modelId));
+    const effectiveModel = modelId ?? catalog.data?.defaultModelKey;
+    const unavailable = Boolean(
+        effectiveModel &&
+        catalog.isSuccess &&
+        !modelOptions.some(option => workSelectionKey(option.id, option.modelId) === effectiveModel && !option.unavailable && option.supportsTools !== false),
+    );
     const saveModel = useMutation({
         mutationFn: async (configId: string | null) => {
             if (savedModelId !== undefined || sessionCreated.current) await workRequest(`/api/chat/session/${encodeURIComponent(chatId)}`, workSelectionFields(configId));

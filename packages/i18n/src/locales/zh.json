@@ -2802,6 +2802,14 @@
         },
         "Chat": {
             "Errors": {
+                "Gateway": {
+                    "quota": "网关额度已用完。",
+                    "access-denied": "请检查网关凭据和模型访问权限。",
+                    "rate-limit": "网关已限流，请稍后再试。",
+                    "unavailable": "网关无法提供此模型，请选择其他模型。",
+                    "unsupported-tools": "请选择支持工具调用的模型。",
+                    "invalid-request": "网关拒绝了请求参数。"
+                },
                 "MissingSessionId": "缺少会话 ID",
                 "AnalysisInterrupted": "执行已停止，部分步骤尚未完成。已完成的查询和成果保留，可继续未完成步骤。",
                 "SessionNotFound": "会话不存在",
@@ -5888,6 +5896,7 @@
         "ModelPicker": "AI 模型",
         "FollowModel": "跟随默认",
         "FollowModelNamed": "默认 · {model}",
+        "ModelNoTools": "不支持工具调用",
         "ModelUnavailable": "模型已不可用，请重新选择。",
         "SplitView": {
             "Label": "对话与报告",

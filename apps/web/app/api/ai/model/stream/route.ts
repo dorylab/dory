@@ -1,8 +1,10 @@
 import 'server-only';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 
+import { safeModelStream } from '@/lib/ai/agents/model-stream';
 import { JsonToSseTransformStream } from 'ai';
 
+import { modelErrorResponse } from '@/lib/ai/model-errors';
 import type { ModelRole } from '@/lib/ai/model/types';
 import { resolveAiRouteExecution, requireLocalAiRouteModel, isLocalMissingAiEnvError } from '@/lib/ai/execution/route-dispatch';
 import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
@@ -41,7 +43,7 @@ export const POST = withOrganizationPermission('work.write', async ({ req, db, o
             abortSignal: req.signal,
         } as any);
 
-        return new Response(result.stream.pipeThrough(new JsonToSseTransformStream()).pipeThrough(new TextEncoderStream()), {
+        return new Response(safeModelStream(result.stream).pipeThrough(new JsonToSseTransformStream()).pipeThrough(new TextEncoderStream()), {
             headers: {
                 'Content-Type': 'text/event-stream; charset=utf-8',
                 'Cache-Control': 'no-cache, no-transform',
@@ -57,11 +59,6 @@ export const POST = withOrganizationPermission('work.write', async ({ req, db, o
             });
         }
 
-        console.error('[api/ai/model/stream] error:', error);
-        const message = error instanceof Error ? error.message : 'Internal error';
-        return new Response(message, {
-            status: 500,
-            headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-        });
+        return modelErrorResponse(error);
     }
 });

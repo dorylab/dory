@@ -9,7 +9,13 @@ export function isCloudflareProvider(provider: string) {
 
 // Bundled from cloudflare/cloudflare-docs at 3ffd2189 (src/content/{catalog-models,workers-ai-models}).
 // Regenerate with scripts/refresh-cloudflare-work-models.ts.
-const bundled: CloudflareWorkModel[] = snapshot.map(row => ({ id: row.id, label: row.label, family: row.family, ...('api' in row ? { api: 'catalog' as const } : {}) }));
+const bundled: CloudflareWorkModel[] = snapshot.map(row => ({
+    id: row.id,
+    label: row.label,
+    family: row.family,
+    ...('api' in row ? { api: 'catalog' as const } : {}),
+    ...(row.supportsTools === false ? { supportsTools: false as const } : {}),
+}));
 const known = new Map(bundled.map(row => [row.id, row]));
 export function describeCloudflareWorkModel(model: { id: string; label: string }) {
     return { ...known.get(model.id), ...model };
@@ -30,7 +36,7 @@ async function readAccountModels(account: string, token: string, workers: boolea
         const data = await response.json();
         if (!data.success || !Array.isArray(data.result)) throw new Error('Invalid Cloudflare catalog');
         for (const row of data.result) {
-            const model = catalogEntry(row, known.get(workers ? 'workers-ai/' + row?.name : row?.model_id));
+            const model = catalogEntry(row, known.get(workers ? 'workers-ai/' + row?.name : row?.model_id), true);
             if (model) result.set(model.id, model);
         }
         const total = data.result_info?.total_count;
@@ -39,7 +45,7 @@ async function readAccountModels(account: string, token: string, workers: boolea
     throw new Error('Incomplete Cloudflare catalog');
 }
 
-export async function cloudflareWorkModels(baseModel: string, options?: CloudflareGatewayOptions) {
+export async function cloudflareWorkModels(baseModel: string, options?: CloudflareGatewayOptions): Promise<CloudflareWorkModel[]> {
     const { accountId, gateway, token } = resolveCloudflareConfig(options);
     const key = createHash('sha256')
         .update(JSON.stringify([accountId, gateway, token]))
@@ -58,6 +64,8 @@ export async function cloudflareWorkModels(baseModel: string, options?: Cloudfla
     // An explicitly configured deployment default can also be a private gateway route.
     const customDefault = !base && !known.has(baseModel) ? { id: baseModel, label: baseModel, family: '' } : null;
     const first = base ?? customDefault;
-    const sorted = models.filter(row => row !== base).sort((a, b) => a.family.localeCompare(b.family) || a.label.localeCompare(b.label));
+    const sorted = models
+        .filter(row => row !== first)
+        .sort((a, b) => Number(a.supportsTools === false) - Number(b.supportsTools === false) || a.family.localeCompare(b.family) || a.label.localeCompare(b.label));
     return first ? [first, ...sorted] : sorted;
 }

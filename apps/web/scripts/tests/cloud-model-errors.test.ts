@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import test from 'node:test';
+import { JsonToSseTransformStream } from 'ai';
+import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
+import { safeModelStream } from '../../lib/ai/agents/model-stream';
+import { cloudflareWorkError, modelErrorDetails, modelErrorResponse } from '../../lib/ai/model-errors';
+import { createCloudflareGatewayProvider } from '../../lib/ai/model/providers/cloudflare';
+
+const require = createRequire(import.meta.url);
+const serverOnlyPath = require.resolve('server-only');
+require.cache[serverOnlyPath] = { id: serverOnlyPath, filename: serverOnlyPath, loaded: true, exports: {} } as NodeJS.Module;
+const { createDoryCloudProxyLanguageModel } = await import('../../lib/ai/agents/cloud-proxy-model');
+const options = { baseUrl: 'https://fixture.invalid', role: 'chat', workModelConfigId: 'system/cloudflare', model: 'openai/o3-mini' } as const;
+const model = createDoryCloudProxyLanguageModel(options);
+const error = Object.assign(new Error('Too Many Requests'), {
+    statusCode: 429,
+    responseHeaders: { 'retry-after': '12', 'set-cookie': 'secret-marker' },
+    responseBody: JSON.stringify({ errors: [{ code: 10001, message: 'Rate limited' }], request: 'secret-marker' }),
+    requestBodyValues: { prompt: 'secret-marker' },
+});
+
+test('Cloudflare HTTP errors survive both API transports, without leaking upstream bodies, credentials or headers', async t => {
+    t.mock.method(globalThis, 'fetch', async () => {
+        const response = modelErrorResponse(error);
+        assert.equal(response.status, 429);
+        assert.equal(response.headers.get('retry-after'), '12');
+        assert.equal(response.headers.has('set-cookie'), false);
+        assert.equal(await response.clone().text(), 'Rate limited');
+        return response;
+    });
+    for (const call of [model.doGenerate, model.doStream]) {
+        await assert.rejects(
+            async () => call({ prompt: [] }),
+            e => {
+                assert.equal(cloudflareWorkError(options.model, e), 'Cloudflare Gateway · openai/o3-mini · 429 · 10001 · Rate limited · Retry-After: 12');
+                assert.doesNotMatch(JSON.stringify(e), /secret-marker/);
+                return true;
+            },
+        );
+    }
+});
+
+test('provider status, code, details and retry headers are allowlisted and validated', async () => {
+    for (const statusCode of [400, 401, 402, 403, 404, 410, 422, 429, 502, 503]) {
+        const response = modelErrorResponse({ lastError: { statusCode, responseBody: '{"error":{"code":"invalid_parameter","message":"tools are not supported"}}' } });
+        assert.equal(response.status, statusCode);
+        assert.equal(response.headers.get('x-dory-model-error-code'), 'invalid_parameter');
+        assert.equal(await response.text(), 'tools are not supported');
+    }
+    const failure = modelErrorResponse({ statusCode: 200, code: 'error\r\nx: secret', responseHeaders: { 'retry-after': 'invalid' }, message: 'sensitive details' });
+    assert.equal(failure.status, 500);
+    assert.equal(failure.headers.has('retry-after'), false);
+    assert.equal(failure.headers.has('x-dory-model-error-code'), false);
+    assert.doesNotMatch(await failure.text(), /sensitive/);
+    assert.doesNotMatch(modelErrorDetails(new Error('Invalid Bearer secret-marker https://example.test/secret-marker API_KEY=secret-marker')).message, /secret-marker/);
+});
+
+test('SSE errors emitted as event or thrown mid-stream are usable Errors on Desktop', async t => {
+    for (const throws of [false, true]) {
+        const mock = t.mock.method(globalThis, 'fetch', async () => {
+            const source = new ReadableStream<LanguageModelV4StreamPart>({
+                start(controller) {
+                    if (throws) controller.error(error);
+                    else {
+                        controller.enqueue({ type: 'error', error });
+                        controller.close();
+                    }
+                },
+            });
+            return new Response(safeModelStream(source).pipeThrough(new JsonToSseTransformStream()).pipeThrough(new TextEncoderStream()));
+        });
+        const { stream } = await model.doStream({ prompt: [] });
+        const reader = stream.getReader();
+        const { value } = await reader.read();
+        assert.ok(value?.type === 'error' && value.error instanceof Error);
+        assert.deepEqual(modelErrorDetails(value.error), modelErrorDetails(error));
+        assert.equal((await reader.read()).done, true);
+        mock.mock.restore();
+    }
+});
+
+test('Desktop o-series compatibility carries the token budget across Unified and strips only unsupported parameters', async t => {
+    const gateway = createCloudflareGatewayProvider({ accountId: 'fixture', gateway: 'fixture', apiKey: 'fixture' });
+    const forwarded: Record<string, unknown>[] = [];
+    t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body));
+        if (input.startsWith(options.baseUrl)) {
+            try {
+                await gateway.chatModel(body.model).doStream(body.callOptions);
+            } catch (e) {
+                return modelErrorResponse(e);
+            }
+            throw Error('expected failure');
+        }
+        forwarded.push(body[0].query);
+        return Response.json({ errors: [{ code: 900, message: 'model offline' }] }, { status: 503 });
+    });
+    const args = { prompt: [], maxOutputTokens: 512, topP: 0.5, temperature: 0.7, providerOptions: { Unified: { seed: 2 } } };
+    for (const id of ['openai/o3', 'openai/o3-mini', 'openai/o4-mini', 'workers-ai/@cf/test/chat']) {
+        await assert.rejects(async () => createDoryCloudProxyLanguageModel({ ...options, model: id }).doStream(args), /model offline/);
+        const request = forwarded.at(-1)!;
+        const reasoning = id.startsWith('openai/');
+        assert.equal(request.model, id);
+        assert.equal(request.max_tokens, reasoning ? undefined : 512);
+        assert.equal(request.max_completion_tokens, reasoning ? 512 : undefined);
+        assert.equal(request.temperature, reasoning ? undefined : 0.7);
+        assert.equal(request.top_p, reasoning ? undefined : 0.5);
+        assert.equal(request.seed, 2);
+    }
+    assert.deepEqual(args.providerOptions, { Unified: { seed: 2 } });
+});
+
+test('legacy cloud 500 messages get actionable categories without fabricating HTTP status', async () => {
+    const { modelErrorKind } = await import('../../lib/ai/model-errors');
+    for (const [message, expected] of [
+        ['Too Many Requests', 'rate-limit'],
+        ['Forbidden', 'access-denied'],
+        ['Bad Request', 'invalid-request'],
+        ['Gone', 'unavailable'],
+        ['The model `o3` has been deprecated', 'unavailable'],
+        ['Server error', null],
+    ]) {
+        const error = { statusCode: 500, message };
+        assert.equal(modelErrorKind(error), expected);
+        assert.equal(modelErrorDetails(error).statusCode, 500);
+    }
+});
+
+test('Workers AI tool results and MiniMax functions survive the pre-upgrade cloud adapter', async t => {
+    const { createUnified } = await import('ai-gateway-provider/providers/unified');
+    const { cloudflareProxyOptions, normalizeGatewayBody } = await import('../../lib/ai/model/cloudflare-compat');
+    const requests: Record<string, any>[] = [];
+    t.mock.method(globalThis, 'fetch', async (_input: string, init: RequestInit) => {
+        requests.push(JSON.parse(String(init.body)));
+        return Response.json({ error: { message: 'fixture' } }, { status: 400 });
+    });
+    for (const modelId of ['workers-ai/@cf/meta/llama-3.3-70b-instruct-fp8-fast', 'minimax/m3.1-flash']) {
+        const args: import('@ai-sdk/provider').LanguageModelV4CallOptions = {
+            prompt: [
+                { role: 'assistant', content: [{ type: 'tool-call', toolName: 'lookup', toolCallId: 'a', input: { key: 'sample' } }] },
+                { role: 'tool', content: [{ type: 'tool-result', toolName: 'lookup', toolCallId: 'a', output: { type: 'text', value: 'code' } }] },
+            ],
+            tools: [{ type: 'function', name: 'lookup', inputSchema: { type: 'object' } }],
+        };
+        const legacy = createUnified()(modelId);
+        await assert.rejects(async () => legacy.doStream(cloudflareProxyOptions(modelId, args)), /fixture/);
+        const current = createUnified({ transformRequestBody: normalizeGatewayBody })(modelId);
+        await assert.rejects(async () => current.doStream(args), /fixture/);
+        for (const request of requests.slice(-2)) {
+            assert.equal(request.messages[0].content, '');
+            assert.equal(request.messages[0].tool_calls[0].id, 'a');
+            assert.equal(request.messages[1].tool_call_id, 'a');
+            assert.equal(request.messages[1].content, 'code');
+            if (modelId.startsWith('minimax/')) assert.equal(request.tools[0].function.description, 'lookup');
+        }
+    }
+});
+
+test('Desktop flags retired gateway IDs and workers without declared tool calling, preserving private deployments', async () => {
+    const { desktopWorkCatalog, resolveWorkModelId } = await import('../../lib/server/work-model-selection');
+    const ids = ['openai/o3', 'alibaba/qwen3-max', 'workers-ai/@cf/qwen/qwen2.5-coder-32b-instruct', 'workers-ai/@cf/meta/llama-3.3-70b-instruct-fp8-fast'];
+    const source = { configId: 'system/cloudflare', provider: 'cloudflare', label: 'Cloudflare', baseModel: ids[0], models: ids.map(id => ({ id, label: id })) };
+    const { models } = desktopWorkCatalog(source, 'https://app.getdory.dev/api');
+    for (const id of ids.slice(0, 3)) assert.throws(() => resolveWorkModelId(models, ids[0], id, false), /WORK_MODEL_UNAVAILABLE/);
+    assert.equal(resolveWorkModelId(models, ids[0], ids[3], false), ids[3]);
+    assert.equal(resolveWorkModelId(desktopWorkCatalog(source, 'https://other.invalid').models, ids[0], ids[0], false), ids[0]);
+    assert.equal(resolveWorkModelId(source.models, ids[0], ids[0], false), ids[0]);
+    assert.deepEqual(desktopWorkCatalog({ ...source, provider: 'custom' }, 'https://other.invalid').models, source.models);
+});
+
+test('special Cloudflare SDK errors and plain text bodies retain their upstream details', async () => {
+    const { AiGatewayDoesNotExist, AiGatewayUnauthorizedError } = await import('ai-gateway-provider');
+    assert.equal(modelErrorResponse(new AiGatewayUnauthorizedError('Unauthorized')).status, 401);
+    assert.equal(modelErrorResponse(new AiGatewayDoesNotExist('Unknown gateway')).headers.get('x-dory-model-error-code'), '2001');
+    assert.equal(await modelErrorResponse({ statusCode: 400, responseBody: 'Missing tool description', message: 'Bad Request' }).text(), 'Missing tool description');
+});

@@ -9,3 +9,21 @@ export function normalizeOpenAIBaseURL(url: string) {
         .replace(/\/+$/, '')
         .replace(/\/(?:chat\/completions|responses)$/i, '');
 }
+
+export function isOpenAIReasoningModel(model: string) {
+    return /^(?:openai\/)?o(?:3|4)(?:-|$)/i.test(model);
+}
+
+// OpenAI-compatible transports don't apply the native SDK's o-series capability rules.
+export function normalizeReasoningRequest(body: Record<string, unknown>) {
+    if (typeof body.model !== 'string' || !isOpenAIReasoningModel(body.model)) return body;
+
+    const request = { ...body };
+    if (request.max_tokens != null) request.max_completion_tokens ??= request.max_tokens;
+    delete request.max_tokens;
+    delete request.temperature;
+    delete request.top_p;
+    delete request.presence_penalty;
+    delete request.frequency_penalty;
+    return request;
+}

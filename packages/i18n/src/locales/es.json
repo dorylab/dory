@@ -2797,6 +2797,14 @@
         },
         "Chat": {
             "Errors": {
+                "Gateway": {
+                    "quota": "Se ha agotado la cuota de la pasarela.",
+                    "access-denied": "Revisa las credenciales de la pasarela y el acceso al modelo.",
+                    "rate-limit": "Demasiadas solicitudes. Inténtalo de nuevo más tarde.",
+                    "unavailable": "La pasarela no puede ofrecer este modelo. Elige otro.",
+                    "unsupported-tools": "Elige un modelo que admita llamadas a herramientas.",
+                    "invalid-request": "La pasarela rechazó los parámetros de la solicitud."
+                },
                 "MissingSessionId": "Falta el ID de sesión",
                 "SessionNotFound": "Sesión no encontrada",
                 "FetchSessionFailed": "No se pudieron obtener los detalles de la sesión",
@@ -5876,6 +5884,7 @@
         "ModelPicker": "Modelo de IA",
         "FollowModel": "Usar el predeterminado",
         "FollowModelNamed": "Predeterminado · {model}",
+        "ModelNoTools": "No admite llamadas a herramientas",
         "ModelUnavailable": "Modelo no disponible. Elige otro modelo.",
         "SplitView": {
             "Label": "Conversación e informe",

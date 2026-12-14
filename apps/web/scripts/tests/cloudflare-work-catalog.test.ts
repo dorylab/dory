@@ -59,3 +59,14 @@ test('catalog read denied still offers cross-vendor chat models and preserves th
     assert.equal(models.find(row => row.id === 'openai/gpt-6.3-astra')?.label, 'GPT-6.3 Astra');
     for (const family of ['Kimi', 'GLM', 'MiniMax']) assert.ok(models.some(row => row.family.includes(family)));
 });
+
+test('shared worker schemas cannot override missing or negative function-calling capabilities', () => {
+    const worker = { name: '@cf/example/test', task: { name: 'Text Generation' }, schema: model.schema, properties: [{ property_id: 'context_window', value: 8192 }] };
+    assert.equal(catalogEntry(worker), null);
+    const stored = catalogEntry(worker, undefined, true);
+    assert.equal(stored?.supportsTools, false);
+    const updated = catalogEntry({ ...worker, properties: [{ property_id: 'function_calling', value: true }] }, stored!);
+    assert.ok(updated);
+    assert.equal(updated.supportsTools, undefined);
+    assert.equal(catalogEntry({ ...worker, properties: [{ property_id: 'function_calling', value: 'false' }] }, updated, true)?.supportsTools, false);
+});
