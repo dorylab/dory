@@ -5,7 +5,7 @@ import { Braces, FileText, ScanEye } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
 import { formatValue } from '../utils';
 import { Media } from './media';
-import { inlineLimit, isVariant, variantType, resolvePreview, vectorPoints, vectorStats, type CellRendererContext, type CellRendererKind, type Preview } from './model';
+import { inlineLimit, isVariant, variantTypeKey, resolvePreview, vectorPoints, vectorStats, type CellRendererContext, type CellRendererKind, type Preview } from './model';
 
 const MarkdownPreview = dynamic(() => import('./markdown'));
 
@@ -194,7 +194,7 @@ export function CellDetail({ context }: { context: CellRendererContext }) {
     if (preview.kind === 'raw') return renderers.raw(preview, context);
     return (
         <>
-            {isVariant(context) && <div className="mb-2 text-xs text-muted-foreground">VARIANT → {variantType(preview)}</div>}
+            {isVariant(context) && <div className="mb-2 text-xs text-muted-foreground">{t('VariantPreview', { type: t(variantTypeKey(preview)) })}</div>}
             <Tabs value={tab} onValueChange={setTab} className="mb-3">
                 <TabsList>
                     <TabsTrigger value="preview">{t('Preview')}</TabsTrigger>

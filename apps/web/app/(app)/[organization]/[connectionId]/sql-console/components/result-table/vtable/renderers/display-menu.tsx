@@ -66,7 +66,9 @@ export function DisplayMenu({ column, mode, onChange }: { column: string; mode: 
                     {modes.map(item => (
                         <div key={item}>
                             {item === 'vector' && <DropdownMenuSeparator />}
-                            <DropdownMenuRadioItem value={item}>{t(item)}</DropdownMenuRadioItem>
+                            <DropdownMenuRadioItem value={item} title={item === 'variant' ? t('VariantHint') : undefined}>
+                                {t(item)}
+                            </DropdownMenuRadioItem>
                         </div>
                     ))}
                 </DropdownMenuRadioGroup>

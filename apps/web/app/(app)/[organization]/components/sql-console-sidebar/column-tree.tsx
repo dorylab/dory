@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { Binary, Braces, Brackets, CalendarClock, ChevronRight, CircleHelp, FileJson, Hash, Layers, ListTree, ToggleLeft, Type, ChartSpline } from 'lucide-react';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
 import { executeActionClient } from '@/lib/actions/client';
-import { columnKind, isSampledColumn, structFields, type ColumnField, type ColumnSample } from '@/lib/connection/column-fields';
+import { columnKind, isSampledColumn, sampleLimit, structFields, type ColumnField, type ColumnSample } from '@/lib/connection/column-fields';
 
 const icons = {
     number: Hash,
@@ -22,9 +22,12 @@ const icons = {
     unknown: CircleHelp,
 };
 export type FieldScope = { organizationId: string; connectionId: string; identityId?: string; database: string; table: string };
-type Props = { field: ColumnField; scope?: FieldScope };
+type Props = { field: ColumnField; scope?: FieldScope; inferred?: boolean };
 
-export function ColumnTree({ field, scope }: Props) {
+export function ColumnTree({ field, scope, inferred = false }: Props) {
+    const t = useTranslations('SQLConsoleSidebar');
+    const types = useTranslations('SqlConsole.VTable.Display.Types');
+    const label = inferred && types.has(field.type) ? types(field.type) : field.type;
     const [open, setOpen] = useState(false);
     const kind = columnKind(field.type);
     const Icon = field.type === 'Mixed' ? ListTree : icons[kind];
@@ -36,6 +39,7 @@ export function ColumnTree({ field, scope }: Props) {
         <div className="min-w-0 text-xs text-muted-foreground" data-column-field={field.name}>
             <Row
                 className="flex h-6 w-full min-w-0 items-center gap-1.5 rounded pr-2 text-left hover:bg-muted/40 hover:text-foreground"
+                title={sampled ? t('Sample hint', { limit: sampleLimit }) : undefined}
                 {...(expandable ? { type: 'button' as const, 'aria-expanded': open, onClick: () => setOpen(!open) } : {})}
             >
                 {expandable ? <ChevronRight aria-hidden size={13} className={open ? 'shrink-0 rotate-90' : 'shrink-0'} /> : <span className="w-[13px] shrink-0" />}
@@ -43,26 +47,30 @@ export function ColumnTree({ field, scope }: Props) {
                 <span className="min-w-0 flex-1 truncate" title={field.name}>
                     {field.name}
                 </span>
-                <Badge variant="outline" className="h-4 max-w-[48%] shrink justify-start overflow-hidden px-1 py-0 text-[11px] text-muted-foreground" title={field.type}>
-                    <span className="truncate">{field.type}</span>
+                <Badge variant="outline" className="h-4 max-w-[48%] shrink justify-start overflow-hidden px-1 py-0 text-[11px] text-muted-foreground" title={label}>
+                    <span className="truncate">{label}</span>
                 </Badge>
             </Row>
             {(sampled || open) && (
                 <div className="ml-1.5 border-l pl-1.5">
-                    {sampled ? <SampledFields field={field} scope={scope} open={open} /> : <Children fields={declared ? structFields(field.type) : (field.children ?? [])} />}
+                    {sampled ? (
+                        <SampledFields field={field} scope={scope} open={open} />
+                    ) : (
+                        <Children inferred={inferred} fields={declared ? structFields(field.type) : (field.children ?? [])} />
+                    )}
                 </div>
             )}
         </div>
     );
 }
 
-function Children({ fields }: { fields: ColumnField[] }) {
+function Children({ fields, inferred }: { fields: ColumnField[]; inferred: boolean }) {
     const t = useTranslations('SQLConsoleSidebar');
     if (!fields.length) return <div className="py-1">{t('Empty fields')}</div>;
-    return fields.map((child, i) => <ColumnTree key={child.name + ':' + i} field={child} />);
+    return fields.map((child, i) => <ColumnTree key={child.name + ':' + i} field={child} inferred={inferred} />);
 }
 
-function SampledFields({ field, scope, open }: Required<Props> & { open: boolean }) {
+function SampledFields({ field, scope, open }: { field: ColumnField; scope: FieldScope; open: boolean }) {
     const t = useTranslations('SQLConsoleSidebar');
     const query = useQuery({
         queryKey: ['column-fields', scope.organizationId, scope.connectionId, scope.identityId, scope.database, scope.table, field.name],
@@ -97,12 +105,12 @@ function SampledFields({ field, scope, open }: Required<Props> & { open: boolean
     return (
         <>
             <div className="my-1">
-                <Badge variant="secondary" title={t('Sample rows', { count: query.data.sampleCount })}>
-                    {t('Sampled')} · {query.data.sampleCount}
+                <Badge variant="secondary" title={t('Sample rows', { count: query.data.sampleCount, limit: sampleLimit })}>
+                    {t('Sampled', { count: query.data.sampleCount })}
                 </Badge>
                 {query.data.truncated && <span className="ml-1">{t('Truncated')}</span>}
             </div>
-            <Children fields={query.data.fields} />
+            <Children fields={query.data.fields} inferred />
         </>
     );
 }

@@ -14,7 +14,7 @@ export type FileCell = {
     source: { url: string } | { data: string | Uint8Array; size: number };
 };
 export type Preview =
-    | { kind: 'variant'; text: string; scalarType: string }
+    | { kind: 'variant'; text: string; scalarType: 'NULL' | 'STRING' | 'BOOLEAN' | 'NUMBER' }
     | { kind: 'raw' }
     | { kind: 'vector'; values: number[] }
     | { kind: 'json'; data: object }
@@ -123,10 +123,10 @@ export function isVariant({ column, mode }: CellRendererContext) {
     );
 }
 
-export function variantType(preview: Preview) {
-    if (preview.kind === 'variant') return preview.scalarType;
-    if (preview.kind === 'json') return Array.isArray(preview.data) ? 'ARRAY' : 'OBJECT';
-    return preview.kind.toUpperCase();
+export function variantTypeKey(preview: Preview) {
+    if (preview.kind === 'variant') return `Types.${preview.scalarType}` as const;
+    if (preview.kind === 'json') return Array.isArray(preview.data) ? 'Types.ARRAY' : 'Types.OBJECT';
+    return preview.kind;
 }
 
 export function resolvePreview(context: CellRendererContext, full = false): Preview {
