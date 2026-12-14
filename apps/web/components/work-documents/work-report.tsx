@@ -21,11 +21,13 @@ import type { ReportMode } from '@/lib/work-documents/report-blocks';
 import { reportRunWorkspacePath } from '@/lib/work-documents/workspace-url';
 import type { AgentWorkspaceTarget } from '@/lib/agent-runs/workspace-url';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { AddKnowledgeDocumentDialog } from './add-knowledge-document-dialog';
 import { ReportBody } from './report-body';
 import type { ReportEditorHandle } from './report-editor';
 import type { ReportEvidenceSelection } from './report-evidence-panel';
 import { ReportSelectionPopover } from './report-selection-popover';
+import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import { ReportToolbar } from './report-toolbar';
 
 const ReportEditor = dynamic(() => import('./report-editor'), { ssr: false });
@@ -57,6 +59,7 @@ export function WorkReport({
     onEditingChange?: (editing: boolean) => void;
 }) {
     const { organization } = useParams<{ organization: string }>();
+    const permissions = useOrganizationPermissions();
     const locale = normalizeLocale(useLocale());
     const t = useTranslations('WorkDocuments');
     const reportT = useTranslations('WorkDocuments.Report');
@@ -324,7 +327,7 @@ export function WorkReport({
             window.document.removeEventListener('click', guard, true);
         };
     }, [dirty, requestLeave, router]);
-    const isEditing = !historical && !changingDocument && Boolean(editing);
+    const isEditing = Boolean(permissions?.report?.write) && !historical && !changingDocument && Boolean(editing);
     const sourceMode = isEditing && editMode === 'source';
     const viewPending = historical && historyQuery.isPending;
     const viewError = historical ? historyQuery.error : null;
@@ -346,7 +349,7 @@ export function WorkReport({
     const displayedVersion = historical
         ? (historyQuery.data?.document.version ?? versions.find(version => version.revision === selectedRevision)?.version ?? selectedRevision!)
         : (document?.version ?? document?.revision);
-    if (query.isPending) return <p className="p-6 text-muted-foreground">{t('Loading')}</p>;
+    if (query.isPending) return <DelayedLoader variant="skeleton" className="p-6" label={t('Loading')} />;
     if (query.error && !query.data)
         return (
             <p role="alert" className="p-6 text-destructive">
@@ -362,6 +365,7 @@ export function WorkReport({
         setSaveError(false);
     };
     const switchMode = async (mode: ReportMode) => {
+        if (mode !== 'view' && !permissions?.report?.write) return;
         if (mode === (isEditing ? editMode : 'view')) return;
         if (historical && mode !== 'view') {
             setRestoreOpen(true);
@@ -387,10 +391,10 @@ export function WorkReport({
         setEditMode(mode);
     };
     const exportReport = async (format: 'html' | 'pdf' | 'markdown' | 'mdx') => {
-        const snapshot = (historical ? historyQuery.data : query.data)?.document;
-        if (viewUnavailable || !snapshot) return;
+        if (!permissions?.exports.run || viewUnavailable) return;
         let html: string;
         try {
+            const { document: snapshot } = await workRequest<Detail>(`/api/work-documents/${encodeURIComponent(documentId)}?export=1&revision=${document.revision}`);
             html = renderWorkHtml(snapshot, locale);
             if (format === 'pdf') {
                 const frame = window.document.createElement('iframe');
@@ -421,7 +425,7 @@ export function WorkReport({
             toast.error(error instanceof Error ? error.message : reportT('Invalid'));
         }
     };
-    const workspace = (historical ? historyQuery.data : query.data)?.workspace;
+    const workspace = permissions?.sql.read ? (historical ? historyQuery.data : query.data)?.workspace : null;
     const openAt = (origin: { artifactId?: string; componentId?: string; section?: string } = {}) => {
         if (workspace)
             void leaveReport(() =>
@@ -507,6 +511,8 @@ export function WorkReport({
                     </AlertDialogContent>
                 </AlertDialog>
                 <ReportToolbar
+                    canEdit={Boolean(permissions?.report?.write)}
+                    canWork={Boolean(permissions?.work?.write)}
                     onOpenWorkspace={openWorkspace}
                     workspaceAvailable={Boolean(workspace)}
                     document={document}
@@ -522,7 +528,7 @@ export function WorkReport({
                     latestRevision={latestRevision}
                     onCancel={discard}
                     onSourceChat={id => void leaveReport(() => router.push(continueUrl(`/${organization}/work`, { chat: id })))}
-                    canExport={!viewUnavailable && !busy && !restore.isPending}
+                    canExport={Boolean(permissions?.exports.run) && !viewUnavailable && !busy && !restore.isPending}
                     onBack={() => void leaveReport(() => router.push(serializeReportList(`/${organization}/reports`, listState)))}
                     onContinue={() =>
                         void leaveReport(() => {
@@ -606,7 +612,7 @@ export function WorkReport({
                         </div>
                     ) : null}
                     {viewPending ? (
-                        <p role="status">{t('Loading')}</p>
+                        <DelayedLoader variant="skeleton" className="p-4" label={t('Loading')} />
                     ) : viewError ? (
                         <div role="alert" className="text-destructive">
                             {viewError.message === 'REPORT_VERSION_REMOVED' ? t('VersionHistory.Removed') : viewError.message}{' '}
@@ -625,7 +631,7 @@ export function WorkReport({
                                     <Button size="sm" variant="outline" onClick={() => void switchVersion(null)}>
                                         {t('VersionHistory.BackToLatest')}
                                     </Button>
-                                    <Button size="sm" disabled={busy || Boolean(document.archivedAt) || latestRevision === document.revision} onClick={() => setRestoreOpen(true)}>
+                                    <Button size="sm" disabled={!permissions?.report?.write || busy || Boolean(document.archivedAt) || latestRevision === document.revision} onClick={() => setRestoreOpen(true)}>
                                         {t('VersionHistory.Restore')}
                                     </Button>
                                 </div>

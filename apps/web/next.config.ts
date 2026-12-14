@@ -116,6 +116,8 @@ const nextConfig = {
           }
         : undefined,
     logging: {
+        // Next's development request logger otherwise prints the token-bearing email links.
+        incomingRequests: { ignore: [/^\/(?:api\/auth\/)?(?:verify-email|reset-password)(?:[/?]|$)/] },
         fetches: {
             fullUrl: true,
         },

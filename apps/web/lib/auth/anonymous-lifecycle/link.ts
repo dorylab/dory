@@ -56,7 +56,7 @@ export async function linkAnonymousOrganizationToUser(params: {
                 provisioningKind: schema.organizations.provisioningKind,
             })
             .from(schema.organizations)
-            .where(inArray(schema.organizations.id, sourceOrganizationIds));
+            .where(and(inArray(schema.organizations.id, sourceOrganizationIds), eq(schema.organizations.ownerUserId, params.anonymousUserId))).for('update');
 
         const sourceOrganizationOrder = new Map(sourceOrganizationIds.map((organizationId, index) => [organizationId, index]));
         const sourceOrganizations = (await normalizeAnonymousSourceOrganizations(tx, sourceOrganizationsRaw)).sort(
@@ -186,6 +186,9 @@ export async function linkAnonymousOrganizationToUser(params: {
                     joinedAt: new Date(),
                 });
             }
+
+            await tx.delete(schema.organizationMembers).where(and(eq(schema.organizationMembers.organizationId, sourceOrganization.id),
+                eq(schema.organizationMembers.userId, params.anonymousUserId)));
 
             const migrationResult = await migrateAnonymousOrganizationOwnership(tx, {
                 sourceOrganizationId: sourceOrganization.id,

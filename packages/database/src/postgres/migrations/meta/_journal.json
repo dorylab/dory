@@ -414,6 +414,34 @@
             "when": 1796688000000,
             "tag": "0059_user_locale",
             "breakpoints": true
+        },
+        {
+            "idx": 59,
+            "version": "7",
+            "when": 1796774400000,
+            "tag": "0060_organization_roles",
+            "breakpoints": true
+        },
+        {
+            "idx": 60,
+            "version": "7",
+            "when": 1796860800000,
+            "tag": "0061_data_analyst_role",
+            "breakpoints": true
+        },
+        {
+            "idx": 61,
+            "version": "7",
+            "when": 1796947200000,
+            "tag": "0062_feature_permissions",
+            "breakpoints": true
+        },
+        {
+            "idx": 62,
+            "version": "7",
+            "when": 1797033600000,
+            "tag": "0063_role_source_access",
+            "breakpoints": true
         }
     ]
 }

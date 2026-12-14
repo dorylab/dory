@@ -5,8 +5,9 @@ import { isValidElement } from 'react';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/registry/new-york-v4/ui/collapsible';
 import { cn } from '@dory/web-utils';
 import type { DynamicToolUIPart, ToolUIPart } from 'ai';
-import { CheckCircleIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, LoaderCircleIcon, XCircleIcon } from 'lucide-react';
+import { CheckCircleIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, XCircleIcon } from 'lucide-react';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { CodeBlock } from './code-block';
 import { Shimmer } from './shimmer';
 
@@ -41,8 +42,8 @@ export const getStatusMeta = (status: ToolPart['state']) => {
     };
 
     const icons: Record<ToolPart['state'], ReactNode> = {
-        'input-streaming': <LoaderCircleIcon className="size-3.5 animate-spin text-muted-foreground/60" />,
-        'input-available': <LoaderCircleIcon className="size-3.5 animate-spin text-muted-foreground/60" />,
+        'input-streaming': <DelayedLoader variant="inline" className="size-3.5 text-muted-foreground/60" />,
+        'input-available': <DelayedLoader variant="inline" className="size-3.5 text-muted-foreground/60" />,
         'approval-requested': <ClockIcon className="size-3.5 text-yellow-600" />,
         'approval-responded': <CheckCircleIcon className="size-3.5 text-blue-600" />,
         'output-available': <CheckCircleIcon className="size-3.5 text-green-600" />,

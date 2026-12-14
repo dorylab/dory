@@ -5,9 +5,9 @@ import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import posthog from 'posthog-js';
 import { IconBrandGithub } from '@tabler/icons-react';
-import { Loader2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { InputPassword } from '@/components/originui/input-password';
 import { authClient } from '@/lib/auth-client';
 import { authFetch } from '@/lib/client/auth-fetch';
@@ -344,7 +344,7 @@ export function SignInForm({ className, callbackURL: callbackURLOverride, onRequ
                                             >
                                                 {guestActionLoading ? (
                                                     <>
-                                                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                                                        <DelayedLoader variant="inline" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                                                         <span>{t('SignIn.Guest.Starting')}</span>
                                                     </>
                                                 ) : (

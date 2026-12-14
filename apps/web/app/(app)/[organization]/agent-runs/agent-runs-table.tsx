@@ -4,10 +4,11 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
-import { Copy, Info, Loader2, MoreHorizontal, Trash2 } from 'lucide-react';
+import { Copy, Info, MoreHorizontal, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { DataTablePagination } from '@/components/@dory/ui/data-table-pagination';
 import { AgentRunStatusBadge } from '@/components/agent-runs/agent-run-status-badge';
 import { DataSourceCell, type DataSourceCellInfo } from '@/components/data-source/data-source-cell';
@@ -236,7 +237,7 @@ export function AgentRunsTable({
                             }}
                             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                         >
-                            {deleteMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                            {deleteMutation.isPending ? <DelayedLoader variant="inline" className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
                             {t('Actions.Delete')}
                         </AlertDialogAction>
                     </AlertDialogFooter>

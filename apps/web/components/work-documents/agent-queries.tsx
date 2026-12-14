@@ -6,22 +6,21 @@ import { ChevronRight, Code2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { executionStatus, type ResourceQuery, type ResourceRun } from '@/hooks/use-agent-resources';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 function RunSource({ organization, run }: { organization: string; run: ResourceRun }) {
     const t = useTranslations('WorkDocuments.Resources');
-    const status = run.loading
-        ? 'Loading'
-        : run.failed
-          ? 'LoadFailed'
-          : run.work?.status === 'active'
-            ? 'Running'
-            : run.work?.status === 'completed'
-              ? 'Completed'
-              : run.work?.status === 'error'
-                ? 'Failed'
-                : run.work?.status === 'archived'
-                  ? 'Archived'
-                  : 'Unknown';
+    const status = run.failed
+        ? 'LoadFailed'
+        : run.work?.status === 'active'
+          ? 'Running'
+          : run.work?.status === 'completed'
+            ? 'Completed'
+            : run.work?.status === 'error'
+              ? 'Failed'
+              : run.work?.status === 'archived'
+                ? 'Archived'
+                : 'Unknown';
     return (
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
             <Link
@@ -30,7 +29,7 @@ function RunSource({ organization, run }: { organization: string; run: ResourceR
             >
                 <span className="truncate">{t('RunSource', { title: run.work?.title || t('AgentRun') })}</span>
             </Link>
-            <span>{t(status)}</span>
+            <span>{run.loading ? <DelayedLoader variant="inline" /> : t(status)}</span>
             {run.failed ? (
                 <Button variant="ghost" size="sm" onClick={run.retry}>
                     {t('Retry')}

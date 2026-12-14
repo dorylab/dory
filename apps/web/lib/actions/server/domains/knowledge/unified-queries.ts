@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { defineWebAction } from '../../define-web-action';
-import { readWorkspace, writeWorkspace } from '../../policies';
+import { readKnowledge, writeKnowledge } from '../../policies';
 import { knowledgeVerifiedQuerySchema } from './shared';
 
 const saveUnifiedQuery = defineWebAction({
@@ -9,7 +9,7 @@ const saveUnifiedQuery = defineWebAction({
     kind: 'command',
     risk: 'write',
     requiresConfirmation: false,
-    permissions: writeWorkspace,
+    permissions: writeKnowledge,
     scopes: ['knowledge:write', 'saved_queries:write'],
     actors: ['user'],
     inputSchema: z.object({
@@ -45,7 +45,7 @@ const listConnectionQueries = defineWebAction({
     domain: 'knowledge',
     kind: 'query',
     risk: 'read',
-    permissions: readWorkspace,
+    permissions: readKnowledge,
     scopes: ['knowledge:read'],
     actors: ['user'],
     inputSchema: z.object({ connectionId: z.string().min(1) }),
@@ -71,7 +71,7 @@ export const unifiedQueryActions = [
         domain: 'knowledge',
         kind: 'command',
         risk: 'write',
-        permissions: writeWorkspace,
+        permissions: writeKnowledge,
         scopes: ['knowledge:write'],
         actors: ['user'],
         requiresConfirmation: false,
@@ -91,7 +91,7 @@ export const unifiedQueryActions = [
         domain: 'knowledge',
         kind: 'command',
         risk: 'write',
-        permissions: writeWorkspace,
+        permissions: writeKnowledge,
         scopes: ['knowledge:read', 'saved_queries:write'],
         actors: ['user'],
         requiresConfirmation: false,
@@ -104,7 +104,7 @@ export const unifiedQueryActions = [
         domain: 'knowledge',
         kind: 'query',
         risk: 'read',
-        permissions: readWorkspace,
+        permissions: readKnowledge,
         scopes: ['knowledge:read', 'saved_queries:read'],
         actors: ['user'],
         inputSchema: z.object({ id: z.string().min(1), connectionId: z.string().min(1) }),
@@ -119,7 +119,7 @@ export const unifiedQueryActions = [
         domain: 'knowledge',
         kind: 'command',
         risk: 'write',
-        permissions: writeWorkspace,
+        permissions: writeKnowledge,
         scopes: ['knowledge:write', 'saved_queries:write'],
         actors: ['user'],
         requiresConfirmation: false,
@@ -144,7 +144,7 @@ export const unifiedQueryActions = [
         domain: 'knowledge',
         kind: 'query',
         risk: 'read',
-        permissions: readWorkspace,
+        permissions: readKnowledge,
         scopes: ['knowledge:read', 'saved_queries:read'],
         actors: ['user'],
         inputSchema: z.object({ connectionId: z.string().min(1) }),

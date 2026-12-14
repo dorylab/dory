@@ -2,10 +2,11 @@ import { cn } from "@dory/web-utils";
 import { Button } from "@/registry/new-york-v4/ui/button";
 import { Popover } from "@/registry/new-york-v4/ui/popover";
 import { PopoverContent, PopoverTrigger } from "@radix-ui/react-popover";
-import { TableIcon, Loader2Icon, ChevronsUpDown, Check } from "lucide-react";
+import { TableIcon, ChevronsUpDown, Check } from "lucide-react";
 import { useState, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/registry/new-york-v4/ui/command';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 type TableSelectProps = {
     value: string;
@@ -51,7 +52,7 @@ export function TableSelect({ value, tables, onChange, disabled = false, loading
                         </span>
                     </span>
                     <span className="flex items-center gap-1">
-                        {loading && <Loader2Icon className="h-4 w-4 animate-spin text-muted-foreground" />}
+                        {loading && <DelayedLoader variant="inline" className="h-4 w-4 text-muted-foreground" />}
                         <ChevronsUpDown className="h-4 w-4 opacity-50 shrink-0" />
                     </span>
                 </Button>

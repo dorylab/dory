@@ -4,13 +4,14 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Database, Loader2, Wrench } from 'lucide-react';
+import { ChevronRight, Database, Wrench } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { ChatCheckpoints } from '@dory/shared/types/chat-checkpoints';
 import type { ChatProgressEntry } from '@dory/shared/types/chat-progress';
 import { buildChatTimeline, chatTurnDuration, formatChatDuration, resolveChatTimeline, type ChatTimelineItem } from '@/lib/agent-runs/chat-timeline';
 import { canonicalChatToolName, chatToolActivityState, type ChatToolActivity } from '@/lib/agent-runs/chat-tool-activity';
 import { type AgentRunEventLike, type AgentRunWorkLike } from '@/lib/agent-runs/summary';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import type { SqlResultBodyProps } from '@/components/@dory/ui/ai/sql-result/type';
 import { MessageResponse } from '@/components/ai-elements/message';
 import { workRequest } from '@/lib/work-documents/client';
@@ -74,7 +75,7 @@ export function ChatAnalysisProcess({
                     aria-controls={renderTimeline ? timelineId : undefined}
                     className="flex cursor-pointer list-none items-center gap-2 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
                 >
-                    {phase === 'running' ? <Loader2 className="size-4 animate-spin" /> : <ChevronRight className="size-4 transition-transform group-open/analysis:rotate-90" />}
+                    {phase === 'running' ? <DelayedLoader variant="inline" /> : <ChevronRight className="size-4 transition-transform group-open/analysis:rotate-90" />}
                     {!ended
                         ? activityLabel
                             ? `${activityLabel} · ${duration ?? '<1s'}`
@@ -138,7 +139,7 @@ function ToolGroup({ activities, ended, ...props }: Actions & { activities: Chat
                     }}
                     className="flex w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
                 >
-                    {running ? <Loader2 className="size-3.5 shrink-0 animate-spin" /> : <ActivityIcon className="size-3.5 shrink-0" />}
+                    {running ? <DelayedLoader variant="inline" className="size-3.5 shrink-0" /> : <ActivityIcon className="size-3.5 shrink-0" />}
                     <span>{titles}</span>
                     <ChevronRight className="size-3.5 shrink-0 transition-transform group-open/actions:rotate-90" />
                 </summary>

@@ -1,6 +1,8 @@
 'use client';
 
-import type { OrganizationRole } from '@dory/shared/types/organization';
+import type { OrganizationGrants, OrganizationPermissionMap, OrganizationRole } from '@dory/shared/types/organization';
+
+import type { SourceDirectory, SourcePolicy } from '@dory/shared/types/source-scope';
 
 type FetchMethod = 'GET' | 'POST' | 'PATCH';
 const REQUEST_TIMEOUT_MS = 10000;
@@ -130,18 +132,12 @@ export type OrganizationFull = OrganizationSummary & {
 };
 
 export type OrganizationAccessSummary = {
-    source: 'desktop' | 'local';
+    source: 'desktop_cloud' | 'local';
     organizationId: string;
     userId: string;
     isMember: boolean;
     role: OrganizationRole | null;
-    permissions: {
-        organization: { read: boolean; update: boolean; delete: boolean };
-        member: { read: boolean; create: boolean; update: boolean; delete: boolean };
-        invitation: { read: boolean; create: boolean; cancel: boolean };
-        workspace: { read: boolean; write: boolean };
-        connection: { read: boolean; create: boolean; update: boolean; delete: boolean };
-    };
+    permissions: OrganizationPermissionMap;
     organization: {
         id: string;
         slug?: string | null;
@@ -287,7 +283,7 @@ export async function listMembers(query?: { organizationId?: string; organizatio
     });
 }
 
-export async function inviteMember(input: { organizationId: string; email: string; role: OrganizationRole }) {
+export async function inviteMember(input: { organizationId: string; email: string; role: OrganizationRole; resend?: boolean }) {
     return authOrganizationRequest<OrganizationInvitation>('/organization/invite-member', {
         method: 'POST',
         body: input,
@@ -314,6 +310,10 @@ export async function listInvitations(query?: { organizationId?: string }) {
     });
 }
 
+export async function getInvitation(id: string) {
+    return authOrganizationRequest<OrganizationInvitation>('/organization/get-invitation', { query: { id } });
+}
+
 export async function listUserInvitations(query?: { email?: string }) {
     return authOrganizationRequest<OrganizationInvitation[]>('/organization/list-user-invitations', {
         query,
@@ -328,7 +328,7 @@ export async function cancelInvitation(input: { invitationId: string }) {
 }
 
 export async function acceptInvitation(input: { invitationId: string }) {
-    return authOrganizationRequest<{ success?: boolean }>('/organization/accept-invitation', {
+    return authOrganizationRequest<{ member: OrganizationMember }>('/organization/accept-invitation', {
         method: 'POST',
         body: input,
     });
@@ -352,3 +352,24 @@ export async function getOrganizationAccess(organizationId?: string) {
 
     return response.data.access;
 }
+
+export type RoleOption = { id?: string; role: string; permission: OrganizationGrants; builtin: boolean; manageable: boolean; assignable: boolean; count: number };
+export type DirectoryMember = { id: string; userId: string; name: string; email: string; role: string; status: string | null };
+
+export const organizationManagement = {
+    members: (organizationId: string, search: string, offset: number) =>
+        appApiRequest<{ members: DirectoryMember[]; total: number }>('/api/organization/members', { query: { organizationId, search, offset } }),
+    roles: (organizationId: string) => appApiRequest<RoleOption[]>('/api/organization/roles', { query: { organizationId } }),
+    transfer: (organizationId: string, memberId: string) => appApiRequest('/api/organization/transfer', { method: 'POST', body: { organizationId, memberId } }),
+    leave: (organizationId: string) => authOrganizationRequest('/organization/leave', { method: 'POST', body: { organizationId } }),
+    createRole: (organizationId: string, role: string, permission: OrganizationGrants) =>
+        authOrganizationRequest<{ roleData: { id: string } }>('/organization/create-role', { method: 'POST', body: { organizationId, role, permission } }),
+    sourceDirectory: (organizationId: string) => appApiRequest<SourceDirectory>('/api/organization/source-access', { query: { organizationId } }),
+    roleSourceAccess: (organizationId: string, role: string) =>
+        appApiRequest<SourceDirectory & { policy: SourcePolicy }>('/api/organization/source-access', { query: { organizationId, role } }),
+    saveSourcePolicy: (organizationId: string, role: string, policy: SourcePolicy, roleId?: string, permission?: OrganizationGrants) =>
+        appApiRequest('/api/organization/source-access', { method: 'POST', query: { organizationId }, body: { action: 'policy', role, policy, roleId, permission } }),
+    updateRole: (organizationId: string, roleName: string, permission: OrganizationGrants) =>
+        authOrganizationRequest('/organization/update-role', { method: 'POST', body: { organizationId, roleName, data: { permission } } }),
+    deleteRole: (organizationId: string, roleName: string) => authOrganizationRequest('/organization/delete-role', { method: 'POST', body: { organizationId, roleName } }),
+};

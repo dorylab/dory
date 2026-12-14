@@ -22,7 +22,6 @@ import {
 import { cn } from "@dory/web-utils";
 import {
   CircleSmallIcon,
-  LoaderCircleIcon,
   MarsIcon,
   MarsStrokeIcon,
   NonBinaryIcon,
@@ -34,6 +33,7 @@ import {
 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { createContext, useContext, useMemo } from "react";
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 interface VoiceSelectorContextValue {
   value: string | undefined;
@@ -457,7 +457,7 @@ export const VoiceSelectorPreview = ({
   let icon = <PlayIcon className="size-3" />;
 
   if (loading) {
-    icon = <LoaderCircleIcon className="size-3 animate-spin" />;
+    icon = <DelayedLoader variant="inline" className="size-3" />;
   } else if (playing) {
     icon = <PauseIcon className="size-3" />;
   }

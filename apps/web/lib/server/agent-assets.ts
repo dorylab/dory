@@ -27,6 +27,7 @@ export type AgentAssetSummary = {
 };
 
 export type SearchAgentAssetsInput = {
+    userId?: string;
     organizationId: string;
     query?: string | null;
     kinds?: AgentAssetKind[];
@@ -144,9 +145,10 @@ export function parseAgentAssetRef(ref: string): ParsedAgentAssetRef {
 }
 
 function isConnectionAllowed(connectionIds: string[], allowedConnectionIds?: string[] | null) {
-    if (!allowedConnectionIds || !connectionIds.length) return true;
+    if (!allowedConnectionIds) return true;
+    if (!connectionIds.length) return false;
     const allowed = new Set(allowedConnectionIds);
-    return connectionIds.some(connectionId => allowed.has(connectionId));
+    return connectionIds.every(connectionId => allowed.has(connectionId));
 }
 
 function unavailable(): never {
@@ -164,7 +166,9 @@ export async function searchAgentAssets(db: DBService, input: SearchAgentAssetsI
     const searchKnowledge = !access.disabled && (!input.connectionId || !access.connectionIds || access.connectionIds.includes(input.connectionId));
     const modelId = access.modelId ?? input.knowledgeModelId;
     const [artifactsResult, catalog] = await Promise.all([
-        kinds.has('artifact') ? db.artifacts.list({ organizationId: input.organizationId, limit: 100 }) : Promise.resolve({ rows: [], total: 0 }),
+        kinds.has('artifact')
+            ? db.artifacts.list({ organizationId: input.organizationId, userId: input.userId, allowedIds: input.allowedConnectionIds, limit: 100 })
+            : Promise.resolve({ rows: [], total: 0 }),
         searchKnowledge &&
         (!input.knowledgeModelId || !access.modelId || input.knowledgeModelId === access.modelId) &&
         (kinds.has('verified_query') || kinds.has('knowledge_source'))
@@ -287,7 +291,13 @@ export async function readAgentAsset(db: DBService, input: ReadAgentAssetInput) 
     const parsed = parseAgentAssetRef(input.ref);
     if (parsed.kind === 'artifact') {
         const artifact = await db.artifacts
-            .get({ organizationId: input.organizationId, userId: input.userId, chatId: input.chatId ?? null, artifactId: parsed.artifactId })
+            .get({
+                organizationId: input.organizationId,
+                userId: input.userId,
+                allowedIds: input.allowedConnectionIds,
+                chatId: input.chatId ?? null,
+                artifactId: parsed.artifactId,
+            })
             .catch(unavailable);
         const connectionIds = artifact.connectionId ? [artifact.connectionId] : [];
         if (artifact.status !== 'ready' || (artifact.expiresAt && new Date(artifact.expiresAt) <= new Date()) || !isConnectionAllowed(connectionIds, input.allowedConnectionIds))

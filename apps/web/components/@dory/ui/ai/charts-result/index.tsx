@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import { Button } from '@/registry/new-york-v4/ui/button';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { ChartCanvas } from '@/components/charts/chart-canvas';
 import { NONE_VALUE, CHART_COLOR_PRESETS } from '@/components/charts/chart-shared';
 import { chartPlot } from '@dory/shared/utils/chart-plot';
@@ -295,9 +296,7 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
                         {sql?.trim() ? (
                             <SmartCodeBlock copyLabel={t('CopySql')} value={sql} type="sql" showLineNumbers maxHeightClassName="max-h-80" />
                         ) : source.isFetching ? (
-                            <p role="status" className="py-3 text-muted-foreground">
-                                {t('LoadingSource')}
-                            </p>
+                            <DelayedLoader className="py-3" label={t('LoadingSource')} />
                         ) : (
                             <p role={source.error ? 'alert' : undefined} className="py-3 text-muted-foreground">
                                 {t('SourceUnavailable')}

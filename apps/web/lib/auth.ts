@@ -1,7 +1,8 @@
 import { ensureOrganizationDefaults } from '@/lib/demo/organization-defaults';
+import { guardOrganizationOperation } from './auth/organization-guard';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { createAuthMiddleware, setShouldSkipSessionRefresh } from 'better-auth/api';
+import { createAuthMiddleware, getSessionFromCtx, setShouldSkipSessionRefresh } from 'better-auth/api';
 import { anonymous, jwt, organization } from 'better-auth/plugins';
 import { stripe as stripePlugin } from '@better-auth/stripe';
 import { dash, sentinel } from '@better-auth/infra';
@@ -9,6 +10,7 @@ import Stripe from 'stripe';
 import { and, eq, isNull, or } from 'drizzle-orm';
 import { createCachedAsyncFactory } from '@dory/auth-core';
 import type { PostgresDBClient } from '@dory/shared';
+import { getDBService } from '@dory/database';
 import { getClient } from '@dory/database/postgres/client';
 import { getDatabaseProvider } from '@dory/database/provider';
 import { schema } from '@dory/database/schema';
@@ -31,6 +33,7 @@ import { isDesktopAuthRequest, PERMANENT_SESSION_EXPIRES_AT, resolveSessionLifet
 const REQUIRE_EMAIL_VERIFICATION = parseEnvFlag(process.env.NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION);
 
 type AuthUser = {
+    name?: string | null;
     id: string;
     email: string | null;
     emailVerified: boolean;
@@ -189,7 +192,7 @@ function createAuth() {
          * Shared helper: create a default organization + member relation through better-auth.
          * The plugin owns the organization/member writes.
          */
-        async function ensureDefaultOrganizationForUser(auth: any, userId: string, email: string | null | undefined) {
+        async function ensureDefaultOrganizationForUser(auth: any, userId: string, email: string | null | undefined, name?: string | null) {
             if (isDesktop) {
                 return;
             }
@@ -199,7 +202,12 @@ function createAuth() {
                 return;
             }
 
-            const defaults = await buildDefaultOrganizationValues(userId, email);
+            if (email) {
+                const db = await getDBService();
+                if (await db.organizations.hasPendingInvitationForEmail(email)) return;
+            }
+
+            const defaults = buildDefaultOrganizationValues(userId, email, name);
             const created = await createProvisionedOrganization({
                 auth,
                 userId,
@@ -255,8 +263,10 @@ function createAuth() {
                     },
                 }),
                 organization({
+                    allowUserToCreateOrganization: user => !isAnonymousUser(user),
                     ac: organizationAc,
                     roles: organizationRoles,
+                    dynamicAccessControl: { enabled: true },
                     creatorRole: 'owner',
                     invitationExpiresIn: 60 * 60 * 48,
                     cancelPendingInvitationsOnReInvite: true,
@@ -324,6 +334,11 @@ function createAuth() {
                         },
                     },
                     organizationHooks: {
+                        beforeDeleteOrganization: async ({organization, user}) => {
+                            const {getDBService} = await import('@dory/database');
+                            const removed = await (await getDBService()).organizations.deleteOwnedOrganization(organization.id, user.id);
+                            if (!removed) throw new Error('Only the current owner can delete this team.');
+                        },
                         beforeCreateOrganization: async ({ organization, user }) => {
                             return {
                                 data: {
@@ -338,11 +353,7 @@ function createAuth() {
                     },
                     sendInvitationEmail: async ({ id, email, role, organization, inviter }) => {
                         if (!publicAuthBaseUrl) {
-                            console.warn('[auth] missing BETTER_AUTH_URL, skipping invitation email', {
-                                invitationId: id,
-                                email,
-                            });
-                            return;
+                            throw new Error('BETTER_AUTH_URL is required to send organization invitations');
                         }
 
                         const locale = await getServerLocale();
@@ -502,11 +513,24 @@ function createAuth() {
 
             hooks: {
                 before: createAuthMiddleware(async ctx => {
+                    if (ctx.path.startsWith('/organization/')) {
+                        const invitations = await guardOrganizationOperation(ctx.path, ctx.body, ctx.query, () => getSessionFromCtx(ctx));
+                        if (invitations) return ctx.json(invitations);
+                    }
                     if (ctx.path === '/get-session' && (isDesktop || isDesktopAuthRequest(ctx.headers))) {
                         await setShouldSkipSessionRefresh(true);
                     }
                 }),
                 after: createAuthMiddleware(async ctx => {
+                    if (ctx.path === '/organization/get-full-organization') {
+                        const org = ctx.context.returned as { id?: string; invitations?: unknown[] } | null;
+                        if (org?.id && org.invitations?.length) {
+                            const session = await getSessionFromCtx(ctx);
+                            const { getDBService } = await import('@dory/database');
+                            const access = session && await (await getDBService()).organizations.resolveAccess(org.id, session.user.id);
+                            if (!access?.permissions.invitation.read) return ctx.json({ ...org, invitations: [] });
+                        }
+                    }
                     const desktopRequest = isDesktop || isDesktopAuthRequest(ctx.headers);
                     if (!desktopRequest) return;
 
@@ -564,7 +588,7 @@ function createAuth() {
                                     requireEmailVerification: REQUIRE_EMAIL_VERIFICATION,
                                 })
                             ) {
-                                await ensureDefaultOrganizationForUser(auth as any, user.id, user.email);
+                                await ensureDefaultOrganizationForUser(auth as any, user.id, user.email, user.name);
                             }
                         },
                     },
@@ -602,10 +626,9 @@ function createAuth() {
                 requireEmailVerification: REQUIRE_EMAIL_VERIFICATION,
                 autoSignInAfterVerification: true,
 
-                sendResetPassword: async ({ user, url, token }, request) => {
+                sendResetPassword: async ({ user, url }) => {
                     const locale = await getServerLocale();
                     const t = (key: string, values?: Record<string, unknown>) => translate(locale, key, values);
-                    const r = console.log('[auth] sendVerificationEmail hook', { to: user.email, url });
                     await sendEmail({
                         to: user.email,
                         subject: t('Auth.Emails.ResetPassword.Subject'),
@@ -634,14 +657,13 @@ function createAuth() {
                             </div>
                         `.trim(),
                     });
-                    console.log('[auth] sendEmail result', r);
                 },
             },
 
             emailVerification: {
                 sendOnSignUp: REQUIRE_EMAIL_VERIFICATION,
 
-                sendVerificationEmail: async ({ user, url, token }, request) => {
+                sendVerificationEmail: async ({ user, url }) => {
                     const locale = await getServerLocale();
                     const t = (key: string, values?: Record<string, unknown>) => translate(locale, key, values);
                     const deliveryUrl = withElectronEmailVerificationState(url, {
@@ -705,8 +727,7 @@ function createAuth() {
                         }
                     }
 
-                    await ensureDefaultOrganizationForUser(auth as any, user.id, user.email);
-                    console.log(`[auth] user ${user.email} verified by email, default organization created via afterEmailVerification`);
+                    await ensureDefaultOrganizationForUser(auth as any, user.id, user.email, user.name);
                 },
             },
 

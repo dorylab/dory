@@ -10,8 +10,8 @@ import { Card, CardContent } from '@/registry/new-york-v4/ui/card';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Label } from '@/registry/new-york-v4/ui/label';
 import { IconBrandGithub } from '@tabler/icons-react';
-import { Loader2 } from 'lucide-react';
 import { authClient, signInViaGithub, signInViaGoogle } from '@/lib/auth-client';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { InputPassword } from '@/components/originui/input-password';
 import { authFetch } from '@/lib/client/auth-fetch';
 import { useTranslations } from 'next-intl';
@@ -323,7 +323,7 @@ export function SignInForm({
                                     >
                                         {demoActionLoading ? (
                                             <>
-                                                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                                                <DelayedLoader variant="inline" className="h-4 w-4" aria-hidden="true" />
                                                 <span>{t('SignIn.Submitting')}</span>
                                             </>
                                         ) : (
@@ -362,7 +362,7 @@ export function SignInForm({
                                                 >
                                                     {guestActionLoading ? (
                                                         <>
-                                                            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                                                            <DelayedLoader variant="inline" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                                                             <span>{t('SignIn.Guest.Starting')}</span>
                                                         </>
                                                     ) : (

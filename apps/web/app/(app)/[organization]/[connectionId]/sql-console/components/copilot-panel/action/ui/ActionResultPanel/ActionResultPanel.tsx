@@ -1,7 +1,8 @@
 'use client';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { KnowledgeCitations } from '@/components/knowledge-citations';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { ActionResult } from '@/lib/copilot/action/types';
@@ -115,7 +116,7 @@ export function ActionResultPanel({
             <div className="flex-1 min-h-0 overflow-auto">
                 {running ? (
                     <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        <DelayedLoader variant="inline" className="mr-2 h-4 w-4" />
                         {runningText}
                     </div>
                 ) : errorMessage ? (

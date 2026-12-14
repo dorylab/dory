@@ -4,9 +4,10 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/registry/new-york-v4/ui/context-menu';
 import { Input } from '@/registry/new-york-v4/ui/input';
-import { Plus, Loader2, FileText, X, Sparkles, Pencil, CircleOff, Table as TableIcon } from 'lucide-react';
+import { Plus, FileText, X, Sparkles, Pencil, CircleOff, Table as TableIcon } from 'lucide-react';
 import { ScrollArea, ScrollBar } from '@/registry/new-york-v4/ui/scroll-area';
 import { SQLTab } from '@dory/shared/types/tabs';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { OverflowTooltip } from '@/components/overflow-tooltip';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
@@ -134,7 +135,7 @@ export function SQLTabs({
                                 handleRequestAITitle(tab);
                             }}
                         >
-                            {isRenaming ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Sparkles className="w-4 h-4 mr-2" />}
+                            {isRenaming ? <DelayedLoader variant="inline" className="w-4 h-4 mr-2" /> : <Sparkles className="w-4 h-4 mr-2" />}
                             {t('Tabs.GenerateAiTitle')}
                         </Item>
                     )}
@@ -374,7 +375,7 @@ export function SQLTabs({
                             {t('Actions.Cancel')}
                         </Button>
                         <Button onClick={handleRenameConfirm} disabled={submittingRename || !renameDraft.trim()}>
-                            {submittingRename && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                            {submittingRename && <DelayedLoader variant="inline" className="w-4 h-4 mr-2" />}
                             {t('Actions.Save')}
                         </Button>
                     </DialogFooter>

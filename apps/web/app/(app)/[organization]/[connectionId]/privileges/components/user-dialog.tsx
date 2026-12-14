@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Check, ChevronsUpDown, Loader2 } from 'lucide-react';
+import { Check, ChevronsUpDown } from 'lucide-react';
 
 import type { ClickHouseUser } from '@dory/shared/types/privileges';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import type { FormMode, UserFormValues } from '../types';
 
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
@@ -307,10 +308,7 @@ export function UserDialog({
                                         </FormControl>
                                         <FormDescription>
                                             {isClustersLoading ? (
-                                                <span className="flex items-center gap-2 text-sm text-muted-foreground">
-                                                    <Loader2 className="h-3 w-3 animate-spin" />
-                                                    {t('UserDialog.ClusterLoading')}
-                                                </span>
+                                                <DelayedLoader label={t('UserDialog.ClusterLoading')} />
                                             ) : availableClusters.length === 0 ? (
                                                 t('UserDialog.ClusterMissing')
                                             ) : (
@@ -327,7 +325,7 @@ export function UserDialog({
                                 {t('Actions.Cancel')}
                             </Button>
                             <Button type="submit" disabled={isSubmitting}>
-                                {isSubmitting ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}
+                                {isSubmitting ? <DelayedLoader variant="inline" className="mr-2 size-4" /> : null}
                                 {mode === 'create' ? t('Actions.Create') : t('Actions.SaveChanges')}
                             </Button>
                         </DialogFooter>

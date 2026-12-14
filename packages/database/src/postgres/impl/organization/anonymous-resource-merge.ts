@@ -64,7 +64,9 @@ export async function migrateAnonymousOrganizationOwnership(
         connectionIdentitiesMoved: sumCount(migrationResults, 'connectionIdentitiesMoved'),
         syncOperationsMoved: sumCount(migrationResults, 'syncOperationsMoved'),
         migrationResults,
-        skippedTables: anonymousOwnershipNoMigratePolicies.map(policy => policy.table),
+        skippedTables: getAnonymousOwnershipTablePolicies()
+            .filter(policy => policy.strategy !== 'migrate')
+            .map(policy => policy.table),
     };
 }
 

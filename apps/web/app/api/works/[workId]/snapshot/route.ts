@@ -19,7 +19,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ workId: str
     }
 
     const access = await resolveOrganizationAccess(organizationId, userId);
-    if (!access?.isMember || !access.permissions.workspace.read) {
+    if (!access?.isMember || !access.permissions.work?.read) {
         return NextResponse.json(ResponseUtil.error({ code: ErrorCodes.FORBIDDEN, message: 'Forbidden.' }), { status: 403 });
     }
 

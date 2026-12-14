@@ -14,7 +14,6 @@ import {
     ChevronUp,
     Circle,
     Info,
-    Loader2,
     Plus,
     RefreshCw,
     Sparkles,
@@ -47,6 +46,7 @@ import { Progress } from '@/registry/new-york-v4/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { Switch } from '@/registry/new-york-v4/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/registry/new-york-v4/ui/table';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 type ImportColumnType = 'string' | 'boolean' | 'int64' | 'float64' | 'date' | 'datetime';
 type ImportAtomicity = 'atomic' | 'best-effort';
@@ -701,10 +701,7 @@ export function ImportWizard({ runId, maxFileBytes, mode = 'page', fixedTarget, 
                             />
                         ) : null}
                         {runQuery.isLoading && !startMutation.isPending ? (
-                            <div className="flex min-h-80 items-center justify-center text-muted-foreground">
-                                <Loader2 className="mr-2 size-4 animate-spin" />
-                                {t('Loading')}
-                            </div>
+                            <DelayedLoader className="min-h-80" label={t('Loading')} />
                         ) : null}
                     </div>
                 </section>
@@ -759,12 +756,12 @@ function StepActions({
             <div className="flex items-center gap-2">
                 {secondary ? (
                     <Button variant="outline" onClick={secondary.onClick} disabled={secondary.disabled || secondary.pending}>
-                        {secondary.pending ? <Loader2 className="animate-spin" /> : secondary.icon}
+                        {secondary.pending ? <DelayedLoader variant="inline" /> : secondary.icon}
                         {secondary.label}
                     </Button>
                 ) : null}
                 <Button onClick={next} disabled={disabled || pending}>
-                    {pending ? <Loader2 className="animate-spin" /> : null}
+                    {pending ? <DelayedLoader variant="inline" /> : null}
                     {nextLabel}
                     <ArrowRight />
                 </Button>
@@ -852,7 +849,7 @@ function SelectFileStep({
                     <div className="space-y-2">
                         <div className="flex justify-between text-xs text-muted-foreground">
                             <span className="flex items-center gap-2">
-                                {analyzing ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                                {analyzing ? <DelayedLoader variant="inline" className="size-3.5" /> : null}
                                 {analyzing ? t('Select.UploadCompleteAnalyzing') : t('Select.Uploading')}
                             </span>
                             <span>{analyzing ? 100 : uploadProgress}%</span>
@@ -1246,7 +1243,7 @@ function TargetStep({
                         disabled={pending || databasesQuery.isPending || !databaseOptions.length}
                     >
                         <SelectTrigger id="import-target-database" className="w-full">
-                            <SelectValue placeholder={databasesQuery.isPending ? t('Target.DatabaseLoading') : t('Target.DatabaseSelect')} />
+                            <SelectValue placeholder={databasesQuery.isPending ? <DelayedLoader variant="inline" label={t('Target.DatabaseLoading')} /> : t('Target.DatabaseSelect')} />
                         </SelectTrigger>
                         <SelectContent>
                             {databaseOptions.length ? (
@@ -1257,7 +1254,7 @@ function TargetStep({
                                 ))
                             ) : (
                                 <div className="px-2 py-1.5 text-sm text-muted-foreground">
-                                    {databasesQuery.isPending ? t('Target.DatabaseLoading') : t('Target.DatabaseEmpty')}
+                                    {databasesQuery.isPending ? <DelayedLoader variant="inline" label={t('Target.DatabaseLoading')} /> : t('Target.DatabaseEmpty')}
                                 </div>
                             )}
                         </SelectContent>
@@ -1272,7 +1269,7 @@ function TargetStep({
                             disabled={pending || !selectedDatabase || schemasQuery.isPending || !schemaOptions.length}
                         >
                             <SelectTrigger id="import-target-schema" className="w-full">
-                                <SelectValue placeholder={schemasQuery.isPending ? t('Target.SchemaLoading') : t('Target.SchemaSelect')} />
+                                <SelectValue placeholder={schemasQuery.isPending ? <DelayedLoader variant="inline" label={t('Target.SchemaLoading')} /> : t('Target.SchemaSelect')} />
                             </SelectTrigger>
                             <SelectContent>
                                 {schemaOptions.length ? (
@@ -1282,7 +1279,7 @@ function TargetStep({
                                         </SelectItem>
                                     ))
                                 ) : (
-                                    <div className="px-2 py-1.5 text-sm text-muted-foreground">{schemasQuery.isPending ? t('Target.SchemaLoading') : t('Target.SchemaEmpty')}</div>
+                                    <div className="px-2 py-1.5 text-sm text-muted-foreground">{schemasQuery.isPending ? <DelayedLoader variant="inline" label={t('Target.SchemaLoading')} /> : t('Target.SchemaEmpty')}</div>
                                 )}
                             </SelectContent>
                         </Select>
@@ -1301,7 +1298,7 @@ function TargetStep({
                                 disabled={pending || !selectedDatabase || (supportsSchemas && !target.schema) || tablesQuery.isPending || !tableOptions.length}
                             >
                                 <SelectTrigger id="import-target-table" className="w-full">
-                                    <SelectValue placeholder={tablesQuery.isPending ? t('Target.TableLoading') : t('Target.TableSelect')} />
+                                    <SelectValue placeholder={tablesQuery.isPending ? <DelayedLoader variant="inline" label={t('Target.TableLoading')} /> : t('Target.TableSelect')} />
                                 </SelectTrigger>
                                 <SelectContent>
                                     {tableOptions.length ? (
@@ -1311,7 +1308,7 @@ function TargetStep({
                                             </SelectItem>
                                         ))
                                     ) : (
-                                        <div className="px-2 py-1.5 text-sm text-muted-foreground">{tablesQuery.isPending ? t('Target.TableLoading') : t('Target.TableEmpty')}</div>
+                                        <div className="px-2 py-1.5 text-sm text-muted-foreground">{tablesQuery.isPending ? <DelayedLoader variant="inline" label={t('Target.TableLoading')} /> : t('Target.TableEmpty')}</div>
                                     )}
                                 </SelectContent>
                             </Select>
@@ -1607,7 +1604,7 @@ function CleanDataStep({
                             <p className="text-xs text-muted-foreground">{t('Clean.SampleOnly')}</p>
                         </div>
                         <div className="flex items-center gap-2">
-                            {previewPending ? <Loader2 className="size-4 animate-spin" /> : null}
+                            {previewPending ? <DelayedLoader variant="inline" /> : null}
                             <Badge variant={preview?.droppedRows ? 'destructive' : 'secondary'}>{t('Clean.Dropped', { count: preview?.droppedRows ?? 0 })}</Badge>
                         </div>
                     </div>
@@ -1816,7 +1813,7 @@ function ExecuteStep({
                     {completed ? (
                         <CheckCircle2 className="size-5 text-emerald-600" />
                     ) : active ? (
-                        <Loader2 className="size-5 animate-spin text-primary" />
+                        <DelayedLoader variant="inline" className="size-5 text-primary" />
                     ) : run.status === 'failed' || run.status === 'commit_unknown' ? (
                         <XCircle className="size-5 text-destructive" />
                     ) : (
@@ -1890,13 +1887,13 @@ function ExecuteStep({
                     ) : null}
                     {active ? (
                         <Button variant="outline" onClick={onCancel} disabled={cancelPending}>
-                            {cancelPending ? <Loader2 className="animate-spin" /> : null}
+                            {cancelPending ? <DelayedLoader variant="inline" /> : null}
                             {t('Execute.Cancel')}
                         </Button>
                     ) : null}
                     {!active && !terminal ? (
                         <Button onClick={onExecute} disabled={executePending}>
-                            {executePending ? <Loader2 className="animate-spin" /> : <ArrowDownToLine />}
+                            {executePending ? <DelayedLoader variant="inline" /> : <ArrowDownToLine />}
                             {t('Execute.Start')}
                         </Button>
                     ) : null}

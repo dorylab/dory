@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { defineWebAction } from '../../define-web-action';
-import { writeWorkspace } from '../../policies';
+import { writeWork } from '../../policies';
 
 const findingVerificationInputSchema = z.object({
     workId: z.string().min(1),
@@ -22,7 +22,7 @@ export const workVerifyFindingAction = defineWebAction({
     requiresConfirmation: false,
     inputSchema: findingVerificationInputSchema,
     outputSchema: findingVerificationOutputSchema,
-    permissions: writeWorkspace,
+    permissions: writeWork,
     scopes: ['query:read'],
     actors: ['user'],
     audit: { allowInputFields: ['workId', 'findingId'], resource: (_ctx, input) => ({ type: 'finding', id: input.findingId }) },
@@ -46,7 +46,7 @@ export const workUnverifyFindingAction = defineWebAction({
     requiresConfirmation: false,
     inputSchema: findingVerificationInputSchema,
     outputSchema: findingVerificationOutputSchema,
-    permissions: writeWorkspace,
+    permissions: writeWork,
     scopes: ['query:read'],
     actors: ['user'],
     audit: { allowInputFields: ['workId', 'findingId'], resource: (_ctx, input) => ({ type: 'finding', id: input.findingId }) },

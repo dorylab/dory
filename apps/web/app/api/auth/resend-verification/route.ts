@@ -19,11 +19,9 @@ export async function POST(req: NextRequest) {
     const auth = await getAuth();
     const { email, callbackURL = '/' } = schema.parse(await req.json());
 
-    const res = await auth.api.sendVerificationEmail({
+    await auth.api.sendVerificationEmail({
         body: { email, callbackURL },
     });
-
-    console.log('Resend verification response:', res);
 
     return NextResponse.json(ResponseUtil.success({ message: 'Verification email sent if the email is registered.' }));
 }

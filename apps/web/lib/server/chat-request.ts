@@ -178,9 +178,14 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
     const session = await getSessionFromRequest(req as any);
     const userId = session?.user?.id ?? null;
     const organizationId = resolveCurrentOrganizationId(session);
+    const expectedOrganizationId = req.headers.get('x-dory-organization-id');
+    if (expectedOrganizationId !== null && expectedOrganizationId !== organizationId) throw new DatabaseError('Workspace changed. Reopen Work in the current workspace.', 403);
     let connectionId = connectionIdFromBody ?? req.headers.get('x-connection-id') ?? null;
     const db = userId ? await getDBService() : null;
 
+    const ambientAccess = organizationId && userId ? await resolveOrganizationAccess(organizationId, userId) : null;
+    if (!ambientAccess?.isMember || !ambientAccess.permissions.work?.write) throw new DatabaseError('Work edit access required.', 403);
+    if (connectionId && ambientAccess.sourceScope && !ambientAccess.sourceScope.read.includes(connectionId)) throw new DatabaseError('Data source access denied.', 403);
     let resumeUserMessageId: string | undefined;
     if (body.resumeMessageId && db && userId && organizationId && chatIdFromBody) {
         const history = await db.chat.listMessages({ userId, organizationId, sessionId: chatIdFromBody });
@@ -197,6 +202,7 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
     if (body.analysisScope && !analysisScope) return Response.json({ error: 'Unauthorized.' }, { status: 401 });
     // Organization-level sessions use an explicit set of connections, not an ambient connection.
     if (analysisScope) connectionId = null;
+    if (body.documentId && !ambientAccess.permissions.report?.read) throw new DatabaseError('Report access denied.', 403);
     if (body.documentId && db && userId && organizationId) await db.workDocuments.get({ userId, organizationId, documentId: body.documentId });
 
     const isWork = Boolean(analysisScope && !tabId && !copilotEnvelope);
@@ -220,7 +226,7 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
         organizationId,
         role: 'chat',
         requestedModel: isWork ? null : requestedModel,
-        workModelConfigId: isWork ? workModelConfigId ?? null : undefined,
+        workModelConfigId: isWork ? (workModelConfigId ?? null) : undefined,
         workModelId,
         includeModel: true,
     });
@@ -300,7 +306,7 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
     const sessionMetadata =
         userId && (chatId || tabId)
             ? {
-                  analysisScope: body.analysisScope ?? null,
+                  analysisScope: analysisScope ?? null,
                   requestedModel: requestedModel ?? null,
                   providerModel: execution.modelName,
                   webSearch: Boolean(webSearch),
@@ -397,7 +403,11 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
         req: req as any,
     });
     if (isWork && !runReport && db && organizationId && userId && chatId && !sessionTitle && currentUserText) {
-        const prompt = uiMessages.filter(message => message.role === 'user').map(extractMessageText).find(Boolean) ?? currentUserText;
+        const prompt =
+            uiMessages
+                .filter(message => message.role === 'user')
+                .map(extractMessageText)
+                .find(Boolean) ?? currentUserText;
         after(generateAgentWorkTitle(db, { organizationId, userId, sessionId: chatId }, prompt, locale, () => ({ ...execution, model })));
     }
 
@@ -432,7 +442,7 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
     const editingReport = contextInput.outputIntent !== 'report' && (isReportEditRequest(currentUserText) || Boolean(body.resumeMessageId && body.documentId));
     const reportReferences = [...new Set(contextInput.references.filter(ref => ref.kind === 'report').map(ref => ref.id))];
     const candidates =
-        editingReport && !body.documentId && !reportReferences.length && db && userId && organizationId && chatId
+        ambientAccess.permissions.report?.read && editingReport && !body.documentId && !reportReferences.length && db && userId && organizationId && chatId
             ? (await db.workDocuments.list({ userId, organizationId, chatId })).filter(document => !document.archivedAt).map(document => document.id)
             : [];
     const workflow = runReport
@@ -440,6 +450,8 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
         : resolveReportWorkflow(contextInput, currentUserText, body.documentId ?? null, candidates, Boolean(body.resumeMessageId && body.documentId));
     contextInput.outputIntent = workflow.outputIntent;
     const targetReportId = workflow.documentId;
+    if (targetReportId && !ambientAccess.permissions.report?.read) throw new DatabaseError('Report access denied.', 403);
+    if ((workflow.requireUpdate || workflow.outputIntent === 'report') && !ambientAccess.permissions.report?.write) throw new DatabaseError('Report edit access required.', 403);
     const ambiguousReportTarget = workflow.ambiguous;
     if (ambiguousReportTarget) resolvedContext.instruction += '\nSeveral reports match. Ask which report to update or explain; do not select the latest one implicitly.';
     const reportReadOnly = workflow.readOnly;
@@ -447,11 +459,11 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
     const requireChart = (requireReportUpdate || contextInput.outputIntent === 'report') && requestsReportChart(currentUserText);
     const reportCreationKey = `${chatId}:${contextInput.sourceMessageId ?? currentUserMessage?.id ?? requestMessageId}`;
     // validateAnalysisScope already checked workspace membership and the allowed connections.
-    const ambientAccess = !analysisScope && organizationId && userId ? await resolveOrganizationAccess(organizationId, userId) : null;
+
     const tableConnections = [...new Set(resolvedContext.references.flatMap(ref => (ref.kind === 'table' ? [ref.connectionId] : [])))];
     const knowledgeScope = runKnowledgeScope(analysisScope, connectionId, tableConnections);
     const knowledge =
-        db && organizationId && (analysisScope || (ambientAccess?.isMember && ambientAccess.permissions.workspace.read))
+        db && organizationId && (analysisScope || (ambientAccess?.isMember && ambientAccess.permissions.work?.read))
             ? await resolveSemanticModelContext(db, {
                   organizationId,
                   scope: knowledgeScope,
@@ -467,7 +479,11 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
                                 .join(' ')
                           : (table ?? undefined),
                   allowedConnectionIds:
-                      ambientAccess && !ambientAccess.permissions.connection.read ? [] : analysisScope?.connectionMode === 'auto' ? analysisScope.connectionIds : undefined,
+                      ambientAccess && !ambientAccess.permissions.connection.read
+                          ? []
+                          : analysisScope?.connectionMode === 'auto'
+                            ? analysisScope.connectionIds
+                            : ambientAccess?.sourceScope?.read,
                   review: progressCheckpoints,
                   reuseEvidence: Boolean(
                       targetReportId || contextInput.references.some(ref => ref.kind === 'artifact') || modelHistoryMessages.some(message => message.role === 'assistant'),
@@ -530,7 +546,7 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
                   })
                 : null;
         const reports =
-            db && userId && organizationId && chatId && chatRun
+            ambientAccess.permissions.report?.read && db && userId && organizationId && chatId && chatRun
                 ? createWorkDocumentTools({
                       db,
                       userId,

@@ -6,6 +6,9 @@ import { IconBrandGithub } from '@tabler/icons-react';
 import React from 'react';
 import { useTranslations } from 'next-intl';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenuButton } from '@/registry/new-york-v4/ui/sidebar';
+import { pageCapability } from '@/lib/organization/feature-navigation';
+import { hasCapability } from '@dory/shared/types/organization';
+import { useOrganizationPermissions } from '../organization-context';
 import { NavMain } from './nav-main';
 import { NavUser } from './nav-user';
 import { Archive, ArrowDownToLine, ArrowUpCircle, Bot, BrainCircuit, Compass, Database, FileChartColumnIncreasing, GitCompareArrows, SquareCode, Star, X } from 'lucide-react';
@@ -94,6 +97,11 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
     const updateTooltip = updaterState.version ? t('UpdateTooltip', { version: updaterState.version }) : t('UpdateTooltipUnknown');
     const [showStarNotification, setShowStarNotification] = React.useState<boolean | null>(null);
 
+    const permissions = useOrganizationPermissions();
+    const visible = (item: { url: string }) => {
+        const required = pageCapability(item.url, connectionId);
+        return !required || Boolean(permissions && hasCapability(permissions, required));
+    };
     const organizationItems = [
         { title: t('DataSources'), url: dataSourcesUrl, icon: Database, requiresConnection: false },
         { title: t('Chatbot'), url: `/${organization}/work`, icon: Bot, requiresConnection: false },
@@ -169,7 +177,7 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
             requiresConnection: false,
         },
     ];
-    const visibleMoreItems = connectionId ? [] : moreItems;
+    const visibleMoreItems = connectionId ? [] : moreItems.filter(visible);
 
     React.useEffect(() => {
         if (!window.updateBridge) return;
@@ -229,10 +237,10 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
 
     return (
         <Sidebar {...props}>
-            <SidebarHeader className="pb-2">{connectionId ? <ConnectionSwitcher /> : <ConnectionSwitcher displayMode="all-connections" />}</SidebarHeader>
+            <SidebarHeader className="pb-2"><ConnectionSwitcher user={resolvedUser} /></SidebarHeader>
 
             <SidebarContent>
-                <NavMain items={navMain} moreItems={visibleMoreItems} moreTitle={t('More')} disabled={!connectionId} hasActiveConnection={!!connectionId} />
+                <NavMain items={navMain.filter(visible)} moreItems={visibleMoreItems} moreTitle={t('More')} disabled={!connectionId} hasActiveConnection={!!connectionId} />
                 <div className="mt-auto space-y-2">
                     {showStarNotification ? (
                         <div className="px-2 group-data-[collapsible=icon]:hidden">

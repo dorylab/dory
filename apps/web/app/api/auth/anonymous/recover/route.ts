@@ -17,12 +17,12 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
-    if (shouldProxyAuthRequest()) {
+    const payload = await readAnonymousRecoveryPayload(req.headers);
+    if (shouldProxyAuthRequest() && !payload) {
         console.log('[auth][anonymous-recover] proxying request');
         return proxyAuthRequest(req);
     }
 
-    const payload = await readAnonymousRecoveryPayload(req.headers);
     console.log('[auth][anonymous-recover] payload', {
         hasPayload: Boolean(payload),
         userId: payload?.userId ?? null,

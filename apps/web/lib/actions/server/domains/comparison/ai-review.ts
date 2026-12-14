@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { reviewSchemaComparison } from '@/lib/comparison/ai-review';
 
 import { defineWebAction } from '../../define-web-action';
-import { readWorkspace } from '../../policies';
+import { readComparison } from '../../policies';
 import { comparisonRunOutputSchema } from './shared';
 
 export const comparisonRunAiReviewAction = defineWebAction({
@@ -31,7 +31,7 @@ export const comparisonRunAiReviewAction = defineWebAction({
             }),
         })
         .strict(),
-    permissions: readWorkspace,
+    permissions: readComparison,
     scopes: ['analysis:run', 'comparisons:read'],
     actors: ['user', 'agent', 'mcp', 'automation'],
     handler: async (ctx, input) => {

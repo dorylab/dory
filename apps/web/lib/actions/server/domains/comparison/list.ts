@@ -1,7 +1,8 @@
+import { allowedSources } from '../../source-access';
 import { z } from 'zod';
 
 import { defineWebAction } from '../../define-web-action';
-import { readWorkspace } from '../../policies';
+import { readComparison } from '../../policies';
 import { comparisonOutputSchema } from './shared';
 
 export const comparisonListAction = defineWebAction({
@@ -21,8 +22,8 @@ export const comparisonListAction = defineWebAction({
             total: z.number(),
         })
         .strict(),
-    permissions: readWorkspace,
+    permissions: readComparison,
     scopes: ['comparisons:read'],
     actors: ['user', 'agent', 'mcp', 'automation'],
-    handler: (ctx, input) => ctx.services.db.comparisons.list(ctx.organizationId, input),
+    handler: (ctx, input) => ctx.services.db.comparisons.list(ctx.organizationId, input, allowedSources(ctx)),
 });

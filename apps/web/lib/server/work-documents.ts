@@ -8,7 +8,7 @@ import type { AnalysisScope, WorkDocumentContent, WorkEvidence } from '@dory/sha
 import { isAnalysisDatabaseAllowed } from '@dory/shared/utils/analysis-scope';
 import { z } from 'zod';
 
-import { canWriteWorkspace, resolveOrganizationAccess } from '@/lib/server/authz';
+import { canWriteReport, resolveOrganizationAccess } from '@/lib/server/authz';
 import { reconcileReportEvidenceGroups } from '@/lib/work-documents/evidence-groups';
 import { REPORT_SNAPSHOT_ROW_LIMIT } from '@/lib/work-documents/evidence-preview';
 import { reportNumber } from '@/lib/work-documents/format';
@@ -23,31 +23,34 @@ import { reportChatChartAxes, resolveReportChatCharts } from './report-chat-char
 type Owner = { organizationId: string; userId: string };
 export const emptyWorkContent = (): WorkDocumentContent => ({ markdown: '', visuals: [], evidence: [], knowledge: [] });
 
-export async function validateAnalysisScope(db: DBService, owner: Owner, raw: unknown): Promise<AnalysisScope> {
+export async function validateAnalysisScope(db: DBService, owner: Owner, raw: unknown, feature: 'report' | 'work' = 'work'): Promise<AnalysisScope> {
     const scope = analysisScopeSchema.parse(raw);
     const access = await resolveOrganizationAccess(owner.organizationId, owner.userId);
-    if (!access?.isMember || !access.permissions.workspace.read) throw new DatabaseError('Analysis access denied.', 403);
+    if (!access?.isMember || !access.permissions[feature]?.read) throw new DatabaseError('Analysis access denied.', 403);
     const available = access.permissions.connection.read ? await db.connections.list(owner.organizationId) : [];
     const connectionMode = scope.connectionMode ?? (scope.connectionIds.length ? 'manual' : 'auto');
     const knowledgeMode = scope.knowledgeMode ?? (scope.knowledgeModelId ? 'manual' : 'auto');
-    const allowed = new Set(available.map(item => item.connection.id));
+    const allowed = new Set(available.map(item => item.connection.id).filter(id => !access.sourceScope || access.sourceScope.read.includes(id)));
     const connectionIds = connectionMode === 'auto' ? [...allowed] : [...new Set(scope.connectionIds)];
     if (connectionIds.some(id => !allowed.has(id))) throw new DatabaseError('A selected data source is unavailable.', 403);
     if (knowledgeMode === 'manual' && !scope.knowledgeModelId) throw new DatabaseError('Select a knowledge base.', 400);
     if (knowledgeMode === 'manual' && scope.knowledgeModelId) {
+        if (!access.permissions.knowledge?.read) throw new DatabaseError('Knowledge access denied.', 403);
         const model = await db.knowledge.getModel({ organizationId: owner.organizationId, knowledgeModelId: scope.knowledgeModelId });
-        if (!model.dataSources.some(source => allowed.has(source.connectionId))) throw new DatabaseError('Knowledge base unavailable.', 403);
+        if (!model.dataSources.some(source => allowed.has(source.connectionId)) || (access.sourceScope && model.dataSources.some(source => !allowed.has(source.connectionId))))
+            throw new DatabaseError('Knowledge base unavailable.', 403);
     }
     return { ...scope, connectionMode, knowledgeMode, connectionIds, knowledgeModelId: knowledgeMode === 'manual' ? scope.knowledgeModelId : null };
 }
 
 export async function assertDocumentWrite(owner: Owner) {
-    if (!canWriteWorkspace(await resolveOrganizationAccess(owner.organizationId, owner.userId))) throw new DatabaseError('Workspace write access required.', 403);
+    if (!canWriteReport(await resolveOrganizationAccess(owner.organizationId, owner.userId))) throw new DatabaseError('Report edit access required.', 403);
 }
 
 export async function reportComponentSources(db: DBService, input: Owner & { documentId: string; query?: string; artifactId?: string }) {
     const [document, access] = await Promise.all([db.workDocuments.get(input), resolveOrganizationAccess(input.organizationId, input.userId)]);
-    const scope = access?.permissions.connection.read ? document.scope : { ...document.scope, connectionIds: [] };
+    if (!access?.permissions.artifact?.read) return { rows: [] };
+    const scope = access.permissions.connection.read ? document.scope : { ...document.scope, connectionIds: [] };
     return { rows: await db.artifacts.listReportSources({ ...input, scope, chatId: document.chatId }) };
 }
 
@@ -58,6 +61,7 @@ export async function reportEvidenceCandidates(db: DBService, input: Owner & { d
     const workId = document.content.sourceWorkId;
     if (!workId || !(await db.works.getById({ ...input, workId }))) return { artifacts: [...candidates.values()] };
     const access = await resolveOrganizationAccess(input.organizationId, input.userId);
+    if (!access?.permissions.work?.read || !access.permissions.artifact?.read) return { artifacts: [...candidates.values()] };
     for (const item of await db.artifacts.listByWork({ ...input, workId })) {
         if (candidates.has(item.id)) continue;
         try {
@@ -128,7 +132,14 @@ export async function saveWorkDraft(
     let chatCharts: ReturnType<typeof resolveReportChatCharts> | undefined;
     if (input.source === 'agent' && existing.chatId && sourceBody.includes('dory://chart/')) {
         const history = await db.chat.listMessages({ ...input, sessionId: existing.chatId });
-        const converted = resolveReportChatCharts(sourceBody, draft.visuals, [...history, ...(input.chatMessages ?? [])], Boolean(draft.format), existing.content.evidence, input.locale);
+        const converted = resolveReportChatCharts(
+            sourceBody,
+            draft.visuals,
+            [...history, ...(input.chatMessages ?? [])],
+            Boolean(draft.format),
+            existing.content.evidence,
+            input.locale,
+        );
         chatCharts = converted;
         draft.visuals = converted.visuals;
         if (draft.format) draft.body = converted.body;
@@ -459,7 +470,8 @@ export async function patchWorkDocument(
         if (!visuals.has(id)) throw new DatabaseError('The visual to embed does not exist in this report. Supply its visual configuration.', 400);
         if (patch.format) {
             if (!parseReport(markdown, [...visuals.values()]).components.some(item => item.visualId === id)) markdown += `\n\n${reportTagSource(visuals.get(id)!)}`;
-        } else if (!markdown.includes(`dory://visual/${id}`)) markdown += `\n\n![${translate(input.locale ?? routing.defaultLocale, 'WorkDocuments.Works.Types.chart')}](dory://visual/${id})`;
+        } else if (!markdown.includes(`dory://visual/${id}`))
+            markdown += `\n\n![${translate(input.locale ?? routing.defaultLocale, 'WorkDocuments.Works.Types.chart')}](dory://visual/${id})`;
     }
     return saveWorkDraft(db, {
         ...input,

@@ -1,3 +1,6 @@
+import { isDesktopRuntime } from '@dory/shared/runtime';
+import { includesSources } from '@dory/shared/types/source-scope';
+import { resolveOrganizationAccess } from '@/lib/server/authz';
 import { X_CONNECTION_ID_KEY } from '@/app/config/app';
 import { ErrorCodes } from '@dory/shared/errors';
 import { ResponseUtil } from '@/lib/result';
@@ -10,6 +13,7 @@ import { Locale, routing } from '@dory/i18n/routing';
 import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
 
 type EnsureConnectionOptions = {
+    level?: 'read' | 'write';
     locale?: Locale;
     messages?: {
         missingConnectionId?: string;
@@ -17,6 +21,7 @@ type EnsureConnectionOptions = {
         connectionNotFound?: string;
     };
     organizationId?: string;
+    allowQueryConnectionId?: boolean;
 };
 
 function resolveLocale(req: NextRequest, explicitLocale?: Locale): Locale {
@@ -32,7 +37,10 @@ function resolveLocale(req: NextRequest, explicitLocale?: Locale): Locale {
 
 export async function ensureConnection(req: NextRequest, options?: EnsureConnectionOptions): Promise<BaseConnection | { response: NextResponse }> {
     const locale = resolveLocale(req, options?.locale);
-    const connectionId = req.headers.get(X_CONNECTION_ID_KEY) ?? req.headers.get(X_CONNECTION_ID_KEY.toLowerCase());
+    const connectionId =
+        req.headers.get(X_CONNECTION_ID_KEY) ??
+        req.headers.get(X_CONNECTION_ID_KEY.toLowerCase()) ??
+        (options?.allowQueryConnectionId ? req.nextUrl.searchParams.get('connectionId') : null);
 
     if (!connectionId) {
         return {
@@ -46,7 +54,8 @@ export async function ensureConnection(req: NextRequest, options?: EnsureConnect
         };
     }
 
-    const organizationId = options?.organizationId ?? resolveCurrentOrganizationId(await getSessionFromRequest(req));
+    const session = await getSessionFromRequest(req);
+    const organizationId = options?.organizationId ?? resolveCurrentOrganizationId(session);
     if (!organizationId) {
         return {
             response: NextResponse.json(
@@ -59,6 +68,12 @@ export async function ensureConnection(req: NextRequest, options?: EnsureConnect
         };
     }
 
+    if (!isDesktopRuntime()) {
+        const access = session?.user?.id && (await resolveOrganizationAccess(organizationId, session.user.id));
+        if (!access || !includesSources(access.sourceScope, [connectionId], options?.level)) {
+            return { response: NextResponse.json(ResponseUtil.error({ code: ErrorCodes.FORBIDDEN, message: 'Data source access denied.' }), { status: 403 }) };
+        }
+    }
     const poolEntry = await getOrCreateConnectionPool(organizationId, connectionId);
     if (!poolEntry) {
         return {

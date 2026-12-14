@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ensureConnectionPoolForUser } from '@/lib/connection/utils';
 import { defineWebAction } from '../../define-web-action';
 import { resolveConnectionId } from '../../operation-context';
-import { readConnection } from '../../policies';
+import { readData } from '../../policies';
 import { unknownOutputSchema } from '../../schemas';
 
 export const schemaListFunctionsAction = defineWebAction({
@@ -12,7 +12,7 @@ export const schemaListFunctionsAction = defineWebAction({
     risk: 'read',
     inputSchema: z.object({ connectionId: z.string().min(1).optional(), database: z.string().min(1).optional(), identityId: z.string().min(1).optional() }),
     outputSchema: unknownOutputSchema,
-    permissions: readConnection,
+    permissions: readData,
     scopes: ['schema:read'],
     actors: ['user', 'agent', 'mcp', 'automation'],
     mcp: {

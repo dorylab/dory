@@ -6,9 +6,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Tabs, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { Button } from '@/registry/new-york-v4/ui/button';
-import { Loader2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import {
     resetScopedGrantDialogAtom,
     scopedGrantDatabaseAtom,
@@ -159,7 +159,7 @@ export function ScopedGrantDialog({
                         {t('Actions.Cancel')}
                     </Button>
                     <Button onClick={onConfirm} disabled={!selectedPrivileges.length || !database || (scope !== 'database' && !objectValue) || loading}>
-                        {loading ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}
+                        {loading ? <DelayedLoader variant="inline" className="mr-2 size-4" /> : null}
                         {t('Actions.Confirm')}
                     </Button>
                 </DialogFooter>

@@ -1,10 +1,10 @@
 'use client';
-import { Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import type { ReportWorkspaceContext } from '@dory/shared/types/report-workspace';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { ArtifactProvenance } from '@/components/artifacts/artifact-provenance';
 import { executeActionClient } from '@/lib/actions/client';
 import type { ArtifactDetail } from '@/lib/artifacts/types';
@@ -72,7 +72,7 @@ export function SourceDetails({
                         <p>{new Date(evidence.capturedAt).toLocaleString()}</p>
                     </div>
                     {details.isPending ? (
-                        <Loader2 className="size-4 animate-spin" />
+                        <DelayedLoader variant="inline" />
                     ) : details.error ? (
                         <p role="alert">{details.error.message}</p>
                     ) : (

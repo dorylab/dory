@@ -2,7 +2,7 @@ import { decrypt } from '@dory/shared/utils/crypto';
 import { z } from 'zod';
 import { draftDigest, generateDocumentDraft } from '@/lib/server/knowledge-document-generation';
 import { defineWebAction } from '../../define-web-action';
-import { readConnection, writeWorkspace } from '../../policies';
+import { readData, readKnowledge, writeKnowledge } from '../../policies';
 
 const id = z.string().min(1).max(512);
 const scope = z.object({ knowledgeModelId: id, connectionId: id });
@@ -36,7 +36,7 @@ const generate = defineWebAction({
     kind: 'query',
     risk: 'low',
     actors: ['user'],
-    permissions: readConnection,
+    permissions: [...readData, ...readKnowledge],
     scopes: ['knowledge:read', 'schema:read', 'analysis:run'],
     inputSchema: documentGenerationInputSchema,
     outputSchema: z.object({ topics: z.array(topic), failedTables: z.array(z.string()) }),
@@ -54,7 +54,7 @@ const create = defineWebAction({
     risk: 'write',
     requiresConfirmation: false,
     actors: ['user'],
-    permissions: [...readConnection, ...writeWorkspace],
+    permissions: [...readData, ...writeKnowledge],
     scopes: ['knowledge:write', 'schema:read'],
     inputSchema: scope.extend({
         batchId: z.string().uuid(),

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 
-import { withManagedOrganizationHandler } from '@/app/api/utils/with-organization-handler';
+import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { ResponseUtil } from '@/lib/result';
 import { generateMcpToken } from '@/lib/server/mcp/auth';
 import { serializeMcpToken } from '@/lib/server/mcp/settings';
@@ -12,7 +12,7 @@ export const runtime = 'nodejs';
 const bodySchema = z.object({ expiresInDays: z.number().int().positive().max(365).optional() });
 
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
-    return withManagedOrganizationHandler(async ({ db, organizationId, userId }) => {
+    return withOrganizationPermission('organization.update', async ({ db, organizationId, userId }) => {
         const { id } = await context.params;
         const principal = await db.mcp.getAgentPrincipal(organizationId, id);
         if (!principal?.enabled) return NextResponse.json(ResponseUtil.error({ code: 404, message: 'Agent service account not found.' }), { status: 404 });
