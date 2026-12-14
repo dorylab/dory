@@ -80,6 +80,25 @@ test('role scopes respect Team boundaries, match selectors dynamically and revok
         await repo.changeSourceAccess('team', 'owner', { action: 'createTag', name: 'Finance' });
         assert.equal(await visible(['prod']), false);
 
+        await exec("INSERT INTO organization_roles(id, organization_id, role, permission) VALUES ('role-1','team','custom-analyst','{}')");
+        const initialGrant = { action: 'policy', role: 'custom-analyst', roleId: 'role-1', policy: { mode: 'all' } } as const;
+        assert.deepEqual(await repo.getSourcePolicy('team', 'custom-analyst'), { mode: 'none' });
+        await repo.changeSourceAccess('team', 'owner', initialGrant);
+        const permission = { data: ['read'] } as const;
+        const sourceGrant = policyFromGrants(false, [grantFor('connectionIds', 'dev', 'read')]);
+        await repo.changeSourceAccess('team', 'owner', { ...initialGrant, policy: sourceGrant, permission });
+        await assert.rejects(
+            repo.changeSourceAccess('team', 'owner', { ...initialGrant, permission: {}, policy: policyFromGrants(false, [grantFor('connectionIds', 'missing', 'read')]) }),
+        );
+        assert.deepEqual(JSON.parse((await repo.getRole('team', 'custom-analyst'))!.permission), permission);
+        assert.deepEqual(await repo.getSourcePolicy('team', 'custom-analyst'), sourceGrant);
+        await assert.rejects(repo.changeSourceAccess('team', 'owner', { ...initialGrant, permission: { billing: ['manage'] } }));
+        await assert.rejects(repo.changeSourceAccess('team', 'owner', { ...initialGrant, role: 'member', permission }));
+        await exec("DELETE FROM organization_roles WHERE id = 'role-1'");
+        await exec("INSERT INTO organization_roles(id, organization_id, role, permission) VALUES ('role-2','team','custom-analyst','{}')");
+        await assert.rejects(repo.changeSourceAccess('team', 'owner', initialGrant), /Unknown role/);
+        assert.deepEqual(await repo.getSourcePolicy('team', 'custom-analyst'), { mode: 'none' });
+
         const grants = [grantFor('connectionIds', 'other', 'read'), grantFor('environments', 'shared', 'write')];
         const objectPolicy = policyFromGrants(false, grants);
         await repo.changeSourceAccess('team', 'owner', { action: 'policy', role: 'member', policy: objectPolicy });

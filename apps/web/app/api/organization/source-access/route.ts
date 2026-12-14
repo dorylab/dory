@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { SourceAccessError } from '@dory/database/postgres/impl/organization';
 import { isDesktopRuntime } from '@dory/shared/runtime';
+import { validCustomGrants, type OrganizationGrants } from '@dory/shared/types/organization';
 import { sourceEnvironments } from '@dory/shared/types/source-scope';
 import { withOrganizationMember } from '@/app/api/utils/with-organization-handler';
 
@@ -19,7 +20,13 @@ const policy = z.discriminatedUnion('mode', [
     z.object({ mode: z.literal('rules'), rules: z.array(rule).min(1).max(100) }),
 ]);
 const changeSchema = z.discriminatedUnion('action', [
-    z.object({ action: z.literal('policy'), role: z.string().min(1).max(64), policy }),
+    z.object({
+        action: z.literal('policy'),
+        role: z.string().min(1).max(64),
+        roleId: z.string().min(1).optional(),
+        permission: z.custom<OrganizationGrants>(validCustomGrants).optional(),
+        policy,
+    }),
     z.object({ action: z.literal('createTag'), name: z.string().trim().min(1).max(64) }),
     z.object({ action: z.literal('deleteTag'), id: z.string().min(1) }),
     z.object({ action: z.literal('assignTags'), connectionId: z.string().min(1), tagIds: ids }),
@@ -30,7 +37,7 @@ const handle = withOrganizationMember(async ({ req, db, access, userId, organiza
     if (req.nextUrl.searchParams.get('organizationId') !== organizationId) return Response.json({ message: 'Team changed' }, { status: 409 });
     if (req.method === 'GET') {
         const role = req.nextUrl.searchParams.get('role');
-        if (!role) return Response.json({ message: 'Missing role' }, { status: 400 });
+        if (!role) return Response.json(await db.organizations.sourceDirectory(organizationId));
         const [directory, rolePolicy] = await Promise.all([db.organizations.sourceDirectory(organizationId), db.organizations.getSourcePolicy(organizationId, role)]);
         return Response.json({ ...directory, policy: rolePolicy });
     }

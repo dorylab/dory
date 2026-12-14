@@ -2,13 +2,17 @@
 
 import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { EllipsisVertical, Plus } from 'lucide-react';
+import { ChevronRight, EllipsisVertical, Plus } from 'lucide-react';
 
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { SourcePolicy } from '@dory/shared/types/source-scope';
+import { grantRows } from './source-grants';
 import { isBuiltinRole, validRoleKey, type OrganizationGrants, type OrganizationPermissionMap } from '@dory/shared/types/organization';
 import { organizationManagement as api, type RoleOption } from '@/lib/organization/api';
 import { useOrganizationRoleLabel } from '@/lib/organization/use-role-label';
 import { Button } from '@/registry/new-york-v4/ui/button';
-import { SourceAccessDialog } from './source-access-dialog';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
+import { SourceAccessDialog, sourceAccessQuery, useGrantLabels } from './source-access-dialog';
 import { RoleFeatures } from './role-features';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
@@ -30,6 +34,7 @@ function RoleDialog({
     org,
     permissions,
     editable,
+    canManageSources,
     busy,
     error,
     run,
@@ -38,6 +43,7 @@ function RoleDialog({
 }: Pick<RoleControls, 'org' | 'busy' | 'error' | 'run' | 'permissions'> & {
     role?: RoleOption;
     editable: boolean;
+    canManageSources: boolean;
     close: () => void;
     restoreFocus: (event: Event) => void;
 }) {
@@ -45,7 +51,45 @@ function RoleDialog({
     const roleLabel = useOrganizationRoleLabel();
     const [key, setKey] = useState(role?.role ?? '');
     const [grants, setGrants] = useState<OrganizationGrants>(role?.permission ?? {});
+    const sourceLabels = useTranslations('SourceAccess');
+    const queryClient = useQueryClient();
+    const [scopeDraft, setScope] = useState<SourcePolicy | null>(null);
+    const showScope = canManageSources && !role?.builtin;
+    const scopeQuery = useQuery({ ...sourceAccessQuery(org, role?.role), enabled: showScope && Boolean(role || scopeDraft?.mode === 'rules') });
+    const { rowName } = useGrantLabels(scopeQuery.data);
+    const scope = scopeDraft ?? (role ? scopeQuery.data?.policy : ({ mode: 'none' } as const));
+    const rows = scope ? grantRows(scope) : [];
+    const [configuring, setConfiguring] = useState(false);
+    const [createdId, setCreatedId] = useState<string | null>(null);
+    const scopeTrigger = useRef<HTMLButtonElement>(null);
     const title = role ? roleLabel(role.role) : t('NewRole');
+
+    const scopeSummary = showScope && (
+        <>
+            <span className="min-w-0">
+                <span className="block">{sourceLabels('scope')}</span>
+                {rows.length > 0 && scopeQuery.data && (
+                    <span className={editable ? 'block truncate text-xs font-normal text-muted-foreground' : 'block break-words text-xs text-muted-foreground'}>
+                        {(editable ? rows.slice(0, 3) : rows).map(row => rowName(row) + ' · ' + sourceLabels(row.level)).join(' / ')}
+                    </span>
+                )}
+            </span>
+            <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                {scope?.mode === 'all' ? (
+                    sourceLabels('all')
+                ) : scope?.mode === 'none' ? (
+                    sourceLabels('noGrants')
+                ) : scope ? (
+                    sourceLabels('grantCount', { count: rows.length })
+                ) : scopeQuery.isError ? (
+                    sourceLabels('loadError')
+                ) : (
+                    <DelayedLoader variant="inline" />
+                )}
+                {editable && <ChevronRight aria-hidden className="size-4" />}
+            </span>
+        </>
+    );
 
     return (
         <Dialog
@@ -69,8 +113,30 @@ function RoleDialog({
                         event.preventDefault();
                         if (!editable || busy || !validRoleKey(key) || isBuiltinRole(key)) return;
                         run(async () => {
-                            if (role) await api.updateRole(org, role.role, grants);
-                            else await api.createRole(org, key, grants);
+                            if (role) {
+                                const featuresChanged = grants !== role.permission;
+                                if (scopeDraft && showScope) {
+                                    await api.saveSourcePolicy(org, role.role, scopeDraft, role.id, featuresChanged ? grants : undefined);
+                                    await Promise.all([
+                                        queryClient.invalidateQueries({ queryKey: ['source-access', org, role.role] }),
+                                        queryClient.invalidateQueries({ queryKey: ['organization-source-preview'] }),
+                                    ]);
+                                } else if (featuresChanged) {
+                                    await api.updateRole(org, role.role, grants);
+                                }
+                            } else {
+                                const roleId = createdId ?? (await api.createRole(org, key, grants)).roleData.id;
+                                if (scope && (scope.mode !== 'none' || createdId)) {
+                                    setCreatedId(roleId);
+                                    try {
+                                        await api.saveSourcePolicy(org, key, scope, roleId);
+                                        await queryClient.invalidateQueries({ queryKey: ['source-access', org, key] });
+                                    } catch {
+                                        await queryClient.invalidateQueries({ queryKey: ['organization-roles', org] });
+                                        throw new Error(sourceLabels('createdScopeError'));
+                                    }
+                                }
+                            }
                             close();
                         });
                     }}
@@ -79,11 +145,36 @@ function RoleDialog({
                         {!role && (
                             <div className="grid gap-2">
                                 <Label htmlFor="new-role-key">{t('RoleKey')}</Label>
-                                <Input id="new-role-key" value={key} required disabled={busy} onChange={e => setKey(e.target.value)} />
+                                <Input id="new-role-key" value={key} required disabled={busy || Boolean(createdId)} onChange={e => setKey(e.target.value)} />
                             </div>
                         )}
-                        <RoleFeatures grants={grants} permissions={permissions} onChange={setGrants} readOnly={!editable} builtin={Boolean(role?.builtin)} busy={busy} />
-                        {role && !role.builtin && <p className="text-sm text-muted-foreground">{t('RoleUsage')}</p>}
+                        <RoleFeatures
+                            grants={grants}
+                            permissions={permissions}
+                            onChange={setGrants}
+                            readOnly={!editable}
+                            builtin={Boolean(role?.builtin)}
+                            busy={busy || Boolean(createdId)}
+                            sourceAccess={
+                                scopeSummary &&
+                                (editable ? (
+                                    <Button
+                                        ref={scopeTrigger}
+                                        type="button"
+                                        variant="ghost"
+                                        disabled={busy || (!scope && !scopeQuery.isError)}
+                                        aria-haspopup="dialog"
+                                        className="h-auto w-full justify-between gap-2 bg-muted/40 px-3 py-2 text-start"
+                                        onClick={() => (scope ? setConfiguring(true) : void scopeQuery.refetch())}
+                                    >
+                                        {scopeSummary}
+                                    </Button>
+                                ) : (
+                                    <div className="flex w-full items-start justify-between gap-2 rounded-md bg-muted/40 px-3 py-2">{scopeSummary}</div>
+                                ))
+                            }
+                        />
+                        {editable && role && <p className="text-sm text-muted-foreground">{t('RoleUsage')}</p>}
                     </div>
                     {error && (
                         <p role="alert" className="text-sm text-destructive">
@@ -98,15 +189,30 @@ function RoleDialog({
                         </DialogClose>
                         {editable && (
                             <Button type="submit" disabled={busy || !validRoleKey(key) || isBuiltinRole(key)}>
-                                {t('Save')}
+                                {createdId ? sourceLabels('save') : t('Save')}
                             </Button>
                         )}
                     </DialogFooter>
                 </form>
             </DialogContent>
+            {editable && configuring && scope && (
+                <SourceAccessDialog
+                    org={org}
+                    role={key}
+                    canRead={grants.data?.includes('read') ?? false}
+                    formDraft={{ existingRole: role?.role, policy: scope, apply: setScope }}
+                    close={() => setConfiguring(false)}
+                    restoreFocus={event => {
+                        event.preventDefault();
+                        scopeTrigger.current?.focus();
+                    }}
+                />
+            )}
         </Dialog>
     );
 }
+
+type RoleDialogState = { mode: 'create'; role?: never } | { mode: 'view' | 'edit'; role: RoleOption };
 
 export function RoleDirectory({
     roles,
@@ -120,16 +226,15 @@ export function RoleDirectory({
 }) {
     const t = useTranslations('OrganizationSettings.Management');
     const roleLabel = useOrganizationRoleLabel();
-    const sourceLabels = useTranslations('SourceAccess');
-    const [dialog, setDialog] = useState<{ kind: 'role'; role?: RoleOption } | { kind: 'sources'; role: RoleOption } | null>(null);
+    const common = useTranslations('Common');
+    const [dialog, setDialog] = useState<RoleDialogState | null>(null);
+    const openingEdit = useRef(false);
     const returnFocus = useRef<HTMLButtonElement | null>(null);
 
-    const openingDialogFromMenu = useRef(false);
-
-    function openPermissions(trigger: HTMLButtonElement, role?: RoleOption) {
-        returnFocus.current = trigger;
+    function openPermissions(next: RoleDialogState, trigger?: HTMLButtonElement) {
+        if (trigger) returnFocus.current = trigger;
         controls.resetError();
-        setDialog({ kind: 'role', role });
+        setDialog(next);
     }
 
     function restoreFocus(event: Event) {
@@ -144,7 +249,7 @@ export function RoleDirectory({
         <section className="space-y-4">
             {controls.permissions.ac.create && (
                 <div className="flex justify-end">
-                    <Button disabled={controls.busy} onClick={event => openPermissions(event.currentTarget)}>
+                    <Button disabled={controls.busy} onClick={event => openPermissions({ mode: 'create' }, event.currentTarget)}>
                         <Plus aria-hidden />
                         {t('NewRole')}
                     </Button>
@@ -164,7 +269,7 @@ export function RoleDirectory({
                     </TableHeader>
                     <TableBody>
                         {roles.map(role => {
-                            const showSources = !role.builtin && canManageSources;
+                            const showEdit = canEdit(role);
                             const showDelete = !role.builtin && role.manageable && controls.permissions.ac.delete;
                             return (
                                 <TableRow key={role.role}>
@@ -174,7 +279,7 @@ export function RoleDirectory({
                                             className="h-auto max-w-full justify-start px-0 text-foreground"
                                             disabled={controls.busy}
                                             aria-haspopup="dialog"
-                                            onClick={event => openPermissions(event.currentTarget, role)}
+                                            onClick={event => openPermissions({ mode: 'view', role }, event.currentTarget)}
                                         >
                                             {roleLabel(role.role)}
                                         </Button>
@@ -182,7 +287,7 @@ export function RoleDirectory({
                                     <TableCell className="text-muted-foreground">{t(role.builtin ? 'BuiltIn' : 'Custom')}</TableCell>
                                     <TableCell className="tabular-nums">{role.count}</TableCell>
                                     <TableCell className="pr-4 text-right">
-                                        {(showSources || showDelete) && (
+                                        {(showEdit || showDelete) && (
                                             <DropdownMenu>
                                                 <DropdownMenuTrigger asChild>
                                                     <Button
@@ -203,20 +308,20 @@ export function RoleDirectory({
                                                 <DropdownMenuContent
                                                     align="end"
                                                     onCloseAutoFocus={event => {
-                                                        if (openingDialogFromMenu.current) {
+                                                        if (openingEdit.current) {
                                                             event.preventDefault();
-                                                            openingDialogFromMenu.current = false;
+                                                            openingEdit.current = false;
+                                                            openPermissions({ mode: 'edit', role });
                                                         }
                                                     }}
                                                 >
-                                                    {showSources && (
+                                                    {showEdit && (
                                                         <DropdownMenuItem
                                                             onSelect={() => {
-                                                                openingDialogFromMenu.current = true;
-                                                                setDialog({ kind: 'sources', role });
+                                                                openingEdit.current = true;
                                                             }}
                                                         >
-                                                            {sourceLabels('title')}
+                                                            {common('edit')}
                                                         </DropdownMenuItem>
                                                     )}
                                                     {showDelete && (
@@ -238,20 +343,12 @@ export function RoleDirectory({
                     </TableBody>
                 </Table>
             </div>
-            {dialog?.kind === 'role' && (
+            {dialog && (
                 <RoleDialog
                     {...controls}
+                    canManageSources={canManageSources}
                     role={dialog.role}
-                    editable={dialog.role ? canEdit(dialog.role) : controls.permissions.ac.create}
-                    close={() => setDialog(null)}
-                    restoreFocus={restoreFocus}
-                />
-            )}
-            {dialog?.kind === 'sources' && (
-                <SourceAccessDialog
-                    org={controls.org}
-                    role={dialog.role.role}
-                    canRead={dialog.role.permission.data?.includes('read') ?? false}
+                    editable={dialog.mode === 'create' ? controls.permissions.ac.create : dialog.mode === 'edit' && canEdit(dialog.role)}
                     close={() => setDialog(null)}
                     restoreFocus={restoreFocus}
                 />

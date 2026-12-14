@@ -1,5 +1,9 @@
 {
     "SourceAccess": {
+        "scope": "数据源授权范围",
+        "noGrants": "尚未授权",
+        "grantCount": "已授权 {count} 项",
+        "createdScopeError": "角色已创建，数据源授权尚未确认。请检查授权范围并重新保存。",
         "title": "数据源权限",
         "all": "所有数据源",
         "allHelp": "授予当前及未来所有数据源的读写权限。",
@@ -27,7 +31,6 @@
         "noMatches": "暂无可访问的数据源。",
         "remove": "移除授权",
         "save": "保存更改",
-        "saveError": "保存授权失败，请刷新后重试。",
         "loadError": "无法加载数据源权限，请重试。",
         "limit": "当前选择超出 100 条存储规则的上限。请减少授权对象后再保存。",
         "missing": "已删除的对象（{id}）"

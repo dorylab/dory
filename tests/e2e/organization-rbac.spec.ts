@@ -80,20 +80,35 @@ test('organization role, invitations, transfer and revocation use live permissio
         await page.getByRole('button', { name: 'Save role' }).click();
         await expect(page.getByRole('dialog')).toHaveCount(0);
         await roleName(key).click();
-        const editRole = page.getByRole('dialog', { name: key });
-        await expect(editRole.getByRole('combobox', { name: 'SQL console' })).toHaveText('Read-only queries');
-        await editRole.getByRole('button', { name: 'Cancel' }).click();
+        const roleDialog = page.getByRole('dialog', { name: key, exact: true });
+        await expect(roleDialog.getByText('Read-only queries', { exact: true })).toBeVisible();
+        await expect(roleDialog.getByRole('combobox')).toHaveCount(0);
+        await expect(roleDialog.getByRole('switch')).toHaveCount(0);
+        await expect(roleDialog.getByRole('button', { name: 'Save role' })).toHaveCount(0);
+        await roleDialog.getByRole('button', { name: 'Close', exact: true }).click();
+        await expect(roleName(key)).toBeFocused();
         await roleMenu(key).click();
         await expect(page.getByRole('menuitem')).toHaveCount(2);
         await expect(page.getByRole('menuitem', { name: 'Delete role' })).toBeEnabled();
-        await page.getByRole('menuitem', { name: 'Data source access' }).click();
-        const scopeDialog = page.getByRole('dialog');
-        await expect(scopeDialog.getByRole('combobox', { name: 'Data source access' })).toHaveText('No data sources');
-        await scopeDialog.getByRole('combobox', { name: 'Data source access' }).click();
-        await page.getByRole('option', { name: 'Matching rules' }).click();
+        await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+        await expect(roleDialog.getByRole('combobox', { name: 'SQL console' })).toHaveText('Read-only queries');
+        await roleDialog.getByRole('combobox', { name: 'Data sources' }).click();
+        await page.getByRole('option', { name: 'Browse tables and data' }).click();
+        const scopeButton = roleDialog.getByRole('button', { name: 'Data source scope' });
+        await expect(scopeButton).toContainText('No grants');
+        await scopeButton.click();
+        const scopeDialog = page.getByRole('dialog', { name: 'Data source access' });
+        await scopeDialog.getByRole('button', { name: 'Add grant' }).click();
         await scopeDialog.getByRole('checkbox', { name: 'RBAC fixture' }).check();
-        await scopeDialog.getByRole('button', { name: 'Save scope' }).click();
-        await expect(scopeDialog).toHaveCount(0);
+        await scopeDialog.getByRole('button', { name: 'Add (1)' }).click();
+        await scopeDialog.getByRole('button', { name: 'Apply' }).click();
+        await expect(scopeButton).toContainText('RBAC fixture');
+        await roleDialog.getByRole('button', { name: 'Save role' }).click();
+        await expect(roleDialog).toHaveCount(0);
+        await roleName(key).click();
+        await expect(roleDialog).toContainText('RBAC fixture');
+        await expect(roleDialog.getByRole('button', { name: 'Data source scope' })).toHaveCount(0);
+        await roleDialog.getByRole('button', { name: 'Close', exact: true }).click();
         for (const role of ['member', 'viewer', 'dataAnalyst']) {
             const setScope = await page.request.post('/api/organization/source-access?organizationId=' + org.id, {
                 data: {

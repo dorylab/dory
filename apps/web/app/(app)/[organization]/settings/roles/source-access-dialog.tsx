@@ -1,10 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useQuery } from '@tanstack/react-query';
 import { ChevronRight, Database, EllipsisVertical, Layers, ListFilter, Plus, Tag } from 'lucide-react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { sourceEnvironments, sourceLevel, type SourceDirectory, type SourcePolicy, type SourceRule } from '@dory/shared/types/source-scope';
+import { organizationManagement as api } from '@/lib/organization/api';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { DatabaseTypeIcon } from '../../connections/components/database-type-icon';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
@@ -105,35 +106,12 @@ function AddGrants({ targets, rows, add, cancel }: { targets: Targets; rows: Sou
     );
 }
 
-async function request(url: string, body?: unknown) {
-    const result = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
-    const data = await result.json();
-    if (!result.ok) throw new Error(data.message ?? result.statusText);
-    return data;
-}
-
-function ScopeEditor({ org, role, canRead, close }: { org: string; role: string; canRead: boolean; close: () => void }) {
+export function useGrantLabels(directory?: SourceDirectory) {
     const t = useTranslations('SourceAccess');
     const env = useTranslations('Connections.ConnectionMetadata.EnvironmentOptions');
-    const common = useTranslations('Common');
     const format = useFormatter();
-    const queryClient = useQueryClient();
-    const url = '/api/organization/source-access?' + new URLSearchParams({ organizationId: org, role });
-    const query = useQuery<ScopeData>({ queryKey: ['source-access', org, role], queryFn: () => request(url) });
-    const [draft, update] = useState<{ all: boolean; rows: SourceRule[] } | null>(null);
-    const [adding, setAdding] = useState(false);
-    const [expanded, setExpanded] = useState(false);
-    const mutation = useMutation({
-        mutationFn: (policy: SourcePolicy) => request(url, { action: 'policy', role, policy }),
-        onSuccess: async () => {
-            await Promise.all([queryClient.invalidateQueries({ queryKey: ['source-access', org] }), queryClient.invalidateQueries({ queryKey: ['organization-source-preview'] })]);
-            close();
-        },
-    });
-    if (query.isError) return <p role="alert">{t('loadError')}</p>;
-    if (!query.data) return <DelayedLoader />;
-    const { sources, tags, policy } = query.data;
-    const { all, rows } = draft ?? { all: policy.mode === 'all', rows: grantRows(policy) };
+    const sources = directory?.sources ?? [];
+    const tags = directory?.tags ?? [];
     const targets: Targets = { connectionIds: sources, tagIds: tags, environments: sourceEnvironments.map(id => ({ id, name: env(id[0].toUpperCase() + id.slice(1)) })) };
     const objects = new Map(targetKinds.map(kind => [kind, new Map(targets[kind].map(item => [item.id, item]))]));
     function rowName(row: SourceRule) {
@@ -146,6 +124,33 @@ function ScopeEditor({ org, role, canRead, close }: { org: string; role: string;
             });
         return format.list(parts, { type: 'conjunction' });
     }
+    return { targets, objects, rowName };
+}
+
+export function sourceAccessQuery(org: string, role?: string) {
+    return queryOptions<ScopeData>({
+        queryKey: role ? ['source-access', org, role] : ['source-access', org, 'directory', 'create'],
+        queryFn: async () => (role ? api.roleSourceAccess(org, role) : { ...(await api.sourceDirectory(org)), policy: { mode: 'none' } }),
+    });
+}
+
+type ScopeDraft = { existingRole?: string; policy: SourcePolicy; apply: (value: SourcePolicy) => void };
+type EditorProps = { org: string; canRead: boolean; close: () => void; formDraft: ScopeDraft };
+
+function ScopeEditor({ org, canRead, close, formDraft }: EditorProps) {
+    const t = useTranslations('SourceAccess');
+    const common = useTranslations('Common');
+    const format = useFormatter();
+    const query = useQuery(sourceAccessQuery(org, formDraft.existingRole));
+    const { targets, objects, rowName } = useGrantLabels(query.data);
+    const [draft, update] = useState<{ all: boolean; rows: SourceRule[] } | null>(null);
+    const [adding, setAdding] = useState(false);
+    const [expanded, setExpanded] = useState(false);
+    if (query.isError) return <p role="alert">{t('loadError')}</p>;
+    if (!query.data) return <DelayedLoader />;
+    const { sources } = query.data;
+    const { policy } = formDraft;
+    const { all, rows } = draft ?? { all: policy.mode === 'all', rows: grantRows(policy) };
     const nextPolicy = policyFromGrants(all, rows);
     const matches = canRead
         ? sources.flatMap(source => {
@@ -156,7 +161,7 @@ function ScopeEditor({ org, role, canRead, close }: { org: string; role: string;
     const tooMany = nextPolicy.mode === 'rules' && nextPolicy.rules.length > 100;
     const setRows = (next: SourceRule[]) => update({ all, rows: next });
     return (
-        <fieldset disabled={mutation.isPending} className="flex min-h-0 flex-col gap-4">
+        <div className="flex min-h-0 flex-col gap-4">
             <div className="min-h-0 space-y-4 overflow-y-auto p-1">
                 <label className="flex cursor-pointer items-center justify-between gap-4 rounded-lg border bg-muted/30 px-4 py-3">
                     <span>
@@ -290,37 +295,26 @@ function ScopeEditor({ org, role, canRead, close }: { org: string; role: string;
                         {t('limit')}
                     </p>
                 )}
-                {mutation.isError && (
-                    <p role="alert" className="text-sm text-destructive">
-                        {t('saveError')}
-                    </p>
-                )}
             </div>
             <DialogFooter className="border-t pt-4">
                 <Button variant="outline" onClick={close}>
                     {common('cancel')}
                 </Button>
-                <Button disabled={!draft || adding || tooMany || mutation.isPending} onClick={() => mutation.mutate(nextPolicy)}>
-                    {t('save')}
+                <Button
+                    disabled={!draft || adding || tooMany}
+                    onClick={() => {
+                        formDraft.apply(nextPolicy);
+                        close();
+                    }}
+                >
+                    {common('apply')}
                 </Button>
             </DialogFooter>
-        </fieldset>
+        </div>
     );
 }
 
-export function SourceAccessDialog({
-    org,
-    role,
-    canRead,
-    close,
-    restoreFocus,
-}: {
-    org: string;
-    role: string;
-    canRead: boolean;
-    close: () => void;
-    restoreFocus: (event: Event) => void;
-}) {
+export function SourceAccessDialog({ org, role, canRead, close, restoreFocus, formDraft }: EditorProps & { role: string; restoreFocus: (event: Event) => void }) {
     const t = useTranslations('SourceAccess');
     const common = useTranslations('Common');
     return (
@@ -339,12 +333,14 @@ export function SourceAccessDialog({
                 <DialogHeader>
                     <DialogTitle className="flex flex-wrap items-center gap-2 pe-6">
                         {t('title')}{' '}
-                        <Badge variant="secondary" className="max-w-full whitespace-normal break-all">
-                            {role}
-                        </Badge>
+                        {role && (
+                            <Badge variant="secondary" className="max-w-full whitespace-normal break-all">
+                                {role}
+                            </Badge>
+                        )}
                     </DialogTitle>
                 </DialogHeader>
-                <ScopeEditor org={org} role={role} canRead={canRead} close={close} />
+                <ScopeEditor org={org} canRead={canRead} close={close} formDraft={formDraft} />
             </DialogContent>
         </Dialog>
     );

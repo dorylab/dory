@@ -2,6 +2,8 @@
 
 import type { OrganizationGrants, OrganizationPermissionMap, OrganizationRole } from '@dory/shared/types/organization';
 
+import type { SourceDirectory, SourcePolicy } from '@dory/shared/types/source-scope';
+
 type FetchMethod = 'GET' | 'POST' | 'PATCH';
 const REQUEST_TIMEOUT_MS = 10000;
 
@@ -351,7 +353,7 @@ export async function getOrganizationAccess(organizationId?: string) {
     return response.data.access;
 }
 
-export type RoleOption = { role: string; permission: OrganizationGrants; builtin: boolean; manageable: boolean; assignable: boolean; count: number };
+export type RoleOption = { id?: string; role: string; permission: OrganizationGrants; builtin: boolean; manageable: boolean; assignable: boolean; count: number };
 export type DirectoryMember = { id: string; userId: string; name: string; email: string; role: string; status: string | null };
 
 export const organizationManagement = {
@@ -361,7 +363,12 @@ export const organizationManagement = {
     transfer: (organizationId: string, memberId: string) => appApiRequest('/api/organization/transfer', { method: 'POST', body: { organizationId, memberId } }),
     leave: (organizationId: string) => authOrganizationRequest('/organization/leave', { method: 'POST', body: { organizationId } }),
     createRole: (organizationId: string, role: string, permission: OrganizationGrants) =>
-        authOrganizationRequest('/organization/create-role', { method: 'POST', body: { organizationId, role, permission } }),
+        authOrganizationRequest<{ roleData: { id: string } }>('/organization/create-role', { method: 'POST', body: { organizationId, role, permission } }),
+    sourceDirectory: (organizationId: string) => appApiRequest<SourceDirectory>('/api/organization/source-access', { query: { organizationId } }),
+    roleSourceAccess: (organizationId: string, role: string) =>
+        appApiRequest<SourceDirectory & { policy: SourcePolicy }>('/api/organization/source-access', { query: { organizationId, role } }),
+    saveSourcePolicy: (organizationId: string, role: string, policy: SourcePolicy, roleId?: string, permission?: OrganizationGrants) =>
+        appApiRequest('/api/organization/source-access', { method: 'POST', query: { organizationId }, body: { action: 'policy', role, policy, roleId, permission } }),
     updateRole: (organizationId: string, roleName: string, permission: OrganizationGrants) =>
         authOrganizationRequest('/organization/update-role', { method: 'POST', body: { organizationId, roleName, data: { permission } } }),
     deleteRole: (organizationId: string, roleName: string) => authOrganizationRequest('/organization/delete-role', { method: 'POST', body: { organizationId, roleName } }),

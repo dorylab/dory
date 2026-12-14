@@ -1,5 +1,9 @@
 {
     "SourceAccess": {
+        "scope": "Data source scope",
+        "noGrants": "No grants",
+        "grantCount": "{count, plural, one {# grant} other {# grants}}",
+        "createdScopeError": "The role was created. Its data source grants could not be confirmed. Review the scope and save again.",
         "title": "Data source access",
         "all": "All data sources",
         "allHelp": "Grant read and write access to all current and future data sources.",
@@ -27,7 +31,6 @@
         "noMatches": "No accessible data sources.",
         "remove": "Remove grant",
         "save": "Save changes",
-        "saveError": "Could not save the grants. Refresh and try again.",
         "loadError": "Could not load data source access. Try again.",
         "limit": "This selection exceeds the limit of 100 stored rules. Reduce the selection before saving.",
         "missing": "Deleted object ({id})"
