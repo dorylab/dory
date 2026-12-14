@@ -237,7 +237,7 @@ test('DuckDB VARIANT renders per cell and samples only expanded sidebar columns'
         await expect(cell(11)).toHaveText('NULL');
         await cell(1).getByRole('button').click();
         const panel = page.getByTestId('cell-inspector-panel');
-        await expect(panel).toContainText('VARIANT → OBJECT');
+        await expect(panel).toContainText('VARIANT → Object');
         await panel.getByRole('button', { name: 'Close', exact: true }).click();
         const tree = page.getByTestId('sql-source-sidebar');
         await tree.getByRole('button', { name: /Expand variant_samples/ }).click();
@@ -246,14 +246,14 @@ test('DuckDB VARIANT renders per cell and samples only expanded sidebar columns'
         await expect(toggle).toBeVisible();
         expect(samples).toEqual([]);
         await toggle.click();
-        await expect(value).toContainText('Sampled · 12');
+        await expect(value).toContainText('12 rows sampled');
         await value.getByRole('button', { name: /attributes/i }).click();
         await expect(value).toContainText('score');
-        await expect(value).toContainText('BOOLEAN');
+        await expect(value).toContainText('Boolean');
         await expect(value).not.toContainText('Tide');
         await toggle.click();
         await toggle.click();
-        await expect(value).toContainText('Sampled · 12');
+        await expect(value).toContainText('12 rows sampled');
         expect(samples).toEqual(['value']);
         await tree.getByRole('button', { name: /Expand multimodal_samples/ }).click();
         const meta = tree.locator('[data-column-field="metadata"]');
@@ -269,6 +269,46 @@ test('DuckDB VARIANT renders per cell and samples only expanded sidebar columns'
         await expect(cell(1).locator('[data-renderer="json"]')).toBeVisible();
         await expect(cell(3)).toContainText('32D');
         await expect(cell(9).locator('[data-renderer="variant"]')).toHaveText('true');
+    } finally {
+        await action('tab.delete', { connectionId, tabId });
+    }
+});
+
+test('VARIANT labels follow the UI language while native types, field names and data stay unchanged', async ({ page, context, baseURL }) => {
+    test.setTimeout(150000);
+    await page.setViewportSize({ width: 1600, height: 1050 });
+    const { action, connections } = await demoWorkspace(page);
+    const connectionId = connections.find((entry: { connection: { type: string } }) => entry.connection.type === 'duckdb').connection.id;
+    const { tabId } = await action('tab.create', { connectionId, content: 'SELECT name, value FROM main.variant_samples ORDER BY id;' });
+    try {
+        await page.addInitScript(({ connectionId, tabId }) => localStorage.setItem('sqlconsole:activeTabId:' + connectionId, tabId), { connectionId, tabId });
+        await page.goto('/');
+        const org = new URL(page.url()).pathname.split('/')[1];
+        for (const [locale, sample, mixed, object, bool] of [
+            ['zh', '已采样 12 行', '混合类型', '对象', '布尔值'],
+            ['ja', '12 行をサンプリング', '混在', 'オブジェクト', '真偽値'],
+            ['es', '12 filas de muestra', 'Mixto', 'Objeto', 'Booleano'],
+            ['en', '12 rows sampled', 'Mixed', 'Object', 'Boolean'],
+        ]) {
+            await context.addCookies([{ name: 'locale', value: locale, url: baseURL! }]);
+            await page.goto('/' + org + '/' + connectionId + '/sql-console');
+            const tree = page.getByTestId('sql-source-sidebar');
+            await tree.locator('button[aria-label*="variant_samples"]').first().click();
+            await expect(tree.locator('[data-column-field="id"]')).toContainText('INTEGER');
+            const value = tree.locator('[data-column-field="value"]');
+            const toggle = value.getByRole('button', { name: /value.*VARIANT/i });
+            await expect(toggle).toHaveAttribute('title', /50/);
+            await toggle.click();
+            await expect(value.getByText(sample, { exact: true })).toHaveAttribute('title', /12.*50/);
+            await expect(value.locator('[data-column-field="[*]"]')).toContainText(mixed);
+            await value.locator('[data-column-field="attributes"] button').click();
+            await expect(value.locator('[data-column-field="active"]')).toContainText(bool);
+            await page.getByTestId('run-query').click();
+            const grid = page.getByTestId('vtable-surface').filter({ visible: true });
+            await expect(grid.locator('[data-cell="0@@name"]')).toHaveText('Product Profile');
+            await grid.locator('[data-cell="0@@value"] button').click();
+            await expect(page.getByTestId('cell-inspector-panel')).toContainText('VARIANT → ' + object);
+        }
     } finally {
         await action('tab.delete', { connectionId, tabId });
     }
