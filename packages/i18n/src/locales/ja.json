@@ -2262,6 +2262,29 @@
             "Queries": "クエリ"
         },
         "VTable": {
+            "Display": {
+                "Title": "表示形式",
+                "auto": "自動",
+                "raw": "元のテキスト",
+                "vector": "ベクトル",
+                "image": "画像",
+                "audio": "音声",
+                "video": "動画",
+                "json": "JSON / 構造体",
+                "markdown": "Markdown",
+                "binary": "バイナリ",
+                "Preview": "プレビュー",
+                "Download": "ダウンロード",
+                "Load": "外部メディアを読み込む",
+                "Failed": "プレビューできません",
+                "Play": "再生",
+                "Pause": "一時停止",
+                "Seek": "再生位置",
+                "More": "さらに表示",
+                "min": "最小値",
+                "max": "最大値",
+                "mean": "平均値"
+            },
             "Header": {
                 "RowNumberTitle": "行番号"
             },

@@ -81,6 +81,8 @@ import {
 import { TableEditorPanel } from './table-editor-panel';
 
 type PreviewColumn = {
+    databaseType?: string;
+    logicalType?: string;
     name: string;
     type: string;
     nullable?: boolean;
@@ -220,6 +222,8 @@ function buildColumns(rows: Record<string, unknown>[], resultSet?: PreviewResult
                 ? {
                       name,
                       type: typeof type === 'string' ? type : '',
+                      databaseType: typeof column.databaseType === 'string' ? column.databaseType : undefined,
+                      logicalType: typeof column.logicalType === 'string' ? column.logicalType : undefined,
                       nullable: toOptionalBoolean(column?.nullable ?? column?.isNullable),
                       isPrimaryKey: toOptionalBoolean(column?.isPrimaryKey),
                   }

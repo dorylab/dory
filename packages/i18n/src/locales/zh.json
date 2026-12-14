@@ -2266,6 +2266,29 @@
             "Queries": "查询"
         },
         "VTable": {
+            "Display": {
+                "Title": "显示为",
+                "auto": "自动识别",
+                "raw": "原文",
+                "vector": "向量",
+                "image": "图片",
+                "audio": "音频",
+                "video": "视频",
+                "json": "JSON / 结构体",
+                "markdown": "Markdown",
+                "binary": "二进制",
+                "Preview": "预览",
+                "Download": "下载",
+                "Load": "加载外部媒体",
+                "Failed": "无法预览",
+                "Play": "播放",
+                "Pause": "暂停",
+                "Seek": "播放进度",
+                "More": "显示更多",
+                "min": "最小值",
+                "max": "最大值",
+                "mean": "均值"
+            },
             "Header": {
                 "RowNumberTitle": "行号"
             },

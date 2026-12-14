@@ -2262,6 +2262,29 @@
             "Queries": "Queries"
         },
         "VTable": {
+            "Display": {
+                "Title": "Display as",
+                "auto": "Auto",
+                "raw": "Raw text",
+                "vector": "Vector",
+                "image": "Image",
+                "audio": "Audio",
+                "video": "Video",
+                "json": "JSON / Struct",
+                "markdown": "Markdown",
+                "binary": "Binary",
+                "Preview": "Preview",
+                "Download": "Download",
+                "Load": "Load external media",
+                "Failed": "Preview unavailable",
+                "Play": "Play",
+                "Pause": "Pause",
+                "Seek": "Seek",
+                "More": "Show more",
+                "min": "Minimum",
+                "max": "Maximum",
+                "mean": "Mean"
+            },
             "Header": {
                 "RowNumberTitle": "Row number"
             },

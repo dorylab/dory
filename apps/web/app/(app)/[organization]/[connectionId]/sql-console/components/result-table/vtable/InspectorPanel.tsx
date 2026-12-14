@@ -1,5 +1,7 @@
 'use client';
 
+import type { VTableInspectorPayload as InspectorPayload } from './type';
+import { CellDetail } from './renderers';
 import { cn } from '@dory/web-utils';
 import { PanelRightOpen } from 'lucide-react';
 import { useLayoutEffect, useState, useRef } from 'react';
@@ -9,18 +11,6 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 import { useTranslations } from 'next-intl';
 import { SQL_CONSOLE_OVERLAY_ID } from '../../sql-console-overlay';
 import { InspectorFieldEditor, type InspectorCellEditState, type InspectorColumnMeta } from './InspectorFieldEditor';
-
-type InspectorPayload =
-    | {
-          row: number;
-          col: string;
-          value: unknown;
-      }
-    | {
-          row: number;
-          rowData: Record<string, unknown>;
-      }
-    | null;
 
 interface InspectorPanelProps {
     open: boolean;
@@ -121,7 +111,13 @@ export function InspectorPanel({
                     {mode === 'row' && t('VTable.Inspector.TitleRow')}
                 </div>
                 <div className="flex items-center gap-2">
-                    {cellPayload && <CopyButton size="sm" className="text-xs px-2 py-1 h-auto" text={pretty(cellPayload.value)} />}
+                    {cellPayload && (
+                        <CopyButton
+                            size="sm"
+                            className="text-xs px-2 py-1 h-auto"
+                            text={typeof cellPayload.value === 'object' && cellPayload.value !== null ? JSON.stringify(cellPayload.value) : pretty(cellPayload.value)}
+                        />
+                    )}
                     {rowPayload && rowViewMode === 'json' && (
                         <CopyButton
                             size="sm"
@@ -152,7 +148,10 @@ export function InspectorPanel({
                 {cellPayload && (
                     <>
                         <div className="mb-2 text-xs text-muted-foreground">{t('VTable.Inspector.RowWithColumn', { row: cellPayload.row + 1, column: cellPayload.col })}</div>
-                        <pre className="whitespace-pre-wrap break-words">{pretty(cellPayload.value)}</pre>
+                        <CellDetail
+                            key={JSON.stringify([cellPayload.row, cellPayload.col, cellPayload.context?.mode])}
+                            context={cellPayload.context ?? { value: cellPayload.value, column: { name: cellPayload.col }, mode: 'auto' }}
+                        />
                     </>
                 )}
 

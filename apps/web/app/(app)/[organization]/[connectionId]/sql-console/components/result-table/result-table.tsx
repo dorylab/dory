@@ -27,7 +27,7 @@ import { useTranslations } from 'next-intl';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { useVTableFilters, VTableFilters } from './vtable/VTableFilters';
-import type { ColumnFilter, VTableRemoteSource } from './vtable/type';
+import type { ColumnFilter, VTableRemoteSource, VTableInspectorPayload as InspectorPayload } from './vtable/type';
 import { getSessionStorageKey, sqlWorkspaceScopeAtom } from '../../workspace-scope';
 import type { ResultSetMeta, ResultSetViewState } from '@/lib/client/type';
 import { isQueryHistoryRestoredSession } from '../../query-history-result-restore';
@@ -87,17 +87,6 @@ type ResultTableProps = {
     onActiveResultChange?: (tabId: string, result: Partial<ResultSetMeta> | null) => void;
     onOpenCopilot?: () => void;
 };
-type InspectorPayload =
-    | {
-          row: number;
-          col: string;
-          value: unknown;
-      }
-    | {
-          row: number;
-          rowData: Record<string, unknown>;
-      }
-    | null;
 
 function serializeViewFilters(filters: ColumnFilter[]): NonNullable<ResultSetViewState['filters']> {
     return filters.map(filter => ({
@@ -1103,9 +1092,7 @@ export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, on
                 }
                 charts={
                     <>
-                        {chartSamplePending && (
-                            <DelayedLoader className="m-auto p-2" label={t('Results.LoadingResults')} />
-                        )}
+                        {chartSamplePending && <DelayedLoader className="m-auto p-2" label={t('Results.LoadingResults')} />}
                         {chartVisible && needsChartSample && savedChartSample.error && (
                             <p role="alert" className="m-auto text-sm">
                                 {savedChartSample.error.message}

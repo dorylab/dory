@@ -1,3 +1,4 @@
+import { duckDbResultValue } from '@dory/data-plane/duckdb';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api';
@@ -121,7 +122,7 @@ function buildQualifiedTable(database: string, table: string, schema = 'main') {
 }
 
 function toRows<Row>(reader: Awaited<ReturnType<DuckDBConnection['runAndReadAll']>>): Row[] {
-    return reader.getRowObjectsJson() as Row[];
+    return reader.convertRowObjects(duckDbResultValue) as Row[];
 }
 
 function toColumns(reader: Awaited<ReturnType<DuckDBConnection['runAndReadAll']>>) {
@@ -237,7 +238,7 @@ export async function executeDuckDbQueryRowStream<Row = any>(
         const result = await connection.stream(compiledSql, compiledParams as any);
         const rows = (async function* () {
             try {
-                for await (const chunk of result.yieldRowsJson()) for (const row of chunk) yield row as Row;
+                for await (const chunk of result.yieldConvertedRows(duckDbResultValue)) for (const row of chunk) yield row as Row;
             } finally {
                 close();
             }
