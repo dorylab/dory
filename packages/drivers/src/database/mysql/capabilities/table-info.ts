@@ -210,6 +210,8 @@ async function getTableStats(datasource: MySqlDatasource, database: string, tabl
     };
 }
 
+const quoteIdentifier = (value: string) => `\`${value.replace(/`/g, '``')}\``;
+
 async function getTablePreview(datasource: MySqlDatasource, database: string, table: string, options?: TablePreviewOptions) {
     const target = resolveTableInput(database, table);
     const limit = normalizeTablePreviewLimit(options?.limit);
@@ -217,7 +219,7 @@ async function getTablePreview(datasource: MySqlDatasource, database: string, ta
     const preview = buildTablePreviewClauses({
         ...options,
         dialect: 'mysql',
-        quoteIdentifier: value => `\`${value.replace(/`/g, '``')}\``,
+        quoteIdentifier,
     });
     const previewParams = preview.params as unknown[];
     const qualifiedName = quoteMysqlQualifiedTable(target.database, target.table);
@@ -236,10 +238,13 @@ async function getTablePreview(datasource: MySqlDatasource, database: string, ta
               })
             : countResult;
     const params = [...previewParams, limit, offset];
-    const result = await datasource.queryWithContext<Record<string, unknown>>(`SELECT * FROM ${qualifiedName}${preview.whereSql}${preview.orderBySql} LIMIT ? OFFSET ?`, {
-        database: target.database,
-        params,
-    });
+    const result = await datasource.queryWithContext<Record<string, unknown>>(
+        `SELECT ${buildTableProjection(options?.columns ?? [], quoteIdentifier)} FROM ${qualifiedName}${preview.whereSql}${preview.orderBySql} LIMIT ? OFFSET ?`,
+        {
+            database: target.database,
+            params,
+        },
+    );
 
     return {
         ...result,
@@ -252,7 +257,6 @@ async function getTablePreview(datasource: MySqlDatasource, database: string, ta
 
 async function openTableRows(datasource: MySqlDatasource, database: string, table: string, options: Parameters<NonNullable<GetTableInfoAPI['openRows']>>[2]) {
     const target = resolveTableInput(database, table);
-    const quoteIdentifier = (value: string) => `\`${value.replace(/`/g, '``')}\``;
     const clauses = buildTablePreviewClauses({ ...options, dialect: 'mysql', quoteIdentifier });
     const projection = buildTableProjection(options.columns, quoteIdentifier);
     return datasource.openRowCursorWithContext<Record<string, unknown>>(

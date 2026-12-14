@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "source": "Dory play/default.hackernews_top + default.hackernews_history",
   "capturedAt": "2026-07-21 17:00:00",
   "rangeStart": "2026-06-21 17:00:00",
@@ -14,10 +14,12 @@
     "rowCount": 12,
     "dimensions": 32
   },
+  "variantSamples": { "rowCount": 12, "type": "VARIANT" },
   "tables": [
     "hacker_news.top_rankings",
     "hacker_news.items",
     "hacker_news.top",
-    "main.multimodal_samples"
+    "main.multimodal_samples",
+    "main.variant_samples"
   ]
 }

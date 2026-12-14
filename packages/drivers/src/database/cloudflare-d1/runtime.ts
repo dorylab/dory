@@ -506,7 +506,7 @@ export async function previewCloudflareD1Table(
         : null;
     const unfilteredCountResult =
         shouldCount && preview.whereSql.length > 0 ? await executeCloudflareD1Query<CountRow>(config, `SELECT COUNT(*) AS totalRows FROM ${qualifiedName}`) : countResult;
-    const sql = `SELECT * FROM ${qualifiedName}${preview.whereSql}${preview.orderBySql} LIMIT ? OFFSET ?`;
+    const sql = `SELECT ${buildTableProjection(options?.columns ?? [], quoteIdentifier)} FROM ${qualifiedName}${preview.whereSql}${preview.orderBySql} LIMIT ? OFFSET ?`;
     const result = await executeCloudflareD1Query<Record<string, unknown>>(config, sql, [...(preview.params as unknown[]), normalizedLimit, normalizedOffset]);
 
     return {

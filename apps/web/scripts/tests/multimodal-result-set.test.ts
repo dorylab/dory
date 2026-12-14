@@ -62,3 +62,21 @@ test('only recognizes intentional media links and content', () => {
     for (const value of [null, undefined, '{oops', 'not **bold', 42, 'hello']) assert.equal(resolve(value).kind, 'raw');
     assert.equal(resolve('{"foo":1}', 'JSON', 'raw').kind, 'raw');
 });
+
+test('VARIANT dispatches by value and preserves scalar spelling and manual overrides', () => {
+    for (const type of ['VARIANT', 'Variant(String, UInt64, Array(Float32))', 'Nullable(Variant(String, Date))']) {
+        assert.equal(resolve({ id: 1 }, type).kind, 'json');
+        assert.equal(resolve('[1,2]', type).kind, 'json');
+        assert.equal(resolve(Array(32).fill(0.25), type).kind, 'vector');
+        assert.equal(resolve('"# Heading"', type).kind, 'markdown');
+        assert.equal(resolve('data:application/octet-stream;base64,iVBORw0KGgo=', type).kind, 'image');
+        assert.equal(resolve('"https://example.org/song.wav"', type).kind, 'audio');
+        assert.deepEqual(resolve('"123"', type), { kind: 'variant', text: '123', scalarType: 'STRING' });
+        assert.deepEqual(resolve('9876543210123456789', type), { kind: 'variant', text: '9876543210123456789', scalarType: 'NUMBER' });
+        assert.deepEqual(resolve(false, type), { kind: 'variant', text: 'false', scalarType: 'BOOLEAN' });
+        assert.deepEqual(resolve(null, type), { kind: 'variant', text: 'NULL', scalarType: 'NULL' });
+        assert.equal(resolve('{"a":1}', type, 'raw').kind, 'raw');
+        assert.equal(resolve('[wrong', type).kind, 'raw');
+    }
+    assert.equal(resolve('{"x":1}', 'VARCHAR', 'variant').kind, 'json');
+});

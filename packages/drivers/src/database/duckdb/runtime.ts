@@ -1,7 +1,7 @@
 import { duckDbResultValue } from '@dory/data-plane/duckdb';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api';
+import { DuckDBInstance, DuckDBTypeId, StatementType, type DuckDBConnection } from '@duckdb/node-api';
 
 import { DEFAULT_MAX_RESULT_ROWS } from '@dory/drivers/types';
 import { compileParams } from '@dory/drivers/core';
@@ -125,22 +125,48 @@ function toRows<Row>(reader: Awaited<ReturnType<DuckDBConnection['runAndReadAll'
     return reader.convertRowObjects(duckDbResultValue) as Row[];
 }
 
-function toColumns(reader: Awaited<ReturnType<DuckDBConnection['runAndReadAll']>>) {
-    const names = reader.columnNames();
-    const types = reader.columnTypes().map(type => type.toString());
-    return names.map((name, index) => ({
-        name,
-        type: types[index],
-    }));
+function resultColumns(reader: Awaited<ReturnType<DuckDBConnection['stream'] | DuckDBConnection['runAndReadAll']>>, variants: Set<number>) {
+    const types = reader.columnTypes();
+    return reader.columnNames().map((name, index) => ({ name, type: variants.has(index) ? 'VARIANT' : types[index].toString() }));
 }
 
-function toResultColumns(result: Awaited<ReturnType<DuckDBConnection['stream']>>) {
-    const names = result.columnNames();
-    const types = result.columnTypes().map(type => type.toString());
-    return names.map((name, index) => ({
-        name,
-        type: types[index],
-    }));
+// The Node API exposes VARIANT as INVALID and throws when reading a chunk.
+// Inspect the bound schema before executing the user's query, never retry a query after execution.
+async function prepareResult(connection: DuckDBConnection, sql: string, params: ReturnType<typeof normalizeParams>['params']) {
+    const extracted = await connection.extractStatements(sql);
+    if (extracted.count !== 1) return null;
+    let statement = await extracted.prepare(0);
+    const variants = new Set<number>();
+    try {
+        if (statement.statementType === StatementType.SELECT && Array.from({ length: statement.columnCount }, (_, i) => statement.columnTypeId(i)).includes(DuckDBTypeId.INVALID)) {
+            // With untyped placeholders the prepared schema can be just one "unknown" column.
+            const schema = (await connection.runAndReadAll('DESCRIBE ' + sql, params as any)).getRowsJson();
+            const aliases = schema.map((_, i) => '_v' + i);
+            const projection = schema.map(([name, type], i) => {
+                const col = aliases[i];
+                const alias = ' AS ' + quoteIdentifier(String(name));
+                if (type !== 'VARIANT') return col + alias;
+                variants.add(i);
+                // Keep quoted string scalars distinct from numbers and transport BLOB bytes losslessly.
+                return (
+                    `CASE WHEN ${col} IS NULL OR variant_typeof(${col}) = 'VARIANT_NULL' THEN NULL
+                    WHEN variant_typeof(${col}) = 'BLOB' THEN 'data:application/octet-stream;base64,' || to_base64(${col}::BLOB)
+                    ELSE ${col}::JSON::VARCHAR END` + alias
+                );
+            });
+            if (variants.size) {
+                const body = sql.replace(/;(?:(?:\s|;)|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*$/, '');
+                const projected = await connection.prepare(`SELECT ${projection.join(', ')} FROM (\n${body}\n) AS _dory(${aliases.join(', ')})`);
+                statement.destroySync();
+                statement = projected;
+            }
+        }
+        if (params) statement.bind(params as any);
+        return { statement, variants };
+    } catch (error) {
+        statement.destroySync();
+        throw error;
+    }
 }
 
 export async function openDuckDbConnection(config: BaseConfig): Promise<DuckDbConnectionHandle> {
@@ -210,12 +236,13 @@ export async function executeDuckDbQuery<Row = any>(
     const started = Date.now();
     const { connection, close } = await duckDbQueryConnection(handle, context);
     try {
-        const reader = await connection.runAndReadAll(limitedSql, compiledParams as any);
+        const plan = await prepareResult(connection, limitedSql, compiledParams);
+        const reader = plan ? await plan.statement.runAndReadAll().finally(() => plan.statement.destroySync()) : await connection.runAndReadAll(limitedSql, compiledParams as any);
         const rows = toRows<Row>(reader);
         return {
             rows,
             rowCount: rows.length || reader.rowsChanged || 0,
-            columns: toColumns(reader),
+            columns: resultColumns(reader, plan?.variants ?? new Set()),
             limited: isReadStatement(compiledSql) && rows.length >= DEFAULT_MAX_RESULT_ROWS,
             limit: isReadStatement(compiledSql) ? DEFAULT_MAX_RESULT_ROWS : undefined,
             tookMs: Date.now() - started,
@@ -235,7 +262,8 @@ export async function executeDuckDbQueryRowStream<Row = any>(
     const started = Date.now();
     const { connection, close } = await duckDbQueryConnection(handle, context);
     try {
-        const result = await connection.stream(compiledSql, compiledParams as any);
+        const plan = await prepareResult(connection, compiledSql, compiledParams);
+        const result = plan ? await plan.statement.stream().finally(() => plan.statement.destroySync()) : await connection.stream(compiledSql, compiledParams as any);
         const rows = (async function* () {
             try {
                 for await (const chunk of result.yieldConvertedRows(duckDbResultValue)) for (const row of chunk) yield row as Row;
@@ -243,7 +271,7 @@ export async function executeDuckDbQueryRowStream<Row = any>(
                 close();
             }
         })();
-        return { rows, rowCount: null, columns: toResultColumns(result), limited: false, tookMs: Date.now() - started, close };
+        return { rows, rowCount: null, columns: resultColumns(result, plan?.variants ?? new Set()), limited: false, tookMs: Date.now() - started, close };
     } catch (error) {
         close();
         throw error;
@@ -403,11 +431,11 @@ export async function previewDuckDbTable(
     const countResult = shouldCount ? await executeDuckDbQuery<CountRow>(handle, `SELECT COUNT(*) AS totalRows FROM ${qualifiedName}${preview.whereSql}`, preview.params) : null;
     const unfilteredCountResult =
         shouldCount && preview.whereSql.length > 0 ? await executeDuckDbQuery<CountRow>(handle, `SELECT COUNT(*) AS totalRows FROM ${qualifiedName}`) : countResult;
-    const result = await executeDuckDbQuery<Record<string, unknown>>(handle, `SELECT * FROM ${qualifiedName}${preview.whereSql}${preview.orderBySql} LIMIT ? OFFSET ?`, [
-        ...(preview.params as unknown[]),
-        normalizedLimit,
-        normalizedOffset,
-    ]);
+    const result = await executeDuckDbQuery<Record<string, unknown>>(
+        handle,
+        `SELECT ${buildTableProjection(options?.columns ?? [], quoteIdentifier)} FROM ${qualifiedName}${preview.whereSql}${preview.orderBySql} LIMIT ? OFFSET ?`,
+        [...(preview.params as unknown[]), normalizedLimit, normalizedOffset],
+    );
 
     return {
         ...result,

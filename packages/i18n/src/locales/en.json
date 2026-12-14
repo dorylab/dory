@@ -463,6 +463,13 @@
         "Metadata": "Metadata"
     },
     "SQLConsoleSidebar": {
+        "Sampling": "Sampling…",
+        "No access": "No permission to read data",
+        "Retry fields": "Could not load fields. Retry",
+        "Sample rows": "Inferred from {count} sampled rows",
+        "Sampled": "Sampled",
+        "Truncated": "Partial results",
+        "Empty fields": "No nested fields found",
         "Select database": "Select database",
         "Select schema": "Select schema",
         "Search databases": "Search databases...",
@@ -2265,6 +2272,7 @@
             "Display": {
                 "Title": "Display as",
                 "auto": "Auto",
+                "variant": "VARIANT",
                 "raw": "Raw text",
                 "vector": "Vector",
                 "image": "Image",

@@ -197,8 +197,8 @@ async function getTablePreview(datasource: OracleDatasource, database: string, t
             : countResult;
     const sql =
         offset > 0
-            ? `SELECT * FROM ${qualifiedName}${preview.whereSql}${preview.orderBySql} OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY`
-            : `SELECT * FROM ${qualifiedName}${preview.whereSql}${preview.orderBySql} FETCH FIRST :limit ROWS ONLY`;
+            ? `SELECT ${buildTableProjection(options?.columns ?? [], quoteOracleIdentifier)} FROM ${qualifiedName}${preview.whereSql}${preview.orderBySql} OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY`
+            : `SELECT ${buildTableProjection(options?.columns ?? [], quoteOracleIdentifier)} FROM ${qualifiedName}${preview.whereSql}${preview.orderBySql} FETCH FIRST :limit ROWS ONLY`;
 
     const result = await datasource.queryWithContext<Record<string, unknown>>(sql, {
         database,

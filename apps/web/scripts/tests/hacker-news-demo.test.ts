@@ -39,7 +39,7 @@ test('bundled Hacker News connection is read-only and matches the documented dat
             COUNT(DISTINCT item_id) AS ranked_ids, (SELECT COUNT(*) FROM hacker_news.items) AS details,
             (SELECT COUNT(*) FROM hacker_news.top WHERE id IS NULL) AS missing FROM hacker_news.top_rankings`);
         assert.deepEqual(counts.getRows()[0].map(Number), [360000, 720, 7665, 7664, 34]);
-        const [latest, exposure, domains, samples] = await Promise.all(hackerNewsDemo.queries.map(async q => (await client.runAndReadAll(q.sql)).getRowObjectsJson()));
+        const [latest, exposure, domains, samples] = await Promise.all(hackerNewsDemo.queries.slice(0, 4).map(async q => (await client.runAndReadAll(q.sql)).getRowObjectsJson()));
         assert.deepEqual(
             latest.map(row => row.rank),
             [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
@@ -50,6 +50,18 @@ test('bundled Hacker News connection is read-only and matches the documented dat
         assert.equal(domains[0].domain, 'github.com');
         assert.equal(Number(domains[0].distinct_posts), 110);
         assert.equal(samples.length, 12);
+        const query = hackerNewsDemo.queries.find(q => q.title === 'Explore VARIANT data')!;
+        const variants = (
+            await client.runAndReadAll(`SELECT id, name, typeof(value), variant_typeof(value) FROM (
+${query.sql.slice(0, -1)}
+) ORDER BY id`)
+        ).getRowsJson();
+        assert.equal(variants.length, 12);
+        assert.ok(variants.every(row => row[2] === 'VARIANT'));
+        assert.deepEqual(
+            variants.slice(2, 8).map(row => row[3]),
+            ['ARRAY(3)', 'ARRAY(32)', 'BLOB', 'BLOB', 'BLOB', 'VARCHAR'],
+        );
         for (const [index, row] of samples.entries()) {
             const meta = JSON.parse(String(row.metadata));
             assert.equal(meta.id, index + 1);
@@ -111,10 +123,10 @@ test('organization demo installs atomically, survives name collisions and preser
         assert.ok(found.documents.some(doc => doc.fileName === 'Ranking metrics and top-ten appearances.md'));
         assert.ok(found.verified.some(q => q.title === 'Posts with the most top-ten appearances'));
         const queries = await repo.listVerifiedQueries({ ...scope, connectionId: dataset.id });
-        assert.equal(queries.length, 4);
+        assert.equal(queries.length, 5);
         for (const q of queries) {
             assert.equal(q.sourceConnectionId, dataset.id);
-            assert.equal((await repo.listQuerySources({ ...scope, queryId: q.id })).length, q.title === 'Explore multimodal data' ? 1 : 2);
+            assert.equal((await repo.listQuerySources({ ...scope, queryId: q.id })).length, q.title.startsWith('Explore ') ? 1 : 2);
         }
         const document = found.documents.find(doc => doc.fileName === 'Ranking metrics and top-ten appearances.md')!;
         await repo.updateKnowledgeSource({ ...scope, id: document.id, contentText: '用户修订' });
@@ -150,11 +162,26 @@ test('organization demo installs atomically, survives name collisions and preser
         );
         assert.equal((await repo.getKnowledgeSource({ ...upgradeScope, id: custom.id })).contentText, 'My own notes');
         const all = await repo.listVerifiedQueries(upgradeScope);
-        assert.equal(all.length, 4);
+        assert.equal(all.length, 5);
         assert.ok(originals.every(q => all.some(item => item.id === q.id && item.sql === q.sql)));
         const example = all.find(q => q.title === 'Explore multimodal data')!;
         assert.match(example.sql, /main.multimodal_samples/);
         assert.equal((await repo.listQuerySources({ ...upgradeScope, queryId: example.id })).length, 1);
+
+        const v2Org = 'multimodal-org';
+        await installDemoDataset(db, v2Org, owner, { ...hackerNewsDemo, version: 2 });
+        const [v2Connection] = await db.select().from(connections).where(eq(connections.organizationId, v2Org));
+        const [v2Model] = await repo.listModels({ organizationId: v2Org, connectionId: v2Connection.id });
+        const v2Scope = { organizationId: v2Org, knowledgeModelId: v2Model.id, connectionId: v2Connection.id };
+        const before = await repo.listVerifiedQueries(v2Scope);
+        assert.equal(before.length, 4);
+        assert.equal(await installDemoDataset(db, v2Org, owner, hackerNewsDemo), 'created');
+        const added = (await repo.listVerifiedQueries(v2Scope)).filter(query => !before.some(previous => previous.id === query.id));
+        assert.deepEqual(
+            added.map(query => query.title),
+            ['Explore VARIANT data'],
+        );
+        assert.equal((await repo.listQuerySources({ ...v2Scope, queryId: added[0].id })).length, 1);
 
         await installDemoDataset(db, 'deleted-org', owner, v1);
         await db.update(connections).set({ deletedAt: new Date() }).where(eq(connections.organizationId, 'deleted-org'));

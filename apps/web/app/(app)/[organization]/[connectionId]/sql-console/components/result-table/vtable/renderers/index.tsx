@@ -5,7 +5,7 @@ import { Braces, FileText, ScanEye } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
 import { formatValue } from '../utils';
 import { Media } from './media';
-import { inlineLimit, resolvePreview, vectorPoints, vectorStats, type CellRendererContext, type CellRendererKind, type Preview } from './model';
+import { inlineLimit, isVariant, variantType, resolvePreview, vectorPoints, vectorStats, type CellRendererContext, type CellRendererKind, type Preview } from './model';
 
 const MarkdownPreview = dynamic(() => import('./markdown'));
 
@@ -93,6 +93,7 @@ type CellRenderer = (preview: Preview, ctx: CellRendererContext, open?: () => vo
 const fileRenderer: CellRenderer = (preview, ctx, open) => 'source' in preview && <Media file={preview} name={ctx.column.name} open={open} />;
 const renderers: Record<CellRendererKind, CellRenderer> = {
     raw: (_, ctx) => <pre className="whitespace-pre-wrap break-all">{formatValue(ctx.value)}</pre>,
+    variant: (preview, _, open) => preview.kind === 'variant' && <span className={open ? 'truncate' : 'whitespace-pre-wrap break-all'}>{preview.text}</span>,
     image: fileRenderer,
     audio: fileRenderer,
     video: fileRenderer,
@@ -193,6 +194,7 @@ export function CellDetail({ context }: { context: CellRendererContext }) {
     if (preview.kind === 'raw') return renderers.raw(preview, context);
     return (
         <>
+            {isVariant(context) && <div className="mb-2 text-xs text-muted-foreground">VARIANT → {variantType(preview)}</div>}
             <Tabs value={tab} onValueChange={setTab} className="mb-3">
                 <TabsList>
                     <TabsTrigger value="preview">{t('Preview')}</TabsTrigger>

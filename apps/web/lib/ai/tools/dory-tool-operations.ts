@@ -1,3 +1,5 @@
+import { collectSerializableDataPage } from '@dory/data-plane';
+import { inferColumnFields, isSampledColumn, sampleLimit } from '@/lib/connection/column-fields';
 import { currentSourceScope } from '@/lib/server/authz/source-access';
 import { randomUUID } from 'node:crypto';
 import { buildSqlFallbackName } from '@dory/shared/utils/sql-name';
@@ -228,6 +230,22 @@ export async function describeTableOperation(
 ) {
     const { entry } = await getConnectionEntry(context, input.connectionId, input.identityId);
     return withDoryToolSqlAudit(context, input, metadataAuditSource(context), async () => ({ columns: await entry.instance.describeTable(input.database, input.table) }));
+}
+
+export async function describeColumnFieldsOperation(
+    context: DoryToolOperationContext,
+    input: { connectionId: string; database: string; table: string; column: string; identityId?: string },
+) {
+    const { entry } = await getConnectionEntry(context, input.connectionId, input.identityId);
+    const { database, table, column } = input;
+    return withDoryToolSqlAudit(context, input, metadataAuditSource(context), async () => {
+        const columns = await entry.instance.describeTable(database, table);
+        const target = columns.find(c => c.columnName === column);
+        if (!target || !isSampledColumn(target.columnType ?? '') || !column.trim() || column !== column.trim()) throw new Error('Invalid sample column');
+        const result = await entry.instance.readTable({ database, table, columns: [column], options: { limit: sampleLimit, offset: 0, countMode: 'none' } });
+        const page = await collectSerializableDataPage(result.stream, sampleLimit);
+        return inferColumnFields(page.rows.map(row => row[column]));
+    });
 }
 
 export async function getDatabaseSummaryOperation(

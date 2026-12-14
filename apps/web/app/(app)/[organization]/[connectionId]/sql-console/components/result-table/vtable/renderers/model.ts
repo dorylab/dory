@@ -1,4 +1,4 @@
-export const modes = ['auto', 'raw', 'vector', 'image', 'audio', 'video', 'json', 'markdown', 'binary'] as const;
+export const modes = ['auto', 'raw', 'vector', 'image', 'audio', 'video', 'json', 'variant', 'markdown', 'binary'] as const;
 export type DisplayMode = (typeof modes)[number];
 export type CellRendererKind = Exclude<DisplayMode, 'auto'>;
 export type CellRendererContext = {
@@ -13,7 +13,13 @@ export type FileCell = {
     extension: string;
     source: { url: string } | { data: string | Uint8Array; size: number };
 };
-export type Preview = { kind: 'raw' } | { kind: 'vector'; values: number[] } | { kind: 'json'; data: object } | { kind: 'markdown'; text: string } | FileCell;
+export type Preview =
+    | { kind: 'variant'; text: string; scalarType: string }
+    | { kind: 'raw' }
+    | { kind: 'vector'; values: number[] }
+    | { kind: 'json'; data: object }
+    | { kind: 'markdown'; text: string }
+    | FileCell;
 
 const mediaTypes: Record<string, string> = {
     png: 'image/png',
@@ -110,7 +116,46 @@ function filePreview(value: string | Uint8Array, mode: DisplayMode, binary: bool
 
 const raw: Preview = { kind: 'raw' };
 export const inlineLimit = 512 * 1024;
-export function resolvePreview({ value, column, mode }: CellRendererContext, full = false): Preview {
+export function isVariant({ column, mode }: CellRendererContext) {
+    return (
+        mode === 'variant' ||
+        (mode === 'auto' && [column.databaseType, column.type, column.logicalType].some(type => /^\s*(?:(?:Nullable|LowCardinality)\(\s*)*variant\b/i.test(type ?? '')))
+    );
+}
+
+export function variantType(preview: Preview) {
+    if (preview.kind === 'variant') return preview.scalarType;
+    if (preview.kind === 'json') return Array.isArray(preview.data) ? 'ARRAY' : 'OBJECT';
+    return preview.kind.toUpperCase();
+}
+
+export function resolvePreview(context: CellRendererContext, full = false): Preview {
+    if (!isVariant(context)) return resolveValue(context, full);
+    let { value } = context;
+    if (value == null || value === 'null') return { kind: 'variant', text: 'NULL', scalarType: 'NULL' };
+    if (typeof value === 'string' && !full && value.length > inlineLimit) return raw;
+    const quoted = typeof value === 'string' && value.startsWith('"');
+    if (quoted) {
+        try {
+            value = JSON.parse(value as string);
+        } catch {
+            return raw;
+        }
+    }
+    const text = typeof value === 'object' ? '' : String(value);
+    if (!quoted) {
+        if (text === 'true' || text === 'false') return { kind: 'variant', text, scalarType: 'BOOLEAN' };
+        if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(text)) return { kind: 'variant', text, scalarType: 'NUMBER' };
+    }
+    // A Variant(T...) declaration lists possibilities, not the type of this cell.
+    const preview = resolveValue({ value, column: { name: '' }, mode: 'auto' }, full);
+    if (quoted && (preview.kind === 'vector' || preview.kind === 'json')) return { kind: 'variant', text, scalarType: 'STRING' };
+    if (preview.kind !== 'raw') return preview;
+    if (!quoted && /^\s*[\[{]/.test(text)) return raw;
+    return { kind: 'variant', text, scalarType: 'STRING' };
+}
+
+function resolveValue({ value, column, mode }: CellRendererContext, full: boolean): Preview {
     if (mode === 'raw' || value == null) return raw;
     const type = [column.databaseType, column.type, column.logicalType].join(' ').toLowerCase();
     const binary =
