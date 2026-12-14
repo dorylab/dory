@@ -13,17 +13,45 @@
   <a href="https://sourceforge.net/projects/dorystudio/"><img src="https://b.sf-syn.com/badge_img/4073857/oss-users-love-us-white" alt="SourceForge Users Love Us Award" width="125" /></a>
 </p>
 
-Ask an agent to query your database and write a report using your team’s metric definitions. Want to check a number? Open the SQL and results behind a chart, adjust the query, run it again, and update the same report.
+Use Dory as your everyday SQL client to explore databases, run queries, and chart the results. In Work, you can also ask an AI agent to build a report using your team’s metric definitions.
 
 [🌐 Try Dory online](https://app.getdory.dev/sign-in) · [💻 Download Dory Desktop](https://github.com/dorylab/dory/releases) · [📦 Quick start](#quick-start) · [🔗 Connect Codex or Claude Code](#connect-an-external-agent) · [🏠 Self-hosting](https://www.getdory.dev/docs/deploy/self-hosting)
 
 No sign-up is required. On the sign-in page, select **Try Dory without an account**.
 
-## 🎯 Which domains had the most distinct posts in the Hacker News top ten?
+## ✨ SQL Client
 
-**Decide what counts.** A post can stay in the top ten across several snapshots. In the built-in Hacker News Demo, the project knowledge base defines a domain’s rank by the number of distinct posts it placed in the top ten. Using that rule, the agent finds that GitHub led the full period with 110 posts.
+Keep several queries open in tabs, inspect the results below the editor, and save queries you use often. You can open the SQL behind a report chart in the same editor.
 
-![Report ranking Hacker News domains by distinct top-ten posts across all snapshots](./public/readme/hn-report.png)
+![Dory’s database explorer, tabbed SQL editor, and query results](./public/actions.png)
+
+| Task | What you can do in Dory |
+| --- | --- |
+| Explore a database | Browse tables, columns, and other objects. See primary keys, foreign keys, and cross-schema relationships in the diagram. |
+| Write queries | Edit SQL in multiple tabs. Ask the AI assistant to explain, rewrite, or fix a query using the current schema. |
+| Analyze results | Inspect multiple result sets, search and filter rows, then chart or export the results. |
+| Reuse your work | Browse execution history, save queries, and open SQL tabs and results left by an agent. |
+
+<details>
+<summary>See the schema diagram and ClickHouse tools</summary>
+
+Search for tables, filter by schema, or show only key columns. Export the diagram as PNG or SVG.
+
+![Schema diagram showing table columns and relationships](./public/schema-graph.png)
+
+For ClickHouse, inspect slow queries, errors, latency, and throughput. Filter query activity by user or database and manage users, roles, and cluster-wide permissions.
+
+![ClickHouse monitoring dashboard showing query activity and latency](./public/monitor-overview.png)
+
+</details>
+
+## 🎯 Work → Knowledge Base → Report
+
+In **Work**, select **Hacker News Demo** as your data source and try this prompt.
+
+> Which five domains had the most posts in the Hacker News top ten over the full period? Create a report with a bar chart showing the count for each domain.
+
+The agent uses the counting rule in the **Hacker News Rankings** knowledge base. A post can appear in the top ten across many snapshots, but it counts only once for its domain.
 
 <details>
 <summary>🧠 See the ranking rule in the project knowledge base</summary>
@@ -32,11 +60,15 @@ No sign-up is required. On the sign-in page, select **Try Dory without an accoun
 
 </details>
 
-**Do the same domains lead in the final week?** Open the chart’s SQL from the report and narrow the time filter to the final seven days in the dataset. Keep the same counting rule and run the query again to see the new counts.
+The report puts GitHub first with 110 distinct posts across the full period. BBC ranks fifth.
+
+![Report ranking Hacker News domains by distinct top-ten posts across all snapshots](./public/readme/hn-report.png)
+
+**Does the ranking change in the final week?** In the report, select **Open SQL Workspace**. Limit the chart’s query to the last seven days of the dataset and run it again, keeping the same rule for counting posts.
 
 ![SQL workspace showing the seven-day filter and the resulting domain rankings](./public/readme/hn-sql.png)
 
-**Update the report with your results.** GitHub still leads with 19 posts. BBC moves from fifth across the full period to second in the final week with 5 posts. Here’s the updated chart in the same report.
+Replace the chart in the same report with the new results. Select **Update report** and check that the summary matches the chart before saving. GitHub still leads with 19 posts. BBC moves up to second with 5.
 
 ![Updated report showing GitHub first and BBC second in the final seven days](./public/readme/hn-updated.png)
 
@@ -79,32 +111,6 @@ Run your first query in the SQL workspace, or choose a data source in Work and a
 | <img src="./apps/web/public/images/logos/sqlserver.svg" alt="" width="18" height="18" /> SQL Server | ✅ Supported |
 | <img src="./apps/web/public/images/logos/oracle.svg" alt="" width="18" height="18" /> Oracle | ✅ Supported |
 | <img src="./apps/web/public/images/logos/snowflake.svg" alt="" width="18" height="18" /> Snowflake | ✅ Supported |
-
-## ✨ An everyday SQL workspace
-
-Use Dory as your daily SQL client to browse schemas, write queries, and inspect results. Open a query from a report and you can keep working in the same editor.
-
-![Dory’s database explorer, tabbed SQL editor, and query results](./public/actions.png)
-
-| Task | What you can do in Dory |
-| --- | --- |
-| Explore a database | Browse tables, columns, and other objects. See primary keys, foreign keys, and cross-schema relationships in the diagram. |
-| Write queries | Edit SQL in multiple tabs. Ask the AI assistant to explain, rewrite, or fix a query using the current schema. |
-| Analyze results | Inspect multiple result sets, search and filter rows, then chart or export the results. |
-| Reuse your work | Browse execution history, save queries, and open SQL tabs and results left by an agent. |
-
-<details>
-<summary>See the schema diagram and ClickHouse tools</summary>
-
-Search for tables, filter by schema, or show only key columns. Export the diagram as PNG or SVG.
-
-![Schema diagram showing table columns and relationships](./public/schema-graph.png)
-
-For ClickHouse, inspect slow queries, errors, latency, and throughput. Filter query activity by user or database and manage users, roles, and cluster-wide permissions.
-
-![ClickHouse monitoring dashboard showing query activity and latency](./public/monitor-overview.png)
-
-</details>
 
 <a name="connect-an-external-agent"></a>
 
