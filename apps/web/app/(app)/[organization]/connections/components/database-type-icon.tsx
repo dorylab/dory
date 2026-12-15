@@ -16,6 +16,7 @@ export const DATABASE_TYPE_META: Partial<Record<ConnectionType, DatabaseTypeMeta
     clickhouse: { src: '/images/logos/clickhouse.svg', label: 'ClickHouse' },
     'cloudflare-d1': { src: '/images/logos/cloudflare.svg', label: 'Cloudflare D1' },
     doris: { src: '/images/logos/apache-doris.svg', label: 'Apache Doris' },
+    starrocks: { src: '/images/logos/starrocks.svg', label: 'StarRocks' },
     duckdb: { src: '/images/logos/duckdb.svg', label: 'DuckDB' },
     mariadb: { src: '/images/logos/mariadb.svg', label: 'MariaDB' },
     mysql: { src: '/images/logos/mysql.svg', label: 'MySQL' },

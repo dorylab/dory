@@ -59,6 +59,14 @@ export const EXPLORER_CAPABILITIES: Record<ExplorerDriver, DriverCapabilities> =
         listKinds: ['tables', 'views', 'materializedViews'],
         objectKinds: ['database', 'table', 'view', 'materializedView'],
     },
+    starrocks: {
+        driver: 'starrocks',
+        supportsSchema: false,
+        supportsDatabase: true,
+        supportsCatalog: false,
+        listKinds: ['tables', 'views'],
+        objectKinds: ['database', 'table', 'view'],
+    },
     duckdb: {
         driver: 'duckdb',
         supportsSchema: false,

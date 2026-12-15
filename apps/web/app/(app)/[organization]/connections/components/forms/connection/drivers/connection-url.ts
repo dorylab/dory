@@ -1,10 +1,25 @@
+import { defaultMysqlPort, isMysqlFamilyConnectionType } from '@dory/drivers/types';
+
 export type ParsedConnectionUrl = {
     connection: Record<string, boolean | number | string>;
     identity: Record<string, string>;
     tlsMode?: 'disable' | 'prefer' | 'require' | 'verify-ca' | 'verify-identity';
 };
 
-export const CONNECTION_URL_TYPES = new Set(['clickhouse', 'cloudflare-d1', 'duckdb', 'mariadb', 'mysql', 'oracle', 'postgres', 'snowflake', 'sqlite', 'sqlserver']);
+export const CONNECTION_URL_TYPES = new Set([
+    'clickhouse',
+    'cloudflare-d1',
+    'duckdb',
+    'doris',
+    'starrocks',
+    'mariadb',
+    'mysql',
+    'oracle',
+    'postgres',
+    'snowflake',
+    'sqlite',
+    'sqlserver',
+]);
 
 const CONNECTION_URL_PLACEHOLDERS: Record<string, string> = {
     clickhouse: 'https://user:password@host:8443/database',
@@ -12,6 +27,8 @@ const CONNECTION_URL_PLACEHOLDERS: Record<string, string> = {
     duckdb: 'duckdb:///path/to/database.duckdb or md:database?motherduck_token=token',
     mariadb: 'mariadb://user:password@host:3306/database',
     mysql: 'mysql://user:password@host:3306/database',
+    doris: 'mysql://user:password@host:9030/database',
+    starrocks: 'mysql://user:password@host:9030/database',
     oracle: 'oracle://user:password@host:1521/service-name',
     postgres: 'postgresql://user:password@host:5432/database?sslmode=require',
     snowflake: 'snowflake://user:password@account/database/schema?warehouse=COMPUTE_WH',
@@ -99,6 +116,8 @@ function parseServerUrl(type: string, rawValue: string): ParsedConnectionUrl | n
     const allowedProtocols: Record<string, Set<string>> = {
         postgres: new Set(['postgres:', 'postgresql:']),
         mysql: new Set(['mysql:', 'mysql2:', 'mysqls:']),
+        doris: new Set(['mysql:', 'mysql2:', 'mysqls:', 'doris:']),
+        starrocks: new Set(['mysql:', 'mysql2:', 'mysqls:', 'starrocks:']),
         mariadb: new Set(['mariadb:', 'mariadbs:']),
         clickhouse: new Set(['clickhouse:', 'clickhouses:', 'http:', 'https:']),
         oracle: new Set(['oracle:', 'oracles:', 'tcp:', 'tcps:']),
@@ -124,19 +143,17 @@ function parseServerUrl(type: string, rawValue: string): ParsedConnectionUrl | n
     } else {
         const defaultPorts: Record<string, number> = {
             postgres: 5432,
-            mysql: 3306,
-            mariadb: 3306,
             oracle: 1521,
             sqlserver: 1433,
         };
-        connection.port = parsedPort ?? defaultPorts[type];
+        connection.port = parsedPort ?? (isMysqlFamilyConnectionType(type) ? defaultMysqlPort(type) : defaultPorts[type]);
     }
 
     if (type === 'postgres') {
         tlsMode = postgresTlsMode(url);
         if (tlsMode) connection.ssl = tlsMode !== 'disable';
     }
-    if (type === 'mysql' || type === 'mariadb') {
+    if (isMysqlFamilyConnectionType(type)) {
         tlsMode = mysqlTlsMode(url);
         if (tlsMode) connection.ssl = tlsMode !== 'disable';
     }

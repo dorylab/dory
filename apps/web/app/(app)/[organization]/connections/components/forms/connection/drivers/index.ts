@@ -59,6 +59,8 @@ import {
 export type SupportedConnectionDriver =
     | 'clickhouse'
     | 'cloudflare-d1'
+    | 'doris'
+    | 'starrocks'
     | 'duckdb'
     | 'mariadb'
     | 'mysql'
@@ -78,6 +80,17 @@ type DriverDefinition = {
     normalizeForSubmit(connection: FieldValues | null | undefined): FieldValues;
     validate(connection: FieldValues | null | undefined, ctx: RefinementCtx): void;
 };
+
+function mysqlDriver(type: 'mysql' | 'doris' | 'starrocks', label: string): DriverDefinition {
+    return {
+        label,
+        FormComponent: MysqlConnectionFields,
+        createDefaults: () => createMysqlConnectionDefaults(type),
+        normalizeForForm: connection => normalizeMysqlConnectionForForm(connection, type),
+        normalizeForSubmit: connection => normalizeMysqlConnectionForSubmit(connection, type),
+        validate: validateMysqlConnection,
+    };
+}
 
 const DRIVERS: Record<SupportedConnectionDriver, DriverDefinition> = {
     clickhouse: {
@@ -136,14 +149,9 @@ const DRIVERS: Record<SupportedConnectionDriver, DriverDefinition> = {
         normalizeForSubmit: normalizeMariaDbConnectionForSubmit,
         validate: validateMariaDbConnection,
     },
-    mysql: {
-        label: 'MySQL',
-        FormComponent: MysqlConnectionFields,
-        createDefaults: createMysqlConnectionDefaults,
-        normalizeForForm: normalizeMysqlConnectionForForm,
-        normalizeForSubmit: normalizeMysqlConnectionForSubmit,
-        validate: validateMysqlConnection,
-    },
+    mysql: mysqlDriver('mysql', 'MySQL'),
+    doris: mysqlDriver('doris', 'Apache Doris'),
+    starrocks: mysqlDriver('starrocks', 'StarRocks'),
     sqlite: {
         label: 'SQLite',
         FormComponent: SqliteConnectionFields,
@@ -184,38 +192,5 @@ export const CONNECTION_TYPE_OPTIONS = (Object.entries(DRIVERS) as Array<[Suppor
 }));
 
 export function getConnectionDriver(type?: string): DriverDefinition {
-    if (type === 'mariadb') {
-        return DRIVERS.mariadb;
-    }
-    if (type === 'mysql') {
-        return DRIVERS.mysql;
-    }
-    if (type === 'cloudflare-d1') {
-        return DRIVERS['cloudflare-d1'];
-    }
-    if (type === 'postgres') {
-        return DRIVERS.postgres;
-    }
-    if (type === 'duckdb') {
-        return DRIVERS.duckdb;
-    }
-    if (type === 'neon') {
-        return DRIVERS.neon;
-    }
-    if (type === 'oracle') {
-        return DRIVERS.oracle;
-    }
-    if (type === 'sqlite') {
-        return DRIVERS.sqlite;
-    }
-    if (type === 'snowflake') {
-        return DRIVERS.snowflake;
-    }
-    if (type === 'supabase') {
-        return DRIVERS.supabase;
-    }
-    if (type === 'sqlserver') {
-        return DRIVERS.sqlserver;
-    }
-    return DRIVERS.clickhouse;
+    return type && Object.prototype.hasOwnProperty.call(DRIVERS, type) ? DRIVERS[type as SupportedConnectionDriver] : DRIVERS.clickhouse;
 }

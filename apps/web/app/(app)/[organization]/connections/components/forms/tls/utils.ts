@@ -1,4 +1,6 @@
-export const TLS_SUPPORTED_CONNECTION_TYPES = new Set(['postgres', 'mysql', 'mariadb', 'sqlserver', 'clickhouse']);
+import { isMysqlFamilyConnectionType } from '@dory/drivers/types';
+
+export const TLS_SUPPORTED_CONNECTION_TYPES = new Set(['postgres', 'mysql', 'mariadb', 'doris', 'starrocks', 'sqlserver', 'clickhouse']);
 
 export function createTlsDefaultsForConnectionType(connectionType?: string) {
     return {
@@ -56,7 +58,7 @@ function legacyModeForConnection(connection: any): string {
         return options.ssl ? 'require' : 'disable';
     }
 
-    if (type === 'mysql' || type === 'mariadb') {
+    if (isMysqlFamilyConnectionType(type)) {
         return options.ssl ? 'require' : 'disable';
     }
 

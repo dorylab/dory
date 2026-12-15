@@ -8,6 +8,7 @@ export type ExplorerDriver =
     | 'mysql'
     | 'oracle'
     | 'doris'
+    | 'starrocks'
     | 'duckdb'
     | 'sqlite'
     | 'snowflake'

@@ -14,6 +14,8 @@ function loadLibpgQuery() {
 function getDbgateDialect(driverType: DriverType): SqlSplitterDialect {
     switch (driverType) {
         case 'mysql':
+        case 'doris':
+        case 'starrocks':
         case 'mariadb':
             return 'mysql';
         case 'sqlserver':

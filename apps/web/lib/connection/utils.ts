@@ -122,7 +122,8 @@ async function ensurePoolWithLatest(config: BaseConfig, auditSnapshot: SqlAuditC
     const existing = await getDriverPool(config.id);
     const needRefresh =
         existing &&
-        ((config.configVersion && existing.config.configVersion !== config.configVersion) ||
+        (existing.config.type !== config.type ||
+            (config.configVersion && existing.config.configVersion !== config.configVersion) ||
             (config.updatedAt && existing.config.updatedAt !== config.updatedAt) ||
             JSON.stringify(existing.config.options ?? {}) !== JSON.stringify(config.options ?? {}) ||
             !isSqlAuditConnectionSnapshotCurrent(existing, auditSnapshot));

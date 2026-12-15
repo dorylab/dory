@@ -78,6 +78,8 @@ const SQL_DIALECT_BY_CONNECTION_TYPE: Partial<Record<ConnectionType, ConnectionD
     clickhouse: 'clickhouse',
     'cloudflare-d1': 'sqlite',
     duckdb: 'duckdb',
+    doris: 'mysql',
+    starrocks: 'mysql',
     mariadb: 'mysql',
     mysql: 'mysql',
     oracle: 'oracle',
@@ -111,6 +113,8 @@ export const normalizeSqlDialect = (value?: string | null): ConnectionDialect =>
         case 'duckdb':
             return 'duckdb';
         case 'mysql':
+        case 'doris':
+        case 'starrocks':
         case 'mariadb':
             return 'mysql';
         case 'postgres':

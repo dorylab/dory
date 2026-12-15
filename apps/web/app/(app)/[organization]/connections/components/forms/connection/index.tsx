@@ -6,6 +6,7 @@ import { FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/regi
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { useTranslations } from 'next-intl';
+import { isMysqlFamilyConnectionType } from '@dory/drivers/types';
 import { AppConnectionFields, type AppConnectionForm } from './app-connection';
 import RequiredMark from '../../require-mark';
 import { CONNECTION_TYPE_OPTIONS, getConnectionDriver } from './drivers';
@@ -75,6 +76,12 @@ export default function ConnectionForm({ form, isEditMode, app, onBrowseApps, bu
             app.select(undefined);
             // Return to the previous built-in draft without resetting its fields.
             if (nextType === connectionType) return;
+        }
+        // Explicitly relabel a saved MySQL endpoint without replacing its custom port, database or TLS settings.
+        if (isEditMode && isMysqlFamilyConnectionType(connectionType) && isMysqlFamilyConnectionType(nextType)) {
+            onChange(nextType);
+            form.clearErrors('connection.type');
+            return;
         }
         const nextDriver = getConnectionDriver(nextType);
         const currentConnection = form.getValues('connection') ?? {};
