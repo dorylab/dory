@@ -345,7 +345,7 @@ test('saved Comparisons support create, AI recovery, immutable Run history, Diff
     await page.waitForURL(new RegExp(`/comparisons/cmp_new/runs/cmprun_1`));
     await expect(page.getByRole('heading', { name: 'Comparison Run' })).toBeVisible();
     await page.getByRole('tab', { name: 'Table' }).click();
-    await expect(page.getByRole('cell', { name: 'public.orders.orders_pkey' })).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'public.orders.orders_pkey', exact: true })).toBeVisible();
     await page.getByRole('tab', { name: 'Chart' }).click();
     await expect(page.locator('.recharts-wrapper')).toBeVisible();
     expect(resultSetInputs.some(input => input.groupKey === 'riskLevel')).toBe(true);

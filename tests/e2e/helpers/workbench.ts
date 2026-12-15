@@ -138,309 +138,85 @@ export async function mockWorkbenchApis(page: Page, options: MockWorkbenchOption
         });
     });
     const connections: ConnectionRecord[] = [...(options.initialConnections ?? [])];
-    const tabs = new Map<string, any>();
+    const tabs = new Map<string, unknown>();
 
-    await page.route('**/api/connection/test', async route => {
-        await json(route, {
-            code: 0,
-            message: 'success',
-            data: { version: '24.8.1' },
-        });
-    });
-
-    await page.route('**/api/connection/connect', async route => {
-        const payload = route.request().postDataJSON() as { connection?: { id?: string }; identityId?: string | null };
-        await json(route, {
-            code: 0,
-            message: 'success',
-            data: {
-                connectionId: payload.connection?.id ?? 'conn-1',
-                identityId: payload.identityId ?? null,
-                status: 'Connected',
-            },
-        });
-    });
-
-    await page.route('**/api/connection', async route => {
-        const request = route.request();
-        if (request.method() === 'GET') {
-            await json(route, { code: 0, message: 'success', data: connections });
-            return;
+    const columns = [{ columnName: 'number', columnType: 'UInt8' }, { columnName: 'label', columnType: 'String' }];
+    await page.route('**/api/actions/execute', async route => {
+        const { actionId, input } = route.request().postDataJSON();
+        const respond = (data: unknown) => json(route, { ok: true, actionId, data });
+        switch (actionId) {
+            case 'connection.test':
+                return respond({ success: true, version: '24.8.1' });
+            case 'connection.list':
+                return respond({ connections });
+            case 'connection.get':
+                return respond(connections.find(c => c.connection.id === input.connectionId));
+            case 'connection.connect':
+                return respond({ connectionId: input.connectionId, identityId: connections[0]?.identities[0]?.id, status: 'Connected' });
+            case 'connection.create': {
+                const { connection, identities } = input.payload;
+                const created = createWorkbenchConnection({ name: connection.name, host: connection.host, username: identities[0].username, port: connection.httpPort });
+                connections.unshift(created);
+                return respond(created);
+            }
+            case 'schema.listDatabases':
+                return respond({ databases: [{ label: 'demo', value: 'demo' }] });
+            case 'schema.listSchemas':
+                return respond([{ label: 'default', value: 'default' }]);
+            case 'schema.listTables':
+                return respond({ tables: [{ label: 'numbers', value: 'default.numbers', schema: 'default' }] });
+            case 'schema.listViews':
+                return respond({ views: [] });
+            case 'schema.listFunctions':
+                return respond({ functions: [] });
+            case 'schema.listMaterializedViews':
+                return respond({ materializedViews: [] });
+            case 'schema.get':
+                return respond({ ok: true, schema: { 'default.numbers': columns } });
+            case 'schema.describeTable':
+                return respond({ columns });
+            case 'tab.list':
+                return respond([...tabs.values()]);
+            case 'tab.save':
+                tabs.set(input.tabId, input.state);
+                return respond(input.state);
+            case 'tab.delete':
+                tabs.delete(input.tabId);
+                return respond({});
+            case 'savedQuery.listFolders':
+                return respond([]);
+            case 'savedQuery.list':
+                return respond({ savedQueries: [] });
+            case 'query.resultSets.list':
+                return respond({ resultSets: [] });
+            case 'ai.tabTitle':
+                return respond({ title: 'SELECT 1' });
+            default:
+                return route.fallback();
         }
-
-        if (request.method() === 'POST') {
-            const payload = request.postDataJSON() as any;
-            const now = new Date().toISOString();
-            const id = `conn-${connections.length + 1}`;
-            const username = payload.identities?.[0]?.username ?? 'default';
-
-            const created: ConnectionRecord = {
-                connection: {
-                    id,
-                    type: 'clickhouse',
-                    engine: 'clickhouse',
-                    name: payload.connection.name,
-                    description: null,
-                    host: payload.connection.host,
-                    port: payload.connection.port ?? 9000,
-                    httpPort: payload.connection.httpPort ?? 8123,
-                    database: null,
-                    options: payload.connection.options ?? '{}',
-                    status: 'Connected',
-                    configVersion: 1,
-                    createdAt: now,
-                    updatedAt: now,
-                    deletedAt: null,
-                    lastUsedAt: null,
-                    lastCheckStatus: 'ok',
-                    lastCheckAt: now,
-                    lastCheckLatencyMs: 12,
-                    lastCheckError: null,
-                    environment: 'local',
-                    tags: '',
-                },
-                identities: [
-                    {
-                        id: `identity-${connections.length + 1}`,
-                        name: username,
-                        username,
-                        role: null,
-                        isDefault: true,
-                        database: null,
-                        enabled: true,
-                        status: 'active',
-                    },
-                ],
-                ssh: null,
-            };
-
-            connections.unshift(created);
-            await json(route, { code: 0, message: 'success', data: created });
-            return;
-        }
-
-        await route.fallback();
     });
-
-    await page.route('**/api/connection/*/databases', async route => {
-        await json(route, {
-            code: 0,
-            message: 'success',
-            data: [{ label: 'demo', value: 'demo' }],
-        });
-    });
-
-    await page.route('**/api/connection/*/databases/*/tables', async route => {
-        await json(route, {
-            code: 0,
-            message: 'success',
-            data: [{ label: 'numbers', value: 'numbers' }],
-        });
-    });
-
-    await page.route('**/api/connection/*/databases/*/tables/*/columns', async route => {
-        await json(route, {
-            code: 0,
-            message: 'success',
-            data: [
-                { columnName: 'number', columnType: 'UInt8' },
-                { columnName: 'label', columnType: 'String' },
-            ],
-        });
-    });
-
-    await page.route('**/api/connection/*/schema*', async route => {
-        await json(route, {
-            schema: {
-                'default.numbers': [
-                    { columnName: 'number', columnType: 'UInt8' },
-                    { columnName: 'label', columnType: 'String' },
-                ],
-            },
-        });
-    });
-
-    await page.route('**/api/connection/*/databases/*/schemas', async route => {
-        await json(route, {
-            code: 0,
-            message: 'success',
-            data: [{ label: 'default', value: 'default' }],
-        });
-    });
-
-    await page.route('**/api/sql-console/tabs*', async route => {
-        const request = route.request();
-        const url = new URL(request.url());
-
-        if (request.method() === 'GET') {
-            await json(route, { code: 1, data: Array.from(tabs.values()) });
-            return;
-        }
-
-        if (request.method() === 'POST' || request.method() === 'PATCH') {
-            const payload = request.postDataJSON() as any;
-            tabs.set(payload.tabId, payload.state);
-            await json(route, { code: 1, result: payload.state });
-            return;
-        }
-
-        if (request.method() === 'DELETE') {
-            const tabId = url.searchParams.get('tabId');
-            if (tabId) tabs.delete(tabId);
-            await json(route, { code: 1 });
-            return;
-        }
-
-        await route.fallback();
-    });
-
-    await page.route('**/api/sql-console/saved-queries', async route => {
-        await json(route, { code: 0, message: 'success', data: [] });
-    });
-
-    await page.route('**/api/sql-console/saved-query-folders', async route => {
-        await json(route, { code: 0, message: 'success', data: [] });
-    });
-
-    await page.route('**/api/sql-console/saved-query-folders/reorder', async route => {
-        await json(route, { code: 0, message: 'success', data: { reordered: true } });
-    });
-
-    await page.route('**/api/sql-console/saved-queries/reorder', async route => {
-        await json(route, { code: 0, message: 'success', data: { reordered: true } });
-    });
-
-    await page.route('**/api/ai/tab-title', async route => {
-        await json(route, { title: 'SELECT 1' });
-    });
-
-    await page.route('**/api/query/cancel', async route => {
-        await json(route, { code: 0, message: 'success', data: null });
-    });
-
-    await page.route('**/api/query', async route => {
-        const payload = route.request().postDataJSON() as { sql?: string; sessionId?: string };
-        const sql = (payload.sql ?? '').trim();
+    await page.route('**/api/sql-console/query/stream', async route => {
+        const { input, currentConnectionId } = route.request().postDataJSON();
+        const sqlText = input.sql.trim();
         const now = new Date().toISOString();
-        const isError = /from\s+missing_table|syntax_error|select\s+from/i.test(sql.toLowerCase());
-
-        if (isError) {
-            await json(route, {
-                code: 0,
-                message: 'success',
-                data: {
-                    session: {
-                        sessionId: payload.sessionId ?? 'session-error',
-                        sqlText: sql,
-                        status: 'error',
-                        errorMessage: 'Syntax error near FROM',
-                        startedAt: now,
-                        finishedAt: now,
-                        durationMs: 8,
-                        resultSetCount: 1,
-                        stopOnError: false,
-                        source: 'sql-console',
-                    },
-                    queryResultSets: [
-                        {
-                            sessionId: payload.sessionId ?? 'session-error',
-                            setIndex: 0,
-                            sqlText: sql,
-                            sqlOp: 'SELECT',
-                            title: 'SELECT',
-                            columns: null,
-                            rowCount: 0,
-                            affectedRows: null,
-                            status: 'error',
-                            errorMessage: 'Syntax error near FROM',
-                            errorCode: 'SYNTAX_ERROR',
-                            errorSqlState: null,
-                            errorMeta: null,
-                            warnings: null,
-                            startedAt: now,
-                            finishedAt: now,
-                            durationMs: 8,
-                        },
-                    ],
-                    results: [[]],
-                    meta: {
-                        totalSets: 1,
-                    },
-                },
-            });
-            return;
-        }
-
-        await json(route, {
-            code: 0,
-            message: 'success',
-            data: {
-                session: {
-                    sessionId: payload.sessionId ?? 'session-success',
-                    sqlText: sql,
-                    status: 'success',
-                    errorMessage: null,
-                    startedAt: now,
-                    finishedAt: now,
-                    durationMs: 5,
-                    resultSetCount: 1,
-                    stopOnError: false,
-                    source: 'sql-console',
-                },
-                queryResultSets: [
-                    {
-                        sessionId: payload.sessionId ?? 'session-success',
-                        setIndex: 0,
-                        sqlText: sql,
-                        sqlOp: 'SELECT',
-                        title: 'SELECT 1',
-                        columns: [{ name: 'value', type: 'UInt8' }],
-                        rowCount: 1,
-                        affectedRows: null,
-                        status: 'success',
-                        errorMessage: null,
-                        errorCode: null,
-                        errorSqlState: null,
-                        errorMeta: null,
-                        warnings: null,
-                        startedAt: now,
-                        finishedAt: now,
-                        durationMs: 5,
-                    },
-                ],
-                results: [[{ value: 1 }]],
-                meta: {
-                    totalSets: 1,
-                },
-            },
-        });
+        const failed = /from\s+missing_table|syntax_error|select\s+from/i.test(sqlText);
+        const common = {
+            sessionId: input.sessionId, sqlText, status: failed ? 'error' : 'success',
+            errorMessage: failed ? 'Syntax error near FROM' : null,
+            startedAt: now, finishedAt: now, durationMs: 5,
+        };
+        const payload = {
+            session: { ...common, tabId: input.tabId, connectionId: currentConnectionId, resultSetCount: 1, source: 'sql-console' },
+            queryResultSets: [{
+                ...common, setIndex: 0, sqlOp: 'SELECT', title: failed ? 'SELECT' : 'SELECT 1',
+                columns: failed ? null : [{ name: 'value', type: 'UInt8' }], rowCount: failed ? 0 : 1,
+                errorCode: failed ? 'SYNTAX_ERROR' : null,
+            }],
+            results: [failed ? [] : [{ value: 1 }]],
+            meta: { totalSets: 1 },
+        };
+        await route.fulfill({ contentType: 'application/x-ndjson', body: JSON.stringify({ type: 'session-finished', payload }) + '\n' });
     });
-}
-
-export async function createConnectionAndOpenConsole(page: Page) {
-    const connection = createWorkbenchConnection();
-
-    await page.goto('/');
-    await openDataSources(page);
-
-    await page.getByRole('button', { name: /add connection/i }).click();
-    const dialog = page.getByRole('dialog', { name: /create connection/i });
-    await expect(dialog).toBeVisible();
-
-    await page.getByLabel(/Connection Name/i).fill('E2E ClickHouse');
-    await page.getByLabel(/Host/i).fill('localhost');
-    await page.getByLabel(/HTTP Port/i).fill('8123');
-    await page.getByLabel(/Database Username/i).fill('default');
-    await dialog.locator('input[type="password"]').fill('password');
-
-    await page.getByRole('button', { name: /test connection/i }).click();
-    await expect(page.getByText(/24\.8\.1/)).toBeVisible();
-
-    await page.getByRole('button', { name: /create connection/i }).click();
-    await expect(dialog).toBeHidden();
-
-    const connectionCard = page.getByTestId('connection-card').filter({ hasText: connection.connection.name }).first();
-    await expect(connectionCard).toBeVisible();
 }
 
 export async function openMockConnectionConsole(page: Page, connection: ConnectionRecord = createWorkbenchConnection(), options: { requireInteractiveReady?: boolean } = {}) {

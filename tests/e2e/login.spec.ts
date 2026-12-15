@@ -15,6 +15,6 @@ test('demo login redirects to workspace and shows user info', async ({ page, app
     await openDataSources(page);
     await dismissFirstVisitAlbum(page);
     await expect(page.getByRole('heading', { name: /data sources/i })).toBeVisible();
-    await expect(page.getByText('Demo User')).toBeVisible();
+    await expect(page.getByText('Demo User', { exact: true })).toBeVisible();
     await expectAppHealthy(appErrors);
 });
