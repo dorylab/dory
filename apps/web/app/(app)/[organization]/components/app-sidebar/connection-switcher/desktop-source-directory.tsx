@@ -1,7 +1,8 @@
 'use client';
 
 import type { ConnectionListItem } from '@dory/shared/types/connections';
-import { Check, ChevronsUpDown, Grip, Plus } from 'lucide-react';
+import type { PluginConnection } from '@dory/app-protocol';
+import { Blocks, Check, ChevronsUpDown, Grip, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { DelayedLoader } from '@/components/ui/delayed-loader';
@@ -21,6 +22,9 @@ import { DatabaseTypeIcon } from '../../../connections/components/database-type-
 
 type Props = {
     sources: ConnectionListItem[];
+    pluginSources: PluginConnection[];
+    canOpenPlugin: boolean;
+    onChoosePlugin: (connection: PluginConnection) => void;
     sourceId?: string;
     open: boolean;
     busy: boolean;
@@ -48,22 +52,40 @@ function SourceStatus({ status }: { status: ConnectionListItem['connection']['la
     return <span className={`size-2 shrink-0 rounded-full ${color}`} role="img" aria-label={t(status === 'ok' ? 'Connected' : status === 'error' ? 'Disconnected' : 'Unknown')} />;
 }
 
-export function DesktopSourceDirectory({ sources, sourceId, open, busy, loading, error, canOpen, canCreate, onOpenChange, onWorkspace, onChoose, onCreate }: Props) {
+export function DesktopSourceDirectory({
+    sources,
+    pluginSources,
+    canOpenPlugin,
+    onChoosePlugin,
+    sourceId,
+    open,
+    busy,
+    loading,
+    error,
+    canOpen,
+    canCreate,
+    onOpenChange,
+    onWorkspace,
+    onChoose,
+    onCreate,
+}: Props) {
     const t = useTranslations('Connections');
     const workspace = useTranslations('AppSidebar')('WorkspaceTitle');
     const { isMobile } = useSidebar();
     const selected = sources.find(item => item.connection.id === sourceId)?.connection;
+    const plugin = pluginSources.find(item => item.id === sourceId);
+    const title = plugin?.name || selected?.name || workspace;
     return (
         <SidebarMenu>
             <SidebarMenuItem>
                 <DropdownMenu open={open} onOpenChange={onOpenChange}>
                     <DropdownMenuTrigger asChild>
-                        <SidebarMenuButton size="lg" title={selected?.name || workspace} className="gap-2 data-[state=open]:bg-sidebar-accent">
+                        <SidebarMenuButton size="lg" title={title} className="gap-2 data-[state=open]:bg-sidebar-accent">
                             <span className="grid size-8 shrink-0 place-items-center">
-                                {selected ? <DatabaseTypeIcon type={selected.type} className="max-h-7 max-w-7" /> : <WorkspaceIcon />}
+                                {plugin ? <Blocks className="size-5" /> : selected ? <DatabaseTypeIcon type={selected.type} className="max-h-7 max-w-7" /> : <WorkspaceIcon />}
                             </span>
                             {selected && <SourceStatus status={selected.lastCheckStatus} />}
-                            <span className="flex-1 truncate font-semibold">{selected?.name || workspace}</span>
+                            <span className="flex-1 truncate font-semibold">{title}</span>
                             <ChevronsUpDown className="ml-auto size-3 shrink-0 text-muted-foreground" />
                         </SidebarMenuButton>
                     </DropdownMenuTrigger>
@@ -77,6 +99,22 @@ export function DesktopSourceDirectory({ sources, sourceId, open, busy, loading,
                             {workspace}
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
+                        {pluginSources.map(source => (
+                            <DropdownMenuItem
+                                key={source.id}
+                                disabled={busy || !canOpenPlugin}
+                                onSelect={() => onChoosePlugin(source)}
+                                aria-current={plugin === source ? 'page' : undefined}
+                                className="gap-2 p-2 aria-[current=page]:bg-sidebar-accent"
+                            >
+                                <Blocks className="size-5" />
+                                <span className="flex min-w-0 flex-1 flex-col">
+                                    <span className="truncate">{source.name}</span>
+                                    <span className="truncate text-xs text-muted-foreground">{source.appName}</span>
+                                </span>
+                                {plugin === source && <Check className="size-4" />}
+                            </DropdownMenuItem>
+                        ))}
                         {loading ? (
                             <DelayedLoader className="h-12" />
                         ) : error ? (
@@ -138,6 +176,7 @@ export function DesktopSourceDirectory({ sources, sourceId, open, busy, loading,
                         {!loading &&
                             !error &&
                             !sources.length &&
+                            !pluginSources.length &&
                             (canCreate ? (
                                 <DropdownMenuItem onSelect={onCreate}>
                                     <Plus />

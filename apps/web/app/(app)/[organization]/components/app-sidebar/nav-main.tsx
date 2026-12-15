@@ -84,7 +84,7 @@ export function NavMain({
                         );
 
                         return (
-                            <SidebarMenuItem key={item.title}>
+                            <SidebarMenuItem key={item.url}>
                                 <SidebarMenuButton
                                     asChild
                                     tooltip={item.title}

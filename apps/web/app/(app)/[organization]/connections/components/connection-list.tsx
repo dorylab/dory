@@ -8,6 +8,7 @@ import { ConnectionListItem } from '@dory/shared/types/connections';
 import { connectionsErrorAtom } from '../states';
 
 type Props = {
+    children?: React.ReactNode;
     items: ConnectionListItem[];
     connectLoadings: Record<string, boolean>;
     onConnect: (connection: ConnectionListItem, navigateToConsole?: boolean) => void;
@@ -16,7 +17,7 @@ type Props = {
     onDeleteRequest: (connection: ConnectionListItem) => void;
 };
 
-export default function ConnectionList({ items, connectLoadings, onConnect, onEdit, onDuplicateRequest, onDeleteRequest }: Props) {
+export default function ConnectionList({ children, items, connectLoadings, onConnect, onEdit, onDuplicateRequest, onDeleteRequest }: Props) {
     const connectionErrors = useAtomValue(connectionsErrorAtom);
 
     return (
@@ -34,6 +35,7 @@ export default function ConnectionList({ items, connectLoadings, onConnect, onEd
                     onDeleteRequest={onDeleteRequest}
                 />
             ))}
+            {children}
         </div>
     );
 }

@@ -43,7 +43,7 @@ export function AppCard({ item, apps, picking }: { item: AppListing; apps: AppSn
     const errorLabel = useAppError();
     const client = useQueryClient();
     const openDialog = useSetAtom(appDialogAtom);
-    const createConnection = () => openDialog({ kind: 'connection', appId: id });
+    const createConnection = () => openDialog(current => ({ kind: 'connection', appId: id, name: current?.name }));
     const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
     const [progress, setProgress] = useState(0);
 
@@ -59,6 +59,7 @@ export function AppCard({ item, apps, picking }: { item: AppListing; apps: AppSn
     const update = compatible && manifest && release && isUpdateAvailable(manifest.version, release.version);
     const connections = apps.connections.filter(connection => connection.appId === id);
     const size = release && new Intl.NumberFormat(locale, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 1 }).format(release.size / 1_000_000);
+    const canManage = access?.workspace.write;
     const canCreate = access?.connection.create && access.data.read;
 
     useEffect(() => {
@@ -91,7 +92,8 @@ export function AppCard({ item, apps, picking }: { item: AppListing; apps: AppSn
                     ) : pending ? (
                         <DelayedLoader />
                     ) : !installed ? (
-                        compatible && (
+                        compatible &&
+                        canManage && (
                             <Button
                                 size="sm"
                                 onClick={() =>
@@ -108,39 +110,41 @@ export function AppCard({ item, apps, picking }: { item: AppListing; apps: AppSn
                         )
                     ) : (
                         <>
-                            {update && (
+                            {update && canManage && (
                                 <Button size="sm" variant="outline" onClick={() => setConfirm('update')}>
                                     {t('update')} · v{release.version}
                                 </Button>
                             )}
-                            {!installed.enabled ? (
+                            {!installed.enabled && canManage ? (
                                 <Button size="sm" onClick={() => manage.mutate('enable')}>
                                     {t('enable')}
                                 </Button>
-                            ) : manifest?.driver && canCreate ? (
+                            ) : installed.enabled && manifest?.driver && canCreate ? (
                                 <Button size="sm" onClick={createConnection}>
                                     <Plus />
                                     {t('newConnection')}
                                 </Button>
                             ) : null}
-                            <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                    <Button variant="outline" size="icon-sm" aria-label={tc('More actions')}>
-                                        <MoreHorizontal />
-                                    </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end">
-                                    {installed.enabled && <DropdownMenuItem onSelect={() => setConfirm('disable')}>{t('disable')}</DropdownMenuItem>}
-                                    {installed.lastGoodVersion && (
-                                        <DropdownMenuItem onSelect={() => setConfirm('rollback')}>
-                                            {t('rollback')} · v{installed.lastGoodVersion}
+                            {canManage && (
+                                <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                        <Button variant="outline" size="icon-sm" aria-label={tc('More actions')}>
+                                            <MoreHorizontal />
+                                        </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="end">
+                                        {installed.enabled && <DropdownMenuItem onSelect={() => setConfirm('disable')}>{t('disable')}</DropdownMenuItem>}
+                                        {installed.lastGoodVersion && (
+                                            <DropdownMenuItem onSelect={() => setConfirm('rollback')}>
+                                                {t('rollback')} · v{installed.lastGoodVersion}
+                                            </DropdownMenuItem>
+                                        )}
+                                        <DropdownMenuItem variant="destructive" onSelect={() => setConfirm('uninstall')}>
+                                            {t('uninstall')}
                                         </DropdownMenuItem>
-                                    )}
-                                    <DropdownMenuItem variant="destructive" onSelect={() => setConfirm('uninstall')}>
-                                        {t('uninstall')}
-                                    </DropdownMenuItem>
-                                </DropdownMenuContent>
-                            </DropdownMenu>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                            )}
                         </>
                     )}
                 </div>

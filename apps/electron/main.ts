@@ -17,12 +17,14 @@ import {
   createMainWindow,
   focusMainWindow,
   hasMainWindow,
+  getMainWindow,
   loadMainWindowUrl,
   sendAuthCallback,
   setPendingAuthCallback,
   setMainWindowQuitting,
 } from './main/window.js';
 import { applyTheme, getStoredTheme, registerThemeIpc } from './main/theme.js';
+import { registerApps } from './main/apps/index.js';
 import { getUserDataPath } from './paths.js';
 
 // Custom schemes must be registered before app.ready. The resource handler is installed separately.
@@ -59,6 +61,7 @@ const mcpProxyManager = createMcpProxyManager({
   logWarn,
   logError,
 });
+let resetApps: (() => void) | undefined;
 let launchPromise: Promise<void> | null = null;
 let launchDockBounceId: number | null = null;
 let pendingWorkspacePath: string | null = null;
@@ -272,6 +275,12 @@ async function launch(workspacePath?: string | null) {
           preloadPath: path.join(__dirname, 'preload.cjs'),
           log,
         });
+        const contents = getMainWindow()?.webContents;
+        contents?.once('destroyed', () => resetApps?.());
+        contents?.on('render-process-gone', () => resetApps?.());
+        contents?.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
+          if (mainFrame && !inPlace) resetApps?.();
+        });
       }
       loadMainWindowUrl(targetUrl, log, {
         onReveal: stopLaunchDockBounce,
@@ -345,6 +354,12 @@ if (!gotLock) {
     log('[electron] appPath:', app.getAppPath());
     const { locale, t } = createMainI18n();
     log('[electron] locale:', locale);
+    resetApps = registerApps({
+      root: path.join(resolveDesktopDataPaths(getUserDataPath()).root, 'apps'),
+      window: getMainWindow,
+      url: serverManager.getAppUrl,
+      runtimeSecret: serverManager.getRuntimeSecret,
+    });
     registerProtocolClient(PROTOCOL, log);
     const updater = setupUpdater({ log, logWarn, logError, locale, t });
     const applyAppMenu = () => setupAppMenu({

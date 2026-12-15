@@ -1,5 +1,8 @@
 'use client';
 
+import { isPluginConnection } from '@dory/app-protocol';
+import { isDesktopRuntime } from '@dory/shared/runtime';
+import { allowsConnectionPath } from '@/lib/apps/navigation';
 import { pageCapability, firstWorkspacePage } from '@/lib/organization/feature-navigation';
 import { hasCapability } from '@dory/shared/types/organization';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
@@ -24,6 +27,7 @@ export function AppContentShell({ children }: { children: ReactNode }) {
     const routeConnectionParam = params?.connectionId ?? params?.connection;
     const routeConnectionId = Array.isArray(routeConnectionParam) ? routeConnectionParam[0] : routeConnectionParam;
     const required = pageCapability(path, routeConnectionId);
+    const allowed = allowsConnectionPath(path, routeConnectionId, isDesktopRuntime()) && (!required || (permissions && hasCapability(permissions, required)));
     const [connectionSwitching, setConnectionSwitching] = useAtom(connectionSwitchingAtom);
     const loadingMessage = useAtomValue(connectionLoadingMessageAtom);
     const databasesState = useAtomValue(databasesAtom);
@@ -33,7 +37,7 @@ export function AppContentShell({ children }: { children: ReactNode }) {
     const isTargetRoute = Boolean(targetConnectionId && routeConnectionId === targetConnectionId);
     const databasesReady = Boolean(targetConnectionId && databasesState.connectionId === targetConnectionId && !databasesState.loading);
     const tablesReady = Boolean(targetConnectionId && !tablesState.loading && tablesState.connectionId === targetConnectionId);
-    const transitionReady = Boolean(isTargetRoute && databasesReady && tablesReady);
+    const transitionReady = isPluginConnection(targetConnectionId) || Boolean(isTargetRoute && databasesReady && tablesReady);
 
     useEffect(() => {
         if (!connectionSwitching) return;
@@ -55,7 +59,7 @@ export function AppContentShell({ children }: { children: ReactNode }) {
 
     return (
         <div className={cn('relative flex min-h-0 min-w-0 flex-1 flex-col overflow-auto', routeConnectionId && 'md:border-l')}>
-            {!required || (permissions && hasCapability(permissions, required)) ? (
+            {allowed ? (
                 children
             ) : permissions || access.isError ? (
                 <div className="m-auto space-y-3 p-6 text-center">
@@ -67,7 +71,7 @@ export function AppContentShell({ children }: { children: ReactNode }) {
             ) : (
                 <DelayedLoader variant="inline" label={labels('Loading')} className="m-auto size-5" />
             )}
-            {connectionSwitching ? (
+            {connectionSwitching && !isPluginConnection(targetConnectionId) ? (
                 <div className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-background/95 text-foreground">
                     <DelayedLoader variant="inline" className="h-6 w-6 text-primary" />
                     <div className="text-sm font-medium">{t('SQLConsole')}</div>

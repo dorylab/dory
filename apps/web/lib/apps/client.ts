@@ -1,12 +1,15 @@
 'use client';
 
 import { useEffect } from 'react';
+import { useParams, useRouter } from 'next/navigation';
+import { connectionSwitchingAtom } from '@/app/(app)/[organization]/connections/states';
+import { currentConnectionAtom } from '@/shared/stores/app.store';
 import { atom, useAtomValue, useSetAtom } from 'jotai';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 
 import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
-import type { AppSession, DesktopAppsBridge, PluginConnection } from '@dory/app-protocol';
+import { appEntry, type AppSession, type DesktopAppsBridge, type InstalledApp, type PluginConnection } from '@dory/app-protocol';
 import { isDesktopRuntime } from '@dory/shared/runtime';
 
 declare global {
@@ -24,10 +27,10 @@ export const appsKey = ['desktop-apps'] as const;
 
 export function useApps() {
     const access = useCurrentOrganizationAccess();
-    const scope = access.isSuccess ? access.data : undefined;
+    const scope = access.isSuccess && access.data.permissions.workspace.read && access.data.permissions.connection.read ? access.data : undefined;
     return useQuery({
         queryKey: [...appsKey, scope?.organizationId, scope?.userId],
-        enabled: Boolean(isDesktopRuntime() && typeof window !== 'undefined' && window.doryApps && scope?.permissions.workspace.read && scope.permissions.connection.read),
+        enabled: Boolean(isDesktopRuntime() && typeof window !== 'undefined' && window.doryApps && scope),
         queryFn: () => appsBridge().list(),
         networkMode: 'always',
         retry: false,
@@ -46,7 +49,19 @@ export function useAppEvents() {
     }, [client]);
 }
 
-export type AppDialog = { kind: 'catalog' } | { kind: 'connection'; appId: string; connection?: PluginConnection };
+export function useOpenAppConnection() {
+    const router = useRouter();
+    const { organization } = useParams<{ organization: string }>();
+    const setSwitching = useSetAtom(connectionSwitchingAtom);
+    const setCurrent = useSetAtom(currentConnectionAtom);
+    return (connection: PluginConnection, installed?: InstalledApp) => {
+        setSwitching(null);
+        setCurrent(null);
+        router.push(installed?.enabled ? appEntry(organization, connection, installed) : '/' + encodeURIComponent(organization) + '/apps');
+    };
+}
+
+export type AppDialog = { kind: 'catalog'; name?: string } | { kind: 'connection'; appId: string; connection?: PluginConnection; name?: string };
 export const appDialogAtom = atom<AppDialog | null>(null);
 
 // Expose only negotiated features to the menu, never the port or driver credentials.

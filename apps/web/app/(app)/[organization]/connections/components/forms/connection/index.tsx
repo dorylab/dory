@@ -1,9 +1,12 @@
 import { type FieldValues, UseFormReturn, useWatch } from 'react-hook-form';
-import { Check, CircleOff, Code2, FlaskConical, Rocket, User, Users } from 'lucide-react';
+import { useSetAtom } from 'jotai';
+import { appDialogAtom, useApps } from '@/lib/apps/client';
+import { isDesktopRuntime } from '@dory/shared/runtime';
+import { Blocks, Check, CircleOff, Code2, FlaskConical, Rocket, User, Users } from 'lucide-react';
 import { cn } from '@dory/web-utils';
 import { FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/registry/new-york-v4/ui/form';
 import { Input } from '@/registry/new-york-v4/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { useTranslations } from 'next-intl';
 import RequiredMark from '../../require-mark';
 import { CONNECTION_TYPE_OPTIONS, getConnectionDriver } from './drivers';
@@ -38,6 +41,10 @@ export default function ConnectionForm(props: { form: UseFormReturn<FieldValues>
     const { form, isEditMode } = props;
     const { control } = form;
     const t = useTranslations('Connections.ConnectionContent');
+    const apps = useApps();
+    const appsT = useTranslations('AppCenter');
+    const openDialog = useSetAtom(appDialogAtom);
+    const installed = apps.data?.installed.filter(item => item.enabled && item.manifest.driver);
     const connectionType = useWatch({
         control,
         name: 'connection.type',
@@ -46,6 +53,12 @@ export default function ConnectionForm(props: { form: UseFormReturn<FieldValues>
     const DriverFields = driver.FormComponent;
 
     const handleTypeChange = (nextType: string, onChange: (value: string) => void) => {
+        if (nextType.startsWith('app:')) {
+            const name = form.getValues('connection.name');
+            const appId = nextType.slice(4);
+            openDialog(appId ? { kind: 'connection', appId, name } : { kind: 'catalog', name });
+            return;
+        }
         const nextDriver = getConnectionDriver(nextType);
         const currentConnection = form.getValues('connection') ?? {};
         const nextDefaults = nextDriver.createDefaults();
@@ -145,6 +158,19 @@ export default function ConnectionForm(props: { form: UseFormReturn<FieldValues>
                                             <ConnectionTypeOptionLabel value={option.value} label={option.label} />
                                         </SelectItem>
                                     ))}
+                                    {!isEditMode && isDesktopRuntime() && (
+                                        <SelectGroup>
+                                            <SelectSeparator />
+                                            <SelectLabel>{appsT('title')}</SelectLabel>
+                                            {installed?.map(({ manifest }) => (
+                                                <SelectItem key={manifest.id} value={'app:' + manifest.id}>
+                                                    <Blocks className="size-4" />
+                                                    {manifest.driver?.name}
+                                                </SelectItem>
+                                            ))}
+                                            <SelectItem value="app:">{appsT('fromCenter')}</SelectItem>
+                                        </SelectGroup>
+                                    )}
                                 </SelectContent>
                             </Select>
                             <FormMessage />
