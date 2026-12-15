@@ -5,6 +5,8 @@ import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 
+import { AppConnectionCard } from '@/components/app-center/app-connection-card';
+import { useApps, useAppError } from '@/lib/apps/client';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { ConnectionsEmptyState } from './components/empty-state';
 
@@ -51,15 +53,23 @@ export default function ConnectionsPage() {
     const tagFilters = useAtomValue(connectionTagFilterAtom);
 
     const connectionsRes = useConnections();
-    const isLoading = connectionsRes.isLoading;
+    const apps = useApps();
+    const appsT = useTranslations('AppCenter');
+    const errorLabel = useAppError();
+    const isLoading = connectionsRes.isLoading || apps.isLoading;
 
     const connectionItems = items ?? [];
     const trimmedSearchQuery = searchQuery.trim();
-    const hasConnections = Boolean(connectionsRes.data?.length);
+    const appConnections = apps.data?.connections ?? [];
+    const hasConnections = Boolean(connectionsRes.data?.length || appConnections.length);
     const filtersActive = environmentFilters.length > 0 || tagFilters.length > 0;
     const searchActive = trimmedSearchQuery.length > 0 || filtersActive;
-    const showSearchEmpty = searchActive && hasConnections && connectionItems.length === 0;
-    const showEmptyState = !isLoading && connectionItems.length === 0;
+    const matchingApps = filtersActive
+        ? []
+        : appConnections.filter(connection => [connection.name, connection.appName, connection.driverId].some(value => value.toLowerCase().includes(trimmedSearchQuery.toLowerCase())));
+    const hasMatches = connectionItems.length > 0 || matchingApps.length > 0;
+    const showSearchEmpty = searchActive && hasConnections && !hasMatches;
+    const showEmptyState = !isLoading && !hasMatches;
     const handleNewConnection = () => {
         setStatus('New');
         setCurrentConnection(null);
@@ -138,7 +148,13 @@ export default function ConnectionsPage() {
                     )}
                 </div>
 
-                {connectionItems.length > 0 ? (
+                {apps.error && (
+                    <div role="alert" className="mb-4 flex items-center gap-2 text-sm text-muted-foreground">
+                        {errorLabel(apps.error)}
+                        <Button size="sm" variant="outline" disabled={apps.isFetching} onClick={() => void apps.refetch()}>{appsT('retry')}</Button>
+                    </div>
+                )}
+                {hasMatches ? (
                     <ConnectionList
                         items={connectionItems}
                         connectLoadings={connectLoadings}
@@ -146,7 +162,15 @@ export default function ConnectionsPage() {
                         onEdit={onEdit}
                         onDuplicateRequest={onDuplicate}
                         onDeleteRequest={onDelete}
-                    />
+                    >
+                        {matchingApps.map(connection => (
+                            <AppConnectionCard
+                                key={connection.id}
+                                connection={connection}
+                                installed={apps.data?.installed.find(app => app.manifest.id === connection.appId)}
+                            />
+                        ))}
+                    </ConnectionList>
                 ) : (
                     showEmptyState && (
                         <ConnectionsEmptyState

@@ -1,0 +1,275 @@
+import { DesktopAppStore, profileKey } from '@dory/database/desktop-apps';
+import { appId, canOpenView, type AppEvent, type AppSession, type DesktopAppsBridge, type SaveConnection } from '@dory/app-protocol';
+import { app, dialog, ipcMain, net, session, type IpcMainInvokeEvent, type BrowserWindow } from 'electron';
+import { randomUUID } from 'node:crypto';
+import { realpath, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { AppManager } from './manager/index.js';
+import type { Trust } from './manager/catalog.js';
+import { DriverRuntime } from './runtime/index.js';
+import { errorCode } from './runtime/wire.js';
+import { AppResources } from './protocol.js';
+
+type Scope = { userId: string; organizationId: string; slug?: string; read: boolean; create: boolean; edit: boolean; manage: boolean; remove: boolean };
+type Binding = { session: AppSession; release: () => void; expires: number };
+type Method = Exclude<keyof DesktopAppsBridge, 'onEvent'>;
+type Host = {
+    root: string;
+    window: () => BrowserWindow | null;
+    url: () => Promise<string>;
+    runtimeSecret: () => string | undefined;
+};
+type Selection = { directory: string; expires: number };
+const publicErrors = new Set([
+    'INVALID_REQUEST',
+    'CATALOG_UNAVAILABLE',
+    'VERIFICATION_FAILED',
+    'INCOMPATIBLE',
+    'APP_DISABLED',
+    'APP_MISSING',
+    'APP_BUSY',
+    'APP_HEALTH_FAILED',
+    'CONNECTION_MISSING',
+]);
+const ensure = (ok: unknown, code = 'FORBIDDEN') => {
+    if (!ok) throw new Error(code);
+};
+const lifetime = 30 * 60 * 1000;
+function contextKey(scope: Scope) {
+    return JSON.stringify([scope.userId, scope.organizationId]);
+}
+
+export function registerApps(host: Host) {
+    const trust = JSON.parse(readFileSync(fileURLToPath(new URL('./trust.json', import.meta.url)), 'utf8')) as Trust;
+    const resources = new AppResources();
+    resources.register();
+    const managers = new Map<string, Promise<AppManager>>();
+    const sessions = new Map<string, Binding>();
+    const selections = new Map<string, Selection>();
+    let activeKey = '';
+    let generation = 0;
+    const notify = (event: AppEvent) => host.window()?.webContents.send('apps:event', event);
+    function revoke(id: string, reason?: string) {
+        const target = sessions.get(id);
+        if (!target) return;
+        sessions.delete(id);
+        target.release();
+        if (reason) notify({ type: 'closed', sessionId: id, reason });
+    }
+    const drivers = new DriverRuntime(revoke);
+    function close(id: string, reason?: string) {
+        revoke(id, reason);
+        return drivers.close(id).catch(() => {});
+    }
+    function reset() {
+        generation++;
+        activeKey = '';
+        selections.clear();
+        for (const id of sessions.keys()) void close(id, 'SESSION_CLOSED');
+    }
+    app.once('before-quit', () => {
+        reset();
+        void drivers.stop();
+    });
+    session.defaultSession.cookies.on('changed', (_event, cookie, _cause, removed) => {
+        if (removed && cookie.name.endsWith('better-auth.session_token')) reset();
+    });
+    const timer = setInterval(() => {
+        for (const [id, item] of sessions) if (item.expires <= Date.now()) void close(id, 'SESSION_CLOSED');
+        for (const [id, item] of selections) if (item.expires <= Date.now()) selections.delete(id);
+    }, 60000);
+    timer.unref();
+
+    const getManager = (user: string) => {
+        let manager = managers.get(user);
+        if (!manager) {
+            const instance = new AppManager(path.join(host.root, 'profiles', profileKey(user)), {
+                trust,
+                fetchAsset: (url, signal) => net.fetch(url, { signal, credentials: 'omit', cache: 'no-store' }),
+                notify: event => {
+                    if (activeKey && JSON.parse(activeKey)[0] === user) notify(event);
+                },
+                stop: id => drivers.stop(id),
+                health: async (root, manifest) => {
+                    await drivers.health(root, manifest);
+                    await resources.health(root, manifest);
+                },
+            });
+            manager = instance
+                .init()
+                .then(() => instance)
+                .catch(error => {
+                    managers.delete(user);
+                    throw error;
+                });
+            managers.set(user, manager);
+        }
+        return manager;
+    };
+
+    async function authorize(event: IpcMainInvokeEvent) {
+        const frame = event.senderFrame;
+        ensure(frame && frame === event.sender.mainFrame && event.sender === host.window()?.webContents);
+        const origin = new URL(await host.url()).origin;
+        const page = new URL(frame!.url);
+        ensure(page.origin === origin && ['localhost', '127.0.0.1'].includes(page.hostname));
+        const secret = host.runtimeSecret();
+        ensure(secret || !app.isPackaged);
+        const response = await event.sender.session.fetch(origin + '/api/desktop/app-context', {
+            credentials: 'include',
+            cache: 'no-store',
+            redirect: 'error',
+            signal: AbortSignal.timeout(10000),
+            headers: secret ? { 'x-dory-runtime-secret': secret } : {},
+        });
+        if (!response.ok) {
+            reset();
+            throw new Error('FORBIDDEN');
+        }
+        const access = (await response.json()) as Scope;
+        const org = decodeURIComponent(page.pathname.split('/')[1] ?? '');
+        ensure(access.userId && access.organizationId && (org === access.organizationId || org === access.slug));
+        ensure(event.senderFrame === event.sender.mainFrame && event.sender.getURL() === page.href, 'SESSION_CLOSED');
+        if (activeKey !== contextKey(access)) {
+            reset();
+            activeKey = contextKey(access);
+        }
+        return access;
+    }
+    function selection(handle: string) {
+        const item = selections.get(handle);
+        if (!item || item.expires < Date.now()) throw new Error('INVALID_DIRECTORY');
+        return item.directory;
+    }
+
+    async function operations(event: IpcMainInvokeEvent): Promise<Omit<DesktopAppsBridge, 'onEvent'>> {
+        const user = await authorize(event);
+        const current = generation;
+        const check = () => ensure(current === generation && activeKey === contextKey(user), 'SESSION_CLOSED');
+        const store = new DesktopAppStore(host.root, user.userId, user.organizationId);
+        const manager = await getManager(user.userId);
+        check();
+        const active = (id: string) => {
+            const item = sessions.get(id);
+            if (!user.read || !item || item.expires < Date.now()) throw new Error('SESSION_CLOSED');
+            const connection = item.session.connection;
+            const installed = manager.get(connection.appId);
+            ensure(
+                installed.manifest.version === item.session.manifest.version && store.resolve(connection.id).connection.configVersion === connection.configVersion,
+                'SESSION_CLOSED',
+            );
+            item.expires = Date.now() + lifetime;
+            return item.session;
+        };
+        const state = (id: string, viewId: string, next?: Record<string, unknown>) => {
+            const target = active(id);
+            ensure(target.manifest.workspace.views.some(v => v.id === viewId && canOpenView(v, target)));
+            if (next !== undefined) ensure(next && typeof next === 'object' && !Array.isArray(next) && Buffer.byteLength(JSON.stringify(next)) <= 16384, 'INVALID_REQUEST');
+            return store.state(target.connection.id, viewId, next);
+        };
+        const test = async (id: string, handle: string) => {
+            ensure(user.read && (user.create || user.edit));
+            const target = manager.get(id);
+            await drivers.test(target.root, target.manifest, selection(handle));
+            check();
+            ensure(manager.get(id) === target, 'SESSION_CLOSED');
+            return target;
+        };
+        const closeConnection = async (id: string) => {
+            for (const [sid, item] of sessions) if (item.session.connection.id === id) await close(sid, 'SESSION_CLOSED');
+        };
+        return {
+            list: async () => ({ installed: manager.list(), connections: store.list(), platform: process.platform, arch: process.arch }),
+            catalog: async () => manager.catalog(),
+            manage: async (action, id) => {
+                ensure(user.manage);
+                appId.parse(id);
+                await manager.manage(action, id);
+            },
+            chooseDirectory: async () => {
+                ensure(user.create || user.edit);
+                const result = await dialog.showOpenDialog(host.window()!, { properties: ['openDirectory'] });
+                check();
+                if (result.canceled || !result.filePaths.length) return null;
+                const directory = await realpath(result.filePaths[0]);
+                ensure((await stat(directory)).isDirectory(), 'INVALID_DIRECTORY');
+                const handle = randomUUID();
+                selections.set(handle, { directory, expires: Date.now() + 10 * 60 * 1000 });
+                return { handle, label: path.basename(directory) };
+            },
+            testConnection: async (id, handle) => {
+                await test(id, handle);
+            },
+            saveConnection: async (input: SaveConnection) => {
+                ensure(input?.id ? user.edit : user.create);
+                ensure(typeof input?.name === 'string' && input.name.trim() && input.name.length <= 120, 'INVALID_REQUEST');
+                const target = await test(input.appId, input.handle);
+                if (input.id) await closeConnection(input.id);
+                check();
+                const { driver, name } = target.manifest;
+                if (!driver || manager.get(input.appId) !== target) throw new Error('DRIVER_UNAVAILABLE');
+                const record = store.save({ appId: input.appId, appName: name, driverId: driver.id, name: input.name.trim() }, selection(input.handle), input.id);
+                selections.delete(input.handle);
+                notify({ type: 'changed' });
+                return record;
+            },
+            removeConnection: async id => {
+                ensure(user.remove);
+                await closeConnection(id);
+                check();
+                store.remove(id);
+                notify({ type: 'changed' });
+            },
+            open: async id => {
+                ensure(user.read);
+                const { connection, directory } = store.resolve(id);
+                const target = manager.get(connection.appId);
+                const { manifest, root } = target;
+                ensure(manifest.driver?.id === connection.driverId, 'DRIVER_INCOMPATIBLE');
+                const sessionId = randomUUID();
+                const features = await drivers.open(root, manifest, directory, sessionId);
+                try {
+                    check();
+                    ensure(manager.get(connection.appId) === target && store.resolve(id).connection.configVersion === connection.configVersion, 'SESSION_CLOSED');
+                    const { origin, release } = resources.mount(root, manifest);
+                    const value = { sessionId, connection, manifest, origin, ...features };
+                    sessions.set(sessionId, { session: value, release, expires: Date.now() + lifetime });
+                    return value;
+                } catch (error) {
+                    await close(sessionId);
+                    throw error;
+                }
+            },
+            call: async (id, request, call) => {
+                active(id);
+                const result = await drivers.call(id, request, call);
+                check();
+                active(id);
+                return result;
+            },
+            cancel: async (id, request) => {
+                active(id);
+                drivers.cancel(id, request);
+            },
+            close: async id => close(id),
+            getState: async (id, viewId) => state(id, viewId),
+            setState: async (id, viewId, next) => {
+                state(id, viewId, next);
+            },
+        };
+    }
+    ipcMain.handle('apps:request', async (event, method: Method, ...args: unknown[]) => {
+        try {
+            const api = await operations(event);
+            if (typeof method !== 'string' || !Object.prototype.hasOwnProperty.call(api, method)) throw new Error('INVALID_REQUEST');
+            const fn: (...values: never[]) => Promise<unknown> = api[method];
+            return { result: await Reflect.apply(fn, api, args) };
+        } catch (error) {
+            const code = error instanceof Error ? error.message : '';
+            return { error: publicErrors.has(code) ? code : errorCode(error) };
+        }
+    });
+    return reset;
+}

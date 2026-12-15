@@ -15,6 +15,7 @@ const organizationPages: Record<string, OrganizationCapability> = {
     import: 'imports.run',
 };
 const connectionPages: Record<string, OrganizationCapability> = {
+    apps: 'data.read',
     'sql-console': 'sql.read',
     explorer: 'data.read',
     chatbot: 'work.read',

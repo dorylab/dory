@@ -7,7 +7,9 @@ import React from 'react';
 import { useTranslations } from 'next-intl';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenuButton } from '@/registry/new-york-v4/ui/sidebar';
 import { isDesktopRuntime } from '@dory/shared/runtime';
-import { useAppEvents } from '@/lib/apps/client';
+import { isPluginConnection } from '@dory/app-protocol';
+import { appMenuViews } from '@/lib/apps/navigation';
+import { useAppEvents, useAppFeatures, useApps } from '@/lib/apps/client';
 import { pageCapability } from '@/lib/organization/feature-navigation';
 import { hasCapability } from '@dory/shared/types/organization';
 import { useOrganizationPermissions } from '../organization-context';
@@ -113,7 +115,7 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
         { title: t('Reports'), url: `/${organization}/reports`, icon: FileChartColumnIncreasing, requiresConnection: false },
         { title: t('Knowledge'), url: `/${organization}/knowledge`, matchPrefix: `/${organization}/knowledge`, icon: BrainCircuit, requiresConnection: false },
     ];
-    const navMain = connectionId
+    const nativeItems = connectionId
         ? [
               {
                   title: t('SQLConsole'),
@@ -167,6 +169,20 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
                   : []),
           ]
         : organizationItems;
+    const apps = useApps();
+    const session = useAppFeatures(connectionId);
+    const workspace = apps.data?.installed.find(item => item.enabled && item.manifest.id === session?.connection.appId)?.manifest.workspace;
+    const views = session && workspace && permissions?.data.read ? appMenuViews(workspace, session) : [];
+    const navMain = isPluginConnection(connectionId)
+        ? [
+              ...organizationItems,
+              ...views.map(view =>
+                  'path' in view
+                      ? { title: view.title, url: `/${organization}/${connectionId}/apps/${view.id}`, icon: Blocks, requiresConnection: true }
+                      : { title: workspace?.mode === 'full' ? appsT('openExplorer') : t('Explorer'), url: explorerUrl, icon: Compass, requiresConnection: true },
+              ),
+          ]
+        : nativeItems;
     const moreItems = [
         { title: t('AgentRuns'), url: `/${organization}/agent-runs`, icon: Bot, requiresConnection: false },
         {

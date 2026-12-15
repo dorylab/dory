@@ -1,3 +1,4 @@
+import type { DesktopAppsBridge, AppEvent } from '@dory/app-protocol';
 import { contextBridge, ipcRenderer } from 'electron';
 
 ipcRenderer.send('log:renderer', 'info', '[preload] loaded');
@@ -70,3 +71,34 @@ contextBridge.exposeInMainWorld('logBridge', {
         ipcRenderer.send('log:renderer', level, ...args);
     },
 });
+
+
+if (process.isMainFrame) {
+    type Operations = Omit<DesktopAppsBridge, 'onEvent'>;
+    async function request<K extends keyof Operations>(method: K, ...args: Parameters<Operations[K]>): Promise<Awaited<ReturnType<Operations[K]>>> {
+        const reply = await ipcRenderer.invoke('apps:request', method, ...args);
+        if (reply.error) throw new Error(reply.error);
+        return reply.result;
+    }
+    const bridge: DesktopAppsBridge = {
+        list: () => request('list'),
+        catalog: () => request('catalog'),
+        manage: (...args) => request('manage', ...args),
+        chooseDirectory: () => request('chooseDirectory'),
+        testConnection: (...args) => request('testConnection', ...args),
+        saveConnection: input => request('saveConnection', input),
+        removeConnection: id => request('removeConnection', id),
+        open: id => request('open', id),
+        call: (...args) => request('call', ...args),
+        cancel: (...args) => request('cancel', ...args),
+        close: id => request('close', id),
+        getState: (...args) => request('getState', ...args),
+        setState: (...args) => request('setState', ...args),
+        onEvent(callback) {
+            const listener = (_: Electron.IpcRendererEvent, event: AppEvent) => callback(event);
+            ipcRenderer.on('apps:event', listener);
+            return () => ipcRenderer.removeListener('apps:event', listener);
+        },
+    };
+    contextBridge.exposeInMainWorld('doryApps', bridge);
+}

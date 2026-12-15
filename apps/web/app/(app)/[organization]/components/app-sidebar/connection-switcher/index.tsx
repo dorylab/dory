@@ -9,6 +9,7 @@ import { useTranslations } from 'next-intl';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import type { ConnectionListItem } from '@dory/shared/types/connections';
+import { useApps, useOpenAppConnection } from '@/lib/apps/client';
 import { setActiveOrganization } from '@/lib/organization/api';
 import { currentConnectionAtom } from '@/shared/stores/app.store';
 import { useCurrentOrganizationAccess } from '../../organization-context';
@@ -29,6 +30,8 @@ export function ConnectionSwitcher({ user }: { user: User | null }) {
     const [open, setMenuOpen] = useState(false);
     const canListConnections = Boolean((connectionId || (desktop && open)) && permissions?.connection.read && permissions.workspace.read);
     const connections = useConnections(undefined, canListConnections);
+    const apps = useApps();
+    const openApp = useOpenAppConnection();
     const connection = canListConnections && connections.data?.find(item => item.connection.id === connectionId);
     const { mutate: connectRoute, mutateAsync: connectSource } = useConnectConnection();
     const attempted = useRef<{ organization: string; connectionId: string; identityId: string | null } | null>(null);
@@ -96,6 +99,15 @@ export function ConnectionSwitcher({ user }: { user: User | null }) {
         return (
             <DesktopSourceDirectory
                 sources={canListConnections ? (connections.data ?? []) : []}
+                pluginSources={canListConnections ? (apps.data?.connections ?? []) : []}
+                canOpenPlugin={Boolean(permissions?.data.read)}
+                onChoosePlugin={source => {
+                    setMenuOpen(false);
+                    openApp(
+                        source,
+                        apps.data?.installed.find(item => item.manifest.id === source.appId),
+                    );
+                }}
                 sourceId={connectionId}
                 open={open}
                 busy={activate.isPending}

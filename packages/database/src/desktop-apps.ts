@@ -1,0 +1,89 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import type { PluginConnection, ViewState } from '@dory/app-protocol';
+
+type RecordEntry = {
+    userId: string;
+    organizationId: string;
+    connection: PluginConnection;
+    configRef: string;
+    views: Record<string, ViewState>;
+};
+type Store = { connections: RecordEntry[]; directories: Record<string, string> };
+export function profileKey(id: string) {
+    return createHash('sha256').update(id).digest('hex');
+}
+
+// Electron main is the sole writer. Neither paths nor local credentials go to cloud connection storage.
+export class DesktopAppStore {
+    private readonly file: string;
+    constructor(
+        root: string,
+        private readonly userId: string,
+        private readonly organizationId: string,
+    ) {
+        if (!userId || !organizationId) throw new Error('FORBIDDEN');
+        const dir = path.join(root, 'connections', profileKey(userId));
+        mkdirSync(dir, { recursive: true, mode: 0o700 });
+        this.file = path.join(dir, profileKey(organizationId) + '.json');
+    }
+    private read(): Store {
+        if (!existsSync(this.file)) return { connections: [], directories: {} };
+        const data = JSON.parse(readFileSync(this.file, 'utf8')) as Store;
+        if (data.connections.some(c => c.userId !== this.userId || c.organizationId !== this.organizationId)) throw new Error('FORBIDDEN');
+        return data;
+    }
+    private write(data: Store) {
+        const tmp = this.file + '.' + randomUUID() + '.tmp';
+        writeFileSync(tmp, JSON.stringify(data), { flag: 'wx', mode: 0o600 });
+        renameSync(tmp, this.file);
+    }
+    private find(data: Store, id: string) {
+        const item = data.connections.find(item => item.connection.id === id);
+        if (!item) throw new Error('CONNECTION_MISSING');
+        return item;
+    }
+    list() {
+        return this.read().connections.map(c => c.connection);
+    }
+    resolve(id: string) {
+        const data = this.read();
+        const item = this.find(data, id);
+        const directory = data.directories[item.configRef];
+        if (typeof directory !== 'string' || !path.isAbsolute(directory)) throw new Error('INVALID_DIRECTORY');
+        return { connection: item.connection, directory };
+    }
+    save(input: Omit<PluginConnection, 'id' | 'configVersion'>, directory: string, id?: string) {
+        const data = this.read();
+        if (typeof directory !== 'string' || !path.isAbsolute(directory) || directory.includes('\0')) throw new Error('INVALID_DIRECTORY');
+        const item = id ? this.find(data, id) : undefined;
+        if (item && (item.connection.appId !== input.appId || item.connection.driverId !== input.driverId)) throw new Error('FORBIDDEN');
+        const { appId, appName, driverId, name } = input;
+        const connection = { appId, appName, driverId, name, id: item?.connection.id ?? 'app_' + randomUUID(), configVersion: (item?.connection.configVersion ?? 0) + 1 };
+        const configRef = item?.configRef ?? randomUUID();
+        data.directories[configRef] = directory;
+        if (item) {
+            item.connection = connection;
+            item.views = {};
+        } else data.connections.push({ userId: this.userId, organizationId: this.organizationId, connection, configRef, views: {} });
+        this.write(data);
+        return connection;
+    }
+    remove(id: string) {
+        const data = this.read();
+        const item = this.find(data, id);
+        delete data.directories[item.configRef];
+        data.connections = data.connections.filter(c => c !== item);
+        this.write(data);
+    }
+    state(id: string, viewId: string, next?: ViewState) {
+        const data = this.read();
+        const { views } = this.find(data, id);
+        if (next) {
+            views['view:' + viewId] = next;
+            this.write(data);
+        }
+        return views['view:' + viewId] ?? {};
+    }
+}

@@ -254,6 +254,10 @@ export function createStandaloneServerManager({ isDev, userDataPath, databasePat
 
     return {
         getAppUrl,
+        getRuntimeSecret: () => {
+            const state = readLocalRuntimeState(userDataPath, logWarn);
+            return state?.baseUrl === cachedServerUrl ? state?.secret : undefined;
+        },
         stopStandaloneServer,
     };
 }

@@ -7,6 +7,7 @@
     "types": "./src/index.ts",
     "exports": {
         ".": "./src/index.ts",
+        "./desktop-apps": "./src/desktop-apps.ts",
         "./schema": "./src/schema.ts",
         "./provider": "./src/provider.ts",
         "./i18n": "./src/i18n.ts",
@@ -26,6 +27,7 @@
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
+        "@dory/app-protocol": "0.1.0",
         "@dory/artifacts": "0.1.0",
         "@dory/data-plane": "0.1.0",
         "@dory/resultset": "0.1.0",
