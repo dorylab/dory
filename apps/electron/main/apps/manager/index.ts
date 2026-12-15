@@ -2,13 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { appId, version, type AppAction, type Manifest, type InstalledApp, type AppEvent } from '@dory/app-protocol';
+import { appId, version, type AppAction, type AppJob, type Manifest, type InstalledApp, type AppEvent } from '@dory/app-protocol';
 import { extractArchive, verifyManifest } from './archive.js';
-import { compatible, decodeCatalog, download, pickEntries, readCatalog, type CatalogProof, type FetchAsset, type Trust } from './catalog.js';
+import { compatible, decodeCatalog, download, pickEntries, readCatalog, readCatalogMedia, type CatalogProof, type FetchAsset, type Trust } from './catalog.js';
 
 type Release = { version: string; manifestDigest: string; proof: CatalogProof };
 type RecordEntry = { id: string; enabled: boolean; active: Release; previous?: Release };
 type RuntimeApp = InstalledApp & { root: string; entry: RecordEntry };
+type Task = { controller: AbortController; state?: AppJob };
+const installErrors = new Set(['VERIFICATION_FAILED', 'INCOMPATIBLE', 'CATALOG_UNAVAILABLE', 'APP_HEALTH_FAILED']);
 type Dependencies = {
     trust: Trust;
     fetchAsset: FetchAsset;
@@ -18,7 +20,7 @@ type Dependencies = {
 };
 export class AppManager {
     private readonly installed = new Map<string, RuntimeApp>();
-    private readonly jobs = new Map<string, AbortController>();
+    private readonly jobs = new Map<string, Task>();
     private readonly switching = new Set<string>();
     private revision = 0;
     private listing?: Awaited<ReturnType<typeof readCatalog>>;
@@ -72,6 +74,9 @@ export class AppManager {
     list(): InstalledApp[] {
         return Array.from(this.installed.values(), a => ({ manifest: a.manifest, icon: a.icon, enabled: a.enabled, lastGoodVersion: a.entry.previous?.version }));
     }
+    activeJobs(): AppJob[] {
+        return Array.from(this.jobs.values()).flatMap(task => (task.state ? [task.state] : []));
+    }
     get(id: string) {
         if (this.switching.has(id)) throw new Error('APP_BUSY');
         const app = this.installed.get(id);
@@ -79,13 +84,20 @@ export class AppManager {
         if (!app.enabled) throw new Error('APP_DISABLED');
         return app;
     }
-    async catalog() {
-        const listing = await readCatalog(this.deps.fetchAsset, this.deps.trust);
+    async catalog(signal?: AbortSignal) {
+        const listing = await readCatalog(this.deps.fetchAsset, this.deps.trust, signal);
         if (listing.catalog.revision < this.revision) throw new Error('VERIFICATION_FAILED');
         this.revision = listing.catalog.revision;
         this.listing = listing;
         this.persist();
         return pickEntries(listing.catalog.apps);
+    }
+    async catalogMedia() {
+        const listing = this.listing;
+        if (!listing) return [];
+        // Missing, stale or corrupt media is equivalent to a legacy single-image catalog.
+        const media = await readCatalogMedia(this.deps.fetchAsset, this.deps.trust, listing.catalog).catch(() => []);
+        return this.listing === listing ? media : [];
     }
     private async activate(id: string, next: RuntimeApp | undefined) {
         const old = this.installed.get(id);
@@ -109,12 +121,15 @@ export class AppManager {
     async manage(action: AppAction, id: string) {
         appId.parse(id);
         if (action === 'cancel') {
-            this.jobs.get(id)?.abort();
+            const task = this.jobs.get(id);
+            if (task?.state?.phase === 'preparing' || task?.state?.phase === 'downloading') task.controller.abort();
             return;
         }
         if (this.jobs.has(id)) throw new Error('APP_BUSY');
-        const job = new AbortController();
-        this.jobs.set(id, job);
+        const task: Task = { controller: new AbortController() };
+        this.jobs.set(id, task);
+        let failure: string | undefined;
+        let signal: AbortSignal | undefined;
         const old = this.installed.get(id);
         try {
             if (action === 'uninstall') {
@@ -135,7 +150,14 @@ export class AppManager {
                 return;
             }
             if (action !== 'install' && action !== 'update') throw new Error('INVALID_REQUEST');
-            if (!this.listing) await this.catalog();
+            const progress = (phase: AppJob['phase'], received = 0, total = 0) => {
+                task.state = { appId: id, action, phase, received, total };
+                this.deps.notify({ type: 'job', job: task.state });
+            };
+            signal = AbortSignal.any([task.controller.signal, AbortSignal.timeout(300000)]);
+            progress('preparing');
+            if (!this.listing) await this.catalog(signal);
+            signal.throwIfAborted();
             const listing = this.listing;
             const row = listing?.catalog.apps.find(item => item.id === id && compatible(item));
             if (!listing || !row) throw new Error('INCOMPATIBLE');
@@ -145,10 +167,15 @@ export class AppManager {
             const tmp = await mkdtemp(path.join(this.stage, 'install-'));
             const incoming = path.join(tmp, 'app');
             const file = path.join(tmp, 'package.doryapp');
-            const signal = AbortSignal.any([job.signal, AbortSignal.timeout(300000)]);
             try {
                 await mkdir(incoming, { mode: 0o700 });
-                await download(this.deps.fetchAsset, row, file, signal, received => this.deps.notify({ type: 'progress', appId: id, received, total: row.size }));
+                signal.throwIfAborted();
+                progress('downloading', 0, row.size);
+                await download(this.deps.fetchAsset, row, file, signal, received => {
+                    progress(received === row.size ? 'verifying' : 'downloading', received, row.size);
+                });
+                signal.throwIfAborted();
+                progress('installing', row.size, row.size);
                 const verified = await (async () => {
                     try {
                         await extractArchive(file, incoming, signal);
@@ -163,6 +190,7 @@ export class AppManager {
                     throw new Error('APP_HEALTH_FAILED');
                 });
                 signal.throwIfAborted();
+                progress('finishing', row.size, row.size);
                 await mkdir(path.dirname(root), { recursive: true, mode: 0o700 });
                 // A pending installation may have been interrupted after the directory rename.
                 if (existsSync(root)) await rm(root, { recursive: true, force: true });
@@ -175,17 +203,23 @@ export class AppManager {
                 };
                 await this.activate(id, { root, manifest: verified.manifest, icon: verified.icon, enabled: entry.enabled, entry });
                 const keep = [row.version, entry.previous?.version];
-                for (const child of await readdir(path.dirname(root))) {
+                // Activation is committed. Cleanup failures must not turn it into a failed installation.
+                for (const child of await readdir(path.dirname(root)).catch(() => [])) {
                     if (!keep.includes(child) && version.safeParse(child).success) await rm(this.root(id, child), { recursive: true, force: true }).catch(() => {});
                 }
             } finally {
-                await rm(tmp, { recursive: true, force: true });
+                await rm(tmp, { recursive: true, force: true }).catch(() => {});
             }
         } catch (error) {
-            if (job.signal.aborted) throw new Error('CANCELLED');
-            throw error;
+            if (!task.state) throw error;
+            // Never forward native filesystem or fetch error messages to the renderer.
+            if (task.controller.signal.aborted) failure = 'CANCELLED';
+            else if (signal?.aborted && task.state.phase !== 'finishing') failure = 'APP_INSTALL_TIMEOUT';
+            else failure = error instanceof Error && installErrors.has(error.message) ? error.message : 'APP_INSTALL_FAILED';
+            throw new Error(failure);
         } finally {
             this.jobs.delete(id);
+            if (task.state) this.deps.notify({ type: 'settled', appId: id, error: failure });
         }
     }
 }

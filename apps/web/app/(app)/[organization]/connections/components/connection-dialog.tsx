@@ -174,7 +174,7 @@ function ConnectionSectionNav({
 }
 
 export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connectionItem, onSuccess, appRequest }: ConnectionDialogProps) {
-    const [picking, setPicking] = useState(false);
+    const [picking, setPicking] = useState<{ selected: string | null } | null>(null);
     const [savingBuiltin, setSavingBuiltin] = useState(false);
     const [testingBuiltin, setTestingBuiltin] = useState(false);
     const [activeSection, setActiveSection] = useState<ConnectionDialogSection>('general');
@@ -568,7 +568,14 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                 <DialogHeader className="shrink-0 border-b px-5 py-4 pr-12">
                     <DialogTitle className="flex items-center gap-2">
                         {picking && (
-                            <Button type="button" variant="ghost" size="icon-sm" aria-label={appsT('back')} onClick={() => setPicking(false)}>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={appsT('back')}
+                                data-testid={picking.selected ? 'app-back' : undefined}
+                                onClick={() => setPicking(picking.selected ? { selected: null } : null)}
+                            >
                                 <ArrowLeft />
                             </Button>
                         )}
@@ -578,16 +585,14 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                 </DialogHeader>
 
                 {picking && (
-                    <ScrollArea className="h-[62vh] min-h-0 md:h-[70vh]">
-                        <div className="p-5">
-                            <AppPicker
-                                onPick={id => {
-                                    app.select(id);
-                                    setPicking(false);
-                                }}
-                            />
-                        </div>
-                    </ScrollArea>
+                    <AppPicker
+                        selected={picking.selected}
+                        select={selected => setPicking({ selected })}
+                        onPick={id => {
+                            app.select(id);
+                            setPicking(null);
+                        }}
+                    />
                 )}
                 <Form {...form}>
                     <form className={cn('flex min-h-0 flex-1 flex-col', picking && 'hidden')} onSubmit={handleSubmitForm}>
@@ -605,7 +610,7 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                                                     isEditMode={isEditMode}
                                                     app={app}
                                                     busy={submitting || testing || app.busy}
-                                                    onBrowseApps={() => setPicking(true)}
+                                                    onBrowseApps={() => setPicking({ selected: null })}
                                                 />
                                             </div>
 

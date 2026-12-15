@@ -44,9 +44,10 @@ type DatabaseTypeIconProps = {
     icon?: string;
     className?: string;
     fallbackClassName?: string;
+    fallbackLabel?: string;
 };
 
-export function DatabaseTypeIcon({ type, icon, className, fallbackClassName }: DatabaseTypeIconProps) {
+export function DatabaseTypeIcon({ type, icon, className, fallbackClassName, fallbackLabel }: DatabaseTypeIconProps) {
     const [failed, setFailed] = useState<string>();
     const source = icon?.startsWith('data:image/png;base64,') && icon !== failed ? icon : undefined;
     const meta = getDatabaseTypeMeta(type);
@@ -68,5 +69,5 @@ export function DatabaseTypeIcon({ type, icon, className, fallbackClassName }: D
         );
     }
 
-    return <span className={cn('text-xs font-semibold uppercase text-muted-foreground', fallbackClassName)}>{meta.fallback}</span>;
+    return <span className={cn('text-xs font-semibold uppercase text-muted-foreground', fallbackClassName)}>{fallbackLabel?.trim().slice(0, 2) || meta.fallback}</span>;
 }

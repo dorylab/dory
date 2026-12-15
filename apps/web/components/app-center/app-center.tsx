@@ -1,52 +1,89 @@
 'use client';
 
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { RotateCw } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, RotateCw } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { parseAsStringLiteral, useQueryState } from 'nuqs';
+import { parseAsString, parseAsStringLiteral, useQueryState } from 'nuqs';
 
 import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
-import { catalogListings } from '@/lib/apps/catalog';
-import { appsBridge, useAppError, useApps } from '@/lib/apps/client';
+import { catalogListings, type AppListing } from '@/lib/apps/catalog';
+import { appsBridge, appsKey, useAppError, useApps, useInstallFailures } from '@/lib/apps/client';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
+import type { AppAction } from '@dory/app-protocol';
 import { AppCard } from './app-card';
 
 type Filter = 'all' | 'installed';
+type Selection = { selected: string | null; select: (id: string | null) => void; onPick?: (appId: string) => void };
+type Request = { id: string; action: AppAction };
 
 export function AppCenter() {
-    const t = useTranslations('AppCenter');
     const [filter, setFilter] = useQueryState('tab', parseAsStringLiteral(['all', 'installed'] as const).withDefault('all'));
-    return (
-        <section className="mx-auto w-full max-w-5xl px-6 py-8 md:px-12">
-            <h1 className="mb-2 text-2xl font-bold">{t('title')}</h1>
-            <p className="mb-6 text-sm text-muted-foreground">{t('subtitle')}</p>
-            <Catalog filter={filter} setFilter={setFilter} />
-        </section>
-    );
+    const [selected, setSelected] = useQueryState('app', parseAsString);
+    return <Catalog filter={filter} setFilter={setFilter} selected={selected} select={id => void setSelected(id, { history: id ? 'push' : 'replace' })} />;
 }
 
-export function AppPicker({ onPick }: { onPick: (appId: string) => void }) {
+export function AppPicker(props: Selection) {
     const [filter, setFilter] = useState<Filter>('all');
-    return <Catalog filter={filter} setFilter={setFilter} onPick={onPick} />;
+    return <Catalog filter={filter} setFilter={setFilter} {...props} />;
 }
 
-function Catalog({ filter, setFilter, onPick }: { filter: Filter; setFilter: (filter: Filter) => void; onPick?: (appId: string) => void }) {
+function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { filter: Filter; setFilter: (filter: Filter) => void }) {
     const t = useTranslations('AppCenter');
     const errorLabel = useAppError();
     const access = useCurrentOrganizationAccess();
     const apps = useApps();
+    const failures = useInstallFailures(access.data?.userId);
+    const client = useQueryClient();
+    const scope = [access.data?.organizationId, access.data?.userId];
     const catalog = useQuery({
-        queryKey: ['desktop-app-catalog', access.data?.organizationId, access.data?.userId],
+        queryKey: ['desktop-app-catalog', ...scope],
         queryFn: () => appsBridge().catalog(),
         enabled: apps.isSuccess && access.isSuccess,
         staleTime: 60_000,
         retry: false,
         networkMode: 'always',
     });
-    const items = apps.data ? catalogListings(apps.data, catalog.data ?? [], filter === 'installed') : [];
+    const media = useQuery({
+        queryKey: ['desktop-app-media', ...scope, catalog.dataUpdatedAt],
+        queryFn: () => appsBridge().catalogMedia(),
+        enabled: catalog.isSuccess && Boolean(catalog.data?.length),
+        staleTime: Infinity,
+        retry: false,
+        networkMode: 'always',
+    });
+
+    // Keep the mutation observer above the grid/detail switch, including in the connection picker.
+    const mutationKey = ['desktop-app-action', ...scope];
+    const management = useMutation({
+        mutationKey,
+        mutationFn: ({ action, id }: Request) => appsBridge().manage(action, id),
+        networkMode: 'always',
+        onSuccess: () => client.invalidateQueries({ queryKey: appsKey }),
+    });
+    const requests = useMutationState({
+        filters: { mutationKey },
+        select: ({ state }) => ({ request: state.variables as Request, pending: state.status === 'pending', error: state.error }),
+    });
+    const latest = new Map(requests.map(state => [state.request.id, state]));
+    const embedded = Boolean(onPick);
+    const listScroll = useRef(0);
+    const viewport = useRef<HTMLDivElement>(null);
+    const lastCard = useRef<string | null>(null);
+    useLayoutEffect(() => {
+        const node = viewport.current;
+        if (!node) return;
+        node.scrollTop = selected ? 0 : listScroll.current;
+        if (selected && !embedded) node.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+        else if (!selected && lastCard.current) node.querySelector<HTMLElement>(`[data-app-id="${CSS.escape(lastCard.current)}"]`)?.focus({ preventScroll: true });
+        lastCard.current = selected;
+    }, [selected, embedded]);
+
+    const snapshot = apps.data;
+    const items = snapshot ? catalogListings(snapshot, catalog.data ?? [], !selected && filter === 'installed', media.data) : [];
+    const detail = items.find(item => item.id === selected);
     const refreshing = apps.isFetching || catalog.isFetching;
     const failure = apps.error ?? catalog.error;
     const retry = () => {
@@ -57,36 +94,97 @@ function Catalog({ filter, setFilter, onPick }: { filter: Filter; setFilter: (fi
     if (access.isPending || apps.isLoading) return <DelayedLoader className="my-12" />;
     if (!access.data?.permissions.workspace.read || typeof window === 'undefined' || !window.doryApps) return <p role="alert">{t('unavailable')}</p>;
 
+    function renderApp(item: AppListing) {
+        if (!snapshot) return null;
+        const request = latest.get(item.id);
+        return (
+            <AppCard
+                key={item.id}
+                item={item}
+                apps={snapshot}
+                onPick={onPick}
+                showDetails={selected ? undefined : () => select(item.id)}
+                pending={request?.pending ? request.request.action : undefined}
+                error={failures?.[item.id] ?? request?.error}
+                run={action =>
+                    management.mutate(
+                        { id: item.id, action },
+                        {
+                            onSuccess: () => {
+                                if (action === 'install' && item.release?.driverName && access.data?.permissions.connection.create && access.data.permissions.data.read)
+                                    onPick?.(item.id);
+                            },
+                        },
+                    )
+                }
+            />
+        );
+    }
+
     return (
-        <div className="space-y-4">
-            <div className="flex items-center justify-between gap-3">
-                <Tabs value={filter} onValueChange={value => setFilter(value === 'installed' ? 'installed' : 'all')}>
-                    <TabsList>
-                        <TabsTrigger value="all">{t('all')}</TabsTrigger>
-                        <TabsTrigger value="installed">{t('installed')}</TabsTrigger>
-                    </TabsList>
-                </Tabs>
-                <Button variant="ghost" size="sm" disabled={refreshing} onClick={retry}>
-                    {refreshing ? <DelayedLoader variant="inline" /> : <RotateCw />}
-                    {failure ? t('retry') : t('refresh')}
-                </Button>
-            </div>
-            {failure && (
-                <p className="rounded-lg border bg-muted/50 p-3 text-sm" role="alert">
-                    {errorLabel(failure)}
-                </p>
-            )}
-            {items.length === 0 &&
-                (refreshing ? (
+        <div
+            ref={viewport}
+            className={onPick ? 'h-[62vh] min-h-0 overflow-y-auto p-5 md:h-[70vh]' : 'min-h-0 flex-1 overflow-y-auto'}
+            onScroll={event => {
+                if (!selected) listScroll.current = event.currentTarget.scrollTop;
+            }}
+        >
+            <section className={onPick ? 'space-y-5' : 'mx-auto w-full max-w-[1440px] space-y-6 px-5 py-8 md:px-8'}>
+                {selected ? (
+                    !onPick && (
+                        <Button data-testid="app-back" type="button" variant="ghost" size="sm" className="-ml-2" onClick={() => select(null)}>
+                            <ArrowLeft />
+                            {t('title')}
+                        </Button>
+                    )
+                ) : (
+                    <>
+                        {!onPick && (
+                            <header className="space-y-1.5">
+                                <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
+                                <p className="text-sm text-muted-foreground">{t('subtitle')}</p>
+                            </header>
+                        )}
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <Tabs value={filter} onValueChange={value => setFilter(value === 'installed' ? 'installed' : 'all')}>
+                                <TabsList>
+                                    <TabsTrigger value="all">{t('all')}</TabsTrigger>
+                                    <TabsTrigger value="installed">{t('installed')}</TabsTrigger>
+                                </TabsList>
+                            </Tabs>
+                            <Button type="button" variant="ghost" size="sm" disabled={refreshing} onClick={retry}>
+                                {refreshing ? <DelayedLoader variant="inline" /> : <RotateCw />}
+                                {failure ? t('retry') : t('refresh')}
+                            </Button>
+                        </div>
+                    </>
+                )}
+                {failure && (
+                    <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/50 p-3 text-sm" role="alert">
+                        {errorLabel(failure)}
+                        {selected && (
+                            <Button variant="outline" size="sm" disabled={refreshing} onClick={retry}>
+                                {t('retry')}
+                            </Button>
+                        )}
+                    </div>
+                )}
+                {selected && detail ? (
+                    renderApp(detail)
+                ) : !selected && items.length > 0 ? (
+                    <div data-testid="app-grid" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-4">
+                        {items.map(renderApp)}
+                    </div>
+                ) : refreshing ? (
                     <DelayedLoader className="my-12" />
                 ) : (
                     !failure && (
                         <p className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">
-                            {t(filter === 'installed' ? 'emptyInstalled' : 'emptyCatalog')}
+                            {t(selected ? 'notFound' : filter === 'installed' ? 'emptyInstalled' : 'emptyCatalog')}
                         </p>
                     )
-                ))}
-            {apps.data && items.map(item => <AppCard key={item.id} item={item} apps={apps.data} onPick={onPick} />)}
+                )}
+            </section>
         </div>
     );
 }

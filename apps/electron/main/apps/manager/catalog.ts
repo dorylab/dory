@@ -1,16 +1,21 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { open } from 'node:fs/promises';
-import { catalogSchema, HOST_API, type CatalogEntry } from '@dory/app-protocol';
+import { catalogMediaSchema, catalogSchema, HOST_API, MAX_MESSAGE, type CatalogEntry, type CatalogMedia } from '@dory/app-protocol';
+import { iconDataUrl } from './icon.js';
 
 export type Trust = { url: string; publicKey: string };
 export type FetchAsset = (url: string, signal: AbortSignal) => Promise<Response>;
 export type CatalogProof = { data: string; signature: string };
 
-export function decodeCatalog(proof: CatalogProof, trust: Trust) {
+function verifiedDocument(proof: CatalogProof, trust: Trust): unknown {
     const key = createPublicKey(trust.publicKey);
     const raw = Buffer.from(proof.data, 'base64');
     if (key.asymmetricKeyType !== 'ed25519' || !verify(null, raw, key, Buffer.from(proof.signature, 'base64'))) throw new Error('VERIFICATION_FAILED');
-    return catalogSchema.parse(JSON.parse(raw.toString('utf8')));
+    return JSON.parse(raw.toString('utf8'));
+}
+
+export function decodeCatalog(proof: CatalogProof, trust: Trust) {
+    return catalogSchema.parse(verifiedDocument(proof, trust));
 }
 
 export function compatible(entry: CatalogEntry) {
@@ -22,8 +27,8 @@ export function pickEntries(entries: CatalogEntry[]) {
     return Array.from(picked.values());
 }
 
-async function bytes(fetchAsset: FetchAsset, url: string, limit: number) {
-    const response = await fetchAsset(url, AbortSignal.timeout(15000));
+async function bytes(fetchAsset: FetchAsset, url: string, limit: number, signal: AbortSignal) {
+    const response = await fetchAsset(url, signal);
     if (!response.ok || !response.body) throw new Error('CATALOG_UNAVAILABLE');
     const result: Buffer[] = [];
     let total = 0;
@@ -40,17 +45,34 @@ async function bytes(fetchAsset: FetchAsset, url: string, limit: number) {
     }
     return Buffer.concat(result);
 }
-export async function readCatalog(fetchAsset: FetchAsset, trust: Trust) {
-    if (!trust.publicKey || new URL(trust.url).protocol !== 'https:') throw new Error('CATALOG_UNAVAILABLE');
-    const [raw, signature] = await Promise.all([bytes(fetchAsset, trust.url, 2 * 1024 * 1024), bytes(fetchAsset, trust.url + '.sig', 256)]).catch(() => {
+async function readProof(fetchAsset: FetchAsset, url: string, limit: number, parent?: AbortSignal): Promise<CatalogProof> {
+    if (new URL(url).protocol !== 'https:') throw new Error('CATALOG_UNAVAILABLE');
+    const timeout = AbortSignal.timeout(15000);
+    const signal = parent ? AbortSignal.any([parent, timeout]) : timeout;
+    const [raw, signature] = await Promise.all([bytes(fetchAsset, url, limit, signal), bytes(fetchAsset, url + '.sig', 256, signal)]).catch(() => {
         throw new Error('CATALOG_UNAVAILABLE');
     });
-    const proof = { data: raw.toString('base64'), signature: signature.toString('ascii').trim() };
+    return { data: raw.toString('base64'), signature: signature.toString('ascii').trim() };
+}
+
+export async function readCatalog(fetchAsset: FetchAsset, trust: Trust, signal?: AbortSignal) {
+    if (!trust.publicKey) throw new Error('CATALOG_UNAVAILABLE');
+    const proof = await readProof(fetchAsset, trust.url, 2 * 1024 * 1024, signal);
     try {
         return { proof, catalog: decodeCatalog(proof, trust) };
     } catch {
         throw new Error('VERIFICATION_FAILED');
     }
+}
+
+// Optional, independently signed display assets. Never include them in the install proof.
+export async function readCatalogMedia(fetchAsset: FetchAsset, trust: Trust, catalog: ReturnType<typeof decodeCatalog>): Promise<CatalogMedia[]> {
+    const url = new URL('catalog-media.json', trust.url).href;
+    const proof = await readProof(fetchAsset, url, MAX_MESSAGE);
+    const media = catalogMediaSchema.parse(verifiedDocument(proof, trust));
+    if (media.revision !== catalog.revision) return [];
+    const entries = new Map(pickEntries(catalog.apps).map(entry => [entry.id, entry.sha256]));
+    return media.apps.filter(item => entries.get(item.id) === item.sha256).map(item => ({ ...item, icon: item.icon ? iconDataUrl(Buffer.from(item.icon, 'base64')) : undefined }));
 }
 
 export async function download(fetchAsset: FetchAsset, entry: CatalogEntry, file: string, signal: AbortSignal, onProgress: (n: number) => void) {

@@ -4,7 +4,7 @@ Host API 1 supports reviewed native apps on macOS arm64. The renderer and the se
 
 ## Try an app
 
-1. Open **App Center**, review the publisher, version, platform and native code notice, then install.
+1. Open **App Center** above **Settings**. Select an app card to review its publisher, release notes, screenshots and platform, or use **Install** directly on the card. Check the native code notice first. Download progress changes to **Verifying**, **Installing** and **Finishing**. You can browse other apps during installation.
 2. Choose **New Connection** on the app card or select an installed driver under **Type** in **Create Data Source**. Both show the driver’s fields in the same dialog. Pick an existing directory, then choose **Test** and **Create**.
 3. Open the connection to enter its default view. The connection switcher shows its name and status. Choose a view or **Explorer** from the main sidebar to continue browsing the selected table. Choose **Workspace** in the switcher to return to the organization menu.
 4. In **Installed**, update, roll back, disable or uninstall. Reinstalling the same app with the same driver ID restores the connection. If the directory moved, use the connection card menu to select its replacement. Deleting a connection removes the local reference and view state.
@@ -66,8 +66,14 @@ The macOS build consumes the public Ed25519 SPKI PEM in `DORY_APP_CATALOG_PUBLIC
 
 1. Build the app in its own repository. Stage `dory.manifest.json`, `frontend/out`, `driver` and optional `assets`. Use a gzip tar archive with the `.doryapp` extension and only regular files and directories. Never include links or installer scripts.
 2. Create a catalog entry matching the manifest, host API, platform and architecture. Bind the compressed size and SHA-256. Compute `contentSha256` over UTF-8 lines, sorted by relative POSIX file path using JavaScript string order. Each line is `JSON.stringify([path, lowercaseFileSha256]) + '\n'`. Omit directories. The host rechecks these bytes during recovery, re-enable and rollback.
-3. Publish the immutable archive and screenshot to their reviewed release URLs. Merge the entry into the complete catalog. Increase the positive integer revision and sign the exact catalog bytes using Ed25519. Distribute `catalog.json` and the detached base64 `catalog.json.sig` together. Preserve other publishers' entries and prior assets.
+3. Publish the immutable archive and screenshots to their reviewed release URLs. Keep the v1 `screenshot` URL for older clients. Merge the entry into the complete catalog. Increase the positive integer revision and sign the exact catalog bytes using Ed25519. Distribute `catalog.json` and the detached base64 `catalog.json.sig` together. Preserve other publishers' entries and prior assets.
 4. An update stages a second version and verifies the driver handshake, static assets and SDK readiness of every page before activation. Failures leave the previous version active. The Installed list and existing connections work without the online catalog.
+
+### Publish App Center media
+
+Leave the strict v1 catalog and package unchanged when adding artwork to an existing release. Publish `catalog-media.json` and its detached base64 Ed25519 signature `catalog-media.json.sig` beside `catalog.json`, using the same signing key. The media document has `schemaVersion: 1`, a matching catalog `revision`, and an `apps` array. For a shared catalog, combine the publishers’ `media-entry.json` records before signing the final bytes.
+
+Each record contains the release `id`, the exact package `sha256`, an optional `icon` (raw base64 of the same static PNG), and an ordered `screenshots` array of up to 12 distinct public HTTPS URLs. The signed index is limited to 4 MiB. Use sample data for previews. Dory loads screenshots on the detail page and prefers installed logos offline. Missing or invalid media leaves the original catalog and its single preview usable.
 
 ## Run acceptance
 
