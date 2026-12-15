@@ -1,4 +1,9 @@
 {
+    "AppExplorer": {
+        "backTo": "Back to {name}",
+        "readOnly": "Read only",
+        "missingTable": "This table is unavailable. Select a table in the sidebar."
+    },
     "AppCenter": {
         "title": "App Center",
         "subtitle": "Install and manage data source apps on this device.",

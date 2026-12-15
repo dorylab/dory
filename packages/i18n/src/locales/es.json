@@ -1,4 +1,9 @@
 {
+    "AppExplorer": {
+        "backTo": "Volver a {name}",
+        "readOnly": "Solo lectura",
+        "missingTable": "Esta tabla no está disponible. Selecciona una tabla en la barra lateral."
+    },
     "AppCenter": {
         "title": "Centro de aplicaciones",
         "subtitle": "Instala y administra aplicaciones de orígenes de datos en este dispositivo.",
