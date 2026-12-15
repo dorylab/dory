@@ -23,9 +23,9 @@
     },
     "devDependencies": {
         "@dory/app-host": "0.1.0",
-        "@getdory/app-protocol": "0.3.0",
         "@dory/database": "0.1.0",
         "@electron/notarize": "^3.1.1",
+        "@getdory/app-protocol": "0.3.0",
         "@types/node": "^25.5.2",
         "electron": "42.11.16",
         "electron-builder": "^26.16.1",

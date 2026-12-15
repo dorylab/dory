@@ -27,7 +27,6 @@
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
-        "@getdory/app-protocol": "0.3.0",
         "@dory/artifacts": "0.1.0",
         "@dory/data-plane": "0.1.0",
         "@dory/resultset": "0.1.0",
@@ -35,6 +34,7 @@
         "@dory/shared": "0.1.0",
         "@electric-sql/pglite": "^0.6.1",
         "@electric-sql/pglite-tools": "0.5.1",
+        "@getdory/app-protocol": "0.3.0",
         "better-sqlite3": "^12.11.1",
         "drizzle-orm": "^0.45.4",
         "pg": "^8.20.0",

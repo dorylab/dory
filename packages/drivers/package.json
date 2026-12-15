@@ -8,6 +8,7 @@
     "exports": {
         ".": "./src/index.ts",
         "./types": "./src/types/index.ts",
+        "./connection-app/sample": "./src/connection-app/sample.ts",
         "./connection-app": "./src/connection-app/index.ts",
         "./core": "./src/core/index.ts",
         "./core/driver-types": "./src/core/registry/driver-types.ts",
@@ -27,12 +28,12 @@
     },
     "dependencies": {
         "@clickhouse/client": "^1.18.2",
-        "@getdory/app-protocol": "0.3.0",
         "@dory/data-plane": "0.1.0",
         "@dory/files": "0.1.0",
         "@dory/import": "0.1.0",
         "@dory/schema-compare": "0.1.0",
         "@duckdb/node-api": "^1.5.2-r.1",
+        "@getdory/app-protocol": "0.3.0",
         "better-sqlite3": "^12.11.1",
         "mssql": "^12.2.1",
         "mysql2": "^3.23.1",
