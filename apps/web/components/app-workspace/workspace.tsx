@@ -6,11 +6,11 @@ import { LoaderCircle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useLocale } from 'next-intl';
 import { parseAsString, useQueryState } from 'nuqs';
-import { useTheme } from 'next-themes';
 import { z } from 'zod';
 
 import { appsBridge } from '@/lib/apps/client';
 import { workspaceMode } from '@/lib/apps/navigation';
+import { readAppTheme, syncAppTheme } from '@/lib/apps/theme';
 import { restoreViewState, viewTarget, workspaceTable } from '@/lib/apps/workspace';
 
 import { AppFailure, PluginSessionBoundary } from './session';
@@ -25,7 +25,6 @@ export function AppWorkspace(props: Params) {
 }
 
 function PluginPage({ session, organization, viewId }: Params & { session: AppSession }) {
-    const { resolvedTheme } = useTheme();
     const locale = useLocale();
     const router = useRouter();
     const [ready, setReady] = useState(false);
@@ -33,7 +32,6 @@ function PluginPage({ session, organization, viewId }: Params & { session: AppSe
     const [attempt, setAttempt] = useState(0);
     const frame = useRef<HTMLIFrameElement>(null);
     const active = useRef<MessagePort | null>(null);
-    const theme = useRef('light');
     const [urlTable, setUrlTable] = useQueryState('table', parseAsString);
     const currentTable = useRef(urlTable);
     const selectTable = useEffectEvent((value: unknown) => {
@@ -51,10 +49,6 @@ function PluginPage({ session, organization, viewId }: Params & { session: AppSe
         setAttempt(n => n + 1);
     }, [urlTable]);
     useEffect(() => {
-        theme.current = resolvedTheme === 'dark' ? 'dark' : 'light';
-        active.current?.postMessage({ type: 'theme', theme: theme.current });
-    }, [resolvedTheme]);
-    useEffect(() => {
         if (failed) return;
         const iframe = frame.current;
         const { view } = viewTarget(organization, session, viewId);
@@ -64,7 +58,10 @@ function PluginPage({ session, organization, viewId }: Params & { session: AppSe
         const deadline = setTimeout(() => setFailed(true), 15000);
         const requests = new Map<string, string>();
         let writes = Promise.resolve();
+        let stopThemeSync: (() => void) | undefined;
         function release() {
+            stopThemeSync?.();
+            stopThemeSync = undefined;
             active.current?.close();
             active.current = null;
             for (const id of requests.values()) void bridge.cancel(sid, id).catch(() => {});
@@ -75,6 +72,7 @@ function PluginPage({ session, organization, viewId }: Params & { session: AppSe
             release();
             const { port1, port2 } = new MessageChannel();
             active.current = port1;
+            stopThemeSync = syncAppTheme(port1);
             const current = () => active.current === port1;
             async function handle(input: unknown) {
                 if (!current()) return;
@@ -114,7 +112,7 @@ function PluginPage({ session, organization, viewId }: Params & { session: AppSe
                             connectionId: session.connection.id,
                             name: session.connection.name,
                             viewId,
-                            theme: theme.current,
+                            ...readAppTheme(),
                             locale,
                             mode: workspaceMode(session.manifest),
                             state: restored,

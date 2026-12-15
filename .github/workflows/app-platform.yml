@@ -97,6 +97,7 @@ jobs:
                   npm run pack:app -- --version 0.1.3 --mode full
                   npm run pack:app -- --version 0.1.4 --mode full
                   npm run pack:app -- --version 0.1.6
+                  npm run pack:app -- --version 0.1.7
             - name: Run signed desktop acceptance
               run: |
                   export DORY_CONTRACT_APP="$PWD/.tmp/studio"

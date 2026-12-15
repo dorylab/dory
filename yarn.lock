@@ -3241,7 +3241,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@dory/app-sdk@workspace:packages/app-sdk":
+"@dory/app-sdk@npm:0.1.1, @dory/app-sdk@workspace:packages/app-sdk":
   version: 0.0.0-use.local
   resolution: "@dory/app-sdk@workspace:packages/app-sdk"
   dependencies:
@@ -25664,6 +25664,7 @@ __metadata:
     "@dory/actions": "npm:0.1.0"
     "@dory/analysis": "npm:0.1.0"
     "@dory/app-protocol": "npm:0.1.0"
+    "@dory/app-sdk": "npm:0.1.1"
     "@dory/artifacts": "npm:0.1.0"
     "@dory/data-plane": "npm:0.1.0"
     "@dory/database": "npm:0.1.0"
