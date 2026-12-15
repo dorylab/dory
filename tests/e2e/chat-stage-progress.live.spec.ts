@@ -70,7 +70,8 @@ test.describe('real model stage explanations', () => {
             await expect(process).not.toHaveAttribute('open');
             await process.locator('summary').first().click();
             if (explanation) await expect(process).toContainText(explanation);
-            await page.getByRole('button', { name: /Toggle theme|切换主题/ }).click();
+            await page.emulateMedia({ colorScheme: 'dark' });
+            await expect(page.locator('html')).toHaveClass(/dark/);
             await page.setViewportSize({ width: 430, height: 900 });
             expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
             await testInfo.attach('narrow-theme', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });

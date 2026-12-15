@@ -330,7 +330,7 @@ test('source dialog previews SQL and distinguishes complete, unknown and unavail
     await page.screenshot({ path: testInfo.outputPath('source-dialog-light.png'), animations: 'disabled' });
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(trigger).toBeFocused();
-    await page.getByText('Toggle theme', { exact: true }).click();
+    await page.emulateMedia({ colorScheme: 'dark' });
     await expect(page.locator('html')).toHaveClass(/dark/);
     await trigger.click();
     await page.screenshot({ path: testInfo.outputPath('source-dialog-dark.png'), animations: 'disabled' });

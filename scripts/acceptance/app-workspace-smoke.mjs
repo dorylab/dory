@@ -244,12 +244,29 @@ async function reinstallFromForm(appId) {
     await closeForm();
 }
 
+async function checkSecondarySidebar(active = false) {
+    const group = page.locator('ul[data-sidebar="menu"]').filter({ has: sidebarLink('Settings') });
+    await expect(group.locator('[data-sidebar="menu-button"]')).toHaveText(['App Center', 'Settings', 'Help']);
+    await expect(page.getByRole('button', { name: 'Toggle theme', exact: true })).toHaveCount(0);
+    const center = sidebarLink('App Center');
+    await expect(center).toHaveCount(1);
+    await expect(center).toBeVisible();
+    await expect(center).toHaveAttribute('data-active', String(active));
+    if (active) await expect(center).toHaveAttribute('aria-current', 'page');
+    else await expect(center).not.toHaveAttribute('aria-current', 'page');
+}
+async function openAppCenter(root) {
+    await sidebarLink('App Center').click();
+    await page.waitForURL(url => url.pathname === root.pathname + 'apps');
+    await checkSecondarySidebar(true);
+}
 async function checkSidebar(active) {
     await sourceButton('商品图库').getByRole('img', { name: 'Connected' }).waitFor();
     const group = page.locator('ul[data-sidebar="menu"]').filter({ has: sidebarLink('Datasets') });
     await expect(group.locator('[data-sidebar="menu-button"]')).toHaveText(menu);
     await expect(group.locator('[data-active=true]')).toHaveText(active);
-    assert.equal(await page.getByRole('link', { name: /^(Data Sources|App Center|SQL Console)$/ }).count(), 0);
+    await checkSecondarySidebar();
+    assert.equal(await page.getByRole('link', { name: /^(Data Sources|SQL Console)$/ }).count(), 0);
     for (const name of menu) assert.equal(await page.getByRole('link', { name, exact: true }).count(), 1);
 }
 async function openView(name, table = 'products') {
@@ -307,8 +324,11 @@ async function checkLiveThemes(scroll) {
     const frame = studioFrame();
     const started = () => frame.locator('html').evaluate(() => performance.timeOrigin);
     const initial = await started();
-    const toggle = page.getByRole('button', { name: 'Toggle theme', exact: true });
-    // Settings is a separate route. Switch the same host classes in place to exercise the live channel.
+    // Settings is a separate route. Simulate a mode change from another window without unmounting Studio.
+    const changeMode = async mode => {
+        await page.evaluate(newValue => window.dispatchEvent(new StorageEvent('storage', { key: 'theme', newValue })), mode);
+        await expect(frame.locator('html')).toHaveAttribute('data-theme', mode);
+    };
     const accent = async (from, to) => {
         assert.ok(await page.locator('body').evaluate((node, [from, to]) => node.classList.replace('theme-' + from, 'theme-' + to), [from, to]));
         return checkTheme(true);
@@ -317,15 +337,13 @@ async function checkLiveThemes(scroll) {
     const green = await checkTheme(true);
     assert.notEqual(await accent('green', 'blue'), green);
     assert.equal(await accent('blue', 'green'), green);
-    await toggle.click();
-    await expect(frame.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await changeMode('dark');
     const dark = await checkTheme(true);
     assert.notEqual(dark, green);
     await page.screenshot({ path: path.join(out, 'theme-green-dark.png') });
     assert.notEqual(await accent('green', 'amber'), dark);
     assert.equal(await accent('amber', 'green'), dark);
-    await toggle.click();
-    await expect(frame.locator('html')).toHaveAttribute('data-theme', 'light');
+    await changeMode('light');
     assert.equal(await checkTheme(true), green);
     assert.equal(await started(), initial, 'Changing the host theme must not reload Studio');
     await checkGallery(scroll);
@@ -370,7 +388,22 @@ async function run() {
     await page.waitForURL(/\/[^/]+\/(?:connections|work)$/, { timeout: 60000 });
     const entry = await feed('0.1.3');
     const root = new URL('/' + new URL(page.url()).pathname.split('/')[1] + '/', page.url());
-    await page.goto(new URL('apps', root).href);
+    if (!new URL(page.url()).pathname.endsWith('/connections')) await sidebarLink('Data Sources').click();
+    await page.getByTestId('add-connection').waitFor();
+    await checkSecondarySidebar();
+    await page.screenshot({ path: path.join(out, 'app-center-nav.png'), animations: 'disabled' });
+    const sidebar = page.locator('[data-slot="sidebar"][data-state]');
+    const collapse = sidebar.getByRole('button', { name: 'Toggle Sidebar', exact: true });
+    await collapse.click();
+    await expect(sidebar).toHaveAttribute('data-state', 'collapsed');
+    const mark = sidebarLink('App Center').locator('svg');
+    await expect(mark).toBeInViewport({ ratio: 1 });
+    const tileColors = await mark.locator('rect').evaluateAll(tiles => tiles.map(tile => getComputedStyle(tile).fill));
+    assert.ok(new Set(tileColors).size > 1, 'App Center should retain its multicolor icon when collapsed');
+    await openAppCenter(root);
+    await collapse.click();
+    await expect(sidebar).toHaveAttribute('data-state', 'expanded');
+    await checkSecondarySidebar(true);
     if (bundle) assert.equal(await page.evaluate(async () => (await fetch('/api/desktop/app-context')).status), 404);
     const permissions = await page.evaluate(async () => {
         const access = await fetch('/api/organization/access').then(response => response.json());
@@ -486,6 +519,7 @@ async function run() {
     await sourceButton('Hacker News Demo').waitFor();
     await expect(sidebarLink('SQL Console')).toHaveAttribute('data-active', 'true');
     await sidebarLink('Explorer').waitFor();
+    await checkSecondarySidebar();
     await expect(sidebarLink('Datasets')).toHaveCount(0);
     await expect(sidebarLink('Versions')).toHaveCount(0);
     await sourceButton('Hacker News Demo').click();
@@ -495,7 +529,7 @@ async function run() {
     await page.getByRole('menuitem', { name: 'Workspace', exact: true }).click();
     await page.waitForURL(url => url.pathname === root.pathname + 'connections');
     await sourceButton('Workspace').waitFor();
-    await sidebarLink('App Center').waitFor();
+    await checkSecondarySidebar();
     await sidebarLink('Data Sources').waitFor();
     await expect(sidebarLink('Datasets')).toHaveCount(0);
     await expect(sidebarLink('Versions')).toHaveCount(0);
@@ -554,9 +588,12 @@ async function run() {
     await page.locator('#theme-selector').click();
     await page.getByRole('option', { name: 'Green', exact: true }).click();
     await expect(page.locator('body')).toHaveClass(/\btheme-green\b/);
-    const toggle = page.getByRole('button', { name: 'Toggle theme', exact: true });
-    if (await page.locator('html').evaluate(node => node.classList.contains('dark'))) await toggle.click();
-    await expect(toggle.locator('svg.lucide-sun')).toBeVisible();
+    await page
+        .getByRole('combobox')
+        .filter({ hasText: /^(System|Light|Dark)$/ })
+        .click();
+    await page.getByRole('option', { name: 'Light', exact: true }).click();
+    await expect(page.locator('html')).toHaveClass(/\blight\b/);
     await page.goto(target);
     await checkGallery(scroll);
     await checkStudioLogo(sourceButton('商品图库'));
@@ -584,7 +621,7 @@ async function run() {
         .first()
         .evaluate(img => img.decode());
     await page.screenshot({ path: path.join(out, 'restored-gallery.png') });
-    await page.goto(new URL('apps', root).href);
+    await openAppCenter(root);
     await card.waitFor();
     await manage('rollback');
     assert.equal(await active(), '0.1.6');

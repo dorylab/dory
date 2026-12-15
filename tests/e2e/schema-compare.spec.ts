@@ -308,8 +308,8 @@ test('saved Comparisons support create, AI recovery, immutable Run history, Diff
     await openDataSources(page);
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0]!;
 
-    const removedRoute = await page.goto(`/${organization}/compare`);
-    expect(removedRoute?.status()).toBe(404);
+    const removedRoute = await page.request.get(`/${organization}/compare`);
+    expect(removedRoute.status()).toBe(404);
 
     await page.goto(`/${organization}/comparisons`);
     await expect(page.getByRole('heading', { name: 'Database Comparisons' })).toBeVisible();
@@ -345,14 +345,14 @@ test('saved Comparisons support create, AI recovery, immutable Run history, Diff
     await page.waitForURL(new RegExp(`/comparisons/cmp_new/runs/cmprun_1`));
     await expect(page.getByRole('heading', { name: 'Comparison Run' })).toBeVisible();
     await page.getByRole('tab', { name: 'Table' }).click();
-    await expect(page.getByRole('cell', { name: 'public.orders.orders_pkey' })).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'public.orders.orders_pkey', exact: true })).toBeVisible();
     await page.getByRole('tab', { name: 'Chart' }).click();
     await expect(page.locator('.recharts-wrapper')).toBeVisible();
     expect(resultSetInputs.some(input => input.groupKey === 'riskLevel')).toBe(true);
 
     await page.getByRole('link', { name: 'Production vs Staging' }).click();
     await page.getByRole('button', { name: 'Run now' }).click();
-    await expect(page.getByText('No changes', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Configuration v1 .*No changes/ })).toBeVisible();
     await expect(page.getByText(/Configuration v1/)).toHaveCount(2);
 
     await page.getByRole('link', { name: 'Edit' }).click();
@@ -361,7 +361,7 @@ test('saved Comparisons support create, AI recovery, immutable Run history, Diff
     await expect.poll(() => updateCalled).toBe(true);
 
     const wasDark = await page.locator('html').evaluate(element => element.classList.contains('dark'));
-    await page.getByRole('button', { name: /toggle theme/i }).click();
+    await page.emulateMedia({ colorScheme: wasDark ? 'light' : 'dark' });
     await expect.poll(() => page.locator('html').evaluate(element => element.classList.contains('dark'))).toBe(!wasDark);
     await expectAppHealthy(appErrors);
 });

@@ -58,13 +58,6 @@ test('workspace header previews organizations and settings preserve manual sideb
     await sidebarToggle.click();
     await expect(rail).toHaveAttribute('data-state', 'collapsed');
     await expect(switcher.locator('svg').first()).toBeInViewport({ ratio: 1 });
-    const theme = page.getByRole('button', { name: 'Toggle theme' });
-    if (await page.locator('html').evaluate(el => el.classList.contains('dark'))) await theme.click();
-    await expect(theme.locator('svg.lucide-sun')).toBeVisible();
-    await theme.click();
-    await expect(theme.locator('svg.lucide-moon')).toBeVisible();
-    await theme.click();
-    await expect(theme.locator('svg.lucide-sun')).toBeVisible();
     await sidebarToggle.click();
     await expect(rail).toHaveAttribute('data-state', 'expanded');
     const nav = page.getByRole('navigation', { name: 'Settings' });
@@ -87,6 +80,13 @@ test('workspace header previews organizations and settings preserve manual sideb
     await expect(rail).toHaveAttribute('data-state', 'collapsed');
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
     await expect(heading('Appearance')).toBeVisible();
+    const mode = page.getByRole('combobox').filter({ hasText: /^(System|Dark|Light)$/ });
+    await mode.click();
+    await page.getByRole('option', { name: 'Dark', exact: true }).click();
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    await mode.click();
+    await page.getByRole('option', { name: 'Light', exact: true }).click();
+    await expect(page.locator('html')).toHaveClass(/\blight\b/);
     await page.setViewportSize({ width: 390, height: 844 });
     await sidebarToggle.click();
     await switcher.click();

@@ -125,7 +125,7 @@ test('organizes nested Markdown and preserves navigation to moved documents', as
         await menu('Policy.md', 'Rename');
         await dialog.getByRole('textbox').fill('Updated policy.md');
         await submit();
-        if (!(await page.locator('html').evaluate(element => element.classList.contains('dark')))) await page.getByRole('button', { name: /toggle theme/i }).click();
+        await page.emulateMedia({ colorScheme: 'dark' });
         await expect(page.locator('html')).toHaveClass(/dark/);
         await page.setViewportSize({ width: 390, height: 844 });
         await page.getByRole('button', { name: 'Directory', exact: true }).click();

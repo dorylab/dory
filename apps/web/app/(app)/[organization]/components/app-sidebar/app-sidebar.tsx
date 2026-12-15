@@ -19,7 +19,6 @@ import { useOrganizationPermissions } from '../organization-context';
 import { NavMain } from './nav-main';
 import { NavUser } from './nav-user';
 import {
-    Blocks,
     Layers,
     PanelsTopLeft,
     Archive,
@@ -113,7 +112,6 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
     const params = useParams<{ organization: string; connectionId?: string }>();
     const resolvedUser = initialUser ?? null;
     const t = useTranslations('AppSidebar');
-    const appsT = useTranslations('AppCenter');
     useAppEvents();
     const organization = params.organization;
     const connectionId = params.connectionId;
@@ -147,9 +145,10 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
         const required = pageCapability(item.url, connectionId);
         return !required || Boolean(permissions && hasCapability(permissions, required));
     };
+    const appCenterUrl = `/${organization}/apps`;
+    const showAppCenter = isDesktopRuntime() && permissions?.workspace.read && visible({ url: appCenterUrl });
     const organizationItems = [
         { title: t('DataSources'), url: dataSourcesUrl, icon: Database, requiresConnection: false },
-        ...(isDesktopRuntime() && permissions?.workspace.read ? [{ title: appsT('title'), url: `/${organization}/apps`, icon: Blocks, requiresConnection: false }] : []),
         { title: t('Chatbot'), url: `/${organization}/work`, icon: Bot, requiresConnection: false },
         { title: t('Reports'), url: `/${organization}/reports`, icon: FileChartColumnIncreasing, requiresConnection: false },
         { title: t('Knowledge'), url: `/${organization}/knowledge`, matchPrefix: `/${organization}/knowledge`, icon: BrainCircuit, requiresConnection: false },
@@ -325,7 +324,7 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
                             </div>
                         </div>
                     ) : null}
-                    <NavSecondary />
+                    <NavSecondary appCenterUrl={showAppCenter ? appCenterUrl : undefined} />
                 </div>
             </SidebarContent>
 
