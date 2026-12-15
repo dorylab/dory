@@ -1,3 +1,4 @@
+import type { QueryExecutePayload } from '../../../apps/web/lib/client/sql-console-query-stream';
 import { attachmentMediaType } from '../../../apps/web/lib/chat-context/attachments';
 import { openDataSources } from './navigation';
 import { expect, type Page, type Route } from '@playwright/test';
@@ -42,6 +43,7 @@ type ConnectionRecord = {
 
 type MockWorkbenchOptions = {
     initialConnections?: ConnectionRecord[];
+    mockSqlConsole?: boolean;
 };
 
 const createWorkbenchConnection = ({
@@ -137,10 +139,15 @@ export async function mockWorkbenchApis(page: Page, options: MockWorkbenchOption
             json: { file: { type: 'file', filename, mediaType: attachmentMediaType(filename), byteSize: bytes.length, url: `/api/chat/attachments/${id}` } },
         });
     });
+    if (!options.mockSqlConsole) return;
     const connections: ConnectionRecord[] = [...(options.initialConnections ?? [])];
+    const sessions = new Map<string, QueryExecutePayload>();
     const tabs = new Map<string, unknown>();
 
-    const columns = [{ columnName: 'number', columnType: 'UInt8' }, { columnName: 'label', columnType: 'String' }];
+    const columns = [
+        { columnName: 'number', columnType: 'UInt8' },
+        { columnName: 'label', columnType: 'String' },
+    ];
     await page.route('**/api/actions/execute', async route => {
         const { actionId, input } = route.request().postDataJSON();
         const respond = (data: unknown) => json(route, { ok: true, actionId, data });
@@ -188,7 +195,9 @@ export async function mockWorkbenchApis(page: Page, options: MockWorkbenchOption
             case 'savedQuery.list':
                 return respond({ savedQueries: [] });
             case 'query.resultSets.list':
-                return respond({ resultSets: [] });
+                return respond({ resultSets: sessions.get(input.sessionId)?.queryResultSets ?? [] });
+            case 'query.session.get':
+                return respond(sessions.get(input.sessionId)?.session ?? null);
             case 'ai.tabTitle':
                 return respond({ title: 'SELECT 1' });
             default:
@@ -200,21 +209,35 @@ export async function mockWorkbenchApis(page: Page, options: MockWorkbenchOption
         const sqlText = input.sql.trim();
         const now = new Date().toISOString();
         const failed = /from\s+missing_table|syntax_error|select\s+from/i.test(sqlText);
-        const common = {
-            sessionId: input.sessionId, sqlText, status: failed ? 'error' : 'success',
+        const common: QueryExecutePayload['session'] = {
+            sessionId: input.sessionId,
+            sqlText,
+            status: failed ? 'error' : 'success',
             errorMessage: failed ? 'Syntax error near FROM' : null,
-            startedAt: now, finishedAt: now, durationMs: 5,
+            startedAt: now,
+            finishedAt: now,
+            durationMs: 5,
         };
-        const payload = {
+        const payload: QueryExecutePayload = {
             session: { ...common, tabId: input.tabId, connectionId: currentConnectionId, resultSetCount: 1, source: 'sql-console' },
-            queryResultSets: [{
-                ...common, setIndex: 0, sqlOp: 'SELECT', title: failed ? 'SELECT' : 'SELECT 1',
-                columns: failed ? null : [{ name: 'value', type: 'UInt8' }], rowCount: failed ? 0 : 1,
-                errorCode: failed ? 'SYNTAX_ERROR' : null,
-            }],
+            queryResultSets: [
+                {
+                    ...common,
+                    setIndex: 0,
+                    resultSetId: 'result-' + input.sessionId,
+                    dataAvailability: 'full',
+                    previewRowCount: failed ? 0 : 1,
+                    sqlOp: 'SELECT',
+                    title: failed ? 'SELECT' : 'SELECT 1',
+                    columns: failed ? null : [{ name: 'value', type: 'UInt8' }],
+                    rowCount: failed ? 0 : 1,
+                    errorCode: failed ? 'SYNTAX_ERROR' : null,
+                },
+            ],
             results: [failed ? [] : [{ value: 1 }]],
             meta: { totalSets: 1 },
         };
+        sessions.set(input.sessionId, payload);
         await route.fulfill({ contentType: 'application/x-ndjson', body: JSON.stringify({ type: 'session-finished', payload }) + '\n' });
     });
 }
@@ -265,12 +288,15 @@ export async function openMockConnectionConsole(page: Page, connection: Connecti
 }
 
 export async function setSqlEditorValue(page: Page, sql: string) {
-    const editorInput = page.getByRole('textbox', { name: /editor content/i });
-    const selectAllShortcut = process.platform === 'darwin' ? 'Meta+A' : 'Control+A';
-
-    await editorInput.focus();
-    await page.keyboard.press(selectAllShortcut);
-    await page.keyboard.type(sql);
+    await page.waitForFunction(() => typeof window.__DORY_E2E_MONACO__?.setValue === 'function');
+    await page.evaluate(value => {
+        const editor = window.__DORY_E2E_MONACO__!;
+        editor.setValue(value);
+        const lines = value.split('\n');
+        const line = lines.length;
+        const column = lines[line - 1].length + 1;
+        editor.setSelection({ startLineNumber: line, endLineNumber: line, startColumn: column, endColumn: column });
+    }, sql);
 }
 
 export { createWorkbenchConnection };

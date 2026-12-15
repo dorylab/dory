@@ -22,7 +22,7 @@ async function requiredBox(locator: Locator, name: string) {
 }
 
 test('can create a connection from the connections page', async ({ page, appErrors }) => {
-    await mockWorkbenchApis(page);
+    await mockWorkbenchApis(page, { mockSqlConsole: true });
 
     await page.goto('/');
     await openDataSources(page);
@@ -48,7 +48,7 @@ test('resizes SQL editor and result panels on the first upward drag', async ({ p
     await page.addInitScript(() => {
         window.localStorage.removeItem('sqlConsole.editorResultLayoutByScope');
     });
-    await mockWorkbenchApis(page, { initialConnections: [seededConnection] });
+    await mockWorkbenchApis(page, { mockSqlConsole: true, initialConnections: [seededConnection] });
     await openMockConnectionConsole(page, seededConnection);
 
     const newConsoleButton = page.getByRole('button', { name: /New Console/i });
@@ -86,7 +86,7 @@ test('resizes SQL editor and result panels on the first upward drag', async ({ p
 });
 
 test('can open SQL editor and run a query', async ({ page, appErrors }) => {
-    await mockWorkbenchApis(page, { initialConnections: [seededConnection] });
+    await mockWorkbenchApis(page, { mockSqlConsole: true, initialConnections: [seededConnection] });
     await openMockConnectionConsole(page, seededConnection);
 
     const newConsoleButton = page.getByRole('button', { name: /New Console/i });
@@ -98,14 +98,14 @@ test('can open SQL editor and run a query', async ({ page, appErrors }) => {
     await runQueryUntilRequest(page);
 
     await expect(page.getByTestId('result-table-content')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'value' })).toBeVisible();
-    await expect(page.getByRole('button', { name: '1' }).last()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'value', exact: true })).toBeVisible();
+    await expect(page.getByTestId('result-table-content').getByRole('button', { name: '1', exact: true }).last()).toBeVisible();
     await expect(page.getByText(/Run the query first/i)).toBeHidden();
     await expectAppHealthy(appErrors);
 });
 
 test('keeps query results visible after switching SQL tabs', async ({ page, appErrors }) => {
-    await mockWorkbenchApis(page, { initialConnections: [seededConnection] });
+    await mockWorkbenchApis(page, { mockSqlConsole: true, initialConnections: [seededConnection] });
     await openMockConnectionConsole(page, seededConnection);
 
     const newConsoleButton = page.getByRole('button', { name: /New Console/i });
@@ -117,14 +117,15 @@ test('keeps query results visible after switching SQL tabs', async ({ page, appE
     await runQueryUntilRequest(page);
 
     const firstSqlTab = page.getByRole('tab', { name: /SELECT 1|New Query|Untitled Query/i }).first();
-    const resultCell = page.getByRole('button', { name: '1' }).last();
+    const resultCell = page.getByTestId('result-table-content').getByRole('button', { name: '1', exact: true }).last();
     await expect(firstSqlTab).toBeVisible();
     await expect(resultCell).toBeVisible();
 
     await page.getByRole('button', { name: /Add tab/i }).click();
     await expect(firstSqlTab).toHaveAttribute('aria-selected', 'false');
-    await expect(page.locator('[aria-hidden="true"] [data-testid="result-table-content"]')).toHaveCount(1);
-    await expect(resultCell.locator('xpath=ancestor::*[@aria-hidden="true"][1]')).toHaveCSS('opacity', '0');
+    const inactive = page.locator('[aria-hidden="true"]').filter({ has: page.getByTestId('result-table-content') }).last();
+    await expect(inactive).toHaveCSS('opacity', '0');
+    await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getValue())).toBe('');
     await firstSqlTab.click();
 
     await expect(firstSqlTab).toHaveAttribute('aria-selected', 'true');
@@ -133,7 +134,7 @@ test('keeps query results visible after switching SQL tabs', async ({ page, appE
 });
 
 test('does not duplicate SQL completion items across open tabs', async ({ page, appErrors }) => {
-    await mockWorkbenchApis(page, { initialConnections: [seededConnection] });
+    await mockWorkbenchApis(page, { mockSqlConsole: true, initialConnections: [seededConnection] });
     await openMockConnectionConsole(page, seededConnection);
 
     const newConsoleButton = page.getByRole('button', { name: /New Console/i });
@@ -153,7 +154,7 @@ test('does not duplicate SQL completion items across open tabs', async ({ page, 
 });
 
 test('completes partial JOIN tables and aliased columns in an unfinished query', async ({ page, appErrors }) => {
-    await mockWorkbenchApis(page, { initialConnections: [seededConnection] });
+    await mockWorkbenchApis(page, { mockSqlConsole: true, initialConnections: [seededConnection] });
     await openMockConnectionConsole(page, seededConnection);
 
     await page.getByRole('button', { name: /New Console/i }).click();
@@ -191,7 +192,7 @@ JOIN num AS comment
 });
 
 test('keeps one Monaco editor with independent SQL models', async ({ page, appErrors }) => {
-    await mockWorkbenchApis(page, { initialConnections: [seededConnection] });
+    await mockWorkbenchApis(page, { mockSqlConsole: true, initialConnections: [seededConnection] });
     await openMockConnectionConsole(page, seededConnection);
 
     await page.getByRole('button', { name: /New Console/i }).click();
@@ -218,7 +219,7 @@ test('keeps one Monaco editor with independent SQL models', async ({ page, appEr
     await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getModelCount())).toBe(2);
 
     await firstTab.click();
-    await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getValue())).toBe(firstSql);
+    await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getValue()?.replace(/\r\n/g, '\n'))).toBe(firstSql);
     await expect
         .poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getSelection()))
         .toEqual({
@@ -233,25 +234,25 @@ test('keeps one Monaco editor with independent SQL models', async ({ page, appEr
     await page.evaluate(() => window.__DORY_E2E_MONACO__?.undo());
     await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getValue())).toBe('SELECT 2 AS second_tab');
     await firstTab.click();
-    await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getValue())).toBe(firstSql);
+    await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getValue()?.replace(/\r\n/g, '\n'))).toBe(firstSql);
     await secondTab.click();
 
     await secondTab.locator('button').click({ force: true });
     await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getModelCount())).toBe(1);
     await expect(page.locator('.monaco-editor')).toHaveCount(1);
 
-    await page.getByRole('button', { name: /Insert select for numbers/i }).click();
-    await expect(page.getByTestId('sql-editor')).toBeHidden();
+    await page.getByRole('button', { name: /Insert select for default\.numbers/i }).click();
+    await expect(page.locator('[aria-hidden="true"][inert] [data-testid="sql-editor"]')).toHaveCount(1);
     await expect(page.locator('.monaco-editor')).toHaveCount(1);
     await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getModelCount())).toBe(1);
     await firstTab.click();
     await expect(page.getByTestId('sql-editor')).toBeVisible();
-    await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getValue())).toBe(firstSql);
+    await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getValue()?.replace(/\r\n/g, '\n'))).toBe(firstSql);
     await expectAppHealthy(appErrors);
 });
 
 test('shows a readable SQL error without crashing the page', async ({ page, appErrors }) => {
-    await mockWorkbenchApis(page, { initialConnections: [seededConnection] });
+    await mockWorkbenchApis(page, { mockSqlConsole: true, initialConnections: [seededConnection] });
     await openMockConnectionConsole(page, seededConnection);
 
     const newConsoleButton = page.getByRole('button', { name: /New Console/i });
@@ -264,7 +265,8 @@ test('shows a readable SQL error without crashing the page', async ({ page, appE
 
     await expect(page.getByRole('tab', { name: /Result 1/i })).toBeVisible();
     await expect(page.getByText(/^Failed$/)).toBeVisible();
-    await expect(page.getByText(/SELECT FROM missing_table LIMIT 200/i)).toBeVisible();
+    await expect(page.getByTestId('sql-error-alert').getByText('Syntax error near FROM', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('sql-editor')).toContainText('SELECT FROM missing_table');
     await expect(page.locator('.sql-editor-container')).toBeVisible();
     await expectAppHealthy(appErrors);
 });
