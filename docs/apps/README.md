@@ -1,5 +1,7 @@
 # Dory App Center
 
+[Connection extensions and Discover](connection-extensions.md) use Host API 2 to add pages to existing connections. The data source setup below covers Host API 1. For local development, see [Desktop development authentication](desktop-dev.md).
+
 Host API 1 supports reviewed native apps on macOS arm64 Desktop and on a single self-hosted Linux x64 or arm64 server with glibc and Node 24. Desktop installs locally. Self-hosted Web and Docker share one installation across organizations when explicitly enabled. Headless stays disabled. The host never installs npm dependencies for an app. Each app ships a static export, its CommonJS driver and all runtime dependencies.
 
 ## Try an app

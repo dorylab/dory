@@ -24,6 +24,7 @@ test('self-hosted workspaces keep native apps disabled by default', async ({ pag
     const contextResponse = await page.request.get('/api/desktop/app-context', { headers: { 'x-dory-runtime-secret': 'untrusted' } });
     expect(contextResponse.status()).toBe(404);
     expect((await page.request.post('/api/apps', { data: { action: 'list' } })).status()).toBe(404);
+    expect((await page.request.post('/api/apps/extensions', { data: { action: 'open', appId: 'test.inspector', connectionId: 'x', viewId: 'events' } })).status()).toBe(404);
     expect((await page.request.get('/dory-app/test.memory/1.0.0/notes')).status()).toBe(404);
     for (const path of ['/app_untrusted/sql-console', '/app_untrusted/explorer']) {
         await page.goto(url + path);
