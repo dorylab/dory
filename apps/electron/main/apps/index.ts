@@ -1,5 +1,15 @@
 import { DesktopAppStore, profileKey } from '@dory/database/desktop-apps';
-import { appId, canOpenView, type AppEvent, type AppSession, type DesktopAppsBridge, type SaveConnection } from '@dory/app-protocol';
+import {
+    appId,
+    canOpenView,
+    extensionRequest,
+    type ExtensionRequest,
+    type Manifest,
+    type AppEvent,
+    type AppSession,
+    type DesktopAppsBridge,
+    type SaveConnection,
+} from '@dory/app-protocol';
 import { app, dialog, ipcMain, net, session, type IpcMainInvokeEvent, type BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
@@ -24,6 +34,13 @@ type Host = {
 type Selection = { directory: string; expires: number };
 const publicErrors = new Set([
     'INVALID_REQUEST',
+    'CONFLICT',
+    'APP_INVALID_MAPPING',
+    'APP_QUERY_TOO_LARGE',
+    'APP_EXPRESSION_UNSUPPORTED',
+    'UNSUPPORTED_CAPABILITY',
+    'QUERY_TIMEOUT',
+    'INVALID_FIELD',
     'CATALOG_UNAVAILABLE',
     'VERIFICATION_FAILED',
     'INCOMPATIBLE',
@@ -93,7 +110,10 @@ export function registerApps(host: Host) {
                 notify: event => {
                     if (activeKey && JSON.parse(activeKey)[0] === user) notify(event);
                 },
-                stop: id => drivers.stop(id),
+                stop: id => {
+                    for (const [sid, binding] of sessions) if (binding.session.manifest.id === id && binding.session.manifest.target) revoke(sid, 'SESSION_CLOSED');
+                    return drivers.stop(id);
+                },
                 health: async (root, manifest) => {
                     await drivers.health(root, manifest);
                     await resources.health(root, manifest);
@@ -161,6 +181,36 @@ export function registerApps(host: Host) {
         const store = new DesktopAppStore(host.root, user.userId, user.organizationId);
         const manager = await getManager(user.userId);
         check();
+        async function forward<T>(request: ExtensionRequest, manifest?: Manifest): Promise<T> {
+            const secret = host.runtimeSecret();
+            ensure(secret);
+            const origin = new URL(await host.url()).origin;
+            const response = await event.sender.session.fetch(origin + '/api/apps/extensions', {
+                method: 'POST',
+                credentials: 'include',
+                cache: 'no-store',
+                redirect: 'error',
+                signal: AbortSignal.timeout(40000),
+                headers: { 'x-dory-runtime-secret': secret!, 'x-dory-user-id': user.userId, 'x-dory-organization-id': user.organizationId, 'content-type': 'application/json' },
+                body: JSON.stringify({ ...extensionRequest.parse(request), manifest }),
+            });
+            const reply = (await response.json()) as { result: T; error?: string };
+            if (!response.ok || reply.error) throw new Error(reply.error ?? 'SESSION_CLOSED');
+            check();
+            return reply.result;
+        }
+        function extension(id: string) {
+            const item = sessions.get(id);
+            if (
+                !user.read ||
+                !item?.session.manifest.target ||
+                item.expires < Date.now() ||
+                manager.get(item.session.manifest.id).manifest.version !== item.session.manifest.version
+            )
+                throw new Error('SESSION_CLOSED');
+            item.expires = Date.now() + lifetime;
+            return item;
+        }
         const active = (id: string) => {
             const item = sessions.get(id);
             if (!user.read || !item || item.expires < Date.now()) throw new Error('SESSION_CLOSED');
@@ -248,6 +298,35 @@ export function registerApps(host: Host) {
                 store.remove(id);
                 notify({ type: 'changed' });
             },
+            openExtension: async (connectionId, appId, viewId) => {
+                ensure(user.read);
+                const target = manager.get(appId);
+                ensure(target.manifest.target);
+                const session = await forward<AppSession>({ action: 'open', connectionId, appId, viewId }, target.manifest);
+                ensure(manager.get(appId) === target && session.connection.id === connectionId && session.sessionId.startsWith('ext_'), 'SESSION_CLOSED');
+                const { origin, release } = resources.mount(target.root, target.manifest);
+                session.origin = origin;
+                sessions.set(session.sessionId, {
+                    session,
+                    expires: Date.now() + lifetime,
+                    release: () => {
+                        release();
+                        void forward({ action: 'close', sessionId: session.sessionId }).catch(() => {});
+                    },
+                });
+                return session;
+            },
+            connectionCall: async (sessionId, requestId, call) => {
+                const item = extension(sessionId);
+                try {
+                    const result = await forward({ action: 'call', sessionId, requestId, call });
+                    ensure(item === extension(sessionId), 'SESSION_CLOSED');
+                    return result;
+                } catch (e) {
+                    if (e instanceof Error && ['SESSION_CLOSED', 'UNAUTHORIZED'].includes(e.message)) revoke(sessionId, 'SESSION_CLOSED');
+                    throw e;
+                }
+            },
             open: async id => {
                 ensure(user.read);
                 const { connection, directory } = store.resolve(id);
@@ -276,6 +355,10 @@ export function registerApps(host: Host) {
                 return result;
             },
             cancel: async (id, request) => {
+                if (id.startsWith('ext_')) {
+                    extension(id);
+                    return forward<void>({ action: 'cancel', sessionId: id, requestId: request });
+                }
                 active(id);
                 drivers.cancel(id, request);
             },

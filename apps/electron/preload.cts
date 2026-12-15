@@ -49,7 +49,8 @@ contextBridge.exposeInMainWorld('localeBridge', {
 
 contextBridge.exposeInMainWorld('mcpBridge', {
     getState: (userId?: string) => ipcRenderer.invoke('mcp:get-state', userId) as Promise<{ enabled: boolean; running: boolean; endpoint: string; error: string | null }>,
-    start: (desktopGrant: string, userId: string) => ipcRenderer.invoke('mcp:start', desktopGrant, userId) as Promise<{ enabled: boolean; running: boolean; endpoint: string; error: string | null }>,
+    start: (desktopGrant: string, userId: string) =>
+        ipcRenderer.invoke('mcp:start', desktopGrant, userId) as Promise<{ enabled: boolean; running: boolean; endpoint: string; error: string | null }>,
     stop: (userId?: string) => ipcRenderer.invoke('mcp:stop', userId) as Promise<{ enabled: boolean; running: boolean; endpoint: string; error: string | null }>,
     stopActive: () => ipcRenderer.invoke('mcp:stop-active') as Promise<{ enabled: boolean; running: boolean; endpoint: string; error: string | null }>,
 });
@@ -72,7 +73,6 @@ contextBridge.exposeInMainWorld('logBridge', {
     },
 });
 
-
 if (process.isMainFrame) {
     type Operations = Omit<DesktopAppsBridge, 'onEvent'>;
     async function request<K extends keyof Operations>(method: K, ...args: Parameters<Operations[K]>): Promise<Awaited<ReturnType<Operations[K]>>> {
@@ -89,6 +89,8 @@ if (process.isMainFrame) {
         testConnection: (...args) => request('testConnection', ...args),
         saveConnection: input => request('saveConnection', input),
         removeConnection: id => request('removeConnection', id),
+        openExtension: (...args) => request('openExtension', ...args),
+        connectionCall: (...args) => request('connectionCall', ...args),
         open: id => request('open', id),
         call: (...args) => request('call', ...args),
         cancel: (...args) => request('cancel', ...args),

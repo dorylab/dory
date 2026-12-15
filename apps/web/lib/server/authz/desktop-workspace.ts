@@ -7,6 +7,7 @@ export function desktopWorkspaceAccess(snapshot: DesktopAuthSnapshot, organizati
     if (!workspace || !snapshot.sessionBinding || workspace.id !== organizationId || snapshot.user.id !== userId) return null;
     return {
         source: 'local',
+        sourceScope: null,
         organizationId,
         userId,
         organization: workspace,

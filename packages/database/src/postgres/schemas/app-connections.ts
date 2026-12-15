@@ -66,10 +66,9 @@ export const appViewStates = pgTable(
     t => [primaryKey({ columns: [t.connectionId, t.userId, t.viewId] })],
 );
 
+// Device workspaces and users can exist only in the authenticated Desktop snapshot.
 const appScope = () => ({
-    organizationId: text('organization_id')
-        .notNull()
-        .references(() => organizations.id, { onDelete: 'cascade' }),
+    organizationId: text('organization_id').notNull(),
     connectionId: text('connection_id')
         .notNull()
         .references(() => connections.id, { onDelete: 'cascade' }),
@@ -83,7 +82,7 @@ export const connectionAppViews = pgTable(
         name: text('name').notNull(),
         config: jsonb('config').$type<AppViewConfig>().notNull(),
         version: integer('version').notNull(),
-        createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+        createdBy: text('created_by').notNull(),
     },
     t => [unique('connection_app_views_name').on(t.organizationId, t.connectionId, t.appId, t.name)],
 );
@@ -92,9 +91,7 @@ export const connectionAppViewStates = pgTable(
     'connection_app_view_states',
     {
         ...appScope(),
-        userId: text('user_id')
-            .notNull()
-            .references(() => user.id, { onDelete: 'cascade' }),
+        userId: text('user_id').notNull(),
         viewId: text('view_id').notNull(),
         state: jsonb('state').$type<ViewState>().notNull(),
     },

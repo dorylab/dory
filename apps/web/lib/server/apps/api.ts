@@ -13,7 +13,10 @@ import { isSameOrigin, requests } from './requests';
 import { handleAppRequest } from './service';
 
 // Never put driver exceptions, directory paths or database errors into the envelope.
-const publicErrors = new Set([
+export const publicErrors = new Set([
+    'INVALID_FIELD',
+    'UNSUPPORTED_CAPABILITY',
+    'QUERY_TIMEOUT',
     'APP_MISSING',
     'APP_BUSY',
     'APP_DISABLED',
@@ -40,11 +43,11 @@ const publicErrors = new Set([
     'CONFLICT',
 ]);
 
-function error(code: string, status: number) {
+export function error(code: string, status: number) {
     return Response.json({ error: code }, { status, headers: { 'cache-control': 'no-store' } });
 }
 
-async function readRequest(req: NextRequest) {
+export async function readRequest(req: NextRequest) {
     const reader = req.body?.getReader();
     if (!reader || Number(req.headers.get('content-length')) > MAX_MESSAGE) throw new Error('INVALID_REQUEST');
     const buffers: Uint8Array[] = [];
