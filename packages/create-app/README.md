@@ -1,0 +1,20 @@
+# Create a Dory app
+
+Use Node.js 24 or newer and npm. A Dory source checkout is unnecessary.
+
+```sh
+npx @getdory/create-app@latest my-first-app --template event-explorer --yes
+cd my-first-app
+npm run dev
+```
+
+Choose **Run in Dory** in Dory Desktop on Apple Silicon, or use `npm run preview` to run with sample data in your browser. Change the title in `src/App.tsx` and save. Stop the CLI with Ctrl+C.
+
+| Template           | App type    | First screen                                    |
+| ------------------ | ----------- | ----------------------------------------------- |
+| `event-explorer`   | Connection  | Search events and filter by severity            |
+| `local-notes`      | Data source | Browse a local notes file through a Node driver |
+| `blank`            | Connection  | Show the connection name                        |
+| `blank-datasource` | Data source | Show the connection name with the notes driver  |
+
+Omit `--template` for the interactive picker. `--yes` uses defaults and `--no-install` skips npm install. The destination must be a new directory. Follow the generated README for debugging, driver dependencies and creating unsigned artifacts for review.
