@@ -9,6 +9,7 @@ import { createDoryCloudProxyLanguageModel } from '@/lib/ai/agents/cloud-proxy-m
 import { isMissingAiEnvError } from '@/lib/ai/errors';
 import { assertAiExecutionTargetHasModel, resolveAiExecutionTargetForOrganization, type AiExecutionTarget } from '@/lib/ai/model/execution';
 import type { ModelRole } from '@/lib/ai/model/types';
+import { isLocalUserRequest } from '@/lib/server/desktop-cloud';
 import { getCloudApiBaseUrl } from '@/lib/cloud/url';
 import { buildCloudForwardHeaders, proxyCloudAiRoute } from './cloud-route-proxy';
 import { normalizeAiProxyBody, resolveAiRouteDispatchPolicy, type AiRouteProxyBodyMode } from './route-dispatch-policy';
@@ -81,6 +82,7 @@ export async function resolveAiExecution<R extends ModelRole>(options: ResolveAi
     const personalAnalysis = USE_CLOUD_AI && options.purpose === 'workspace-analysis';
     const target = await resolveAiExecutionTargetForOrganization(options.role, {
         personalAnalysis,
+        localUser: options.req ? isLocalUserRequest(options.req.headers) : undefined,
         db: options.db,
         organizationId: options.organizationId ?? null,
         modelName: options.requestedModel ?? null,

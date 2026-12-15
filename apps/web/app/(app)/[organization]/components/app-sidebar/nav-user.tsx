@@ -6,21 +6,16 @@ import { useTranslations } from 'next-intl';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { IconDotsVertical, IconLogin2, IconLogout } from '@tabler/icons-react';
 import { ClipboardList } from 'lucide-react';
+import { toast } from 'sonner';
 import { Avatar, AvatarImage } from '@/registry/new-york-v4/ui/avatar';
 import BoringAvatar from 'boring-avatars';
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuLabel,
-    DropdownMenuSeparator,
-    DropdownMenuTrigger,
-} from '@/registry/new-york-v4/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarTrigger, useSidebar } from '@/registry/new-york-v4/ui/sidebar';
 import { signOut } from '@/lib/auth-client';
 import { AuthLinkSheet } from '@/components/auth/auth-link-sheet';
 import { User } from 'better-auth';
 import { isAnonymousUser } from '@/lib/auth/anonymous-user';
+import { isLocalUser } from '@/lib/auth/local-user';
 import { useTeamPlan } from '@/components/team-plan-badge';
 import { useOrganizationRoleLabel } from '@/lib/organization/use-role-label';
 import { useCurrentOrganizationAccess } from '../organization-context';
@@ -32,20 +27,22 @@ export function NavUser({ user, organizationId, enterpriseLicense }: { user: Use
     const router = useRouter();
     const searchParams = useSearchParams();
     const t = useTranslations('AppSidebar');
+    const auth = useTranslations('Auth');
+    const welcome = useTranslations('Welcome');
     const collapsed = state === 'collapsed';
     const [authSheetOpen, setAuthSheetOpen] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
     const [signingOut, setSigningOut] = useState(false);
-    const [signOutError, setSignOutError] = useState<string | null>(null);
     const isAnonymous = isAnonymousUser(user);
+    const local = isLocalUser(user);
 
     const callbackURL = (() => {
         const query = searchParams?.toString();
         return query ? `${pathname}?${query}` : pathname || '/';
     })();
 
-    const displayName = isAnonymous ? t('GuestSession.Name') : user?.name;
-    const displaySubtitle = isAnonymous ? t('GuestSession.Subtitle') : user?.email;
+    const displayName = local ? 'Local User' : isAnonymous ? t('GuestSession.Name') : user?.name;
+    const displaySubtitle = local ? auth('LocalWorkspace.Name') : isAnonymous ? t('GuestSession.Subtitle') : user?.email;
     const plan = useTeamPlan(organizationId, isAnonymous ? undefined : user?.id);
     const accessQuery = useCurrentOrganizationAccess();
     const access = accessQuery.isSuccess ? accessQuery.data : undefined;
@@ -69,17 +66,16 @@ export function NavUser({ user, organizationId, enterpriseLicense }: { user: Use
     async function handleSignOut() {
         setMenuOpen(false);
         setSigningOut(true);
-        setSignOutError(null);
 
         try {
             const res = await signOut();
             if (res.data?.success) {
-                window.location.assign('/sign-in');
+                window.location.replace(local ? '/welcome' : '/sign-in');
                 return;
             }
-            setSignOutError(isAnonymous ? t('GuestSession.DeleteFailed') : null);
+            toast.error(auth('SignIn.SignOutFailed'));
         } catch {
-            setSignOutError(isAnonymous ? t('GuestSession.DeleteFailed') : null);
+            toast.error(auth('SignIn.SignOutFailed'));
         } finally {
             setSigningOut(false);
         }
@@ -112,7 +108,7 @@ export function NavUser({ user, organizationId, enterpriseLicense }: { user: Use
                     }}
                 >
                     <IconLogin2 />
-                    {t('GuestSession.SignIn')}
+                    {local ? welcome('SignIn') : t('GuestSession.SignIn')}
                 </DropdownMenuItem>
             ) : null}
             {canViewQueryAudit && canUseQueryAudit && organizationSlug ? (
@@ -125,12 +121,13 @@ export function NavUser({ user, organizationId, enterpriseLicense }: { user: Use
                 </>
             ) : null}
             <DropdownMenuItem
+                disabled={signingOut}
                 onSelect={async () => {
                     await handleSignOut();
                 }}
             >
                 <IconLogout />
-                {isAnonymous ? t('GuestSession.Exit') : t('LogOut')}
+                {local ? auth('SignIn.BackToWelcome') : isAnonymous ? t('GuestSession.Exit') : t('LogOut')}
             </DropdownMenuItem>
         </DropdownMenuContent>
     );

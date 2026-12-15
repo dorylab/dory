@@ -8,9 +8,7 @@ import { Label } from '@/registry/new-york-v4/ui/label';
 import { RefreshCcw, Mail } from 'lucide-react';
 import { authFetch } from '@/lib/client/auth-fetch';
 import { useTranslations } from 'next-intl';
-import { authClient } from '@/lib/auth-client';
 import { getEmailVerificationCallbackURL } from '@/lib/client/auth-runtime';
-import { refreshDesktopAuthSnapshot } from '@/lib/client/desktop-auth-snapshot';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 export function VerifyEmailPanel(props: {
@@ -21,10 +19,8 @@ export function VerifyEmailPanel(props: {
     className?: string;
 }) {
     const t = useTranslations('Auth');
-    const { data: session } = authClient.useSession();
     const [email, setEmail] = useState(props.defaultEmail);
     const [cooldown, setCooldown] = useState(0);
-    const [callbackLoading, setCallbackLoading] = useState(false);
     const [resendLoading, setResendLoading] = useState(false);
     const [msg, setMsg] = useState<string | null>(null);
     const [err, setErr] = useState<string | null>(null);
@@ -36,60 +32,6 @@ export function VerifyEmailPanel(props: {
         const t = setInterval(() => setCooldown(s => (s > 0 ? s - 1 : 0)), 1000);
         return () => clearInterval(t);
     }, [cooldown]);
-
-    useEffect(() => {
-        if (!window.authBridge?.onCallback) return;
-
-        const unsubscribe = window.authBridge.onCallback(async deepLink => {
-            try {
-                const url = new URL(deepLink);
-                const error = url.searchParams.get('error');
-                if (error) {
-                    setErr(t('SignIn.AuthFailed', { error }));
-                    return;
-                }
-
-                const ticket = url.searchParams.get('ticket');
-                if (!ticket) {
-                    setErr(t('SignIn.MissingToken'));
-                    return;
-                }
-
-                setErr(null);
-                setMsg(null);
-                setCallbackLoading(true);
-
-                const consumeRes = await fetch('/api/electron/auth/consume', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        ticket,
-                        anonymousUserId: session?.user?.isAnonymous ? session.user.id : null,
-                        anonymousActiveOrganizationId: session?.user?.isAnonymous
-                            ? ((session.session as { activeOrganizationId?: string | null } | undefined)?.activeOrganizationId ?? null)
-                            : null,
-                    }),
-                });
-
-                if (!consumeRes.ok) {
-                    const data = await consumeRes.json().catch(() => null);
-                    throw new Error(data?.error ?? t('SignIn.AuthFailed', { error: 'consume_failed' }));
-                }
-
-                await refreshDesktopAuthSnapshot().catch(() => null);
-                setMsg(t('SignIn.SuccessRefreshing'));
-                window.location.assign(callbackURL);
-            } catch {
-                setErr(t('SignIn.InvalidCallback'));
-            } finally {
-                setCallbackLoading(false);
-            }
-        });
-
-        return () => {
-            unsubscribe?.();
-        };
-    }, [callbackURL, session, t]);
 
     async function resend() {
         setErr(null);
@@ -123,8 +65,7 @@ export function VerifyEmailPanel(props: {
                 <div>
                     <h2 className="text-base font-semibold">{t('VerifyEmail.Title')}</h2>
                     <p className="text-sm text-muted-foreground">
-                        {t('VerifyEmail.DescriptionPrefix')}{' '}
-                        <span className="font-medium">{email}</span> {t('VerifyEmail.DescriptionSuffix')}
+                        {t('VerifyEmail.DescriptionPrefix')} <span className="font-medium">{email}</span> {t('VerifyEmail.DescriptionSuffix')}
                     </p>
                 </div>
             </div>
@@ -143,12 +84,6 @@ export function VerifyEmailPanel(props: {
             </div>
 
             {err && <p className="text-sm text-red-600 dark:text-red-400">{err}</p>}
-            {callbackLoading && (
-                <p className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-                    <DelayedLoader variant="inline" className="h-4 w-4" />
-                    {t('SignIn.Submitting')}
-                </p>
-            )}
             {msg && <p className="text-sm text-green-600 dark:text-green-400">{msg}</p>}
 
             <div className="grid gap-2 sm:grid-cols-2">

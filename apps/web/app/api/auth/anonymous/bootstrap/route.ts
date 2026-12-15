@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { proxyAuthRequest, shouldProxyAuthRequest } from '@/lib/auth/auth-proxy';
 import { getDesktopGuestSession } from '@/lib/auth/desktop-guest-session';
+import { hasDesktopDeviceSession } from '@/lib/auth/desktop-auth-cookies';
+import { desktopSessionBinding } from '@/lib/auth/desktop-auth-snapshot';
 import { getAuth } from '@/lib/auth';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { bootstrapAnonymousOrganization } from '@/lib/auth/anonymous';
@@ -13,12 +15,11 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
-    if (shouldProxyAuthRequest() && !(await getDesktopGuestSession(req.headers))) {
-        return proxyAuthRequest(req);
-    }
-
-    const session = await getSessionFromRequest(req);
+    const desktopProxy = shouldProxyAuthRequest();
+    const session = desktopProxy ? await getDesktopGuestSession(req.headers) : await getSessionFromRequest(req);
     if (!session?.user?.id) {
+        // Cloud anonymous sessions are initialized by the same authority that signed them.
+        if (desktopProxy && desktopSessionBinding(req.headers) && !hasDesktopDeviceSession(req.headers)) return proxyAuthRequest(req);
         return NextResponse.json({ error: 'UNAUTHORIZED' }, { status: 401 });
     }
 

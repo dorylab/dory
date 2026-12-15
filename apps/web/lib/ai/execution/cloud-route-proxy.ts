@@ -1,6 +1,8 @@
 import 'server-only';
 
 import type { NextRequest } from 'next/server';
+import { isDesktopRuntime } from '@dory/shared/runtime';
+import { filterDesktopCloudCookies, LOCAL_RECOVERY_COOKIE, ANONYMOUS_RECOVERY_COOKIE } from '@/lib/auth/desktop-auth-cookies';
 
 const FORWARDED_HEADERS = ['content-type', 'cookie', 'authorization', 'x-connection-id', 'accept-language', 'origin', 'referer', 'user-agent'];
 
@@ -33,6 +35,7 @@ export function buildCloudForwardHeaders(req: NextRequest, baseUrl?: string): He
     headers.delete('host');
     headers.delete('connection');
 
+    if (isDesktopRuntime() && (!baseUrl || new URL(baseUrl).origin !== new URL(req.url).origin)) filterDesktopCloudCookies(headers);
     if (baseUrl) {
         const upstreamOrigin = new URL(baseUrl).origin;
         if (headers.has('origin')) headers.set('origin', upstreamOrigin);
@@ -97,6 +100,13 @@ export async function proxyCloudAiRoute(
     });
 
     const responseHeaders = new Headers(upstream.headers);
+    if (isDesktopRuntime()) {
+        const cookies = responseHeaders.getSetCookie();
+        responseHeaders.delete('set-cookie');
+        for (const cookie of cookies) {
+            if (!cookie.startsWith(`${LOCAL_RECOVERY_COOKIE}=`) && !cookie.startsWith(`${ANONYMOUS_RECOVERY_COOKIE}=`)) responseHeaders.append('set-cookie', cookie);
+        }
+    }
     responseHeaders.delete('content-encoding');
     responseHeaders.delete('content-length');
 

@@ -4,8 +4,12 @@ import { getAuth } from '@/lib/auth';
 import { shouldProxyAuthRequest } from '@/lib/auth/auth-proxy';
 import { getClient } from '@dory/database/postgres/client';
 import { schema } from '@dory/database/schema';
+import { isDesktopRuntime } from '@dory/shared/runtime';
+import { ANONYMOUS_RECOVERY_COOKIE, LOCAL_RECOVERY_COOKIE } from './desktop-auth-cookies';
+import type { getDesktopGuestSession } from './desktop-guest-session';
+import { getActiveOrganizationIdFromSession } from './current-organization';
+import { DESKTOP_SESSION_COOKIE_TTL_SECONDS } from './session-lifetime';
 
-const ANONYMOUS_RECOVERY_COOKIE_NAME = 'dory.anonymous_recovery';
 const ANONYMOUS_RECOVERY_COOKIE_TTL_SECONDS = 60 * 60 * 24 * 180;
 const ANONYMOUS_RECOVERY_TOKEN_VERSION = 1;
 
@@ -37,8 +41,8 @@ async function signRecoveryPayload(payload: AnonymousRecoveryPayload) {
 }
 
 async function verifyRecoveryToken(token: string): Promise<AnonymousRecoveryPayload | null> {
-    const [encodedPayload, providedSignature] = token.split('.');
-    if (!encodedPayload || !providedSignature) {
+    const [encodedPayload, providedSignature, extra] = token.split('.');
+    if (!encodedPayload || !providedSignature || extra !== undefined) {
         return null;
     }
 
@@ -91,7 +95,7 @@ function getSecureCookieFlag(requestUrl?: string | null) {
     }
 }
 
-function readCookie(headers: Headers, cookieName: string) {
+function readCookie(headers: Pick<Headers, 'get'>, cookieName: string) {
     const cookieHeader = headers.get('cookie');
     if (!cookieHeader) {
         return null;
@@ -120,14 +124,18 @@ function readCookie(headers: Headers, cookieName: string) {
 }
 
 export function getAnonymousRecoveryCookieName() {
-    return ANONYMOUS_RECOVERY_COOKIE_NAME;
+    return ANONYMOUS_RECOVERY_COOKIE;
+}
+
+export function hasDesktopAnonymousRecovery(headers: Pick<Headers, 'get'>) {
+    return Boolean(readCookie(headers, LOCAL_RECOVERY_COOKIE) || readCookie(headers, ANONYMOUS_RECOVERY_COOKIE));
 }
 
 export function appendAnonymousRecoveryCookieHeader(headers: Headers, options: { maxAgeSeconds?: number; requestUrl?: string | null; token: string }) {
     headers.append(
         'set-cookie',
         buildCookieValue({
-            name: ANONYMOUS_RECOVERY_COOKIE_NAME,
+            name: isDesktopRuntime() ? LOCAL_RECOVERY_COOKIE : ANONYMOUS_RECOVERY_COOKIE,
             value: options.token,
             maxAge: options.maxAgeSeconds ?? ANONYMOUS_RECOVERY_COOKIE_TTL_SECONDS,
             secure: getSecureCookieFlag(options.requestUrl),
@@ -135,11 +143,11 @@ export function appendAnonymousRecoveryCookieHeader(headers: Headers, options: {
     );
 }
 
-export function appendClearAnonymousRecoveryCookieHeader(headers: Headers, requestUrl?: string | null) {
+export function appendClearAnonymousRecoveryCookieHeader(headers: Headers, requestUrl?: string | null, cookieName = ANONYMOUS_RECOVERY_COOKIE) {
     headers.append(
         'set-cookie',
         buildCookieValue({
-            name: ANONYMOUS_RECOVERY_COOKIE_NAME,
+            name: cookieName,
             value: '',
             maxAge: 0,
             secure: getSecureCookieFlag(requestUrl),
@@ -155,13 +163,26 @@ export async function issueAnonymousRecoveryToken(input: { userId: string; activ
     });
 }
 
-export async function readAnonymousRecoveryPayload(headers: Headers) {
-    const token = readCookie(headers, ANONYMOUS_RECOVERY_COOKIE_NAME);
-    if (!token) {
-        return null;
-    }
+export async function appendDesktopRecoveryForSession(headers: Headers, session: NonNullable<Awaited<ReturnType<typeof getDesktopGuestSession>>>, requestUrl: string) {
+    const token = await issueAnonymousRecoveryToken({ userId: session.user.id, activeOrganizationId: getActiveOrganizationIdFromSession(session) });
+    appendAnonymousRecoveryCookieHeader(headers, { token, requestUrl, maxAgeSeconds: DESKTOP_SESSION_COOKIE_TTL_SECONDS });
+}
 
-    return verifyRecoveryToken(token);
+export async function resolveAnonymousRecovery(headers: Headers) {
+    const local = isDesktopRuntime() && readCookie(headers, LOCAL_RECOVERY_COOKIE);
+    if (local) {
+        const payload = await resolveRecoverableAnonymousPayload(await verifyRecoveryToken(local));
+        if (payload) return { source: 'local', payload } as const;
+    }
+    const legacy = readCookie(headers, ANONYMOUS_RECOVERY_COOKIE);
+    const payload = legacy ? await verifyRecoveryToken(legacy) : null;
+    if (legacy && !payload && shouldProxyAuthRequest()) return { source: 'cloud' } as const;
+    return { source: 'legacy', payload: await resolveRecoverableAnonymousPayload(payload), invalid: Boolean(payload) } as const;
+}
+
+export function clearAnonymousRecovery(headers: Headers, requestUrl: string) {
+    if (isDesktopRuntime()) appendClearAnonymousRecoveryCookieHeader(headers, requestUrl, LOCAL_RECOVERY_COOKIE);
+    appendClearAnonymousRecoveryCookieHeader(headers, requestUrl);
 }
 
 export async function resolveRecoverableAnonymousUser(token: string | null | undefined) {
