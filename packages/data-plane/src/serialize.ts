@@ -18,18 +18,66 @@ export function serializableColumns(schema: Schema): SerializableDataColumn[] {
     }));
 }
 
-export function recordBatchToSerializableRows(batch: RecordBatch, limit = Number.POSITIVE_INFINITY): Array<Record<string, unknown>> {
+export type LargeResultCell = { ordinal: number; column: string; bytes: number; binary: boolean; prefix: string };
+export type GridPreview = { rows: Record<string, unknown>[]; cells: LargeResultCell[] };
+
+// Inspect the Arrow offsets before decoding a string or allocating base64.
+export function largeCellAt(batch: RecordBatch, column: number, row: number, ordinal: number, threshold: number): LargeResultCell | undefined {
+    const { valueOffsets, values } = batch.data.children[column]!;
+    if (!valueOffsets) return;
+    const start = Number(valueOffsets[row]);
+    const bytes = Number(valueOffsets[row + 1]) - start;
+    if (bytes < threshold) return;
+    const field = batch.schema.fields[column]!;
+    const binary = DataType.isBinary(field.type);
+    if ((!binary && !DataType.isUtf8(field.type)) || !batch.getChildAt(column)?.isValid(row)) return;
+    const prefix = Buffer.from(values.buffer, values.byteOffset + start, Math.min(bytes, binary ? 36 : 96)).toString(binary ? 'base64' : 'utf8');
+    return { ordinal, column: field.name, bytes, binary, prefix };
+}
+
+type PreviewBudget = { remaining: number; threshold: number; cells: LargeResultCell[]; offset: number; gridRows: number };
+
+function readBatch(batch: RecordBatch, limit: number, budget?: PreviewBudget) {
     const rowLimit = Math.min(batch.numRows, Math.max(0, Math.floor(limit)));
     const rows: Array<Record<string, unknown>> = [];
-    for (let rowIndex = 0; rowIndex < rowLimit; rowIndex += 1) {
+    const vectors = batch.schema.fields.map((_, index) => batch.getChildAt(index));
+    for (let rowIndex = 0; rowIndex < rowLimit; rowIndex++) {
+        const ordinal = (budget?.offset ?? 0) + rowIndex;
+        if (budget?.cells.length && ordinal >= budget.gridRows) break;
+        const before = budget?.cells.length ?? 0;
         const row: Record<string, unknown> = {};
-        for (let columnIndex = 0; columnIndex < batch.schema.fields.length; columnIndex += 1) {
+        for (let columnIndex = 0; columnIndex < batch.schema.fields.length; columnIndex++) {
             const field = batch.schema.fields[columnIndex]!;
-            row[field.name] = serializeArrowValue(batch.getChildAt(columnIndex)?.get(rowIndex), field.type);
+            if (budget) {
+                const cell = budget.threshold !== Infinity && largeCellAt(batch, columnIndex, rowIndex, ordinal, budget.threshold);
+                if (cell) {
+                    if (ordinal >= budget.gridRows) return rows;
+                    budget.cells.push(cell);
+                    row[field.name] = null;
+                    continue;
+                }
+                const offsets = batch.data.children[columnIndex]!.valueOffsets;
+                if (offsets && Number(offsets[rowIndex + 1]) - Number(offsets[rowIndex]) > budget.remaining) {
+                    budget.cells.length = before;
+                    return rows;
+                }
+            }
+            row[field.name] = serializeArrowValue(vectors[columnIndex]?.get(rowIndex), field.type);
+        }
+        if (budget) {
+            budget.remaining -= Buffer.byteLength(JSON.stringify(row)) + 1;
+            if (budget.remaining < 0) {
+                budget.cells.length = before;
+                break;
+            }
         }
         rows.push(row);
     }
     return rows;
+}
+
+export function recordBatchToSerializableRows(batch: RecordBatch, limit = Infinity, maxBytes = Infinity) {
+    return readBatch(batch, limit, Number.isFinite(maxBytes) ? { remaining: maxBytes, threshold: Infinity, cells: [], offset: 0, gridRows: Infinity } : undefined);
 }
 
 export async function collectSerializableDataPage(stream: DataStream, limit: number): Promise<SerializableDataPage> {
@@ -53,7 +101,13 @@ export async function collectSerializableDataPage(stream: DataStream, limit: num
     };
 }
 
-export async function prefetchSerializableDataStream(source: DataStream, limit: number): Promise<{ stream: DataStream; page: SerializableDataPage; prefetchedBatchCount: number }> {
+export async function prefetchSerializableDataStream(
+    source: DataStream,
+    limit: number,
+    maxBytes = Infinity,
+    grid?: { threshold: number; rows: number },
+): Promise<{ stream: DataStream; page: SerializableDataPage; prefetchedBatchCount: number; gridPreview?: GridPreview; fallbackRows: () => Record<string, unknown>[] }> {
+    const budget: PreviewBudget = { remaining: maxBytes, threshold: grid?.threshold ?? Infinity, cells: [], offset: 0, gridRows: grid?.rows ?? Infinity };
     const normalizedLimit = Math.max(0, Math.floor(limit));
     const iterator = source.batches()[Symbol.asyncIterator]();
     const bufferedBatches: RecordBatch[] = [];
@@ -70,7 +124,12 @@ export async function prefetchSerializableDataStream(source: DataStream, limit: 
             }
             bufferedBatches.push(next.value);
             observedRows += next.value.numRows;
-            rows.push(...recordBatchToSerializableRows(next.value, normalizedLimit - rows.length));
+            const remaining = normalizedLimit - rows.length;
+            budget.offset = rows.length;
+            const page = readBatch(next.value, remaining, grid || Number.isFinite(maxBytes) ? budget : undefined);
+            rows.push(...page);
+            if (page.length < Math.min(remaining, next.value.numRows)) break;
+            if (budget.cells.length && rows.length >= budget.gridRows) break;
         }
     } catch (error) {
         await source.close().catch(() => undefined);
@@ -110,11 +169,25 @@ export async function prefetchSerializableDataStream(source: DataStream, limit: 
     return {
         stream,
         prefetchedBatchCount: bufferedBatches.length,
+        gridPreview: budget.cells.length ? { rows, cells: budget.cells } : undefined,
+        // Only stores without a full artifact need the old inline representation.
+        fallbackRows: () => {
+            const fallback: Record<string, unknown>[] = [];
+            const rawBudget = { ...budget, remaining: maxBytes, threshold: Infinity, cells: [] };
+            for (const batch of bufferedBatches) {
+                const remaining = normalizedLimit - fallback.length;
+                if (!remaining) break;
+                const values = readBatch(batch, remaining, rawBudget);
+                fallback.push(...values);
+                if (values.length < batch.numRows) break;
+            }
+            return fallback;
+        },
         page: {
             columns: serializableColumns(source.schema),
-            rows,
+            rows: budget.cells.length ? rows.slice(0, budget.cells[0]!.ordinal) : rows,
             rowCount: source.rowCount ?? observedRows,
-            truncated: !sourceDone || observedRows > rows.length || (source.rowCount != null && source.rowCount > rows.length),
+            truncated: !!budget.cells.length || !sourceDone || observedRows > rows.length || (source.rowCount != null && source.rowCount > rows.length),
         },
     };
 }

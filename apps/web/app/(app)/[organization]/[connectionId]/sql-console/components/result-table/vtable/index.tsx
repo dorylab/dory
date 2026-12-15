@@ -7,6 +7,7 @@ import { ColumnFilterPopover } from './ColumnFIlter';
 import { VTableProps, ColWidths, CellKey, VTableCellChange, VTableCellTarget, ck, parseCK } from './type';
 import { InspectorPanel } from './InspectorPanel';
 import { resolvePreview } from './renderers/model';
+import { DeferredCell, rawCellValue, resolveRow } from '@/lib/client/result-grid';
 import { CellContent } from './renderers';
 import { DisplayMenu, useDisplayModes } from './renderers/display-menu';
 import type { VTableInspectorPayload } from './type';
@@ -373,7 +374,10 @@ export default function VTable({
             for (const rowIndex of rowIndices) {
                 const cellValue = isRemote ? remoteRowsRef.current.get(rowIndex)?.rowData?.[col] : results[rowIndex]?.rowData?.[col];
                 // Fit the compact renderer, never the underlying base64 or serialized array.
-                if (mode !== 'raw' && ((typeof cellValue === 'string' && cellValue.length > 4096) || resolvePreview({ value: cellValue, column, mode }).kind !== 'raw')) {
+                if (
+                    cellValue instanceof DeferredCell ||
+                    (mode !== 'raw' && ((typeof cellValue === 'string' && cellValue.length > 4096) || resolvePreview({ value: cellValue, column, mode }).kind !== 'raw'))
+                ) {
                     maxCellWidth = Math.max(maxCellWidth, 152);
                     continue;
                 }
@@ -478,7 +482,7 @@ export default function VTable({
 
         hydratedRemoteSourceRef.current = { cacheKey: nextCacheKey, sourceId: nextSourceId };
         const cached = nextCacheKey ? getRemoteRowCache(nextCacheKey) : null;
-        const canKeepStaleRows = Boolean(nextCacheKey && activeRemoteSourceIdRef.current === nextSourceId && remoteRowsRef.current.size > 0);
+        const canKeepStaleRows = Boolean(nextCacheKey && !remoteSource?.initialRows?.length && activeRemoteSourceIdRef.current === nextSourceId && remoteRowsRef.current.size > 0);
         activeRemoteCacheKeyRef.current = nextCacheKey;
         activeRemoteSourceIdRef.current = nextSourceId;
 
@@ -497,16 +501,17 @@ export default function VTable({
         setRemoteRowsVersion(version => version + 1);
 
         return resetRemoteRequests;
-    }, [remoteSource?.cacheKey, remoteSource?.sourceId]);
+    }, [remoteSource?.cacheKey, remoteSource?.sourceId, remoteSource?.initialRows?.length]);
 
     const requestRemoteRange = useCallback(
         (start: number, stop: number) => {
-            if (!remoteSource || stop < start) return;
+            if (!remoteSource || remoteSource.preparing || stop < start) return;
             const visiblePageStart = Math.floor(Math.max(0, start) / remotePageSize);
             const visiblePageStop = Math.floor(Math.max(0, stop) / remotePageSize);
             const maxPage = Math.max(0, Math.ceil(tableRowCount / remotePageSize) - 1);
-            const pageStart = Math.max(0, visiblePageStart - REMOTE_PREFETCH_PAGES_BEFORE);
-            const pageStop = Math.min(maxPage, visiblePageStop + REMOTE_PREFETCH_PAGES_AFTER);
+            // Small grid pages already have overscan from the visible range.
+            const pageStart = remotePageSize <= 200 ? visiblePageStart : Math.max(0, visiblePageStart - REMOTE_PREFETCH_PAGES_BEFORE);
+            const pageStop = Math.min(maxPage, visiblePageStop + (remotePageSize <= 200 ? 0 : REMOTE_PREFETCH_PAGES_AFTER));
             const now = Date.now();
             const protectedPages = new Set<number>();
             const visiblePages: number[] = [];
@@ -536,13 +541,16 @@ export default function VTable({
 
             for (const page of [...visiblePages, ...prefetchPages]) {
                 if (remotePagesRef.current.has(page) || remoteLoadingPagesRef.current.has(page)) continue;
+                const startRow = page * remotePageSize;
+                const endRow = Math.min(tableRowCount, startRow + remotePageSize);
+                const offset = Math.max(startRow, remoteSource.initialRows?.length ?? 0);
+                if (offset >= endRow || (offset > startRow && offset > stop)) continue;
                 remoteLoadingPagesRef.current.add(page);
                 const controller = new AbortController();
                 remotePageAbortControllersRef.current.set(page, controller);
-                const offset = page * remotePageSize;
 
                 remoteSource
-                    .getRows(offset, remotePageSize, controller.signal)
+                    .getRows(offset, endRow - offset, controller.signal)
                     .then(result => {
                         if (controller.signal.aborted) return;
                         if (activeRemoteCacheKeyRef.current !== remoteSource.cacheKey) return;
@@ -592,6 +600,7 @@ export default function VTable({
                         }
                     })
                     .finally(() => {
+                        if (remotePageAbortControllersRef.current.get(page) !== controller) return;
                         remotePageAbortControllersRef.current.delete(page);
                         remoteLoadingPagesRef.current.delete(page);
                         if (!controller.signal.aborted) {
@@ -605,7 +614,7 @@ export default function VTable({
 
     useEffect(() => {
         if (!remoteSource || tableRowCount <= 0) return;
-        requestRemoteRange(0, Math.min(tableRowCount - 1, remotePageSize - 1));
+        requestRemoteRange(0, Math.min(tableRowCount - 1, visibleRowRangeRef.current.stop + 12));
     }, [remotePageSize, remoteRetryVersion, remoteSource, requestRemoteRange, tableRowCount]);
 
     const getVisibleSampleRowIndices = useCallback(
@@ -1104,12 +1113,7 @@ export default function VTable({
         const rect = getSelectedRectBounds(currentSelectedCells);
         if (rect) {
             const { rows, cols } = rect;
-            const rows2D = rows.map(r =>
-                cols.map(c => {
-                    const v = getDisplayRow(r)?.rowData?.[c];
-                    return v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
-                }),
-            );
+            const rows2D = rows.map(r => cols.map(c => getDisplayRow(r)?.rowData?.[c]));
             return { rows, cols, rows2D };
         }
         if (currentSelectedCells.size > 0) {
@@ -1121,8 +1125,7 @@ export default function VTable({
             const rows2D = rows.map(r =>
                 cols.map(c => {
                     const has = currentSelectedCells.has(ck(r, c));
-                    const v = has ? getDisplayRow(r)?.rowData?.[c] : '';
-                    return v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+                    return has ? getDisplayRow(r)?.rowData?.[c] : '';
                 }),
             );
             return { rows, cols, rows2D };
@@ -1130,19 +1133,40 @@ export default function VTable({
         if (currentSelectedRowIds.size > 0) {
             const rows = [...currentSelectedRowIds].sort((a, b) => a - b);
             const cols = [...columns];
-            const rows2D = rows.map(r =>
-                cols.map(c => {
-                    const v = getDisplayRow(r)?.rowData?.[c];
-                    return v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
-                }),
-            );
+            const rows2D = rows.map(r => cols.map(c => getDisplayRow(r)?.rowData?.[c]));
             return { rows, cols, rows2D };
         }
         return null;
     };
+    const selectionValues = async () => {
+        const selection = getSelectionAsRowsCols();
+        if (!selection) return;
+        const rows2D: string[][] = [];
+        try {
+            for (const row of selection.rows2D) {
+                const values: string[] = [];
+                for (const value of row) {
+                    const v = value instanceof DeferredCell ? rawCellValue(await value.read()) : value;
+                    values.push(v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+                }
+                rows2D.push(values);
+            }
+            return { rows2D, cols: selection.cols };
+        } catch {
+            toast.error(t('VTable.Display.LoadFailed'));
+        }
+    };
+    const copyValue = async (value: unknown) => {
+        try {
+            const v = value instanceof DeferredCell ? rawCellValue(await value.read()) : value;
+            await copyText(v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+        } catch {
+            toast.error(t('VTable.Display.LoadFailed'));
+        }
+    };
     const selectedRectBounds = useMemo(() => getSelectedRectBounds(selectedCells), [getSelectedRectBounds, selectedCells]);
     const copyTSV = async (withHeader = false) => {
-        const sel = getSelectionAsRowsCols();
+        const sel = await selectionValues();
         if (!sel) return;
         const { rows2D, cols } = sel;
         const lines = rows2D.map(r => r.join('\t'));
@@ -1157,8 +1181,8 @@ export default function VTable({
         }
         return s;
     }
-    function downloadSelectionAsCSV(includeHeader = true) {
-        const sel = getSelectionAsRowsCols();
+    async function downloadSelectionAsCSV(includeHeader = true) {
+        const sel = await selectionValues();
         if (!sel) return;
         const { rows2D, cols } = sel;
         const csvLines: string[] = [];
@@ -1323,19 +1347,7 @@ export default function VTable({
     const onRowIndexKeyDown = async (e: React.KeyboardEvent) => {
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c') {
             e.preventDefault();
-            if (selectedCellsRef.current.size > 0) await copySelectedCellsTSV();
-            else {
-                const indices = Array.from(selectedRowIdsRef.current).sort((a, b) => a - b);
-                const lines = indices
-                    .map(i => {
-                        const row = getDisplayRow(i)?.rowData ?? {};
-                        return Object.values(row)
-                            .map(v => (v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v)))
-                            .join('\t');
-                    })
-                    .join('\n');
-                await copyText(lines);
-            }
+            await copySelectedCellsTSV();
         }
     };
     const endDrag = useCallback(() => {
@@ -1417,7 +1429,7 @@ export default function VTable({
             if (selectedCellsRef.current.size > 1) await copySelectedCellsTSV();
             else {
                 const v = getDisplayRow(rowIndex)?.rowData?.[col];
-                await copyText(typeof v === 'object' ? JSON.stringify(v) : v == null ? '' : String(v));
+                await copyValue(v);
             }
         }
     };
@@ -1473,21 +1485,12 @@ export default function VTable({
             const cell = focusedCell ?? (selectedCells.size > 0 ? parseCK([...selectedCells][0]) : null);
             if (cell) {
                 const v = getDisplayRow(cell.row)?.rowData?.[cell.col];
-                await copyText(typeof v === 'object' ? JSON.stringify(v) : v == null ? '' : String(v));
+                await copyValue(v);
                 return;
             }
 
             if (selectedRowIds.size > 0) {
-                const indices = Array.from(selectedRowIds).sort((a, b) => a - b);
-                const lines = indices
-                    .map(i => {
-                        const row = getDisplayRow(i)?.rowData ?? {};
-                        return Object.values(row)
-                            .map(v => (v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v)))
-                            .join('\t');
-                    })
-                    .join('\n');
-                await copyText(lines);
+                await copySelectedCellsTSV();
             }
         }
     };
@@ -1554,12 +1557,17 @@ export default function VTable({
         externalOpen?.(true);
     };
     const applyQuickEqualsFilterForCell = useCallback(
-        (rowIndex: number, colName: string) => {
+        async (rowIndex: number, colName: string) => {
             const colMeta = (columnsRaw ?? []).find(c => c.name === colName);
-            const cellVal = getDisplayRow(rowIndex)?.rowData?.[colName];
-            setColumnFilter(buildEqualsFilterFromCell({ colName, colType: colMeta?.type, raw: cellVal }));
+            const value = getDisplayRow(rowIndex)?.rowData?.[colName];
+            try {
+                const raw = value instanceof DeferredCell ? rawCellValue(await value.read()) : value;
+                setColumnFilter(buildEqualsFilterFromCell({ colName, colType: colMeta?.type, raw }));
+            } catch {
+                toast.error(t('VTable.Display.LoadFailed'));
+            }
         },
-        [columnsRaw, getDisplayRow, setColumnFilter],
+        [columnsRaw, getDisplayRow, setColumnFilter, t],
     );
 
     const cellRenderer = ({ columnIndex, rowIndex, key, style }: GridCellProps) => {
@@ -1745,7 +1753,14 @@ export default function VTable({
                         setSelectedRowIds(editable ? new Set() : new Set([r]));
                     }
                 }}
-                title={cellEditState.readOnlyReason ?? (typeof cellValue === 'string' && cellValue.length > 256 ? undefined : formatTooltip(cellValue).slice(0, 256))}
+                title={
+                    cellEditState.readOnlyReason ??
+                    (cellValue instanceof DeferredCell
+                        ? t('VTable.Display.LoadValue')
+                        : typeof cellValue === 'string' && cellValue.length > 256
+                          ? undefined
+                          : formatTooltip(cellValue).slice(0, 256))
+                }
             >
                 {isRemoteRowLoading ? (
                     <span className="block h-3 w-20 max-w-[70%] rounded-sm bg-muted" />
@@ -1884,7 +1899,7 @@ export default function VTable({
                 visibleColumnRangeRef.current = { start: nextColumnStart, stop: nextColumnStop };
             }
             if (isRemote) {
-                requestRemoteRange(Math.max(0, nextStart - 30), Math.min(tableRowCount - 1, nextStop + 60));
+                requestRemoteRange(Math.max(0, nextStart - 30), Math.min(tableRowCount - 1, nextStop + 12));
             }
         },
         [isRemote, requestRemoteRange, tableRowCount],
@@ -1899,7 +1914,7 @@ export default function VTable({
             const start = renderedRows.length > 0 ? Math.min(...renderedRows) : visibleRowRangeRef.current.start;
             const stop = renderedRows.length > 0 ? Math.max(...renderedRows) : visibleRowRangeRef.current.stop;
             visibleRowRangeRef.current = { start, stop };
-            requestRemoteRange(Math.max(0, start - 30), Math.min(tableRowCount - 1, stop + 60));
+            requestRemoteRange(Math.max(0, start - 30), Math.min(tableRowCount - 1, stop + 12));
         }
     }, [isRemote, requestRemoteRange, tableRowCount]);
 
@@ -2300,7 +2315,11 @@ export default function VTable({
                             onSelect={async e => {
                                 e.stopPropagation();
                                 const row = getDisplayRow(contextCell.row)?.rowData ?? {};
-                                await copyText(JSON.stringify(row, null, 2));
+                                try {
+                                    await copyText(JSON.stringify(await resolveRow(row), null, 2));
+                                } catch {
+                                    toast.error(t('VTable.Display.LoadFailed'));
+                                }
                             }}
                         >
                             {t('VTable.Context.CopyRowAsJson')}

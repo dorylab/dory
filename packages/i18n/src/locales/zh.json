@@ -2278,6 +2278,10 @@
                 "Title": "显示为",
                 "auto": "自动识别",
                 "variant": "VARIANT",
+                "LoadValue": "加载原值",
+                "LoadingValue": "正在加载原值…",
+                "LoadFailed": "无法加载原值。",
+                "Retry": "重试",
                 "VariantPreview": "VARIANT → {type}",
                 "VariantHint": "按每个单元格的实际内容预览",
                 "Types": {

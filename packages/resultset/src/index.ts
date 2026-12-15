@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 
-import { writeDataStreamToArrowIpcFile, type DataStream } from '@dory/data-plane';
+export type { LargeResultCell, GridPreview } from '@dory/data-plane';
+import { largeCellAt, type LargeResultCell, writeDataStreamToArrowIpcFile, type DataStream } from '@dory/data-plane';
 
 export type ResultSetLogicalType = 'string' | 'number' | 'boolean' | 'date' | 'datetime' | 'json' | 'binary' | 'unknown';
 
@@ -51,7 +52,11 @@ export type ResultSetFileManifest = {
     parts?: ResultSetFilePartManifest[];
 };
 
+export const DEFERRED_CELL_BYTES = 64 * 1024;
+
 export type ResultSetManifest = {
+    largeCells?: LargeResultCell[];
+    fullyDeferredColumns?: string[];
     format: 'dory.resultset.v1' | 'dory.resultset.v2';
     artifactId: string;
     organizationId: string;
@@ -134,6 +139,8 @@ export type ResultSetDataWriterPart = {
 };
 
 export type ResultSetDataWriterResult = {
+    largeCells?: LargeResultCell[];
+    fullyDeferredColumns?: string[];
     format: 'parquet';
     rowCount: number;
     batchCount: number;
@@ -182,6 +189,35 @@ export async function configureResultSetDuckDb(connection: Pick<DuckDBConnection
     await connection.run(`SET threads = ${normalizeDuckDbThreads(env.DORY_RESULTSET_DUCKDB_THREADS)}`);
 }
 
+function indexLargeCells(source: DataStream, cells: LargeResultCell[], inlineColumns: Set<string>): DataStream {
+    return {
+        ...source,
+        close: () => source.close(),
+        async *batches() {
+            let ordinal = 0;
+            for await (const batch of source.batches()) {
+                batch.schema.fields.forEach((field, index) => {
+                    const type = field.type.toString();
+                    if (type !== 'Binary' && type !== 'Utf8') return;
+                    const data = batch.data.children[index]!;
+                    let inline = batch.numRows - data.nullCount;
+                    if (data.values.byteLength >= DEFERRED_CELL_BYTES) {
+                        for (let row = 0; row < batch.numRows; row++) {
+                            const cell = largeCellAt(batch, index, row, ordinal + row, DEFERRED_CELL_BYTES);
+                            if (!cell) continue;
+                            cells.push(cell);
+                            inline--;
+                        }
+                    }
+                    if (inline > 0) inlineColumns.add(field.name);
+                });
+                ordinal += batch.numRows;
+                yield batch;
+            }
+        },
+    };
+}
+
 export class ParquetResultSetDataWriter implements ResultSetDataWriter {
     async write(input: { artifactId: string; dataStream: DataStream; target: unknown }): Promise<ResultSetDataWriterResult | null> {
         const tempDir = await mkdtemp(path.join(os.tmpdir(), `dory-${safeFilePart(input.artifactId)}-`));
@@ -192,11 +228,20 @@ export class ParquetResultSetDataWriter implements ResultSetDataWriter {
 
         let keepTempDir = false;
         try {
-            const writeResult = await writeDataStreamToArrowIpcFile(input.dataStream, arrowPath);
+            const largeCells: LargeResultCell[] = [];
+            const inlineColumns = new Set<string>();
+            const writeResult = await writeDataStreamToArrowIpcFile(indexLargeCells(input.dataStream, largeCells, inlineColumns), arrowPath);
             if (!input.dataStream.schema.fields.length) return null;
 
             const { default: pl } = await import('nodejs-polars');
             await mkdir(dataDir, { recursive: true });
+            // Bound the average amount of media in a row group. A point
+            // lookup should not have to decompress a whole media-heavy part.
+            const mediaBytes = new Map<number, number>();
+            for (const cell of largeCells) {
+                const part = Math.floor(cell.ordinal / partRows);
+                mediaBytes.set(part, (mediaBytes.get(part) ?? 0) + cell.bytes);
+            }
             let byteSize = 0;
             const offsets = writeResult.rowCount === 0 ? [0] : Array.from({ length: Math.ceil(writeResult.rowCount / partRows) }, (_, index) => index * partRows);
             for (const offset of offsets) {
@@ -204,10 +249,12 @@ export class ParquetResultSetDataWriter implements ResultSetDataWriter {
                 const partName = `part-${String(parts.length).padStart(5, '0')}.parquet`;
                 const relativePath = path.posix.join('data', partName);
                 const outputPath = path.join(dataDir, partName);
+                const bytes = mediaBytes.get(parts.length);
+                const rowGroupSize = bytes ? Math.max(1, Math.floor((rowCount * (16 * 1024 * 1024)) / bytes)) : 128_000;
                 await pl
                     .scanIPC(arrowPath, { rechunk: false })
                     .slice(offset, rowCount)
-                    .sinkParquet(outputPath, { compression: 'zstd', rowGroupSize: Math.min(rowCount, 128_000), maintainOrder: true })
+                    .sinkParquet(outputPath, { compression: 'zstd', rowGroupSize: Math.min(rowCount, 128_000, rowGroupSize), maintainOrder: true })
                     .collect({ streaming: true });
                 const info = await stat(outputPath);
                 byteSize += info.size;
@@ -227,6 +274,8 @@ export class ParquetResultSetDataWriter implements ResultSetDataWriter {
                 batchCount: writeResult.batchCount,
                 byteSize,
                 parts,
+                largeCells,
+                fullyDeferredColumns: [...new Set(largeCells.map(cell => cell.column))].filter(name => !inlineColumns.has(name)),
                 cleanup: () => rm(tempDir, { recursive: true, force: true }).catch(() => undefined),
             };
         } finally {
@@ -261,24 +310,46 @@ function createLazyReadStream(filePath: string): Readable {
     return stream;
 }
 
+// A preview must be a contiguous prefix: the grid uses its length as the
+// starting offset of the next page. Keep the original for preview-only stores.
+export function lightPreview(preview: ResultSetPreview) {
+    const end = preview.rows.findIndex(row =>
+        Object.values(row).some(value =>
+            typeof value === 'string'
+                ? Buffer.byteLength(value) >= DEFERRED_CELL_BYTES
+                : value != null && typeof value === 'object' && Buffer.byteLength(JSON.stringify(value)) >= DEFERRED_CELL_BYTES,
+        ),
+    );
+    return end < 0 ? preview : { ...preview, rows: preview.rows.slice(0, end), previewRowCount: end, truncated: true };
+}
+
+export function indexPreview(manifest: ResultSetManifest, preview: ResultSetPreview, fullData: ResultSetDataWriterResult | null, storageLimitApplied: boolean) {
+    if (!fullData || storageLimitApplied) return;
+    manifest.largeCells = fullData.largeCells;
+    manifest.fullyDeferredColumns = fullData.fullyDeferredColumns;
+    Object.assign(preview, lightPreview(preview));
+    manifest.previewRowCount = preview.previewRowCount;
+}
+
 export function buildResultSetPreview(input: BuildResultSetPreviewInput): ResultSetPreview {
     const maxRows = input.maxRows ?? 200;
     const maxBytes = input.maxBytes ?? 2 * 1024 * 1024;
-    const normalizedRows = input.rows.map(row => normalizeRow(row));
+    let bytes = 2;
     const rows: Record<string, unknown>[] = [];
 
-    for (const row of normalizedRows.slice(0, maxRows)) {
-        const candidate = [...rows, row];
-        if (Buffer.byteLength(JSON.stringify(candidate), 'utf8') > maxBytes) break;
+    for (const raw of input.rows.slice(0, maxRows)) {
+        const row = normalizeRow(raw);
+        bytes += Buffer.byteLength(JSON.stringify(row)) + (rows.length ? 1 : 0);
+        if (bytes > maxBytes) break;
         rows.push(row);
     }
 
-    const totalRows = input.rowCount ?? normalizedRows.length;
+    const totalRows = input.rowCount ?? input.rows.length;
     return {
         columns: input.columns,
         rows,
-        truncated: rows.length < normalizedRows.length || (typeof totalRows === 'number' && rows.length < totalRows),
-        rowCount: input.rowCount ?? normalizedRows.length,
+        truncated: rows.length < input.rows.length || (typeof totalRows === 'number' && rows.length < totalRows),
+        rowCount: input.rowCount ?? input.rows.length,
         previewRowCount: rows.length,
     };
 }

@@ -7,7 +7,7 @@ import { AlertCircle, BarChart3, Download } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs';
 
-import { executeActionClient } from '@/lib/actions/client';
+import { readGridRows } from '@/lib/client/result-grid';
 import { VTableSearchBar } from '@/app/(app)/[organization]/[connectionId]/sql-console/components/result-table/components/TableSearchBar';
 import { InspectorPanel } from '@/app/(app)/[organization]/[connectionId]/sql-console/components/result-table/vtable/InspectorPanel';
 import { VTableFilters } from '@/app/(app)/[organization]/[connectionId]/sql-console/components/result-table/vtable/VTableFilters';
@@ -26,7 +26,6 @@ const VTable = dynamic(() => import('@/app/(app)/[organization]/[connectionId]/s
 });
 
 const DIRECTIONS = ['asc', 'desc'] as const;
-const REMOTE_PAGE_SIZE = 5000;
 const INITIAL_PAGE_SIZE = 200;
 const EMPTY_ROWS: Array<{ rowData: Record<string, unknown> }> = [];
 const NOOP_STATS = () => undefined;
@@ -119,8 +118,7 @@ export function ArtifactResultTable({
     const initialQuery = useQuery({
         queryKey: ['artifact-result-rows', resultSetId, operationKey],
         queryFn: ({ signal }) =>
-            executeActionClient<RowsOutput>(
-                'resultSet.rows.read',
+            readGridRows<RowsOutput>(
                 {
                     resultSetId,
                     offset: 0,
@@ -143,10 +141,10 @@ export function ArtifactResultTable({
             cacheKey: `${resultSetId}:${operationKey}`,
             sourceId: resultSetId,
             rowCount: effectiveRowCount,
-            pageSize: REMOTE_PAGE_SIZE,
+            pageSize: INITIAL_PAGE_SIZE,
             initialRows,
             getRows: async (offset, limit, signal) => {
-                const output = await executeActionClient<RowsOutput>('resultSet.rows.read', { resultSetId, offset, limit, ...operations }, signal ? { signal } : undefined);
+                const output = await readGridRows<RowsOutput>({ resultSetId, offset, limit, ...operations }, signal ? { signal } : undefined);
                 setRemoteError(null);
                 return {
                     ready: output.dataAvailability === 'full',
@@ -212,9 +210,7 @@ export function ArtifactResultTable({
                 </div>
             </div>
             <div ref={setInspectorContainer} className="relative min-h-0 flex-1">
-                {initialQuery.isLoading ? (
-                    <DelayedLoader className="absolute inset-0 z-20 bg-card" label={t('LoadingRows')} />
-                ) : null}
+                {initialQuery.isLoading ? <DelayedLoader className="absolute inset-0 z-20 bg-card" label={t('LoadingRows')} /> : null}
                 {initialQuery.isError || remoteError ? (
                     <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-card px-6 text-center text-sm text-muted-foreground">
                         <AlertCircle className="h-5 w-5" />

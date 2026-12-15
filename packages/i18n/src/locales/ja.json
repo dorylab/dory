@@ -2274,6 +2274,10 @@
                 "Title": "表示形式",
                 "auto": "自動",
                 "variant": "VARIANT",
+                "LoadValue": "値を読み込む",
+                "LoadingValue": "値を読み込み中…",
+                "LoadFailed": "値を読み込めませんでした。",
+                "Retry": "再試行",
                 "VariantPreview": "VARIANT → {type}",
                 "VariantHint": "セルごとに値に応じたプレビューを表示します",
                 "Types": {

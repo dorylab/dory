@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Download } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
+import { readGridRows } from '@/lib/client/result-grid';
 import { executeActionClient } from '@/lib/actions/client';
 import { getPreviewColumnNames } from '@/lib/agent-runs/report';
 import type { ArtifactDetail } from '@/lib/artifacts/types';
@@ -48,10 +49,9 @@ export function AgentArtifactPreview({ artifactId, page, onPageChange }: { artif
     const rows = useQuery({
         queryKey: ['agent-artifact-preview-rows', organizationId, artifactId, resultSetId, page],
         enabled: Boolean(resultSetId && artifact?.status === 'ready'),
-        queryFn: ({ signal }) => executeActionClient<RowsOutput>('resultSet.rows.read', { resultSetId, offset: page * PAGE_SIZE, limit: PAGE_SIZE }, { organizationId, signal }),
+        queryFn: ({ signal }) => readGridRows<RowsOutput>({ resultSetId, offset: page * PAGE_SIZE, limit: PAGE_SIZE }, { organizationId, signal }),
     });
-    if (detail.isPending)
-        return <DelayedLoader className="p-5" label={t('Loading')} />;
+    if (detail.isPending) return <DelayedLoader className="p-5" label={t('Loading')} />;
     if (detail.isError)
         return (
             <div role="alert" className="space-y-3 p-5">

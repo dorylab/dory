@@ -172,7 +172,11 @@ async function prepareResult(connection: DuckDBConnection, sql: string, params: 
 export async function openDuckDbConnection(config: BaseConfig): Promise<DuckDbConnectionHandle> {
     const resolved = resolveDuckDbDatabasePath(config);
     const options = resolveDuckDbInstanceOptions(config);
-    const instance = resolved.mode === 'motherduck' ? await DuckDBInstance.create(resolved.path, options) : await DuckDBInstance.fromCache(resolved.path, options);
+    // Independent read-only handles can reopen while an earlier connection
+    // closes without waiting on DuckDB's shared instance cache. Writers still
+    // need a single shared instance for a given file.
+    const independent = resolved.mode === 'motherduck' || String(options?.access_mode).toUpperCase() === 'READ_ONLY';
+    const instance = independent ? await DuckDBInstance.create(resolved.path, options) : await DuckDBInstance.fromCache(resolved.path, options);
     const connection = await instance.connect();
 
     return {

@@ -1,7 +1,7 @@
 import { chartTimeBucketWidth, MAX_TIME_BUCKETS } from '@dory/shared/utils/chart-time-buckets';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -25,6 +25,11 @@ import {
     workQueryResultSets,
 } from '@dory/database/postgres/schemas';
 import {
+    DEFERRED_CELL_BYTES,
+    type LargeResultCell,
+    type GridPreview,
+    indexPreview,
+    lightPreview,
     buildResultSetPreview,
     configureResultSetDuckDb,
     createDefaultResultSetDataWriter,
@@ -113,6 +118,7 @@ export type PersistQueryResultSetOutput = {
     queryRunId: string;
     artifactRef: ResultSetArtifactRef;
     dataAvailability: ResultSetDataAvailability;
+    gridPreview?: GridPreview;
     previewRows: Record<string, unknown>[];
     previewRowCount: number;
     rowCount: number;
@@ -150,6 +156,7 @@ export type PersistDerivedResultSetOutput = Omit<PersistQueryResultSetOutput, 'e
 };
 
 export type ReadResultRowsOutput = {
+    deferredCells?: (LargeResultCell & { row: number })[];
     resultSetId: string;
     rows: Record<string, unknown>[];
     offset: number;
@@ -181,6 +188,7 @@ export type ResultSetSearch = {
 };
 
 export type ResultSetQueryOperations = {
+    deferLargeCells?: boolean;
     userId?: string;
     chatId?: string | null;
     sorts?: ResultSetSort[];
@@ -677,6 +685,7 @@ function makeRowPageCacheKey(params: {
 function cloneReadRowsOutput(output: ReadResultRowsOutput): ReadResultRowsOutput {
     return {
         ...output,
+        deferredCells: output.deferredCells?.map(cell => ({ ...cell })),
         rows: output.rows.map(row => ({ ...row })),
         columns: output.columns.map(column => ({ ...column })),
     };
@@ -791,16 +800,100 @@ function rowsBySchema(rows: unknown[][], columns: ResultSetColumn[]) {
     });
 }
 
+async function readGridPage(
+    connection: import('@duckdb/node-api').DuckDBConnection,
+    fromSql: string,
+    query: QueryClause,
+    columns: ResultSetColumn[],
+    manifest: ResultSetManifest,
+    offset: number,
+    limit: number,
+) {
+    // Number before filtering/sorting. DuckDB can prune wholly deferred columns
+    // unless an operation explicitly needs their original values.
+    let alias = '__dory_ordinal';
+    while (columns.some(column => column.name.toLowerCase() === alias)) alias += '_';
+    const byColumn = new Map<string, Map<number, LargeResultCell>>();
+    for (const cell of manifest.largeCells ?? []) {
+        let map = byColumn.get(cell.column);
+        if (!map) {
+            map = new Map();
+            byColumn.set(cell.column, map);
+        }
+        map.set(cell.ordinal, cell);
+    }
+    const projection = columns.map(column => {
+        const name = quoteIdentifier(column.name);
+        const indexed = byColumn.get(column.name);
+        if (!indexed) return name;
+        if (manifest.fullyDeferredColumns?.includes(column.name) || indexed.size === manifest.files.data?.rowCount) return 'NULL AS ' + name;
+        const size = indexed.values().next().value?.binary ? 'octet_length(' + name + ')' : 'strlen(' + name + ')';
+        return 'CASE WHEN ' + size + ' < ' + DEFERRED_CELL_BYTES + ' THEN ' + name + ' END AS ' + name;
+    });
+    const order = query.orderSql ? query.orderSql + ', ' + alias : '';
+    const window = ' LIMIT ' + limit + ' OFFSET ' + offset;
+    const sql = query.hasOperations
+        ? `SELECT ${[...projection, alias].join(', ')} FROM (SELECT * FROM (SELECT *, row_number() OVER () - 1 AS ${alias}${fromSql})${query.whereSql}${order}${window})`
+        : `SELECT ${projection.join(', ')}${fromSql}${window}`;
+    const reader = await connection.runAndReadAll(sql, query.params as any);
+    const { duckDbResultValue } = await import('@dory/data-plane/duckdb');
+    const values = reader.convertRows(duckDbResultValue);
+    const deferredCells: NonNullable<ReadResultRowsOutput['deferredCells']> = [];
+    values.forEach((record, row) => {
+        const ordinal = query.hasOperations ? Number(record.pop()) : offset + row;
+        columns.forEach(({ name }, index) => {
+            let cell = byColumn.get(name)?.get(ordinal);
+            // Older artifacts lack the index. Suppress large values before
+            // Arrow/base64 serialization, without rewriting the artifact.
+            const value = record[index];
+            if (!manifest.largeCells && (typeof value === 'string' || value instanceof Uint8Array)) {
+                const bytes = Buffer.byteLength(value);
+                if (bytes >= DEFERRED_CELL_BYTES)
+                    cell = {
+                        ordinal,
+                        column: name,
+                        bytes,
+                        binary: typeof value !== 'string',
+                        prefix: typeof value === 'string' ? value.slice(0, 96) : Buffer.from(value.subarray(0, 36)).toString('base64'),
+                    };
+            }
+            if (cell) {
+                record[index] = null;
+                deferredCells.push({ ...cell, row });
+            }
+        });
+    });
+    return { rows: await serializePageValues(values, columns), deferredCells };
+}
+
 async function serializeResultRows(reader: import('@duckdb/node-api').DuckDBResultReader, columns: ResultSetColumn[]) {
     const { duckDbResultValue } = await import('@dory/data-plane/duckdb');
-    const rows = reader.convertRows(duckDbResultValue);
+    return serializePageValues(reader.convertRows(duckDbResultValue), columns);
+}
+
+async function serializePageValues(rows: unknown[][], columns: ResultSetColumn[]) {
+    // BLOBs are already bytes. Avoid building and copying another Arrow
+    // vector for every thumbnail just to turn it back into bytes.
+    const blobs: Array<{ row: number; name: string; bytes: Uint8Array }> = [];
+    rows.forEach((values, row) => {
+        values.forEach((value, index) => {
+            if (value instanceof Uint8Array && columns[index]) {
+                blobs.push({ row, name: columns[index].name, bytes: value });
+                values[index] = null;
+            }
+        });
+    });
     const stream = rowDataStream({
         columns: dataColumnsForResultRows(rows, columns),
         rows,
         rowCount: rows.length,
         metadata: { source: 'result-set-page' },
     });
-    return (await collectSerializableDataPage(stream, rows.length)).rows;
+    const page = await collectSerializableDataPage(stream, rows.length);
+    for (const { row, name, bytes } of blobs) {
+        page.rows[row]![name] = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
+    }
+    return page.rows;
 }
 
 function normalizeReadValue(value: unknown, column: ResultSetColumn | undefined) {
@@ -894,9 +987,10 @@ export class PostgresResultSetsRepository {
         });
         manifest.batchCount = fullData?.batchCount ?? (rows.length ? 1 : 0);
         const maxStorageBytes = await this.getMaxStorageBytes(input.organizationId);
-        const previewByteSizeEstimate = schemaIpc.byteLength + Buffer.byteLength(JSON.stringify(preview), 'utf8');
+        const previewByteSizeEstimate = schemaIpc.byteLength + Buffer.byteLength(JSON.stringify(lightPreview(preview)), 'utf8');
         const fullDataByteSize = fullData?.byteSize ?? fullData?.parts.reduce((total, part) => total + (part.byteSize ?? 0), 0) ?? 0;
         const storageLimitApplied = Boolean(fullData && fullDataByteSize + previewByteSizeEstimate > maxStorageBytes);
+        indexPreview(manifest, preview, fullData, storageLimitApplied);
         const { ref, manifest: persistedManifest } = await this.artifacts.resultSets
             .putResultSet({
                 organizationId: input.organizationId,
@@ -1098,10 +1192,11 @@ export class PostgresResultSetsRepository {
         });
         manifest.batchCount = fullData?.batchCount ?? (rows.length ? 1 : 0);
         const maxStorageBytes = await this.getMaxStorageBytes(input.organizationId);
-        const previewByteSizeEstimate = schemaIpc.byteLength + Buffer.byteLength(JSON.stringify(preview), 'utf8');
+        const previewByteSizeEstimate = schemaIpc.byteLength + Buffer.byteLength(JSON.stringify(lightPreview(preview)), 'utf8');
         const fullDataByteSize = fullData?.byteSize ?? fullData?.parts.reduce((total, part) => total + (part.byteSize ?? 0), 0) ?? 0;
         const storageLimitApplied = Boolean(fullData && fullDataByteSize + previewByteSizeEstimate > maxStorageBytes);
 
+        indexPreview(manifest, preview, fullData, storageLimitApplied);
         const { ref, manifest: persistedManifest } = await this.artifacts.resultSets
             .putResultSet({
                 organizationId: input.organizationId,
@@ -1254,7 +1349,7 @@ export class PostgresResultSetsRepository {
         const now = new Date();
         const expiresAt = addDays(now, await this.getRetentionDays(input.organizationId));
         const maxPreviewRows = input.previewRows ?? DEFAULT_PREVIEW_ROWS;
-        const prefetched = await prefetchSerializableDataStream(input.dataStream, maxPreviewRows);
+        const prefetched = await prefetchSerializableDataStream(input.dataStream, maxPreviewRows, 2 * 1024 * 1024 - 1, { threshold: DEFERRED_CELL_BYTES, rows: 64 });
         const previewRows = prefetched.page.rows;
         const columns = explicitColumns.length ? explicitColumns : inferResultSetColumns(previewRows);
         const initialRowCount = getNumber(resultSet.rowCount) ?? input.dataStream.rowCount ?? (prefetched.page.truncated ? null : previewRows.length);
@@ -1267,6 +1362,7 @@ export class PostgresResultSetsRepository {
         const limited = getBoolean(resultSet.limited);
         const previewStatus = status === 'success' ? 'running' : status;
         const previewAt = new Date();
+        const pendingPreview = lightPreview(preview);
         const previewManifestInput: ResultSetManifest = {
             format: 'dory.resultset.v2',
             artifactId,
@@ -1305,7 +1401,7 @@ export class PostgresResultSetsRepository {
             schema: columns,
             batchCount: prefetched.prefetchedBatchCount,
             rowCount: initialRowCount,
-            previewRowCount: preview.previewRowCount,
+            previewRowCount: pendingPreview.previewRowCount,
             limited,
             limit: getNumber(resultSet.limit),
             files: {},
@@ -1320,7 +1416,7 @@ export class PostgresResultSetsRepository {
             artifactId,
             manifest: previewManifestInput,
             schema: schemaIpc,
-            preview: previewRows.length || previewStatus === 'running' || previewStatus === 'success' ? preview : null,
+            preview: previewRows.length || previewStatus === 'running' || previewStatus === 'success' ? pendingPreview : null,
             dataParts: null,
         });
 
@@ -1364,7 +1460,7 @@ export class PostgresResultSetsRepository {
                 kind: 'sql-result-set',
                 status: previewStatus,
                 rowCount: initialRowCount,
-                previewRowCount: preview.previewRowCount,
+                previewRowCount: pendingPreview.previewRowCount,
                 limited,
                 limit: getNumber(resultSet.limit),
                 schemaJson: columns,
@@ -1420,9 +1516,10 @@ export class PostgresResultSetsRepository {
             queryRunId,
             artifactRef: previewRef,
             dataAvailability: previewDataAvailability,
-            previewRows: preview.rows,
-            previewRowCount: preview.previewRowCount,
-            rowCount: initialRowCount ?? previewRows.length,
+            gridPreview: prefetched.gridPreview,
+            previewRows: pendingPreview.rows,
+            previewRowCount: pendingPreview.previewRowCount,
+            rowCount: initialRowCount ?? prefetched.gridPreview?.rows.length ?? previewRows.length,
             schema: columns,
             byteSize: previewManifest.byteSize ?? 0,
             artifactStore: previewRef.store,
@@ -1451,7 +1548,7 @@ export class PostgresResultSetsRepository {
             streamReadError = error;
         }
         const maxStorageBytes = await this.getMaxStorageBytes(input.organizationId);
-        const previewByteSizeEstimate = schemaIpc.byteLength + Buffer.byteLength(JSON.stringify(preview), 'utf8');
+        const previewByteSizeEstimate = schemaIpc.byteLength + Buffer.byteLength(JSON.stringify(lightPreview(preview)), 'utf8');
         const fullDataByteSize = fullData?.byteSize ?? fullData?.parts.reduce((total, part) => total + (part.byteSize ?? 0), 0) ?? 0;
         const storageLimitApplied = Boolean(fullData && fullDataByteSize + previewByteSizeEstimate > maxStorageBytes);
         const completedAt = new Date();
@@ -1534,6 +1631,11 @@ export class PostgresResultSetsRepository {
             updatedAt: completedAt.toISOString(),
         };
 
+        if ((!fullData || storageLimitApplied) && prefetched.page.truncated) {
+            Object.assign(preview, buildResultSetPreview({ columns, rows: prefetched.fallbackRows(), rowCount, maxRows: maxPreviewRows }));
+            manifest.previewRowCount = preview.previewRowCount;
+        }
+        indexPreview(manifest, preview, fullData, storageLimitApplied);
         let latestRef = previewRef;
         let latestManifest = previewManifest;
         try {
@@ -1596,6 +1698,7 @@ export class PostgresResultSetsRepository {
                 queryRunId,
                 artifactRef: ref,
                 dataAvailability,
+                gridPreview: dataAvailability === 'full' ? prefetched.gridPreview : undefined,
                 previewRows: preview.rows,
                 previewRowCount: preview.previewRowCount,
                 rowCount,
@@ -2069,6 +2172,7 @@ export class PostgresResultSetsRepository {
             manifestUpdatedAt: manifest.updatedAt,
             rowCount: manifest.rowCount ?? record.rowCount ?? null,
             operations: {
+                deferLargeCells: params.deferLargeCells,
                 sorts: params.sorts,
                 filters: params.filters,
                 search: params.search,
@@ -2099,26 +2203,82 @@ export class PostgresResultSetsRepository {
         const query = buildResultSetQueryClause(columns, params);
         const unfilteredRowCount = manifest.rowCount ?? record.rowCount ?? null;
 
-        const output = await this.withDuckDbResultSetData(params.organizationId, params.resultSetId, async ({ connection, parquetPath }) => {
-            const fromSql = ` FROM read_parquet(${quoteLiteral(parquetPath)})`;
-            const countSql = query.whereSql ? `SELECT COUNT(*)${fromSql}${query.whereSql}` : null;
-            const filteredCount =
-                countSql != null ? Number(((await connection.runAndReadAll(countSql, query.params as any)).getRowsJson() as unknown[][])[0]?.[0] ?? 0) : unfilteredRowCount;
-            const reader = await connection.runAndReadAll(`SELECT *${fromSql}${query.whereSql}${query.orderSql} LIMIT ${limit} OFFSET ${offset}`, query.params as any);
-            const rows = await serializeResultRows(reader, columns);
-            return {
-                resultSetId: params.resultSetId,
-                rows,
-                offset,
-                limit,
-                rowCount: filteredCount,
-                unfilteredRowCount,
-                columns,
-                dataAvailability,
-            };
-        });
+        const output = await this.withDuckDbResultSetData(
+            params.organizationId,
+            params.resultSetId,
+            async ({ connection, parquetPath }) => {
+                const fromSql = ` FROM read_parquet(${quoteLiteral(parquetPath)})`;
+                const countSql = query.whereSql ? `SELECT COUNT(*)${fromSql}${query.whereSql}` : null;
+                const filteredCount =
+                    countSql != null ? Number(((await connection.runAndReadAll(countSql, query.params as any)).getRowsJson() as unknown[][])[0]?.[0] ?? 0) : unfilteredRowCount;
+                const page =
+                    params.deferLargeCells && manifest.largeCells?.length !== 0
+                        ? await readGridPage(connection, fromSql, query, columns, manifest, offset, limit)
+                        : {
+                              rows: await serializeResultRows(
+                                  await connection.runAndReadAll(`SELECT *${fromSql}${query.whereSql}${query.orderSql} LIMIT ${limit} OFFSET ${offset}`, query.params as any),
+                                  columns,
+                              ),
+                          };
+                return {
+                    resultSetId: params.resultSetId,
+                    ...page,
+                    offset,
+                    limit,
+                    rowCount: filteredCount,
+                    unfilteredRowCount,
+                    columns,
+                    dataAvailability,
+                };
+            },
+            { artifactRef, manifest },
+        );
         setCachedRowPage(cacheKey, output);
         return output;
+    }
+
+    async readCell(params: { organizationId: string; userId: string; resultSetId: string; ordinal: number; column: string }) {
+        this.assertInited();
+        const { organizationId, resultSetId, ordinal, column } = params;
+        const record = await this.getRecord(organizationId, resultSetId);
+        if (!canReadAttachmentSource(record.attachmentSource, params.userId)) throw new DatabaseError('Private attachment result unavailable.', 403);
+        const manifest = await this.artifacts.resultSets.readManifest(record.artifactRefJson as ResultSetArtifactRef);
+        const data = manifest.files.data;
+        if (
+            !Number.isSafeInteger(ordinal) ||
+            ordinal < 0 ||
+            !data ||
+            !manifest.schema.some(field => field.name === column) ||
+            (manifest.largeCells && !manifest.largeCells.some(cell => cell.ordinal === ordinal && cell.column === column))
+        )
+            return null;
+        let offset = ordinal;
+        let partPath: string | undefined;
+        if (data.parts?.every(part => part.rowCount != null)) {
+            for (const part of data.parts) {
+                if (offset < part.rowCount!) {
+                    partPath = part.path;
+                    break;
+                }
+                offset -= part.rowCount!;
+            }
+            if (!partPath) return null;
+        }
+        return this.withDuckDbResultSetData(
+            organizationId,
+            resultSetId,
+            async ({ connection, parquetPath }) => {
+                const useRowNumber = partPath && !manifest.schema.some(field => field.name.toLowerCase() === 'file_row_number');
+                const sql = useRowNumber
+                    ? `SELECT ${quoteIdentifier(column)} FROM read_parquet(${quoteLiteral(parquetPath)}, file_row_number = true) WHERE file_row_number = ${offset} LIMIT 1`
+                    : `SELECT ${quoteIdentifier(column)} FROM read_parquet(${quoteLiteral(parquetPath)}) LIMIT 1 OFFSET ${offset}`;
+                const { duckDbResultValue } = await import('@dory/data-plane/duckdb');
+                const value = (await connection.runAndReadAll(sql)).convertRows(duckDbResultValue)[0]?.[0];
+                if (typeof value === 'string') return Buffer.from(value);
+                return value instanceof Uint8Array ? Buffer.from(value.buffer, value.byteOffset, value.byteLength) : null;
+            },
+            { artifactRef: record.artifactRefJson as ResultSetArtifactRef, manifest, partPath },
+        );
     }
 
     async createExport(
@@ -2691,25 +2851,40 @@ export class PostgresResultSetsRepository {
         organizationId: string,
         resultSetId: string,
         fn: (ctx: { connection: any; parquetPath: string; tempDir: string }) => Promise<T>,
+        snapshot?: { artifactRef: ResultSetArtifactRef; manifest: ResultSetManifest; partPath?: string },
     ): Promise<T> {
         const tempDir = await mkdtemp(path.join(os.tmpdir(), `dory-resultset-${resultSetId}-`));
         const dataDir = path.join(/* turbopackIgnore: true */ tempDir, 'data');
         const parquetPath = path.join(dataDir, '*.parquet');
         let instance: any = null;
         try {
-            const record = await this.getRecord(organizationId, resultSetId);
-            const artifactRef = record.artifactRefJson as ResultSetArtifactRef;
-            const manifest = await this.artifacts.resultSets.readManifest(artifactRef);
-            const dataParts = await this.artifacts.resultSets.openDataParts(artifactRef, manifest);
-            if (!dataParts.length) throw new DatabaseError('Result set data is unavailable', 404);
-            for (const part of dataParts) {
+            const artifactRef = snapshot?.artifactRef ?? ((await this.getRecord(organizationId, resultSetId)).artifactRefJson as ResultSetArtifactRef);
+            const manifest = snapshot?.manifest ?? (await this.artifacts.resultSets.readManifest(artifactRef));
+            const partPath = snapshot?.partPath;
+            const data = manifest.files.data;
+            const parts = data?.parts?.filter(part => !partPath || part.path === partPath);
+            if (!data || !parts?.length) throw new DatabaseError('Result set data is unavailable', 404);
+            for (const part of parts) {
                 const localPath = localDataPartPath(tempDir, part.path);
                 await mkdir(path.dirname(localPath), { recursive: true });
-                await pipeline(part.stream, createWriteStream(localPath, { mode: 0o600 }));
+                // Hard links let DuckDB skip unprojected bytes on local stores.
+                // Remote stores and cross-device temp directories use staging.
+                const source = this.artifacts.resultSets.localDataPartPath?.(artifactRef, part.path);
+                if (
+                    source &&
+                    (await link(source, localPath).then(
+                        () => true,
+                        () => false,
+                    ))
+                )
+                    continue;
+                const [opened] = await this.artifacts.resultSets.openDataParts(artifactRef, { ...manifest, files: { ...manifest.files, data: { ...data, parts: [part] } } });
+                if (!opened) throw new DatabaseError('Result set data is unavailable', 404);
+                await pipeline(opened.stream, createWriteStream(localPath, { mode: 0o600 }));
             }
 
             const { DuckDBInstance } = await import('@duckdb/node-api');
-            instance = await DuckDBInstance.create(path.join(tempDir, 'reader.duckdb'));
+            instance = await DuckDBInstance.create(snapshot ? ':memory:' : path.join(tempDir, 'reader.duckdb'));
             const connection = await instance.connect();
             try {
                 await configureResultSetDuckDb(connection, path.join(tempDir, 'duckdb-tmp'));

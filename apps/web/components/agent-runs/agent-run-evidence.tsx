@@ -8,6 +8,8 @@ import { useTranslations } from 'next-intl';
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { AgentRunVerifiedQueryButton } from '@/components/knowledge/agent-run-verified-query-button';
+import { readGridRows, hasDeferredCells } from '@/lib/client/result-grid';
+import { DeferredPreviewGrid } from '@/components/sql-workspace/deferred-preview-grid';
 import { executeActionClient } from '@/lib/actions/client';
 import { formatPreviewValue, getPreviewColumnNames } from '@/lib/agent-runs/report';
 import type { ArtifactDetail } from '@/lib/artifacts/types';
@@ -35,7 +37,7 @@ export function AgentRunEvidence({ artifact, organization, workId }: { artifact:
     const previewQuery = useQuery({
         queryKey: ['agent-run-evidence-rows', organizationId, resultSetId, PREVIEW_LIMIT],
         enabled: Boolean(resultSetId && artifact.type === 'result_set'),
-        queryFn: ({ signal }) => executeActionClient<PreviewRows>('resultSet.rows.read', { resultSetId, offset: 0, limit: PREVIEW_LIMIT }, { organizationId, signal }),
+        queryFn: ({ signal }) => readGridRows<PreviewRows>({ resultSetId, offset: 0, limit: PREVIEW_LIMIT }, { organizationId, signal }),
     });
     const preview = previewQuery.data;
     const columns = getPreviewColumnNames(preview?.columns ?? detail?.resultSet?.columns ?? [], preview?.rows ?? []);
@@ -73,38 +75,42 @@ export function AgentRunEvidence({ artifact, organization, workId }: { artifact:
                 ) : (
                     <div className="space-y-2">
                         <div className="overflow-hidden rounded-md border">
-                            <Table>
-                                <TableHeader className="bg-muted/40">
-                                    <TableRow>
-                                        {columns.map(column => (
-                                            <TableHead key={column} scope="col" className="whitespace-nowrap">
-                                                {column}
-                                            </TableHead>
-                                        ))}
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {preview.rows.map((row, index) => (
-                                        <TableRow key={index}>
-                                            {columns.map(column => {
-                                                const value = formatPreviewValue(row[column]);
-                                                return (
-                                                    <TableCell key={column} className="max-w-72 truncate tabular-nums" title={value}>
-                                                        {value}
-                                                    </TableCell>
-                                                );
-                                            })}
-                                        </TableRow>
-                                    ))}
-                                    {!preview.rows.length ? (
+                            {hasDeferredCells(preview.rows) ? (
+                                <DeferredPreviewGrid rows={preview.rows} columns={columns} />
+                            ) : (
+                                <Table>
+                                    <TableHeader className="bg-muted/40">
                                         <TableRow>
-                                            <TableCell colSpan={Math.max(columns.length, 1)} className="h-20 text-center text-muted-foreground">
-                                                {t('Report.NoRows')}
-                                            </TableCell>
+                                            {columns.map(column => (
+                                                <TableHead key={column} scope="col" className="whitespace-nowrap">
+                                                    {column}
+                                                </TableHead>
+                                            ))}
                                         </TableRow>
-                                    ) : null}
-                                </TableBody>
-                            </Table>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {preview.rows.map((row, index) => (
+                                            <TableRow key={index}>
+                                                {columns.map(column => {
+                                                    const value = formatPreviewValue(row[column]);
+                                                    return (
+                                                        <TableCell key={column} className="max-w-72 truncate tabular-nums" title={value}>
+                                                            {value}
+                                                        </TableCell>
+                                                    );
+                                                })}
+                                            </TableRow>
+                                        ))}
+                                        {!preview.rows.length ? (
+                                            <TableRow>
+                                                <TableCell colSpan={Math.max(columns.length, 1)} className="h-20 text-center text-muted-foreground">
+                                                    {t('Report.NoRows')}
+                                                </TableCell>
+                                            </TableRow>
+                                        ) : null}
+                                    </TableBody>
+                                </Table>
+                            )}
                         </div>
                         <p className="text-xs leading-5 text-muted-foreground">
                             {preview.dataAvailability !== 'full'

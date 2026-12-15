@@ -316,3 +316,123 @@ test('VARIANT labels follow the UI language while native types, field names and 
         await action('tab.delete', { connectionId, tabId });
     }
 });
+
+test('large Parquet cells load only after user interaction in SQL and artifacts', async ({ page }) => {
+    test.setTimeout(180000);
+    await page.setViewportSize({ width: 1700, height: 940 });
+    const { action, connections } = await demoWorkspace(page);
+    const connectionId = connections.find((entry: { connection: { type: string } }) => entry.connection.type === 'duckdb').connection.id;
+    const content =
+        "SELECT 42 AS id, from_hex(repeat('00FF42', 100000)) AS payload, repeat('lazy-text', 12000) AS notes, photo || from_hex(repeat('00', 70000)) AS picture FROM multimodal_samples LIMIT 1;";
+    const { tabId } = await action('tab.create', { connectionId, content });
+    const requests: string[] = [];
+    page.on('request', request => {
+        if (request.url().includes('/api/result-set-cell?')) requests.push(new URL(request.url()).searchParams.get('column')!);
+    });
+    const getResultId = await captureResultId(page);
+    try {
+        await page.addInitScript(({ connectionId, tabId }) => localStorage.setItem('sqlconsole:activeTabId:' + connectionId, tabId), { connectionId, tabId });
+        await page.goto('/');
+        const org = new URL(page.url()).pathname.split('/')[1];
+        await page.goto('/' + org + '/' + connectionId + '/sql-console');
+        const stream = page.waitForResponse(response => response.url().endsWith('/api/sql-console/query/stream'));
+        await page.getByTestId('run-query').click();
+        expect((await (await stream).text()).length).toBeLessThan(50000);
+        const grid = page.getByTestId('vtable-surface').filter({ visible: true });
+        const payload = grid.locator('[data-cell="0@@payload"] [data-renderer="deferred"]');
+        const inspector = page.getByTestId('cell-inspector-panel');
+        await expect(payload).toBeVisible({ timeout: 35000 });
+        const picture = grid.locator('[data-cell="0@@picture"] [data-renderer="deferred"]');
+        await expect(picture).toContainText('PNG');
+        await expect(picture.locator('img')).toHaveCount(0);
+        expect(requests).toEqual([]);
+        await payload.getByRole('button').click();
+        await expect(inspector).toContainText('00 ff 42', { timeout: 20000 });
+        expect(requests).toEqual(['payload']);
+        await inspector.getByRole('button', { name: 'Close', exact: true }).click();
+        await picture.getByRole('button').click();
+        await expect(inspector.locator('img')).toBeVisible();
+        await expect.poll(() => inspector.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+        await page.goto('/' + org + '/artifacts/artifact_' + getResultId());
+        await expect(payload).toBeVisible({ timeout: 30000 });
+        expect(requests).toEqual(['payload', 'picture']);
+        const download = page.waitForEvent('download');
+        await payload.getByRole('link').click();
+        const bytes = await readFile(await (await download).path());
+        expect(bytes.equals(Buffer.from('00FF42'.repeat(100000), 'hex'))).toBe(true);
+        await page.route('**/api/result-set-cell?**column=notes**', route => route.fulfill({ status: 503 }), { times: 1 });
+        const beforeNotes = requests.length;
+        await grid.locator('[data-cell="0@@notes"] button').click();
+        await inspector.getByRole('button', { name: 'Retry' }).click();
+        await expect(inspector).toContainText('lazy-textlazy-text');
+        expect(requests.slice(beforeNotes)).toEqual(['notes', 'notes']);
+    } finally {
+        await action('tab.delete', { connectionId, tabId });
+    }
+});
+
+test('all twelve sample rows arrive in the first stream preview without a second page read', async ({ page }) => {
+    test.setTimeout(180000);
+    await page.setViewportSize({ width: 1780, height: 1380 });
+    const { action, connections } = await demoWorkspace(page);
+    const connectionId = connections.find((entry: { connection: { type: string } }) => entry.connection.type === 'duckdb').connection.id;
+    const content = await readFile('docs/examples/lazy-parquet-cells.sql', 'utf8');
+    const { tabId } = await action('tab.create', { connectionId, content });
+    const reads: string[] = [];
+    page.on('request', request => {
+        if (request.url().includes('/api/result-set-cell?')) reads.push('cell');
+        if (request.url().endsWith('/api/actions/execute') && request.postDataJSON()?.actionId === 'resultSet.rows.read') reads.push('page');
+    });
+    try {
+        await page.addInitScript(({ connectionId, tabId }) => localStorage.setItem('sqlconsole:activeTabId:' + connectionId, tabId), { connectionId, tabId });
+        await page.goto('/');
+        const org = new URL(page.url()).pathname.split('/')[1];
+        await page.goto('/' + org + '/' + connectionId + '/sql-console');
+        // Hold back the final result event so the test cannot accidentally
+        // pass by rendering a second page after the artifact is complete.
+        await page.evaluate(() => {
+            const original = window.fetch;
+            window.fetch = async (...args) => {
+                const response = await original(...args);
+                if (!response.url.endsWith('/api/sql-console/query/stream')) return response;
+                const body = await response.text();
+                const lines = body.trimEnd().split('\n');
+                const first = lines.findIndex(line => JSON.parse(line).type === 'result-completed');
+                const encoder = new TextEncoder();
+                return new Response(
+                    new ReadableStream({
+                        start(controller) {
+                            controller.enqueue(encoder.encode(lines.slice(0, first + 1).join('\n') + '\n'));
+                            window.addEventListener(
+                                'resume-query',
+                                () => {
+                                    controller.enqueue(encoder.encode(lines.slice(first + 1).join('\n') + '\n'));
+                                    controller.close();
+                                },
+                                { once: true },
+                            );
+                        },
+                    }),
+                    { headers: response.headers },
+                );
+            };
+        });
+        await page.getByTestId('run-query').click();
+        const grid = page.getByTestId('vtable-surface').filter({ visible: true });
+        await expect(grid.locator('[data-cell="11@@id"]')).toHaveText('12');
+        await expect(grid.locator('[data-cell="0@@picture"] img')).toBeVisible();
+        await expect(grid.locator('[data-cell="11@@payload"] [data-renderer="deferred"]')).toContainText('293 KB');
+        expect(reads).toEqual([]);
+        const notes = grid.locator('[data-cell="11@@notes"] button');
+        await expect(notes).toBeDisabled();
+        await expect(notes).toContainText('Sample 12');
+        await page.evaluate(() => window.dispatchEvent(new Event('resume-query')));
+        await expect(notes).toBeEnabled();
+        expect(reads).toEqual([]);
+        await notes.click();
+        await expect(page.getByTestId('cell-inspector-panel')).toContainText('Sample 12');
+        expect(reads).toEqual(['cell']);
+    } finally {
+        await action('tab.delete', { connectionId, tabId });
+    }
+});

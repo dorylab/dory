@@ -69,3 +69,26 @@ test('native VARIANT survives materialized queries, parameters, cursor and singl
     const param = await datasource.query('SELECT 1::VARIANT AS v, ? AS n', [42]);
     assert.deepEqual(param.rows, [{ v: '1', n: 42 }]);
 });
+
+test('concurrent read-only previews can reopen the same DuckDB file while another reader closes', async t => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'dory-duckdb-readers-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const config = { id: 'readonly', type: 'duckdb' as const, host: '', path: path.join(directory, 'sample.duckdb') };
+    const writer = new DuckDbDatasource({ ...config, options: { createIfMissing: true } });
+    await writer.init();
+    try {
+        await writer.command('CREATE TABLE sample AS SELECT 12 AS id');
+    } finally {
+        await writer.close();
+    }
+    const read = async () => {
+        const reader = new DuckDbDatasource({ ...config, options: { instanceOptions: { access_mode: 'READ_ONLY' } } });
+        await reader.init();
+        try {
+            assert.equal((await reader.query('SELECT id FROM sample')).rows[0]?.id, 12);
+        } finally {
+            await reader.close();
+        }
+    };
+    for (let i = 0; i < 3; i++) await Promise.all([read(), read()]);
+});

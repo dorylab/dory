@@ -2274,6 +2274,10 @@
                 "Title": "Display as",
                 "auto": "Auto",
                 "variant": "VARIANT",
+                "LoadValue": "Load value",
+                "LoadingValue": "Loading value…",
+                "LoadFailed": "Could not load the value.",
+                "Retry": "Retry",
                 "VariantPreview": "VARIANT → {type}",
                 "VariantHint": "Preview each cell according to its value",
                 "Types": {

@@ -158,6 +158,10 @@ export class ResultSetArtifactStore {
         return readableToBuffer(await this.objectStore.get(objectPath));
     }
 
+    localDataPartPath(ref: ResultSetArtifactRef, partPath: string) {
+        return this.objectStore.localPath?.(joinObjectPath(ref.basePath, normalizeDataPartPath(partPath)));
+    }
+
     async openDataParts(ref: ResultSetArtifactRef, manifest: ResultSetManifest): Promise<ResultSetDataPart[]> {
         const parts = manifest.files.data?.parts ?? [];
         if (!ref.dataPath || !parts.length) return [];

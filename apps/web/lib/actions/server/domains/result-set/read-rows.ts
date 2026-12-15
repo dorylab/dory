@@ -6,6 +6,7 @@ import { readWorkspace } from '../../policies';
 
 const readResultRowsInputSchema = z.object({
     resultSetId: z.string().min(1),
+    deferLargeCells: z.boolean().optional(),
     offset: z.number().int().nonnegative().optional(),
     limit: z.number().int().positive().max(5000).optional(),
     sorts: z
@@ -41,6 +42,18 @@ const readResultRowsInputSchema = z.object({
 
 const resultSetRowsOutputSchema = z.object({
     resultSetId: z.string(),
+    deferredCells: z
+        .array(
+            z.object({
+                ordinal: z.number().int().nonnegative(),
+                row: z.number().int().nonnegative(),
+                column: z.string(),
+                bytes: z.number().int().positive(),
+                binary: z.boolean(),
+                prefix: z.string(),
+            }),
+        )
+        .optional(),
     rows: z.array(z.record(z.string(), z.unknown())),
     offset: z.number(),
     limit: z.number(),
@@ -91,6 +104,7 @@ export const resultSetRowsReadAction = defineWebAction({
             resultSetId: input.resultSetId,
             offset: input.offset ?? 0,
             limit: input.limit ?? 1000,
+            deferLargeCells: input.deferLargeCells,
             sorts: input.sorts,
             filters: input.filters,
             search: input.search,

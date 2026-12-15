@@ -33,6 +33,8 @@ import {
 } from '@dory/database/postgres/schemas';
 import {
     buildResultSetPreview,
+    indexPreview,
+    lightPreview,
     createDefaultResultSetDataWriter,
     inferResultSetColumns,
     resultSetDataAvailability,
@@ -1581,6 +1583,7 @@ export class PostgresWorksRepository {
                 columns,
                 rows,
             });
+            indexPreview(manifest, preview, fullData, false);
             manifest.batchCount = fullData?.batchCount ?? (rows.length ? 1 : 0);
 
             const { ref, manifest: persistedManifest } = await this.artifacts.resultSets
@@ -1793,7 +1796,7 @@ export class PostgresWorksRepository {
         if (!ref) return [];
         try {
             const preview = await this.artifacts.resultSets.readPreview(ref);
-            return preview?.rows ?? [];
+            return preview && ref.dataAvailability === 'full' ? lightPreview(preview).rows : (preview?.rows ?? []);
         } catch (error) {
             console.warn('[works] saved result preview is unavailable', {
                 artifactId: ref.artifactId,

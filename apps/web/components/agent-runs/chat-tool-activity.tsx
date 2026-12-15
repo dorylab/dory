@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 
 import { chatToolActivityState, mergeChatToolActivities, type ChatMessageTool, type ChatToolActivity, type ChatToolState } from '@/lib/agent-runs/chat-tool-activity';
+import { readGridRows } from '@/lib/client/result-grid';
 import { querySnapshotOptions } from '@/lib/agent-runs/query-snapshot';
 import { getAgentActivityTitleKey, type AgentRunEventLike } from '@/lib/agent-runs/summary';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
@@ -43,18 +44,26 @@ export function SavedSqlDetail({ workId, sessionId, open, onCopySql, onManualExe
         enabled: open,
     });
     const data = snapshot?.sessions.find(item => item.session.sessionId === sessionId);
-    if (isPending) return <DelayedLoader label={t('Chat.Loading')} />;
-    if (isError || !data)
+    const set = data?.queryResultSets[0];
+    const resultSetId = set?.resultSetId;
+    const preview = data?.results[0] ?? [];
+    const page = useQuery({
+        queryKey: ['work-query-preview', organization, workId, resultSetId],
+        enabled: open && !!resultSetId && (set?.rowCount ?? 0) > preview.length && preview.length < 200,
+        queryFn: ({ signal }) => readGridRows<{ rows: Record<string, unknown>[] }>({ resultSetId, limit: 200 }, { signal }),
+        retry: false,
+    });
+    if (isPending || page.isLoading) return <DelayedLoader label={t('Chat.Loading')} />;
+    if (isError || !data || (page.isError && !preview.length))
         return (
             <div className="space-y-2 text-muted-foreground">
                 <p>{t('Chat.ResultUnavailable')}</p>
-                <button className="underline" onClick={() => void refetch()}>
+                <button className="underline" onClick={() => void (page.isError ? page.refetch() : refetch())}>
                     {t('Report.Retry')}
                 </button>
             </div>
         );
-    const set = data.queryResultSets[0];
-    const rows = (data.results[0] ?? []).filter((row): row is Record<string, unknown> => Boolean(row && typeof row === 'object' && !Array.isArray(row)));
+    const rows = page.data?.rows ?? preview.filter((row): row is Record<string, unknown> => Boolean(row && typeof row === 'object' && !Array.isArray(row)));
     return (
         <div className="space-y-3">
             <SqlStatementBlock sql={data.session.sqlText} onCopy={onCopySql} />
@@ -71,7 +80,7 @@ export function SavedSqlDetail({ workId, sessionId, open, onCopySql, onManualExe
                     columns: (set?.columns ?? []).map(column => ({ name: column.name, type: column.type ?? null })),
                     rowCount: set?.rowCount ?? rows.length,
                     previewRows: rows,
-                    truncated: Boolean(set?.limited),
+                    truncated: Boolean(set?.limited) || (set?.rowCount ?? 0) > rows.length,
                     durationMs: data.session.durationMs ?? undefined,
                     ...(data.session.errorMessage ? { error: { message: data.session.errorMessage } } : {}),
                 }}

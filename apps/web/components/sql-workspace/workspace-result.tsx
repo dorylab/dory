@@ -13,6 +13,7 @@ import { useDraggable } from '@dnd-kit/core';
 import type { ReportCanvasSource } from '@/components/work-documents/report-canvas-dnd';
 import { resultUsedBy, workspaceErrorMessage } from '@/lib/work-documents/workspace-presentation';
 
+import { readGridRows } from '@/lib/client/result-grid';
 import { executeActionClient } from '@/lib/actions/client';
 import type { AggregatedChartData, ChartState } from '@/components/charts/chart-shared';
 import { VTableSearchBar } from '@/app/(app)/[organization]/[connectionId]/sql-console/components/result-table/components/TableSearchBar';
@@ -89,7 +90,7 @@ export function WorkspaceResult({
         queryKey: ['workspace-result', organizationId, resultSetId, operations],
         enabled: Boolean(resultSetId),
         retry: false,
-        queryFn: ({ signal }) => executeActionClient<Rows>('resultSet.rows.read', { resultSetId, offset: 0, limit: 200, ...operations }, { organizationId, signal }),
+        queryFn: ({ signal }) => readGridRows<Rows>({ resultSetId, offset: 0, limit: 200, ...operations }, { organizationId, signal }),
     });
     const rows = useMemo(() => (rowsQuery.data?.rows ?? evidence.rows).map(rowData => ({ rowData })), [rowsQuery.data, evidence.rows]);
     const columns = useMemo(() => evidence.columnTypes ?? evidence.columns.map(name => ({ name })), [evidence.columnTypes, evidence.columns]);
@@ -100,10 +101,10 @@ export function WorkspaceResult({
                       cacheKey: JSON.stringify([resultSetId, operations]),
                       sourceId: resultSetId,
                       rowCount: rowsQuery.data.rowCount ?? 0,
-                      pageSize: 5000,
+                      pageSize: 200,
                       initialRows: rows,
                       getRows: async (offset, limit, signal) => {
-                          const output = await executeActionClient<Rows>('resultSet.rows.read', { resultSetId, offset, limit, ...operations }, { organizationId, signal });
+                          const output = await readGridRows<Rows>({ resultSetId, offset, limit, ...operations }, { organizationId, signal });
                           return { ready: output.dataAvailability === 'full', rows: output.rows.map(rowData => ({ rowData })) };
                       },
                       onError: failure => setError(String(failure)),

@@ -5,7 +5,7 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 import { useTranslations } from 'next-intl';
 
 interface CopyButtonProps extends React.ComponentProps<typeof Button> {
-    text: string;
+    text: string | (() => string | Promise<string | null>);
 
     label?: string | React.ReactNode;
 
@@ -58,7 +58,9 @@ export const CopyButton = React.forwardRef<HTMLButtonElement, CopyButtonProps>((
         buttonProps.onClick?.(e);
         if (e.defaultPrevented) return;
 
-        await copyText(text);
+        const content = typeof text === 'function' ? await text() : text;
+        if (content === null) return;
+        await copyText(content);
 
         setCopied(true);
         if (timerRef.current) window.clearTimeout(timerRef.current);

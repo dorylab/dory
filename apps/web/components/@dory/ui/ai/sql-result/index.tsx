@@ -17,6 +17,8 @@ import { useTranslations } from 'next-intl';
 import { SqlResultPart, SqlResultBodyProps, SqlResultCardProps } from './type';
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { getSqlResultActionStyles } from './style';
+import { hasDeferredCells } from '@/lib/client/result-grid';
+import { DeferredPreviewGrid } from '@/components/sql-workspace/deferred-preview-grid';
 import { cn } from '@dory/web-utils';
 
 export function SqlStatementBlock({ sql, onCopy, actions, className }: { sql: string; onCopy: (sql: string) => void; actions?: React.ReactNode; className?: string }) {
@@ -123,7 +125,8 @@ export const SqlResultBody = React.memo(function SqlResultBody({
 
     const displayColumns = useMemo(() => computeDisplayColumns(columns, previewRows, t('SqlResult.ColumnPlaceholder')), [columns, previewRows, t]);
 
-    const csvPreview = useMemo(() => buildCsvFromPreview(displayColumns, previewRows), [displayColumns, previewRows]);
+    const deferred = useMemo(() => hasDeferredCells(previewRows), [previewRows]);
+    const csvPreview = useMemo(() => (deferred ? null : buildCsvFromPreview(displayColumns, previewRows)), [deferred, displayColumns, previewRows]);
     const canExportCsv = Boolean(csvPreview);
     const canVisualize = ok && previewRows.length > 0;
     const formattedTimestamp = useMemo(() => formatTimestamp(timestamp), [timestamp]);
@@ -205,37 +208,41 @@ export const SqlResultBody = React.memo(function SqlResultBody({
                             embedded ? 'overflow-hidden rounded-lg border border-border/45 bg-background/70' : 'overflow-hidden rounded-xl border border-border/35 bg-muted/16'
                         }
                     >
-                        <div className="h-[15rem] w-full overflow-auto">
-                            <table className="w-full min-w-max text-sm">
-                                <thead>
-                                    <tr>
-                                        {displayColumns.map(col => (
-                                            <th
-                                                key={col}
-                                                className={cn(
-                                                    'sticky top-0 z-10 h-10 border-b border-border/45 px-4 py-0 text-left text-[12px] font-medium text-muted-foreground',
-                                                    embedded ? 'bg-background' : 'bg-card',
-                                                )}
-                                            >
-                                                {col}
-                                            </th>
-                                        ))}
-                                    </tr>
-                                </thead>
-
-                                <tbody className="[&_tr:last-child_td]:border-b-0">
-                                    {previewRows.map((row, rowIndex) => (
-                                        <tr key={rowIndex} className="even:bg-muted/[0.16]">
+                        {deferred ? (
+                            <DeferredPreviewGrid columns={displayColumns} rows={previewRows} />
+                        ) : (
+                            <div className="h-[15rem] w-full overflow-auto">
+                                <table className="w-full min-w-max text-sm">
+                                    <thead>
+                                        <tr>
                                             {displayColumns.map(col => (
-                                                <td key={col} className="h-10 border-b border-border/35 px-4 py-0 align-middle">
-                                                    <span className="text-[12px] font-mono leading-6 text-foreground/80">{formatCellValue((row as any)[col])}</span>
-                                                </td>
+                                                <th
+                                                    key={col}
+                                                    className={cn(
+                                                        'sticky top-0 z-10 h-10 border-b border-border/45 px-4 py-0 text-left text-[12px] font-medium text-muted-foreground',
+                                                        embedded ? 'bg-background' : 'bg-card',
+                                                    )}
+                                                >
+                                                    {col}
+                                                </th>
                                             ))}
                                         </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
+                                    </thead>
+
+                                    <tbody className="[&_tr:last-child_td]:border-b-0">
+                                        {previewRows.map((row, rowIndex) => (
+                                            <tr key={rowIndex} className="even:bg-muted/[0.16]">
+                                                {displayColumns.map(col => (
+                                                    <td key={col} className="h-10 border-b border-border/35 px-4 py-0 align-middle">
+                                                        <span className="text-[12px] font-mono leading-6 text-foreground/80">{formatCellValue((row as any)[col])}</span>
+                                                    </td>
+                                                ))}
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
 
                         {truncated && (
                             <div className="border-t border-border/40 px-4 py-2.5 text-[11px] text-muted-foreground">{t('SqlResult.Truncated', { count: previewRows.length })}</div>

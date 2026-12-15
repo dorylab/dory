@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { readGridRows } from '@/lib/client/result-grid';
 import { executeActionClient, type ExecuteActionClientOptions } from '@/lib/actions/client';
 
 import type { ResultSetMeta, ResultSetRemoteFilter, ResultSetRemoteSearch, ResultSetRemoteSort, ResultSetStatsV1, ResultSetViewState } from './type';
@@ -16,6 +17,7 @@ export function notifySqlConsoleResultDataUpdated(payload?: SqlConsoleResultUpda
 }
 
 type ReadRowsInput = {
+    deferLargeCells?: boolean;
     resultSetId: string;
     offset?: number;
     limit?: number;
@@ -196,6 +198,7 @@ export function useSqlConsoleResultStore() {
 
     const readResultSetRows = useCallback((params: ReadRowsInput) => {
         const { signal, ...input } = params;
+        if (input.deferLargeCells) return readGridRows<ReadRowsOutput>(input, actionOptions(signal));
         return executeActionClient<ReadRowsOutput>('resultSet.rows.read', input, actionOptions(signal));
     }, []);
 

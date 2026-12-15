@@ -2274,6 +2274,10 @@
                 "Title": "Mostrar como",
                 "auto": "Automático",
                 "variant": "VARIANT",
+                "LoadValue": "Cargar valor",
+                "LoadingValue": "Cargando valor…",
+                "LoadFailed": "No se pudo cargar el valor.",
+                "Retry": "Reintentar",
                 "VariantPreview": "VARIANT → {type}",
                 "VariantHint": "Mostrar cada celda según su contenido",
                 "Types": {

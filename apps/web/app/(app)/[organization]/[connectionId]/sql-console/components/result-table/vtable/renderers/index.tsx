@@ -1,8 +1,10 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
-import { Braces, FileText, ScanEye } from 'lucide-react';
+import { Braces, FileText, ScanEye, Download, FileDigit, ImageIcon, Music, Video } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
+import { DeferredCell, rawCellValue } from '@/lib/client/result-grid';
+import { formatBytes } from '../../utils/format';
 import { formatValue } from '../utils';
 import { Media } from './media';
 import { inlineLimit, isVariant, variantTypeKey, resolvePreview, vectorPoints, vectorStats, type CellRendererContext, type CellRendererKind, type Preview } from './model';
@@ -92,7 +94,7 @@ function Vector({ values, compact }: { values: number[]; compact: boolean }) {
 type CellRenderer = (preview: Preview, ctx: CellRendererContext, open?: () => void) => ReactNode;
 const fileRenderer: CellRenderer = (preview, ctx, open) => 'source' in preview && <Media file={preview} name={ctx.column.name} open={open} />;
 const renderers: Record<CellRendererKind, CellRenderer> = {
-    raw: (_, ctx) => <pre className="whitespace-pre-wrap break-all">{formatValue(ctx.value)}</pre>,
+    raw: (_, ctx) => <pre className="whitespace-pre-wrap break-all">{formatValue(rawCellValue(ctx.value))}</pre>,
     variant: (preview, _, open) => preview.kind === 'variant' && <span className={open ? 'truncate' : 'whitespace-pre-wrap break-all'}>{preview.text}</span>,
     image: fileRenderer,
     audio: fileRenderer,
@@ -129,9 +131,54 @@ const renderers: Record<CellRendererKind, CellRenderer> = {
     },
 };
 
-export function CellContent({ value, column, mode, open, canEdit, editable }: CellRendererContext & { open: () => void; canEdit: boolean; editable: boolean }) {
-    const preview = useMemo(() => resolvePreview({ value, column, mode }), [value, column, mode]);
+export function DeferredSummary({ cell, open, context }: { cell: DeferredCell; open: () => void; context: CellRendererContext }) {
     const t = useTranslations('SqlConsole.VTable.Display');
+    const { binary, prefix, bytes, column } = cell.info;
+    const preview = resolvePreview({ ...context, value: prefix, column: binary ? { name: column, logicalType: 'binary' } : context.column });
+    const file = 'source' in preview && 'data' in preview.source ? preview : undefined;
+    const Icon = file ? { image: ImageIcon, audio: Music, video: Video, binary: FileDigit }[file.kind] : ScanEye;
+    let label = t('LoadValue');
+    if (context.mode !== 'auto') label = t(context.mode);
+    else if (file) label = file.extension.toUpperCase();
+    else if (binary) label = t('binary');
+    else if (preview.kind === 'markdown') label = /^#{1,6}\s+([^\r\n]+)/.exec(prefix)?.[1] ?? t('markdown');
+    else if (/vector|(?:float|double|real)\[\d+\]/i.test(context.column.databaseType ?? '')) label = t('vector');
+    else if (/^\s*[\[{]/.test(prefix)) label = t('json');
+    return (
+        <span data-renderer="deferred" className="flex w-full min-w-0 items-center gap-2 text-xs">
+            <button
+                type="button"
+                className="flex items-center gap-2 min-w-0 hover:text-primary"
+                disabled={cell.pending}
+                title={cell.pending ? t('LoadingValue') : t('LoadValue')}
+                onClick={e => {
+                    if (!e.shiftKey && !e.metaKey && !e.ctrlKey) open();
+                }}
+            >
+                <Icon size={15} className="shrink-0 text-muted-foreground" />
+                <span className="truncate">
+                    {label} · {formatBytes(bytes)}
+                </span>
+            </button>
+            {binary && !cell.pending && (
+                <a
+                    href={cell.url}
+                    download={column + '.' + (file?.extension ?? 'bin')}
+                    className="shrink-0 hover:text-primary"
+                    aria-label={t('Download')}
+                    onMouseDown={e => e.stopPropagation()}
+                >
+                    <Download size={15} />
+                </a>
+            )}
+        </span>
+    );
+}
+
+export function CellContent({ value, column, mode, open, canEdit, editable }: CellRendererContext & { open: () => void; canEdit: boolean; editable: boolean }) {
+    const preview = useMemo(() => (value instanceof DeferredCell ? value : resolvePreview({ value, column, mode })), [value, column, mode]);
+    const t = useTranslations('SqlConsole.VTable.Display');
+    if (preview instanceof DeferredCell) return <DeferredSummary cell={preview} context={{ value, column, mode }} open={open} />;
     if (preview.kind === 'raw') {
         if (!canEdit && typeof value === 'string' && value.length > inlineLimit && mode !== 'raw')
             return (

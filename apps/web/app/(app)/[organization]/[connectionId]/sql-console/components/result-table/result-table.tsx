@@ -1,6 +1,7 @@
 'use client';
 
 import React, { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { initialGridRows } from '@/lib/client/result-grid';
 import { useQuery } from '@tanstack/react-query';
 import { Download, MoreHorizontal, RefreshCw } from 'lucide-react';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
@@ -230,20 +231,20 @@ export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, on
         Array.isArray(sessionMetas?.warnings) && sessionMetas.warnings.some(warning => typeof warning === 'string' && warning.includes('Workspace storage limit'));
     const expectedRowCount = typeof sessionMetas?.rowCount === 'number' ? sessionMetas.rowCount : null;
     const remoteResultSetId = typeof sessionMetas?.resultSetId === 'string' && sessionMetas.resultSetId ? sessionMetas.resultSetId : null;
-    const streamedPreviewResults = useMemo<ResultRow[]>(
-        () =>
-            (sessionMetas.previewRows ?? []).map((rowData, index) => ({
-                tabId,
-                rid: index,
-                rowData,
-            })),
-        [sessionMetas.previewRows, tabId],
-    );
+    const streamedPreviewResults = useMemo<ResultRow[]>(() => {
+        const rows =
+            remoteResultSetId && sessionMetas.gridPreview
+                ? initialGridRows(remoteResultSetId, sessionMetas.gridPreview, sessionMetas.status === 'running')
+                : (sessionMetas.previewRows ?? []);
+        return rows.map((rowData, rid) => ({ tabId, rid, rowData }));
+    }, [remoteResultSetId, sessionMetas.gridPreview, sessionMetas.previewRows, sessionMetas.status, tabId]);
     const resultLoadingMode = resolveResultLoadingMode({
         status: sessionMetas.status,
         dataAvailability: sessionMetas.dataAvailability,
         rowCount: expectedRowCount,
-        previewRowCount: streamedPreviewResults.length,
+        // Deferred references need server-side sorting and filtering even when
+        // the first batch contains every row.
+        previewRowCount: sessionMetas.gridPreview ? 0 : streamedPreviewResults.length,
     });
     const isRemoteFullResult = Boolean(remoteResultSetId) && resultLoadingMode.shouldUseRemoteFullResult;
     const shouldPrefetchRemoteResult = Boolean(remoteResultSetId) && resultLoadingMode.shouldPrefetchRemoteResult;
@@ -378,13 +379,15 @@ export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, on
     const remoteSource = useMemo(() => {
         if (!remoteResultSetId || !shouldPrefetchRemoteResult || remoteRowCount <= 0) return null;
         return {
-            cacheKey: `${remoteResultSetId}:${sessionMetas.dataAvailability ?? 'unknown'}:${remoteOperationKey}`,
+            cacheKey: `${remoteResultSetId}:${sessionMetas.dataAvailability ?? 'unknown'}:${hasActiveResultOperations ? 0 : streamedPreviewResults.length}:${remoteOperationKey}`,
             sourceId: remoteResultSetId,
             rowCount: remoteEffectiveRowCount ?? remoteRowCount,
-            pageSize: 5000,
+            pageSize: 200,
+            preparing: sessionMetas.dataAvailability !== 'full',
             initialRows: hasActiveResultOperations ? undefined : streamedPreviewResults,
             getRows: async (offset: number, limit: number, signal?: AbortSignal) => {
                 const response = await readResultSetRows({
+                    deferLargeCells: true,
                     resultSetId: remoteResultSetId,
                     offset,
                     limit,

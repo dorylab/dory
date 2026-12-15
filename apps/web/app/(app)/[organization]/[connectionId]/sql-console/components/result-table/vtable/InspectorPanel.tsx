@@ -1,7 +1,10 @@
 'use client';
 
 import type { VTableInspectorPayload as InspectorPayload } from './type';
-import { CellDetail } from './renderers';
+import { toast } from 'sonner';
+import { useQuery } from '@tanstack/react-query';
+import { DeferredCell, rawCellValue, resolveRow } from '@/lib/client/result-grid';
+import { CellDetail, DeferredSummary } from './renderers';
 import { cn } from '@dory/web-utils';
 import { PanelRightOpen } from 'lucide-react';
 import { useLayoutEffect, useState, useRef, type ReactNode } from 'react';
@@ -80,9 +83,23 @@ export function InspectorPanel({
         window.addEventListener('mouseup', onUp);
     };
 
-    const pretty = (v: unknown) => (v == null ? '' : typeof v === 'object' ? JSON.stringify(v, null, 2) : String(v));
-    const cellPayload = mode === 'cell' && payload && 'value' in payload ? payload : null;
-    const rowPayload = mode === 'row' && payload && 'rowData' in payload ? payload : null;
+    const pretty = (v: unknown) => (v instanceof DeferredCell ? t('VTable.Display.LoadValue') : v == null ? '' : typeof v === 'object' ? JSON.stringify(v, null, 2) : String(v));
+    const selected = mode === 'cell' && payload && 'value' in payload ? payload : null;
+    const cell = open && selected?.value instanceof DeferredCell ? selected.value : null;
+    const row = mode === 'row' && payload && 'rowData' in payload ? payload.rowData : null;
+    const deferred = Object.values(row ?? {}).filter((value): value is DeferredCell => value instanceof DeferredCell);
+    const loadRow = open && deferred.length > 0 && rowViewMode === 'json';
+    const request = useQuery({
+        queryKey: ['result-cell', cell?.url, loadRow ? deferred.map(value => value.url) : null],
+        enabled: open && (!!cell || loadRow),
+        queryFn: async ({ signal }) => (cell ? { value: await cell.read(signal) } : { row: await resolveRow(row!, signal) }),
+        retry: false,
+        gcTime: 0,
+        staleTime: Infinity,
+    });
+    const waiting = (cell || loadRow) && !request.data;
+    const cellPayload = cell && selected ? { ...selected, value: request.data?.value, context: selected.context && { ...selected.context, value: request.data?.value } } : selected;
+    const rowPayload = mode === 'row' && payload && 'rowData' in payload ? { ...payload, rowData: request.data?.row ?? payload.rowData } : null;
     const rowEditorAvailable = Boolean(rowPayload && columnMetas?.length && getCellEditState && onCellChange && onRevertCell);
     const rowColumns: InspectorColumnMeta[] = columnMetas?.length ? columnMetas : Object.keys(rowPayload?.rowData ?? {}).map(name => ({ name }));
     const normalizedFilter = filter.trim().toLowerCase();
@@ -113,14 +130,20 @@ export function InspectorPanel({
                     {mode === 'row' && t('VTable.Inspector.TitleRow')}
                 </div>
                 <div className="flex items-center gap-2">
-                    {cellPayload && (
+                    {cellPayload && !waiting && (
                         <CopyButton
                             size="sm"
                             className="text-xs px-2 py-1 h-auto"
-                            text={typeof cellPayload.value === 'object' && cellPayload.value !== null ? JSON.stringify(cellPayload.value) : pretty(cellPayload.value)}
+                            text={
+                                cellPayload.value instanceof Uint8Array
+                                    ? () => String(rawCellValue(cellPayload.value))
+                                    : typeof cellPayload.value === 'object' && cellPayload.value !== null
+                                      ? JSON.stringify(cellPayload.value)
+                                      : pretty(cellPayload.value)
+                            }
                         />
                     )}
-                    {rowPayload && rowViewMode === 'json' && (
+                    {rowPayload && !waiting && rowViewMode === 'json' && (
                         <CopyButton
                             size="sm"
                             className="text-xs px-2 py-1 h-auto"
@@ -131,9 +154,16 @@ export function InspectorPanel({
                     )}
                     {rowPayload && rowViewMode === 'table' && (
                         <CopyButton
-                            text={Object.values(rowPayload.rowData)
-                                .map(v => (v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v)))
-                                .join('\t')}
+                            text={async () => {
+                                try {
+                                    return Object.values(await resolveRow(rowPayload.rowData))
+                                        .map(v => (v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v)))
+                                        .join('\t');
+                                } catch {
+                                    toast.error(t('VTable.Display.LoadFailed'));
+                                    return null;
+                                }
+                            }}
                             label={t('VTable.Inspector.CopyRow')}
                             size="sm"
                             className="text-xs px-2 py-1 h-auto"
@@ -148,7 +178,21 @@ export function InspectorPanel({
             {editControls}
 
             <div className="flex-1 overflow-auto p-3 text-sm leading-6">
-                {cellPayload && (
+                {waiting && (
+                    <div role="status" className="text-xs text-muted-foreground">
+                        {request.isError ? (
+                            <>
+                                {t('VTable.Display.LoadFailed')}{' '}
+                                <button className="underline" onClick={() => void request.refetch()}>
+                                    {t('VTable.Display.Retry')}
+                                </button>
+                            </>
+                        ) : (
+                            t('VTable.Display.LoadingValue')
+                        )}
+                    </div>
+                )}
+                {cellPayload && !waiting && (
                     <>
                         <div className="mb-2 text-xs text-muted-foreground">{t('VTable.Inspector.RowWithColumn', { row: cellPayload.row + 1, column: cellPayload.col })}</div>
                         <CellDetail
@@ -158,7 +202,7 @@ export function InspectorPanel({
                     </>
                 )}
 
-                {rowPayload && (
+                {rowPayload && !waiting && (
                     <div className="space-y-2">
                         <div className="flex items-center justify-between mb-2">
                             <div className="text-xs text-muted-foreground">{t('VTable.Inspector.RowOnly', { row: rowPayload.row + 1 })}</div>
@@ -209,7 +253,9 @@ export function InspectorPanel({
                                             return (
                                                 <div key={column.name} className="border rounded p-2">
                                                     <div className="text-xs font-medium text-muted-foreground">{column.name}</div>
-                                                    <div className="text-sm break-words whitespace-pre-wrap">{pretty(value)}</div>
+                                                    <div className="text-sm break-words whitespace-pre-wrap">
+                                                        {value instanceof DeferredCell ? <DeferredRowField cell={value} key={value.url} /> : pretty(value)}
+                                                    </div>
                                                 </div>
                                             );
                                         })}
@@ -242,4 +288,20 @@ export function InspectorPanel({
         </aside>,
         resolvedPortalContainer,
     );
+}
+
+function DeferredRowField({ cell }: { cell: DeferredCell }) {
+    const [open, setOpen] = useState(false);
+    const t = useTranslations('SqlConsole.VTable.Display');
+    const request = useQuery({ queryKey: ['result-row-field', cell.url], enabled: open, queryFn: ({ signal }) => cell.read(signal), retry: false, gcTime: 0, staleTime: Infinity });
+    const context = { column: { name: cell.info.column }, mode: 'auto' as const, value: request.data };
+    if (!open) return <DeferredSummary cell={cell} context={context} open={() => setOpen(true)} />;
+    if (request.isError)
+        return (
+            <button onClick={() => void request.refetch()}>
+                {t('LoadFailed')} {t('Retry')}
+            </button>
+        );
+    if (request.isPending) return t('LoadingValue');
+    return <CellDetail context={context} />;
 }

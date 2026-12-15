@@ -98,7 +98,7 @@ function getAffectedRows(rows: unknown) {
 }
 
 function isStreamableResultStatement(sql: string) {
-    return /^\s*(select|with|from|show|describe|explain|pragma)\b/i.test(sql);
+    return /^\s*(select|with|from|show|describe|explain|pragma)\b/i.test(sql.replace(LEADING_COMMENTS_REGEX, ''));
 }
 
 function getSelectLimitDialect(driverType: DriverType): SelectLimitDialect {
@@ -648,6 +648,7 @@ async function runSqlExecution(
                         sourceDatabaseName: persistedResult.sourceDatabaseName,
                         createdAt: persistedResult.createdAt,
                         expiresAt: persistedResult.expiresAt,
+                        gridPreview: options?.onEvent ? persistedResult.gridPreview : undefined,
                         previewRowCount: persistedResult.previewRowCount,
                         rowCount: persistedResult.rowCount,
                         columns: persistedResult.schema,

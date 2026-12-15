@@ -96,6 +96,7 @@ export interface VTableRemoteSource {
     sourceId?: string;
     rowCount: number;
     pageSize?: number;
+    preparing?: boolean;
     initialRows?: { rowData: Record<string, unknown> }[];
     getRows: (
         offset: number,

@@ -126,6 +126,7 @@ export function normalizeSqlConsoleResultSnapshot(payload: SqlConsoleResultUpdat
                 resultSetId,
                 dataAvailability: asString(resultSet.dataAvailability),
                 previewRowCount: asNumber(resultSet.previewRowCount),
+                gridPreview: resultSet.gridPreview as ResultSetMeta['gridPreview'],
                 previewRows: Array.isArray(payloadResults[resultIndex])
                     ? payloadResults[resultIndex].flatMap(row => {
                           const normalized = asRecord(row);

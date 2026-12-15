@@ -39,6 +39,7 @@ export type ResultSetMeta = NamingMetadata & {
     dataAvailability: string | null;
     previewRowCount: number | null;
     previewRows?: Record<string, unknown>[];
+    gridPreview?: import('@dory/resultset').GridPreview;
     affectedRows: number | null;
     status: 'success' | 'error' | 'running';
     errorMessage: string | null;

@@ -14,7 +14,7 @@ export type SavedQuery = {
         durationMs?: number | null;
         errorMessage?: string | null;
     };
-    queryResultSets: Array<{ columns: Array<{ name: string; type?: string | null }> | null; rowCount: number | null; limited?: boolean | null }>;
+    queryResultSets: Array<{ resultSetId?: string | null; columns: Array<{ name: string; type?: string | null }> | null; rowCount: number | null; limited?: boolean | null }>;
     results: unknown[][];
 };
 
