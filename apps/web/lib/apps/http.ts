@@ -30,6 +30,7 @@ export function serverAppsClient(organizationId: string, userId: string, platfor
             if (
                 'sessionId' in params &&
                 typeof params.sessionId === 'string' &&
+                !(reason === 'FORBIDDEN' && resource === '/extensions') &&
                 ['UNAUTHORIZED', 'FORBIDDEN', 'SESSION_CLOSED', 'INVALID_DIRECTORY', 'APP_MISSING', 'APP_DISABLED', 'DRIVER_CRASHED', 'APP_HOST_UNAVAILABLE'].includes(reason)
             ) {
                 for (const listener of events) listener({ type: 'closed', sessionId: params.sessionId, reason });
@@ -55,12 +56,14 @@ export function serverAppsClient(organizationId: string, userId: string, platfor
         testConnection: (appId, handle) => post('/connections', 'testConnection', { appId, handle }),
         saveConnection: input => post('/connections', 'saveConnection', { input }),
         removeConnection: id => post('/connections', 'removeConnection', { id }),
+        openExtension: (connectionId, appId, viewId) => post('/extensions', 'open', { connectionId, appId, viewId }),
+        connectionCall: (sessionId, requestId, call) => post('/extensions', 'call', { sessionId, requestId, call }),
         open: id => post('/sessions', 'open', { id }),
         call: (sessionId, requestId, call) => post('/sessions', 'call', { sessionId, requestId, call }),
-        cancel: (sessionId, requestId) => post('/sessions', 'cancel', { sessionId, requestId }),
+        cancel: (sessionId, requestId) => post(sessionId.startsWith('ext_') ? '/extensions' : '/sessions', 'cancel', { sessionId, requestId }),
         async close(sessionId) {
             await writes.get(sessionId)?.catch(() => {});
-            return post<void>('/sessions', 'close', { sessionId });
+            return post<void>(sessionId.startsWith('ext_') ? '/extensions' : '/sessions', 'close', { sessionId });
         },
         async getState(sessionId, viewId) {
             await writes.get(sessionId);
