@@ -6,7 +6,16 @@ import Link from 'next/link';
 import { ChevronRight, MoreHorizontal } from 'lucide-react';
 import { cn } from '@dory/web-utils';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/registry/new-york-v4/ui/collapsible';
-import { SidebarGroup, SidebarGroupContent, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem } from '@/registry/new-york-v4/ui/sidebar';
+import {
+    SidebarGroup,
+    SidebarGroupContent,
+    SidebarMenu,
+    SidebarMenuButton,
+    SidebarMenuItem,
+    SidebarMenuSub,
+    SidebarMenuSubButton,
+    SidebarMenuSubItem,
+} from '@/registry/new-york-v4/ui/sidebar';
 import { instantNavigationEnabled } from '@/lib/env';
 
 export type NavItem = {
@@ -84,7 +93,7 @@ export function NavMain({
                         );
 
                         return (
-                            <SidebarMenuItem key={item.url}>
+                            <SidebarMenuItem key={item.matchPrefix ?? item.url}>
                                 <SidebarMenuButton
                                     asChild
                                     tooltip={item.title}
@@ -102,10 +111,7 @@ export function NavMain({
                         <Collapsible asChild open={moreOpen} onOpenChange={setMoreOpen} className="group/collapsible">
                             <SidebarMenuItem>
                                 <CollapsibleTrigger asChild>
-                                    <SidebarMenuButton
-                                        type="button"
-                                        tooltip={moreTitle}
-                                    >
+                                    <SidebarMenuButton type="button" tooltip={moreTitle}>
                                         <MoreHorizontal className="h-4 w-4 shrink-0" />
                                         <span>{moreTitle}</span>
                                         <ChevronRight className="ml-auto h-4 w-4 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
@@ -122,7 +128,10 @@ export function NavMain({
                                             return (
                                                 <SidebarMenuSubItem key={item.title}>
                                                     {itemDisabled ? (
-                                                        <span aria-disabled="true" className="flex cursor-not-allowed items-center gap-2 px-2 text-sm text-muted-foreground opacity-60">
+                                                        <span
+                                                            aria-disabled="true"
+                                                            className="flex cursor-not-allowed items-center gap-2 px-2 text-sm text-muted-foreground opacity-60"
+                                                        >
                                                             {IconComp ? <IconComp className="h-4 w-4 shrink-0" /> : null}
                                                             <span>{item.title}</span>
                                                         </span>

@@ -6,14 +6,14 @@ Host API 1 supports reviewed native apps on macOS arm64. The renderer and the se
 
 1. Open **App Center**, review the publisher, version, platform and native code notice, then install.
 2. Choose **New Connection** on the app card or select the installed driver in the existing connection dialog. Pick an existing local directory. Test it and save.
-3. Open the connection to enter its default view. The host retains the connection switcher and recovery controls. **Open in Explorer** uses the same read-only data and schema APIs. Return using the app link in Explorer.
+3. Open the connection to enter its default view. The connection switcher shows its name and status. Choose a view or **Explorer** from the main sidebar to continue browsing the selected table. Choose **Workspace** in the switcher to return to the organization menu.
 4. In **Installed**, update, roll back, disable or uninstall. Reinstalling the same app with the same driver ID restores the connection. If the directory moved, use the connection card menu to select its replacement. Deleting a connection removes the local reference and view state.
 
 Desktop stores app metadata under `userData/data/apps/profiles/<user hash>`, with separate `registry.json`, `staging` and `installed/<app>/<version>` paths. Connections and view state live under `connections/<user hash>/<organization hash>.json` below the apps directory. The main process keeps directory paths in this owner-only file. Do not export it with app packages. Local storage is independent of the PGlite and Postgres connection tables.
 
 ## Author an app
 
-Use the versioned [manifest and driver types](../../packages/app-protocol/src/index.ts), [browser SDK](../../packages/app-sdk/src/index.ts) and [two memory manifests](../../tests/fixtures/apps/memory). The driver exports an `AppDriver`. One utility process serves the active sessions for each app version. A full workspace supplies its own secondary navigation. For composed mode, the host displays the ordered views. Each local view and the entry page must have an exported `index.html` and complete the handshake even without data access.
+Use the versioned [manifest and driver types](../../packages/app-protocol/src/index.ts), [browser SDK](../../packages/app-sdk/src/index.ts) and [two memory manifests](../../tests/fixtures/apps/memory). The driver exports an `AppDriver`. One utility process serves the active sessions for each app version. Set `workspace.mode` to `composed` for data sources. Dory displays authorized views in manifest order in its main sidebar. The plugin supplies the resource panel and content. For legacy v1 drivers declaring `full`, the SDK context reports `composed` without modifying the signed manifest. Remove any hard-coded navigation when publishing an update. Each local view and the entry page must have an exported `index.html` and complete the handshake even without data access.
 
 ```ts
 import { createDoryApp } from '@dory/app-sdk';
@@ -29,6 +29,8 @@ if (table) {
     await app.workspace.saveViewState({ table, nextOffset: page.nextOffset });
 }
 ```
+
+Save the current table under `state.table` when first selected and whenever it changes. Dory carries this value in the view URL, including links to and from Explorer. The host returns the saved view state on the same table. A link to a different table starts with just `{ table }` to avoid reusing an unrelated record or offset. Keep view state scoped to the current connection.
 
 Use `app.onThemeChange` to subscribe. Dispose of the SDK instance on unmount. Pass an abort signal to cancel a request. Store up to 16 KiB of JSON per view. A scan defaults to 50 rows with a limit of 200 rows and 4 MiB per message. Use projected columns and the returned `nextOffset` since a page may end early. The v1 bridge transports structured-clone records. Large media should be read on demand.
 
@@ -53,9 +55,9 @@ export STUDIO=/path/to/lancedb-studio
     cd "$STUDIO"
     npm run fixtures
     npm run build
-    npm run pack:app -- --version 0.1.3
-    npm run pack:app -- --version 0.1.4
-    npm run pack:app -- --version 0.1.5 --mode composed
+    npm run pack:app -- --version 0.1.3 --mode full
+    npm run pack:app -- --version 0.1.4 --mode full
+    npm run pack:app -- --version 0.1.6
 )
 yarn install --immutable
 DORY_CONTRACT_APP="$STUDIO" yarn workspace @dory/app-protocol test
@@ -83,6 +85,6 @@ node scripts/acceptance/app-composed-sql.mjs apps/electron/dist/mac-arm64/Dory.a
 
 Append `--preview` to the workspace smoke command to pause in the gallery. Press Enter in the terminal to resume or quit the app to finish the preview. This mode uses fixture A and deletes its temporary profile on exit.
 
-The workspace harness uses a unique desktop profile, an ephemeral signed HTTPS catalog fixture and a controlled directory selection. It exercises the actual UI, authorization, installer, SDK, native driver and database. It checks the executable and app.asar fingerprint, strict code signature and fixture file hashes across an update and restart. Screenshots go to `.tmp/workspace-test`. Guest sign-in may require network access. This harness does not exercise public release hosting or notarization.
+The workspace harness uses a unique desktop profile, an ephemeral signed HTTPS catalog fixture and controlled directory selections. A single reload simulates a failed connection list while the real session supplies the sidebar. The run also switches between two databases with identical table names and distinct records. It exercises the actual UI, authorization, installer, SDK, native driver and database. It checks the executable and app.asar fingerprint, strict code signature and fixture file hashes across an update and restart. Screenshots go to `.tmp/workspace-test`. Guest sign-in may require network access. This harness does not exercise public release hosting or notarization.
 
 The [CI workflow](../../.github/workflows/app-platform.yml) runs the memory contracts on pull requests. Its manual signed job requires the beta signing credentials and `DORY_STUDIO_TEST_REVISION` set to the reviewed 40-character commit of the independent Studio repository. It signs the test host before checking out external code and publishes no artifacts.

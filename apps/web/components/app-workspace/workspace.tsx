@@ -1,15 +1,17 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { HOST_API, MAX_MESSAGE, authorizeCall, type AppSession } from '@dory/app-protocol';
 import { LoaderCircle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useLocale } from 'next-intl';
+import { parseAsString, useQueryState } from 'nuqs';
 import { useTheme } from 'next-themes';
 import { z } from 'zod';
 
 import { appsBridge } from '@/lib/apps/client';
-import { viewTarget } from '@/lib/apps/workspace';
+import { workspaceMode } from '@/lib/apps/navigation';
+import { restoreViewState, viewTarget, workspaceTable } from '@/lib/apps/workspace';
 
 import { AppFailure, PluginSessionBoundary } from './session';
 
@@ -32,6 +34,22 @@ function PluginPage({ session, organization, viewId }: Params & { session: AppSe
     const frame = useRef<HTMLIFrameElement>(null);
     const active = useRef<MessagePort | null>(null);
     const theme = useRef('light');
+    const [urlTable, setUrlTable] = useQueryState('table', parseAsString);
+    const currentTable = useRef(urlTable);
+    const selectTable = useEffectEvent((value: unknown) => {
+        const table = workspaceTable(value);
+        if (table && table !== currentTable.current) {
+            currentTable.current = table;
+            void setUrlTable(table, { history: 'replace' });
+        }
+    });
+    // Reload only for an external change to this view's URL, never on a save from the frame itself.
+    useEffect(() => {
+        if (urlTable === currentTable.current) return;
+        currentTable.current = urlTable;
+        setReady(false);
+        setAttempt(n => n + 1);
+    }, [urlTable]);
     useEffect(() => {
         theme.current = resolvedTheme === 'dark' ? 'dark' : 'light';
         active.current?.postMessage({ type: 'theme', theme: theme.current });
@@ -87,27 +105,29 @@ function PluginPage({ session, organization, viewId }: Params & { session: AppSe
                         clearTimeout(deadline);
                         setReady(true);
                     } else if (method === 'getContext') {
+                        await writes;
+                        const saved = await bridge.getState(sid, viewId);
+                        if (!valid()) return;
+                        const restored = restoreViewState(saved, currentTable.current);
+                        selectTable(restored.table);
                         result = {
                             connectionId: session.connection.id,
                             name: session.connection.name,
                             viewId,
                             theme: theme.current,
                             locale,
-                            mode: session.manifest.workspace.mode,
-                            state: await bridge.getState(sid, viewId),
+                            mode: workspaceMode(session.manifest),
+                            state: restored,
                         };
                     } else if (method === 'saveViewState') {
                         const next = state.parse(params.state);
+                        selectTable(next.table);
                         writes = writes.catch(() => {}).then(() => bridge.setState(sid, viewId, next));
                         await writes;
                     } else if (method === 'openView') {
                         const dest = openView.parse(params);
-                        const target = viewTarget(organization, session, dest.view, dest.params?.table);
+                        const target = viewTarget(organization, session, dest.view, dest.params?.table ?? currentTable.current ?? undefined);
                         await writes;
-                        if ('path' in target.view && dest.params?.table) {
-                            const prior = await bridge.getState(sid, target.view.id);
-                            if (prior.table !== dest.params.table) await bridge.setState(sid, target.view.id, { table: dest.params.table });
-                        }
                         if (valid()) router.push(target.url);
                     } else {
                         const call = authorizeCall(session, { method, params });

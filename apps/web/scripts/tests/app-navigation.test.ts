@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { appEntry, manifestSchema, type Features, type Manifest } from '@dory/app-protocol';
-import { allowsConnectionPath, appMenuViews } from '../../lib/apps/navigation';
+import { appEntry, manifestSchema, type AppSession, type Features, type Manifest } from '@dory/app-protocol';
+import { restoreViewState, viewTarget, workspaceTable } from '../../lib/apps/workspace';
+import { allowsConnectionPath, appMenuViews, workspaceMode } from '../../lib/apps/navigation';
 import { pageCapability } from '../../lib/organization/feature-navigation';
 import full from '../../../../tests/fixtures/apps/memory/dory.manifest.json';
 import composed from '../../../../tests/fixtures/apps/memory/dory.composed.manifest.json';
@@ -11,8 +12,10 @@ const manifest = manifestSchema.parse(full);
 const { workspace } = manifestSchema.parse(composed);
 const features: Features = { capabilities: ['catalog.list', 'schema.read', 'data.scan'], methods: ['countPinned'] };
 
+const connection = { id: 'app_123', appName: manifest.name, appId: manifest.id, driverId: 'notes', name: 'Scratch', configVersion: 1 };
+const session: AppSession = { ...features, connection, manifest, sessionId: 'test', origin: 'dory-app://example' };
+
 test('open the installed default page without assuming a SQL route', () => {
-    const connection = { id: 'app_123', appName: manifest.name, appId: manifest.id, driverId: 'notes', name: 'Scratch', configVersion: 1 };
     const path = appEntry('my team', connection, { manifest, enabled: true });
     assert.equal(path, '/my%20team/app_123/apps/notes');
     assert.ok(allowsConnectionPath(path, connection.id, true));
@@ -36,7 +39,7 @@ test('plugin URLs cannot mount server-backed or management pages', () => {
 test('full and composed menus honor manifest order and negotiated capabilities', () => {
     assert.deepEqual(
         appMenuViews(manifest.workspace, features).map(v => v.id),
-        ['explorer'],
+        ['notes', 'history', 'explorer'],
     );
     assert.deepEqual(
         appMenuViews(workspace, features).map(v => v.id),
@@ -55,4 +58,45 @@ test('SQL menu requires an explicit binding, a negotiated capability and permiss
     assert.ok(!appMenuViews(sql, capable, false).some(v => v.id === 'query'));
     assert.ok(!appMenuViews(workspace, capable, true).some(v => v.id === 'query'));
     assert.ok(appMenuViews(sql, capable, true).some(v => v.id === 'query'));
+});
+
+test('a legacy driver receives composed mode without changing its signed workspace', () => {
+    const signed = JSON.stringify(manifest);
+    assert.equal(workspaceMode(manifest), 'composed');
+    assert.equal(JSON.stringify(manifest), signed);
+    assert.equal(manifest.workspace.mode, 'full');
+    assert.equal(workspaceMode({ ...manifest, driver: undefined }), 'full');
+    assert.equal(workspaceMode({ ...manifest, workspace }), 'composed');
+    const reordered = { ...workspace, views: [...workspace.views].reverse() };
+    assert.deepEqual(
+        appMenuViews(reordered, features).map(view => view.id),
+        ['explorer', 'history', 'notes'],
+    );
+});
+
+test('sidebar, SDK and Explorer share the table and retain a path-only active item', () => {
+    const table = '商品 + foo/b&c?#%';
+    for (const [id, suffix] of [
+        ['notes', 'apps/notes'],
+        ['history', 'apps/history'],
+        ['explorer', 'explorer'],
+        ['dory.explorer', 'explorer'],
+    ]) {
+        const { pathname, url } = viewTarget('my team', session, id, table);
+        assert.equal(pathname, '/my%20team/app_123/' + suffix);
+        assert.equal(new URL(url, 'http://localhost').searchParams.get('table'), table);
+        assert.equal(viewTarget('my team', session, id).url, pathname);
+    }
+    assert.throws(() => viewTarget('org', session, 'undeclared'), /FORBIDDEN/);
+    assert.throws(() => viewTarget('org', { ...session, capabilities: [] }, 'explorer'), /FORBIDDEN/);
+    assert.equal(viewTarget('org', { ...session, connection: { ...connection, id: 'app_456' } }, 'notes').url, '/org/app_456/apps/notes');
+});
+
+test('only the same table restores view-specific record, page and scroll state', () => {
+    const saved = { table: 'products', mode: 'gallery', offset: 50, selected: 62, scroll: 300 };
+    assert.deepEqual(restoreViewState(saved, null), saved);
+    assert.deepEqual(restoreViewState(saved, 'products'), saved);
+    assert.deepEqual(restoreViewState(saved, 'categories'), { table: 'categories' });
+    assert.deepEqual(restoreViewState({}, 'products'), { table: 'products' });
+    for (const value of ['', null, ['products'], 1, 'a'.repeat(1025)]) assert.equal(workspaceTable(value), undefined);
 });
