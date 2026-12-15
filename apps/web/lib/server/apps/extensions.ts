@@ -4,6 +4,7 @@ import type { DBService } from '@dory/database';
 import type { BaseConnection } from '@dory/drivers/core';
 import type { OrganizationAccess } from '../authz/types';
 import { allowsSource, appPermissions } from './permissions';
+import { acquireDevelopmentSpace, type DevelopmentGrant } from './development';
 import { performConnectionCall } from './connection-operations';
 
 type Context = {
@@ -18,6 +19,7 @@ type Context = {
     signal: AbortSignal;
 };
 type Binding = {
+    development?: ReturnType<typeof acquireDevelopmentSpace>;
     owner: string;
     fingerprint: string;
     session: AppSession;
@@ -31,7 +33,8 @@ function ensure(condition: unknown, code = 'FORBIDDEN'): asserts condition {
     if (!condition) throw new Error(code);
 }
 function close(binding: Binding) {
-    sessions.delete(binding.session.sessionId);
+    if (!sessions.delete(binding.session.sessionId)) return;
+    binding.development?.release();
     for (const request of binding.requests.values()) request.abort();
 }
 function expire() {
@@ -39,13 +42,32 @@ function expire() {
 }
 setInterval(expire, 60000).unref();
 
-async function authorize(ctx: Context, connectionId: string, appId: string, page: string, desktop?: Manifest) {
+async function authorize(ctx: Context, connectionId: string, appId: string, page: string, desktop?: Manifest, grant?: DevelopmentGrant) {
     const { userId, organizationId } = ctx;
     const access = await ctx.access();
-    ensure(access?.userId === userId && access.organizationId === organizationId && appPermissions(access).canRead(connectionId));
+    ensure(
+        access?.userId === userId &&
+            access.organizationId === organizationId &&
+            (grant && !grant.config ? appPermissions(access).read : appPermissions(access).canRead(connectionId)),
+    );
     const app = ctx.installed ? await ctx.installed(appId) : undefined;
     const manifest = ctx.installed ? (app?.enabled ? app.manifest : undefined) : desktop;
     ensure(manifest?.id === appId && manifest.type === 'connection' && manifest.workspace.views.some(view => view.id === page), 'SESSION_CLOSED');
+    if (grant && !grant.config) {
+        ensure(connectionId === 'sample_' + grant.id, 'INCOMPATIBLE');
+        const capabilities = manifest.permissions.filter(
+            p =>
+                p !== 'workspace.openSqlConsole' &&
+                (p !== 'views.manage' || (!grant.reader && manifest.permissions.includes('schema.read') && access.permissions.connection.update)),
+        );
+        return {
+            fingerprint: JSON.stringify([grant.id, capabilities]),
+            manifest,
+            capabilities,
+            connection: { id: connectionId, appId, appName: manifest.name, driverId: 'duckdb', name: 'Sample Events', configVersion: 1 },
+        };
+    }
+    if (grant) ensure(access.permissions.connection.update && allowsSource(access, connectionId, 'write'));
     const row = await ctx.db.connections.getById(organizationId, connectionId);
     ensure(row);
     const { id, type, name, configVersion } = row.connection;
@@ -56,9 +78,9 @@ async function authorize(ctx: Context, connectionId: string, appId: string, page
     const capabilities = manifest.permissions.filter(permission => {
         switch (permission) {
             case 'views.manage':
-                return manifest.permissions.includes('schema.read') && !!access.permissions.connection.update && allowsSource(access, id, 'write');
+                return !grant && manifest.permissions.includes('schema.read') && !!access.permissions.connection.update && allowsSource(access, id, 'write');
             case 'workspace.openSqlConsole':
-                return manifest.permissions.includes('data.read') && !!access.permissions.sql?.read;
+                return !grant?.reader && manifest.permissions.includes('data.read') && !!access.permissions.sql?.read;
             case 'schema.read':
             case 'data.read':
             case 'data.aggregate':
@@ -94,19 +116,28 @@ async function authorize(ctx: Context, connectionId: string, appId: string, page
     return { fingerprint, manifest, connection, capabilities };
 }
 
-export async function handleExtension(ctx: Context, input: ExtensionRequest, desktop?: Manifest): Promise<unknown> {
+export async function handleExtension(ctx: Context, input: ExtensionRequest, desktop?: Manifest, grant?: DevelopmentGrant): Promise<unknown> {
     const { userId, organizationId, loginId } = ctx;
+    if (grant) ensure(!ctx.installed && desktop && input.action === 'open');
     const owner = JSON.stringify([organizationId, userId, loginId]);
     if (input.action === 'open') {
         const { connectionId, appId, viewId } = input;
-        const { fingerprint, ...data } = await authorize(ctx, connectionId, appId, viewId, desktop);
-        await ctx.connection(connectionId);
+        const { fingerprint, ...data } = await authorize(ctx, connectionId, appId, viewId, desktop, grant);
+        const development = grant && acquireDevelopmentSpace(grant, owner, appId, connectionId);
+        try {
+            if (development?.sample) await development.sample;
+            else await ctx.connection(connectionId);
+            ctx.signal.throwIfAborted();
+        } catch (error) {
+            development?.release();
+            throw error;
+        }
         const sessionId = 'ext_' + randomUUID();
         const session: AppSession = { ...data, sessionId, origin: '/dory-app/' + appId + '/' + data.manifest.version, methods: [] };
         expire();
         const previous = [...sessions.values()].filter(b => b.owner === owner);
         if (previous.length >= 32) close(previous[0]);
-        sessions.set(sessionId, { owner, session, page: viewId, fingerprint, expires: Date.now() + lifetime, requests: new Map() });
+        sessions.set(sessionId, { development, owner, session, page: viewId, fingerprint, expires: Date.now() + lifetime, requests: new Map() });
         return session;
     }
     const binding = sessions.get(input.sessionId);
@@ -114,7 +145,7 @@ export async function handleExtension(ctx: Context, input: ExtensionRequest, des
     if (input.action === 'close') return close(binding);
     const { requestId } = input;
     if (input.action === 'cancel') return binding.requests.get(requestId)?.abort();
-    const { session, page } = binding;
+    const { session, page, development } = binding;
     const { id: connectionId, appId, driverId } = session.connection;
     const controller = new AbortController();
     ensure(binding.requests.size < 32 && !binding.requests.has(requestId), 'APP_BUSY');
@@ -123,7 +154,7 @@ export async function handleExtension(ctx: Context, input: ExtensionRequest, des
     const signal = AbortSignal.any([controller.signal, ctx.signal, timeout]);
     async function check() {
         try {
-            const current = await authorize(ctx, connectionId, appId, page, session.manifest);
+            const current = await authorize(ctx, connectionId, appId, page, session.manifest, development?.grant);
             ensure(binding && current.fingerprint === binding.fingerprint && sessions.get(session.sessionId) === binding, 'SESSION_CLOSED');
         } catch {
             if (binding) close(binding);
@@ -136,14 +167,14 @@ export async function handleExtension(ctx: Context, input: ExtensionRequest, des
         const result = await ctx.audit(connectionId, appId, input.call.method, () =>
             performConnectionCall(
                 {
-                    db: ctx.db.apps,
+                    db: binding.development?.store ?? ctx.db.apps,
                     scope: { organizationId, connectionId, appId },
                     page,
                     userId,
                     driver: driverId,
                     capabilities: session.capabilities,
                     signal,
-                    connection: () => ctx.connection(connectionId),
+                    connection: async () => (binding.development?.sample ? (await binding.development.sample).connection : ctx.connection(connectionId)),
                 },
                 input.call,
             ),

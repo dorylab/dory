@@ -23,3 +23,16 @@ test('parseDoryDeepLink rejects unsafe workspace paths', () => {
   assert.equal(parseDoryDeepLink('dory://open?path=%5C%5Cevil.example.com%5Corg', 'dory'), null);
   assert.equal(parseDoryDeepLink('dory-beta://open?path=%2Forg', 'dory'), null);
 });
+
+test('development links are opaque one-time session references', () => {
+  const session = '3eba66f2-150c-494e-9017-b503fe35a176';
+  const link = 'dory-beta://app-dev?session=' + session;
+  assert.deepEqual(parseDoryDeepLink(link,'dory-beta'), {type:'app-dev',session});
+  assert.equal(parseDoryDeepLink(link,'dory'),null);
+  for (const suffix of ['&path=/tmp','&session='+session,'#debug','/','%20']) {
+    assert.equal(parseDoryDeepLink(link+suffix,'dory-beta'),null);
+  }
+  for (const data of ['https://localhost', '../../name', '1234']) {
+    assert.equal(parseDoryDeepLink('dory://app-dev?session='+data,'dory'),null);
+  }
+});

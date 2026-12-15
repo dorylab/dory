@@ -13,6 +13,7 @@ import { runWithSqlAudit } from '../sql-audit';
 import { readRequest, error, publicErrors } from './api';
 import { getAppHost } from './host';
 import { isSameOrigin } from './requests';
+import { developmentGrant } from './development';
 import { handleExtension } from './extensions';
 
 export async function extensionsPost(req: NextRequest) {
@@ -32,6 +33,8 @@ export async function extensionsPost(req: NextRequest) {
         if (!body || typeof body !== 'object') return error('INVALID_REQUEST', 400);
         const manifest = desktop && 'manifest' in body ? manifestSchema.parse(body.manifest) : undefined;
         if (manifest) Reflect.deleteProperty(body, 'manifest');
+        const dev = manifest && 'development' in body ? developmentGrant.parse(body.development) : undefined;
+        if (dev) Reflect.deleteProperty(body, 'development');
         const parsed = extensionRequest.safeParse(body);
         if (!parsed.success) return error('INVALID_REQUEST', 400);
         const result = await handleExtension(
@@ -55,6 +58,7 @@ export async function extensionsPost(req: NextRequest) {
             },
             parsed.data,
             manifest,
+            dev,
         );
         const payload = JSON.stringify({ result: result ?? null }, (_, value) => (typeof value === 'bigint' ? value.toString() : value));
         if (Buffer.byteLength(payload) > MAX_MESSAGE + 64) return error('MESSAGE_TOO_LARGE', 413);

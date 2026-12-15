@@ -181,7 +181,7 @@ function Preview({ organization, id, viewId, project, dev }: Props & { project: 
                     </Panel>
                     {tab && <Separator className="h-1 bg-border transition-colors hover:bg-primary/50" />}
                     {tab && (
-                        <Panel id="dev-inspector" defaultSize="33%" minSize="18%" maxSize="75%">
+                        <Panel id="dev-inspector-panel" defaultSize="33%" minSize="18%" maxSize="75%">
                             <Inspector
                                 active={tab}
                                 select={setTab}

@@ -10,6 +10,7 @@ import {
     type AppEvent,
     type AppSession,
     type DesktopAppsBridge,
+    type DesktopDevBridge,
     type SaveConnection,
 } from '@getdory/app-protocol';
 import { app, dialog, ipcMain, net, session, type IpcMainInvokeEvent, type BrowserWindow } from 'electron';
@@ -22,9 +23,21 @@ import { AppManager } from './manager/index.js';
 import type { Trust } from './manager/catalog.js';
 import { DriverRuntime } from './runtime/index.js';
 import { errorCode } from '@dory/app-host/runtime/wire';
+import { DevelopmentHost, type Grant } from './development.js';
 import { AppResources } from './protocol.js';
 
-type Scope = { userId: string; organizationId: string; slug?: string; read: boolean; sqlRead: boolean; create: boolean; edit: boolean; manage: boolean; remove: boolean };
+type Scope = {
+    userId: string;
+    loginId: string;
+    organizationId: string;
+    slug?: string;
+    read: boolean;
+    sqlRead: boolean;
+    create: boolean;
+    edit: boolean;
+    manage: boolean;
+    remove: boolean;
+};
 type Binding = { session: AppSession; release: () => void; expires: number };
 type Method = Exclude<keyof DesktopAppsBridge, 'onEvent'>;
 type Host = {
@@ -59,13 +72,14 @@ const ensure = (ok: unknown, code = 'FORBIDDEN') => {
 };
 const lifetime = 30 * 60 * 1000;
 function contextKey(scope: Scope) {
-    return JSON.stringify([scope.userId, scope.organizationId, scope.read, scope.sqlRead, scope.edit]);
+    return JSON.stringify([scope.userId, scope.organizationId, scope.loginId, scope.read, scope.sqlRead, scope.edit]);
 }
 
 export function registerApps(host: Host) {
     const trust = JSON.parse(readFileSync(fileURLToPath(new URL('./trust.json', import.meta.url)), 'utf8')) as Trust;
     const resources = new AppResources();
     resources.register();
+    const development = new DevelopmentHost(resources, event => host.window()?.webContents.send('apps:dev-event', event));
     const managers = new Map<string, Promise<AppManager>>();
     const sessions = new Map<string, Binding>();
     const selections = new Map<string, Selection>();
@@ -88,16 +102,22 @@ export function registerApps(host: Host) {
         generation++;
         activeKey = '';
         selections.clear();
+        development.reset();
         for (const id of sessions.keys()) void close(id, 'SESSION_CLOSED');
     }
     app.once('before-quit', () => {
         reset();
+        development.shutdown();
         void drivers.stop();
     });
     session.defaultSession.cookies.on('changed', (_event, cookie, _cause, removed) => {
-        if (removed && (cookie.name.endsWith('better-auth.session_token') || cookie.name === 'dory.desktop_session_token')) reset();
+        if (removed && (cookie.name.endsWith('better-auth.session_token') || cookie.name === 'dory.desktop_session_token')) {
+            development.shutdown();
+            reset();
+        }
     });
     const timer = setInterval(() => {
+        development.expire();
         for (const [id, item] of sessions) if (item.expires <= Date.now()) void close(id, 'SESSION_CLOSED');
         for (const [id, item] of selections) if (item.expires <= Date.now()) selections.delete(id);
     }, 60000);
@@ -133,7 +153,7 @@ export function registerApps(host: Host) {
         return manager;
     };
 
-    async function authorize(event: IpcMainInvokeEvent) {
+    async function authorize(event: IpcMainInvokeEvent, debug = false) {
         const frame = event.senderFrame;
         ensure(frame && frame === event.sender.mainFrame && event.sender === host.window()?.webContents);
         const epoch = generation;
@@ -142,7 +162,7 @@ export function registerApps(host: Host) {
         ensure(page.origin === origin && ['localhost', '127.0.0.1'].includes(page.hostname));
         const secret = host.runtimeSecret();
         ensure(secret || !app.isPackaged);
-        const response = await event.sender.session.fetch(origin + '/api/desktop/app-context', {
+        const response = await event.sender.session.fetch(origin + '/api/desktop/app-context' + (debug ? '?development=1' : ''), {
             credentials: 'include',
             cache: 'no-store',
             redirect: 'error',
@@ -150,7 +170,15 @@ export function registerApps(host: Host) {
             headers: secret ? { 'x-dory-runtime-secret': secret } : {},
         });
         if (!response.ok) {
-            reset();
+            // The installed-app API denies source-scoped roles. That separate
+            // policy must not invalidate an authorized development preview.
+            if (debug || response.status === 401) {
+                development.shutdown();
+                reset();
+            } else {
+                selections.clear();
+                for (const id of sessions.keys()) void close(id, 'SESSION_CLOSED');
+            }
             throw new Error('FORBIDDEN');
         }
         const access = (await response.json()) as Scope;
@@ -168,6 +196,7 @@ export function registerApps(host: Host) {
             reset();
             activeKey = contextKey(access);
         }
+        development.bind(activeKey);
         return access;
     }
     function selection(handle: string) {
@@ -176,14 +205,8 @@ export function registerApps(host: Host) {
         return item.directory;
     }
 
-    async function operations(event: IpcMainInvokeEvent): Promise<Omit<DesktopAppsBridge, 'onEvent'>> {
-        const user = await authorize(event);
-        const current = generation;
-        const check = () => ensure(current === generation && activeKey === contextKey(user), 'SESSION_CLOSED');
-        const store = new DesktopAppStore(host.root, user.userId, user.organizationId);
-        const manager = await getManager(user.userId);
-        check();
-        async function forward<T>(request: ExtensionRequest, manifest?: Manifest): Promise<T> {
+    function extensionForwarder(event: IpcMainInvokeEvent, user: Scope, check: () => void) {
+        return async function forward<T>(request: ExtensionRequest, manifest?: Manifest, development?: Grant): Promise<T> {
             const secret = host.runtimeSecret();
             ensure(secret);
             const origin = new URL(await host.url()).origin;
@@ -194,13 +217,23 @@ export function registerApps(host: Host) {
                 redirect: 'error',
                 signal: AbortSignal.timeout(40000),
                 headers: { 'x-dory-runtime-secret': secret!, 'x-dory-user-id': user.userId, 'x-dory-organization-id': user.organizationId, 'content-type': 'application/json' },
-                body: JSON.stringify({ ...extensionRequest.parse(request), manifest }),
+                body: JSON.stringify({ ...extensionRequest.parse(request), manifest, development }),
             });
             const reply = (await response.json()) as { result: T; error?: string };
             if (!response.ok || reply.error) throw new Error(reply.error ?? 'SESSION_CLOSED');
             check();
             return reply.result;
-        }
+        };
+    }
+
+    async function operations(event: IpcMainInvokeEvent): Promise<Omit<DesktopAppsBridge, 'onEvent'>> {
+        const user = await authorize(event);
+        const current = generation;
+        const check = () => ensure(current === generation && activeKey === contextKey(user), 'SESSION_CLOSED');
+        const store = new DesktopAppStore(host.root, user.userId, user.organizationId);
+        const manager = await getManager(user.userId);
+        check();
+        const forward = extensionForwarder(event, user, check);
         function extension(id: string) {
             const item = sessions.get(id);
             if (
@@ -371,16 +404,27 @@ export function registerApps(host: Host) {
             },
         };
     }
-    ipcMain.handle('apps:request', async (event, method: Method, ...args: unknown[]) => {
+    async function devOperations(event: IpcMainInvokeEvent) {
+        const user = await authorize(event, true);
+        ensure(user.read);
+        const current = generation;
+        const check = () => ensure(current === generation && activeKey === contextKey(user), 'SESSION_CLOSED');
+        return development.api(extensionForwarder(event, user, check), check, user.edit);
+    }
+    type DevMethod = Exclude<keyof DesktopDevBridge, 'onEvent'>;
+    async function invoke(event: IpcMainInvokeEvent, dev: boolean, method: Method | DevMethod, args: unknown[]) {
         try {
-            const api = await operations(event);
+            const api = dev ? await devOperations(event) : await operations(event);
             if (typeof method !== 'string' || !Object.prototype.hasOwnProperty.call(api, method)) throw new Error('INVALID_REQUEST');
-            const fn: (...values: never[]) => Promise<unknown> = api[method];
+            const fn = Reflect.get(api, method);
+            if (typeof fn !== 'function') throw new Error('INVALID_REQUEST');
             return { result: await Reflect.apply(fn, api, args) };
         } catch (error) {
             const code = error instanceof Error ? error.message : '';
             return { error: publicErrors.has(code) ? code : errorCode(error) };
         }
-    });
-    return reset;
+    }
+    ipcMain.handle('apps:request', (event, method: Method, ...args: unknown[]) => invoke(event, false, method, args));
+    ipcMain.handle('apps:dev', (event, method: DevMethod, ...args: unknown[]) => invoke(event, true, method, args));
+    return { reset, attach: (id: string) => development.attach(id) };
 }

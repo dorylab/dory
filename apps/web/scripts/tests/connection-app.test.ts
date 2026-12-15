@@ -66,6 +66,34 @@ test('signed extensions share only authorized bindings and keep personal state a
     const open = (ctx: typeof owner, connectionId = 'c1') => handleExtension(ctx, { action: 'open', appId: manifest.id, viewId: 'events', connectionId }) as Promise<AppSession>;
     const invoke = (ctx: typeof owner, session: AppSession, call: ConnectionCall) =>
         handleExtension(ctx, { action: 'call', sessionId: session.sessionId, requestId: randomUUID(), call });
+    await t.test('Desktop development uses private demo events and one explicitly selected live table', async () => {
+        const desktop = { ...owner, installed: undefined };
+        const id = randomUUID();
+        const startDev = { action: 'open', viewId: 'events', appId: manifest.id, connectionId: 'sample_' + id } as const;
+        const grant = { id, reader: true };
+        await assert.rejects(handleExtension(owner, startDev, manifest, grant), /FORBIDDEN/);
+        const demo = (await handleExtension(desktop, startDev, manifest, grant)) as AppSession;
+        assert.deepEqual(demo.capabilities, ['schema.read', 'data.read', 'data.aggregate']);
+        const range = { from: Date.now() - 900000, to: Date.now() };
+        const histogram = (await invoke(desktop, demo, { method: 'aggregate', params: { viewId: id, kind: 'histogram', ...range } })) as AppBuckets;
+        assert.equal(
+            histogram.buckets.reduce((sum, b) => sum + b.count, 0),
+            10000,
+        );
+        const liveGrant = { id: randomUUID(), reader: false, config };
+        await assert.rejects(handleExtension({ ...reader, installed: undefined }, { ...startDev, connectionId: 'c1' }, manifest, liveGrant), /FORBIDDEN/);
+        const live = (await handleExtension(desktop, { ...startDev, connectionId: 'c1' }, manifest, liveGrant)) as AppSession;
+        assert(!live.capabilities.includes('views.manage'));
+        const query = { viewId: liveGrant.id, from: start, to: start + 10000 };
+        const result = (await invoke(desktop, live, { method: 'query', params: query })) as AppPage;
+        assert(result.rows.length > 0);
+        await assert.rejects(invoke(desktop, live, { method: 'query', params: { ...query, viewId: id } }), /CONFLICT/);
+        await assert.rejects(invoke(desktop, live, { method: 'describeTable', params: { ...config.source, table: 'other' } }), /FORBIDDEN/);
+        await assert.rejects(invoke(desktop, live, { method: 'createView', params: { name: 'invalid', config } }), /FORBIDDEN/);
+        await assert.rejects(invoke(other, live, { method: 'listViews', params: {} }), /SESSION_CLOSED/);
+        assert.deepEqual(await apps.listViews({ organizationId: 'a', connectionId: 'c1', appId: manifest.id }), []);
+        for (const current of [demo, live]) await handleExtension(desktop, { action: 'close', sessionId: current.sessionId });
+    });
     const editor = await open(owner);
     assert.ok(editor.capabilities.includes('views.manage'));
     assert.ok(editor.capabilities.includes('workspace.openSqlConsole'));

@@ -15,11 +15,14 @@ export async function GET(req: NextRequest) {
     const organizationId = resolveCurrentOrganizationId(session);
     if (!userId || !organizationId) return new Response(null, { status: 401 });
     const access = await resolveOrganizationAccess(organizationId, userId);
-    if (!access?.isMember || access.sourceScope || !access.permissions.workspace.read || !access.permissions.connection.read) return new Response(null, { status: 403 });
+    const development = secret && req.nextUrl.searchParams.get('development') === '1';
+    if (!access?.isMember || access.sourceScope === undefined || (access.sourceScope && !development) || !access.permissions.workspace.read || !access.permissions.connection.read)
+        return new Response(null, { status: 403 });
     const { connection, data, workspace } = access.permissions;
     return Response.json(
         {
             userId,
+            loginId: session.session.id,
             organizationId,
             slug: access.organization?.slug,
             read: data.read,
