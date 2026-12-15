@@ -26,7 +26,16 @@ export function compatible(entry: CatalogEntry, target: Target = 'desktop') {
 }
 export function pickEntries(entries: CatalogEntry[], target?: Target) {
     const picked = new Map<string, CatalogEntry>();
-    for (const entry of entries) if (!picked.has(entry.id) || compatible(entry, target)) picked.set(entry.id, entry);
+    for (const entry of entries) {
+        const current = picked.get(entry.id);
+        if (!current) {
+            picked.set(entry.id, entry);
+            continue;
+        }
+        if (!compatible(entry, target)) continue;
+        const newer = compareVersions(entry.version, current.version);
+        if (!compatible(current, target) || newer > 0 || (newer === 0 && entry.hostApi > current.hostApi)) picked.set(entry.id, entry);
+    }
     return Array.from(picked.values());
 }
 
@@ -105,4 +114,10 @@ export async function download(fetchAsset: FetchAsset, entry: CatalogEntry, file
         await reader.cancel().catch(() => {});
         await handle.close();
     }
+}
+
+export function compareVersions(a: string, b: string) {
+    const aa = a.split('.').map(Number),
+        bb = b.split('.').map(Number);
+    return aa[0] - bb[0] || aa[1] - bb[1] || aa[2] - bb[2];
 }
