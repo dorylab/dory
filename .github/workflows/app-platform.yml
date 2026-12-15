@@ -27,8 +27,10 @@ on:
             - 'apps/web/components/app-*/**'
             - 'apps/web/lib/apps/**'
             - 'packages/app-*/**'
+            - 'packages/create-app/**'
             - 'packages/database/src/desktop-apps.ts'
             - 'scripts/acceptance/app-*'
+            - 'scripts/pack-app-kit.mjs'
             - 'tests/fixtures/apps/**'
     workflow_dispatch:
 
@@ -51,13 +53,25 @@ jobs:
                   test "$(uname -m)" = arm64
                   yarn workspace @getdory/app-protocol test
                   yarn workspace @getdory/app-sdk test
+                  yarn workspace @getdory/app-ui test
+                  yarn workspace @getdory/create-app test
+                  yarn workspace @getdory/app-kit test
+                  node --import tsx --test scripts/acceptance/app-development.test.mjs apps/electron/scripts/tests/deep-link.test.ts
+                  node --import tsx scripts/acceptance/app-kit-smoke.mjs
                   yarn workspace @dory/app-host typecheck
                   yarn workspace @dory/app-host test
                   yarn electron:compile
                   node --import tsx --test scripts/acceptance/app-{storage,manager}.test.mjs
-                  (cd apps/web && yarn tsx --test scripts/tests/{app-catalog,app-navigation,desktop-auth-proxy-signout}.test.ts)
+                  (cd apps/web && yarn tsx --test scripts/tests/{app-development,app-catalog,app-navigation,desktop-auth-proxy-signout}.test.ts)
                   node_modules/.bin/electron scripts/acceptance/app-runtime-smoke.mjs
                   node_modules/.bin/electron scripts/acceptance/app-health-smoke.mjs
+            - name: Assemble the Developer Kit for local review
+              run: node scripts/pack-app-kit.mjs
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: dory-app-kit
+                  path: .tmp/dory-app-kit/
+                  if-no-files-found: error
 
     web:
         runs-on: ubuntu-24.04
@@ -72,6 +86,7 @@ jobs:
             - run: yarn workspace @dory/drivers test:connection-app
             - run: yarn playwright install --with-deps chromium firefox webkit
             - run: node --import tsx --test scripts/acceptance/app-frame.test.mjs
+            - run: yarn workspace @getdory/app-ui build && node --test packages/app-kit/tests/hmr.mjs
             - run: cd apps/web && yarn tsx --test scripts/tests/{app-server,app-http,app-navigation,app-catalog,connection-app,sql-console-table-handoff,role-source-access}.test.ts
 
     linux:
@@ -188,6 +203,7 @@ jobs:
                   node_modules/.bin/electron scripts/acceptance/app-runtime-smoke.mjs "$DORY_CONTRACT_APP"
                   node scripts/acceptance/app-workspace-smoke.mjs "$DORY_CONTRACT_APP" apps/electron/dist/mac-arm64/Dory.app
                   node scripts/acceptance/app-composed-sql.mjs apps/electron/dist/mac-arm64/Dory.app
+                  node --import tsx scripts/acceptance/app-kit-desktop.mjs apps/electron/dist/mac-arm64/Dory.app
             - uses: ./.github/actions/check-discover
               with:
                   revision: ${{ vars.DORY_DISCOVER_TEST_REVISION }}

@@ -1,0 +1,75 @@
+// Run from the repository root with node --import tsx. The projects, npm cache
+// and package registry live outside the checkout. Only @getdory is redirected.
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { extractArchive, verifyManifest } from '@dory/app-host/manager/archive';
+import { packKit } from '../pack-app-kit.mjs';
+import { servePackages } from './app-registry.mjs';
+
+const execute = promisify(execFile);
+
+async function run(cwd, env, command, ...args) {
+    try {
+        const { stdout } = await execute(command, args, { cwd, env, timeout: 180000 });
+        console.log(stdout.trim());
+    } catch (error) {
+        console.error(error.stdout, error.stderr);
+        throw error;
+    }
+}
+
+async function verify(project, dir) {
+    const dist = path.join(project, 'dist');
+    const { apps } = JSON.parse(await readFile(path.join(dist, 'catalog-entry.json'), 'utf8'));
+    assert.equal(apps.length, apps[0].type === 'connection' ? 3 : 1);
+    for (const entry of apps) {
+        const archive = path.join(dist, path.basename(entry.url));
+        const data = await readFile(archive);
+        assert.equal(data.length, entry.size);
+        assert.equal(createHash('sha256').update(data).digest('hex'), entry.sha256);
+        const extracted = await mkdtemp(path.join(dir, 'extract-'));
+        await extractArchive(archive, extracted, new AbortController().signal);
+        const { manifest } = await verifyManifest(extracted, entry);
+        assert.equal(manifest.apiVersion, 1);
+        const html = await readFile(path.join(extracted, manifest.ui.root, 'index.html'), 'utf8');
+        if (entry.platform === 'linux') assert(html.includes('/dory-app/' + manifest.id + '/' + manifest.version + '/'));
+        assert.doesNotMatch(html, /dory-refresh|localhost|127\.0\.0\.1/);
+    }
+}
+
+export async function setupProjects(base, templates, check = true) {
+    await packKit(base);
+    const server = await servePackages(base);
+    try {
+        const npmrc = path.join(base, 'npmrc');
+        await writeFile(npmrc, server.npmrc + '\n');
+        const env = { ...process.env, npm_config_userconfig: npmrc, npm_config_cache: path.join(base, 'cache'), npm_config_fund: 'false', npm_config_audit: 'false' };
+        for (const name of templates) {
+            const start = Date.now();
+            await run(base, env, 'npx', '--yes', '@getdory/create-app@latest', name, '--template', name, '--yes');
+            const project = path.join(base, name);
+            const lock = await readFile(path.join(project, 'package-lock.json'), 'utf8');
+            assert.doesNotMatch(lock, /workspace:|file:|"link": true|@dory\//);
+            console.log('Installed ' + name + ' in ' + Math.round((Date.now() - start) / 1000) + 's');
+            if (!check) continue;
+            for (const script of ['doctor', 'test', 'check', 'build', 'package']) await run(project, env, 'npm', 'run', script);
+            await verify(project, base);
+        }
+    } finally {
+        server.close();
+    }
+}
+
+if (import.meta.main) {
+    const base = await realpath(await mkdtemp(path.join(tmpdir(), 'dory-kit-smoke-')));
+    try {
+        await setupProjects(base, ['event-explorer', 'local-notes', 'blank', 'blank-datasource']);
+    } finally {
+        await rm(base, { recursive: true, force: true });
+    }
+}

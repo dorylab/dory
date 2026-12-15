@@ -1,0 +1,88 @@
+# Build your first Dory App
+
+Use Node.js 24 or later with npm. For integrated debugging install a Developer Kit enabled Dory Desktop on an Apple Silicon Mac. Keep your editor and terminal open. You can start with a browser alone and sample data. No Dory checkout, signing key, database credentials or custom Electron build is needed once the npm packages and Desktop release are available.
+
+For a pre-release kit, unpack the archive and run `node /path/to/kit/create.mjs my-events --template event-explorer --yes` in place of the npx command below. The launcher uses the bundled npm packages and a temporary loopback registry. Other dependencies still come from npm. Keep the installed dependencies until the packages are published.
+
+## First ten minutes
+
+| Time     | Action                                                                                                     | What to look for                                                                                                                                                       |
+| -------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0–2 min  | Create the Event Explorer project below.                                                                   | npm installs the SDK, UI library, compiler and CLI locally.                                                                                                            |
+| 2–4 min  | Start development and confirm **Run in Dory**.                                                             | The approval dialog identifies the project directory, app ID and requested permissions. Choose sample data.                                                            |
+| 4–6 min  | Search for `timeout`. Open **Inspector**.                                                                  | The sample has 10,000 recent events. The histogram counts 1,000 timeouts. The table shows the first 100 rows. Inspect `views.list`, `data.query` and `data.aggregate`. |
+| 6–8 min  | Type a draft without submitting. Change the heading in `src/App.tsx`. Save it, then edit `src/styles.css`. | The heading and styles update while the draft stays in place. Introduce a syntax error, review the build diagnostic and fix it.                                        |
+| 8–10 min | Run the tests and package commands in a second terminal.                                                   | Review `dist/checksums.json`, `dist/catalog-entry.json` and the platform archives.                                                                                     |
+
+```sh
+npx @getdory/create-app@latest my-events --template event-explorer --yes
+cd my-events
+npm run dev
+```
+
+If you do not have Dory installed, run `npm run preview`. Use the printed localhost URL in a regular browser. Keep the terminal running while debugging. Closing a browser tab leaves the CLI running. Press **q** or **Ctrl+C** to end it.
+
+The setup wizard runs interactively if you omit `--template` and `--yes`. Choose `event-explorer` for an existing connection or `local-notes` to build a data source with a Node driver. Use `blank` or `blank-datasource` for a minimal page. Each project contains a manifest, TypeScript, React, Vite, tests, build workflow and local documentation. Start with `src/App.tsx` and `dory.manifest.json`.
+
+## What the five npm packages do
+
+| Package                 | Use                                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------------------- |
+| `@getdory/create-app`   | Create a project with npm.                                                                              |
+| `@getdory/app-kit`      | Run the project-local `dory-app` commands.                                                              |
+| `@getdory/app-ui`       | Use [DoryProvider, hooks, tables and controls](../../packages/app-ui/README.md) with Dory theme tokens. |
+| `@getdory/app-sdk`      | Call `app`, `catalog`, `data`, `driver`, `workspace`, `views` and `storage`.                            |
+| `@getdory/app-protocol` | Validate manifests and type your driver and query requests.                                             |
+
+All templates use [Dory App API v1](api.md). Package versions change independently. A connection app declares target engines and permissions. A data source declares its driver, capabilities and methods. Check the effective capabilities in `dory.app.getContext()` before showing optional actions.
+
+## Work with a real table
+
+A connection app starts with an isolated DuckDB sample in Desktop. Open the source picker in the development toolbar. Choose a compatible connection, database and table, then check the time field, precision and message mapping. Confirm the temporary grant. Only users with the required read and connection editing permissions can grant access. The existing connection stays in Dory. The iframe receives SDK results and has no access to credentials.
+
+The grant covers one table through a temporary view. Debugging cannot change shared views. Switch back to the sample to revoke access. Changing the data binding clears development storage. Reader simulation can only reduce the current permissions. The browser preview uses an in-memory adapter and samples only. Verify database-specific behavior in Desktop.
+
+## Work on a driver
+
+```sh
+npx @getdory/create-app@latest my-notes --template local-notes --yes
+cd my-notes
+npm run dev
+```
+
+Check the 123 sample notes, page forward and open the built-in Explorer. The app calls `data.scan` and a driver method named `countPinned`. Saving `driver/index.ts` restarts the CLI child process and reconnects the page. Use **Restart driver** after a crash. Run `npm run dev -- --directory /path/to/test-copy` to supply another fixture directory in Desktop.
+
+Run only trusted project code. A project driver runs with your operating system permissions. The CLI passes a selected directory to the driver. This directory is **not** a filesystem sandbox. Dory never installs the development driver. Browser preview of a data source also executes that project's local driver against its fixtures.
+
+## Debug and recover
+
+- **Inspector** shows recent request names, status, duration, row counts, errors, declared and granted permissions, temporary storage and driver controls. Request summaries omit parameters and result values. The storage tab shows values your app explicitly saved.
+- Test a different locale, toggle the host theme, reload the page or open a browser preview. A React edit that changes hook order can reset component state. Changes to page entries, shared modules or Next.js exports reload the page. Manifest changes require fresh approval.
+- Use **App Center → Development** to reopen a running project. Stop it from the toolbar or the terminal. Development approval is temporary. The installed catalog, shared views and personal settings are separate.
+- Run `npm run doctor` if no project appears. Check your Desktop version and use `npm run dev -- --desktop --channel beta` for Dory Beta. Older hosts may ignore development URLs. Use **b** for browser preview, **r** to reload and **d** for diagnostics.
+- Desktop receives complete build snapshots over a private local socket. Development links contain a session ID only. The host serves each approved frame from an isolated `dory-app://` origin and uses the normal SDK handshake. Do not paste pairing or preview URLs into shared logs.
+
+## Package for review
+
+```sh
+npm test
+npm run check
+npm run build
+npm run package
+```
+
+Use a unique publisher and app ID before submission. A connection app can package Desktop and Linux x64/arm64 from one workstation. The Web export uses the app ID and version in its URL prefix. Run packaging for a data source on each target OS and architecture. Include its target-specific runtime dependencies. Inspect the checksums and replace the placeholder catalog URLs during release preparation.
+
+The CLI creates **unsigned review artifacts**. App Center installs approved packages from the signed catalog. Local pairing grants no installation rights. Self-hosted Web and Docker consume signed releases when App Center is enabled. Headless remains disabled.
+
+## Existing Next.js apps
+
+Discover and LanceDB Studio keep their static export projects. Install dependencies at the project root and inside `frontend`. Run `npm run dev` from the root. The CLI watches `frontend` and serves each successful `frontend/out` build. It swaps the iframe after a rebuild. The previous successful snapshot remains visible on compilation failure. For your own project, provide `frontend` build and typecheck scripts, directory URLs with trailing slashes, and support `DORY_APP_BASE_PATH` for Web. See the [command reference](../../packages/app-kit/README.md).
+
+## Maintainer verification before publication
+
+Download the `dory-app-kit` workflow artifact or run `node scripts/pack-app-kit.mjs` in a checkout with dependencies installed to assemble a portable candidate in `.tmp/dory-app-kit/`. For a clean install test, run `node --import tsx scripts/acceptance/app-kit-smoke.mjs`. It packs all five npm packages, starts a loopback registry scoped to `@getdory`, runs npx in a fresh temporary directory and checks the four templates with the host archive verifier. No npm credentials or public release are required. For hot refresh stress testing run `DORY_HOT_UPDATES=100 node --test packages/app-kit/tests/hmr.mjs` after building the SDK and UI packages and installing Playwright Chromium.
+
+For a signed Apple Silicon build run `node --import tsx scripts/acceptance/app-kit-desktop.mjs apps/electron/dist/mac-arm64/Dory.app`. Optional final arguments are the paths of independent Discover and LanceDB Studio projects with dependencies installed. The test uses a new guest profile and a disposable DuckDB file.
+
+Publish reviewed npm tarballs in dependency order, starting with protocol, then SDK, UI, kit and finally the scaffolder. Verify the integrity of the exact tarballs against the independent app lockfiles. Coordinate the npm release with a Developer Kit enabled Desktop build.
