@@ -1,0 +1,134 @@
+// Runs only inside the utility process. The browser and Electron main never load the native package.
+import { constants } from 'node:fs';
+import { access, stat } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { isAbsolute } from 'node:path';
+import { HOST_API, commonFeatures, featureSet, type AppDriver, type DriverConnection, type DriverRequest, type DriverResponse, type Features } from '@dory/app-protocol';
+
+import { checkedCall, checkSize, errorCode } from './wire.js';
+
+const port = process.parentPort;
+const sessions = new Map<string, { connection: DriverConnection; features: Features }>();
+const active = new Map<string, { sessionId: string; controller: AbortController }>();
+let driver: AppDriver;
+let supported: Features;
+
+function parseFeatures(input: unknown) {
+    const parsed = featureSet.safeParse(input);
+    if (!parsed.success) throw new Error('DRIVER_INCOMPATIBLE');
+    return parsed.data;
+}
+
+async function hello(declared: unknown) {
+    try {
+        driver = createRequire(import.meta.url)(process.argv[2]);
+    } catch {
+        throw new Error('DRIVER_UNAVAILABLE');
+    }
+    if (typeof driver?.hello !== 'function' || typeof driver.test !== 'function' || typeof driver.open !== 'function') throw new Error('DRIVER_INCOMPATIBLE');
+    const { hostApi, ...actual } = await driver.hello();
+    if (hostApi !== HOST_API) throw new Error('DRIVER_INCOMPATIBLE');
+    supported = commonFeatures(parseFeatures(declared), parseFeatures(actual));
+    return supported;
+}
+
+async function dispatch({ sessionId, method, params }: DriverRequest, signal: AbortSignal) {
+    if (method === 'hello') return hello(params);
+    if (method === 'open' || method === 'test') {
+        const { directory } = params;
+        if (typeof directory !== 'string' || !isAbsolute(directory) || !(await stat(directory)).isDirectory()) throw new Error('INVALID_DIRECTORY');
+        await access(directory, constants.R_OK | constants.X_OK);
+        signal.throwIfAborted();
+        if (method === 'test') {
+            await driver.test({ directory }, signal);
+            return;
+        }
+        const connection = await driver.open({ directory }, signal);
+        try {
+            const features = commonFeatures(supported, parseFeatures(await connection.capabilities()));
+            if (
+                (features.capabilities.includes('catalog.list') && !connection.listTables) ||
+                (features.capabilities.includes('schema.read') && !connection.describeTable) ||
+                (features.capabilities.includes('data.scan') && !connection.scan) ||
+                (features.methods.length && !connection.invoke) ||
+                typeof connection.close !== 'function'
+            )
+                throw new Error('DRIVER_INCOMPATIBLE');
+            signal.throwIfAborted();
+            if (sessions.has(sessionId)) throw new Error('INVALID_REQUEST');
+            sessions.set(sessionId, { connection, features });
+            return;
+        } catch (error) {
+            await connection.close();
+            throw error;
+        }
+    }
+    const session = sessions.get(sessionId);
+    if (!session && method === 'close') return;
+    if (!session) throw new Error('SESSION_CLOSED');
+    const { connection, features } = session;
+    if (method === 'capabilities') return features;
+    if (method === 'close') {
+        sessions.delete(sessionId);
+        for (const request of active.values()) {
+            if (request.sessionId === sessionId && request.controller.signal !== signal) request.controller.abort();
+        }
+        await connection.close();
+        return;
+    }
+    const call = checkedCall(features, { method, params });
+    switch (call.method) {
+        case 'listTables': {
+            const tables = await connection.listTables?.(call.params, signal);
+            if (!Array.isArray(tables) || !tables.every(name => typeof name === 'string')) throw new Error('DRIVER_ERROR');
+            return tables;
+        }
+        case 'describeTable': {
+            const columns = await connection.describeTable?.(call.params, signal);
+            if (!Array.isArray(columns) || !columns.every(c => typeof c?.name === 'string' && typeof c.type === 'string')) throw new Error('DRIVER_ERROR');
+            return columns;
+        }
+        case 'scan': {
+            const page = await connection.scan?.(call.params, signal);
+            if (
+                !page ||
+                !Array.isArray(page.rows) ||
+                page.rows.length > call.params.limit ||
+                !page.rows.every(row => row !== null && typeof row === 'object' && !Array.isArray(row)) ||
+                page.nextOffset !== call.params.offset + page.rows.length ||
+                typeof page.hasMore !== 'boolean' ||
+                (page.hasMore && page.rows.length === 0) ||
+                (page.total !== undefined && (!Number.isSafeInteger(page.total) || page.total < 0))
+            )
+                throw new Error('DRIVER_ERROR');
+            return page;
+        }
+        case 'invoke':
+            return connection.invoke?.(call.params, signal);
+    }
+}
+
+port.on('message', async ({ data: request }: { data: DriverRequest }) => {
+    const { hostApi, requestId, sessionId, method } = request;
+    if (hostApi !== HOST_API) return;
+    if (method === 'cancel') {
+        const target = active.get(requestId);
+        if (target?.sessionId === sessionId) target.controller.abort();
+        return;
+    }
+    const controller = new AbortController();
+    const envelope = { hostApi, requestId, sessionId };
+    active.set(requestId, { sessionId, controller });
+    try {
+        const result = await dispatch(request, controller.signal);
+        controller.signal.throwIfAborted();
+        const response: DriverResponse = { ...envelope, result };
+        checkSize(response);
+        port.postMessage(response);
+    } catch (error) {
+        const fallback = method === 'test' || method === 'open' ? 'INVALID_DIRECTORY' : 'DRIVER_ERROR';
+        port.postMessage({ ...envelope, error: controller.signal.aborted ? 'CANCELLED' : errorCode(error, fallback) });
+    } finally {
+        active.delete(requestId);
+    }
+});
