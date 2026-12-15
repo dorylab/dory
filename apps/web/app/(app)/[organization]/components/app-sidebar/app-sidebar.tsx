@@ -6,7 +6,7 @@ import { IconBrandGithub } from '@tabler/icons-react';
 import React from 'react';
 import { useTranslations } from 'next-intl';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenuButton } from '@/registry/new-york-v4/ui/sidebar';
-import { isDesktopRuntime } from '@dory/shared/runtime';
+import { useAppsEnabled, useServerApps } from '@/lib/apps/transport';
 import { isPluginConnection } from '@dory/app-protocol';
 import { appMenuViews } from '@/lib/apps/navigation';
 import { useAppEvents } from '@/lib/apps/client';
@@ -146,7 +146,8 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
         return !required || Boolean(permissions && hasCapability(permissions, required));
     };
     const appCenterUrl = `/${organization}/apps`;
-    const showAppCenter = isDesktopRuntime() && permissions?.workspace.read && visible({ url: appCenterUrl });
+    const server = useServerApps();
+    const showAppCenter = useAppsEnabled() && (server?.platformAdmin || permissions?.workspace.read);
     const organizationItems = [
         { title: t('DataSources'), url: dataSourcesUrl, icon: Database, requiresConnection: false },
         { title: t('Chatbot'), url: `/${organization}/work`, icon: Bot, requiresConnection: false },

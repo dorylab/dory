@@ -1,0 +1,230 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, realpath, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { drizzle as drizzlePg } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { Pool } from 'pg';
+import type { AppHost, ServerSession } from '@dory/app-host/client';
+import { manifestSchema, type AppSnapshot, type DirectoryOverview, type PluginConnection } from '@dory/app-protocol';
+import { PostgresAppsRepository } from '@dory/database/postgres/impl/apps';
+import { PostgresOrganizationsRepository } from '@dory/database/postgres/impl/organization';
+import type { PostgresDBClient } from '@dory/shared';
+
+import migrations from '../../../../packages/database/src/pglite/migrations.json' with { type: 'json' };
+import { discoverDirectories, resolveDirectory } from '../../lib/server/apps/directory';
+import { isSameOrigin, requests } from '../../lib/server/apps/requests';
+import { handleAppRequest, type AppContext } from '../../lib/server/apps/service';
+import { isPlatformAdmin } from '../../lib/server/platform-admin';
+
+const appId = 'dory.sample';
+const manifest = manifestSchema.parse({
+    schemaVersion: 1,
+    hostApi: 1,
+    id: appId,
+    name: 'Sample app',
+    publisher: 'dory',
+    version: '1.0.0',
+    driver: {
+        id: 'sample',
+        name: 'Sample',
+        entry: 'driver/index.cjs',
+        fields: [{ key: 'directory', kind: 'directory', required: true }],
+        capabilities: ['catalog.list'],
+        methods: [],
+    },
+    ui: { root: 'frontend/out', entry: '/' },
+    workspace: {
+        mode: 'composed',
+        defaultView: 'items',
+        views: [
+            { id: 'items', title: 'Items', path: '/items/' },
+            { id: 'sql', builtin: 'dory.sql-console' },
+        ],
+    },
+});
+
+function restore(name: string, value: string | undefined) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+}
+
+test('only verified email or explicit ID permits platform management and app routes reject foreign origins and arbitrary paths', () => {
+    const previous = { ids: process.env.DORY_PLATFORM_ADMIN_IDS, emails: process.env.DORY_PLATFORM_ADMIN_EMAILS, origin: process.env.BETTER_AUTH_URL };
+    try {
+        process.env.DORY_PLATFORM_ADMIN_EMAILS = ' admin@Dory.Example ';
+        process.env.DORY_PLATFORM_ADMIN_IDS = 'platform';
+        const user = { id: 'user', email: 'admin@dory.example', emailVerified: false };
+        assert.equal(isPlatformAdmin({ user }), false);
+        assert.equal(isPlatformAdmin({ user: { ...user, emailVerified: true } }), true);
+        assert.equal(isPlatformAdmin({ user: { ...user, id: 'platform' } }), true);
+        assert.equal(isPlatformAdmin({ user: { ...user, id: 'platform', isAnonymous: true } }), false);
+        process.env.BETTER_AUTH_URL = 'https://dory.example';
+        const request = (origin: string, site = 'same-origin') => new Request('http://localhost:3000/api/apps', { headers: { origin, 'sec-fetch-site': site } });
+        assert.equal(isSameOrigin(request('https://dory.example')), true);
+        assert.equal(isSameOrigin(request('https://foreign.example')), false);
+        assert.equal(isSameOrigin(request('null')), false);
+        assert.equal(isSameOrigin(request('https://dory.example', 'cross-site')), false);
+        assert.equal(requests.connections.safeParse({ action: 'testConnection', appId, handle: '../../etc' }).success, false);
+        assert.equal(requests.sessions.safeParse({ action: 'open', id: 'app_1', organizationId: 'other' }).success, false);
+        assert.equal(requests.state.safeParse({ action: 'setState', sessionId: '1', viewId: 'items', state: { data: 'x'.repeat(16384) } }).success, false);
+    } finally {
+        restore('DORY_PLATFORM_ADMIN_EMAILS', previous.emails);
+        restore('DORY_PLATFORM_ADMIN_IDS', previous.ids);
+        restore('BETTER_AUTH_URL', previous.origin);
+    }
+});
+
+test('managed directories reject aliases, nesting and overlap with host installation storage', async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'dory-mount-')));
+    try {
+        await mkdir(join(root, 'a'));
+        await mkdir(join(root, 'b'));
+        await symlink(join(root, 'a'), join(root, 'alias'));
+        await symlink(join(root, 'a'), join(root, 'b', 'nested'));
+        const mounted = await discoverDirectories(root, join(root, '..', 'host'));
+        assert.equal((await discoverDirectories(root, join(root, 'host'))).size, 0);
+        assert.deepEqual([...mounted.values()].map(item => item.label).sort(), ['a', 'b']);
+        const handle = [...mounted.values()].find(item => item.label === 'b')!.handle;
+        await assert.rejects(resolveDirectory(handle, true, mounted), /INVALID_DIRECTORY/);
+        await assert.rejects(resolveDirectory('a', true, mounted), /INVALID_DIRECTORY/);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test('server connections follow source permissions, isolate view state and revoke access on directory transfer', async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'dory-grant-')));
+    const previous = process.env.DORY_APP_DATA_ROOT;
+    process.env.DORY_APP_DATA_ROOT = root;
+    // The optional PostgreSQL URL must target a fresh disposable test database.
+    const pg = process.env.DORY_TEST_APPS_DATABASE ? new Pool({ connectionString: process.env.DORY_TEST_APPS_DATABASE }) : null;
+    const local = pg ? null : await PGlite.create();
+    try {
+        await mkdir(join(root, 'items'));
+        if (pg) await migrate(drizzlePg(pg), { migrationsFolder: '../../packages/database/src/postgres/migrations' });
+        else for (const migration of migrations) await local!.exec(migration.sql.join('\n'));
+        const seed = `
+            INSERT INTO "user"(id,name,email,email_verified) VALUES ('owner','Owner','owner@example.test',true),('member','Member','member@example.test',true);
+            INSERT INTO organizations(id,name,owner_user_id) VALUES ('a','A','owner'),('b','B','owner');
+            INSERT INTO members(id,organization_id,user_id,role) VALUES ('1','a','owner','owner'),('2','a','member','member'),('3','b','owner','owner');
+        `;
+        if (pg) await pg.query(seed);
+        else await local!.exec(seed);
+        const database = (pg ? drizzlePg(pg) : drizzle(local!)) as unknown as PostgresDBClient;
+        const db = new PostgresAppsRepository(database);
+        const orgs = new PostgresOrganizationsRepository();
+        await orgs.init(database);
+        let session: ServerSession | null = null;
+        let calls = 0;
+        const unexpected = async () => {
+            throw new Error('Unexpected host invocation');
+        };
+        const host: AppHost = {
+            async list() {
+                return { installed: [{ manifest, enabled: true }], platform: 'linux', arch: 'x64' };
+            },
+            async open({ connection, fingerprint }) {
+                session = { sessionId: 's', manifest, origin: '/dory-app/sample', capabilities: ['catalog.list'], methods: [], connection, fingerprint };
+                return session;
+            },
+            async session() {
+                if (!session) throw new Error('SESSION_CLOSED');
+                return session;
+            },
+            async close() {
+                session = null;
+            },
+            async revoke({ connectionId }) {
+                if (session?.connection.id === connectionId) session = null;
+            },
+            async test({ directory }) {
+                assert.equal(directory, join(root, 'items'));
+            },
+            async call() {
+                calls++;
+                return ['items'];
+            },
+            manage: unexpected,
+            probe: unexpected,
+            catalog: unexpected,
+            catalogMedia: unexpected,
+            cancel: unexpected,
+            asset: unexpected,
+        };
+        const owner: AppContext = { db, host, scope: { organizationId: 'a', userId: 'owner' }, admin: false, loginId: 'session-a', resolveAccess: orgs.resolveAccess.bind(orgs) };
+        const admin = { ...owner, admin: true, scope: { ...owner.scope, userId: 'platform' } };
+        const member = { ...owner, scope: { ...owner.scope, userId: 'member' } };
+        const list = (ctx: AppContext) => handleAppRequest(ctx, { action: 'list' }) as Promise<AppSnapshot>;
+        await assert.rejects(handleAppRequest(owner, { action: 'install', appId }), /FORBIDDEN/);
+        await assert.rejects(handleAppRequest(owner, { action: 'admin' }), /FORBIDDEN/);
+        const { directories } = (await handleAppRequest(admin, { action: 'admin' })) as DirectoryOverview;
+        const { handle } = directories[0];
+        assert.ok(!JSON.stringify(directories).includes(root));
+        const grant = { action: 'assign' as const, appId, handle, organizationId: 'a', label: 'Inventory', version: 0 };
+        const writes = await Promise.allSettled([handleAppRequest(admin, grant), handleAppRequest(admin, grant)]);
+        assert.equal(writes.filter(write => write.status === 'fulfilled').length, 1);
+        const conflict = writes.find(write => write.status === 'rejected');
+        assert.match(String(conflict?.reason), /CONFLICT/);
+        const input = { name: 'Inventory', appId, handle, environment: 'prod' as const };
+        const connection = (await handleAppRequest(owner, { action: 'saveConnection', input })) as PluginConnection;
+        const id = connection.id;
+        assert.equal((await list(member)).connections.length, 0);
+        assert.equal((await list(admin)).connections.length, 0);
+        await assert.rejects(handleAppRequest(admin, { action: 'open', id }), /FORBIDDEN/);
+        await assert.rejects(handleAppRequest(member, { action: 'testConnection', appId, handle }), /FORBIDDEN/);
+        await assert.rejects(handleAppRequest(member, { action: 'preview', organizationId: 'b' }), /FORBIDDEN/);
+        await orgs.changeSourceAccess('a', 'owner', { action: 'createTag', name: 'Permitted' });
+        const [tag] = (await orgs.sourceDirectory('a')).tags;
+        await orgs.changeSourceAccess('a', 'owner', { action: 'assignTags', connectionId: id, tagIds: [tag.id] });
+        await orgs.changeSourceAccess('a', 'owner', {
+            action: 'policy',
+            role: 'member',
+            policy: { mode: 'rules', rules: [{ level: 'read', connectionIds: [], environments: ['prod'], tagIds: [tag.id] }] },
+        });
+        const [shared] = (await list(member)).connections;
+        assert.equal(shared.id, id);
+        assert.equal(shared.directory, undefined);
+        await assert.rejects(handleAppRequest(member, { action: 'saveConnection', input: { ...input, id } }), /FORBIDDEN/);
+        await handleAppRequest(member, { action: 'open', id });
+        const read = { action: 'call' as const, sessionId: 's', requestId: 'r', call: { method: 'listTables' as const, params: {} } };
+        await assert.rejects(handleAppRequest({ ...member, loginId: 'session-b' }, read), /SESSION_CLOSED/);
+        assert.equal(session, null);
+        await handleAppRequest(member, { action: 'open', id });
+        assert.deepEqual(await handleAppRequest(member, read), ['items']);
+        await assert.rejects(handleAppRequest(member, { ...read, call: { method: 'invoke', params: { method: 'hidden', args: {} } } }), /FORBIDDEN/);
+        await assert.rejects(handleAppRequest(member, { action: 'getState', sessionId: 's', viewId: 'sql' }), /FORBIDDEN/);
+        await handleAppRequest(member, { action: 'setState', sessionId: 's', viewId: 'items', state: { offset: 50 } });
+        const state = { action: 'getState' as const, sessionId: 's', viewId: 'items' };
+        assert.deepEqual(await handleAppRequest(member, state), { offset: 50 });
+        await orgs.changeSourceAccess('a', 'owner', { action: 'assignTags', connectionId: id, tagIds: [] });
+        await assert.rejects(handleAppRequest(member, read), /FORBIDDEN/);
+        assert.equal(calls, 1);
+        assert.equal(session, null);
+        await handleAppRequest(owner, { action: 'open', id });
+        assert.deepEqual(await handleAppRequest(owner, state), {});
+        await handleAppRequest(admin, { ...grant, version: 1, label: 'Renamed' });
+        assert.deepEqual(await handleAppRequest(owner, read), ['items']);
+        await handleAppRequest(admin, { ...grant, version: 2, organizationId: 'b' });
+        assert.equal(session, null);
+        assert.equal((await list(owner)).connections[0].available, false);
+        await handleAppRequest(admin, { ...grant, version: 3 });
+        await assert.rejects(handleAppRequest(owner, { action: 'open', id }), /INVALID_DIRECTORY/);
+        const rebound = (await handleAppRequest(owner, { action: 'saveConnection', input: { ...input, id } })) as PluginConnection;
+        assert.equal(rebound.id, id);
+        assert.equal(rebound.configVersion, 2);
+        await handleAppRequest(owner, { action: 'open', id });
+        await handleAppRequest(owner, { action: 'removeConnection', id });
+        assert.equal(session, null);
+        assert.deepEqual(await db.list('a'), []);
+    } finally {
+        restore('DORY_APP_DATA_ROOT', previous);
+        await pg?.end();
+        await local?.close();
+        await rm(root, { recursive: true, force: true });
+    }
+});

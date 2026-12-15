@@ -1,5 +1,5 @@
 import { type FieldValues, UseFormReturn, useWatch } from 'react-hook-form';
-import { isDesktopRuntime } from '@dory/shared/runtime';
+import { useAppsEnabled } from '@/lib/apps/transport';
 import { Check, CircleOff, Code2, FlaskConical, Plus, Rocket, User, Users } from 'lucide-react';
 import { cn } from '@dory/web-utils';
 import { FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/registry/new-york-v4/ui/form';
@@ -50,7 +50,7 @@ export default function ConnectionForm({ form, isEditMode, app, onBrowseApps, bu
     const { control } = form;
     const t = useTranslations('Connections.ConnectionContent');
     const appsT = useTranslations('AppCenter');
-    const canBrowseApps = !isEditMode && !app.editing && isDesktopRuntime();
+    const canBrowseApps = useAppsEnabled() && !isEditMode && !app.editing;
     const options: TypeOption[] = [...CONNECTION_TYPE_OPTIONS];
     if (canBrowseApps || app.appId) {
         for (const { manifest, enabled, icon } of app.apps) {
@@ -211,7 +211,7 @@ export default function ConnectionForm({ form, isEditMode, app, onBrowseApps, bu
     );
 }
 
-export function ConnectionMetadataForm(props: { form: UseFormReturn<FieldValues> }) {
+export function ConnectionMetadataForm(props: { environmentOnly?: boolean; form: UseFormReturn<FieldValues> }) {
     const { form } = props;
     const tc = useTranslations('Connections');
 
@@ -259,54 +259,56 @@ export function ConnectionMetadataForm(props: { form: UseFormReturn<FieldValues>
                 }}
             />
 
-            <FormField
-                control={form.control}
-                name="connection.tags"
-                render={({ field }) => {
-                    const tagValue = normalizeConnectionTagColorValue(field.value);
+            {!props.environmentOnly && (
+                <FormField
+                    control={form.control}
+                    name="connection.tags"
+                    render={({ field }) => {
+                        const tagValue = normalizeConnectionTagColorValue(field.value);
 
-                    return (
-                        <FormItem className="space-y-2">
-                            <FormLabel>{tc('Tag')}</FormLabel>
-                            <FormControl>
-                                <div role="radiogroup" aria-label={tc('Tag')} className="flex min-h-9 min-w-0 flex-wrap items-center gap-2">
-                                    {CONNECTION_TAG_COLOR_OPTIONS.map(option => {
-                                        const selected = tagValue === option.value;
-                                        const isEmptyOption = option.value === '';
+                        return (
+                            <FormItem className="space-y-2">
+                                <FormLabel>{tc('Tag')}</FormLabel>
+                                <FormControl>
+                                    <div role="radiogroup" aria-label={tc('Tag')} className="flex min-h-9 min-w-0 flex-wrap items-center gap-2">
+                                        {CONNECTION_TAG_COLOR_OPTIONS.map(option => {
+                                            const selected = tagValue === option.value;
+                                            const isEmptyOption = option.value === '';
 
-                                        return (
-                                            <button
-                                                key={option.value || 'none'}
-                                                type="button"
-                                                role="radio"
-                                                aria-checked={selected}
-                                                aria-label={tc(option.translationKey)}
-                                                title={tc(option.translationKey)}
-                                                className={cn(
-                                                    'inline-flex h-7 cursor-pointer items-center justify-center rounded-full border text-xs transition-[color,box-shadow,background-color,border-color] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-                                                    isEmptyOption ? 'px-2.5' : 'w-7 px-0',
-                                                    selected ? option.selectedClassName : 'border-border bg-background text-muted-foreground hover:bg-muted',
-                                                )}
-                                                onClick={() => field.onChange(option.value)}
-                                            >
-                                                {isEmptyOption ? (
-                                                    <span className="font-medium">{tc(option.translationKey)}</span>
-                                                ) : (
-                                                    <span className="relative flex h-4 w-4 items-center justify-center">
-                                                        <span className={cn('absolute inset-0 rounded-full', option.swatchClassName)} />
-                                                        {selected ? <Check className="relative h-3 w-3 text-white drop-shadow-sm" /> : null}
-                                                    </span>
-                                                )}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            </FormControl>
-                            <FormMessage />
-                        </FormItem>
-                    );
-                }}
-            />
+                                            return (
+                                                <button
+                                                    key={option.value || 'none'}
+                                                    type="button"
+                                                    role="radio"
+                                                    aria-checked={selected}
+                                                    aria-label={tc(option.translationKey)}
+                                                    title={tc(option.translationKey)}
+                                                    className={cn(
+                                                        'inline-flex h-7 cursor-pointer items-center justify-center rounded-full border text-xs transition-[color,box-shadow,background-color,border-color] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                                                        isEmptyOption ? 'px-2.5' : 'w-7 px-0',
+                                                        selected ? option.selectedClassName : 'border-border bg-background text-muted-foreground hover:bg-muted',
+                                                    )}
+                                                    onClick={() => field.onChange(option.value)}
+                                                >
+                                                    {isEmptyOption ? (
+                                                        <span className="font-medium">{tc(option.translationKey)}</span>
+                                                    ) : (
+                                                        <span className="relative flex h-4 w-4 items-center justify-center">
+                                                            <span className={cn('absolute inset-0 rounded-full', option.swatchClassName)} />
+                                                            {selected ? <Check className="relative h-3 w-3 text-white drop-shadow-sm" /> : null}
+                                                        </span>
+                                                    )}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </FormControl>
+                                <FormMessage />
+                            </FormItem>
+                        );
+                    }}
+                />
+            )}
         </div>
     );
 }

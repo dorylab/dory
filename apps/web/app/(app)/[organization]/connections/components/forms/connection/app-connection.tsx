@@ -1,13 +1,15 @@
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { useWatch, type FieldValues, type UseFormReturn } from 'react-hook-form';
 
-import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
+import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
-import { appsBridge, appsKey, useAppError, useApps, useOpenAppConnection } from '@/lib/apps/client';
+import { useAppsClient, useServerApps } from '@/lib/apps/transport';
+import { appsKey, useAppError, useApps, useOpenAppConnection } from '@/lib/apps/client';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
+import { Select, SelectContent, SelectItem, SelectValue, SelectTrigger } from '@/registry/new-york-v4/ui/select';
 import { Label } from '@/registry/new-york-v4/ui/label';
 import type { DirectorySelection, SaveConnection } from '@dory/app-protocol';
 import type { AppConnectionRequest } from '../../../states';
@@ -16,35 +18,48 @@ import RequiredMark from '../../require-mark';
 // Keep desktop directory handles out of the built-in connection schema and HTTP payloads.
 export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?: AppConnectionRequest) {
     const [appId, setAppId] = useState(request?.appId);
-    const [selection, setSelection] = useState<DirectorySelection>();
+    const [selection, setSelection] = useState<DirectorySelection | undefined>(request?.connection?.directory);
     const name: string = useWatch({ control: form.control, name: 'connection.name' }) ?? '';
     const t = useTranslations('AppCenter');
     const errorLabel = useAppError();
-    const permissions = useOrganizationPermissions();
+    const { data: access } = useCurrentOrganizationAccess();
+    const permissions = access?.permissions;
+    const server = useServerApps();
     const connection = request?.connection;
-    const allowed = permissions?.data.read && (connection ? permissions.connection.update : permissions.connection.create);
+
     const client = useQueryClient();
+    const bridge = useAppsClient();
     const apps = useApps();
     const installed = apps.data?.installed.find(app => app.manifest.id === appId);
     const driver = installed?.manifest.driver;
+    const allowed =
+        permissions?.data.read &&
+        (connection ? permissions.connection.update && connection.canUpdate !== false : permissions.connection.create) &&
+        apps.data?.capabilities?.canBindDirectory !== false;
+    const directories = useQuery({
+        queryKey: ['app-directories', access?.organizationId, access?.userId, 'options', appId],
+        enabled: Boolean(allowed && server && access && appId && installed?.enabled),
+        queryFn: () => server!.directories(appId!),
+        retry: false,
+    });
     const openConnection = useOpenAppConnection();
     const test = useMutation({
-        mutationFn: ({ appId, handle }: Pick<SaveConnection, 'appId' | 'handle'>) => appsBridge().testConnection(appId, handle),
+        mutationFn: ({ appId, handle }: Pick<SaveConnection, 'appId' | 'handle'>) => bridge!.testConnection(appId, handle),
         networkMode: 'always',
     });
     const save = useMutation({
-        mutationFn: (input: SaveConnection) => appsBridge().saveConnection(input),
+        mutationFn: (input: SaveConnection) => bridge!.saveConnection(input),
         networkMode: 'always',
         onSuccess: () => client.invalidateQueries({ queryKey: appsKey }),
     });
     const choose = useMutation({
-        mutationFn: () => appsBridge().chooseDirectory(),
+        mutationFn: () => bridge!.chooseDirectory(),
         networkMode: 'always',
     });
     const busy = choose.isPending || test.isPending || save.isPending;
-    const error = choose.error ?? test.error ?? save.error;
+    const error = directories.error ?? choose.error ?? test.error ?? save.error;
     const available = allowed && apps.isSuccess && installed?.enabled && driver;
-    const ready = Boolean(available && !busy && selection);
+    const ready = Boolean(available && !busy && selection && (!server || directories.data?.some(item => item.handle === selection.handle)));
     const validName = name.trim().length > 0 && name.trim().length <= 120;
 
     function select(id?: string) {
@@ -57,11 +72,23 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
         setAppId(id);
     }
 
+    function pick(directory?: DirectorySelection) {
+        if (!directory) return;
+        test.reset();
+        save.reset();
+        setSelection(directory);
+        if (!form.getValues('connection.name')?.trim()) form.setValue('connection.name', directory.label.slice(0, 120), { shouldDirty: true });
+    }
+
     return {
         appId,
+        managed: Boolean(server),
+        directories: directories.data ?? [],
+        loadingDirectories: directories.isLoading,
+        pick,
         select,
         installed,
-        apps: apps.data?.installed ?? [],
+        apps: !connection && apps.data?.capabilities?.canBindDirectory === false ? [] : (apps.data?.installed ?? []),
         loading: apps.isLoading,
         unavailable: available ? null : apps.error ? errorLabel(apps.error) : t(!allowed ? 'denied' : !installed ? 'missing' : !driver ? 'incompatible' : 'disabled'),
         error: error ? errorLabel(error) : null,
@@ -75,15 +102,7 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
         selection,
         choose() {
             if (!available || busy) return;
-            choose.mutate(undefined, {
-                onSuccess: directory => {
-                    if (!directory) return;
-                    test.reset();
-                    save.reset();
-                    setSelection(directory);
-                    if (!form.getValues('connection.name')?.trim()) form.setValue('connection.name', directory.label.slice(0, 120), { shouldDirty: true });
-                },
-            });
+            choose.mutate(undefined, { onSuccess: directory => pick(directory ?? undefined) });
         },
         test() {
             if (!ready || !appId || !selection) return;
@@ -93,7 +112,7 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
         save(onSaved: () => void) {
             if (!ready || !appId || !selection || !validName) return;
             save.mutate(
-                { appId, id: connection?.id, handle: selection.handle, name: name.trim() },
+                { appId, id: connection?.id, handle: selection.handle, name: name.trim(), ...(server ? { environment: form.getValues('connection.environment') || null } : {}) },
                 {
                     onSuccess: record => {
                         onSaved();
@@ -123,23 +142,45 @@ export function AppConnectionFields({ app }: { app: AppConnectionForm }) {
             {manifest?.driver?.fields.map(field => (
                 <div key={field.key} className="space-y-2">
                     <Label htmlFor="app-directory-label">
-                        {t(field.kind)}
+                        {t(app.managed ? 'databaseName' : field.kind)}
                         {field.required && <RequiredMark />}
                     </Label>
-                    <div className="flex gap-2">
-                        <Input
-                            id="app-directory-label"
-                            readOnly
-                            value={app.selection?.label ?? ''}
-                            placeholder={t(app.editing ? 'reselect' : 'chooseDirectory')}
-                            aria-describedby="app-directory-hint"
-                        />
-                        <Button type="button" variant="outline" id="app-connection-directory" disabled={app.busy} onClick={app.choose}>
-                            {tc('ConnectionContent.Choose')}
-                        </Button>
-                    </div>
+                    {app.managed ? (
+                        <Select
+                            value={app.selection?.handle ?? ''}
+                            disabled={app.busy || app.loadingDirectories || !app.directories.length}
+                            onValueChange={handle => app.pick(app.directories.find(item => item.handle === handle))}
+                        >
+                            <SelectTrigger id="app-directory-label" className="w-full" aria-describedby="app-directory-hint">
+                                <SelectValue placeholder={t(app.loadingDirectories ? 'working' : app.directories.length ? 'selectDatabase' : 'noAssignment')} />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {app.directories.map(item => (
+                                    <SelectItem key={item.handle} value={item.handle}>
+                                        {item.label}
+                                        {app.directories.some(other => other.handle !== item.handle && other.label === item.label) && (
+                                            <code className="text-xs text-muted-foreground">{item.handle.slice(0, 8)}</code>
+                                        )}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    ) : (
+                        <div className="flex gap-2">
+                            <Input
+                                id="app-directory-label"
+                                readOnly
+                                value={app.selection?.label ?? ''}
+                                placeholder={t(app.editing ? 'reselect' : 'chooseDirectory')}
+                                aria-describedby="app-directory-hint"
+                            />
+                            <Button type="button" variant="outline" id="app-connection-directory" disabled={app.busy} onClick={app.choose}>
+                                {tc('ConnectionContent.Choose')}
+                            </Button>
+                        </div>
+                    )}
                     <p id="app-directory-hint" className="text-xs text-muted-foreground">
-                        {t('existingOnly')}
+                        {t(app.managed ? 'managedHint' : 'existingOnly')}
                     </p>
                 </div>
             ))}

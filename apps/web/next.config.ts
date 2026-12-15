@@ -93,6 +93,7 @@ const nextConfig = {
     outputFileTracingIncludes: {
         '/*': [
             './registry/**/*',
+            './dist-scripts/app-host/*.mjs',
             './public/resources/demo.sqlite',
             './public/resources/demo.duckdb',
             './public/resources/hacker-news-demo.duckdb',
@@ -138,6 +139,9 @@ const nextConfig = {
             },
         ],
     },
+    // Redirect legacy workspace URLs before the organization layout streams a 200.
+    // The API endpoint at /api/data-agent must remain addressable.
+    redirects: async () => [{ source: '/:organization((?!api/)[^/]+)/data-agent', destination: '/:organization/work', permanent: false }],
     rewrites: async () => [
         { source: '/healthz', destination: '/api/health' },
         { source: '/api/healthz', destination: '/api/health' },

@@ -373,7 +373,11 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
         } else {
             reset({
                 ...NEW_CONNECTION_DEFAULT_VALUES,
-                connection: { ...NEW_CONNECTION_DEFAULT_VALUES.connection, name: appRequest?.connection?.name ?? '' },
+                connection: {
+                    ...NEW_CONNECTION_DEFAULT_VALUES.connection,
+                    name: appRequest?.connection?.name ?? '',
+                    environment: appRequest?.connection?.environment ?? NEW_CONNECTION_DEFAULT_VALUES.connection.environment,
+                },
                 tls: createTlsDefaultsForConnectionType(NEW_CONNECTION_DEFAULT_VALUES.connection?.type),
             });
             setSavePassword(true);
@@ -415,7 +419,7 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                   },
               ]
             : []),
-        ...(!isApp
+        ...(!isApp || app.managed
             ? [
                   {
                       id: 'metadata' as const,
@@ -654,7 +658,7 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                                     {activeSection === 'metadata' ? (
                                         <section className="space-y-3">
                                             <ConnectionFormGroupLabel icon={Tags}>{t('Metadata')}</ConnectionFormGroupLabel>
-                                            <ConnectionMetadataForm form={form} />
+                                            <ConnectionMetadataForm form={form} environmentOnly={isApp} />
                                         </section>
                                     ) : null}
                                 </div>

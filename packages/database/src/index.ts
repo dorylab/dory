@@ -25,6 +25,8 @@ import { PostgresArtifactsRepository } from './postgres/impl/artifacts';
 import { PostgresKnowledgeRepository } from './postgres/impl/knowledge';
 import { translateDatabase } from './i18n';
 import type { AiUsageRepository } from '@dory/shared';
+import { getClient } from './postgres/client';
+import { PostgresAppsRepository } from './postgres/impl/apps';
 
 /**
  * Service bundle for Postgres
@@ -39,6 +41,7 @@ export type PostgresDBService = {
     // datasource: PostgresDatasourceRepository;
     organizations: PostgresOrganizationsRepository;
     connections: PostgresConnectionsRepository;
+    apps: PostgresAppsRepository;
     savedQueries: PostgresSavedQueriesRepository;
     savedQueryFolders: PostgresSavedQueryFoldersRepository;
     aiUsage: AiUsageRepository;
@@ -149,6 +152,7 @@ export async function getDBService(): Promise<DBService> {
                 actionAudit: actionAuditRepo,
                 organizations: organizationsRepo,
                 connections: connectionsRepo,
+                apps: new PostgresAppsRepository(await getClient()),
                 savedQueries: savedQueriesRepo,
                 savedQueryFolders: savedQueryFoldersRepo,
                 aiUsage: aiUsageRepo,

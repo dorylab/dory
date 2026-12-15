@@ -1,5 +1,7 @@
 'use client';
 
+import { AppsProvider } from '@/lib/apps/transport';
+import { AppProbeHost } from '@/components/app-workspace/probe';
 import { PluginSessionProvider } from '@/components/app-workspace/session';
 import { ReleaseAlbumProvider } from '@/components/release-album/release-album-provider';
 import { DocumentTasks } from '@/components/background-tasks/document-tasks';
@@ -13,12 +15,14 @@ import { OrganizationIdProvider } from './organization-context';
 
 export function OrganizationAppShell({
     children,
+    serverApps,
     defaultOpen,
     initialUser,
     organizationId,
     enterpriseLicense,
 }: {
     children: React.ReactNode;
+    serverApps: false | 'admin' | 'member';
     defaultOpen: boolean;
     initialUser: User | null;
     organizationId: string;
@@ -26,37 +30,40 @@ export function OrganizationAppShell({
 }) {
     return (
         <OrganizationIdProvider organizationId={organizationId} userId={initialUser?.id ?? null}>
-            <ReleaseAlbumProvider key={initialUser?.id} userId={initialUser?.id}>
-                <DocumentTasks key={organizationId + initialUser?.id} organizationId={organizationId} userId={initialUser?.id ?? ''} />
-                <ResultSetCleanupTrigger organizationId={organizationId} />
-                <div className="flex h-screen min-h-0 flex-col overflow-hidden">
-                    <SidebarProvider
-                        className="flex-1 !min-h-0"
-                        defaultOpen={defaultOpen}
-                        style={
-                            {
-                                '--sidebar-width': 'calc(var(--spacing) * 50)',
-                                '--sidebar-width-icon': '40px',
-                            } as React.CSSProperties
-                        }
-                    >
-                        <ConnectionDialogRoot />
-                        <PluginSessionProvider>
-                            <AppSidebar
-                                className="md:top-0 md:bottom-0 md:h-auto"
-                                variant="inset"
-                                collapsible="icon"
-                                initialUser={initialUser}
-                                organizationId={organizationId}
-                                enterpriseLicense={enterpriseLicense}
-                            />
-                            <SidebarInset tabIndex={-1} className="flex min-h-0 min-w-0 flex-col" style={{ height: 'calc(100% - 1rem)' }}>
-                                <AppContentShell>{children}</AppContentShell>
-                            </SidebarInset>
-                        </PluginSessionProvider>
-                    </SidebarProvider>
-                </div>
-            </ReleaseAlbumProvider>
+            <AppsProvider organizationId={organizationId} userId={initialUser?.id} server={serverApps}>
+                {serverApps && <AppProbeHost />}
+                <ReleaseAlbumProvider key={initialUser?.id} userId={initialUser?.id}>
+                    <DocumentTasks key={organizationId + initialUser?.id} organizationId={organizationId} userId={initialUser?.id ?? ''} />
+                    <ResultSetCleanupTrigger organizationId={organizationId} />
+                    <div className="flex h-screen min-h-0 flex-col overflow-hidden">
+                        <SidebarProvider
+                            className="flex-1 !min-h-0"
+                            defaultOpen={defaultOpen}
+                            style={
+                                {
+                                    '--sidebar-width': 'calc(var(--spacing) * 50)',
+                                    '--sidebar-width-icon': '40px',
+                                } as React.CSSProperties
+                            }
+                        >
+                            <ConnectionDialogRoot />
+                            <PluginSessionProvider>
+                                <AppSidebar
+                                    className="md:top-0 md:bottom-0 md:h-auto"
+                                    variant="inset"
+                                    collapsible="icon"
+                                    initialUser={initialUser}
+                                    organizationId={organizationId}
+                                    enterpriseLicense={enterpriseLicense}
+                                />
+                                <SidebarInset tabIndex={-1} className="flex min-h-0 min-w-0 flex-col" style={{ height: 'calc(100% - 1rem)' }}>
+                                    <AppContentShell>{children}</AppContentShell>
+                                </SidebarInset>
+                            </PluginSessionProvider>
+                        </SidebarProvider>
+                    </div>
+                </ReleaseAlbumProvider>
+            </AppsProvider>
         </OrganizationIdProvider>
     );
 }

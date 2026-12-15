@@ -22,15 +22,14 @@
         "package:app:existing": "yarn run compile && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --config electron-builder.mjs --mac --dir && open \"dist/mac-arm64/Dory.app\""
     },
     "devDependencies": {
+        "@dory/app-host": "0.1.0",
         "@dory/app-protocol": "0.1.0",
         "@dory/database": "0.1.0",
-        "@dory/drivers": "0.1.0",
         "@electron/notarize": "^3.1.1",
         "@types/node": "^25.5.2",
         "electron": "42.11.16",
         "electron-builder": "^26.16.1",
         "esbuild": "0.28.1",
-        "tar": "^7.5.21",
         "typescript": "^6.0.2"
     },
     "dependencies": {

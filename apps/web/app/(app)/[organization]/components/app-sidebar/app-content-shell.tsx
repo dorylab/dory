@@ -1,7 +1,7 @@
 'use client';
 
 import { isPluginConnection } from '@dory/app-protocol';
-import { isDesktopRuntime } from '@dory/shared/runtime';
+import { useAppsEnabled, useServerApps } from '@/lib/apps/transport';
 import { allowsConnectionPath } from '@/lib/apps/navigation';
 import { pageCapability, firstWorkspacePage } from '@/lib/organization/feature-navigation';
 import { hasCapability } from '@dory/shared/types/organization';
@@ -27,7 +27,9 @@ export function AppContentShell({ children }: { children: ReactNode }) {
     const routeConnectionParam = params?.connectionId ?? params?.connection;
     const routeConnectionId = Array.isArray(routeConnectionParam) ? routeConnectionParam[0] : routeConnectionParam;
     const required = pageCapability(path, routeConnectionId);
-    const allowed = allowsConnectionPath(path, routeConnectionId, isDesktopRuntime()) && (!required || (permissions && hasCapability(permissions, required)));
+    const server = useServerApps();
+    const managingApps = server?.platformAdmin && !routeConnectionId && path === `/${params.organization}/apps`;
+    const allowed = allowsConnectionPath(path, routeConnectionId, useAppsEnabled()) && (!required || (permissions && (managingApps || hasCapability(permissions, required))));
     const [connectionSwitching, setConnectionSwitching] = useAtom(connectionSwitchingAtom);
     const loadingMessage = useAtomValue(connectionLoadingMessageAtom);
     const databasesState = useAtomValue(databasesAtom);

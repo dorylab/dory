@@ -1,0 +1,300 @@
+import { createHash } from 'node:crypto';
+import {
+    authorizeCall,
+    canOpenView,
+    type AppSession,
+    type AppSnapshot,
+    type DirectoryAssignment,
+    type DirectoryOverview,
+    type PluginConnection,
+    type SaveConnection,
+} from '@dory/app-protocol';
+import type { AppHost, Scope } from '@dory/app-host/client';
+import type { DBService } from '@dory/database';
+
+import type { OrganizationAccess } from '../authz/types';
+import { discoverDirectories, resolveDirectory } from './directory';
+import { appPermissions } from './permissions';
+import type { AppRequest } from './requests';
+
+type Repository = DBService['apps'];
+type Connection = Awaited<ReturnType<Repository['list']>>[number];
+type Directory = Awaited<ReturnType<Repository['directories']>>[number];
+export type AppContext = {
+    db: Repository;
+    host: AppHost;
+    scope: Scope;
+    admin: boolean;
+    loginId: string;
+    resolveAccess: (organizationId: string, userId: string) => Promise<OrganizationAccess | null>;
+};
+
+function requireAccess(condition: unknown, code = 'FORBIDDEN'): asserts condition {
+    if (!condition) throw new Error(code);
+}
+
+async function permissions(ctx: AppContext, organizationId = ctx.scope.organizationId) {
+    const access = await ctx.resolveAccess(organizationId, ctx.scope.userId);
+    return appPermissions(access?.organizationId === organizationId && access.userId === ctx.scope.userId ? access : null);
+}
+
+type Rights = ReturnType<typeof appPermissions>;
+
+function describe(row: Connection, directory: Directory | undefined, rights: Rights): PluginConnection {
+    const { id, appName, appId, driverId, configVersion, name, environment } = row;
+    const canUpdate = rights.canUpdate(id);
+    return {
+        id,
+        appName,
+        appId,
+        driverId,
+        configVersion,
+        name,
+        environment,
+        canUpdate,
+        canDelete: rights.canDelete(id),
+        available: !!directory,
+        ...(directory && canUpdate ? { directory: { handle: directory.handle, label: directory.label } } : {}),
+    };
+}
+
+function matches(row: Connection, directory?: Directory): directory is Directory {
+    return !!directory && row.grantId === directory.grantId && row.handle === directory.handle && row.appId === directory.appId && row.organizationId === directory.organizationId;
+}
+
+async function listConnections(ctx: AppContext, organizationId: string, rights: Rights): Promise<PluginConnection[]> {
+    if (!rights.read) return [];
+    const rows = (await ctx.db.list(organizationId)).filter(row => rights.canRead(row.id));
+    if (!rows.length) return [];
+    const [directories, mounted] = await Promise.all([ctx.db.directories(organizationId), discoverDirectories()]);
+    const grants = new Map(directories.map(directory => [directory.handle, directory]));
+    return rows.map(row => {
+        const directory = grants.get(row.handle);
+        return describe(row, matches(row, directory) && mounted.has(row.handle) ? directory : undefined, rights);
+    });
+}
+
+async function snapshot(ctx: AppContext, rights: Rights): Promise<AppSnapshot> {
+    const { admin, scope, db, host } = ctx;
+    const [apps, connections, impact] = await Promise.all([
+        host.list(admin ? scope.userId : undefined),
+        listConnections(ctx, scope.organizationId, rights),
+        admin ? db.impact() : [],
+    ]);
+    const { installed, jobs, platform, arch } = apps;
+    return {
+        installed,
+        jobs,
+        platform,
+        arch,
+        connections,
+        capabilities: {
+            runtime: 'server',
+            platform,
+            arch,
+            directoryMode: 'managed',
+            canManageApps: admin,
+            canManageDirectories: admin,
+            canBindDirectory: rights.bind,
+        },
+        ...(admin
+            ? {
+                  failures: apps.failures,
+                  probe: apps.probe,
+                  impact: Object.fromEntries(impact.map(({ appId, ...counts }) => [appId, counts])),
+              }
+            : {}),
+    };
+}
+
+async function overview(ctx: AppContext): Promise<DirectoryOverview> {
+    requireAccess(ctx.admin);
+    const [mounted, grants, organizations, impact] = await Promise.all([discoverDirectories(), ctx.db.directories(), ctx.db.organizations(), ctx.db.directoryImpact()]);
+    const counts = new Map(impact.map(row => [row.grantId, row.connections]));
+    const directories: DirectoryOverview['directories'] = grants.map(({ handle, label, appId, organizationId, version, grantId }) => ({
+        handle,
+        label,
+        appId,
+        organizationId,
+        version,
+        connections: counts.get(grantId) ?? 0,
+        available: mounted.has(handle),
+    }));
+    const known = new Set(grants.map(grant => grant.handle));
+    for (const { handle, label } of mounted.values()) {
+        if (!known.has(handle)) directories.push({ handle, label, appId: null, organizationId: null, version: 0, connections: 0, available: true });
+    }
+    return { directories, organizations };
+}
+
+async function assign(ctx: AppContext, input: DirectoryAssignment) {
+    requireAccess(ctx.admin);
+    if (input.organizationId !== null) {
+        requireAccess(
+            (await ctx.db.organizations()).some(org => org.id === input.organizationId),
+            'INVALID_REQUEST',
+        );
+        requireAccess(
+            (await ctx.host.list()).installed.some(app => app.manifest.id === input.appId && app.manifest.driver),
+            'APP_MISSING',
+        );
+        await resolveDirectory(input.handle, true);
+    } else {
+        // An offline grant can still be revoked. Never create rows for guessed handles.
+        requireAccess(input.version > 0, 'INVALID_REQUEST');
+    }
+    const affected = await ctx.db.assign(input);
+    requireAccess(affected, 'CONFLICT');
+    await Promise.all(affected.map(filter => ctx.host.revoke(filter)));
+}
+
+async function testDirectory(ctx: AppContext, appId: string, handle: string) {
+    const { organizationId } = ctx.scope;
+    const grant = await ctx.db.directory(organizationId, handle);
+    requireAccess(grant && grant.appId === appId);
+    const directory = await resolveDirectory(grant.handle, true);
+    await ctx.host.test({ organizationId, appId, directory });
+    return grant;
+}
+
+async function saveConnection(ctx: AppContext, input: SaveConnection, rights: Rights) {
+    const {
+        scope: { organizationId },
+        db,
+        host,
+    } = ctx;
+    const { id, appId, handle, name, environment } = input;
+    requireAccess(id ? rights.canUpdate(id) : rights.create);
+    const current = id ? await db.get(organizationId, id) : undefined;
+    if (id) requireAccess(current && current.appId === appId);
+    const grant = await testDirectory(ctx, appId, handle);
+    const { installed } = await host.list();
+    const app = installed.find(item => item.manifest.id === appId && item.enabled);
+    requireAccess(app?.manifest.driver, 'DRIVER_UNAVAILABLE');
+    const refreshed = await permissions(ctx);
+    requireAccess(id ? refreshed.canUpdate(id) : refreshed.create);
+    const saved = await db.save({
+        id,
+        configVersion: current?.configVersion,
+        appId,
+        appName: app.manifest.name,
+        driverId: app.manifest.driver.id,
+        name,
+        environment: environment === undefined ? (current?.environment ?? null) : environment,
+        organizationId,
+        handle,
+        grantId: grant.grantId,
+    });
+    requireAccess(saved, 'CONFLICT');
+    if (id) await host.revoke({ organizationId, connectionId: id });
+    return describe(saved, grant, refreshed);
+}
+
+async function ensureAppConnection(ctx: AppContext, rights: Rights, id: string, opening: boolean) {
+    requireAccess(rights.canRead(id));
+    const row = await ctx.db.get(ctx.scope.organizationId, id);
+    requireAccess(row, 'SESSION_CLOSED');
+    const grant = await ctx.db.directory(row.organizationId, row.handle);
+    requireAccess(matches(row, grant), 'INVALID_DIRECTORY');
+    const directory = await resolveDirectory(row.handle, opening);
+    // Bind the native session to one login, even when the next login has
+    // the same user and organization. Only this digest crosses into App Host.
+    const fingerprint = createHash('sha256')
+        .update(JSON.stringify([ctx.loginId, row.grantId, row.configVersion]))
+        .digest('hex');
+    return { row, directory, connection: describe(row, grant, rights), fingerprint };
+}
+
+async function active(ctx: AppContext, rights: Rights, sessionId: string) {
+    const { host, scope } = ctx;
+    const session = await host.session(scope, sessionId);
+    try {
+        const { row, fingerprint } = await ensureAppConnection(ctx, rights, session.connection.id, false);
+        requireAccess(session.fingerprint === fingerprint, 'SESSION_CLOSED');
+        return { session, row };
+    } catch (error) {
+        await host.close(scope, sessionId).catch(() => {});
+        throw error;
+    }
+}
+
+export async function handleAppRequest(ctx: AppContext, input: AppRequest): Promise<unknown> {
+    const { admin, db, host, scope } = ctx;
+    const { organizationId, userId } = scope;
+    const rights = await permissions(ctx);
+    if ('sessionId' in input) {
+        const { sessionId } = input;
+        const { session, row } = await active(ctx, rights, sessionId);
+        switch (input.action) {
+            case 'close':
+                return host.close(scope, sessionId);
+            case 'cancel':
+                return host.cancel(scope, sessionId, input.requestId);
+            case 'call': {
+                const result = await host.call(scope, sessionId, input.requestId, authorizeCall(session, input.call));
+                // A grant or role may have been revoked while waiting for a native operation.
+                await active(ctx, await permissions(ctx), sessionId);
+                return result;
+            }
+            case 'getState':
+            case 'setState': {
+                requireAccess(session.manifest.workspace.views.some(view => view.id === input.viewId && canOpenView(view, session)));
+                const state = await db.state(row, userId, input.viewId, input.action === 'setState' ? input.state : undefined);
+                requireAccess(state, 'SESSION_CLOSED');
+                return input.action === 'getState' ? state : undefined;
+            }
+        }
+    }
+    if (input.action === 'preview') {
+        const targetRights = await permissions(ctx, input.organizationId);
+        requireAccess(targetRights.read);
+        const connections = await listConnections(ctx, input.organizationId, targetRights);
+        const { installed } = await host.list();
+        return connections.flatMap(({ id, name, appId, driverId, available }) => {
+            const app = installed.find(item => item.enabled && item.manifest.id === appId && item.manifest.driver?.id === driverId);
+            return available && app ? [{ id, name, driverId, icon: app.icon, viewId: app.manifest.workspace.defaultView }] : [];
+        });
+    }
+    requireAccess(rights.browse || admin);
+    switch (input.action) {
+        case 'list': {
+            if (!('appId' in input)) return snapshot(ctx, rights);
+            requireAccess(rights.bind);
+            const mounted = await discoverDirectories();
+            return (await db.directories(organizationId)).filter(dir => dir.appId === input.appId && mounted.has(dir.handle)).map(({ handle, label }) => ({ handle, label }));
+        }
+        case 'admin':
+            return overview(ctx);
+        case 'assign':
+            return assign(ctx, input);
+        case 'catalog':
+            return host.catalog();
+        case 'catalogMedia':
+            return host.catalogMedia();
+        case 'probe':
+            requireAccess(admin);
+            return host.probe(userId, input.token, input.success);
+        case 'testConnection':
+            requireAccess(rights.bind);
+            await testDirectory(ctx, input.appId, input.handle);
+            return;
+        case 'saveConnection':
+            return saveConnection(ctx, input.input, rights);
+        case 'removeConnection': {
+            requireAccess(rights.canDelete(input.id));
+            const row = await db.get(organizationId, input.id);
+            requireAccess(row && (await db.remove(organizationId, input.id, row.configVersion)), 'CONFLICT');
+            return host.revoke({ organizationId, connectionId: input.id });
+        }
+        case 'open': {
+            const { connection, directory, fingerprint } = await ensureAppConnection(ctx, rights, input.id, true);
+            const opened = await host.open({ ...scope, connection, directory, fingerprint });
+            await active(ctx, await permissions(ctx), opened.sessionId);
+            const { sessionId, manifest, icon, origin, capabilities, methods } = opened;
+            return { sessionId, manifest, icon, origin, capabilities, methods, connection } satisfies AppSession;
+        }
+        default:
+            requireAccess(admin);
+            return host.manage(input.action, input.appId, userId);
+    }
+}

@@ -8,6 +8,8 @@ import { Check, ChevronRight, ChevronsUpDown, Plus, Users } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { ConnectionListItem } from '@dory/shared/types/connections';
 
+import type { AppPreview } from '@/lib/apps/http';
+import { useServerApps } from '@/lib/apps/transport';
 import { isAnonymousUser } from '@/lib/auth/anonymous-user';
 import { executeActionClient } from '@/lib/actions/client';
 import { getOrganizationAccess, listOrganizations, type OrganizationAccessSummary, type OrganizationSummary } from '@/lib/organization/api';
@@ -25,7 +27,7 @@ import { DatabaseTypeIcon } from '../../../connections/components/database-type-
 
 export type DirectoryOrganization = Pick<OrganizationSummary, 'id' | 'slug' | 'name'>;
 
-type Choose = (team: DirectoryOrganization, source?: ConnectionListItem, identityId?: string, page?: string) => void;
+type Choose = (team: DirectoryOrganization, source?: ConnectionListItem, identityId?: string, page?: string, plugin?: AppPreview) => void;
 
 type DirectoryProps = {
     user: User | null;
@@ -67,6 +69,14 @@ function SourceList({
 }) {
     const t = useTranslations('TeamNavigation');
     const labels = useTranslations('Connections');
+    const server = useServerApps();
+    const preview = useQuery({
+        queryKey: ['apps-preview', team.id, userId],
+        queryFn: () => server!.preview(team.id),
+        enabled: Boolean(server),
+        retry: false,
+        refetchOnMount: 'always',
+    });
     const [expanded, setExpanded] = useState<string | null>(null);
     const query = useQuery({
         queryKey: ['organization-source-preview', userId, team.id],
@@ -91,10 +101,27 @@ function SourceList({
     if (!query.isFetchedAfterMount || !query.data || query.isFetching) return <DelayedLoader className="h-9" />;
     const { permissions, sources } = query.data;
     if (!permissions.connection.read || !permissions.workspace.read) return <p className="p-2 text-sm text-muted-foreground">{t('NoSourceAccess')}</p>;
+    const plugins = permissions.data?.read && preview.isSuccess && preview.isFetchedAfterMount ? preview.data : [];
     const page = permissions.sql?.read ? 'sql-console' : permissions.data?.read ? 'explorer' : permissions.work?.read ? 'chatbot' : undefined;
     return (
         <>
-            {!sources.length && <p className="p-2 text-sm text-muted-foreground">{labels('No connections yet')}</p>}
+            {!sources.length && !plugins.length && <p className="p-2 text-sm text-muted-foreground">{labels('No connections yet')}</p>}
+            {plugins.map(plugin => (
+                <Button
+                    key={plugin.id}
+                    variant="ghost"
+                    className="h-9 w-full justify-start px-2 aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground"
+                    disabled={busy}
+                    aria-current={active && currentSourceId === plugin.id ? 'page' : undefined}
+                    onClick={() => onChoose(team, undefined, undefined, undefined, plugin)}
+                >
+                    <span aria-hidden className="grid size-5 shrink-0 place-items-center">
+                        <DatabaseTypeIcon type={plugin.driverId} icon={plugin.icon} className="max-h-5 max-w-5" />
+                    </span>
+                    <span className="flex-1 truncate text-left">{plugin.name}</span>
+                    {active && currentSourceId === plugin.id && <Check className="size-4 shrink-0" />}
+                </Button>
+            ))}
             {sources.map(source => {
                 const identities = source.identities.filter(identity => identity.enabled !== false && identity.status !== 'disabled');
                 const multiple = identities.length > 1;
@@ -134,7 +161,7 @@ function SourceList({
                     </div>
                 );
             })}
-            {!sources.length && active && permissions.connection.create && (
+            {!sources.length && !plugins.length && active && permissions.connection.create && (
                 <Button variant="ghost" onClick={onCreateConnection}>
                     <Plus />
                     {labels('Add Connection')}

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useSetAtom } from 'jotai';
-import { Download, LoaderCircle, MoreHorizontal, Plus, ShieldAlert } from 'lucide-react';
+import { CircleCheck, Download, LoaderCircle, MoreHorizontal, ShieldAlert } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
@@ -121,8 +121,11 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
     const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
     const update = compatible && manifest && release && isUpdateAvailable(manifest.version, release.version);
     const connections = apps.connections.filter(connection => connection.appId === id);
-    const canManage = access?.workspace.write;
-    const canCreate = access?.connection.create && access.data.read;
+    const canManage = apps.capabilities?.canManageApps ?? access?.workspace.write;
+    const server = apps.capabilities?.runtime === 'server';
+    const impact = apps.impact?.[id];
+    const canCreate = access?.connection.create && access.data.read && apps.capabilities?.canBindDirectory !== false;
+    const canConnect = installed?.enabled && manifest?.driver && canCreate;
     const native = (!installed || update) && driver;
     const activeJob = apps.jobs?.find(current => current.appId === id);
     const job: AppJob | undefined =
@@ -156,7 +159,12 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
             ) : pending ? (
                 <LoaderCircle className="size-4 animate-spin" aria-label={t('working')} />
             ) : !installed ? (
-                compatible && canManage && <InstallButton compact={Boolean(showDetails)} retry={retry} onInstall={() => run('install')} />
+                compatible &&
+                (canManage ? (
+                    <InstallButton compact={Boolean(showDetails)} retry={retry} onInstall={() => run('install')} />
+                ) : (
+                    server && <span className="text-xs text-muted-foreground">{t('adminInstall')}</span>
+                ))
             ) : (
                 <>
                     {update && canManage && (
@@ -169,9 +177,12 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                             <Button type="button" size="sm" onClick={() => run('enable')}>
                                 {t('enable')}
                             </Button>
-                        ) : installed.enabled && manifest?.driver && canCreate ? (
+                        ) : showDetails && installed.enabled ? (
+                            <span role="img" aria-label={t('installed')} title={t('installed')} className="grid size-7 place-items-center text-primary">
+                                <CircleCheck aria-hidden className="size-4" />
+                            </span>
+                        ) : canConnect ? (
                             <Button type="button" size="sm" onClick={createConnection}>
-                                <Plus />
                                 {t('newConnection')}
                             </Button>
                         ) : null)}
@@ -183,9 +194,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                                 </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                                {showDetails && update && installed.enabled && manifest?.driver && canCreate && (
-                                    <DropdownMenuItem onSelect={createConnection}>{t('newConnection')}</DropdownMenuItem>
-                                )}
+                                {showDetails && canConnect && <DropdownMenuItem onSelect={createConnection}>{t('newConnection')}</DropdownMenuItem>}
                                 {installed.enabled ? (
                                     <DropdownMenuItem onSelect={() => setConfirm('disable')}>{t('disable')}</DropdownMenuItem>
                                 ) : (
@@ -231,7 +240,8 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                     </AlertDialogTitle>
                     <AlertDialogDescription>{t(confirm === 'uninstall' || confirm === 'disable' ? 'keepData' : 'closeSessions')}</AlertDialogDescription>
                 </AlertDialogHeader>
-                {connections.length > 0 && (
+                {impact && <p className="text-sm">{t('serverImpact', impact)}</p>}
+                {!server && connections.length > 0 && (
                     <ul className="max-h-48 list-inside list-disc overflow-auto text-sm">
                         {connections.map(connection => (
                             <li key={connection.id} className="truncate">
@@ -273,7 +283,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                         </h2>
                         <div className="mt-0.5 flex items-center gap-2">
                             <p className="truncate text-sm text-muted-foreground">{publisher}</p>
-                            {state}
+                            {!installed?.enabled && state}
                         </div>
                     </div>
                 </div>
@@ -284,7 +294,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                             <span>v{version}</span>
                             {native && (
-                                <span className="relative inline-flex items-center gap-1" title={t('nativeWarning')}>
+                                <span className="relative inline-flex items-center gap-1" title={t(server ? 'serverNativeWarning' : 'nativeWarning')}>
                                     <ShieldAlert className="size-3.5" />
                                     {t('native')}
                                 </span>
@@ -301,7 +311,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
     const size = release && new Intl.NumberFormat(locale, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 1 }).format(release.size / 1_000_000);
     const platform = release?.platform ?? apps.platform;
     const arch = release?.arch ?? apps.arch;
-    const device = platform === 'darwin' && arch === 'arm64' ? 'macOS · Apple Silicon' : `${platform} · ${arch}`;
+    const device = platform === 'linux' ? 'Linux · ' + arch : platform === 'darwin' && arch === 'arm64' ? 'macOS · Apple Silicon' : `${platform} · ${arch}`;
     return (
         <article data-testid="app-detail" className="min-w-0 space-y-7">
             <header className="flex flex-wrap items-center gap-5">
@@ -323,7 +333,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                 {native && (
                     <p className="flex items-start gap-2 text-sm text-muted-foreground">
                         <ShieldAlert className="mt-0.5 size-4 shrink-0" />
-                        {t('nativeWarning')}
+                        {t(server ? 'serverNativeWarning' : 'nativeWarning')}
                     </p>
                 )}
                 {feedback}

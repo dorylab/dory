@@ -1,24 +1,11 @@
 import { BrowserWindow, protocol, session } from 'electron';
-import { realpath, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { HOST_API, type Manifest } from '@dory/app-protocol';
 
-const mime: Record<string, string> = {
-    '.js': 'text/javascript',
-    '.css': 'text/css',
-    '.txt': 'text/plain',
-    '.html': 'text/html',
-    '.svg': 'image/svg+xml',
-    '.woff2': 'font/woff2',
-    '.woff': 'font/woff',
-    '.json': 'application/json',
-    '.png': 'image/png',
-    '.jpg': 'image/jpeg',
-    '.jpeg': 'image/jpeg',
-    '.webp': 'image/webp',
-    '.ico': 'image/x-icon',
-};
+import { resolveAsset } from '@dory/app-host/assets';
+
 const policy =
     "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; worker-src 'none'";
 // Executed in the isolated parent page. No preload, driver or user context is available here.
@@ -75,12 +62,10 @@ export class AppResources {
         try {
             const url = new URL(request.url);
             const source = this.sources.get(url.hostname);
-            const relative = decodeURIComponent(url.pathname).replace(/^\//, '');
-            if (!source || request.method !== 'GET' || /[\\:\x00-\x1f]/.test(relative) || relative.split('/').some(x => x === '..' || x === '.' || x.endsWith('.asar')))
-                return new Response(null, { status: 403 });
-            const filename = path.resolve(source.root, relative, url.pathname.endsWith('/') ? 'index.html' : '');
-            const type = mime[path.extname(filename)];
-            if (!type || !filename.startsWith(source.root + path.sep) || (await realpath(filename)) !== filename) return new Response(null, { status: 404 });
+            if (!source || request.method !== 'GET') return new Response(null, { status: 403 });
+            const asset = await resolveAsset(source.root, decodeURIComponent(url.pathname));
+            if (!asset) return new Response(null, { status: 404 });
+            const { path: filename, type } = asset;
             const body = new Uint8Array(await readFile(filename));
             source.loaded?.add(url.pathname);
             return new Response(body, {

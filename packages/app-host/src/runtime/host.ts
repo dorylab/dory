@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { HOST_API, featureSet, type DriverMethod, type DriverRequest, type DriverResponse, type Features, type Manifest } from '@dory/app-protocol';
-import { utilityProcess } from 'electron';
 
 import { checkSize, errorCode } from './wire.js';
 
@@ -12,17 +10,22 @@ type InFlight = {
     finish: (error?: string, result?: unknown) => void;
 };
 
-function fork(root: string, entry: string) {
+export interface DriverProcess {
+    readonly pid?: number;
+    once(event: 'spawn' | 'exit' | 'error', callback: () => void): unknown;
+    on(event: 'message', callback: (reply: DriverResponse) => void): unknown;
+    postMessage(request: DriverRequest): void;
+    kill(): void;
+}
+
+export type LaunchDriver = (root: string, entry: string) => DriverProcess;
+
+function fork(root: string, entry: string, launch: LaunchDriver) {
     try {
         const base = realpathSync(root);
         const target = resolve(base, entry);
         if (realpathSync(target) !== target) throw new Error();
-        return utilityProcess.fork(fileURLToPath(new URL('./child.js', import.meta.url)), [target], {
-            cwd: base,
-            env: { LANG: 'en_US.UTF-8' },
-            stdio: 'ignore',
-            serviceName: 'Dory App Driver',
-        });
+        return launch(base, target);
     } catch {
         throw new Error('DRIVER_UNAVAILABLE');
     }
@@ -30,7 +33,7 @@ function fork(root: string, entry: string) {
 
 export class DriverHost {
     readonly ready: Promise<Features>;
-    private readonly child: Electron.UtilityProcess;
+    private readonly child: DriverProcess;
     private readonly exited: Promise<void>;
     private readonly pending = new Map<string, InFlight>();
     private closed = false;
@@ -38,9 +41,10 @@ export class DriverHost {
     constructor(
         root: string,
         driver: NonNullable<Manifest['driver']>,
+        launch: LaunchDriver,
         private readonly onExit: (reason: string) => void,
     ) {
-        this.child = fork(root, driver.entry);
+        this.child = fork(root, driver.entry, launch);
         this.exited = new Promise(resolve =>
             this.child.once('exit', () => {
                 this.end('DRIVER_CRASHED');

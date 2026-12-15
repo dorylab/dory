@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, RotateCw } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -9,18 +9,20 @@ import { parseAsString, parseAsStringLiteral, useQueryState } from 'nuqs';
 import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { catalogListings, type AppListing } from '@/lib/apps/catalog';
-import { appsBridge, appsKey, useAppError, useApps, useInstallFailures } from '@/lib/apps/client';
+import { useAppsClient } from '@/lib/apps/transport';
+import { appsKey, useAppError, useApps, useInstallFailures } from '@/lib/apps/client';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
 import type { AppAction } from '@dory/app-protocol';
+import { DataDirectories } from './directories';
 import { AppCard } from './app-card';
 
-type Filter = 'all' | 'installed';
+type Filter = 'all' | 'installed' | 'directories';
 type Selection = { selected: string | null; select: (id: string | null) => void; onPick?: (appId: string) => void };
 type Request = { id: string; action: AppAction };
 
 export function AppCenter() {
-    const [filter, setFilter] = useQueryState('tab', parseAsStringLiteral(['all', 'installed'] as const).withDefault('all'));
+    const [filter, setFilter] = useQueryState('tab', parseAsStringLiteral(['all', 'installed', 'directories'] as const).withDefault('all'));
     const [selected, setSelected] = useQueryState('app', parseAsString);
     return <Catalog filter={filter} setFilter={setFilter} selected={selected} select={id => void setSelected(id, { history: id ? 'push' : 'replace' })} />;
 }
@@ -34,21 +36,35 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
     const t = useTranslations('AppCenter');
     const errorLabel = useAppError();
     const access = useCurrentOrganizationAccess();
+    const bridge = useAppsClient();
     const apps = useApps();
     const failures = useInstallFailures(access.data?.userId);
     const client = useQueryClient();
     const scope = [access.data?.organizationId, access.data?.userId];
+    const adminTab = Boolean(!onPick && apps.data?.capabilities?.canManageDirectories);
+    const directories = filter === 'directories' && adminTab && !selected;
+    const [pickAfterInstall, setPickAfterInstall] = useState<string>();
+    useEffect(() => {
+        if (
+            pickAfterInstall &&
+            apps.data?.installed.some(app => app.enabled && app.manifest.id === pickAfterInstall) &&
+            !apps.data.jobs?.some(job => job.appId === pickAfterInstall)
+        ) {
+            onPick?.(pickAfterInstall);
+            setPickAfterInstall(undefined);
+        }
+    }, [pickAfterInstall, apps.data, onPick]);
     const catalog = useQuery({
-        queryKey: ['desktop-app-catalog', ...scope],
-        queryFn: () => appsBridge().catalog(),
-        enabled: apps.isSuccess && access.isSuccess,
+        queryKey: ['app-catalog', ...scope],
+        queryFn: () => bridge!.catalog(),
+        enabled: apps.isSuccess && access.isSuccess && !directories,
         staleTime: 60_000,
         retry: false,
         networkMode: 'always',
     });
     const media = useQuery({
-        queryKey: ['desktop-app-media', ...scope, catalog.dataUpdatedAt],
-        queryFn: () => appsBridge().catalogMedia(),
+        queryKey: ['app-media', ...scope, catalog.dataUpdatedAt],
+        queryFn: () => bridge!.catalogMedia(),
         enabled: catalog.isSuccess && Boolean(catalog.data?.length),
         staleTime: Infinity,
         retry: false,
@@ -56,10 +72,10 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
     });
 
     // Keep the mutation observer above the grid/detail switch, including in the connection picker.
-    const mutationKey = ['desktop-app-action', ...scope];
+    const mutationKey = ['app-action', ...scope];
     const management = useMutation({
         mutationKey,
-        mutationFn: ({ action, id }: Request) => appsBridge().manage(action, id),
+        mutationFn: ({ action, id }: Request) => bridge!.manage(action, id),
         networkMode: 'always',
         onSuccess: () => client.invalidateQueries({ queryKey: appsKey }),
     });
@@ -84,15 +100,15 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
     const snapshot = apps.data;
     const items = snapshot ? catalogListings(snapshot, catalog.data ?? [], !selected && filter === 'installed', media.data) : [];
     const detail = items.find(item => item.id === selected);
-    const refreshing = apps.isFetching || catalog.isFetching;
-    const failure = apps.error ?? catalog.error;
+    const refreshing = apps.isLoading || catalog.isFetching;
+    const failure = apps.error ?? (directories ? null : catalog.error);
     const retry = () => {
         void apps.refetch();
         if (apps.isSuccess) void catalog.refetch();
     };
 
     if (access.isPending || apps.isLoading) return <DelayedLoader className="my-12" />;
-    if (!access.data?.permissions.workspace.read || typeof window === 'undefined' || !window.doryApps) return <p role="alert">{t('unavailable')}</p>;
+    if (!access.isSuccess || (!access.data.permissions.workspace.read && !snapshot?.capabilities?.canManageApps) || !bridge) return <p role="alert">{t('unavailable')}</p>;
 
     function renderApp(item: AppListing) {
         if (!snapshot) return null;
@@ -105,14 +121,21 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
                 onPick={onPick}
                 showDetails={selected ? undefined : () => select(item.id)}
                 pending={request?.pending ? request.request.action : undefined}
-                error={failures?.[item.id] ?? request?.error}
+                error={request?.error ?? snapshot.failures?.[item.id] ?? failures?.[item.id]}
                 run={action =>
                     management.mutate(
                         { id: item.id, action },
                         {
                             onSuccess: () => {
-                                if (action === 'install' && item.release?.driverName && access.data?.permissions.connection.create && access.data.permissions.data.read)
-                                    onPick?.(item.id);
+                                if (
+                                    onPick &&
+                                    action === 'install' &&
+                                    item.release?.driverName &&
+                                    access.data?.permissions.connection.create &&
+                                    access.data.permissions.data.read &&
+                                    snapshot.capabilities?.canBindDirectory !== false
+                                )
+                                    setPickAfterInstall(item.id);
                             },
                         },
                     )
@@ -142,20 +165,26 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
                         {!onPick && (
                             <header className="space-y-1.5">
                                 <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-                                <p className="text-sm text-muted-foreground">{t('subtitle')}</p>
+                                <p className="text-sm text-muted-foreground">{t(snapshot?.capabilities?.runtime === 'server' ? 'serverSubtitle' : 'subtitle')}</p>
                             </header>
                         )}
                         <div className="flex flex-wrap items-center justify-between gap-3">
-                            <Tabs value={filter} onValueChange={value => setFilter(value === 'installed' ? 'installed' : 'all')}>
+                            <Tabs
+                                value={filter === 'directories' && !adminTab ? 'all' : filter}
+                                onValueChange={value => setFilter(value === 'directories' || value === 'installed' ? value : 'all')}
+                            >
                                 <TabsList>
                                     <TabsTrigger value="all">{t('all')}</TabsTrigger>
                                     <TabsTrigger value="installed">{t('installed')}</TabsTrigger>
+                                    {adminTab && <TabsTrigger value="directories">{t('directories')}</TabsTrigger>}
                                 </TabsList>
                             </Tabs>
-                            <Button type="button" variant="ghost" size="sm" disabled={refreshing} onClick={retry}>
-                                {refreshing ? <DelayedLoader variant="inline" /> : <RotateCw />}
-                                {failure ? t('retry') : t('refresh')}
-                            </Button>
+                            {!directories && (
+                                <Button type="button" variant="ghost" size="sm" disabled={refreshing} onClick={retry}>
+                                    {refreshing ? <DelayedLoader variant="inline" /> : <RotateCw />}
+                                    {failure ? t('retry') : t('refresh')}
+                                </Button>
+                            )}
                         </div>
                     </>
                 )}
@@ -169,7 +198,9 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
                         )}
                     </div>
                 )}
-                {selected && detail ? (
+                {directories && snapshot && access.data ? (
+                    <DataDirectories installed={snapshot.installed} userId={access.data.userId} />
+                ) : selected && detail ? (
                     renderApp(detail)
                 ) : !selected && items.length > 0 ? (
                     <div data-testid="app-grid" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-4">

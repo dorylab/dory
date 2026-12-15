@@ -1,4 +1,4 @@
-name: Desktop app contracts
+name: App platform contracts
 
 on:
     pull_request:
@@ -6,6 +6,15 @@ on:
             - '.github/workflows/app-platform.yml'
             - 'apps/electron/**'
             - 'apps/web/app/api/desktop/**'
+            - 'apps/web/app/api/apps/**'
+            - 'apps/web/app/dory-app/**'
+            - 'apps/web/lib/server/apps/**'
+            - 'apps/web/lib/server/platform-admin.ts'
+            - 'packages/database/src/postgres/impl/apps/**'
+            - 'packages/database/src/postgres/schemas/app-connections.ts'
+            - 'apps/web/instrumentation.ts'
+            - 'docker-compose.apps.yml'
+            - 'Dockerfile'
             - 'apps/web/app/**/components/app-sidebar/**'
             - 'apps/web/app/**/connections/components/**'
             - 'apps/web/app/**/components/organization-app-shell.tsx'
@@ -37,11 +46,75 @@ jobs:
                   test "$(uname -m)" = arm64
                   yarn workspace @dory/app-protocol test
                   yarn workspace @dory/app-sdk test
+                  yarn workspace @dory/app-host typecheck
+                  yarn workspace @dory/app-host test
                   yarn electron:compile
                   node --import tsx --test scripts/acceptance/app-{storage,manager}.test.mjs
                   (cd apps/web && yarn tsx --test scripts/tests/{app-catalog,app-navigation,desktop-auth-proxy-signout}.test.ts)
                   node_modules/.bin/electron scripts/acceptance/app-runtime-smoke.mjs
                   node_modules/.bin/electron scripts/acceptance/app-health-smoke.mjs
+
+    web:
+        runs-on: ubuntu-24.04
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-node@v6
+              with:
+                  node-version-file: .nvmrc
+            - run: corepack enable && yarn install --immutable
+            - run: yarn workspace @dory/app-sdk build && yarn workspace @dory/app-host test
+            - run: yarn playwright install --with-deps chromium firefox webkit
+            - run: node --import tsx --test scripts/acceptance/app-frame.test.mjs
+            - run: cd apps/web && yarn tsx --test scripts/tests/{app-server,app-http,app-navigation,app-catalog,role-source-access}.test.ts
+
+    linux:
+        needs: web
+        if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch
+        strategy:
+            matrix:
+                runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 60
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v6
+              with:
+                  node-version-file: .nvmrc
+            - name: Require a reviewed external revision
+              env:
+                  REVISION: ${{ vars.DORY_STUDIO_TEST_REVISION }}
+              run: '[[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]'
+            - uses: actions/checkout@v6
+              with:
+                  repository: dorylab/lancedb-studio
+                  ref: ${{ vars.DORY_STUDIO_TEST_REVISION }}
+                  path: .tmp/studio
+                  persist-credentials: false
+            - name: Build the current platform package
+              working-directory: .tmp/studio
+              run: |
+                  npm ci --ignore-scripts
+                  npm run setup:driver
+                  npm --prefix frontend ci --ignore-scripts
+                  npm run fixtures
+                  npm run build
+                  npm run pack:app -- --version 0.2.0
+                  mkdir -p dist/artifacts
+                  mv dist/0.2.0/composed "dist/artifacts/studio-linux-$(node -p process.arch)"
+            - name: Exercise a disposable Docker installation
+              run: |
+                  docker pull postgres:17-alpine
+                  docker build -t dory-app-center:local-check .
+                  corepack enable && yarn install --immutable
+                  browsers=(chromium)
+                  if [[ "$(uname -m)" == x86_64 ]]; then browsers+=(firefox webkit); fi
+                  yarn playwright install --with-deps "${browsers[@]}"
+                  for browser in "${browsers[@]}"; do
+                      DORY_WEB_TEST_BROWSER="$browser" node scripts/acceptance/app-web-smoke.mjs .tmp/studio .tmp/studio/.tmp/fixtures
+                  done
 
     signed:
         needs: contracts
@@ -89,7 +162,7 @@ jobs:
               working-directory: .tmp/studio
               run: |
                   npm ci --ignore-scripts
-                  npm --prefix driver ci --omit=dev --omit=optional --ignore-scripts
+                  npm run setup:driver
                   npm --prefix frontend ci --ignore-scripts
                   npm test
                   npm run typecheck
@@ -98,7 +171,7 @@ jobs:
                   npm run pack:app -- --version 0.1.3 --mode full
                   npm run pack:app -- --version 0.1.4 --mode full
                   npm run pack:app -- --version 0.1.6
-                  npm run pack:app -- --version 0.1.8
+                  npm run pack:app -- --version 0.2.0
             - name: Run signed desktop acceptance
               run: |
                   export DORY_CONTRACT_APP="$PWD/.tmp/studio"

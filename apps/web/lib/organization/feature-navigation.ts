@@ -2,7 +2,6 @@ import { hasCapability, type OrganizationCapability, type OrganizationPermission
 
 const organizationPages: Record<string, OrganizationCapability> = {
     connections: 'connection.read',
-    apps: 'connection.read',
     work: 'work.read',
     'data-agent': 'work.read',
     reports: 'report.read',
@@ -26,6 +25,7 @@ const connectionPages: Record<string, OrganizationCapability> = {
 
 export function pageCapability(path: string, connectionId?: string) {
     const [, , section, child] = path.split('/');
+    if (!connectionId && section === 'apps') return 'workspace.read';
     return connectionId && section === connectionId ? connectionPages[child] : organizationPages[section];
 }
 

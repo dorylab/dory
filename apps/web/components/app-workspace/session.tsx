@@ -2,7 +2,7 @@
 
 import { createContext, Fragment, type ReactNode, useContext, useEffect, useState } from 'react';
 import { canOpenView, isPluginConnection, type AppSession } from '@dory/app-protocol';
-import { isDesktopRuntime } from '@dory/shared/runtime';
+import { useAppsClient, useAppsEnabled } from '@/lib/apps/transport';
 import { LoaderCircle, Unplug } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, usePathname } from 'next/navigation';
@@ -10,7 +10,7 @@ import { useTranslations } from 'next-intl';
 
 import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
 import { allowsConnectionPath } from '@/lib/apps/navigation';
-import { appsBridge, useAppError } from '@/lib/apps/client';
+import { useAppError, useApps } from '@/lib/apps/client';
 import { Button } from '@/registry/new-york-v4/ui/button';
 
 type Props = { connectionId: string; viewId: string; children: (session: AppSession) => ReactNode };
@@ -49,6 +49,9 @@ export function usePluginSession() {
 export function PluginSessionProvider({ children }: { children: ReactNode }) {
     const { connectionId } = useParams<{ connectionId?: string }>();
     const path = usePathname();
+    const enabled = useAppsEnabled();
+    const bridge = useAppsClient();
+    const apps = useApps();
     const access = useCurrentOrganizationAccess();
     const user = access.isSuccess ? access.data : undefined;
     const permissions = user?.permissions;
@@ -60,15 +63,15 @@ export function PluginSessionProvider({ children }: { children: ReactNode }) {
         permissions.connection.read &&
         permissions.data.read &&
         isPluginConnection(connectionId) &&
-        allowsConnectionPath(path, connectionId, isDesktopRuntime())
+        allowsConnectionPath(path, connectionId, enabled)
             ? JSON.stringify([user.organizationId, user.userId, connectionId, attempt])
             : undefined;
 
     useEffect(() => {
-        if (!scope || !connectionId || !window.doryApps) return;
+        if (!scope || !connectionId || !bridge) return;
         let disposed = false;
         let id: string | undefined;
-        const bridge = appsBridge();
+
         const fail = (reason: string) => setState({ scope, error: new Error(reason) });
         const unsubscribe = bridge.onEvent(event => {
             if (event.type === 'closed' && id === event.sessionId) fail(event.reason);
@@ -100,13 +103,24 @@ export function PluginSessionProvider({ children }: { children: ReactNode }) {
             if (id) void bridge.close(id).catch(() => {});
             setState(previous => (previous?.scope === scope ? undefined : previous));
         };
-    }, [connectionId, scope]);
+    }, [connectionId, scope, bridge]);
 
     const current = state?.scope === scope ? state : undefined;
+    const snapshot = apps.data;
+    const record = snapshot?.connections.find(item => item.id === connectionId);
+    const revoked =
+        snapshot?.capabilities?.runtime === 'server' &&
+        current?.session &&
+        (!record ||
+            record.available === false ||
+            record.configVersion !== current.session.connection.configVersion ||
+            !snapshot.installed.some(app => app.enabled && app.manifest.id === record.appId && app.manifest.version === current.session?.manifest.version));
     const error =
         current?.error ??
-        (connectionId && isPluginConnection(connectionId) && (!scope || (typeof window !== 'undefined' && !window.doryApps)) ? new Error('FORBIDDEN') : undefined);
-    return <PluginSession.Provider value={{ session: current?.session, error, retry: () => setAttempt(n => n + 1) }}>{children}</PluginSession.Provider>;
+        ('denied' in apps ? apps.error : undefined) ??
+        (revoked ? new Error('SESSION_CLOSED') : undefined) ??
+        (connectionId && isPluginConnection(connectionId) && (!scope || (typeof window !== 'undefined' && !bridge)) ? new Error('FORBIDDEN') : undefined);
+    return <PluginSession.Provider value={{ session: error ? undefined : current?.session, error, retry: () => setAttempt(n => n + 1) }}>{children}</PluginSession.Provider>;
 }
 
 export function PluginSessionBoundary({ connectionId, viewId, children }: Props) {

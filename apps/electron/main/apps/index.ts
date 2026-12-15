@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { AppManager } from './manager/index.js';
 import type { Trust } from './manager/catalog.js';
 import { DriverRuntime } from './runtime/index.js';
-import { errorCode } from './runtime/wire.js';
+import { errorCode } from '@dory/app-host/runtime/wire';
 import { AppResources } from './protocol.js';
 
 type Scope = { userId: string; organizationId: string; slug?: string; read: boolean; create: boolean; edit: boolean; manage: boolean; remove: boolean };
@@ -191,7 +191,22 @@ export function registerApps(host: Host) {
             for (const [sid, item] of sessions) if (item.session.connection.id === id) await close(sid, 'SESSION_CLOSED');
         };
         return {
-            list: async () => ({ installed: manager.list(), jobs: manager.activeJobs(), connections: store.list(), platform: process.platform, arch: process.arch }),
+            list: async () => ({
+                installed: manager.list(),
+                jobs: manager.activeJobs(),
+                connections: store.list(),
+                platform: process.platform,
+                arch: process.arch,
+                capabilities: {
+                    runtime: 'desktop',
+                    platform: process.platform,
+                    arch: process.arch,
+                    directoryMode: 'local',
+                    canManageApps: user.manage,
+                    canManageDirectories: false,
+                    canBindDirectory: user.read && (user.create || user.edit),
+                },
+            }),
             catalog: async () => manager.catalog(),
             catalogMedia: async () => manager.catalogMedia(),
             manage: async (action, id) => {

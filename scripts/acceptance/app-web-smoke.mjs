@@ -1,0 +1,410 @@
+// Usage: node scripts/acceptance/app-web-smoke.mjs /path/to/lancedb-studio [/path/to/sample-root]
+// Requires local DORY_WEB_TEST_IMAGE and postgres:17-alpine images, Chromium, openssl and Docker Compose.
+// Set DORY_WEB_TEST_BROWSER to chromium (default), firefox or webkit.
+// Each run uses its own Compose project, disposable database and TLS catalog, with no published catalog port.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, expect, firefox, webkit } from '@playwright/test';
+
+const browserName = process.env.DORY_WEB_TEST_BROWSER || 'chromium';
+assert.ok(['chromium', 'firefox', 'webkit'].includes(browserName), 'Expected chromium, firefox or webkit');
+
+const repo = fileURLToPath(new URL('../../', import.meta.url));
+const studio = resolve(process.argv[2] || '../lancedb-studio');
+const image = process.env.DORY_WEB_TEST_IMAGE || 'dory-app-center:local-check';
+const architecture = execFileSync('docker', ['image', 'inspect', image, '-f', '{{.Architecture}}'], { encoding: 'utf8' }).trim();
+const arch = architecture === 'amd64' ? 'x64' : architecture;
+const pkg = join(studio, 'dist/artifacts/studio-linux-' + arch);
+const readJSON = async name => JSON.parse(await readFile(join(pkg, name), 'utf8'));
+const entry = await readJSON('entry.json');
+assert.equal(entry.platform, 'linux');
+assert.equal(entry.arch, arch);
+const appId = entry.id;
+const project = 'dory-apps-' + randomBytes(6).toString('hex');
+const scratch = await mkdtemp(join(tmpdir(), project + '-'));
+const datasets = join(scratch, 'datasets');
+const catalog = join(scratch, 'catalog');
+const environment = join(scratch, 'test.env');
+const override = join(scratch, 'compose.json');
+const secret = () => randomBytes(32).toString('hex');
+const port = await new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+        const { port } = server.address();
+        server.close(() => resolve(port));
+    });
+});
+const origin = 'http://127.0.0.1:' + port;
+let admin = '';
+let created = false;
+let browser;
+const compose = (...args) => {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(COMPOSE_|POSTGRES_|BETTER_AUTH_|TRUSTED_ORIGINS|DS_SECRET_KEY|DORY_)/.test(key)));
+    return execFileSync(
+        'docker',
+        ['compose', '--project-name', project, '--env-file', environment, '-f', 'docker-compose.yml', '-f', 'docker-compose.apps.yml', '-f', override, ...args],
+        {
+            cwd: repo,
+            encoding: 'utf8',
+            env: { ...env, DORY_TEST_ADMIN: admin },
+            stdio: ['ignore', 'pipe', 'inherit'],
+            timeout: 120000,
+        },
+    );
+};
+
+async function prepare() {
+    await mkdir(catalog);
+    if (process.argv[3]) {
+        for (const name of ['A', 'B']) await cp(join(resolve(process.argv[3]), name), join(datasets, name), { recursive: true });
+    } else {
+        execFileSync(process.execPath, ['fixtures/create.cjs', datasets], { cwd: studio });
+    }
+    const url = 'https://catalog:8443/';
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+    const signed = async (name, app) => {
+        const data = Buffer.from(JSON.stringify({ schemaVersion: 1, revision: 1, apps: [app] }));
+        await writeFile(join(catalog, name), data);
+        await writeFile(join(catalog, name + '.sig'), sign(null, data, privateKey).toString('base64'));
+    };
+    await signed('catalog.json', { ...entry, url: url + 'package.doryapp', screenshot: undefined });
+    const icon = await readFile(join(studio, 'assets/icon.png'), 'base64');
+    await signed('catalog-media.json', { id: appId, sha256: entry.sha256, icon, screenshots: [] });
+    execFileSync(
+        'openssl',
+        ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'key.pem', '-out', 'cert.pem', '-subj', '/CN=catalog', '-addext', 'subjectAltName=DNS:catalog', '-days', '1'],
+        { cwd: catalog, stdio: 'ignore' },
+    );
+    await chmod(join(catalog, 'key.pem'), 0o644);
+    await writeFile(
+        join(catalog, 'serve.mjs'),
+        `
+        import { createReadStream, readFileSync } from 'node:fs';
+        import { createServer } from 'node:https';
+        createServer({ key: readFileSync('/catalog/key.pem'), cert: readFileSync('/catalog/cert.pem') }, (req,res) => {
+            if (req.url === '/package.doryapp') return createReadStream('/package.doryapp').pipe(res);
+            if (!/^\\/catalog(-media)?\\.json(\\.sig)?$/.test(req.url)) return res.writeHead(404).end();
+            res.end(readFileSync('/catalog' + req.url));
+        }).listen(8443);
+    `,
+    );
+    const env = {
+        DORY_IMAGE: image,
+        DORY_ENV_FILE: environment,
+        DORY_HTTP_PORT: '127.0.0.1:' + port,
+        DORY_DATASETS_DIR: datasets,
+        POSTGRES_USER: 'dory',
+        POSTGRES_PASSWORD: secret(),
+        POSTGRES_DB: 'dory',
+        BETTER_AUTH_URL: origin,
+        TRUSTED_ORIGINS: origin,
+        BETTER_AUTH_SECRET: secret(),
+        DS_SECRET_KEY: randomBytes(32).toString('base64'),
+        NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION: 'false',
+    };
+    await writeFile(
+        environment,
+        Object.entries(env)
+            .map(([k, v]) => k + '=' + v)
+            .join('\n') + '\n',
+        { mode: 0o600 },
+    );
+    await writeFile(
+        override,
+        JSON.stringify({
+            services: {
+                dory: {
+                    restart: 'no',
+                    environment: {
+                        DORY_APP_CATALOG_URL: url + 'catalog.json',
+                        DORY_APP_CATALOG_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }),
+                        NODE_EXTRA_CA_CERTS: '/tmp/test-ca.pem',
+                        DORY_PLATFORM_ADMIN_IDS: '${DORY_TEST_ADMIN:-}',
+                    },
+                    volumes: [join(catalog, 'cert.pem') + ':/tmp/test-ca.pem:ro'],
+                },
+                postgres: { restart: 'no' },
+                catalog: {
+                    init: true,
+                    image,
+                    command: ['node', '/catalog/serve.mjs'],
+                    volumes: [catalog + ':/catalog:ro', join(pkg, new URL(entry.url).pathname.split('/').at(-1)) + ':/package.doryapp:ro'],
+                },
+            },
+        }),
+    );
+    compose('config', '--quiet');
+}
+
+async function start() {
+    created = true;
+    compose('up', '-d', '--pull', 'never', '--no-build', ...(admin ? ['--no-deps', '--force-recreate', 'dory'] : []));
+    await expect
+        .poll(
+            async () =>
+                fetch(origin + '/healthz', { signal: AbortSignal.timeout(2000) })
+                    .then(r => r.ok)
+                    .catch(() => false),
+            { timeout: 120000 },
+        )
+        .toBe(true);
+}
+
+async function auth(context, operation, data) {
+    const res = await context.request.post('/api/auth/' + operation, { headers: { origin }, data });
+    assert.ok(res.ok(), operation + ' failed with HTTP ' + res.status());
+    const body = await res.text();
+    return body ? JSON.parse(body) : null;
+}
+
+async function signup(name) {
+    const context = await browser.newContext({ baseURL: origin, locale: 'en-US', viewport: { width: 1440, height: 960 } });
+    const email = name + '@example.test';
+    const { user } = await auth(context, 'sign-up/email', { email, name, password: secret() });
+    const [org] = await (await context.request.get('/api/auth/organization/list')).json();
+    await auth(context, 'organization/set-active', { organizationId: org.id });
+    return { context, user, org, email };
+}
+
+function apps({ context, user }, organizationId) {
+    return async (resource, action, values = {}, status) => {
+        const res = await context.request.post('/api/apps' + resource, {
+            headers: { origin, 'x-dory-organization-id': organizationId, 'x-dory-user-id': user.id },
+            data: { action, ...values },
+        });
+        const response = await res.json();
+        assert.equal(res.status(), status ?? (resource === '/manage' ? 202 : 200), action + ' ' + (response.error ?? ''));
+        return response.result;
+    };
+}
+
+async function checkOrganizations(request, outside, org, otherOrg, directories, id) {
+    const name = 'Product gallery';
+    const { handle } = directories.find(d => d.label === 'B');
+    const grant = { handle, appId, label: 'Test products' };
+    await request('/directories', 'assign', { ...grant, version: 0, organizationId: otherOrg.id });
+    await request('/connections', 'testConnection', { appId, handle }, 403);
+    const { id: otherId } = await outside('/connections', 'saveConnection', { input: { appId, handle, name } });
+    assert.deepEqual(
+        (await outside('', 'list')).connections.map(c => c.id),
+        [otherId],
+    );
+    assert.deepEqual(
+        (await request('', 'list')).connections.map(c => c.id),
+        [id],
+    );
+    const first = await request('/sessions', 'open', { id });
+    const second = await outside('/sessions', 'open', { id: otherId });
+    const read = (client, sessionId, status) =>
+        client('/sessions', 'call', { sessionId, requestId: 'first-row', call: { method: 'scan', params: { table: 'products', columns: ['id'], limit: 1 } } }, status);
+    assert.equal((await read(request, first.sessionId)).rows[0].id, 1);
+    assert.equal((await read(outside, second.sessionId)).rows[0].id, 1001);
+    const view = { sessionId: second.sessionId, viewId: 'datasets' };
+    await outside('/state', 'setState', { ...view, state: { table: 'products', offset: 100 } });
+    assert.equal((await outside('/state', 'getState', view)).offset, 100);
+    await request('/directories', 'assign', { ...grant, version: 1, organizationId: org.id });
+    await read(outside, second.sessionId, 409);
+    assert.equal((await outside('', 'list')).connections.find(c => c.id === otherId).available, false);
+    assert.equal((await read(request, first.sessionId)).rows[0].id, 1);
+    const moved = await request('/connections', 'saveConnection', { input: { appId, handle, name: 'Transferred gallery' } });
+    const { sessionId } = await request('/sessions', 'open', { id: moved.id });
+    assert.equal((await read(request, sessionId)).rows[0].id, 1001);
+    assert.deepEqual(await request('/state', 'getState', { sessionId, viewId: 'datasets' }), {});
+    await request('/sessions', 'close', { sessionId });
+    await request('/sessions', 'close', { sessionId: first.sessionId });
+    console.log('Same-named databases, cross-organization transfer and private view state passed');
+}
+
+async function exercise() {
+    console.log('Starting temporary Compose project', project, browserName);
+    await start();
+    browser = await { chromium, firefox, webkit }[browserName].launch();
+    const owner = await signup('owner');
+    const member = await signup('member');
+    const { context, org } = owner;
+    const request = apps(owner, org.id);
+    await request('/manage', 'install', { appId }, 403);
+    admin = owner.user.id;
+    await start();
+    assert.equal((await request('', 'list')).capabilities.canManageApps, true);
+    console.log('Platform admin ID enabled, organization ownership alone denied');
+    const page = await context.newPage();
+    page.setDefaultTimeout(25000);
+    await page.addLocatorHandler(page.getByTestId('release-album'), locator => locator.getByRole('button', { name: 'Close', exact: true }).click());
+    page.on('pageerror', error => console.warn('Browser error', error.message.slice(0, 250)));
+    page.on('console', msg => {
+        if (msg.type() === 'error' && /Content Security Policy|CORS|dory-app/.test(msg.text())) console.warn(msg.text().slice(0, 250));
+    });
+    page.on('response', res => {
+        const { pathname } = new URL(res.url());
+        if (res.status() >= 400 && /^\/(api\/apps|dory-app)\b/.test(pathname)) console.warn(res.status(), pathname);
+    });
+    let acknowledged = false;
+    page.on('request', req => {
+        if (new URL(req.url()).pathname === '/api/apps/manage' && req.method() === 'POST') {
+            const { action, success } = req.postDataJSON();
+            if (action === 'probe' && success) acknowledged = true;
+        }
+    });
+    await page.goto('/' + org.slug + '/apps');
+    const card = page.getByTestId('app-' + appId);
+    await card.getByRole('button', { name: 'Install', exact: true }).click();
+    await expect
+        .poll(
+            async () => {
+                const snapshot = await request('', 'list');
+                if (snapshot.failures?.[appId]) throw new Error(snapshot.failures[appId]);
+                return snapshot.installed.find(item => item.manifest.id === appId)?.manifest.version;
+            },
+            { timeout: 180000 },
+        )
+        .toBe(entry.version);
+    assert.ok(acknowledged, 'Expected a real browser SDK readiness probe');
+    console.log('Signed server install and sandboxed browser probes passed');
+
+    const { directories } = await request('/directories', 'admin');
+    const { handle } = directories.find(d => d.label === 'A');
+    await expect(card.getByRole('img', { name: 'Installed', exact: true })).toBeVisible({ timeout: 25000 });
+    await expect(card.getByText('Installed', { exact: true })).toHaveCount(0);
+    await expect(card.getByRole('button', { name: 'New Connection' })).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Data directories' }).click();
+    const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: 'A', exact: true }) });
+    await row.getByRole('button', { name: 'Assign' }).click();
+    const editor = page.getByRole('dialog', { name: 'Manage database' });
+    await editor.getByLabel('Database', { exact: true }).fill('Test products');
+    await editor.getByRole('combobox', { name: 'Organization' }).click();
+    await page.getByRole('option', { name: org.name, exact: true }).click();
+    await editor.getByRole('button', { name: 'Save assignment' }).click();
+    await expect(editor).toBeHidden();
+    await expect(page.getByRole('row').filter({ hasText: 'Test products' })).toContainText(org.name);
+    await page.getByRole('tab', { name: 'All apps' }).click();
+    await card.getByTestId('app-details-' + appId).click();
+    await page.getByTestId('app-detail').getByRole('button', { name: 'New Connection', exact: true }).click();
+    const form = page.getByTestId('connection-dialog');
+    await expect(form.locator('#app-connection-directory')).toHaveCount(0);
+    await form.locator('#app-directory-label').click();
+    await page.getByRole('option', { name: 'Test products', exact: true }).click();
+    await form.getByPlaceholder('Give your data source a friendly name').fill('Product gallery');
+    await form.getByTestId('test-connection').click();
+    await expect(form.getByText(/Data source test succeeded/)).toBeVisible({ timeout: 30000 });
+    await form.getByTestId('save-connection').click();
+    await page.waitForURL(/\/app_[^/]+\/apps\/datasets/);
+    const { id } = (await request('', 'list')).connections.find(c => c.name === 'Product gallery');
+    assert.ok(id.startsWith('app_'));
+    console.log('Managed directory editor, database selector and shared connection form passed');
+    const outside = apps(member, member.org.id);
+    await outside('/sessions', 'open', { id }, 409);
+    await checkOrganizations(request, outside, org, member.org, directories, id);
+    const invitation = await auth(context, 'organization/invite-member', { organizationId: org.id, email: member.email, role: 'member' });
+    await auth(member.context, 'organization/accept-invitation', { invitationId: invitation.id });
+    await auth(member.context, 'organization/set-active', { organizationId: org.id });
+    const shared = apps(member, org.id);
+    // A stale tab from the owner's account may still have this organization ID.
+    const staleTab = apps({ context: member.context, user: owner.user }, org.id);
+    await staleTab('', 'list', {}, 403);
+    await shared('/manage', 'disable', { appId }, 403);
+    await shared('/directories', 'admin', {}, 403);
+    await shared('/connections', 'testConnection', { appId, handle }, 403);
+    assert.equal(
+        (await shared('', 'list')).connections.some(c => c.id === id),
+        false,
+    );
+    await shared('/sessions', 'open', { id }, 403);
+    const access = await context.request.post('/api/organization/source-access?organizationId=' + encodeURIComponent(org.id), {
+        headers: { origin },
+        data: { action: 'policy', role: 'member', policy: { mode: 'rules', rules: [{ level: 'read', connectionIds: [id], tagIds: [], environments: [] }] } },
+    });
+    assert.equal(access.status(), 200);
+    const listed = (await shared('', 'list')).connections.find(c => c.id === id);
+    assert.ok(listed && listed.available && !listed.directory);
+    console.log('Directory grants, connection creation and member permissions passed');
+
+    await page.close();
+    compose('stop', 'catalog');
+    await start(); // Force-recreate only Dory. Preserve its volume and PostgreSQL.
+    await request('/catalog', 'catalog', {}, 400);
+    const recovered = await shared('', 'list');
+    assert.equal(recovered.installed.find(a => a.manifest.id === appId && a.enabled)?.manifest.version, entry.version);
+    assert.equal(recovered.connections.find(c => c.id === id)?.available, true);
+    assert.equal((await request('/directories', 'list', { appId })).find(d => d.handle === handle)?.label, 'Test products');
+    console.log('Restored the app, database grant and shared connection with the catalog offline');
+
+    const reader = await member.context.newPage();
+    reader.setDefaultTimeout(30000);
+    await reader.addLocatorHandler(reader.getByTestId('release-album'), locator => locator.getByRole('button', { name: 'Close', exact: true }).click());
+    await reader.goto('/' + org.slug + '/' + id + '/apps/datasets');
+    const frame = reader.frameLocator('iframe[title="LanceDB Studio"]');
+    const click = label => frame.getByRole('button', { name: label, exact: true }).click();
+    await click('products');
+    const rows = frame.locator('[data-studio-row]');
+    await expect(rows).toHaveCount(50, { timeout: 15000 });
+    await expect(rows.first()).toContainText('Product 001');
+    await expect(rows.first().locator('img')).toHaveJSProperty('naturalWidth', 96);
+    await click('Next page');
+    await expect(rows.first()).toContainText('Product 051');
+    await click('Gallery');
+    await frame.getByText('Product 055', { exact: true }).click();
+    await click('Find similar');
+    await expect(frame.locator('ol li')).toHaveCount(10, { timeout: 15000 });
+    async function switchView(name) {
+        const link = reader.getByRole('link', { name, exact: true });
+        await expect(link).toHaveAttribute('href', /[?&]table=products(&|$)/);
+        await link.click();
+    }
+    await switchView('Versions');
+    await expect(frame.getByRole('heading', { name: 'Versions' })).toBeVisible({ timeout: 15000 });
+    await expect(frame.locator('tbody tr')).toHaveCount(2);
+    await expect(frame.locator('header .path')).toHaveText('products');
+    await switchView('Explorer');
+    const explorer = reader.getByTestId('plugin-explorer');
+    await expect(explorer.getByText('Product 001', { exact: true })).toBeVisible({ timeout: 15000 });
+    await switchView('Datasets');
+    async function restored() {
+        await expect(frame.locator('header .path')).toHaveText('products', { timeout: 15000 });
+        await expect(frame.locator('.gallery').getByText('Product 051', { exact: true })).toBeVisible();
+        await expect(frame.locator('.gallery button[aria-pressed=true]')).toContainText('Product 055');
+        await expect(frame.locator('.details')).toContainText('Product 055');
+    }
+    await restored();
+    await reader.reload();
+    await restored();
+    console.log('Member gallery, pagination, similarity search, history, Explorer and view restoration passed');
+
+    const { sessionId } = await shared('/sessions', 'open', { id });
+    await request('/sessions', 'close', { sessionId }, 409);
+    const grant = (await request('/directories', 'admin')).directories.find(d => d.handle === handle);
+    await request('/directories', 'assign', { handle, appId, label: grant.label, version: grant.version, organizationId: null });
+    await shared('/sessions', 'call', { sessionId, requestId: 'read', call: { method: 'listTables', params: {} } }, 409);
+    console.log('Session ownership and live revocation passed');
+}
+
+try {
+    await prepare();
+    await exercise();
+} catch (error) {
+    if (created) {
+        const diagnostics = compose('logs', '--no-color', '--tail', '80', 'dory', 'catalog');
+        console.error(
+            diagnostics
+                .split('\n')
+                .filter(line => /app-host|Error|failed|ENOENT|EACCES|FATAL/i.test(line))
+                .slice(-12)
+                .join('\n'),
+        );
+    }
+    throw error;
+} finally {
+    try {
+        await browser?.close();
+    } finally {
+        if (created) compose('down', '--volumes', '--timeout', '10');
+        await rm(scratch, { recursive: true, force: true });
+    }
+}

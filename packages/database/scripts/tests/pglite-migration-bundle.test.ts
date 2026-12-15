@@ -35,6 +35,8 @@ test('the real PGlite startup upgrades an existing workspace without losing repo
         }
         await legacy.exec(`
             INSERT INTO "user" (id, name, email, email_verified) VALUES ('owner', 'Owner', 'owner@example.test', true);
+            INSERT INTO organizations (id, name, owner_user_id) VALUES ('org', 'Legacy workspace', 'owner');
+            INSERT INTO members (id, organization_id, user_id, role) VALUES ('org-owner', 'org', 'owner', 'owner');
             INSERT INTO connections (id, organization_id, engine, type, name, path, updated_at)
             VALUES ('conn', 'org', 'sqlite', 'sqlite', 'Local', '/fixture/demo.sqlite', now());
             INSERT INTO saved_queries (id, organization_id, user_id, connection_id, title, sql_text)

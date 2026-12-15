@@ -117,3 +117,19 @@ export function getRuntimeForServer(): DoryRuntime | null {
     const raw = process.env.DORY_RUNTIME?.trim() || process.env.NEXT_PUBLIC_DORY_RUNTIME?.trim() || '';
     return normalizeRuntime(raw);
 }
+
+// The browser gets this flag from the authenticated server layout. Docker sets it at launch.
+export function isServerAppsEnabled(): boolean {
+    if (typeof window !== 'undefined') return false;
+    const current = getRuntimeForServer() ?? 'web';
+    return (
+        (current === 'web' || current === 'docker') &&
+        process.env.DORY_APPS_ENABLED === 'true' &&
+        process.platform === 'linux' &&
+        (process.arch === 'x64' || process.arch === 'arm64')
+    );
+}
+
+export function isAppCenterEnabledForServer(): boolean {
+    return getRuntimeForServer() === 'desktop' || isServerAppsEnabled();
+}

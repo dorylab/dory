@@ -1,123 +1,16 @@
-import { randomUUID } from 'node:crypto';
-import { commonFeatures, featureSet, manifestSchema, type DriverCall, type Features, type Manifest } from '@dory/app-protocol';
+import { fileURLToPath } from 'node:url';
+import { utilityProcess } from 'electron';
+import { DriverRuntime as SharedDriverRuntime } from '@dory/app-host/runtime';
 
-import { DriverHost } from './host.js';
-import { checkedCall } from './wire.js';
-
-type Shared = { appId: string; host: DriverHost; refs: number };
-type Session = { shared: Shared; lifetime: AbortController; features?: Features; requests: Map<string, AbortController> };
-
-export class DriverRuntime {
-    private readonly hosts = new Map<string, Shared>();
-    private readonly sessions = new Map<string, Session>();
-
-    constructor(private readonly onClosed: (sessionId: string, reason: string) => void) {}
-
-    private acquire(root: string, manifest: Manifest, temporary = false) {
-        const parsed = manifestSchema.safeParse(manifest);
-        if (!parsed.success || !parsed.data.driver) throw new Error('DRIVER_UNAVAILABLE');
-        const { id, version, driver } = parsed.data;
-        const key = temporary ? randomUUID() : JSON.stringify([id, version, root]);
-        const current = this.hosts.get(key);
-        if (current) {
-            current.refs++;
-            return current;
-        }
-        const host = new DriverHost(root, driver, reason => {
-            this.hosts.delete(key);
-            for (const [sessionId, session] of this.sessions) {
-                if (session.shared.host !== host) continue;
-                this.sessions.delete(sessionId);
-                if (session.features) this.onClosed(sessionId, reason);
-            }
-        });
-        const shared = { appId: id, host, refs: 1 };
-        this.hosts.set(key, shared);
-        return shared;
-    }
-
-    private async release(shared: Shared) {
-        if (--shared.refs === 0) await shared.host.stop();
-    }
-
-    async health(root: string, manifest: Manifest): Promise<void> {
-        if (!manifest.driver) return;
-        const shared = this.acquire(root, manifest, true);
-        try {
-            await shared.host.ready;
-        } finally {
-            await this.release(shared);
-        }
-    }
-
-    async test(root: string, manifest: Manifest, directory: string): Promise<void> {
-        const shared = this.acquire(root, manifest);
-        try {
-            await shared.host.ready;
-            await shared.host.send(randomUUID(), 'test', { directory });
-        } finally {
-            await this.release(shared);
-        }
-    }
-
-    async open(root: string, manifest: Manifest, directory: string, sessionId: string): Promise<Features> {
-        if (!sessionId || this.sessions.has(sessionId)) throw new Error('INVALID_REQUEST');
-        const shared = this.acquire(root, manifest);
-        const session: Session = { shared, lifetime: new AbortController(), requests: new Map() };
-        this.sessions.set(sessionId, session);
-        try {
-            const offered = await shared.host.ready;
-            await shared.host.send(sessionId, 'open', { directory }, session.lifetime.signal);
-            const actual = featureSet.safeParse(await shared.host.send(sessionId, 'capabilities', {}, session.lifetime.signal));
-            if (!actual.success) throw new Error('DRIVER_INCOMPATIBLE');
-            if (this.sessions.get(sessionId) !== session) throw new Error('SESSION_CLOSED');
-            session.features = commonFeatures(offered, actual.data);
-            return session.features;
-        } catch (error) {
-            if (this.sessions.get(sessionId) === session) {
-                this.sessions.delete(sessionId);
-                await this.release(shared);
-            }
-            throw error;
-        }
-    }
-
-    async call(sessionId: string, requestId: string, input: DriverCall): Promise<unknown> {
-        const session = this.sessions.get(sessionId);
-        if (!session?.features) throw new Error('SESSION_CLOSED');
-        if (!requestId || session.requests.has(requestId)) throw new Error('INVALID_REQUEST');
-        const call = checkedCall(session.features, input);
-        const controller = new AbortController();
-        session.requests.set(requestId, controller);
-        try {
-            const result = await session.shared.host.send(sessionId, call.method, call.params, controller.signal);
-            if (this.sessions.get(sessionId) !== session) throw new Error('SESSION_CLOSED');
-            return result;
-        } finally {
-            session.requests.delete(requestId);
-        }
-    }
-
-    cancel(sessionId: string, requestId: string): void {
-        this.sessions.get(sessionId)?.requests.get(requestId)?.abort();
-    }
-
-    async close(sessionId: string): Promise<void> {
-        const session = this.sessions.get(sessionId);
-        if (!session) return;
-        this.sessions.delete(sessionId);
-        session.lifetime.abort();
-        for (const controller of session.requests.values()) controller.abort();
-        try {
-            await session.shared.host.ready;
-            await session.shared.host.send(sessionId, 'close');
-        } finally {
-            await this.release(session.shared);
-        }
-    }
-
-    async stop(appId?: string): Promise<void> {
-        const targets = [...this.hosts.values()].filter(shared => !appId || shared.appId === appId);
-        await Promise.all(targets.map(shared => shared.host.stop()));
+export class DriverRuntime extends SharedDriverRuntime {
+    constructor(onClosed: (sessionId: string, reason: string) => void) {
+        super(onClosed, (root, entry) =>
+            utilityProcess.fork(fileURLToPath(new URL('./child.js', import.meta.url)), [entry], {
+                cwd: root,
+                env: { LANG: 'en_US.UTF-8' },
+                stdio: 'ignore',
+                serviceName: 'Dory App Driver',
+            }),
+        );
     }
 }

@@ -55,3 +55,13 @@ localdata
 # optional: if you never need sourcemaps in image context
 *.map
 **/*.map
+
+# Desktop signing and local plugin fixtures must never enter the web image.
+**/.tmp
+**/*.doryapp
+**/*.pem
+**/*.p12
+**/dist-electron
+release
+datasets
+.npmrc

@@ -3,8 +3,9 @@ import { redirect } from 'next/navigation';
 import type { User } from 'better-auth';
 import type React from 'react';
 import { getAppBootstrapState } from '@/lib/server/app-bootstrap';
+import { isPlatformAdmin } from '@/lib/server/platform-admin';
 import { isAnonymousUser } from '@/lib/auth/anonymous-user';
-import { isDesktopRuntime, isEnterpriseLicenseForServer } from '@dory/shared/runtime';
+import { isServerAppsEnabled, isDesktopRuntime, isEnterpriseLicenseForServer } from '@dory/shared/runtime';
 import { WorkspaceActivation } from './components/workspace-activation';
 import { OrganizationAppShell } from './components/organization-app-shell';
 
@@ -42,6 +43,7 @@ export default async function TeamLayout({
 
     return (
         <OrganizationAppShell
+            serverApps={isServerAppsEnabled() && !isAnonymousUser(session.user) && (isPlatformAdmin(session) ? 'admin' : 'member')}
             defaultOpen={defaultOpen}
             initialUser={session.user as User}
             organizationId={organization.id}

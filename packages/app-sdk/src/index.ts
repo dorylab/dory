@@ -76,6 +76,17 @@ function connect({ signal, timeoutMs = 10000 }: RequestOptions): Promise<Message
     return new Promise((resolve, reject) => {
         if (typeof window === 'undefined' || window.parent === window) throw new Error('Dory apps must run inside a workspace frame.');
         signal?.throwIfAborted();
+        // A web app has an opaque origin. Send a fresh channel only to the exact
+        // origin that served this package. No parent-to-frame wildcard messages.
+        if (window.location?.pathname.startsWith('/dory-app/')) {
+            const url = new URL(window.location.href);
+            const nonce = new URLSearchParams(url.hash.slice(1)).get('dory-nonce');
+            if (!/^https?:$/.test(url.protocol) || !nonce || !/^[a-f0-9-]{36}$/.test(nonce)) throw new Error('Invalid workspace frame.');
+            const { port1, port2 } = new MessageChannel();
+            window.parent.postMessage({ type: 'dory:hello', hostApi: 1, nonce }, url.origin, [port2]);
+            resolve(port1);
+            return;
+        }
         const timer = setTimeout(() => fail(timeoutError()), timeoutMs);
         const abort = () => fail(signal?.reason);
         function cleanup() {

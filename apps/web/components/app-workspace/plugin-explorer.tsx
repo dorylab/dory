@@ -18,7 +18,8 @@ import type { SidebarObjectTarget } from '@/components/explorer/components/sideb
 import { ExplorerHeader } from '@/components/explorer/explorer-header';
 import { ExplorerTabsShell } from '@/components/explorer/resources/shared/components/explorer-tabs-shell';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
-import { appsBridge } from '@/lib/apps/client';
+import { requestToken } from '@/lib/apps/frame';
+import { useAppsClient } from '@/lib/apps/transport';
 import { viewTarget } from '@/lib/apps/workspace';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
@@ -30,13 +31,14 @@ const readOptions = { networkMode: 'always', staleTime: Infinity, gcTime: 0, ret
 type ReadResults = { listTables: string[]; describeTable: Column[]; scan: ScanPage };
 
 function useExplorerRead<M extends keyof ReadResults>(sessionId: string, call: DriverCall & { method: M }) {
+    const bridge = useAppsClient();
     return useQuery({
         ...readOptions,
         queryKey: ['plugin-explorer', sessionId, call],
         queryFn: async ({ signal }): Promise<ReadResults[M]> => {
             signal.throwIfAborted();
-            const bridge = appsBridge();
-            const id = crypto.randomUUID();
+            if (!bridge) throw new Error('DRIVER_UNAVAILABLE');
+            const id = requestToken();
             const cancel = () => void bridge.cancel(sessionId, id).catch(() => {});
             signal.addEventListener('abort', cancel);
             try {
@@ -58,6 +60,7 @@ export function PluginExplorer({ organization, connectionId }: { organization: s
 }
 
 function Explorer({ session, organization }: { session: AppSession; organization: string }) {
+    const bridge = useAppsClient();
     const { connection, manifest, sessionId } = session;
     const queryClient = useQueryClient();
     const t = useTranslations('AppExplorer');
@@ -70,7 +73,7 @@ function Explorer({ session, organization }: { session: AppSession; organization
     const saved = useQuery({
         ...readOptions,
         queryKey: ['plugin-explorer', sessionId, 'default-view'],
-        queryFn: () => appsBridge().getState(sessionId, manifest.workspace.defaultView),
+        queryFn: () => bridge!.getState(sessionId, manifest.workspace.defaultView),
         enabled: !urlTable,
     });
     const tables = catalog.data ?? [];

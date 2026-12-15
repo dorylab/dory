@@ -177,15 +177,47 @@ export interface AppDriver {
 }
 
 export type InstalledApp = { manifest: Manifest; icon?: string; enabled: boolean; lastGoodVersion?: string };
-export type PluginConnection = { id: string; appId: string; driverId: string; appName: string; name: string; configVersion: number };
+export type PluginConnection = {
+    id: string;
+    appId: string;
+    driverId: string;
+    appName: string;
+    name: string;
+    configVersion: number;
+    available?: boolean;
+    directory?: DirectorySelection;
+    canUpdate?: boolean;
+    canDelete?: boolean;
+    environment?: string | null;
+};
 export type AppJob = {
     appId: string;
-    action: 'install' | 'update';
+    action: 'install' | 'update' | 'rollback';
     phase: 'preparing' | 'downloading' | 'verifying' | 'installing' | 'finishing';
     received: number;
     total: number;
 };
-export type AppSnapshot = { installed: InstalledApp[]; connections: PluginConnection[]; platform: string; arch: string; jobs?: AppJob[] };
+export type AppCenterCapabilities = {
+    runtime: 'desktop' | 'server' | 'disabled';
+    canManageApps: boolean;
+    canManageDirectories: boolean;
+    directoryMode: 'local' | 'managed';
+    canBindDirectory?: boolean;
+    platform: string;
+    arch: string;
+};
+export type AppProbe = { token: string; appId: string; version: string; paths: string[] };
+export type AppSnapshot = {
+    capabilities?: AppCenterCapabilities;
+    probe?: AppProbe;
+    failures?: Record<string, string>;
+    impact?: Record<string, { organizations: number; connections: number }>;
+    installed: InstalledApp[];
+    connections: PluginConnection[];
+    platform: string;
+    arch: string;
+    jobs?: AppJob[];
+};
 export type AppSession = Features & { sessionId: string; connection: PluginConnection; manifest: Manifest; icon?: string; origin: string };
 export type ViewState = Record<string, unknown>;
 export type AppAction = 'install' | 'update' | 'rollback' | 'disable' | 'enable' | 'uninstall' | 'cancel';
@@ -196,8 +228,17 @@ export type AppEvent =
     | { type: 'settled'; appId: string; error?: string }
     | { type: 'closed'; sessionId: string; reason: string };
 export type DirectorySelection = { handle: string; label: string };
-export type SaveConnection = { appId: string; name: string; handle: string; id?: string };
-export interface DesktopAppsBridge {
+export type ManagedDirectory = DirectorySelection & {
+    appId: string | null;
+    organizationId: string | null;
+    version: number;
+    connections: number;
+    available: boolean;
+};
+export type DirectoryOverview = { directories: ManagedDirectory[]; organizations: { id: string; name: string }[] };
+export type DirectoryAssignment = Pick<ManagedDirectory, 'handle' | 'label' | 'organizationId' | 'version'> & { appId: string };
+export type SaveConnection = { appId: string; name: string; handle: string; id?: string; environment?: string | null };
+export interface AppsClient {
     list(): Promise<AppSnapshot>;
     catalog(): Promise<CatalogEntry[]>;
     catalogMedia(): Promise<CatalogMedia[]>;
@@ -214,6 +255,7 @@ export interface DesktopAppsBridge {
     setState(sessionId: string, viewId: string, state: ViewState): Promise<void>;
     onEvent(callback: (event: AppEvent) => void): () => void;
 }
+export type DesktopAppsBridge = AppsClient;
 export function isPluginConnection(id?: string | null): boolean {
     return Boolean(id?.startsWith('app_'));
 }

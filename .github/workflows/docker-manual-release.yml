@@ -124,6 +124,13 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      - name: Prepare app catalog public key
+        id: catalog
+        env:
+          PUBLIC_KEY: ${{ vars.DORY_APP_CATALOG_PUBLIC_KEY }}
+        run: |
+          node -e "console.log('pem=' + (process.env.PUBLIC_KEY || '').trim().replace(/\r?\n/g, '\\\\n'))" >> "$GITHUB_OUTPUT"
+
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
@@ -147,6 +154,8 @@ jobs:
           cache-from: type=registry,ref=${{ inputs.image_name }}:buildcache
           cache-to: type=registry,ref=${{ inputs.image_name }}:buildcache,mode=max
           build-args: |
+            DORY_APP_CATALOG_PUBLIC_KEY=${{ steps.catalog.outputs.pem }}
+            DORY_APP_CATALOG_URL=${{ vars.DORY_APP_CATALOG_URL }}
             VERSION=${{ steps.meta.outputs.full_sha }}
             BUILD_DATE=${{ steps.meta.outputs.created }}
             GIT_COMMIT=${{ steps.meta.outputs.full_sha }}
