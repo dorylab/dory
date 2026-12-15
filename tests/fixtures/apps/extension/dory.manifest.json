@@ -4,8 +4,10 @@
     "name": "Inspector",
     "publisher": "dory",
     "version": "1.0.0",
-    "hostApi": 2,
-    "target": { "kind": "connection", "drivers": ["duckdb"], "capabilities": ["schema.read", "data.read", "data.aggregate"] },
+    "apiVersion": 1,
+    "type": "connection",
+    "target": { "drivers": ["duckdb"] },
+    "permissions": ["schema.read", "data.read", "data.aggregate", "views.manage", "workspace.openSqlConsole"],
     "ui": { "root": "frontend/out", "entry": "/" },
     "workspace": { "mode": "composed", "defaultView": "events", "views": [{ "id": "events", "title": "Events", "path": "/", "icon": "search" }] }
 }

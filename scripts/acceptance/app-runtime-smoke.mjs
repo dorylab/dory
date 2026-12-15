@@ -55,7 +55,7 @@ async function testFaults() {
     await assert.rejects(runtime.health(root, fixture), { message: 'DRIVER_UNAVAILABLE' });
     fixture.driver.entry = 'driver/index.cjs';
     const entry = join(root, fixture.driver.entry);
-    await writeFile(entry, 'module.exports = { hello:()=>({hostApi:2}), test(){}, open(){} }');
+    await writeFile(entry, 'module.exports = { hello:()=>({protocolVersion:2}), test(){}, open(){} }');
     await assert.rejects(runtime.health(root, fixture), { message: 'DRIVER_INCOMPATIBLE' });
     process.env.DORY_DRIVER_SMOKE_SECRET = 'should not be inherited';
     fixture.driver.methods = ['env', 'crash', 'huge', 'slow', 'fail', 'inactive'];
@@ -64,7 +64,7 @@ async function testFaults() {
         `
         const features = { capabilities: [], methods: ['env', 'crash', 'huge', 'slow', 'fail', 'hidden'] };
         module.exports = {
-            hello: () => ({ hostApi: 1, ...features, methods: [...features.methods, 'inactive'] }),
+            hello: () => ({ protocolVersion: 1, ...features, methods: [...features.methods, 'inactive'] }),
             test() {},
             open: () => ({
                 capabilities: () => features,
@@ -111,7 +111,7 @@ async function testFaults() {
         entry,
         `
         module.exports = {
-            hello: () => ({ hostApi: 1, capabilities: [], methods: [] }),
+            hello: () => ({ protocolVersion: 1, capabilities: [], methods: [] }),
             test() {},
             open: () => ({ capabilities: () => ({ capabilities: [], methods: [] }), close: () => new Promise(() => {}) })
         };

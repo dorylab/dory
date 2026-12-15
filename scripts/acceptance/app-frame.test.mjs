@@ -20,7 +20,7 @@ const host = await bundle(`
         window.connections++;
         port.onmessage = ({data}) => {
             if (data.method === 'ready') port.postMessage({id:data.id});
-            else if (data.method === 'getContext') port.postMessage({id:data.id,result:{name:'Authorized'}});
+            else if (data.method === 'getContext') port.postMessage({id:data.id,result:{connectionName:'Authorized'}});
             else window.result = data;
         };
     });
@@ -30,17 +30,17 @@ const app = await bundle(`
     async function run() {
         const origin = new URL(location.href).origin;
         const nonce = location.hash.split('=')[1];
-        const greet = nonce => parent.postMessage({type:'dory:hello',hostApi:1,nonce},origin,[new MessageChannel().port1]);
+        const greet = nonce => parent.postMessage({type:'dory:hello',apiVersion:1,nonce},origin,[new MessageChannel().port1]);
         greet('forged');
         const sdk = await createDoryApp();
-        await sdk.ready();
+        await sdk.app.ready();
         greet(nonce);
-        const context = await sdk.getContext();
+        const context = await sdk.app.getContext();
         let cookies=false, storage=false, api=false;
         try {cookies = !!document.cookie;} catch {}
         try {storage = !!localStorage;} catch {}
         try {api = (await fetch('/api/apps')).ok;} catch {}
-        await sdk.workspace.saveViewState({name:context.name,cookies,storage,api,origin:window.origin});
+        await sdk.storage.set({name:context.connectionName,cookies,storage,api,origin:window.origin});
     }
     run();
 `);

@@ -1,0 +1,19 @@
+{
+    "mode": "composed",
+    "defaultView": "overview",
+    "views": [
+        {
+            "id": "overview",
+            "title": "Overview",
+            "path": "/"
+        },
+        {
+            "id": "inspect",
+            "builtin": "dory.explorer"
+        },
+        {
+            "id": "query",
+            "builtin": "dory.sql-console"
+        }
+    ]
+}
