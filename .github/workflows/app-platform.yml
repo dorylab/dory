@@ -19,6 +19,10 @@ on:
             - 'apps/web/app/**/connections/components/**'
             - 'apps/web/app/**/components/organization-app-shell.tsx'
             - 'apps/web/scripts/tests/app-*.test.ts'
+            - 'apps/web/scripts/tests/connection-app.test.ts'
+            - 'packages/drivers/src/connection-app/**'
+            - 'packages/drivers/scripts/tests/connection-app*'
+            - 'scripts/acceptance/discover-*'
             - 'apps/web/components/app-*/**'
             - 'apps/web/lib/apps/**'
             - 'packages/app-*/**'
@@ -41,7 +45,7 @@ jobs:
                   node-version-file: .nvmrc
             - uses: oven-sh/setup-bun@v2
             - run: corepack enable && yarn install --immutable
-            - name: Exercise v1 contracts and driver isolation
+            - name: Exercise both host API versions and driver isolation
               run: |
                   test "$(uname -m)" = arm64
                   yarn workspace @dory/app-protocol test
@@ -63,10 +67,11 @@ jobs:
               with:
                   node-version-file: .nvmrc
             - run: corepack enable && yarn install --immutable
-            - run: yarn workspace @dory/app-sdk build && yarn workspace @dory/app-host test
+            - run: yarn workspace @dory/app-host test && yarn workspace @dory/app-sdk build
+            - run: yarn workspace @dory/drivers test:connection-app
             - run: yarn playwright install --with-deps chromium firefox webkit
             - run: node --import tsx --test scripts/acceptance/app-frame.test.mjs
-            - run: cd apps/web && yarn tsx --test scripts/tests/{app-server,app-http,app-navigation,app-catalog,role-source-access}.test.ts
+            - run: cd apps/web && yarn tsx --test scripts/tests/{app-server,app-http,app-navigation,app-catalog,connection-app,sql-console-table-handoff,role-source-access}.test.ts
 
     linux:
         needs: web
