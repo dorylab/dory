@@ -71,7 +71,10 @@ assert.deepEqual(requestBody(), {
     params: [1],
 });
 assert.deepEqual(queryResult.rows, [{ id: 1, name: 'Ada' }]);
-assert.deepEqual(queryResult.columns, [{ name: 'id' }, { name: 'name' }]);
+assert.deepEqual(queryResult.columns, [
+    { name: 'id', type: 'BIGINT' },
+    { name: 'name', type: 'VARCHAR' },
+]);
 assert.equal(queryResult.rowCount, 1);
 assert.equal(queryResult.statistics?.cloudflare?.resultCount, 1);
 
