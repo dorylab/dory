@@ -1,23 +1,55 @@
-import type { ConnectionCall, AppQuery, AppAggregate, AppPage, AppTop, AppBuckets, AppViewConfig, AppFilter, FieldPath, ConnectionAppView, TableRef } from '@dory/app-protocol';
-export type { AppQuery, AppAggregate, AppPage, AppTop, AppBuckets, AppViewConfig, AppFilter, FieldPath, ConnectionAppView, TableRef } from '@dory/app-protocol';
+import type {
+    APP_API_VERSION,
+    AppType,
+    AppCapability,
+    ConnectionCall,
+    AppQuery,
+    AppAggregate,
+    AppPage,
+    AppTop,
+    AppBuckets,
+    AppViewConfig,
+    AppFilter,
+    FieldPath,
+    ConnectionAppView,
+    TableRef,
+} from '@dory/app-protocol';
+export type {
+    AppType,
+    AppCapability,
+    AppQuery,
+    AppAggregate,
+    AppPage,
+    AppTop,
+    AppBuckets,
+    AppViewConfig,
+    AppFilter,
+    FieldPath,
+    ConnectionAppView,
+    TableRef,
+} from '@dory/app-protocol';
 import { createThemeBinding, parseThemeTokens, type Theme, type ThemeTokens } from './theme.js';
 
 export { THEME_TOKEN_NAMES, parseThemeTokens, type Theme, type ThemeTokens } from './theme.js';
 
+// Keep the browser bundle free of protocol validators and pin its supported wire version.
+const apiVersion: typeof APP_API_VERSION = 1;
+
 type ThemeListener = (theme: Theme, themeTokens?: ThemeTokens) => void;
 export type ViewState = Record<string, unknown>;
 export interface AppContext {
-    canEditViews?: boolean;
-    canOpenSql?: boolean;
-    driver?: string;
+    appId: string;
+    appType: AppType;
     connectionId: string;
-    name: string;
+    connectionName: string;
+    driverId: string;
     viewId: string;
+    workspaceMode: 'full' | 'composed';
     theme: Theme;
     themeTokens?: ThemeTokens;
     locale: string;
-    state: ViewState;
-    mode: 'full' | 'composed';
+    capabilities: AppCapability[];
+    methods: string[];
 }
 export interface Column {
     name: string;
@@ -44,9 +76,19 @@ export interface RequestOptions {
     signal?: AbortSignal;
     timeoutMs?: number;
 }
+export interface StorageOptions extends RequestOptions {
+    /** Omit for the current page. Only connection apps can address a named view. */
+    viewId?: string;
+}
 export interface DoryApp {
-    ready(options?: RequestOptions): Promise<void>;
-    getContext(options?: RequestOptions): Promise<AppContext>;
+    app: {
+        ready(options?: RequestOptions): Promise<void>;
+        getContext(options?: RequestOptions): Promise<AppContext>;
+        getTheme(options?: RequestOptions): Promise<Theme>;
+        getLocale(options?: RequestOptions): Promise<string>;
+        onThemeChange(listener: ThemeListener): () => void;
+        dispose(): void;
+    };
     catalog: {
         listDatabases(options?: RequestOptions): Promise<Omit<TableRef, 'table'>[]>;
         listTables(input: Omit<TableRef, 'table'>, options?: RequestOptions): Promise<string[]>;
@@ -72,11 +114,11 @@ export interface DoryApp {
     workspace: {
         openView(input: ViewRequest, options?: RequestOptions): Promise<void>;
         openSqlConsole(input: AppQuery, options?: RequestOptions): Promise<void>;
-        getViewState(viewId: string, options?: RequestOptions): Promise<ViewState>;
-        saveViewState(state: ViewState, options?: RequestOptions & { viewId?: string }): Promise<void>;
     };
-    onThemeChange(listener: ThemeListener): () => void;
-    dispose(): void;
+    storage: {
+        get(options?: StorageOptions): Promise<ViewState>;
+        set(state: ViewState, options?: StorageOptions): Promise<void>;
+    };
 }
 
 type Reply = { id: string; result?: unknown; error?: string };
@@ -91,7 +133,7 @@ function timeoutError() {
     return new DOMException('The Dory host did not respond in time.', 'TimeoutError');
 }
 
-function connect({ signal, timeoutMs = 10000, hostApi = 1 }: RequestOptions & { hostApi?: 1 | 2 }): Promise<MessagePort> {
+function connect({ signal, timeoutMs = 10000 }: RequestOptions): Promise<MessagePort> {
     return new Promise((resolve, reject) => {
         if (typeof window === 'undefined' || window.parent === window) throw new Error('Dory apps must run inside a workspace frame.');
         signal?.throwIfAborted();
@@ -102,7 +144,7 @@ function connect({ signal, timeoutMs = 10000, hostApi = 1 }: RequestOptions & { 
             const nonce = new URLSearchParams(url.hash.slice(1)).get('dory-nonce');
             if (!/^https?:$/.test(url.protocol) || !nonce || !/^[a-f0-9-]{36}$/.test(nonce)) throw new Error('Invalid workspace frame.');
             const { port1, port2 } = new MessageChannel();
-            window.parent.postMessage({ type: 'dory:hello', hostApi, nonce }, url.origin, [port2]);
+            window.parent.postMessage({ type: 'dory:hello', apiVersion, nonce }, url.origin, [port2]);
             resolve(port1);
             return;
         }
@@ -119,7 +161,7 @@ function connect({ signal, timeoutMs = 10000, hostApi = 1 }: RequestOptions & { 
         }
         function receive(event: MessageEvent) {
             if (event.source !== window.parent || !isDesktopOrigin(event.origin)) return;
-            if (event.data?.type !== 'dory:connect' || event.data.hostApi !== hostApi || event.ports.length !== 1) return;
+            if (event.data?.type !== 'dory:connect' || event.data.apiVersion !== apiVersion || event.ports.length !== 1) return;
             cleanup();
             resolve(event.ports[0]);
         }
@@ -127,18 +169,20 @@ function connect({ signal, timeoutMs = 10000, hostApi = 1 }: RequestOptions & { 
         window.addEventListener('message', receive);
         try {
             // Only the empty greeting goes to '*'. No user data leaves the dedicated port.
-            window.parent.postMessage({ type: 'dory:hello', hostApi }, '*');
+            window.parent.postMessage({ type: 'dory:hello', apiVersion }, '*');
         } catch (error) {
             fail(error);
         }
     });
 }
 
-export async function createDoryApp(options: RequestOptions & { hostApi?: 1 | 2 } = {}): Promise<DoryApp> {
+export async function createDoryApp(options: RequestOptions = {}): Promise<DoryApp> {
     const port = await connect(options);
     const pending = new Map<string, (reply: Reply) => void>();
     const listeners = new Set<ThemeListener>();
     const applyTheme = createThemeBinding();
+    let theme: Theme | undefined;
+    let locale: string | undefined;
     let nextId = 0;
     let closed = false;
 
@@ -193,6 +237,7 @@ export async function createDoryApp(options: RequestOptions & { hostApi?: 1 | 2 
     port.onmessage = ({ data }) => {
         if (!data || typeof data !== 'object') return;
         if (data.type === 'theme' && (data.theme === 'light' || data.theme === 'dark')) {
+            theme = data.theme;
             const tokens = parseThemeTokens(data.themeTokens);
             if (tokens) applyTheme(tokens);
             for (const listener of listeners) listener(data.theme, tokens);
@@ -204,14 +249,40 @@ export async function createDoryApp(options: RequestOptions & { hostApi?: 1 | 2 
     port.addEventListener('close', dispose);
     window.addEventListener('pagehide', dispose, { once: true });
 
+    async function getContext(options?: RequestOptions) {
+        const context = await request<AppContext>('getContext', {}, options);
+        theme = context.theme;
+        locale = context.locale;
+        if (context.themeTokens === undefined) return context;
+        const themeTokens = parseThemeTokens(context.themeTokens);
+        if (!closed && themeTokens) applyTheme(themeTokens);
+        return { ...context, themeTokens };
+    }
+
+    function storageKey(options?: StorageOptions) {
+        return options?.viewId === undefined ? {} : { viewId: options.viewId };
+    }
+
     return {
-        ready: options => request('ready', {}, options),
-        async getContext(options) {
-            const context = await request<AppContext>('getContext', {}, options);
-            if (context.themeTokens === undefined) return context;
-            const themeTokens = parseThemeTokens(context.themeTokens);
-            if (!closed && themeTokens) applyTheme(themeTokens);
-            return { ...context, themeTokens };
+        app: {
+            ready: options => request('ready', {}, options),
+            getContext,
+            async getTheme(options) {
+                options?.signal?.throwIfAborted();
+                if (closed) throw new Error('Dory app connection closed.');
+                return theme ?? (await getContext(options)).theme;
+            },
+            async getLocale(options) {
+                options?.signal?.throwIfAborted();
+                if (closed) throw new Error('Dory app connection closed.');
+                return locale ?? (await getContext(options)).locale;
+            },
+            onThemeChange(listener) {
+                if (closed) throw new Error('Dory app connection closed.');
+                listeners.add(listener);
+                return () => listeners.delete(listener);
+            },
+            dispose,
         },
         catalog: {
             listDatabases: options => request('listDatabases', {}, options),
@@ -239,14 +310,10 @@ export async function createDoryApp(options: RequestOptions & { hostApi?: 1 | 2 
         workspace: {
             openView: (input, options) => request('openView', input, options),
             openSqlConsole: (input, options) => request('openSqlConsole', input, options),
-            getViewState: (viewId, options) => request('getViewState', { viewId }, options),
-            saveViewState: (state, options) => request('saveViewState', options?.viewId ? { state, viewId: options.viewId } : { state }, options),
         },
-        onThemeChange(listener) {
-            if (closed) throw new Error('Dory app connection closed.');
-            listeners.add(listener);
-            return () => listeners.delete(listener);
+        storage: {
+            get: options => request('getViewState', storageKey(options), options),
+            set: (state, options) => request('saveViewState', { state, ...storageKey(options) }, options),
         },
-        dispose,
     };
 }
