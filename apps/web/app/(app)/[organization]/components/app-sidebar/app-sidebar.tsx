@@ -11,6 +11,7 @@ import { isPluginConnection } from '@getdory/app-protocol';
 import { appMenuViews, canUseConnectionApp, connectionAppPath } from '@/lib/apps/navigation';
 import { useAppEvents, useApps } from '@/lib/apps/client';
 import { viewTarget } from '@/lib/apps/workspace';
+import { useDevelopment } from '@/components/app-development/host';
 import { usePluginSession } from '@/components/app-workspace/session';
 import { parseAsString, useQueryState } from 'nuqs';
 import { pageCapability } from '@/lib/organization/feature-navigation';
@@ -89,15 +90,17 @@ function getExplorerDefaultDatabase(connection?: ConnectionListItem['connection'
     return null;
 }
 
-function PluginNavMain({ organization }: { organization: string }) {
-    const { session } = usePluginSession();
+function PluginNavMain({ organization, devId }: { organization: string; devId?: string }) {
+    const installed = usePluginSession();
+    const development = useDevelopment();
+    const session = devId ? development?.session : installed.session;
     const [table] = useQueryState('table', parseAsString);
     const t = useTranslations('AppSidebar');
     if (!session || session.manifest.workspace.mode === 'full') return null;
 
     const { workspace } = session.manifest;
     const items = appMenuViews(workspace, session).map(view => {
-        const { url, pathname } = viewTarget(organization, session, view.id, table ?? undefined);
+        const { url, pathname } = viewTarget(organization, session, view.id, table ?? undefined, devId);
         return {
             title: 'path' in view ? view.title : t('Explorer'),
             icon: 'builtin' in view ? Compass : view.id === workspace.defaultView ? Layers : PanelsTopLeft,
@@ -110,7 +113,7 @@ function PluginNavMain({ organization }: { organization: string }) {
 }
 
 export function AppSidebar({ initialUser = null, organizationId, enterpriseLicense, ...props }: AppSidebarProps) {
-    const params = useParams<{ organization: string; connectionId?: string }>();
+    const params = useParams<{ organization: string; connectionId?: string; devId?: string }>();
     const resolvedUser = initialUser ?? null;
     const t = useTranslations('AppSidebar');
     useAppEvents();
@@ -303,7 +306,9 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
             </SidebarHeader>
 
             <SidebarContent>
-                {isPluginConnection(connectionId) ? (
+                {params.devId ? (
+                    <PluginNavMain organization={organization} devId={params.devId} />
+                ) : isPluginConnection(connectionId) ? (
                     <PluginNavMain organization={organization} />
                 ) : (
                     <NavMain items={nativeItems.filter(visible)} moreItems={visibleMoreItems} moreTitle={t('More')} disabled={!connectionId} hasActiveConnection={!!connectionId} />

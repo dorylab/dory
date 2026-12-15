@@ -28,6 +28,12 @@ test('DuckDB getSchema returns ordered table and view columns for the requested 
     assert.deepEqual(await datasource.getSchema(), expected);
     assert.deepEqual(await datasource.getSchema('workspace'), expected);
 
+    await datasource.command('CREATE TABLE reporting.events (ts TIMESTAMP, message VARCHAR)');
+    const tables = await datasource.listTablesOnly('workspace');
+    assert.equal(tables.find(table => table.name === 'orders')?.schema, 'main');
+    assert.equal(tables.find(table => table.name === 'reporting.events')?.schema, 'reporting');
+    await datasource.command('DROP TABLE reporting.events');
+
     const dataset = new DuckDbDatasource({ ...config, options: { managedBy: 'local-files', mode: 'localFilesDataset', schemaName: 'reporting' } });
     await dataset.init();
     try {

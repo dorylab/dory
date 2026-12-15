@@ -7,6 +7,8 @@ import { useTranslations } from 'next-intl';
 import { parseAsString, parseAsStringLiteral, useQueryState } from 'nuqs';
 
 import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
+import { useDevelopment } from '@/components/app-development/host';
+import { DevelopmentProjects } from '@/components/app-development/projects';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { catalogListings, type AppListing } from '@/lib/apps/catalog';
 import { useAppsClient } from '@/lib/apps/transport';
@@ -17,12 +19,12 @@ import type { AppAction } from '@getdory/app-protocol';
 import { DataDirectories } from './directories';
 import { AppCard } from './app-card';
 
-type Filter = 'all' | 'installed' | 'directories';
+type Filter = 'all' | 'installed' | 'directories' | 'development';
 type Selection = { selected: string | null; select: (id: string | null) => void; onPick?: (appId: string) => void };
 type Request = { id: string; action: AppAction };
 
 export function AppCenter() {
-    const [filter, setFilter] = useQueryState('tab', parseAsStringLiteral(['all', 'installed', 'directories'] as const).withDefault('all'));
+    const [filter, setFilter] = useQueryState('tab', parseAsStringLiteral(['all', 'installed', 'directories', 'development'] as const).withDefault('all'));
     const [selected, setSelected] = useQueryState('app', parseAsString);
     return <Catalog filter={filter} setFilter={setFilter} selected={selected} select={id => void setSelected(id, { history: id ? 'push' : 'replace' })} />;
 }
@@ -41,6 +43,10 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
     const failures = useInstallFailures(access.data?.userId);
     const client = useQueryClient();
     const scope = [access.data?.organizationId, access.data?.userId];
+    const dev = useDevelopment();
+    const devLabels = useTranslations('AppDevelopment');
+    const devTab = Boolean(dev && !onPick);
+    const development = devTab && filter === 'development' && !selected;
     const adminTab = Boolean(!onPick && apps.data?.capabilities?.canManageDirectories);
     const directories = filter === 'directories' && adminTab && !selected;
     const [pickAfterInstall, setPickAfterInstall] = useState<string>();
@@ -57,7 +63,7 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
     const catalog = useQuery({
         queryKey: ['app-catalog', ...scope],
         queryFn: () => bridge!.catalog(),
-        enabled: apps.isSuccess && access.isSuccess && !directories,
+        enabled: apps.isSuccess && access.isSuccess && !directories && !development,
         staleTime: 60_000,
         retry: false,
         networkMode: 'always',
@@ -65,7 +71,7 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
     const media = useQuery({
         queryKey: ['app-media', ...scope, catalog.dataUpdatedAt],
         queryFn: () => bridge!.catalogMedia(),
-        enabled: catalog.isSuccess && Boolean(catalog.data?.length),
+        enabled: !development && catalog.isSuccess && Boolean(catalog.data?.length),
         staleTime: Infinity,
         retry: false,
         networkMode: 'always',
@@ -102,7 +108,7 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
     const items = embedded ? listings.filter(item => (item.installed?.manifest ?? item.release)?.type === 'datasource') : listings;
     const detail = items.find(item => item.id === selected);
     const refreshing = apps.isLoading || catalog.isFetching;
-    const failure = apps.error ?? (directories ? null : catalog.error);
+    const failure = development ? null : (apps.error ?? (directories ? null : catalog.error));
     const retry = () => {
         void apps.refetch();
         if (apps.isSuccess) void catalog.refetch();
@@ -171,16 +177,17 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
                         )}
                         <div className="flex flex-wrap items-center justify-between gap-3">
                             <Tabs
-                                value={filter === 'directories' && !adminTab ? 'all' : filter}
-                                onValueChange={value => setFilter(value === 'directories' || value === 'installed' ? value : 'all')}
+                                value={(filter === 'directories' && !adminTab) || (filter === 'development' && !devTab) ? 'all' : filter}
+                                onValueChange={value => setFilter(value === 'development' || value === 'directories' || value === 'installed' ? value : 'all')}
                             >
                                 <TabsList>
                                     <TabsTrigger value="all">{t('all')}</TabsTrigger>
                                     <TabsTrigger value="installed">{t('installed')}</TabsTrigger>
+                                    {devTab && <TabsTrigger value="development">{devLabels('development')}</TabsTrigger>}
                                     {adminTab && <TabsTrigger value="directories">{t('directories')}</TabsTrigger>}
                                 </TabsList>
                             </Tabs>
-                            {!directories && (
+                            {!development && !directories && (
                                 <Button type="button" variant="ghost" size="sm" disabled={refreshing} onClick={retry}>
                                     {refreshing ? <DelayedLoader variant="inline" /> : <RotateCw />}
                                     {failure ? t('retry') : t('refresh')}
@@ -199,7 +206,9 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
                         )}
                     </div>
                 )}
-                {directories && snapshot && access.data ? (
+                {development ? (
+                    <DevelopmentProjects />
+                ) : directories && snapshot && access.data ? (
                     <DataDirectories installed={snapshot.installed} userId={access.data.userId} />
                 ) : selected && detail ? (
                     renderApp(detail)

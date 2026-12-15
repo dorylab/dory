@@ -9,7 +9,8 @@ import { parseAsString, useQueryState } from 'nuqs';
 import { z } from 'zod';
 
 import { writeSqlConsoleTableHandoff } from '@/lib/client/sql-console-handoff';
-import { useAppsClient, useServerApps } from '@/lib/apps/transport';
+import { useFrameBridge, useFrameUpdates } from '@/components/app-development/frame';
+import { useServerApps } from '@/lib/apps/transport';
 import { mountFrame, requestToken } from '@/lib/apps/frame';
 import { readAppTheme, syncAppTheme } from '@/lib/apps/theme';
 import { restoreViewState, viewTarget, workspaceTable } from '@/lib/apps/workspace';
@@ -24,15 +25,19 @@ export function AppWorkspace(props: Params) {
     return <PluginSessionBoundary {...props}>{session => <PluginPage {...props} session={session} />}</PluginSessionBoundary>;
 }
 
-function PluginPage({ session, organization, viewId }: Params & { session: AppSession }) {
-    const locale = useLocale();
-    const transport = useAppsClient();
+export function PluginPage({ session, organization, viewId }: Params & { session: AppSession }) {
+    const hostLocale = useLocale();
+    const { bridge: transport, dev } = useFrameBridge();
+    const devId = dev?.id;
+    const record = dev?.record;
+    const locale = dev?.locale ?? hostLocale;
     const server = useServerApps();
     const router = useRouter();
     const [ready, setReady] = useState(false);
     const [failed, setFailed] = useState(false);
     const [attempt, setAttempt] = useState(0);
     const frame = useRef<HTMLIFrameElement>(null);
+    useFrameUpdates(frame, session.origin, !failed);
     const active = useRef<MessagePort | null>(null);
     const [urlTable, setUrlTable] = useQueryState('table', parseAsString);
     const currentTable = useRef(urlTable);
@@ -101,6 +106,11 @@ function PluginPage({ session, organization, viewId }: Params & { session: AppSe
                         return;
                     }
                     const token = requestToken();
+                    // These operations terminate in the renderer, before reaching a driver.
+                    const local = record && (method === 'ready' || method === 'getContext' || method === 'openView');
+                    const started = local ? performance.now() : 0;
+                    const operation = method === 'openView' ? 'workspace.openView' : 'app.' + method;
+                    if (local) record({ id: token, method: operation, status: 'pending' });
                     requests.set(id, token);
                     const valid = () => current() && requests.get(id) === token;
                     try {
@@ -125,7 +135,7 @@ function PluginPage({ session, organization, viewId }: Params & { session: AppSe
                             };
                         } else if (method === 'openView') {
                             const dest = openView.parse(params);
-                            const target = viewTarget(organization, session, dest.view, dest.params?.table ?? currentTable.current ?? undefined);
+                            const target = viewTarget(organization, session, dest.view, dest.params?.table ?? currentTable.current ?? undefined, devId);
                             await writes;
                             if (valid()) router.push(target.url);
                         } else if (method === 'getViewState' || method === 'saveViewState') {
@@ -177,9 +187,11 @@ function PluginPage({ session, organization, viewId }: Params & { session: AppSe
                             const call = authorizeCall(session, { method, params });
                             result = await bridge.call(sid, token, call);
                         }
+                        if (local) record({ id: token, method: operation, status: 'success', duration: Math.round(performance.now() - started) });
                         if (valid()) port1.postMessage({ id, result });
                     } catch (error) {
                         const code = String(error).match(/\b[A-Z][A-Z_]{2,50}$/)?.[0] ?? 'INVALID_REQUEST';
+                        if (local) record({ id: token, method: operation, status: 'error', duration: Math.round(performance.now() - started), code });
                         if (valid()) port1.postMessage({ id, error: code });
                     } finally {
                         if (valid()) requests.delete(id);
@@ -194,7 +206,7 @@ function PluginPage({ session, organization, viewId }: Params & { session: AppSe
             off();
             release();
         };
-    }, [session, attempt, locale, organization, viewId, router, failed, transport, server]);
+    }, [session, attempt, locale, organization, viewId, router, failed, transport, server, devId, record]);
     if (failed)
         return (
             <AppFailure

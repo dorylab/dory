@@ -19,7 +19,7 @@ import { ExplorerHeader } from '@/components/explorer/explorer-header';
 import { ExplorerTabsShell } from '@/components/explorer/resources/shared/components/explorer-tabs-shell';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { requestToken } from '@/lib/apps/frame';
-import { useAppsClient } from '@/lib/apps/transport';
+import { useFrameBridge } from '@/components/app-development/frame';
 import { viewTarget } from '@/lib/apps/workspace';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
@@ -31,7 +31,7 @@ const readOptions = { networkMode: 'always', staleTime: Infinity, gcTime: 0, ret
 type ReadResults = { listTables: string[]; describeTable: Column[]; scan: ScanPage };
 
 function useExplorerRead<M extends keyof ReadResults>(sessionId: string, call: DriverCall & { method: M }) {
-    const bridge = useAppsClient();
+    const { bridge } = useFrameBridge();
     return useQuery({
         ...readOptions,
         queryKey: ['plugin-explorer', sessionId, call],
@@ -59,8 +59,8 @@ export function PluginExplorer({ organization, connectionId }: { organization: s
     );
 }
 
-function Explorer({ session, organization }: { session: AppSession; organization: string }) {
-    const bridge = useAppsClient();
+export function Explorer({ session, organization }: { session: AppSession; organization: string }) {
+    const { bridge, dev } = useFrameBridge();
     const { connection, manifest, sessionId } = session;
     const queryClient = useQueryClient();
     const t = useTranslations('AppExplorer');
@@ -84,11 +84,11 @@ function Explorer({ session, organization }: { session: AppSession; organization
     useEffect(() => {
         if (!urlTable && selected && saved.isSuccess) void setTable(selected, { history: 'replace' });
     }, [selected, saved.isSuccess, urlTable, setTable]);
-    const back = viewTarget(organization, session, manifest.workspace.defaultView, selected).url;
+    const back = viewTarget(organization, session, manifest.workspace.defaultView, selected, dev?.id).url;
     const error = catalog.error ?? (!urlTable ? saved.error : null);
     const refresh = () => void queryClient.invalidateQueries({ queryKey: ['plugin-explorer', sessionId] });
     const breadcrumbs = [{ label: connection.name, href: back }];
-    if (selected && tables.includes(selected)) breadcrumbs.push({ label: selected, href: viewTarget(organization, session, 'dory.explorer', selected).url });
+    if (selected && tables.includes(selected)) breadcrumbs.push({ label: selected, href: viewTarget(organization, session, 'dory.explorer', selected, dev?.id).url });
 
     return (
         <main className="relative h-full w-full" data-testid="plugin-explorer">

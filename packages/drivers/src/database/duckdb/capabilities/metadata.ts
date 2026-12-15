@@ -201,6 +201,7 @@ export function createDuckDbMetadataCapability(datasource: DuckDbDatasource): Du
             const tables = await getDuckDbTables(datasource.getHandle(), database, 'BASE TABLE', localFilesSchema);
             return tables.map(table => ({
                 name: table.name,
+                schema: table.schema,
                 label: formatObjectName(table.name, table.schema, localFilesSchema),
                 value: table.name,
                 engine: 'duckdb',
