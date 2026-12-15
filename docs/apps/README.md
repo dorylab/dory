@@ -1,6 +1,6 @@
 # Dory App Center
 
-The [Dory App API](api.md) supports two app types. A **data source** such as LanceDB Studio adds a driver and creates connections. A **connection app** such as [Discover](connection-extensions.md) adds tools to existing connections. App Center shows each app's type, target databases and requested access. For local development see [Desktop development authentication](desktop-dev.md).
+The [Dory App API](api.md) supports two app types. A **data source** such as LanceDB Studio adds a driver and creates connections. A **connection app** such as [Discover](connection-extensions.md) adds tools to existing connections. App Center shows each app's type, target databases and requested access. Create a project with the [Dory App Developer Kit](developer-kit.md). Developers working on the host can also read [Desktop development authentication](desktop-dev.md).
 
 Desktop installs locally on macOS arm64. Self-hosted Web and Docker share one installation across organizations on a Linux x64 or arm64 server with glibc and Node 24 when explicitly enabled. Headless stays disabled. Each app ships a static export. A data source also ships its CommonJS driver and all runtime dependencies. The host never runs npm during installation.
 
