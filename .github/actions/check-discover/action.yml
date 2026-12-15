@@ -1,0 +1,44 @@
+name: Verify Discover releases
+description: Exercise an independently reviewed connection app on a disposable host
+inputs:
+    revision:
+        description: Reviewed commit from dorylab/discover
+        required: true
+runs:
+    using: composite
+    steps:
+        - name: Require a pinned revision
+          shell: bash
+          env:
+              REVISION: ${{ inputs.revision }}
+          run: '[[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]'
+        - uses: actions/checkout@v6
+          with:
+              repository: dorylab/discover
+              ref: ${{ inputs.revision }}
+              path: .tmp/discover
+              persist-credentials: false
+        - name: Generate an ephemeral catalog key for Linux
+          if: runner.os == 'Linux'
+          shell: bash
+          run: node scripts/acceptance/app-test-key.mjs
+        - name: Package two independent versions
+          shell: bash
+          working-directory: .tmp/discover
+          env:
+              NEXT_TELEMETRY_DISABLED: '1'
+          run: |
+              npm ci --ignore-scripts
+              npm --prefix frontend ci --ignore-scripts
+              npm run pack:app -- --version 0.1.0 --revision 1 --key "$GITHUB_WORKSPACE/.tmp/p0-ed25519.pem" --output dist/release
+              npm run pack:app -- --version 0.2.0 --revision 2 --key "$GITHUB_WORKSPACE/.tmp/p0-ed25519.pem" --output dist/release-v2
+        - name: Verify installation on the signed Desktop host
+          if: runner.os == 'macOS'
+          shell: bash
+          run: node scripts/acceptance/discover-desktop.mjs .tmp/discover apps/electron/dist/mac-arm64/Dory.app
+        - name: Verify installation on the self-hosted Docker image
+          if: runner.os == 'Linux'
+          shell: bash
+          env:
+              DORY_DISCOVER_TEST_PUBLIC_KEY: .tmp/p0-ed25519.pub
+          run: node scripts/acceptance/app-web-smoke.mjs .tmp/discover --discover

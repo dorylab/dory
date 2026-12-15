@@ -4,6 +4,7 @@ on:
     pull_request:
         paths:
             - '.github/workflows/app-platform.yml'
+            - '.github/actions/check-discover/action.yml'
             - 'apps/electron/**'
             - 'apps/web/app/api/desktop/**'
             - 'apps/web/app/api/apps/**'
@@ -120,6 +121,10 @@ jobs:
                   for browser in "${browsers[@]}"; do
                       DORY_WEB_TEST_BROWSER="$browser" node scripts/acceptance/app-web-smoke.mjs .tmp/studio .tmp/studio/.tmp/fixtures
                   done
+            - uses: ./.github/actions/check-discover
+              if: vars.DORY_DISCOVER_TEST_REVISION != ''
+              with:
+                  revision: ${{ vars.DORY_DISCOVER_TEST_REVISION }}
 
     signed:
         needs: contracts
@@ -184,3 +189,7 @@ jobs:
                   node_modules/.bin/electron scripts/acceptance/app-runtime-smoke.mjs "$DORY_CONTRACT_APP"
                   node scripts/acceptance/app-workspace-smoke.mjs "$DORY_CONTRACT_APP" apps/electron/dist/mac-arm64/Dory.app
                   node scripts/acceptance/app-composed-sql.mjs apps/electron/dist/mac-arm64/Dory.app
+            - uses: ./.github/actions/check-discover
+              if: vars.DORY_DISCOVER_TEST_REVISION != ''
+              with:
+                  revision: ${{ vars.DORY_DISCOVER_TEST_REVISION }}
