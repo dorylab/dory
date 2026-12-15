@@ -1,30 +1,14 @@
-// Used by app-web-smoke.mjs --discover. The catalog is re-signed for the temporary
+// Used by app-web-smoke.mjs when passed a Discover checkout. The catalog is re-signed for the temporary
 // HTTPS origin only after verifying the supplied release signature and package.
 import assert from 'node:assert/strict';
-import { createHash, randomUUID, verify } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { DuckDBInstance } from '@duckdb/node-api';
 import { expect } from '@playwright/test';
 
-export async function release(directory, arch) {
-    const keyPath = process.env.DORY_DISCOVER_TEST_PUBLIC_KEY;
-    assert.ok(keyPath, 'Set DORY_DISCOVER_TEST_PUBLIC_KEY to the public key file for both signed Discover releases');
-    const catalog = join(directory, 'catalog.json');
-    const bytes = await readFile(catalog);
-    const signature = Buffer.from(await readFile(catalog + '.sig', 'utf8'), 'base64');
-    assert.ok(verify(null, bytes, await readFile(keyPath), signature), 'Invalid release signature');
-    const entry = JSON.parse(bytes).apps.find(item => item.id === 'dory.discover' && item.platform === 'linux' && item.arch === arch);
-    assert.equal(entry?.hostApi, 2);
-    assert.equal(entry.target.kind, 'connection');
-    assert.deepEqual([...entry.target.drivers].sort(), ['clickhouse', 'doris', 'duckdb', 'starrocks']);
-    const asset = await readFile(join(directory, basename(new URL(entry.url).pathname)));
-    assert.equal(createHash('sha256').update(asset).digest('hex'), entry.sha256);
-    return entry;
-}
-
 export async function createLogs(datasets) {
-    await mkdir(datasets);
+    await mkdir(datasets, { recursive: true });
     const db = await DuckDBInstance.create(join(datasets, 'observability.duckdb'));
     try {
         const conn = await db.connect();
@@ -77,7 +61,8 @@ export async function exercise({ appId, page, owner, member, request, apps, auth
     });
     const session = await open(request, id);
     assert.equal(session.connection.driverId, 'duckdb');
-    assert.equal(session.canEditViews, true);
+    assert.deepEqual([...session.capabilities].sort(), [...session.manifest.permissions].sort());
+    assert.deepEqual(session.methods, []);
     assert.ok(!JSON.stringify(session).includes('/mnt/'));
     const rpc = (method, params, status) => call(request, session.sessionId, method, params, status);
     const namespace = (await rpc('listDatabases')).find(row => row.schema === 'otel');
@@ -123,6 +108,8 @@ export async function exercise({ appId, page, owner, member, request, apps, auth
     const top = await rpc('aggregate', { ...range, kind: 'top', field: ['attributes', 'http.route'] });
     assert.deepEqual(top.values, [{ value: '/logs', count: 240 }]);
     await rpc('query', { ...range, sql: 'SELECT 1' }, 400);
+    await rpc('invoke', { method: 'listVersions', args: {} }, 400);
+    assert.match(await rpc('openSqlConsole', filter), /SELECT/);
     await rpc('saveViewState', { viewId: view.id, state: { source: 'private' } });
     const outside = apps(member, member.org.id);
     await open(outside, id, 403);
@@ -141,21 +128,27 @@ export async function exercise({ appId, page, owner, member, request, apps, auth
     });
     assert.equal(access.status(), 200);
     const readerSession = await open(reader, id);
-    assert.equal(readerSession.canEditViews, false);
+    assert.ok(!readerSession.capabilities.includes('views.manage'));
+    for (const required of ['schema.read', 'data.read', 'data.aggregate']) assert.ok(readerSession.capabilities.includes(required));
     const read = (method, params, status) => call(reader, readerSession.sessionId, method, params, status);
     assert.equal((await read('listViews'))[0].id, view.id);
     assert.deepEqual(await read('getViewState', { viewId: view.id }), {});
     await read('listTables', namespace, 403);
+    await read('preview', source, 403);
     await read('removeView', { id: view.id, version: view.version }, 403);
     assert.equal((await read('query', { ...filter, limit: 100 })).rows.length, 60);
     console.log('Discover verified read-only membership, private state and shared log views');
 
     const path = '/' + org.slug + '/' + id + '/apps/' + appId + '/discover';
-    await page.goto('/' + org.slug + '/' + id + '/explorer');
-    await page
-        .locator('a[href="' + path + '"]')
-        .first()
-        .click();
+    await page.reload();
+    await card.getByRole('button', { name: 'Open', exact: true }).click();
+    const selector = page.getByRole('dialog', { name: 'Open Discover' });
+    await selector.getByRole('combobox', { name: 'Connection' }).click();
+    await expect(page.getByRole('option', { name: /Plain MySQL|Product gallery/ })).toHaveCount(0);
+    await page.getByRole('option', { name: /Observability/ }).click();
+    await selector.getByRole('button', { name: 'Open', exact: true }).click();
+    await page.waitForURL(url => url.pathname === path);
+    await expect(page.locator('a[href="' + path + '"]').first()).toBeVisible();
     const frame = page.frameLocator('iframe[title="Discover"]');
     await expect(frame.locator('.log')).toHaveCount(100, { timeout: 30000 });
     const search = frame.getByPlaceholder('Search log messages…');

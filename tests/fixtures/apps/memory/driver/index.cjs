@@ -61,4 +61,4 @@ async function open({ directory }, signal) {
     };
 }
 
-module.exports = { hello: () => ({ hostApi: 1, ...capabilities() }), test, open };
+module.exports = { hello: () => ({ protocolVersion: 1, ...capabilities() }), test, open };

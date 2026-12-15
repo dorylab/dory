@@ -1,6 +1,6 @@
 // Usage: node scripts/acceptance/app-web-smoke.mjs /path/to/lancedb-studio [/path/to/sample-root]
-// Discover requires dist/release and dist/release-v2 signed with the same test key.
-// DORY_DISCOVER_TEST_PUBLIC_KEY=/path/to/key.pub node scripts/acceptance/app-web-smoke.mjs /path/to/discover --discover
+// To exercise a two-app catalog, also pass /path/to/discover and optionally the build folder under dist/.
+// Requires dist/release and dist/release-v2, signed with the same key referenced by DORY_DISCOVER_TEST_PUBLIC_KEY.
 // Requires local DORY_WEB_TEST_IMAGE and postgres:17-alpine images, Chromium, openssl and Docker Compose.
 // Set DORY_WEB_TEST_BROWSER to chromium (default), firefox or webkit.
 // Each run uses its own Compose project, disposable database and TLS catalog, with no published catalog port.
@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, firefox, webkit } from '@playwright/test';
+import { readDiscoverRelease } from './discover-release.mjs';
 
 const browserName = process.env.DORY_WEB_TEST_BROWSER || 'chromium';
 assert.ok(['chromium', 'firefox', 'webkit'].includes(browserName), 'Expected chromium, firefox or webkit');
@@ -22,10 +23,14 @@ const studio = resolve(process.argv[2] || '../lancedb-studio');
 const image = process.env.DORY_WEB_TEST_IMAGE || 'dory-app-center:local-check';
 const architecture = execFileSync('docker', ['image', 'inspect', image, '-f', '{{.Architecture}}'], { encoding: 'utf8' }).trim();
 const arch = architecture === 'amd64' ? 'x64' : architecture;
-const discover = process.argv[3] === '--discover' ? await import('./discover-web.mjs') : null;
-const pkg = join(studio, discover ? 'dist/release' : 'dist/artifacts/studio-linux-' + arch);
+const discover = process.argv[4] ? await import('./discover-web.mjs') : null;
+const discoverBuild = discover && resolve(process.argv[4], 'dist', process.argv[5] || 'release');
+const pkg = process.env.DORY_STUDIO_TEST_PACKAGE || join(studio, 'dist/artifacts/studio-linux-' + arch);
 const readJSON = async name => JSON.parse(await readFile(join(pkg, name), 'utf8'));
-const entry = discover ? await discover.release(pkg, arch) : await readJSON('entry.json');
+const entry = await readJSON('entry.json');
+assert.equal(entry.type, 'datasource');
+assert.equal(entry.apiVersion, 1);
+const extension = discover && (await readDiscoverRelease(discoverBuild, arch));
 assert.equal(entry.platform, 'linux');
 assert.equal(entry.arch, arch);
 const appId = entry.id;
@@ -66,32 +71,38 @@ const compose = (...args) => {
 
 async function prepare() {
     await mkdir(catalog);
-    if (discover) {
-        await discover.createLogs(datasets);
-    } else if (process.argv[3]) {
+    if (process.argv[3]) {
         for (const name of ['A', 'B']) await cp(join(resolve(process.argv[3]), name), join(datasets, name), { recursive: true });
     } else {
         execFileSync(process.execPath, ['fixtures/create.cjs', datasets], { cwd: studio });
     }
+    if (discover) await discover.createLogs(datasets);
     const url = 'https://catalog:8443/';
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');
-    const signed = async (name, app, revision) => {
-        const data = Buffer.from(JSON.stringify({ schemaVersion: 1, revision, apps: [app] }));
+    const signed = async (name, apps, revision) => {
+        const data = Buffer.from(JSON.stringify({ schemaVersion: 1, revision, apps }));
         await writeFile(join(catalog, name), data);
         await writeFile(join(catalog, name + '.sig'), sign(null, data, privateKey).toString('base64'));
     };
     const icon = await readFile(join(studio, 'assets/icon.png'), 'base64');
     const publish = async (directory, item, revision) => {
-        if (discover) await cp(join(directory, new URL(item.url).pathname.split('/').at(-1)), join(catalog, 'package.doryapp'));
-        await signed('catalog.json', { ...item, url: url + 'package.doryapp', screenshot: undefined }, revision);
-        await signed('catalog-media.json', { id: appId, sha256: item.sha256, icon, screenshots: [] }, revision);
+        const apps = [{ ...entry, url: url + 'package.doryapp', screenshot: undefined }];
+        const media = [{ id: appId, sha256: entry.sha256, icon, screenshots: [] }];
+        if (item) {
+            const file = 'discover-' + revision + '.doryapp';
+            await cp(join(directory, new URL(item.url).pathname.split('/').at(-1)), join(catalog, file));
+            apps.push({ ...item, url: url + file, screenshot: undefined });
+            media.push({ id: item.id, sha256: item.sha256, icon: await readFile(join(process.argv[4], 'assets/icon.png'), 'base64'), screenshots: [] });
+        }
+        await signed('catalog.json', apps, revision);
+        await signed('catalog-media.json', media, revision);
     };
-    await publish(pkg, entry, 1);
+    await publish(discoverBuild, extension, 1);
     if (discover) {
         publishUpdate = async () => {
-            const directory = join(studio, 'dist/release-v2');
-            const update = await discover.release(directory, arch);
-            assert.notEqual(update.version, entry.version);
+            const directory = discoverBuild + '-v2';
+            const update = await readDiscoverRelease(directory, arch);
+            assert.notEqual(update.version, extension.version);
             await publish(directory, update, 2);
             return update.version;
         };
@@ -108,7 +119,8 @@ async function prepare() {
         import { createReadStream, readFileSync } from 'node:fs';
         import { createServer } from 'node:https';
         createServer({ key: readFileSync('/catalog/key.pem'), cert: readFileSync('/catalog/cert.pem') }, (req,res) => {
-            if (req.url === '/package.doryapp') return createReadStream('${discover ? '/catalog/package.doryapp' : '/package.doryapp'}').pipe(res);
+            if (req.url === '/package.doryapp') return createReadStream('/package.doryapp').pipe(res);
+            if (req.url === '/discover-1.doryapp' || req.url === '/discover-2.doryapp') return createReadStream('/catalog' + req.url).pipe(res);
             if (!/^\\/catalog(-media)?\\.json(\\.sig)?$/.test(req.url)) return res.writeHead(404).end();
             res.end(readFileSync('/catalog' + req.url));
         }).listen(8443);
@@ -140,6 +152,7 @@ async function prepare() {
         JSON.stringify({
             services: {
                 dory: {
+                    platform: 'linux/' + architecture,
                     restart: 'no',
                     environment: {
                         DORY_APP_CATALOG_URL: url + 'catalog.json',
@@ -151,10 +164,11 @@ async function prepare() {
                 },
                 postgres: { restart: 'no' },
                 catalog: {
+                    platform: 'linux/' + architecture,
                     init: true,
                     image,
                     command: ['node', '/catalog/serve.mjs'],
-                    volumes: [catalog + ':/catalog:ro', ...(discover ? [] : [join(pkg, new URL(entry.url).pathname.split('/').at(-1)) + ':/package.doryapp:ro'])],
+                    volumes: [catalog + ':/catalog:ro', join(pkg, new URL(entry.url).pathname.split('/').at(-1)) + ':/package.doryapp:ro'],
                 },
             },
         }),
@@ -273,25 +287,27 @@ async function exercise() {
         }
     });
     await page.goto('/' + org.slug + '/apps');
-    const card = page.getByTestId('app-' + appId);
-    await card.getByRole('button', { name: 'Install', exact: true }).click();
-    await expect
-        .poll(
-            async () => {
-                const snapshot = await request('', 'list');
-                if (snapshot.failures?.[appId]) throw new Error(snapshot.failures[appId]);
-                return snapshot.installed.find(item => item.manifest.id === appId)?.manifest.version;
-            },
-            { timeout: 180000 },
-        )
-        .toBe(entry.version);
-    assert.ok(acknowledged, 'Expected a real browser SDK readiness probe');
-    console.log('Signed server install and sandboxed browser probes passed');
-
-    if (discover) {
-        await discover.exercise({ appId, page, owner, member, request, apps, auth, origin, card, publishUpdate });
-        return;
+    async function install(release) {
+        acknowledged = false;
+        const { id, version } = release;
+        const card = page.getByTestId('app-' + id);
+        await card.getByRole('button', { name: 'Install', exact: true }).click();
+        await expect
+            .poll(
+                async () => {
+                    const snapshot = await request('', 'list');
+                    if (snapshot.failures?.[id]) throw new Error(snapshot.failures[id]);
+                    return snapshot.installed.find(item => item.manifest.id === id)?.manifest.version;
+                },
+                { timeout: 180000 },
+            )
+            .toBe(version);
+        assert.ok(acknowledged, 'Expected a real browser SDK readiness probe');
+        console.log('Signed server installation and sandboxed probe passed', id);
+        return card;
     }
+    const card = await install(entry);
+    if (discover) await install(extension);
 
     const { directories } = await request('/directories', 'admin');
     const { handle } = directories.find(d => d.label === 'A');
@@ -323,6 +339,26 @@ async function exercise() {
     const { id } = (await request('', 'list')).connections.find(c => c.name === 'Product gallery');
     assert.ok(id.startsWith('app_'));
     console.log('Managed directory editor, database selector and shared connection form passed');
+    if (discover) {
+        const { sessionId } = await request('/sessions', 'open', { id });
+        const observer = await signup('observer');
+        await page.goto('/' + org.slug + '/apps');
+        await discover.exercise({
+            appId: extension.id,
+            page,
+            owner,
+            member: observer,
+            request,
+            apps,
+            auth,
+            origin,
+            card: page.getByTestId('app-' + extension.id),
+            publishUpdate,
+        });
+        assert.ok((await request('/sessions', 'call', { sessionId, requestId: 'post-update', call: { method: 'listTables', params: {} } })).includes('products'));
+        await request('/sessions', 'close', { sessionId });
+        console.log('Studio remains usable during Discover installation, update and rollback');
+    }
     const outside = apps(member, member.org.id);
     await outside('/sessions', 'open', { id }, 409);
     await checkOrganizations(request, outside, org, member.org, directories, id);
@@ -356,6 +392,7 @@ async function exercise() {
     await request('/catalog', 'catalog', {}, 400);
     const recovered = await shared('', 'list');
     assert.equal(recovered.installed.find(a => a.manifest.id === appId && a.enabled)?.manifest.version, entry.version);
+    if (extension) assert.equal(recovered.installed.find(a => a.manifest.id === extension.id && a.enabled)?.manifest.version, extension.version);
     assert.equal(recovered.connections.find(c => c.id === id)?.available, true);
     assert.equal((await request('/directories', 'list', { appId })).find(d => d.handle === handle)?.label, 'Test products');
     console.log('Restored the app, database grant and shared connection with the catalog offline');

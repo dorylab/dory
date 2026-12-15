@@ -1,6 +1,7 @@
 {
     "schemaVersion": 1,
-    "hostApi": 1,
+    "apiVersion": 1,
+    "type": "datasource",
     "id": "dory.sample-notes",
     "name": "Sample Notes",
     "publisher": "dorylab",

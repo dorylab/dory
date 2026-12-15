@@ -16,6 +16,12 @@ const trust = { url: 'https://catalog.example/catalog.json', publicKey: publicKe
 const fixture = new URL('../../tests/fixtures/apps/memory/', import.meta.url);
 const manifest = JSON.parse(await readFile(new URL('dory.manifest.json', fixture), 'utf8'));
 const id = manifest.id;
+const driverListing = {
+    driverId: manifest.driver.id,
+    driverName: manifest.driver.name,
+    capabilities: manifest.driver.capabilities,
+    methods: manifest.driver.methods,
+};
 async function environment(t) {
     const dir = await mkdtemp(path.join(await realpath(tmpdir()), 'dory-apps-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
@@ -42,9 +48,10 @@ async function environment(t) {
             publisher: manifest.publisher,
             platform: 'darwin',
             arch: 'arm64',
-            hostApi: 1,
+            apiVersion: manifest.apiVersion,
+            type: manifest.type,
             size: binary.length,
-            driverName: manifest.driver.name,
+            ...driverListing,
             contentSha256: await contentDigest(src),
             sha256: createHash('sha256').update(binary).digest('hex'),
             description: 'Memory app',
@@ -213,7 +220,7 @@ test('ignore malformed and oversized icons, reject links', async t => {
     badCrc[45] ^= 1;
     for (const data of ['<svg/>', wide, badCrc, icon.subarray(0, -1), Buffer.concat([icon, Buffer.alloc(32 * 1024)])]) {
         await writeFile(file, data);
-        const entry = { ...manifest, version: '1.0.0', driverName: manifest.driver.name, contentSha256: await contentDigest(src) };
+        const entry = { ...manifest, version: '1.0.0', ...driverListing, contentSha256: await contentDigest(src) };
         assert.equal((await verifyManifest(src, entry)).icon, undefined);
     }
     const outside = path.join(dir, 'other.png');
@@ -280,12 +287,31 @@ test('cancellation and failed first install leave no active version', desktop, a
     assert.deepEqual(manager.list(), []);
 });
 
+test('the signed listing must match the packaged app type, driver, targets and grants', async t => {
+    const { src } = await environment(t);
+    const datasource = { ...manifest, version: '1.0.0', ...driverListing, contentSha256: await contentDigest(src) };
+    await verifyManifest(src, datasource);
+    for (const changes of [{ type: 'connection' }, { driverName: 'Another driver' }, { driverId: 'another' }, { capabilities: [] }, { methods: ['anotherMethod'] }]) {
+        await assert.rejects(verifyManifest(src, { ...datasource, ...changes }), /VERIFICATION_FAILED/);
+    }
+
+    const file = new URL('../extension/dory.manifest.json', fixture);
+    await cp(file, path.join(src, 'dory.manifest.json'));
+    await rm(path.join(src, 'driver'), { recursive: true });
+    const connection = { ...JSON.parse(await readFile(file, 'utf8')), contentSha256: await contentDigest(src) };
+    await verifyManifest(src, connection);
+    for (const changes of [{ type: 'datasource' }, { target: { drivers: ['clickhouse'] } }, { permissions: ['data.read'] }]) {
+        await assert.rejects(verifyManifest(src, { ...connection, ...changes }), /VERIFICATION_FAILED/);
+    }
+});
+
 test('a package cannot register an existing built-in driver', async t => {
     const { src } = await environment(t);
-    const entry = { ...manifest, version: '1.0.0', driverName: manifest.driver.name, contentSha256: await contentDigest(src) };
+    const entry = { ...manifest, version: '1.0.0', ...driverListing, contentSha256: await contentDigest(src) };
     await verifyManifest(src, entry);
     for (const id of ['postgres', 'DuckDB', 'MYSQL']) {
         await writeFile(path.join(src, 'dory.manifest.json'), JSON.stringify({ ...manifest, version: entry.version, driver: { ...manifest.driver, id } }));
+        entry.driverId = id;
         entry.contentSha256 = await contentDigest(src);
         await assert.rejects(verifyManifest(src, entry), /VERIFICATION_FAILED/);
     }

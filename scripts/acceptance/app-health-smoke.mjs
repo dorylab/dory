@@ -43,7 +43,7 @@ const handshake = `<div>Test view</div><script>
         };
         port.postMessage({ id: 'ctx', method: 'getContext', params: {} });
     };
-    window.parent.postMessage({ type: 'dory:hello', hostApi: 1 }, '*');
+    window.parent.postMessage({ type: 'dory:hello', apiVersion: 1 }, '*');
 </script>`;
 
 async function checkIsolation(manifest) {
@@ -73,7 +73,7 @@ async function checkIsolation(manifest) {
             ['missing script', handshake + '<script src="/missing.js"></script>'],
             ['missing stylesheet', handshake + '<link rel="stylesheet" href="/missing.css">'],
             ['uncaught exception', handshake + '<script>throw new Error("failed")</script>'],
-            ['incompatible handshake and ready timeout', handshake.replace('hostApi: 1', 'hostApi: 2')],
+            ['incompatible handshake and ready timeout', handshake.replace('apiVersion: 1', 'apiVersion: 2')],
         ]) {
             await writeFile(history, html);
             await assert.rejects(resources.health(root, manifest), { message: 'APP_HEALTH_FAILED' });

@@ -1,4 +1,4 @@
-// Tiny independent v1 client. The test package needs no bundler or installed dependencies.
+// Tiny independent App API client. The test package needs no bundler or installed dependencies.
 const statusLine = document.querySelector('[role="status"]');
 function report(error) {
     statusLine.textContent = error.message;
@@ -42,9 +42,9 @@ async function render(port) {
 
 function handshake(event) {
     if (event.source !== window.parent || !/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(event.origin)) return;
-    if (event.data?.type !== 'dory:connect' || event.data.hostApi !== 1 || event.ports.length !== 1) return;
+    if (event.data?.type !== 'dory:connect' || event.data.apiVersion !== 1 || event.ports.length !== 1) return;
     window.removeEventListener('message', handshake);
     render(event.ports[0]).catch(report);
 }
 window.addEventListener('message', handshake);
-window.parent.postMessage({ type: 'dory:hello', hostApi: 1 }, '*');
+window.parent.postMessage({ type: 'dory:hello', apiVersion: 1 }, '*');

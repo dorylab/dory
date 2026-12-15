@@ -1,4 +1,4 @@
-name: Verify Discover releases
+name: Verify Discover alongside LanceDB Studio
 description: Exercise an independently reviewed connection app on a disposable host
 inputs:
     revision:
@@ -30,15 +30,15 @@ runs:
           run: |
               npm ci --ignore-scripts
               npm --prefix frontend ci --ignore-scripts
-              npm run pack:app -- --version 0.1.0 --revision 1 --key "$GITHUB_WORKSPACE/.tmp/p0-ed25519.pem" --output dist/release
-              npm run pack:app -- --version 0.2.0 --revision 2 --key "$GITHUB_WORKSPACE/.tmp/p0-ed25519.pem" --output dist/release-v2
+              npm run pack:app -- --version 0.2.0 --revision 1 --key "$GITHUB_WORKSPACE/.tmp/p0-ed25519.pem" --output dist/release
+              npm run pack:app -- --version 0.2.1 --revision 2 --key "$GITHUB_WORKSPACE/.tmp/p0-ed25519.pem" --output dist/release-v2
         - name: Verify installation on the signed Desktop host
           if: runner.os == 'macOS'
           shell: bash
-          run: node scripts/acceptance/discover-desktop.mjs .tmp/discover apps/electron/dist/mac-arm64/Dory.app
+          run: node scripts/acceptance/discover-desktop.mjs .tmp/discover apps/electron/dist/mac-arm64/Dory.app release .tmp/studio
         - name: Verify installation on the self-hosted Docker image
           if: runner.os == 'Linux'
           shell: bash
           env:
               DORY_DISCOVER_TEST_PUBLIC_KEY: .tmp/p0-ed25519.pub
-          run: node scripts/acceptance/app-web-smoke.mjs .tmp/discover --discover
+          run: node scripts/acceptance/app-web-smoke.mjs .tmp/studio .tmp/studio/.tmp/fixtures .tmp/discover

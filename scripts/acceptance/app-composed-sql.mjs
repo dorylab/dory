@@ -1,5 +1,5 @@
 // node scripts/acceptance/app-composed-sql.mjs apps/electron/dist/mac-arm64/Dory.app
-// Test-only binding. A driverless manifest describes the views for the existing built-in
+// Test-only binding. The workspace describes the views for the existing built-in
 // DuckDB demo. No workspace, permissions, connection or SQL responses are injected.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -7,15 +7,14 @@ import { randomUUID } from 'node:crypto';
 import { readFile, realpath, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { _electron } from 'playwright';
-import { isPluginConnection, manifestSchema } from '@dory/app-protocol';
+import { isPluginConnection } from '@dory/app-protocol';
 import { hasCapability } from '@dory/shared/types/organization';
 import { isConnectionDriverType } from '@dory/drivers/core/driver-types';
 import { allowsConnectionPath, appMenuViews } from '../../apps/web/lib/apps/navigation.ts';
 import { pageCapability } from '../../apps/web/lib/organization/feature-navigation.ts';
 
-const { workspace, driver } = manifestSchema.parse(JSON.parse(await readFile(new URL('../../tests/fixtures/apps/composed-sql/dory.manifest.json', import.meta.url), 'utf8')));
+const workspace = JSON.parse(await readFile(new URL('../../tests/fixtures/apps/composed-sql/workspace.json', import.meta.url), 'utf8'));
 assert.equal(workspace.mode, 'composed');
-assert.equal(driver, undefined);
 assert.equal(process.platform, 'darwin');
 assert.equal(process.arch, 'arm64');
 assert.ok(process.argv[2], 'Pass the signed test build of Dory.app');

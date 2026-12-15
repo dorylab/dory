@@ -34,7 +34,7 @@ function contents(root) {
     return hash.digest('hex');
 }
 const studio = path.resolve(dir);
-const latestVersion = '0.2.0';
+const latestVersion = '0.3.3';
 const id = 'com.dory.app.test.' + randomUUID();
 const scheme = 'dory-test-' + randomUUID();
 const out = path.resolve('.tmp', 'workspace-test');
@@ -52,11 +52,11 @@ function signedIndex(url, revision, apps) {
     return { [url]: raw, [url + '.sig']: sign(null, Buffer.from(raw), privateKey).toString('base64') };
 }
 
-async function feed(version, mode, revision, { legacyGrid = false, exerciseRetry = false } = {}) {
+async function feed(version, mode, revision, { sampleGrid = false, exerciseRetry = false } = {}) {
     const root = path.join(studio, 'dist', version, mode);
     const entry = JSON.parse(readFileSync(path.join(root, 'entry.json'), 'utf8'));
     const listings = [entry];
-    if (legacyGrid) {
+    if (sampleGrid) {
         // These additional listings are only used to exercise the grid, never to install.
         for (let i = 1; i <= 15; i++) {
             listings.push({ ...entry, id: 'fixture.catalog-' + i, name: 'Fixture ' + i, arch: 'x64' });
@@ -64,15 +64,14 @@ async function feed(version, mode, revision, { legacyGrid = false, exerciseRetry
     }
     const responses = signedIndex(catalogUrl, revision, listings);
     const images = { [entry.screenshot]: path.join(root, 'studio.png') };
-    if (!legacyGrid) {
+    if (!sampleGrid) {
         const assets = path.resolve(realpathSync(path.join(studio, 'dist')), '../assets');
         const icon = readFileSync(path.join(assets, 'icon.png')).toString('base64');
         const screenshots = ['gallery', 'table', 'similar', 'versions'].map(view => {
             const name = 'studio-' + view + '.png';
             const url = new URL(name, entry.url).href;
             const preview = path.join(assets, name);
-            // Older pinned Studio checkouts only supply a single screenshot.
-            images[url] = statSync(preview, { throwIfNoEntry: false }) ? preview : images[entry.screenshot];
+            images[url] = preview;
             return url;
         });
         const mediaUrl = new URL('catalog-media.json', catalogUrl).href;
@@ -414,7 +413,7 @@ async function installFromStore({ id, version }) {
     await expect(installedCheck(card)).toBeVisible();
     await open();
     await detail.getByRole('button', { name: 'New Connection', exact: true }).click();
-    console.log('App Center grid, legacy screenshot, signed media, preview navigation, installation across reload and tab restoration passed');
+    console.log('App Center grid, single screenshot, signed media, preview navigation, installation across reload and tab restoration passed');
 }
 
 async function checkSecondarySidebar(active = false) {
@@ -433,16 +432,41 @@ async function openAppCenter(root) {
     await page.waitForURL(url => url.pathname === root.pathname + 'apps');
     await checkSecondarySidebar(true);
 }
+let mode = 'full';
 async function checkSidebar(active) {
     await sourceButton('商品图库').getByRole('img', { name: 'Connected' }).waitFor();
+    await checkSecondarySidebar();
+    assert.equal(await page.getByRole('link', { name: /^(Data Sources|SQL Console)$/ }).count(), 0);
+    if (mode === 'full') {
+        for (const name of menu) await expect(sidebarLink(name)).toHaveCount(0);
+        if (active === 'Explorer') {
+            await expect(page.getByTestId('plugin-explorer').getByRole('link', { name: 'Back to LanceDB Studio' })).toBeVisible();
+        } else {
+            const nav = studioFrame().getByRole('navigation');
+            await expect(nav.getByRole('button')).toHaveText(menu);
+            await expect(nav.locator('button[aria-current=page]')).toHaveText(active);
+        }
+        return;
+    }
     const group = page.locator('ul[data-sidebar="menu"]').filter({ has: sidebarLink('Datasets') });
     await expect(group.locator('[data-sidebar="menu-button"]')).toHaveText(menu);
     await expect(group.locator('[data-active=true]')).toHaveText(active);
-    await checkSecondarySidebar();
-    assert.equal(await page.getByRole('link', { name: /^(Data Sources|SQL Console)$/ }).count(), 0);
+    if (active !== 'Explorer') await expect(studioFrame().getByRole('navigation')).toHaveCount(0);
     for (const name of menu) assert.equal(await page.getByRole('link', { name, exact: true }).count(), 1);
 }
 async function openView(name, table = 'products') {
+    if (mode === 'full') {
+        if (new URL(page.url()).pathname.endsWith('/explorer')) {
+            assert.equal(name, 'Datasets');
+            await page.getByTestId('plugin-explorer').getByRole('link', { name: 'Back to LanceDB Studio' }).click();
+        } else {
+            await studioFrame().getByRole('navigation').getByRole('button', { name, exact: true }).click();
+        }
+        const suffix = name === 'Explorer' ? '/explorer' : '/apps/' + name.toLowerCase();
+        await page.waitForURL(url => url.pathname.endsWith(suffix) && url.searchParams.get('table') === table);
+        await checkSidebar(name);
+        return;
+    }
     const link = sidebarLink(name);
     await expect.poll(async () => new URL(await link.getAttribute('href'), page.url()).searchParams.get('table')).toBe(table);
     const target = new URL(await link.getAttribute('href'), page.url());
@@ -457,7 +481,6 @@ async function checkVersions() {
     await frame.locator('.tables button[title="products"][aria-pressed=true]').waitFor();
     await frame.locator('tbody tr').nth(1).waitFor();
     assert.equal(await frame.locator('tbody tr').count(), 2);
-    assert.equal(await frame.locator('nav').count(), 0);
 }
 async function checkGallery(scroll) {
     const frame = studioFrame();
@@ -467,7 +490,6 @@ async function checkGallery(scroll) {
     await frame.locator('.gallery button[aria-pressed=true]').getByText('Product 085', { exact: true }).waitFor();
     await frame.locator('.details').getByText('Product 085', { exact: true }).first().waitFor();
     await expect(frame.locator('.scroller')).toHaveJSProperty('scrollTop', scroll);
-    assert.equal(await frame.locator('nav').count(), 0);
     assert.equal(await frame.getByRole('button', { name: 'Open in Explorer' }).count(), 0);
 }
 // Compare the effective host palette with the isolated document and its rendered controls.
@@ -559,7 +581,7 @@ async function run() {
 
     await page.getByTestId('guest-sign-in').click({ timeout: 60000 });
     await page.waitForURL(/\/[^/]+\/(?:connections|work)$/, { timeout: 60000 });
-    const entry = await feed('0.1.3', 'full', 1, { legacyGrid: true });
+    const entry = await feed('0.3.0', 'full', 1, { sampleGrid: true });
     const root = new URL('/' + new URL(page.url()).pathname.split('/')[1] + '/', page.url());
     if (!new URL(page.url()).pathname.endsWith('/connections')) await sidebarLink('Data Sources').click();
     await page.getByTestId('add-connection').waitFor();
@@ -597,9 +619,9 @@ async function run() {
     const listApps = () => page.evaluate(() => window.doryApps.list());
     const {
         connections: [connection],
-        installed: [legacy],
+        installed: [installedStudio],
     } = await listApps();
-    assert.equal(legacy.manifest.workspace.mode, 'full');
+    assert.equal(installedStudio.manifest.workspace.mode, 'full');
     console.log('created connection', connection.id);
     const target = new URL(connection.id + '/apps/datasets', root).href;
     const frame = studioFrame();
@@ -677,7 +699,7 @@ async function run() {
     await openView('Datasets');
     await checkGallery(scroll);
     await checkWithoutConnectionList(scroll);
-    console.log('Legacy manifest, shared table, gallery page, selection, scroll and reload without list passed');
+    console.log('Full workspace, shared table, gallery page, selection, scroll and reload without list passed');
 
     await sourceButton('商品图库').click();
     await page.getByRole('menuitem', { name: /Hacker News Demo/ }).click();
@@ -726,17 +748,17 @@ async function run() {
     assert.match(denial[0], /FORBIDDEN/);
     assert.match(denial[1], /SESSION_CLOSED/);
     console.log('SQL route, undeclared method and closed session denied');
-    await feed('0.1.4', 'full', 3);
+    await feed('0.3.1', 'full', 3);
     await page.evaluate(() => window.doryApps.catalog());
     await manage('update');
-    assert.equal(await active(), '0.1.4');
+    assert.equal(await active(), '0.3.1');
     await manage('rollback');
-    assert.equal(await active(), '0.1.3');
-    // Upgrade a composed installation with saved browsing state to the themed release with a packaged icon.
-    await feed('0.1.6', 'composed', 4);
+    assert.equal(await active(), '0.3.0');
+    // Switch the workspace to Composed and update once more with stored browsing state.
+    await feed('0.3.2', 'composed', 4);
     await page.evaluate(() => window.doryApps.catalog());
     await manage('update');
-    assert.equal(await active(), '0.1.6');
+    assert.equal(await active(), '0.3.2');
     await feed(latestVersion, 'composed', 5);
     await page.reload();
     const card = page.getByTestId('app-' + entry.id);
@@ -749,7 +771,8 @@ async function run() {
     await confirm.getByRole('button', { name: 'Update', exact: true }).click();
     await expect.poll(active, { timeout: 50000 }).toBe(latestVersion);
     await installedCheck(card).waitFor();
-    assert.equal((await listApps()).installed[0].manifest.workspace.mode, 'composed');
+    mode = 'composed';
+    assert.equal((await listApps()).installed[0].manifest.workspace.mode, mode);
     assert.deepEqual((await listApps()).connections, [connection]);
     await checkDriverSelection(connection, entry.id);
     assert.deepEqual((await listApps()).connections, [connection]);
@@ -793,7 +816,7 @@ async function run() {
     await openAppCenter(root);
     await card.waitFor();
     await manage('rollback');
-    assert.equal(await active(), '0.1.6');
+    assert.equal(await active(), '0.3.2');
     await page.goto(target);
     await checkGallery(scroll);
     await page.goto(new URL('apps', root).href);
