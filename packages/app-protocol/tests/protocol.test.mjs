@@ -1,0 +1,89 @@
+import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import { authorizeCall, canOpenView, commonFeatures, manifestSchema } from '../dist/index.js';
+
+const root = fileURLToPath(new URL('../../../tests/fixtures/apps/memory', import.meta.url));
+const read = (dir, name = 'dory.manifest.json') => JSON.parse(readFileSync(path.join(dir, name), 'utf8'));
+const base = read(root);
+
+test('reject incompatible or ambiguous contributions', () => {
+    assert.equal(manifestSchema.parse(read(root, 'dory.composed.manifest.json')).workspace.mode, 'composed');
+    for (const patch of [
+        { id: '../outside' },
+        { hostApi: 2 },
+        { driver: { ...base.driver, entry: '../main.cjs' } },
+        { workspace: { ...base.workspace, views: [...base.workspace.views, base.workspace.views[0]] } },
+        { workspace: { ...base.workspace, defaultView: 'missing' } },
+        { ui: { root: 'driver', entry: '/' } },
+    ])
+        assert.throws(() => manifestSchema.parse({ ...base, ...patch }));
+});
+test('intersect driver and session, reject unknown calls, cap rows', () => {
+    const allowed = commonFeatures(base.driver, { capabilities: ['data.scan', 'sql.query'], methods: ['notDeclared'] });
+    assert.deepEqual(allowed, { capabilities: ['data.scan'], methods: [] });
+    assert.equal(canOpenView({ id: 'sql', builtin: 'dory.sql-console' }, allowed, true), false);
+    assert.equal(canOpenView({ id: 'sql', builtin: 'dory.sql-console' }, { ...allowed, capabilities: ['sql.query'] }, true), true);
+    const scan = { method: 'scan', params: { table: 'notes' } };
+    assert.equal(authorizeCall(allowed, scan).params.limit, 50);
+    for (const bad of [
+        { method: 'invoke', params: { method: 'notDeclared', args: {} } },
+        { method: 'listTables', params: {} },
+        { ...scan, params: { table: 'notes', limit: 201 } },
+        { method: 'open', params: {} },
+    ])
+        assert.throws(() => authorizeCall(allowed, bad));
+});
+
+const packages = [[root, '/a', '/b']];
+if (process.env.DORY_CONTRACT_APP) {
+    const dir = path.resolve(process.env.DORY_CONTRACT_APP);
+    packages.push([dir, path.join(dir, '.tmp/fixtures/A'), path.join(dir, '.tmp/fixtures/B')]);
+}
+for (const [dir, a, b] of packages)
+    test('external read-only driver contract ' + path.basename(dir), async () => {
+        const { driver } = manifestSchema.parse(read(dir));
+        const api = createRequire(import.meta.url)(path.join(dir, driver.entry));
+        const signal = new AbortController().signal;
+        assert.equal((await api.hello()).hostApi, 1);
+        const ids = [];
+        for (const directory of [a, b]) {
+            await api.test({ directory }, signal);
+            const conn = await api.open({ directory }, signal);
+            try {
+                const features = commonFeatures(driver, await conn.capabilities());
+                assert.ok(features.capabilities.includes('data.scan'));
+                const tables = await conn.listTables({}, signal);
+                let rows = [];
+                for (const table of tables) {
+                    const cols = await conn.describeTable({ table }, signal);
+                    const primary = cols.find(c => c.name === 'id');
+                    if (!primary) continue;
+                    const candidate = [];
+                    for (let i = 0; i < 3; i++) {
+                        const page = await conn.scan({ table, columns: ['id'], offset: candidate.length, limit: 50 }, signal);
+                        assert.ok(page.rows.length <= 50);
+                        for (const row of page.rows) {
+                            assert.deepEqual(Object.keys(row), ['id']);
+                            candidate.push(row.id);
+                        }
+                        assert.equal(page.nextOffset, candidate.length);
+                        if (!page.hasMore) break;
+                    }
+                    if (candidate.length >= 120) {
+                        rows = candidate;
+                        break;
+                    }
+                }
+                assert.ok(rows.length >= 120);
+                assert.equal(new Set(rows).size, rows.length);
+                ids.push(rows);
+            } finally {
+                await conn.close();
+            }
+        }
+        assert.equal(ids[0].filter(id => ids[1].includes(id)).length, 0);
+    });

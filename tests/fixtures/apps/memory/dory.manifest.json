@@ -1,0 +1,26 @@
+{
+    "schemaVersion": 1,
+    "hostApi": 1,
+    "id": "dory.sample-notes",
+    "name": "Sample Notes",
+    "publisher": "dorylab",
+    "version": "0.1.0",
+    "driver": {
+        "id": "notes",
+        "name": "Notes",
+        "entry": "driver/index.cjs",
+        "fields": [{ "key": "directory", "kind": "directory", "required": true }],
+        "capabilities": ["catalog.list", "schema.read", "data.scan"],
+        "methods": ["countPinned"]
+    },
+    "ui": { "root": "frontend/out", "entry": "/" },
+    "workspace": {
+        "mode": "full",
+        "defaultView": "notes",
+        "views": [
+            { "id": "notes", "title": "Notes", "path": "/" },
+            { "id": "history", "title": "History", "path": "/history/" },
+            { "id": "explorer", "builtin": "dory.explorer" }
+        ]
+    }
+}
