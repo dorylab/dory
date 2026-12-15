@@ -4,6 +4,7 @@ const frame = document.querySelector('iframe');
 const alert = document.querySelector('output');
 const menu = document.querySelector('select');
 let nonce, port;
+let revision = 0;
 const pending = new Map();
 
 async function request(input, signal) {
@@ -28,7 +29,8 @@ function reload() {
     for (const controller of pending.values()) controller.abort();
     pending.clear();
     nonce = crypto.randomUUID();
-    frame.src = '/dory-app' + menu.selectedOptions[0].dataset.path + '#dory-nonce=' + nonce;
+    // A new fragment alone would reuse the old document and its stale SDK port.
+    frame.src = '/dory-app' + menu.selectedOptions[0].dataset.path + '?revision=' + ++revision + '#dory-nonce=' + nonce;
 }
 function load(views) {
     const previous = menu.value;

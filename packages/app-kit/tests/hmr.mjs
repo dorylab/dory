@@ -84,6 +84,9 @@ for (const [template, title] of [
         assert.equal(await page.locator('output').innerText(), '');
         if (template === 'event-explorer') assert.equal(await frame.getByRole('searchbox').inputValue(), 'draft');
         else await frame.getByText(/Rows 51/).waitFor();
+        await page.getByRole('button', { name: 'Reload' }).click();
+        await app.waitForFunction(() => !window.mountMarker);
+        await frame.locator('td').first().waitFor();
         times.sort((a, b) => a - b);
         t.diagnostic(runs + ' updates, median ' + times[Math.floor(runs / 2)] + ' ms, p95 ' + times[Math.ceil(runs * 0.95) - 1] + ' ms');
     });

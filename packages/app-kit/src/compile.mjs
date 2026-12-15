@@ -75,6 +75,8 @@ async function viteAssets(root, pages) {
         mode: 'development',
         base: '/',
         publicDir: false,
+        // Keep locally linked providers in the stable vendor chunk too.
+        resolve: { preserveSymlinks: true, dedupe: ['react', 'react-dom'] },
         plugins: [plugin],
         logLevel: 'silent',
         define: { 'process.env.NODE_ENV': '"development"' },
