@@ -46,6 +46,7 @@
         "healthFailed": "Falló la prueba de inicio. No se activó la nueva versión.",
         "error": "No se pudo completar la operación. Inténtalo de nuevo.",
         "newConnection": "Nueva conexión",
+        "back": "Volver",
         "fromCenter": "Añadir desde el Centro de aplicaciones",
         "requiresApp": "Instala {app} para abrir esta conexión.",
         "requiresEnable": "Activa {app} para abrir esta conexión.",
@@ -53,7 +54,6 @@
         "chooseDirectory": "Elegir carpeta",
         "reselect": "Volver a elegir carpeta",
         "existingOnly": "Elige una base de datos existente en este dispositivo. Solo tú podrás usar esta conexión en este espacio.",
-        "saveOpen": "Guardar y abrir",
         "remove": "Quitar conexión",
         "removeHint": "¿Quieres quitar {name} de este espacio? Se conservarán los archivos de la base de datos.",
         "openExplorer": "Abrir en el explorador"

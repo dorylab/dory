@@ -242,7 +242,7 @@ export function registerApps(host: Host) {
                     check();
                     ensure(manager.get(connection.appId) === target && store.resolve(id).connection.configVersion === connection.configVersion, 'SESSION_CLOSED');
                     const { origin, release } = resources.mount(root, manifest);
-                    const value = { sessionId, connection, manifest, origin, ...features };
+                    const value = { sessionId, connection, manifest, icon: target.icon, origin, ...features };
                     sessions.set(sessionId, { session: value, release, expires: Date.now() + lifetime });
                     return value;
                 } catch (error) {

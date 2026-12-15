@@ -46,6 +46,7 @@
         "healthFailed": "The app failed its startup check. The new version was not activated.",
         "error": "Unable to complete the operation. Please try again.",
         "newConnection": "New Connection",
+        "back": "Back",
         "fromCenter": "Add from App Center",
         "requiresApp": "Install {app} to open this connection.",
         "requiresEnable": "Enable {app} to open this connection.",
@@ -53,7 +54,6 @@
         "chooseDirectory": "Choose directory",
         "reselect": "Choose a new directory",
         "existingOnly": "Choose an existing database on this device. The connection is private to you in this workspace.",
-        "saveOpen": "Save and open",
         "remove": "Remove connection",
         "removeHint": "Remove {name} from this workspace? Your database files will stay on this device.",
         "openExplorer": "Open in Explorer"

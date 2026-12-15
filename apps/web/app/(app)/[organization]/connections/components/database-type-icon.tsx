@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import { useState } from 'react';
 
 import { cn } from '@dory/web-utils';
 
@@ -38,15 +39,27 @@ export function getDatabaseTypeMeta(type?: string | null) {
     };
 }
 
-export function DatabaseTypeIcon({ type, className, fallbackClassName }: { type?: string | null; className?: string; fallbackClassName?: string }) {
+type DatabaseTypeIconProps = {
+    type?: string | null;
+    icon?: string;
+    className?: string;
+    fallbackClassName?: string;
+};
+
+export function DatabaseTypeIcon({ type, icon, className, fallbackClassName }: DatabaseTypeIconProps) {
+    const [failed, setFailed] = useState<string>();
+    const source = icon?.startsWith('data:image/png;base64,') && icon !== failed ? icon : undefined;
     const meta = getDatabaseTypeMeta(type);
     const normalizedType = type?.trim().toLowerCase();
 
-    if (meta.src) {
+    const src = source ?? meta.src;
+    if (src) {
         return (
             <Image
-                src={meta.src}
-                alt={meta.label}
+                src={src}
+                alt={source ? (type ?? meta.label) : meta.label}
+                unoptimized={Boolean(source)}
+                onError={source ? () => setFailed(source) : undefined}
                 width={normalizedType === 'sqlite' ? 191 : 24}
                 height={normalizedType === 'sqlite' ? 225 : 24}
                 style={{ width: 'auto', height: 'auto' }}

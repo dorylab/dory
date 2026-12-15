@@ -5,10 +5,13 @@ import path from 'node:path';
 import { x } from 'tar';
 import { isConnectionDriverType } from '@dory/drivers/core/driver-types';
 import { manifestSchema, type CatalogEntry } from '@dory/app-protocol';
+import { iconDataUrl, MAX_ICON_BYTES } from './icon.js';
 
 // The publisher signs both the compressed archive and the extracted files.
 // Recompute the latter on recovery, enable and rollback before loading native code.
-export async function contentDigest(root: string) {
+async function inspectPackage(root: string) {
+    const icon: Buffer[] = [];
+    let iconSize = 0;
     const digest = createHash('sha256');
     const paths: string[] = [];
     let count = 0;
@@ -26,19 +29,31 @@ export async function contentDigest(root: string) {
     await walk(root);
     for (const name of paths.sort()) {
         const file = path.join(root, name);
+        const isIcon = name === 'assets/icon.png';
+        if (isIcon && (await lstat(file)).nlink !== 1) throw new Error('VERIFICATION_FAILED');
         const hash = createHash('sha256');
         for await (const chunk of createReadStream(file, { highWaterMark: 1024 * 1024 })) {
             expanded += chunk.length;
             if (expanded > 640 * 1024 * 1024) throw new Error('VERIFICATION_FAILED');
             hash.update(chunk);
+            // Keep only the bytes covered by the signed digest. Never reopen a path to serve an icon.
+            if (isIcon) {
+                iconSize += chunk.length;
+                if (iconSize <= MAX_ICON_BYTES) icon.push(chunk);
+            }
         }
         digest.update(JSON.stringify([name, hash.digest('hex')]) + '\n');
     }
-    return digest.digest('hex');
+    return { digest: digest.digest('hex'), icon: iconSize && iconSize <= MAX_ICON_BYTES ? Buffer.concat(icon) : undefined };
+}
+
+export async function contentDigest(root: string) {
+    return (await inspectPackage(root)).digest;
 }
 
 export async function verifyManifest(root: string, entry: CatalogEntry) {
-    if ((await contentDigest(root)) !== entry.contentSha256) throw new Error('VERIFICATION_FAILED');
+    const { digest, icon } = await inspectPackage(root);
+    if (digest !== entry.contentSha256) throw new Error('VERIFICATION_FAILED');
     const file = path.join(root, 'dory.manifest.json');
     const info = await lstat(file);
     if (!info.isFile() || info.size > 65536) throw new Error('VERIFICATION_FAILED');
@@ -60,7 +75,7 @@ export async function verifyManifest(root: string, entry: CatalogEntry) {
         const stat = await lstat(path.join(root, name));
         if (!stat.isFile() || !stat.size) throw new Error('VERIFICATION_FAILED');
     }
-    return { manifest, manifestDigest: createHash('sha256').update(data).digest('hex') };
+    return { manifest, icon: icon && iconDataUrl(icon), manifestDigest: createHash('sha256').update(data).digest('hex') };
 }
 
 // Only regular files and directories enter a fresh, private staging directory.

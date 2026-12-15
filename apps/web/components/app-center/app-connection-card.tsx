@@ -3,12 +3,14 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSetAtom } from 'jotai';
-import { Blocks, Box, Database, EllipsisVertical, FolderOpen, Trash2 } from 'lucide-react';
+import { Box, Database, Edit2, EllipsisVertical, FolderOpen, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
+import { DatabaseTypeIcon } from '@/app/(app)/[organization]/connections/components/database-type-icon';
+import { connectionOpenAtom } from '@/app/(app)/[organization]/connections/states';
 import { DataSourceCard } from '@/components/data-source/data-source-card';
-import { appDialogAtom, appsBridge, appsKey, useAppError, useOpenAppConnection } from '@/lib/apps/client';
+import { appsBridge, appsKey, useAppError, useOpenAppConnection } from '@/lib/apps/client';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -21,6 +23,7 @@ import {
 } from '@/registry/new-york-v4/ui/alert-dialog';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
 import type { InstalledApp, PluginConnection } from '@dory/app-protocol';
 
 export function AppConnectionCard({ connection, installed }: { connection: PluginConnection; installed?: InstalledApp }) {
@@ -29,7 +32,9 @@ export function AppConnectionCard({ connection, installed }: { connection: Plugi
     const permissions = useOrganizationPermissions();
     const canUpdate = installed?.enabled && permissions?.connection.update && permissions.data.read;
     const open = useOpenAppConnection();
-    const setDialog = useSetAtom(appDialogAtom);
+    const setDialog = useSetAtom(connectionOpenAtom);
+    const edit = () => setDialog({ appId: connection.appId, connection });
+    const driverName = installed?.manifest.driver?.name ?? connection.driverId;
     const [confirm, setConfirm] = useState(false);
     const errorLabel = useAppError();
     const client = useQueryClient();
@@ -38,17 +43,24 @@ export function AppConnectionCard({ connection, installed }: { connection: Plugi
         networkMode: 'always',
         onSuccess: () => client.invalidateQueries({ queryKey: appsKey }),
     });
-    const caption = installed?.enabled ? (installed.manifest.driver?.name ?? connection.driverId) : t(installed ? 'requiresEnable' : 'requiresApp', { app: connection.appName });
+    const caption = installed?.enabled ? driverName : t(installed ? 'requiresEnable' : 'requiresApp', { app: connection.appName });
     return (
         <DataSourceCard data-testid="connection-card" data-connection-id={connection.id}>
             <button
                 type="button"
-                className="grid flex-1 cursor-pointer grid-cols-[2.25rem_minmax(0,1fr)] items-center gap-1 text-left disabled:cursor-default"
+                className="grid cursor-pointer grid-cols-[2.25rem_minmax(0,1fr)] items-center gap-x-1 gap-y-1 text-left disabled:cursor-default"
                 disabled={!permissions?.data.read || remove.isPending}
                 onClick={() => open(connection, installed)}
             >
-                <Blocks className="mx-auto size-5" />
-                <span className="min-h-9 truncate py-1.5 font-medium" title={connection.name}>
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <span className="flex size-9 items-center justify-center">
+                            <DatabaseTypeIcon type={driverName} icon={installed?.icon} />
+                        </span>
+                    </TooltipTrigger>
+                    <TooltipContent>{driverName}</TooltipContent>
+                </Tooltip>
+                <span className="min-h-9 truncate py-1.5 text-base font-medium" title={connection.name}>
                     {connection.name}
                 </span>
                 <Box className="mx-auto size-3.5 text-muted-foreground" />
@@ -61,17 +73,42 @@ export function AppConnectionCard({ connection, installed }: { connection: Plugi
                     {errorLabel(remove.error)}
                 </p>
             )}
-            <div className="mt-2 flex min-h-9 items-center justify-end">
+            <div className="-mb-0.5 mt-2 flex min-h-9 items-center justify-between">
+                {canUpdate && (
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                className="size-9 text-muted-foreground hover:bg-muted-foreground/10 hover:text-foreground"
+                                disabled={remove.isPending}
+                                onClick={edit}
+                                aria-label={tc('Edit')}
+                            >
+                                <Edit2 className="h-5 w-5" />
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>{tc('Edit')}</TooltipContent>
+                    </Tooltip>
+                )}
                 {(canUpdate || permissions?.connection.delete) && (
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                            <Button type="button" variant="ghost" size="icon" disabled={remove.isPending} aria-label={tc('More actions')}>
-                                <EllipsisVertical />
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                className="ml-auto size-9 text-muted-foreground hover:bg-muted-foreground/10 hover:text-foreground"
+                                disabled={remove.isPending}
+                                aria-label={tc('More actions')}
+                            >
+                                <EllipsisVertical className="h-5 w-5" />
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                             {canUpdate && (
-                                <DropdownMenuItem onSelect={() => setDialog({ kind: 'connection', appId: connection.appId, connection })}>
+                                <DropdownMenuItem onSelect={edit}>
                                     <FolderOpen /> {t('reselect')}
                                 </DropdownMenuItem>
                             )}

@@ -8,7 +8,7 @@ import { compatible, decodeCatalog, download, pickEntries, readCatalog, type Cat
 
 type Release = { version: string; manifestDigest: string; proof: CatalogProof };
 type RecordEntry = { id: string; enabled: boolean; active: Release; previous?: Release };
-type RuntimeApp = { root: string; manifest: Manifest; enabled: boolean; entry: RecordEntry };
+type RuntimeApp = InstalledApp & { root: string; entry: RecordEntry };
 type Dependencies = {
     trust: Trust;
     fetchAsset: FetchAsset;
@@ -44,9 +44,9 @@ export class AppManager {
         const release = entry.active;
         const row = decodeCatalog(release.proof, this.deps.trust).apps.find(item => item.id === entry.id && item.version === release.version && compatible(item));
         if (!row) throw new Error('INCOMPATIBLE');
-        const { manifest, manifestDigest } = await verifyManifest(root, row);
+        const { manifest, icon, manifestDigest } = await verifyManifest(root, row);
         if (manifestDigest !== release.manifestDigest) throw new Error('VERIFICATION_FAILED');
-        return { root, manifest, entry, enabled: entry.enabled === true };
+        return { root, manifest, icon, entry, enabled: entry.enabled === true };
     }
     async init() {
         mkdirSync(this.dir, { recursive: true, mode: 0o700 });
@@ -70,7 +70,7 @@ export class AppManager {
         }
     }
     list(): InstalledApp[] {
-        return Array.from(this.installed.values(), a => ({ manifest: a.manifest, enabled: a.enabled, lastGoodVersion: a.entry.previous?.version }));
+        return Array.from(this.installed.values(), a => ({ manifest: a.manifest, icon: a.icon, enabled: a.enabled, lastGoodVersion: a.entry.previous?.version }));
     }
     get(id: string) {
         if (this.switching.has(id)) throw new Error('APP_BUSY');
@@ -173,7 +173,7 @@ export class AppManager {
                     active: { version: row.version, manifestDigest: verified.manifestDigest, proof: listing.proof },
                     previous: old?.entry.active,
                 };
-                await this.activate(id, { root, manifest: verified.manifest, enabled: entry.enabled, entry });
+                await this.activate(id, { root, manifest: verified.manifest, icon: verified.icon, enabled: entry.enabled, entry });
                 const keep = [row.version, entry.previous?.version];
                 for (const child of await readdir(path.dirname(root))) {
                     if (!keep.includes(child) && version.safeParse(child).success) await rm(this.root(id, child), { recursive: true, force: true }).catch(() => {});

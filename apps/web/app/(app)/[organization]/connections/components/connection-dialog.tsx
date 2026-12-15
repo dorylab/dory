@@ -2,9 +2,10 @@
 
 import * as React from 'react';
 import { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { type FieldErrors, type FieldValues, type Resolver, useForm, useWatch } from 'react-hook-form';
-import { FlaskConical, KeyRound, Lock, Server, Shield, Tags, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, FlaskConical, KeyRound, Lock, Server, Shield, Tags, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
 import { cn } from '@dory/web-utils';
@@ -21,6 +22,8 @@ import { DelayedLoader } from '@/components/ui/delayed-loader';
 import SSHConnectionForm from './forms/ssh/ssh-form';
 import { TLSConnectionForm } from './forms/tls/tls-form';
 import ConnectionForm, { ConnectionMetadataForm } from './forms/connection';
+import { useAppConnectionForm } from './forms/connection/app-connection';
+import type { AppConnectionRequest } from '../states';
 import IdentityForm from './forms/identity';
 
 import { useCreateConnection, useTestConnection, useUpdateConnection } from '../hooks/use-connections';
@@ -33,11 +36,14 @@ import { buildNeonConnectionStringForForm, normalizeNeonIdentityFromConnectionSt
 import { buildSupabaseConnectionStringForForm, normalizeSupabaseIdentityFromConnectionString } from './forms/connection/drivers/supabase';
 import { createTlsDefaultsForConnectionType, normalizeTlsForForm, normalizeTlsForSubmit, TLS_SUPPORTED_CONNECTION_TYPES } from './forms/tls/utils';
 
+const AppPicker = dynamic(() => import('@/components/app-center/app-center').then(module => module.AppPicker), { loading: () => <DelayedLoader /> });
+
 type Mode = 'Create' | 'Edit';
 type ConnectionDialogSection = 'general' | 'ssh' | 'tls' | 'metadata';
 
 type ConnectionDialogProps = {
     open: boolean;
+    appRequest?: AppConnectionRequest;
     onOpenChange: (open: boolean) => void;
     mode?: Mode;
     connectionItem?: ConnectionListItem | null;
@@ -167,15 +173,17 @@ function ConnectionSectionNav({
     );
 }
 
-export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connectionItem, onSuccess }: ConnectionDialogProps) {
-    const [submitting, setSubmitting] = useState(false);
-    const [testing, setTesting] = useState(false);
+export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connectionItem, onSuccess, appRequest }: ConnectionDialogProps) {
+    const [picking, setPicking] = useState(false);
+    const [savingBuiltin, setSavingBuiltin] = useState(false);
+    const [testingBuiltin, setTestingBuiltin] = useState(false);
     const [activeSection, setActiveSection] = useState<ConnectionDialogSection>('general');
     const [savePassword, setSavePassword] = useState(true);
     const currentConnection = useAtomValue(currentConnectionAtom);
     const t = useTranslations('Connections');
     const tc = useTranslations('Connections.ConnectionContent');
 
+    const appsT = useTranslations('AppCenter');
     const testConnectionMutation = useTestConnection();
     const createConnectionMutation = useCreateConnection();
     const updateConnectionMutation = useUpdateConnection();
@@ -187,6 +195,9 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
         defaultValues: NEW_CONNECTION_DEFAULT_VALUES,
     });
 
+    const app = useAppConnectionForm(form, appRequest);
+    const submitting = savingBuiltin || app.saving;
+    const testing = testingBuiltin || app.testing;
     const { control, handleSubmit, reset } = form;
     const connectionType = useWatch({ control, name: 'connection.type' });
     const duckDbMode = useWatch({ control, name: 'connection.duckdbMode' });
@@ -198,15 +209,17 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
     const isCloudflareD1 = connectionType === 'cloudflare-d1';
     const isSnowflake = connectionType === 'snowflake';
     const isMotherDuck = isDuckDb && duckDbMode === 'motherduck';
-    const hidesIdentityForm = isSqlite || isNeon || isSupabase || isDuckDb || isCloudflareD1;
-    const hidesSshForm = isSqlite || isNeon || isSupabase || isDuckDb || isCloudflareD1 || isSnowflake;
-    const hidesTlsForm = !TLS_SUPPORTED_CONNECTION_TYPES.has(connectionType);
+    const isApp = Boolean(app.appId);
+    const hidesIdentityForm = isApp || isSqlite || isNeon || isSupabase || isDuckDb || isCloudflareD1;
+    const hidesSshForm = isApp || isSqlite || isNeon || isSupabase || isDuckDb || isCloudflareD1 || isSnowflake;
+    const hidesTlsForm = isApp || !TLS_SUPPORTED_CONNECTION_TYPES.has(connectionType);
 
     const isEditMode = mode === 'Edit' && Boolean(connectionItem?.connection?.id);
-    const isCreatingLocalDatabase = !isEditMode && localDatabaseSource === 'new' && (isSqlite || (isDuckDb && !isMotherDuck));
+    const editing = isEditMode || app.editing;
+    const isCreatingLocalDatabase = !isApp && !isEditMode && localDatabaseSource === 'new' && (isSqlite || (isDuckDb && !isMotherDuck));
 
     const resetDialogState = () => {
-        setTesting(false);
+        setTestingBuiltin(false);
         setActiveSection('general');
         setSavePassword(true);
         reset(NEW_CONNECTION_DEFAULT_VALUES);
@@ -360,12 +373,13 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
         } else {
             reset({
                 ...NEW_CONNECTION_DEFAULT_VALUES,
+                connection: { ...NEW_CONNECTION_DEFAULT_VALUES.connection, name: appRequest?.connection?.name ?? '' },
                 tls: createTlsDefaultsForConnectionType(NEW_CONNECTION_DEFAULT_VALUES.connection?.type),
             });
             setSavePassword(true);
             setActiveSection('general');
         }
-    }, [open, isEditMode, connectionItem, reset]);
+    }, [open, isEditMode, connectionItem, appRequest, reset]);
 
     useEffect(() => {
         if ((activeSection === 'ssh' && hidesSshForm) || (activeSection === 'tls' && hidesTlsForm)) {
@@ -373,7 +387,6 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
         }
     }, [activeSection, hidesSshForm, hidesTlsForm]);
 
-    const availableSectionIds: ConnectionDialogSection[] = ['general', ...(!hidesSshForm ? (['ssh'] as const) : []), ...(!hidesTlsForm ? (['tls'] as const) : []), 'metadata'];
     const formErrors = form.formState.errors;
     const sectionItems: ConnectionDialogSectionItem[] = [
         {
@@ -402,20 +415,29 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                   },
               ]
             : []),
-        {
-            id: 'metadata',
-            label: t('Metadata'),
-            icon: Tags,
-            hasError: hasSectionError(formErrors, 'metadata'),
-        },
+        ...(!isApp
+            ? [
+                  {
+                      id: 'metadata' as const,
+                      label: t('Metadata'),
+                      icon: Tags,
+                      hasError: hasSectionError(formErrors, 'metadata'),
+                  },
+              ]
+            : []),
     ];
 
     const focusFirstErrorSection = (errors: unknown) => {
-        setActiveSection(getFirstErrorSection(errors, availableSectionIds));
+        setActiveSection(
+            getFirstErrorSection(
+                errors,
+                sectionItems.map(item => item.id),
+            ),
+        );
     };
 
     const onSaveSubmit = async (values: FieldValues) => {
-        setSubmitting(true);
+        setSavingBuiltin(true);
         try {
             const connectionId = connectionItem?.connection?.id;
             const defaultIdentity = connectionItem?.identities?.find(identity => identity.isDefault);
@@ -463,7 +485,7 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
             onSuccess?.();
             resetDialogState();
         } finally {
-            setSubmitting(false);
+            setSavingBuiltin(false);
         }
     };
 
@@ -485,13 +507,13 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
         } else {
             testPayload = { ...values, connection: normalizedConnection, identity: normalizedIdentity, ssh: sshPayload, tls: tlsPayload };
         }
-        setTesting(true);
+        setTestingBuiltin(true);
         try {
             await testConnectionMutation.mutateAsync(testPayload as Parameters<typeof testConnectionMutation.mutateAsync>[0]);
         } catch (error) {
             console.error(error);
         } finally {
-            setTesting(false);
+            setTestingBuiltin(false);
         }
     };
 
@@ -502,6 +524,7 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
     };
 
     const handleTestConnection = () => {
+        if (app.appId) return app.test();
         handleSubmit(onValidTest, onInvalidTest)();
     };
 
@@ -509,6 +532,16 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
         console.log('save connection validation errors:', errors);
         focusFirstErrorSection(errors);
         toast.error(t('Fix Form Errors Before Saving'));
+    };
+
+    const title = picking ? appsT('title') : editing ? tc('Edit.title') : tc('Create.title');
+    const handleSubmitForm: React.FormEventHandler<HTMLFormElement> = event => {
+        if (app.appId) {
+            event.preventDefault();
+            app.save(() => onOpenChange(false));
+            return;
+        }
+        void handleSubmit(onSaveSubmit, onInvalidSave)(event);
     };
 
     const handleClose = () => {
@@ -533,12 +566,31 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                 onPointerDownOutside={event => event.preventDefault()}
             >
                 <DialogHeader className="shrink-0 border-b px-5 py-4 pr-12">
-                    <DialogTitle>{isEditMode ? tc('Edit.title') : tc('Create.title')}</DialogTitle>
-                    <DialogDescription className="sr-only">{isEditMode ? tc('Edit.title') : tc('Create.title')}</DialogDescription>
+                    <DialogTitle className="flex items-center gap-2">
+                        {picking && (
+                            <Button type="button" variant="ghost" size="icon-sm" aria-label={appsT('back')} onClick={() => setPicking(false)}>
+                                <ArrowLeft />
+                            </Button>
+                        )}
+                        {title}
+                    </DialogTitle>
+                    <DialogDescription className="sr-only">{picking ? appsT('subtitle') : title}</DialogDescription>
                 </DialogHeader>
 
+                {picking && (
+                    <ScrollArea className="h-[62vh] min-h-0 md:h-[70vh]">
+                        <div className="p-5">
+                            <AppPicker
+                                onPick={id => {
+                                    app.select(id);
+                                    setPicking(false);
+                                }}
+                            />
+                        </div>
+                    </ScrollArea>
+                )}
                 <Form {...form}>
-                    <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit(onSaveSubmit, onInvalidSave)}>
+                    <form className={cn('flex min-h-0 flex-1 flex-col', picking && 'hidden')} onSubmit={handleSubmitForm}>
                         <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[196px_minmax(0,1fr)]">
                             <ConnectionSectionNav sections={sectionItems} activeSection={activeSection} onSelect={setActiveSection} />
 
@@ -548,7 +600,13 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                                         <section className="space-y-6">
                                             <div className="space-y-3">
                                                 <ConnectionFormGroupLabel icon={Server}>{tc('General')}</ConnectionFormGroupLabel>
-                                                <ConnectionForm form={form} isEditMode={isEditMode} />
+                                                <ConnectionForm
+                                                    form={form}
+                                                    isEditMode={isEditMode}
+                                                    app={app}
+                                                    busy={submitting || testing || app.busy}
+                                                    onBrowseApps={() => setPicking(true)}
+                                                />
                                             </div>
 
                                             {!hidesIdentityForm ? (
@@ -605,7 +663,7 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                                     size="sm"
                                     className="gap-1"
                                     onClick={handleTestConnection}
-                                    disabled={submitting || testing || isCreatingLocalDatabase}
+                                    disabled={submitting || testing || isCreatingLocalDatabase || (isApp && !app.canTest)}
                                     data-testid="test-connection"
                                 >
                                     {testing ? <DelayedLoader variant="inline" className="mr-1 h-3.5 w-3.5" /> : <FlaskConical className="mr-1 h-3.5 w-3.5" />}
@@ -617,9 +675,9 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                                 <Button type="button" variant="outline" onClick={handleClose} disabled={submitting}>
                                     {t('Cancel')}
                                 </Button>
-                                <Button type="submit" disabled={submitting} data-testid="save-connection">
+                                <Button type="submit" disabled={submitting || (isApp && !app.canSave)} data-testid="save-connection">
                                     {submitting && <DelayedLoader variant="inline" className="mr-2 h-4 w-4" />}
-                                    {submitting ? (isEditMode ? t('Saving') : t('Creating')) : isEditMode ? t('Save Changes') : t('Create Connection')}
+                                    {submitting ? (editing ? t('Saving') : t('Creating')) : editing ? t('Save Changes') : t('Create Connection')}
                                 </Button>
                             </div>
                         </DialogFooter>

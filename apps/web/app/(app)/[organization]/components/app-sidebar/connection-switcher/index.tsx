@@ -104,6 +104,10 @@ export function ConnectionSwitcher({ user }: { user: User | null }) {
             <DesktopSourceDirectory
                 sources={canListConnections ? (connections.data ?? []) : []}
                 pluginSources={active ? [active, ...plugins.filter(plugin => plugin.id !== active.id)] : plugins}
+                pluginDriver={source => {
+                    const app = session?.connection.appId === source.appId ? session : apps.data?.installed.find(item => item.manifest.id === source.appId);
+                    return { type: app?.manifest.driver?.name ?? source.driverId, icon: app?.icon };
+                }}
                 pluginStatus={active ? 'ok' : sessionError ? 'error' : 'unknown'}
                 canOpenPlugin={Boolean(permissions?.data.read)}
                 onChoosePlugin={source => {

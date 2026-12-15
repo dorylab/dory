@@ -1,13 +1,12 @@
 import { type FieldValues, UseFormReturn, useWatch } from 'react-hook-form';
-import { useSetAtom } from 'jotai';
-import { appDialogAtom, useApps } from '@/lib/apps/client';
 import { isDesktopRuntime } from '@dory/shared/runtime';
-import { Blocks, Check, CircleOff, Code2, FlaskConical, Rocket, User, Users } from 'lucide-react';
+import { Check, CircleOff, Code2, FlaskConical, Plus, Rocket, User, Users } from 'lucide-react';
 import { cn } from '@dory/web-utils';
 import { FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/registry/new-york-v4/ui/form';
 import { Input } from '@/registry/new-york-v4/ui/input';
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { useTranslations } from 'next-intl';
+import { AppConnectionFields, type AppConnectionForm } from './app-connection';
 import RequiredMark from '../../require-mark';
 import { CONNECTION_TYPE_OPTIONS, getConnectionDriver } from './drivers';
 import { DatabaseTypeIcon } from '../../database-type-icon';
@@ -26,25 +25,40 @@ const ENVIRONMENT_OPTION_ICONS = {
     shared: Users,
 } satisfies Record<ConnectionEnvironmentValue, typeof CircleOff>;
 
-function ConnectionTypeOptionLabel({ value, label }: { value: string; label: string }) {
+type TypeOption = { value: string; label: string; icon?: string };
+
+function ConnectionTypeOptionLabel({ value, label, icon }: TypeOption) {
     return (
         <span className="flex min-w-0 items-center gap-2">
             <span className="flex h-5 w-5 shrink-0 items-center justify-center">
-                <DatabaseTypeIcon type={value} className="max-h-4 max-w-4" fallbackClassName="text-[10px]" />
+                <DatabaseTypeIcon type={value.startsWith('app:') ? label : value} icon={icon} className="max-h-4 max-w-4" fallbackClassName="text-[10px]" />
             </span>
             <span className="truncate">{label}</span>
         </span>
     );
 }
 
-export default function ConnectionForm(props: { form: UseFormReturn<FieldValues>; isEditMode?: boolean }) {
-    const { form, isEditMode } = props;
+type ConnectionFormProps = {
+    form: UseFormReturn<FieldValues>;
+    isEditMode: boolean;
+    app: AppConnectionForm;
+    onBrowseApps: () => void;
+    busy: boolean;
+};
+
+export default function ConnectionForm({ form, isEditMode, app, onBrowseApps, busy }: ConnectionFormProps) {
     const { control } = form;
     const t = useTranslations('Connections.ConnectionContent');
-    const apps = useApps();
     const appsT = useTranslations('AppCenter');
-    const openDialog = useSetAtom(appDialogAtom);
-    const installed = apps.data?.installed.filter(item => item.enabled && item.manifest.driver);
+    const canBrowseApps = !isEditMode && !app.editing && isDesktopRuntime();
+    const options: TypeOption[] = [...CONNECTION_TYPE_OPTIONS];
+    if (canBrowseApps || app.appId) {
+        for (const { manifest, enabled, icon } of app.apps) {
+            if (!manifest.driver || (!enabled && manifest.id !== app.appId)) continue;
+            options.push({ value: 'app:' + manifest.id, label: manifest.driver.name, icon });
+        }
+        if (options.length > CONNECTION_TYPE_OPTIONS.length) options.sort((a, b) => a.label.localeCompare(b.label));
+    }
     const connectionType = useWatch({
         control,
         name: 'connection.type',
@@ -53,11 +67,14 @@ export default function ConnectionForm(props: { form: UseFormReturn<FieldValues>
     const DriverFields = driver.FormComponent;
 
     const handleTypeChange = (nextType: string, onChange: (value: string) => void) => {
-        if (nextType.startsWith('app:')) {
-            const name = form.getValues('connection.name');
-            const appId = nextType.slice(4);
-            openDialog(appId ? { kind: 'connection', appId, name } : { kind: 'catalog', name });
-            return;
+        if (nextType === 'app:') return onBrowseApps();
+        // Radix's native select briefly emits an empty value while a newly installed option registers.
+        if (!options.some(option => option.value === nextType)) return;
+        if (nextType.startsWith('app:')) return app.select(nextType.slice(4));
+        if (app.appId) {
+            app.select(undefined);
+            // Return to the previous built-in draft without resetting its fields.
+            if (nextType === connectionType) return;
         }
         const nextDriver = getConnectionDriver(nextType);
         const currentConnection = form.getValues('connection') ?? {};
@@ -130,7 +147,7 @@ export default function ConnectionForm(props: { form: UseFormReturn<FieldValues>
                                 <RequiredMark />
                             </FormLabel>
                             <FormControl>
-                                <Input placeholder={t('Connection Name Placeholder')} {...field} />
+                                <Input placeholder={t('Connection Name Placeholder')} {...field} maxLength={app.appId ? 120 : undefined} disabled={app.busy} />
                             </FormControl>
                             <FormMessage />
                         </FormItem>
@@ -146,30 +163,32 @@ export default function ConnectionForm(props: { form: UseFormReturn<FieldValues>
                                 {t('Type')}
                                 <RequiredMark />
                             </FormLabel>
-                            <Select value={field.value} onValueChange={value => handleTypeChange(value, field.onChange)}>
+                            <Select
+                                disabled={busy || app.editing}
+                                value={app.appId ? 'app:' + app.appId : field.value}
+                                onValueChange={value => handleTypeChange(value, field.onChange)}
+                            >
                                 <FormControl>
                                     <SelectTrigger className="w-full min-w-0">
                                         <SelectValue placeholder={t('Select Database Type')} />
                                     </SelectTrigger>
                                 </FormControl>
                                 <SelectContent>
-                                    {CONNECTION_TYPE_OPTIONS.map(option => (
-                                        <SelectItem key={option.value} value={option.value}>
-                                            <ConnectionTypeOptionLabel value={option.value} label={option.label} />
+                                    {options.map(option => (
+                                        <SelectItem key={option.value} value={option.value} textValue={option.label}>
+                                            <ConnectionTypeOptionLabel {...option} />
                                         </SelectItem>
                                     ))}
-                                    {!isEditMode && isDesktopRuntime() && (
-                                        <SelectGroup>
+                                    {canBrowseApps && (
+                                        <>
                                             <SelectSeparator />
-                                            <SelectLabel>{appsT('title')}</SelectLabel>
-                                            {installed?.map(({ manifest }) => (
-                                                <SelectItem key={manifest.id} value={'app:' + manifest.id}>
-                                                    <Blocks className="size-4" />
-                                                    {manifest.driver?.name}
-                                                </SelectItem>
-                                            ))}
-                                            <SelectItem value="app:">{appsT('fromCenter')}</SelectItem>
-                                        </SelectGroup>
+                                            <SelectItem value="app:">
+                                                <span className="flex size-5 shrink-0 items-center justify-center">
+                                                    <Plus className="size-4" />
+                                                </span>
+                                                {appsT('fromCenter')}
+                                            </SelectItem>
+                                        </>
                                     )}
                                 </SelectContent>
                             </Select>
@@ -178,8 +197,16 @@ export default function ConnectionForm(props: { form: UseFormReturn<FieldValues>
                     )}
                 />
             </div>
-            {!isEditMode && supportsConnectionUrl(connectionType) ? <ConnectionUrlField key={`connection-url-${connectionType}`} form={form} type={connectionType} /> : null}
-            <DriverFields form={form} isEditMode={isEditMode} />
+            {app.appId ? (
+                <AppConnectionFields app={app} />
+            ) : (
+                <>
+                    {!isEditMode && supportsConnectionUrl(connectionType) ? (
+                        <ConnectionUrlField key={`connection-url-${connectionType}`} form={form} type={connectionType} />
+                    ) : null}
+                    <DriverFields form={form} isEditMode={isEditMode} />
+                </>
+            )}
         </div>
     );
 }

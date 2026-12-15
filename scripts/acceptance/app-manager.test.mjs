@@ -1,10 +1,11 @@
 // Run with node --import tsx --test scripts/acceptance/app-manager.test.mjs
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { cp, mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, link, mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { crc32 } from 'node:zlib';
 import { c } from 'tar';
 import { AppManager } from '../../apps/electron/main/apps/manager/index.ts';
 import { decodeCatalog } from '../../apps/electron/main/apps/manager/catalog.ts';
@@ -24,12 +25,13 @@ async function environment(t) {
     const events = [];
     const deps = { trust, fetchAsset: async url => new Response(files.get(url)), notify: event => events.push(event), health: async () => {}, stop: async () => {} };
     await cp(fixture, src, { recursive: true });
+    await mkdir(path.join(src, 'assets'), { recursive: true });
     await rm(path.join(src, '.gitignore'));
     await rm(path.join(src, 'dory.composed.manifest.json'));
     const publish = async (revision, version, patch = {}) => {
         await writeFile(path.join(src, 'dory.manifest.json'), JSON.stringify({ ...manifest, version }));
         const file = path.join(dir, 'package.tgz');
-        await c({ cwd: src, gzip: true, file }, ['driver', 'frontend', 'dory.manifest.json']);
+        await c({ cwd: src, gzip: true, file }, ['assets', 'driver', 'frontend', 'dory.manifest.json']);
         const binary = await readFile(file);
         const url = 'https://catalog.example/' + version + '.doryapp';
         const app = {
@@ -78,6 +80,53 @@ test('link entries cannot escape staging', async t => {
     assert.ok(!(await readdir(path.join(root, 'driver'))).includes('link'));
 });
 const desktop = { skip: process.arch !== 'arm64' || process.platform !== 'darwin' };
+const icon = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+
+test('installed icons come from the signed version and recover offline without storing image data', desktop, async t => {
+    const { manager, src, publish, root, deps, files } = await environment(t);
+    await manager.manage('install', id);
+    assert.equal(manager.list()[0].icon, undefined);
+    await writeFile(path.join(src, 'assets/icon.png'), icon);
+    await publish(2, '1.1.0');
+    await manager.catalog();
+    await manager.manage('update', id);
+    const expected = 'data:image/png;base64,' + icon.toString('base64');
+    assert.equal(manager.list()[0].icon, expected);
+    assert.equal(manager.get(id).icon, expected);
+    assert.doesNotMatch(await readFile(path.join(root, 'registry.json'), 'utf8'), /data:image/);
+    files.clear();
+    const offline = new AppManager(root, deps);
+    await offline.init();
+    assert.equal(offline.list()[0].icon, expected);
+    await writeFile(path.join(offline.get(id).root, 'assets/icon.png'), 'modified');
+    const recovered = new AppManager(root, deps);
+    await recovered.init();
+    assert.equal(recovered.get(id).manifest.version, '1.0.0');
+    assert.equal(recovered.list()[0].icon, undefined);
+});
+
+test('ignore malformed and oversized icons, reject links', async t => {
+    const { src, dir } = await environment(t);
+    const file = path.join(src, 'assets/icon.png');
+    const wide = Buffer.from(icon);
+    wide.writeUInt32BE(257, 16);
+    wide.writeUInt32BE(crc32(wide.subarray(12, 29)), 29);
+    const badCrc = Buffer.from(icon);
+    badCrc[45] ^= 1;
+    for (const data of ['<svg/>', wide, badCrc, icon.subarray(0, -1), Buffer.concat([icon, Buffer.alloc(32 * 1024)])]) {
+        await writeFile(file, data);
+        const entry = { ...manifest, version: '1.0.0', driverName: manifest.driver.name, contentSha256: await contentDigest(src) };
+        assert.equal((await verifyManifest(src, entry)).icon, undefined);
+    }
+    const outside = path.join(dir, 'other.png');
+    await writeFile(outside, icon);
+    for (const makeLink of [link, symlink]) {
+        await rm(file);
+        await makeLink(outside, file);
+        await assert.rejects(contentDigest(src), /VERIFICATION_FAILED/);
+    }
+});
+
 test('install, interrupted upgrade, bad package, restart, rollback, disable and uninstall', desktop, async t => {
     const { manager, publish, files, events, root, deps } = await environment(t);
     await manager.manage('install', id);
