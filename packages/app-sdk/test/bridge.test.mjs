@@ -4,10 +4,10 @@ import test from 'node:test';
 import { createDoryApp, parseThemeTokens } from '../dist/index.js';
 
 const host = 'http://127.0.0.1:3010';
-function frame(t, version = 1) {
+function frame(t) {
     const parent = {
         postMessage(data, target) {
-            assert.deepEqual(data, { type: 'dory:hello', hostApi: version });
+            assert.deepEqual(data, { type: 'dory:hello', apiVersion: 1 });
             assert.equal(target, '*');
         },
     };
@@ -15,13 +15,13 @@ function frame(t, version = 1) {
     t.after(() => {
         delete globalThis.window;
     });
-    return (origin = host, source = parent, hostApi = 1) => {
+    return (origin = host, source = parent, apiVersion = 1) => {
         const { port1, port2 } = new MessageChannel();
         t.after(() => {
             port1.close();
             port2.close();
         });
-        window.dispatchEvent(Object.assign(new Event('message'), { source, origin, data: { type: 'dory:connect', hostApi }, ports: [port1] }));
+        window.dispatchEvent(Object.assign(new Event('message'), { source, origin, data: { type: 'dory:connect', apiVersion }, ports: [port1] }));
         return port2;
     };
 }
@@ -37,9 +37,12 @@ test('the parent and the protocol version are checked before accepting exactly o
     send();
     const app = await opening;
     assert.equal(getEventListeners(window, 'message').length, 0);
+    assert.deepEqual(Object.keys(app).sort(), ['app', 'catalog', 'data', 'driver', 'storage', 'views', 'workspace']);
+    assert.deepEqual(Object.keys(app.workspace).sort(), ['openSqlConsole', 'openView']);
     const replies = [
         ['ready', {}, undefined],
-        ['getContext', {}, { name: 'A' }],
+        ['getContext', {}, { connectionName: 'A', appType: 'datasource', capabilities: ['data.scan'] }],
+        ['getViewState', {}, { offset: 12 }],
         ['listTables', {}, ['products']],
         ['describeTable', { table: 'products' }, [{ name: 'id', type: 'int' }]],
         ['scan', { table: 'products', limit: 50 }, { rows: [{ id: 1 }], nextOffset: 1, hasMore: false }],
@@ -48,14 +51,15 @@ test('the parent and the protocol version are checked before accepting exactly o
         ['saveViewState', { state: { offset: 1 } }, undefined],
     ];
     const calls = Promise.all([
-        app.ready(),
-        app.getContext(),
+        app.app.ready(),
+        app.app.getContext(),
+        app.storage.get(),
         app.catalog.listTables(),
         app.catalog.describeTable('products'),
         app.data.scan({ table: 'products', limit: 50 }),
         app.driver.invoke('distance', { id: 1 }),
         app.workspace.openView({ view: 'dory.explorer' }),
-        app.workspace.saveViewState({ offset: 1 }),
+        app.storage.set({ offset: 1 }),
     ]);
     const ids = [];
     for (const [method, params] of replies) {
@@ -69,7 +73,7 @@ test('the parent and the protocol version are checked before accepting exactly o
         await calls,
         replies.map(item => item[2]),
     );
-    app.dispose();
+    app.app.dispose();
 });
 
 test('expired, aborted and stale requests do not deliver data', async t => {
@@ -90,15 +94,15 @@ test('expired, aborted and stale requests do not deliver data', async t => {
     await assert.rejects(reading, { name: 'AbortError' });
     assert.deepEqual((await once(port, 'message'))[0], { id, type: 'cancel' });
     port.postMessage({ id, result: { rows: [] } });
-    const expired = app.ready({ timeoutMs: 10 });
+    const expired = app.app.ready({ timeoutMs: 10 });
     const [req] = await once(port, 'message');
     await assert.rejects(expired, { name: 'TimeoutError' });
     assert.deepEqual((await once(port, 'message'))[0], { id: req.id, type: 'cancel' });
     const closed = app.catalog.listTables();
-    app.dispose();
-    app.dispose();
+    app.app.dispose();
+    app.app.dispose();
     await assert.rejects(closed, /closed/);
-    await assert.rejects(app.ready(), /closed/);
+    await assert.rejects(app.app.ready(), /closed/);
     assert.equal(getEventListeners(window, 'pagehide').length, 0);
 });
 
@@ -108,7 +112,7 @@ test('theme events, host failures and page teardown', async t => {
     const port = send();
     const app = await opening;
     const changes = [];
-    const unsubscribe = app.onThemeChange(theme => changes.push(theme));
+    const unsubscribe = app.app.onThemeChange(theme => changes.push(theme));
     const denied = app.driver.invoke('missing', {});
     const [{ id }] = await once(port, 'message');
     port.postMessage({ type: 'theme', theme: 'dark' });
@@ -117,12 +121,12 @@ test('theme events, host failures and page teardown', async t => {
     await assert.rejects(denied, /Permission denied/);
     unsubscribe();
     port.postMessage({ type: 'theme', theme: 'light' });
-    const ready = app.ready();
+    const ready = app.app.ready();
     port.postMessage({ id: (await once(port, 'message'))[0].id });
     await ready;
     assert.deepEqual(changes, ['dark']);
     window.dispatchEvent(new Event('pagehide'));
-    await assert.rejects(app.ready(), /closed/);
+    await assert.rejects(app.app.ready(), /closed/);
 });
 
 test('only public theme variables with resolved colors or sizes cross the bridge', () => {
@@ -169,7 +173,7 @@ test('initial context and same-mode theme events update the document and restore
     const opening = createDoryApp();
     const port = send();
     const app = await opening;
-    const context = app.getContext();
+    const context = app.app.getContext();
     const [{ id }] = await once(port, 'message');
     const palette = { '--primary': '#65a30d', '--radius': '0.6rem' };
     port.postMessage({ id, result: { theme: 'light', themeTokens: { ...palette, '--private': '#eee' } } });
@@ -179,34 +183,33 @@ test('initial context and same-mode theme events update the document and restore
     assert.equal(style.getPropertyValue('--private'), '');
 
     const changed = new Promise(resolve => {
-        app.onThemeChange((theme, themeTokens) => resolve({ theme, themeTokens, primary: style.getPropertyValue('--primary') }));
+        app.app.onThemeChange((theme, themeTokens) => resolve({ theme, themeTokens, primary: style.getPropertyValue('--primary') }));
     });
     port.postMessage({ type: 'theme', theme: 'light', themeTokens: { '--primary': '#b85a00', '--input': 'var(--private)', '--card': '#fafafa' } });
     assert.deepEqual(await changed, { theme: 'light', themeTokens: { '--primary': '#b85a00', '--card': '#fafafa' }, primary: '#b85a00' });
     assert.equal(style.getPropertyValue('--radius'), '');
-    app.dispose();
+    app.app.dispose();
     assert.deepEqual([...values], [['--primary', ['#000', 'important']]]);
 });
 
-test('theme tokens are available without a DOM and legacy hosts need no new fields', async t => {
+test('the SDK works with or without theme tokens and a DOM', async t => {
     const send = frame(t);
     const opening = createDoryApp();
     const port = send();
     const app = await opening;
     for (const result of [{ theme: 'dark' }, { theme: 'light', themeTokens: { '--foreground': '#111' } }]) {
-        const context = app.getContext();
+        const context = app.app.getContext();
         const [{ id }] = await once(port, 'message');
         port.postMessage({ id, result });
         assert.deepEqual(await context, result);
     }
-    app.dispose();
+    app.app.dispose();
 });
 
-test('Host API 2 binds a fresh channel and sends structured requests only', async t => {
-    const connect = frame(t, 2);
-    const pending = createDoryApp({ hostApi: 2 });
-    connect();
-    const port = connect(host, window.parent, 2);
+test('connection apps use the same channel and send structured requests only', async t => {
+    const connect = frame(t);
+    const pending = createDoryApp();
+    const port = connect();
     const app = await pending;
     const requests = [];
     port.onmessage = ({ data }) => {
@@ -215,7 +218,7 @@ test('Host API 2 binds a fresh channel and sends structured requests only', asyn
     };
     const source = { database: 'otel', schema: 'main', table: 'events' };
     const query = { viewId: crypto.randomUUID(), from: 0, to: 120 };
-    await app.ready();
+    await app.app.ready();
     await app.catalog.listDatabases();
     await app.catalog.listTables({ database: 'otel', schema: 'main' });
     await app.catalog.describeTable(source);
@@ -225,8 +228,8 @@ test('Host API 2 binds a fresh channel and sends structured requests only', asyn
     await app.data.aggregate({ ...query, kind: 'histogram' });
     await app.data.explainQuery(query);
     await app.workspace.openSqlConsole(query);
-    await app.workspace.saveViewState({ scroll: 10 }, { viewId: query.viewId });
-    await app.workspace.getViewState(query.viewId);
+    await app.storage.set({ scroll: 10 }, { viewId: query.viewId });
+    await app.storage.get({ viewId: query.viewId });
     assert.deepEqual(requests, [
         ['ready', {}],
         ['listDatabases', {}],
@@ -241,5 +244,28 @@ test('Host API 2 binds a fresh channel and sends structured requests only', asyn
         ['saveViewState', { state: { scroll: 10 }, viewId: query.viewId }],
         ['getViewState', { viewId: query.viewId }],
     ]);
+    app.app.dispose();
+});
+
+test('getTheme and getLocale use the current session and live theme without another handshake', async t => {
+    const send = frame(t);
+    const opening = createDoryApp();
+    const port = send();
+    const { app } = await opening;
+    let calls = 0;
+    port.onmessage = ({ data }) => {
+        calls++;
+        assert.equal(data.method, 'getContext');
+        port.postMessage({ id: data.id, result: { theme: 'light', locale: 'zh-CN' } });
+    };
+    assert.equal(await app.getLocale(), 'zh-CN');
+    assert.equal(await app.getTheme(), 'light');
+    const changed = new Promise(resolve => app.onThemeChange(resolve));
+    port.postMessage({ type: 'theme', theme: 'dark' });
+    await changed;
+    assert.equal(await app.getTheme(), 'dark');
+    assert.equal(calls, 1);
     app.dispose();
+    await assert.rejects(app.getTheme(), /closed/);
+    await assert.rejects(app.getLocale(), /closed/);
 });
