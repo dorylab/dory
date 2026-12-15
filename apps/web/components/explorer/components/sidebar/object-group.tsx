@@ -76,7 +76,13 @@ export function ObjectGroup({
                     className="cursor-pointer rounded p-0.5 text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                     aria-label={`${isExpanded ? t('Collapse') : t('Expand')} ${group.label}`}
                 >
-                    {isLoading ? <DelayedLoader variant="inline" className="h-3.5 w-3.5" /> : isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                    {isLoading ? (
+                        <DelayedLoader variant="inline" className="h-3.5 w-3.5" />
+                    ) : isExpanded ? (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                    ) : (
+                        <ChevronRight className="h-3.5 w-3.5" />
+                    )}
                 </button>
                 <span className="flex-1 truncate px-1 py-0.5 text-xs text-sidebar-foreground/70 select-none">{`${group.label} (${entries.length})`}</span>
             </div>
@@ -189,7 +195,7 @@ function ObjectItem({
         </button>
     );
 
-    if (objectKind !== 'table') return itemButton;
+    if (objectKind !== 'table' || (!onNewQuery && !onQuickQuery && !onRenameTable && !onImportTable)) return itemButton;
 
     const target: TableContextTarget = {
         database: dbName,

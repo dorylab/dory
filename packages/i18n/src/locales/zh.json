@@ -1,4 +1,9 @@
 {
+    "AppExplorer": {
+        "backTo": "返回 {name}",
+        "readOnly": "只读",
+        "missingTable": "此表不可用，请在侧栏选择其他表。"
+    },
     "AppCenter": {
         "title": "应用中心",
         "subtitle": "在此设备上安装和管理数据源应用。",

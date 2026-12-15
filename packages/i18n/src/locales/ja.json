@@ -1,4 +1,9 @@
 {
+    "AppExplorer": {
+        "backTo": "{name} に戻る",
+        "readOnly": "読み取り専用",
+        "missingTable": "このテーブルは利用できません。サイドバーからテーブルを選択してください。"
+    },
     "AppCenter": {
         "title": "アプリセンター",
         "subtitle": "このデバイスでデータソースアプリをインストール、管理できます。",

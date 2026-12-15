@@ -15,6 +15,8 @@ type DataPreviewPaginationBarProps = {
     pageSize: number;
     totalRowEstimate: number | null;
     currentPageRowCount: number;
+    hasNextPage?: boolean;
+    pageSizeOptions?: readonly number[];
     rowsLabel?: string | null;
     loading: boolean;
     variant?: 'footer' | 'inline';
@@ -50,6 +52,8 @@ export function DataPreviewPaginationBar({
     pageSize,
     totalRowEstimate,
     currentPageRowCount,
+    hasNextPage,
+    pageSizeOptions = PAGE_SIZE_OPTIONS,
     rowsLabel: rowsLabelProp,
     loading,
     variant = 'footer',
@@ -63,7 +67,7 @@ export function DataPreviewPaginationBar({
     const currentPageIndex = totalPages != null ? Math.max(0, Math.min(pageIndex, totalPages - 1)) : Math.max(0, pageIndex);
     const pageItems = totalPages != null ? getPaginationItems(currentPageIndex, totalPages) : [];
     const hasPrevious = currentPageIndex > 0;
-    const hasNext = totalPages != null ? currentPageIndex + 1 < totalPages : currentPageRowCount >= pageSize;
+    const hasNext = totalPages != null ? currentPageIndex + 1 < totalPages : (hasNextPage ?? currentPageRowCount >= pageSize);
 
     const pageLabel = t('Pagination.PageUnknown', { current: currentPageIndex + 1 });
 
@@ -129,7 +133,7 @@ export function DataPreviewPaginationBar({
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                            {PAGE_SIZE_OPTIONS.map(size => (
+                            {pageSizeOptions.map(size => (
                                 <SelectItem key={size} value={String(size)} className="text-xs">
                                     {size}
                                 </SelectItem>
