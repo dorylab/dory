@@ -18,6 +18,7 @@ type DuckDbMode = 'local' | 'motherduck';
 type DuckDbConnectionHandle = {
     instance: DuckDBInstance;
     connection: DuckDBConnection;
+    inUse: boolean;
     mode: DuckDbMode;
     databasePath: string;
 };
@@ -178,6 +179,7 @@ export async function openDuckDbConnection(config: BaseConfig): Promise<DuckDbCo
     return {
         instance,
         connection,
+        inUse: false,
         mode: resolved.mode,
         databasePath: resolved.path,
     };
@@ -185,44 +187,52 @@ export async function openDuckDbConnection(config: BaseConfig): Promise<DuckDbCo
 
 export async function pingDuckDb(handle: DuckDbConnectionHandle): Promise<HealthInfo & { version?: string }> {
     const started = Date.now();
-    const reader = await handle.connection.runAndReadAll('SELECT version() AS version');
-    const row = reader.getRowObjectsJson()[0] as { version?: string } | undefined;
-
-    return {
-        ok: true,
-        tookMs: Date.now() - started,
-        version: row?.version,
-    };
+    const { connection, close } = await duckDbQueryConnection(handle);
+    try {
+        const reader = await connection.runAndReadAll('SELECT version() AS version');
+        const row = reader.getRowObjectsJson()[0] as { version?: string } | undefined;
+        return { ok: true, tookMs: Date.now() - started, version: row?.version };
+    } finally {
+        close();
+    }
 }
 
+// DuckDB invalidates a streaming result on the next statement on that connection.
+// Reserve synchronously, including during namespace discovery, until the cursor closes.
 async function duckDbQueryConnection(handle: DuckDbConnectionHandle, context?: DriverQueryContext) {
-    const configuredDatabase = context?.database?.trim();
-    const database = (handle.mode === 'motherduck' ? configuredDatabase?.replace(/^md:/i, '') : configuredDatabase) || undefined;
-    const schema = context?.schema?.trim();
-    if (!database && !schema) return { connection: handle.connection, close: () => {} };
+    const pooled = !handle.inUse;
+    if (pooled) handle.inUse = true;
+    let connection = pooled ? handle.connection : await handle.instance.connect();
+    let closed = false;
+    const close = () => {
+        if (closed) return;
+        closed = true;
+        if (connection === handle.connection) handle.inUse = false;
+        else connection.closeSync();
+    };
 
-    const current = (await handle.connection.runAndReadAll('SELECT current_database() AS catalog, current_schema() AS schema')).getRowObjects()[0];
-    const currentCatalog = String(current.catalog);
-    const sameCatalog = !database || database.toLowerCase() === currentCatalog.toLowerCase();
-    if (sameCatalog && (!schema || schema.toLowerCase() === String(current.schema).toLowerCase())) return { connection: handle.connection, close: () => {} };
-
-    // A different namespace must not change the pooled connection used by other queries.
-    const connection = await handle.instance.connect();
     try {
+        const configuredDatabase = context?.database?.trim();
+        const database = (handle.mode === 'motherduck' ? configuredDatabase?.replace(/^md:/i, '') : configuredDatabase) || undefined;
+        const schema = context?.schema?.trim();
+        if (!database && !schema) return { connection, close };
+
+        const current = (await connection.runAndReadAll('SELECT current_database() AS catalog, current_schema() AS schema')).getRowObjects()[0];
+        const currentCatalog = String(current.catalog);
+        const sameCatalog = !database || database.toLowerCase() === currentCatalog.toLowerCase();
+        if (sameCatalog && (!schema || schema.toLowerCase() === String(current.schema).toLowerCase())) return { connection, close };
+
+        // Never change the pooled connection's namespace.
+        if (pooled) {
+            connection = await handle.instance.connect();
+            handle.inUse = false;
+        }
         await connection.run(`USE ${quoteIdentifier(database ?? currentCatalog)}.${quoteIdentifier(schema || 'main')}`);
+        return { connection, close };
     } catch (error) {
-        connection.closeSync();
+        close();
         throw error;
     }
-    let closed = false;
-    return {
-        connection,
-        close: () => {
-            if (closed) return;
-            closed = true;
-            connection.closeSync();
-        },
-    };
 }
 
 export async function executeDuckDbQuery<Row = any>(

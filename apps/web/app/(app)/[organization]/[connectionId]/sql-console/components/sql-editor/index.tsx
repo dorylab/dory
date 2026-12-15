@@ -112,7 +112,6 @@ const SQLEditor = forwardRef<SQLEditorHandle, SQLEditorProps>(
             workspaceActive,
             editorTheme,
             editorSettings,
-            disableOccurrenceHighlight: Boolean(sourceContext),
             scopedDatabase: sourceContext?.database,
             currentConnectionId: sourceContext ? sourceContext.connectionId : currentConnection?.connection?.id,
             currentConnectionType: sourceContext ? sourceContext.dialect : currentConnection?.connection?.type,

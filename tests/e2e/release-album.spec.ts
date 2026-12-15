@@ -53,14 +53,16 @@ test('a new edition opens on a report deep link, remembers dismissal and returns
     await expect(page).toHaveURL(url => url.pathname + url.search === path);
 
     const settings = en.DoryUI.Settings;
-    await page.getByRole('button', { name: settings.Title, exact: true }).click();
-    await page.getByRole('button', { name: settings.Categories.About.Label, exact: true }).click();
+    await page.getByRole('link', { name: settings.Title, exact: true }).click();
+    await page.getByRole('link', { name: settings.Categories.About.Label, exact: true }).click();
+    await expect(page).toHaveURL(/\/settings\/about$/);
+    const aboutUrl = page.url();
     const changelog = page.getByRole('button', { name: settings.About.Changelog, exact: true });
     await changelog.click();
     await expect(album.getByRole('heading', { name: en.ReleaseAlbum.Work.Title })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(changelog).toBeFocused();
-    await expect(page).toHaveURL(url => url.pathname + url.search === path);
+    await expect(page).toHaveURL(aboutUrl);
 });
 
 test.describe('first visit across organizations', () => {
@@ -68,12 +70,16 @@ test.describe('first visit across organizations', () => {
 
     test('dismissing early in one organization carries over to the next', async ({ page, baseURL }) => {
         const headers = { Origin: baseURL! };
-        const signIn = await page.request.post('/api/auth/sign-in/anonymous', { headers, data: {} });
-        expect(signIn.ok()).toBeTruthy();
-        const bootstrap = await page.request.post('/api/auth/anonymous/bootstrap', { headers, data: {} });
-        expect(bootstrap.ok()).toBeTruthy();
-        const { organizationSlug } = await bootstrap.json();
-        await page.goto(`/${organizationSlug}/connections`);
+        // Team creation requires a registered account.
+        const account = await page.request.post('/api/auth/sign-up/email', {
+            headers,
+            data: { name: 'Album owner', email: 'album-' + crypto.randomUUID() + '@example.test', password: 'Album-test-12345' },
+        });
+        expect(account.ok()).toBeTruthy();
+        const [personal] = await (await page.request.get('/api/auth/organization/list')).json();
+        const initial = await page.request.post('/api/auth/organization/set-active', { headers, data: { organizationId: personal.id } });
+        expect(initial.ok()).toBeTruthy();
+        await page.goto('/' + personal.slug + '/connections');
         const album = page.getByTestId('release-album');
         await expect(album).toBeVisible();
         await page.keyboard.press('Escape');

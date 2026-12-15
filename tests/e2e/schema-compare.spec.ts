@@ -308,7 +308,7 @@ test('saved Comparisons support create, AI recovery, immutable Run history, Diff
     await openDataSources(page);
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0]!;
 
-    const removedRoute = await page.goto(`/${organization}/compare`);
+    const removedRoute = await page.request.get(`/${organization}/compare`);
     expect(removedRoute?.status()).toBe(404);
 
     await page.goto(`/${organization}/comparisons`);
@@ -345,15 +345,15 @@ test('saved Comparisons support create, AI recovery, immutable Run history, Diff
     await page.waitForURL(new RegExp(`/comparisons/cmp_new/runs/cmprun_1`));
     await expect(page.getByRole('heading', { name: 'Comparison Run' })).toBeVisible();
     await page.getByRole('tab', { name: 'Table' }).click();
-    await expect(page.getByRole('cell', { name: 'public.orders.orders_pkey' })).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'public.orders.orders_pkey', exact: true })).toBeVisible();
     await page.getByRole('tab', { name: 'Chart' }).click();
     await expect(page.locator('.recharts-wrapper')).toBeVisible();
     expect(resultSetInputs.some(input => input.groupKey === 'riskLevel')).toBe(true);
 
     await page.getByRole('link', { name: 'Production vs Staging' }).click();
     await page.getByRole('button', { name: 'Run now' }).click();
-    await expect(page.getByText('No changes', { exact: true })).toBeVisible();
-    await expect(page.getByText(/Configuration v1/)).toHaveCount(2);
+    await expect(page.getByRole('link', { name: /Configuration v1 · 0 changes No changes/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Configuration v1/ })).toHaveCount(2);
 
     await page.getByRole('link', { name: 'Edit' }).click();
     await page.getByLabel('Name').fill('Production vs Pre-production');
