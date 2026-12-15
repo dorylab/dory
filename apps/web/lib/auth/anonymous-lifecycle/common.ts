@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import type { PostgresDBClient } from '@dory/shared';
 import { getServerLocale } from '@dory/i18n/server';
 import { translate } from '@dory/i18n/translate';
+import { isDesktopRuntime } from '@dory/shared/runtime';
 import { getClient } from '@dory/database/postgres/client';
 import type { OrganizationProvisioningKind } from '@dory/database/postgres/schemas';
 import { schema } from '@dory/database/schema';
@@ -38,7 +39,7 @@ function slugifyOrganizationName(name: string) {
 export async function buildAnonymousOrganizationValues(userId: string) {
     const locale = await getServerLocale();
     const t = (key: string, values?: Record<string, unknown>) => translate(locale, key, values);
-    const name = t('Auth.AnonymousWorkspace.Name');
+    const name = t(isDesktopRuntime() ? 'Auth.LocalWorkspace.Name' : 'Auth.AnonymousWorkspace.Name');
 
     return {
         name,

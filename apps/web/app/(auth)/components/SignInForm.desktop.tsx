@@ -1,17 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useState } from 'react';
 import posthog from 'posthog-js';
 import { IconBrandGithub } from '@tabler/icons-react';
 import { useTranslations } from 'next-intl';
 
-import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { InputPassword } from '@/components/originui/input-password';
-import { authClient } from '@/lib/auth-client';
 import { authFetch } from '@/lib/client/auth-fetch';
-import { refreshDesktopAuthSnapshot } from '@/lib/client/desktop-auth-snapshot';
+import { finishDesktopSignIn, startDesktopProvider } from './desktop-auth';
 import { cn } from '@dory/web-utils';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Card, CardContent } from '@/registry/new-york-v4/ui/card';
@@ -22,98 +19,27 @@ type SignInFormProps = React.ComponentProps<'div'> & {
     callbackURL?: string;
     onRequestSignUp?: () => void;
     showGuestOption?: boolean;
-    resumeAnonymousSession?: boolean;
 };
 
-export function SignInForm({ className, callbackURL: callbackURLOverride, onRequestSignUp, showGuestOption = true, resumeAnonymousSession = false, ...props }: SignInFormProps) {
+export function SignInForm({ className, callbackURL = '/', onRequestSignUp, showGuestOption = true, ...props }: SignInFormProps) {
     const t = useTranslations('Auth');
-    const router = useRouter();
-    const searchParams = useSearchParams();
     const [loading, setLoading] = useState(false);
     const [email, setEmail] = useState('');
     const [pwd, setPwd] = useState('');
     const [err, setErr] = useState<string | null>(null);
     const [msg, setMsg] = useState<string | null>(null);
-    const [guestActionLoading, setGuestActionLoading] = useState(false);
-    const { data: session } = authClient.useSession();
-    const callbackURL = callbackURLOverride || searchParams?.get('callbackURL') || '/';
 
     function getErrorMessage(error: unknown, fallback: string) {
         return error instanceof Error && error.message ? error.message : fallback;
     }
 
-    useEffect(() => {
-        if (!window.authBridge?.onCallback) return;
-        const unsubscribe = window.authBridge.onCallback(async deepLink => {
-            try {
-                const url = new URL(deepLink);
-                const path = url.pathname && url.pathname !== '/' ? url.pathname : `/${url.hostname}`;
-                const token = url.searchParams.get('token');
-
-                if (path === '/reset-password') {
-                    if (!token) {
-                        setErr(t('SignIn.MissingToken'));
-                        return;
-                    }
-                    router.replace(`/reset-password?token=${encodeURIComponent(token)}`);
-                    return;
-                }
-
-                const ticket = url.searchParams.get('ticket');
-                const error = url.searchParams.get('error');
-
-                if (error) {
-                    setErr(t('SignIn.AuthFailed', { error }));
-                    return;
-                }
-
-                if (!ticket) {
-                    setErr(t('SignIn.MissingToken'));
-                    return;
-                }
-
-                const consumeRes = await fetch('/api/electron/auth/consume', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        ticket,
-                        anonymousUserId: session?.user?.isAnonymous ? session.user.id : null,
-                        anonymousActiveOrganizationId: session?.user?.isAnonymous
-                            ? ((session.session as { activeOrganizationId?: string | null } | undefined)?.activeOrganizationId ?? null)
-                            : null,
-                    }),
-                });
-
-                if (!consumeRes.ok) {
-                    const data = await consumeRes.json().catch(() => null);
-                    throw new Error(data?.error ?? t('SignIn.AuthFailed', { error: 'consume_failed' }));
-                }
-
-                await refreshDesktopAuthSnapshot().catch(() => null);
-                setMsg(t('SignIn.SuccessRefreshing'));
-                window.location.assign(callbackURL);
-            } catch {
-                setErr(t('SignIn.InvalidCallback'));
-            }
-        });
-
-        return () => {
-            unsubscribe?.();
-        };
-    }, [callbackURL, router, session, t]);
-
     async function signInViaProvider(provider: 'github' | 'google') {
         setErr(null);
         setMsg(null);
         try {
-            const res = await authFetch(`/api/electron/auth/start/${provider}`, { method: 'GET' });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok || !data?.url) {
-                throw new Error(data?.message || (provider === 'github' ? t('SignIn.GithubStartFailed') : t('SignIn.GoogleStartFailed')));
-            }
-            await window.authBridge?.openExternal(data.url);
-        } catch (error: unknown) {
-            setErr(getErrorMessage(error, provider === 'github' ? t('SignIn.GithubStartFailed') : t('SignIn.GoogleStartFailed')));
+            await startDesktopProvider(provider);
+        } catch {
+            setErr(provider === 'github' ? t('SignIn.GithubStartFailed') : t('SignIn.GoogleStartFailed'));
         }
     }
 
@@ -140,9 +66,7 @@ export function SignInForm({ className, callbackURL: callbackURLOverride, onRequ
 
             posthog.identify(email, { email });
             posthog.capture('user_signed_in', { method: 'email' });
-            await refreshDesktopAuthSnapshot().catch(() => null);
-            router.refresh();
-            router.push(callbackURL);
+            await finishDesktopSignIn(callbackURL);
         } catch (error: unknown) {
             const message = getErrorMessage(error, t('SignIn.NetworkErrorRetry'));
             setErr(message);
@@ -186,50 +110,6 @@ export function SignInForm({ className, callbackURL: callbackURLOverride, onRequ
             setErr(getErrorMessage(error, t('SignIn.SendFailedRetry')));
         } finally {
             setLoading(false);
-        }
-    }
-
-    async function onGuestContinue() {
-        if (guestActionLoading) return;
-
-        setErr(null);
-        setMsg(null);
-        setGuestActionLoading(true);
-
-        try {
-            if (resumeAnonymousSession) {
-                const recoverResponse = await fetch('/api/auth/anonymous/recover', {
-                    method: 'POST',
-                    credentials: 'include',
-                });
-
-                if (!recoverResponse.ok) {
-                    const payload = await recoverResponse.json().catch(() => null);
-                    throw new Error(typeof payload?.error === 'string' ? payload.error : t('SignIn.Guest.StartFailed'));
-                }
-            } else {
-                const result = await authClient.signIn.anonymous();
-                if (result?.error) {
-                    throw new Error(result.error.message || t('SignIn.Guest.StartFailed'));
-                }
-            }
-
-            const response = await fetch('/api/auth/anonymous/bootstrap', {
-                method: 'POST',
-                credentials: 'include',
-            });
-            const payload = await response.json().catch(() => null);
-
-            if (!response.ok || !payload?.organizationSlug) {
-                throw new Error(typeof payload?.error === 'string' ? payload.error : t('SignIn.Guest.StartFailed'));
-            }
-
-            router.refresh();
-            router.push(callbackURL && callbackURL !== '/' ? callbackURL : `/${payload.organizationSlug}`);
-        } catch (nextError) {
-            setErr(nextError instanceof Error ? nextError.message : t('SignIn.Guest.StartFailed'));
-        } finally {
-            setGuestActionLoading(false);
         }
     }
 
@@ -310,7 +190,7 @@ export function SignInForm({ className, callbackURL: callbackURLOverride, onRequ
                                 <InputPassword name="password" id="password" required value={pwd} onChange={e => setPwd(e.target.value)} autoComplete="current-password" />
                             </div>
 
-                            <Button type="button" className="w-full" disabled={loading} onClick={() => void submitEmailPassword()}>
+                            <Button type="submit" className="w-full" disabled={loading}>
                                 {loading ? t('SignIn.Submitting') : t('SignIn.Submit')}
                             </Button>
 
@@ -330,28 +210,9 @@ export function SignInForm({ className, callbackURL: callbackURLOverride, onRequ
 
                                 {showGuestOption ? (
                                     <div className="border-border text-muted-foreground border-t pt-4">
-                                        <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5">
-                                            <span>{t('SignIn.Guest.Prompt')}</span>
-                                            <button
-                                                type="button"
-                                                className="text-foreground inline-flex min-h-5 items-center justify-center gap-1.5 align-middle leading-none cursor-pointer underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline disabled:opacity-70"
-                                                disabled={guestActionLoading}
-                                                aria-busy={guestActionLoading}
-                                                onClick={() => {
-                                                    void onGuestContinue();
-                                                }}
-                                                data-testid="guest-sign-in"
-                                            >
-                                                {guestActionLoading ? (
-                                                    <>
-                                                        <DelayedLoader variant="inline" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                                                        <span>{t('SignIn.Guest.Starting')}</span>
-                                                    </>
-                                                ) : (
-                                                    t(resumeAnonymousSession ? 'SignIn.Guest.ResumeAction' : 'SignIn.Guest.Link')
-                                                )}
-                                            </button>
-                                        </div>
+                                        <Link href="/welcome" prefetch={false} className="underline underline-offset-4 hover:text-foreground">
+                                            {t('SignIn.BackToWelcome')}
+                                        </Link>
                                     </div>
                                 ) : null}
                             </div>

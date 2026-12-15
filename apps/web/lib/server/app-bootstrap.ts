@@ -1,4 +1,5 @@
 import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
+import { isLocalUser } from '@/lib/auth/local-user';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { getFirstOrganizationForUserState, getOrganizationBySlugOrIdState } from '@/lib/server/organization';
 
@@ -20,7 +21,9 @@ export async function getAppBootstrapState(options?: { organizationSlugOrId?: st
     const session = await getSessionFromRequest();
     const activeOrganizationId = resolveCurrentOrganizationId(session);
 
-    if (!session?.user?.id) {
+    // A local sign-in may have succeeded just before workspace setup was interrupted.
+    // Let the welcome page resume bootstrap without looking for a cloud organization.
+    if (!session?.user?.id || (!activeOrganizationId && isLocalUser(session.user))) {
         return {
             session,
             activeOrganizationId,

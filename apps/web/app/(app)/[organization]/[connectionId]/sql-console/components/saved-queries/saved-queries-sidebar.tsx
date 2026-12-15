@@ -45,7 +45,7 @@ import posthog from 'posthog-js';
 
 import { executeActionClient } from '@/lib/actions/client';
 import { authClient } from '@/lib/auth-client';
-import { isAnonymousUser } from '@/lib/auth/anonymous-user';
+import { requiresAccountForSavedQueries } from '@/lib/auth/local-user';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { AccountRequiredSheet } from '@/components/auth/account-required-sheet';
@@ -214,7 +214,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
     const routeConnectionId = useRouteConnectionId();
     const connectionId = requestedConnectionId !== undefined ? requestedConnectionId : (routeConnectionId ?? currentConnection?.connection?.id ?? null);
     const sessionUserId = session?.user?.id ?? null;
-    const isAnonymous = isAnonymousUser(session?.user);
+    const requiresSignIn = requiresAccountForSavedQueries(session?.user);
     const scrollRootRef = useRef<HTMLDivElement | null>(null);
     const scrollRestoreRef = useRef<{ top: number } | null>(null);
     const [loading, setLoading] = useState(false);
@@ -302,7 +302,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
     }, []);
 
     const fetchFolders = useCallback(async () => {
-        if (isAnonymous) {
+        if (requiresSignIn) {
             setFolders([]);
             return;
         }
@@ -315,13 +315,13 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
         } catch {
             /* ignore */
         }
-    }, [connectionId, isAnonymous]);
+    }, [connectionId, requiresSignIn]);
 
     const fetchList = useCallback(
         async (nextLimit: number, options?: { silent?: boolean }) => {
             if (!options?.silent) setLoading(true);
             setError(null);
-            if (isAnonymous) {
+            if (requiresSignIn) {
                 setItems([]);
                 setHasMore(false);
                 if (!options?.silent) setLoading(false);
@@ -353,7 +353,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
                 if (!options?.silent) setLoading(false);
             }
         },
-        [t, connectionId, isAnonymous],
+        [t, connectionId, requiresSignIn],
     );
 
     const pendingNameIds = items
@@ -362,7 +362,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
         .sort();
     const autoNames = useQuery({
         queryKey: ['saved-query-auto-names', connectionId, pendingNameIds],
-        enabled: Boolean(connectionId) && !isAnonymous && isMyQueriesView && pendingNameIds.length > 0,
+        enabled: Boolean(connectionId) && !requiresSignIn && isMyQueriesView && pendingNameIds.length > 0,
         queryFn: ({ signal }) => executeActionClient<{ savedQueries: SavedQueryItem[] }>('savedQuery.list', { connectionId, limit }, { currentConnectionId: connectionId, signal }),
         refetchInterval: query => (query.state.dataUpdateCount < 21 && query.state.data?.savedQueries.some(item => item.namingSource === 'pending') ? 1000 : false),
         retry: false,
@@ -391,7 +391,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
     const fetchQueryHistory = useCallback(async () => {
         setHistoryError(null);
 
-        if (isAnonymous) {
+        if (requiresSignIn) {
             setHistoryItems([]);
             return;
         }
@@ -424,7 +424,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
         } finally {
             setHistoryLoading(false);
         }
-    }, [connectionId, isAnonymous, sessionUserId, t]);
+    }, [connectionId, requiresSignIn, sessionUserId, t]);
 
     useEffect(() => {
         if (!isMyQueriesView) return;
@@ -914,7 +914,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
 
     const hasContent = !isSearching ? folders.length > 0 || rootItems.length > 0 : rootItems.length > 0;
 
-    if (isAnonymous) {
+    if (requiresSignIn) {
         return <AccountRequiredSheet compact title={t('SavedQueries.AccountRequiredTitle')} />;
     }
 

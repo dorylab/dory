@@ -7,9 +7,13 @@ import type { NextRequest } from 'next/server';
 
 import { resolveAiExecution } from '@/lib/ai/execution/resolver';
 import { createAuthProxyHeaders, shouldProxyAuthRequest } from '@/lib/auth/auth-proxy';
+import { hasDesktopDeviceSession } from '@/lib/auth/desktop-auth-cookies';
+import { boundDesktopSnapshot } from '@/lib/auth/desktop-auth-snapshot';
+import { isLocalUser } from '@/lib/auth/local-user';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { getCloudApiBaseUrl } from '@/lib/cloud/url';
 import { resolveLocalOrganizationAccess } from '@/lib/server/authz/authz.local';
+import { desktopWorkspaceAccess } from '@/lib/server/authz/desktop-workspace';
 import type { OrganizationAccess } from '@/lib/server/authz/types';
 import { captureDocumentGenerationRequest, restoreDocumentGenerationRequest } from './knowledge-document-generation-context';
 import { DocumentDraftValidationError } from './knowledge-document-draft';
@@ -20,14 +24,24 @@ const runners = new WeakMap<DBService, DocumentGenerationRunner>();
 // Persist only the authentication headers needed by cloud execution, encrypted at rest.
 export async function documentGenerationExecutionContext(db: DBService, organizationId: string, req?: NextRequest): Promise<string | null> {
     const execution = await resolveAiExecution({ db, organizationId, req, role: 'action', includeModel: false });
-    if (execution.transport !== 'cloud' && !shouldProxyAuthRequest()) return null;
+    if (execution.transport !== 'cloud' && (!shouldProxyAuthRequest() || (req && hasDesktopDeviceSession(req.headers)))) return null;
     if (!req) throw new Error('Authentication is required for background cloud execution.');
     return captureDocumentGenerationRequest(req);
 }
 
-async function taskAccess(organizationId: string, userId: string, req?: NextRequest): Promise<OrganizationAccess | null> {
+async function taskAccess(db: DBService, organizationId: string, userId: string, req?: NextRequest): Promise<OrganizationAccess | null> {
     if (!shouldProxyAuthRequest()) return resolveLocalOrganizationAccess(organizationId, userId);
-    if (!req || (await getSessionFromRequest(req))?.user?.id !== userId) throw new Error('AUTH_REQUIRED');
+    if (!req) {
+        const local = await db.organizations.resolveAnonymousAccess(organizationId, userId);
+        if (!local) throw new Error('AUTH_REQUIRED');
+        return local;
+    }
+    const session = await getSessionFromRequest(req);
+    if (session?.user?.id !== userId) throw new Error('AUTH_REQUIRED');
+    if (isLocalUser(session.user)) {
+        const snapshot = boundDesktopSnapshot(req.headers);
+        return snapshot ? desktopWorkspaceAccess(snapshot, organizationId, userId) : db.organizations.resolveAnonymousAccess(organizationId, userId);
+    }
     const base = getCloudApiBaseUrl();
     if (!base) throw new Error('AUTH_REQUIRED');
     const response = await fetch(new URL(`/api/organization/access?organizationId=${encodeURIComponent(organizationId)}`, base), {
@@ -73,7 +87,7 @@ class DocumentGenerationRunner {
                 heartbeat.unref?.();
                 try {
                     const req = await restoreDocumentGenerationRequest(task.executionContext);
-                    const access = await taskAccess(task.organizationId, task.createdBy, req);
+                    const access = await taskAccess(this.db, task.organizationId, task.createdBy, req);
                     if (!access?.isMember || !access.permissions.knowledge?.write || !access.permissions.data?.read || access.userId !== task.createdBy || access.organizationId !== task.organizationId) throw new Error('ACCESS_DENIED');
                     const draft = await generateDocumentDraft(
                         {

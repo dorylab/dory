@@ -1,0 +1,115 @@
+.wave {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
+    background-color: var(--color-sky-100);
+}
+
+.wave::before,
+.wave::after {
+    position: absolute;
+    inset: 0;
+    background: url('./wave.webp') center / 100% 100% no-repeat;
+}
+
+.wave::before {
+    content: '';
+}
+
+:global(.dark) .wave {
+    filter: invert(1) hue-rotate(198deg) brightness(0.82);
+    opacity: 0.85;
+}
+
+.content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: min(100%, 34rem);
+    padding-bottom: 0.5rem;
+    font-synthesis-weight: auto;
+}
+
+.mark {
+    width: 3.5625rem;
+    height: auto;
+    margin-bottom: clamp(1.25rem, 6.75dvh, 3.375rem);
+}
+
+:global(.dark) .mark {
+    filter: brightness(1.5);
+}
+
+.content h1 {
+    font-size: clamp(2rem, 4.2vw, 3rem);
+    line-height: 1.16;
+    letter-spacing: -0.025em;
+}
+
+.start {
+    margin-top: clamp(1.5rem, 4dvh, 2.5rem);
+    height: 3.125rem;
+    max-width: 100%;
+}
+
+:global(.dark) .start {
+    background-color: color-mix(in srgb, var(--primary) 82%, var(--background));
+}
+
+:global(.dark) .start:hover {
+    background-color: color-mix(in srgb, var(--primary) 74%, var(--background));
+}
+
+@media (max-height: 540px) {
+    .content {
+        padding-bottom: 0;
+    }
+
+    .content h1 {
+        font-size: min(1.875rem, 8dvh);
+    }
+
+    .mark {
+        width: min(3.5rem, 13dvh);
+        margin-bottom: 3dvh;
+    }
+
+    .start {
+        margin-top: 3.5dvh;
+        height: 2.75rem;
+    }
+
+    .content p {
+        margin-top: 2.5dvh;
+        line-height: 1.4;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .wave::before {
+        transform-origin: left top;
+        animation: light 13s ease-in-out infinite alternate;
+    }
+
+    /* Fade the foreground into the light field above the crest so each can drift independently. */
+    .wave::after {
+        content: '';
+        mask-image: linear-gradient(transparent 52%, black 66%);
+        transform-origin: right bottom;
+        animation: tide 9s ease-in-out infinite alternate;
+    }
+}
+
+@keyframes light {
+    to {
+        transform: translateY(-2%) scale(1.07);
+    }
+}
+
+@keyframes tide {
+    to {
+        transform: scale(1.1);
+    }
+}

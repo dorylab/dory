@@ -11,15 +11,26 @@ contextBridge.exposeInMainWorld('electron', {
     selectLocalFile: () => ipcRenderer.invoke('filesystem:select-local-file') as Promise<string | null>,
 });
 
+// The main process can deliver a cold-start link before React hydrates.
+let pendingAuthCallback: string | null = null;
+let authCallback: ((url: string) => void) | null = null;
+ipcRenderer.on('auth:callback', (_event, url: string) => {
+    if (authCallback) authCallback(url);
+    else pendingAuthCallback = url;
+});
+
 contextBridge.exposeInMainWorld('authBridge', {
     openExternal: (url: string) => ipcRenderer.invoke('auth:openExternal', url),
     onCallback: (callback: (url: string) => void) => {
-        const listener = (_event: unknown, url: string) => {
-            console.log('[electron][preload] auth callback url:', url);
+        authCallback = callback;
+        if (pendingAuthCallback) {
+            const url = pendingAuthCallback;
+            pendingAuthCallback = null;
             callback(url);
+        }
+        return () => {
+            if (authCallback === callback) authCallback = null;
         };
-        ipcRenderer.on('auth:callback', listener);
-        return () => ipcRenderer.removeListener('auth:callback', listener);
     },
 });
 

@@ -10,6 +10,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Bot, Check, CircleCheck, CircleHelp, Copy, Cpu, ExternalLink, FlaskConical, KeyRound, LockKeyhole, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { authClient } from '@/lib/auth-client';
+import { isLocalUser } from '@/lib/auth/local-user';
+import { AuthLinkSheet } from '@/components/auth/auth-link-sheet';
 import { CopyButton } from '@/components/@dory/ui/copy-button';
 import { Alert, AlertDescription } from '@/registry/new-york-v4/ui/alert';
 import {
@@ -409,6 +412,11 @@ function DoryAiProviderSection({
     onSetDefault: (row: AiProviderRow) => void;
     t: ReturnType<typeof useTranslations>;
 }) {
+    const { data: session, isPending } = authClient.useSession();
+    const local = isLocalUser(session?.user);
+    const welcome = useTranslations('Welcome');
+    const [signInOpen, setSignInOpen] = useState(false);
+
     return (
         <section className="space-y-3">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -418,13 +426,20 @@ function DoryAiProviderSection({
                     </span>
                     <div>
                         <h3 className="font-semibold">{t('DoryAi.Title')}</h3>
-                        <p className="mt-1 text-sm text-muted-foreground">{t('DoryAi.Description')}</p>
+                        <p className="mt-1 text-sm text-muted-foreground">{t(local ? 'DoryAi.LocalUserDescription' : 'DoryAi.Description')}</p>
                     </div>
                 </div>
+                {local && (
+                    <Button variant="outline" size="sm" onClick={() => setSignInOpen(true)}>
+                        {welcome('SignIn')}
+                    </Button>
+                )}
             </div>
 
             <div className="space-y-3">
-                {isLoading ? (
+                {local ? (
+                    <AuthLinkSheet open={signInOpen} onOpenChange={setSignInOpen} callbackURL="/" />
+                ) : isLoading || isPending ? (
                     <DefaultAiProviderSkeleton />
                 ) : (
                     providers.map(row => (
