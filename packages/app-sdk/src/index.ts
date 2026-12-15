@@ -1,3 +1,5 @@
+import type { ConnectionCall, AppQuery, AppAggregate, AppPage, AppTop, AppBuckets, AppViewConfig, AppFilter, FieldPath, ConnectionAppView, TableRef } from '@dory/app-protocol';
+export type { AppQuery, AppAggregate, AppPage, AppTop, AppBuckets, AppViewConfig, AppFilter, FieldPath, ConnectionAppView, TableRef } from '@dory/app-protocol';
 import { createThemeBinding, parseThemeTokens, type Theme, type ThemeTokens } from './theme.js';
 
 export { THEME_TOKEN_NAMES, parseThemeTokens, type Theme, type ThemeTokens } from './theme.js';
@@ -5,6 +7,9 @@ export { THEME_TOKEN_NAMES, parseThemeTokens, type Theme, type ThemeTokens } fro
 type ThemeListener = (theme: Theme, themeTokens?: ThemeTokens) => void;
 export type ViewState = Record<string, unknown>;
 export interface AppContext {
+    canEditViews?: boolean;
+    canOpenSql?: boolean;
+    driver?: string;
     connectionId: string;
     name: string;
     viewId: string;
@@ -43,25 +48,39 @@ export interface DoryApp {
     ready(options?: RequestOptions): Promise<void>;
     getContext(options?: RequestOptions): Promise<AppContext>;
     catalog: {
+        listDatabases(options?: RequestOptions): Promise<Omit<TableRef, 'table'>[]>;
+        listTables(input: Omit<TableRef, 'table'>, options?: RequestOptions): Promise<string[]>;
+        preview(input: TableRef, options?: RequestOptions): Promise<Record<string, unknown>[]>;
         listTables(options?: RequestOptions): Promise<string[]>;
-        describeTable(table: string, options?: RequestOptions): Promise<Column[]>;
+        describeTable(table: string | TableRef, options?: RequestOptions): Promise<Column[]>;
     };
     data: {
+        query(input: AppQuery, options?: RequestOptions): Promise<AppPage>;
+        aggregate(input: AppAggregate, options?: RequestOptions): Promise<AppBuckets | AppTop>;
+        explainQuery(input: AppQuery, options?: RequestOptions): Promise<string>;
         scan(input: ScanRequest, options?: RequestOptions): Promise<ScanResult>;
+    };
+    views: {
+        list(options?: RequestOptions): Promise<ConnectionAppView[]>;
+        create(input: Omit<ConnectionAppView, 'id' | 'version'>, options?: RequestOptions): Promise<ConnectionAppView>;
+        update(input: ConnectionAppView, options?: RequestOptions): Promise<ConnectionAppView>;
+        remove(input: Pick<ConnectionAppView, 'id' | 'version'>, options?: RequestOptions): Promise<void>;
     };
     driver: {
         invoke<T = unknown>(method: string, args: Record<string, unknown>, options?: RequestOptions): Promise<T>;
     };
     workspace: {
         openView(input: ViewRequest, options?: RequestOptions): Promise<void>;
-        saveViewState(state: ViewState, options?: RequestOptions): Promise<void>;
+        openSqlConsole(input: AppQuery, options?: RequestOptions): Promise<void>;
+        getViewState(viewId: string, options?: RequestOptions): Promise<ViewState>;
+        saveViewState(state: ViewState, options?: RequestOptions & { viewId?: string }): Promise<void>;
     };
     onThemeChange(listener: ThemeListener): () => void;
     dispose(): void;
 }
 
 type Reply = { id: string; result?: unknown; error?: string };
-type Method = 'ready' | 'getContext' | 'listTables' | 'describeTable' | 'scan' | 'invoke' | 'openView' | 'saveViewState';
+type Method = ConnectionCall['method'] | 'ready' | 'getContext' | 'listTables' | 'describeTable' | 'scan' | 'invoke' | 'openView' | 'saveViewState';
 
 function isDesktopOrigin(origin: string) {
     const match = /^http:\/\/(?:localhost|127\.0\.0\.1):([1-9]\d{0,4})$/.exec(origin);
@@ -72,7 +91,7 @@ function timeoutError() {
     return new DOMException('The Dory host did not respond in time.', 'TimeoutError');
 }
 
-function connect({ signal, timeoutMs = 10000 }: RequestOptions): Promise<MessagePort> {
+function connect({ signal, timeoutMs = 10000, hostApi = 1 }: RequestOptions & { hostApi?: 1 | 2 }): Promise<MessagePort> {
     return new Promise((resolve, reject) => {
         if (typeof window === 'undefined' || window.parent === window) throw new Error('Dory apps must run inside a workspace frame.');
         signal?.throwIfAborted();
@@ -83,7 +102,7 @@ function connect({ signal, timeoutMs = 10000 }: RequestOptions): Promise<Message
             const nonce = new URLSearchParams(url.hash.slice(1)).get('dory-nonce');
             if (!/^https?:$/.test(url.protocol) || !nonce || !/^[a-f0-9-]{36}$/.test(nonce)) throw new Error('Invalid workspace frame.');
             const { port1, port2 } = new MessageChannel();
-            window.parent.postMessage({ type: 'dory:hello', hostApi: 1, nonce }, url.origin, [port2]);
+            window.parent.postMessage({ type: 'dory:hello', hostApi, nonce }, url.origin, [port2]);
             resolve(port1);
             return;
         }
@@ -100,7 +119,7 @@ function connect({ signal, timeoutMs = 10000 }: RequestOptions): Promise<Message
         }
         function receive(event: MessageEvent) {
             if (event.source !== window.parent || !isDesktopOrigin(event.origin)) return;
-            if (event.data?.type !== 'dory:connect' || event.data.hostApi !== 1 || event.ports.length !== 1) return;
+            if (event.data?.type !== 'dory:connect' || event.data.hostApi !== hostApi || event.ports.length !== 1) return;
             cleanup();
             resolve(event.ports[0]);
         }
@@ -108,14 +127,14 @@ function connect({ signal, timeoutMs = 10000 }: RequestOptions): Promise<Message
         window.addEventListener('message', receive);
         try {
             // Only the empty greeting goes to '*'. No user data leaves the dedicated port.
-            window.parent.postMessage({ type: 'dory:hello', hostApi: 1 }, '*');
+            window.parent.postMessage({ type: 'dory:hello', hostApi }, '*');
         } catch (error) {
             fail(error);
         }
     });
 }
 
-export async function createDoryApp(options: RequestOptions = {}): Promise<DoryApp> {
+export async function createDoryApp(options: RequestOptions & { hostApi?: 1 | 2 } = {}): Promise<DoryApp> {
     const port = await connect(options);
     const pending = new Map<string, (reply: Reply) => void>();
     const listeners = new Set<ThemeListener>();
@@ -195,18 +214,33 @@ export async function createDoryApp(options: RequestOptions = {}): Promise<DoryA
             return { ...context, themeTokens };
         },
         catalog: {
-            listTables: options => request('listTables', {}, options),
-            describeTable: (table, options) => request('describeTable', { table }, options),
+            listDatabases: options => request('listDatabases', {}, options),
+            listTables(input?: RequestOptions | Omit<TableRef, 'table'>, options?: RequestOptions) {
+                return input && 'database' in input ? request<string[]>('listTables', input, options) : request<string[]>('listTables', {}, input);
+            },
+            describeTable: (table, options) => request('describeTable', typeof table === 'string' ? { table } : table, options),
+            preview: (input, options) => request('preview', input, options),
         },
         data: {
+            query: (input, options) => request('query', input, options),
+            aggregate: (input, options) => request('aggregate', input, options),
+            explainQuery: (input, options) => request('explainQuery', input, options),
             scan: (input, options) => request('scan', input, options),
+        },
+        views: {
+            list: options => request('listViews', {}, options),
+            create: (input, options) => request('createView', input, options),
+            update: (input, options) => request('updateView', input, options),
+            remove: (input, options) => request('removeView', input, options),
         },
         driver: {
             invoke: (method, args, options) => request('invoke', { method, args }, options),
         },
         workspace: {
             openView: (input, options) => request('openView', input, options),
-            saveViewState: (state, options) => request('saveViewState', { state }, options),
+            openSqlConsole: (input, options) => request('openSqlConsole', input, options),
+            getViewState: (viewId, options) => request('getViewState', { viewId }, options),
+            saveViewState: (state, options) => request('saveViewState', options?.viewId ? { state, viewId: options.viewId } : { state }, options),
         },
         onThemeChange(listener) {
             if (closed) throw new Error('Dory app connection closed.');

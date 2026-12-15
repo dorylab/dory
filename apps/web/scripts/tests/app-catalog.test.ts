@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import { catalogEntrySchema, manifestSchema, type AppJob, type AppSnapshot } from '@dory/app-protocol';
 import { appScreenshots, applyJobEvent, catalogListings, installStatus, isUpdateAvailable } from '../../lib/apps/catalog';
+import extension from '../../../../tests/fixtures/apps/extension/dory.manifest.json';
 import notes from '../../../../tests/fixtures/apps/memory/dory.manifest.json';
 
 const manifest = manifestSchema.parse(notes);
@@ -34,7 +35,7 @@ test('only a build matching the OS, CPU and host protocol can be installed', () 
     const unsupported = [
         { ...release, platform: 'linux' },
         { ...release, arch: 'x64' },
-        { ...release, hostApi: 2 },
+        { ...release, hostApi: 3 },
     ];
     for (const other of unsupported) {
         assert.equal(catalogListings(snapshot, [other], false)[0].compatible, false);
@@ -84,4 +85,13 @@ test('a job event replaces only its own task and settlement clears it after a re
     assert.deepEqual(changed, [second, { ...first, phase: 'installing' }]);
     assert.deepEqual(applyJobEvent(changed, { type: 'settled', appId: first.appId, error: 'APP_HEALTH_FAILED' }), [second]);
     assert.deepEqual(snapshot, [first, second]);
+});
+
+test('the catalog can offer a driver and a feature app in one signed release', () => {
+    const { id, name, publisher, hostApi, target } = manifestSchema.parse(extension);
+    const feature = catalogEntrySchema.parse({ ...release, id, name, publisher, hostApi, target });
+    const listings = catalogListings(snapshot, [release, feature], false);
+    assert.equal(listings.length, 2);
+    assert.ok(listings.every(item => item.compatible));
+    assert.deepEqual(listings[1].release?.target?.drivers, ['duckdb']);
 });

@@ -1,4 +1,4 @@
-import { HOST_API, type AppEvent, type AppJob, type AppSnapshot, type CatalogEntry, type CatalogMedia, type InstalledApp } from '@dory/app-protocol';
+import { supportsHostApi, type AppEvent, type AppJob, type AppSnapshot, type CatalogEntry, type CatalogMedia, type InstalledApp } from '@dory/app-protocol';
 
 export type AppListing = {
     id: string;
@@ -14,7 +14,7 @@ export function catalogListings({ installed, platform, arch }: AppSnapshot, cata
     for (const release of catalog) {
         const entry = entries.get(release.id);
         if ((installedOnly && !entry) || entry?.compatible) continue;
-        const compatible = release.platform === platform && release.arch === arch && release.hostApi === HOST_API;
+        const compatible = release.platform === platform && release.arch === arch && supportsHostApi(release.hostApi);
         entries.set(release.id, { id: release.id, installed: entry?.installed, release, compatible });
     }
     for (const assets of media) {

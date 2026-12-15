@@ -36,6 +36,7 @@ const lifetime = 30 * 60 * 1000;
 const pages = (manifest: Manifest) => [...new Set([manifest.ui.entry, ...manifest.workspace.views.flatMap(v => ('path' in v ? [v.path] : []))])];
 
 export async function createAppService(storage: string, trust: Trust, driverBootstrap: string, fetchAsset: FetchAsset, target: Target = 'server') {
+    const activations = new Map<string, string>();
     const sessions = new Map<string, Binding>();
     const drivers = new DriverRuntime(id => sessions.delete(id), launch(driverBootstrap));
     const actors = new Map<string, string>();
@@ -48,14 +49,18 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
         notify: event => {
             if (event.type === 'settled' && event.error && event.error !== 'CANCELLED') failures.set(event.appId, event.error);
         },
-        stop: id => drivers.stop(id),
+        stop: id => {
+            if (id) activations.delete(id);
+            else activations.clear();
+            return drivers.stop(id);
+        },
         async health(root, manifest) {
             const actorId = actors.get(manifest.id);
             if (!actorId) throw new Error('APP_HEALTH_FAILED');
             await drivers.health(root, manifest);
             // Only the initiating administrator may acknowledge this one-time probe.
             // Never make the candidate available through manager.get before success.
-            const probe: AppProbe = { token: randomUUID(), appId: manifest.id, version: manifest.version, paths: pages(manifest) };
+            const probe: AppProbe = { token: randomUUID(), appId: manifest.id, version: manifest.version, paths: pages(manifest), hostApi: manifest.hostApi };
             await new Promise<void>((resolve, reject) => {
                 const finish = (success: boolean) => {
                     clearTimeout(timer);
@@ -94,7 +99,12 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
             return {
                 platform: process.platform,
                 arch: process.arch,
-                installed: manager.list(),
+                installed: manager.list().map(app => {
+                    if (!app.enabled || !app.manifest.target) return app;
+                    const id = app.manifest.id;
+                    if (!activations.has(id)) activations.set(id, randomUUID());
+                    return { ...app, activationId: activations.get(id) };
+                }),
                 jobs: manager.activeJobs(),
                 failures: Object.fromEntries(failures),
                 probe: candidate?.probe,
