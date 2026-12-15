@@ -55,3 +55,5 @@ DORY_DISCOVER_TEST_PUBLIC_KEY=.tmp/p0-ed25519.pub node scripts/acceptance/app-we
 ```
 
 The database test defaults to an in-memory PGlite instance. To exercise PostgreSQL instead, set `DORY_TEST_EXTENSION_DATABASE` to a fresh disposable database. The test runs migrations and inserts fixture rows.
+
+For the manually dispatched App platform contracts workflow, set `DORY_DISCOVER_TEST_REVISION` to a reviewed 40-character commit from `dorylab/discover` once that repository is accessible to the runner. The Linux and signed Desktop jobs run both apps against the same host builds. The Studio revision is still required. Leaving the Discover variable unset skips only its external checkout and release tests.
