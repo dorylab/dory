@@ -46,6 +46,7 @@
         "healthFailed": "应用启动检查失败，未启用新版本。",
         "error": "操作失败，请重试。",
         "newConnection": "新建连接",
+        "back": "返回",
         "fromCenter": "从应用中心添加",
         "requiresApp": "需要安装 {app} 才能打开此连接。",
         "requiresEnable": "需要启用 {app} 才能打开此连接。",
@@ -53,7 +54,6 @@
         "chooseDirectory": "选择目录",
         "reselect": "重新选择目录",
         "existingOnly": "请选择此设备上的已有数据库。连接仅对当前工作空间中的你可见。",
-        "saveOpen": "保存并打开",
         "remove": "移除连接",
         "removeHint": "从当前工作空间移除 {name}？本机数据库文件将保留。",
         "openExplorer": "在 Explorer 中打开"

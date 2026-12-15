@@ -2,7 +2,7 @@
 
 import type { ConnectionListItem } from '@dory/shared/types/connections';
 import { isPluginConnection, type PluginConnection } from '@dory/app-protocol';
-import { Blocks, Check, ChevronsUpDown, Grip, Plus } from 'lucide-react';
+import { Database, Check, ChevronsUpDown, Grip, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { DelayedLoader } from '@/components/ui/delayed-loader';
@@ -23,6 +23,7 @@ import { DatabaseTypeIcon } from '../../../connections/components/database-type-
 type Props = {
     sources: ConnectionListItem[];
     pluginSources: PluginConnection[];
+    pluginDriver: (source: PluginConnection) => { type: string; icon?: string };
     pluginStatus: ConnectionListItem['connection']['lastCheckStatus'];
     canOpenPlugin: boolean;
     onChoosePlugin: (connection: PluginConnection) => void;
@@ -56,6 +57,7 @@ function SourceStatus({ status }: { status: ConnectionListItem['connection']['la
 export function DesktopSourceDirectory({
     sources,
     pluginSources,
+    pluginDriver,
     pluginStatus,
     canOpenPlugin,
     onChoosePlugin,
@@ -85,7 +87,15 @@ export function DesktopSourceDirectory({
                     <DropdownMenuTrigger asChild>
                         <SidebarMenuButton size="lg" title={title} className="gap-2 data-[state=open]:bg-sidebar-accent">
                             <span className="grid size-8 shrink-0 place-items-center">
-                                {pluginRoute ? <Blocks className="size-5" /> : selected ? <DatabaseTypeIcon type={selected.type} className="max-h-7 max-w-7" /> : <WorkspaceIcon />}
+                                {plugin ? (
+                                    <DatabaseTypeIcon {...pluginDriver(plugin)} className="max-h-7 max-w-7" />
+                                ) : pluginRoute ? (
+                                    <Database className="size-5" />
+                                ) : selected ? (
+                                    <DatabaseTypeIcon type={selected.type} className="max-h-7 max-w-7" />
+                                ) : (
+                                    <WorkspaceIcon />
+                                )}
                             </span>
                             {pluginRoute ? <SourceStatus status={pluginStatus} /> : selected && <SourceStatus status={selected.lastCheckStatus} />}
                             <span className="flex-1 truncate font-semibold">{title}</span>
@@ -108,11 +118,16 @@ export function DesktopSourceDirectory({
                                 disabled={busy || !canOpenPlugin}
                                 onSelect={() => onChoosePlugin(source)}
                                 aria-current={plugin === source ? 'page' : undefined}
-                                className="gap-2 p-2 aria-[current=page]:bg-sidebar-accent"
+                                className="min-h-16 gap-2 p-2 aria-[current=page]:bg-sidebar-accent"
                             >
-                                <Blocks className="size-5" />
-                                <span className="flex min-w-0 flex-1 flex-col">
-                                    <span className="truncate">{source.name}</span>
+                                <span className="grid size-6 shrink-0 place-items-center">
+                                    <DatabaseTypeIcon {...pluginDriver(source)} className="max-h-5 max-w-5" />
+                                </span>
+                                <span className="grid min-w-0 flex-1 gap-0.5">
+                                    <span className="flex min-w-0 items-center gap-2">
+                                        <SourceStatus status={plugin === source ? pluginStatus : 'unknown'} />
+                                        <span className="truncate font-medium">{source.name}</span>
+                                    </span>
                                     <span className="truncate text-xs text-muted-foreground">{source.appName}</span>
                                 </span>
                                 {plugin === source && <Check className="size-4" />}

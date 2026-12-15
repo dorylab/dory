@@ -5,7 +5,7 @@ Host API 1 supports reviewed native apps on macOS arm64. The renderer and the se
 ## Try an app
 
 1. Open **App Center**, review the publisher, version, platform and native code notice, then install.
-2. Choose **New Connection** on the app card or select the installed driver in the existing connection dialog. Pick an existing local directory. Test it and save.
+2. Choose **New Connection** on the app card or select an installed driver under **Type** in **Create Data Source**. Both show the driver’s fields in the same dialog. Pick an existing directory, then choose **Test** and **Create**.
 3. Open the connection to enter its default view. The connection switcher shows its name and status. Choose a view or **Explorer** from the main sidebar to continue browsing the selected table. Choose **Workspace** in the switcher to return to the organization menu.
 4. In **Installed**, update, roll back, disable or uninstall. Reinstalling the same app with the same driver ID restores the connection. If the directory moved, use the connection card menu to select its replacement. Deleting a connection removes the local reference and view state.
 
@@ -14,6 +14,8 @@ Desktop stores app metadata under `userData/data/apps/profiles/<user hash>`, wit
 ## Author an app
 
 Use the versioned [manifest and driver types](../../packages/app-protocol/src/index.ts), [browser SDK](../../packages/app-sdk/src/index.ts) and [two memory manifests](../../tests/fixtures/apps/memory). The driver exports an `AppDriver`. One utility process serves the active sessions for each app version. Set `workspace.mode` to `composed` for data sources. Dory displays authorized views in manifest order in its main sidebar. The plugin supplies the resource panel and content. For legacy v1 drivers declaring `full`, the SDK context reports `composed` without modifying the signed manifest. Remove any hard-coded navigation when publishing an update. Each local view and the entry page must have an exported `index.html` and complete the handshake even without data access.
+
+To display a driver logo, include a static PNG at `assets/icon.png` in the signed package. The image must be at most 256 × 256 pixels and 32 KiB. A square icon with a transparent background works well in both themes. Dory reads this optional asset offline, with no manifest or catalog changes.
 
 ```ts
 import { createDoryApp } from '@dory/app-sdk';
@@ -80,7 +82,7 @@ export STUDIO=/path/to/lancedb-studio
     npm run pack:app -- --version 0.1.3 --mode full
     npm run pack:app -- --version 0.1.4 --mode full
     npm run pack:app -- --version 0.1.6
-    npm run pack:app -- --version 0.1.7
+    npm run pack:app -- --version 0.1.8
 )
 yarn install --immutable
 DORY_CONTRACT_APP="$STUDIO" yarn workspace @dory/app-protocol test

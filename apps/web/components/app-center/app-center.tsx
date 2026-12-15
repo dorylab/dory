@@ -28,12 +28,12 @@ export function AppCenter() {
     );
 }
 
-export function AppPicker() {
+export function AppPicker({ onPick }: { onPick: (appId: string) => void }) {
     const [filter, setFilter] = useState<Filter>('all');
-    return <Catalog filter={filter} setFilter={setFilter} picking />;
+    return <Catalog filter={filter} setFilter={setFilter} onPick={onPick} />;
 }
 
-function Catalog({ filter, setFilter, picking = false }: { filter: Filter; setFilter: (filter: Filter) => void; picking?: boolean }) {
+function Catalog({ filter, setFilter, onPick }: { filter: Filter; setFilter: (filter: Filter) => void; onPick?: (appId: string) => void }) {
     const t = useTranslations('AppCenter');
     const errorLabel = useAppError();
     const access = useCurrentOrganizationAccess();
@@ -86,7 +86,7 @@ function Catalog({ filter, setFilter, picking = false }: { filter: Filter; setFi
                         </p>
                     )
                 ))}
-            {apps.data && items.map(item => <AppCard key={item.id} item={item} apps={apps.data} picking={picking} />)}
+            {apps.data && items.map(item => <AppCard key={item.id} item={item} apps={apps.data} onPick={onPick} />)}
         </div>
     );
 }

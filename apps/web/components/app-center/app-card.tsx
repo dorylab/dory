@@ -8,9 +8,11 @@ import { Box, Download, MoreHorizontal, Plus, ShieldAlert } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
+import { DatabaseTypeIcon } from '@/app/(app)/[organization]/connections/components/database-type-icon';
+import { connectionOpenAtom } from '@/app/(app)/[organization]/connections/states';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { isUpdateAvailable, type AppListing } from '@/lib/apps/catalog';
-import { appDialogAtom, appsBridge, appsKey, useAppError } from '@/lib/apps/client';
+import { appsBridge, appsKey, useAppError } from '@/lib/apps/client';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -30,7 +32,7 @@ import type { AppAction, AppSnapshot } from '@dory/app-protocol';
 
 type ConfirmAction = 'update' | 'rollback' | 'disable' | 'uninstall';
 
-export function AppCard({ item, apps, picking }: { item: AppListing; apps: AppSnapshot; picking: boolean }) {
+export function AppCard({ item, apps, onPick }: { item: AppListing; apps: AppSnapshot; onPick?: (appId: string) => void }) {
     const { id, installed, compatible, release } = item;
     const manifest = installed?.manifest;
     const name = manifest?.name ?? release?.name;
@@ -42,8 +44,8 @@ export function AppCard({ item, apps, picking }: { item: AppListing; apps: AppSn
     const access = useOrganizationPermissions();
     const errorLabel = useAppError();
     const client = useQueryClient();
-    const openDialog = useSetAtom(appDialogAtom);
-    const createConnection = () => openDialog(current => ({ kind: 'connection', appId: id, name: current?.name }));
+    const openDialog = useSetAtom(connectionOpenAtom);
+    const createConnection = () => (onPick ? onPick(id) : openDialog({ appId: id }));
     const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
     const [progress, setProgress] = useState(0);
 
@@ -73,7 +75,7 @@ export function AppCard({ item, apps, picking }: { item: AppListing; apps: AppSn
         <Card className="gap-4 p-5" data-testid={`app-${id}`}>
             <div className="flex flex-wrap items-center gap-3">
                 <div className="grid size-11 place-items-center rounded-xl bg-primary/10 text-primary">
-                    <Box className="size-6" />
+                    {installed?.icon ? <DatabaseTypeIcon type={driver ?? name} icon={installed.icon} className="max-h-7 max-w-7" /> : <Box className="size-6" />}
                 </div>
                 <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -99,7 +101,7 @@ export function AppCard({ item, apps, picking }: { item: AppListing; apps: AppSn
                                 onClick={() =>
                                     manage.mutate('install', {
                                         onSuccess: () => {
-                                            if (picking && canCreate && driver) createConnection();
+                                            if (onPick && canCreate && driver) onPick(id);
                                         },
                                     })
                                 }

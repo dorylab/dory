@@ -11,6 +11,14 @@ test('self-hosted workspaces expose no desktop catalog or native driver access',
     const url = '/' + organization;
     await expect(page.locator('a[href="' + url + '/apps"]')).toHaveCount(0);
     expect(await page.evaluate(() => 'doryApps' in window)).toBe(false);
+    await page.getByTestId('add-connection').click();
+    const dialog = page.getByTestId('connection-dialog');
+    await dialog.getByLabel(en.Connections.ConnectionContent.Type).click();
+    await expect(page.getByRole('option', { name: 'SQLite' })).toBeVisible();
+    await expect(page.getByRole('option', { name: en.AppCenter.fromCenter })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await dialog.getByRole('button', { name: en.Connections.Cancel, exact: true }).click();
+    await expect(dialog).toBeHidden();
     const contextResponse = await page.request.get('/api/desktop/app-context', { headers: { 'x-dory-runtime-secret': 'untrusted' } });
     expect(contextResponse.status()).toBe(404);
     for (const path of ['/app_untrusted/sql-console', '/app_untrusted/explorer']) {

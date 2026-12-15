@@ -1,4 +1,5 @@
 import { atom } from 'jotai';
+import type { PluginConnection } from '@dory/app-protocol';
 import { ConnectionListItem } from '@dory/shared/types/connections';
 import type { ConnectionEnvironmentValue, ConnectionTagColorValue } from './constants';
 
@@ -9,7 +10,8 @@ export const connectionSearchQueryAtom = atom('');
 export const connectionEnvironmentFilterAtom = atom<ConnectionEnvironmentValue[]>([]);
 export const connectionTagFilterAtom = atom<ConnectionTagColorValue[]>([]);
 export const connectionStatusAtom = atom<'New' | 'Edit'>('New');
-export const connectionOpenAtom = atom(false);
+export type AppConnectionRequest = { appId: string; connection?: PluginConnection };
+export const connectionOpenAtom = atom<boolean | AppConnectionRequest>(false);
 export const connectionDeleteAtom = atom(false);
 
 export const connectionLoadingAtom = atom<any>({});

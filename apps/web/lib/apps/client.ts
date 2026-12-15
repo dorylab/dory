@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { connectionSwitchingAtom } from '@/app/(app)/[organization]/connections/states';
 import { currentConnectionAtom } from '@/shared/stores/app.store';
-import { atom, useSetAtom } from 'jotai';
+import { useSetAtom } from 'jotai';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 
@@ -61,9 +61,6 @@ export function useOpenAppConnection() {
         router.push(installed?.enabled ? appEntry(organization, connection, installed) : '/' + encodeURIComponent(organization) + '/apps');
     };
 }
-
-export type AppDialog = { kind: 'catalog'; name?: string } | { kind: 'connection'; appId: string; connection?: PluginConnection; name?: string };
-export const appDialogAtom = atom<AppDialog | null>(null);
 
 const errorKeys = {
     DRIVER_UNAVAILABLE: 'driverFailed',

@@ -34,6 +34,7 @@ function contents(root) {
     return hash.digest('hex');
 }
 const studio = path.resolve(dir);
+const latestVersion = '0.1.8';
 const id = 'com.dory.app.test.' + randomUUID();
 const scheme = 'dory-test-' + randomUUID();
 const out = path.resolve('.tmp', 'workspace-test');
@@ -125,6 +126,124 @@ const studioFrame = () => page.frameLocator('iframe[title="LanceDB Studio"]');
 const sourceButton = title => page.locator(`button[data-sidebar="menu-button"][title="${title}"]`);
 const sidebarLink = name => page.getByRole('link', { name, exact: true }).and(page.locator('a[data-sidebar="menu-button"]'));
 const menu = ['Datasets', 'Versions', 'Explorer'];
+const connectionForm = () => page.getByTestId('connection-dialog');
+const connectionName = () => connectionForm().getByPlaceholder('Give your data source a friendly name');
+const driverType = () => connectionForm().getByLabel('Type');
+async function checkStudioLogo(container) {
+    const icon = container.locator('img[alt="LanceDB"]');
+    await expect(icon).toBeVisible();
+    await expect(icon).toHaveAttribute('src', /^data:image\/png;base64,/);
+    await icon.evaluate(image => image.decode());
+}
+async function checkStudioForm(original) {
+    const form = connectionForm();
+    await expect(form.getByRole('heading', { name: 'Create Data Source' })).toBeVisible();
+    await expect(driverType()).toContainText('LanceDB');
+    await expect(page.locator('[role="dialog"][data-state="open"]')).toHaveCount(1);
+    if (original) assert.ok(await form.evaluate((node, initial) => node === initial, original), 'The original data source dialog must stay mounted');
+    await expect(form.getByRole('navigation').getByRole('button')).toHaveText(['General']);
+    await expect(form.locator('#app-connection-directory')).toBeEnabled();
+    await expect(form.getByText(/^(Authentication|Connection URL|Database File)$/)).toHaveCount(0);
+    const footer = form.locator('[data-slot="dialog-footer"]');
+    await expect(footer.getByRole('button')).toHaveText(['Test', 'Cancel', 'Create']);
+}
+async function closeForm() {
+    await connectionForm().locator('[data-slot="dialog-footer"]').getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(connectionForm()).toBeHidden();
+}
+async function showPicker() {
+    await driverType().click();
+    await page.getByRole('option', { name: 'Add from App Center' }).click();
+    await expect(connectionForm().getByRole('heading', { name: 'App Center' })).toBeVisible();
+}
+async function checkDriverSelection(connection, appId) {
+    await checkStudioLogo(page.getByTestId('app-' + appId));
+    await sidebarLink('Data Sources').click();
+    const source = page.locator(`[data-connection-id="${connection.id}"]`);
+    await checkStudioLogo(source);
+    await page.screenshot({ path: path.join(out, 'source-card.png') });
+    const form = connectionForm();
+    await source.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Choose a new directory' }).click();
+    await expect(form.getByRole('heading', { name: 'Edit Data Source' })).toBeVisible();
+    await expect(connectionName()).toHaveValue(connection.name);
+    await expect(driverType()).toBeDisabled();
+    await checkStudioLogo(driverType());
+    await expect(form.getByTestId('save-connection')).toHaveText('Save changes');
+    await closeForm();
+    await page.getByTestId('add-connection').click();
+    const original = await form.evaluateHandle(node => node);
+    await connectionName().fill('Sample catalog');
+    const chooseSQLite = async () => {
+        await driverType().click();
+        await page.getByRole('option', { name: 'SQLite' }).click();
+        await expect(form.getByText('Existing database file', { exact: true })).toBeVisible();
+        await expect(form.locator('#app-connection-directory')).toHaveCount(0);
+    };
+    await chooseSQLite();
+    await driverType().click();
+    const options = page.getByRole('listbox');
+    const studioOption = options.getByRole('option', { name: 'LanceDB' });
+    await checkStudioLogo(studioOption);
+    await expect(options.getByText('App Center', { exact: true })).toHaveCount(0);
+    const labels = await options.getByRole('option').allTextContents();
+    assert.deepEqual(
+        labels.filter(name => ['DuckDB', 'LanceDB', 'SQLite'].includes(name)),
+        ['DuckDB', 'LanceDB', 'SQLite'],
+    );
+    await page.screenshot({ path: path.join(out, 'source-types.png'), animations: 'disabled' });
+    await studioOption.click();
+    await checkStudioForm(original);
+    await checkStudioLogo(driverType());
+    await expect(connectionName()).toHaveValue('Sample catalog');
+    await expect(form.getByTestId('test-connection')).toBeDisabled();
+    await expect(form.getByTestId('save-connection')).toBeDisabled();
+    await form.locator('#app-connection-directory').click();
+    await expect(form.getByTestId('save-connection')).toBeEnabled();
+    await expect(form.getByLabel('Database directory')).toHaveValue('A');
+    await page.screenshot({ path: path.join(out, 'source-form.png') });
+    await chooseSQLite();
+    await driverType().click();
+    await studioOption.click();
+    await checkStudioForm(original);
+    await expect(form.getByLabel('Database directory')).toHaveValue('');
+    await expect(form.getByTestId('test-connection')).toBeDisabled();
+    await expect(form.getByTestId('save-connection')).toBeDisabled();
+    await showPicker();
+    await form.getByRole('button', { name: 'Back' }).click();
+    await checkStudioForm(original);
+    await showPicker();
+    await form
+        .getByTestId('app-' + appId)
+        .getByRole('button', { name: 'New Connection' })
+        .click();
+    await checkStudioForm(original);
+    await expect(connectionName()).toHaveValue('Sample catalog');
+    await original.dispose();
+    await closeForm();
+    console.log('Native form, in-place driver switching, App Center picker, data source logo and cancellation passed');
+}
+async function reinstallFromForm(appId) {
+    await sidebarLink('Data Sources').click();
+    await page.getByTestId('add-connection').click();
+    const form = connectionForm();
+    const original = await form.evaluateHandle(node => node);
+    await connectionName().fill('Install from picker');
+    await driverType().click();
+    await expect(page.getByRole('option', { name: 'LanceDB' })).toHaveCount(0);
+    await page.getByRole('option', { name: 'Add from App Center' }).click();
+    await form
+        .getByTestId('app-' + appId)
+        .getByRole('button', { name: 'Install', exact: true })
+        .click();
+    await form.locator('#app-connection-directory').waitFor({ timeout: 50000 });
+    await checkStudioForm(original);
+    await checkStudioLogo(driverType());
+    await expect(connectionName()).toHaveValue('Install from picker');
+    await original.dispose();
+    await closeForm();
+}
+
 async function checkSidebar(active) {
     await sourceButton('商品图库').getByRole('img', { name: 'Connected' }).waitFor();
     const group = page.locator('ul[data-sidebar="menu"]').filter({ has: sidebarLink('Datasets') });
@@ -253,6 +372,11 @@ async function run() {
     const root = new URL('/' + new URL(page.url()).pathname.split('/')[1] + '/', page.url());
     await page.goto(new URL('apps', root).href);
     if (bundle) assert.equal(await page.evaluate(async () => (await fetch('/api/desktop/app-context')).status), 404);
+    const permissions = await page.evaluate(async () => {
+        const access = await fetch('/api/organization/access').then(response => response.json());
+        return access.data.access.permissions;
+    });
+    assert.ok(permissions.connection.create && permissions.connection.update && permissions.data.read, 'The fixture user must be allowed to create, edit and read data sources');
     const list = await page.evaluate(() => window.doryApps.list());
     console.log('initial snapshot', list.platform, list.installed.length);
     const install = page.getByRole('button', { name: /^(Install|安装)$/ });
@@ -263,12 +387,13 @@ async function run() {
         .getByRole('button', { name: /^New Connection$/i })
         .last()
         .click({ timeout: 50000 });
-    const form = page.getByRole('dialog');
-    await form.locator('#app-connection-name').fill('商品图库');
+    const form = connectionForm();
+    await checkStudioForm();
+    await connectionName().fill('商品图库');
     await form.locator('#app-connection-directory').click();
-    await form.getByRole('button', { name: /^Test/i }).click();
-    await form.getByRole('status').waitFor();
-    await form.locator('button[type="submit"]').click();
+    await form.getByTestId('test-connection').click();
+    await expect(form.getByRole('status')).toContainText('Data source test succeeded', { timeout: 30000 });
+    await form.getByTestId('save-connection').click();
     await page.waitForURL(url => url.pathname.endsWith('/apps/datasets'));
     const listApps = () => page.evaluate(() => window.doryApps.list());
     const {
@@ -407,21 +532,23 @@ async function run() {
     assert.equal(await active(), '0.1.4');
     await manage('rollback');
     assert.equal(await active(), '0.1.3');
-    // Upgrade a composed installation with saved browsing state to the theme-aware release.
+    // Upgrade a composed installation with saved browsing state to the themed release with a packaged icon.
     await feed('0.1.6', 'composed', 3);
     await page.evaluate(() => window.doryApps.catalog());
     await manage('update');
     assert.equal(await active(), '0.1.6');
-    await feed('0.1.7', 'composed', 4);
+    await feed(latestVersion, 'composed', 4);
     await page.reload();
     const card = page.getByTestId('app-' + entry.id);
-    await card.getByRole('button', { name: 'Update · v0.1.7' }).click();
+    await card.getByRole('button', { name: 'Update · v' + latestVersion }).click();
     const confirm = page.getByRole('alertdialog');
     await confirm.getByText('商品图库', { exact: true }).waitFor();
     await confirm.getByRole('button', { name: 'Update', exact: true }).click();
-    await expect.poll(active, { timeout: 50000 }).toBe('0.1.7');
+    await expect.poll(active, { timeout: 50000 }).toBe(latestVersion);
     await card.getByRole('button', { name: 'New Connection' }).waitFor();
     assert.equal((await listApps()).installed[0].manifest.workspace.mode, 'composed');
+    assert.deepEqual((await listApps()).connections, [connection]);
+    await checkDriverSelection(connection, entry.id);
     assert.deepEqual((await listApps()).connections, [connection]);
     await sidebarLink('Settings').click();
     await page.locator('#theme-selector').click();
@@ -432,6 +559,12 @@ async function run() {
     await expect(toggle.locator('svg.lucide-sun')).toBeVisible();
     await page.goto(target);
     await checkGallery(scroll);
+    await checkStudioLogo(sourceButton('商品图库'));
+    await sourceButton('商品图库').click();
+    await checkStudioLogo(page.getByRole('menuitem', { name: /商品图库/ }));
+    await page.screenshot({ path: path.join(out, 'source-switcher.png'), animations: 'disabled' });
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitem', { name: /商品图库/ })).toBeHidden();
     await checkLiveThemes(scroll);
     await checkVersions();
     await checkTheme();
@@ -460,15 +593,17 @@ async function run() {
     await page.goto(new URL('apps', root).href);
     await card.waitFor();
     await manage('update');
-    assert.equal(await active(), '0.1.7');
+    assert.equal(await active(), latestVersion);
     await manage('disable');
     assert.equal((await listApps()).installed[0].enabled, false);
+    await expect(card.getByRole('button', { name: 'New Connection' })).toHaveCount(0);
     await manage('enable');
     await manage('uninstall');
     assert.equal((await listApps()).installed.length, 0);
     assert.deepEqual((await listApps()).connections[0], connection);
-    await manage('install');
-    assert.equal(await active(), '0.1.7');
+    await card.getByRole('button', { name: 'Install', exact: true }).waitFor();
+    await reinstallFromForm(entry.id);
+    assert.equal(await active(), latestVersion);
     await page.goto(target);
     await checkGallery(scroll);
     console.log('Update, rollback, disable, reinstall, composed mode and preserved connection passed');
@@ -480,7 +615,8 @@ async function run() {
     await checkGallery(scroll);
     await checkTheme(true);
     assert.deepEqual((await listApps()).connections, [connection]);
-    assert.equal(await active(), '0.1.7');
+    assert.equal(await active(), latestVersion);
+    await checkStudioLogo(sourceButton('商品图库'));
     // The second fixture has the same table names with distinct rows. Switching must not carry A's gallery, selection or URL.
     await app.evaluate(({ dialog }, directory) => {
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });

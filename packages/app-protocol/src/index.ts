@@ -150,10 +150,10 @@ export interface AppDriver {
     open(config: { directory: string }, signal: AbortSignal): MaybeAsync<DriverConnection>;
 }
 
-export type InstalledApp = { manifest: Manifest; enabled: boolean; lastGoodVersion?: string };
+export type InstalledApp = { manifest: Manifest; icon?: string; enabled: boolean; lastGoodVersion?: string };
 export type PluginConnection = { id: string; appId: string; driverId: string; appName: string; name: string; configVersion: number };
 export type AppSnapshot = { installed: InstalledApp[]; connections: PluginConnection[]; platform: string; arch: string };
-export type AppSession = Features & { sessionId: string; connection: PluginConnection; manifest: Manifest; origin: string };
+export type AppSession = Features & { sessionId: string; connection: PluginConnection; manifest: Manifest; icon?: string; origin: string };
 export type ViewState = Record<string, unknown>;
 export type AppAction = 'install' | 'update' | 'rollback' | 'disable' | 'enable' | 'uninstall' | 'cancel';
 export type AppEvent = { type: 'changed' } | { type: 'progress'; appId: string; received: number; total: number } | { type: 'closed'; sessionId: string; reason: string };
