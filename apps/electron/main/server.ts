@@ -255,6 +255,12 @@ export function createStandaloneServerManager({ isDev, userDataPath, databasePat
     return {
         getAppUrl,
         getRuntimeSecret: () => {
+            // In development the separately started Next server has no Local Runtime state file.
+            if (isDev && process.env.DORY_LOCAL_RUNTIME_SECRET) {
+                const url = cachedServerUrl && URL.parse(cachedServerUrl);
+                if (!url || !['http:', 'https:'].includes(url.protocol) || !['localhost', '127.0.0.1'].includes(url.hostname)) return undefined;
+                return process.env.DORY_LOCAL_RUNTIME_SECRET;
+            }
             const state = readLocalRuntimeState(userDataPath, logWarn);
             return state?.baseUrl === cachedServerUrl ? state?.secret : undefined;
         },
