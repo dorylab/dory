@@ -19,6 +19,7 @@ const release = catalogEntrySchema.parse({
     description: '',
     changelog: '',
     sha256: '0'.repeat(64),
+    contentSha256: '1'.repeat(64),
     size: 123,
     url: 'https://example.org/release.doryapp',
 });

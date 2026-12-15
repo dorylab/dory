@@ -1,0 +1,88 @@
+# Dory Desktop apps
+
+Host API 1 supports reviewed native apps on macOS arm64. The renderer and the self-hosted web product share the same Next application. Web, Docker and Headless have no native bridge. The host never installs npm dependencies for an app. Each app ships a static export, its CommonJS driver and all runtime dependencies.
+
+## Try an app
+
+1. Open **App Center**, review the publisher, version, platform and native code notice, then install.
+2. Choose **New Connection** on the app card or select the installed driver in the existing connection dialog. Pick an existing local directory. Test it and save.
+3. Open the connection to enter its default view. The host retains the connection switcher and recovery controls. **Open in Explorer** uses the same read-only data and schema APIs. Return using the app link in Explorer.
+4. In **Installed**, update, roll back, disable or uninstall. Reinstalling the same app with the same driver ID restores the connection. If the directory moved, use the connection card menu to select its replacement. Deleting a connection removes the local reference and view state.
+
+Desktop stores app metadata under `userData/data/apps/profiles/<user hash>`, with separate `registry.json`, `staging` and `installed/<app>/<version>` paths. Connections and view state live under `connections/<user hash>/<organization hash>.json` below the apps directory. The main process keeps directory paths in this owner-only file. Do not export it with app packages. Local storage is independent of the PGlite and Postgres connection tables.
+
+## Author an app
+
+Use the versioned [manifest and driver types](../../packages/app-protocol/src/index.ts), [browser SDK](../../packages/app-sdk/src/index.ts) and [two memory manifests](../../tests/fixtures/apps/memory). The driver exports an `AppDriver`. One utility process serves the active sessions for each app version. A full workspace supplies its own secondary navigation. For composed mode, the host displays the ordered views. Each local view and the entry page must have an exported `index.html` and complete the handshake even without data access.
+
+```ts
+import { createDoryApp } from '@dory/app-sdk';
+
+const app = await createDoryApp();
+await app.ready();
+const context = await app.getContext();
+const tables = await app.catalog.listTables();
+const table = tables.find(name => name === context.state.table) ?? tables[0];
+if (table) {
+    const columns = await app.catalog.describeTable(table);
+    const page = await app.data.scan({ table, columns: columns.slice(0, 3).map(column => column.name) });
+    await app.workspace.saveViewState({ table, nextOffset: page.nextOffset });
+}
+```
+
+Use `app.onThemeChange` to subscribe. Dispose of the SDK instance on unmount. Pass an abort signal to cancel a request. Store up to 16 KiB of JSON per view. A scan defaults to 50 rows with a limit of 200 rows and 4 MiB per message. Use projected columns and the returned `nextOffset` since a page may end early. The v1 bridge transports structured-clone records. Large media should be read on demand.
+
+The parent checks the frame, per-session origin and message schema. The main process resolves the authenticated desktop organization and permissions with its local Next service on each operation. Only negotiated read capabilities and declared methods are callable. SQL Console is limited to built-in SQL connections. The composed SQL fixture binds to the real DuckDB demo for acceptance. Native code runs with local OS privileges in a separate process. Review every driver and dependency before signing.
+
+## Publish a reviewed catalog
+
+The macOS build consumes the public Ed25519 SPKI PEM in `DORY_APP_CATALOG_PUBLIC_KEY` and the HTTPS URL in `DORY_APP_CATALOG_URL`. Configure these as GitHub Actions variables in the appropriate distribution environment. The URL defaults to `https://github.com/dorylab/dory-apps/releases/latest/download/catalog.json`. Without a key, the build disables catalog installation. Changing the trusted key requires a new host build. Keep private keys outside Dory.
+
+1. Build the app in its own repository. Stage `dory.manifest.json`, `frontend/out`, `driver` and optional `assets`. Use a gzip tar archive with the `.doryapp` extension and only regular files and directories. Never include links or installer scripts.
+2. Create a catalog entry matching the manifest, host API, platform and architecture. Bind the compressed size and SHA-256. Compute `contentSha256` over UTF-8 lines, sorted by relative POSIX file path using JavaScript string order. Each line is `JSON.stringify([path, lowercaseFileSha256]) + '\n'`. Omit directories. The host rechecks these bytes during recovery, re-enable and rollback.
+3. Publish the immutable archive and screenshot to their reviewed release URLs. Merge the entry into the complete catalog. Increase the positive integer revision and sign the exact catalog bytes using Ed25519. Distribute `catalog.json` and the detached base64 `catalog.json.sig` together. Preserve other publishers' entries and prior assets.
+4. An update stages a second version and verifies the driver handshake, static assets and SDK readiness of every page before activation. Failures leave the previous version active. The Installed list and existing connections work without the online catalog.
+
+## Run acceptance
+
+See the [signed compatibility probe](native-probe.md) for the initial platform check. Use Node 24 and an isolated worktree. In a separate Studio checkout, follow its README for dependency installation, generate fresh A/B fixtures and build the frontend. Create test releases from that same export.
+
+```sh
+export STUDIO=/path/to/lancedb-studio
+(
+    cd "$STUDIO"
+    npm run fixtures
+    npm run build
+    npm run pack:app -- --version 0.1.3
+    npm run pack:app -- --version 0.1.4
+    npm run pack:app -- --version 0.1.5 --mode composed
+)
+yarn install --immutable
+DORY_CONTRACT_APP="$STUDIO" yarn workspace @dory/app-protocol test
+yarn workspace @dory/app-sdk test
+node --import tsx --test scripts/acceptance/app-{manager,storage}.test.mjs
+(cd apps/web && yarn tsx --test scripts/tests/{app-catalog,app-navigation,desktop-auth-proxy-signout}.test.ts)
+yarn workspace web run typecheck
+yarn workspace web run lint
+NEXT_PUBLIC_DORY_INSTANT_NAVIGATION=true yarn test:e2e tests/e2e/{app-platform,workspace-navigation,local-database-creation,instant-navigation}.spec.ts --project=chromium --workers=1
+```
+
+For signed tests, select an authorized macOS Developer ID Application identity. The test key generator writes a fresh pair under ignored `.tmp` and refuses to overwrite an existing pair. Use only this disposable host for the tests. Never distribute a build that trusts the test key.
+
+```sh
+export DORY_RUNTIME=desktop NEXT_PUBLIC_DORY_RUNTIME=desktop DB_TYPE=pglite DORY_BUILD_ARCH=arm64
+node scripts/acceptance/app-test-key.mjs
+yarn electron:standalone
+DORY_APP_CATALOG_PUBLIC_KEY="$(cat .tmp/p0-ed25519.pub)" yarn electron:compile
+node_modules/.bin/electron scripts/acceptance/app-runtime-smoke.mjs "$STUDIO"
+node_modules/.bin/electron scripts/acceptance/app-health-smoke.mjs "$STUDIO"
+SKIP_NOTARIZE=1 yarn workspace dory exec electron-builder --config electron-builder.mjs -c.forceCodeSigning=true --mac --arm64 --dir --publish never
+node scripts/acceptance/app-workspace-smoke.mjs "$STUDIO" apps/electron/dist/mac-arm64/Dory.app
+node scripts/acceptance/app-composed-sql.mjs apps/electron/dist/mac-arm64/Dory.app
+```
+
+Append `--preview` to the workspace smoke command to pause in the gallery. Press Enter in the terminal to resume or quit the app to finish the preview. This mode uses fixture A and deletes its temporary profile on exit.
+
+The workspace harness uses a unique desktop profile, an ephemeral signed HTTPS catalog fixture and a controlled directory selection. It exercises the actual UI, authorization, installer, SDK, native driver and database. It checks the executable and app.asar fingerprint, strict code signature and fixture file hashes across an update and restart. Screenshots go to `.tmp/workspace-test`. Guest sign-in may require network access. This harness does not exercise public release hosting or notarization.
+
+The [CI workflow](../../.github/workflows/app-platform.yml) runs the memory contracts on pull requests. Its manual signed job requires the beta signing credentials and `DORY_STUDIO_TEST_REVISION` set to the reviewed 40-character commit of the independent Studio repository. It signs the test host before checking out external code and publishes no artifacts.

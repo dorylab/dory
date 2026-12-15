@@ -1,5 +1,6 @@
 'use client';
 
+import { Fragment } from 'react';
 import Link from 'next/link';
 
 import type { BreadcrumbItem as ExplorerBreadcrumbItem } from '@/lib/explorer/types';
@@ -18,12 +19,14 @@ export function ExplorerBreadcrumb({ items }: ExplorerBreadcrumbProps) {
         <Breadcrumb>
             <BreadcrumbList>
                 {items.map((item, index) => (
-                    <BreadcrumbItem key={`${item.label}-${item.href}`}>
-                        <BreadcrumbLink asChild>
-                            <Link href={item.href}>{item.label}</Link>
-                        </BreadcrumbLink>
+                    <Fragment key={`${item.label}-${item.href}`}>
+                        <BreadcrumbItem>
+                            <BreadcrumbLink asChild>
+                                <Link href={item.href}>{item.label}</Link>
+                            </BreadcrumbLink>
+                        </BreadcrumbItem>
                         {index < items.length - 1 ? <BreadcrumbSeparator /> : null}
-                    </BreadcrumbItem>
+                    </Fragment>
                 ))}
             </BreadcrumbList>
         </Breadcrumb>

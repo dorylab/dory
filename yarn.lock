@@ -14057,6 +14057,7 @@ __metadata:
   dependencies:
     "@dory/app-protocol": "npm:0.1.0"
     "@dory/database": "npm:0.1.0"
+    "@dory/drivers": "npm:0.1.0"
     "@electron/notarize": "npm:^3.1.1"
     "@types/node": "npm:^25.5.2"
     dotenv: "npm:^17.4.1"

@@ -1,0 +1,21 @@
+import { expect } from '@playwright/test';
+import { test } from './fixtures';
+import en from '../../packages/i18n/src/locales/en.json';
+
+test('self-hosted workspaces expose no desktop catalog or native driver access', async ({ page, context, baseURL }) => {
+    await context.addCookies([{ name: 'locale', value: 'en', url: baseURL! }]);
+    await page.goto('/');
+    await page.waitForURL(/\/[^/]+\/connections$/);
+    await expect(page.getByRole('heading', { level: 1, name: en.Connections.title })).toBeVisible();
+    const organization = new URL(page.url()).pathname.split('/')[1];
+    const url = '/' + organization;
+    await expect(page.locator('a[href="' + url + '/apps"]')).toHaveCount(0);
+    expect(await page.evaluate(() => 'doryApps' in window)).toBe(false);
+    const contextResponse = await page.request.get('/api/desktop/app-context', { headers: { 'x-dory-runtime-secret': 'untrusted' } });
+    expect(contextResponse.status()).toBe(404);
+    for (const path of ['/app_untrusted/sql-console', '/app_untrusted/explorer']) {
+        await page.goto(url + path);
+        await expect(page.getByText(en.OrganizationSettings.Management.Features.Unavailable, { exact: true })).toBeVisible();
+        await expect(page.locator('iframe[src^="dory-app:"], .monaco-editor, [data-testid="plugin-explorer"]')).toHaveCount(0);
+    }
+});

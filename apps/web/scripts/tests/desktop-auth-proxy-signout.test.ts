@@ -19,7 +19,7 @@ process.env.DORY_RUNTIME = 'desktop';
 process.env.DORY_DESKTOP_USER_DATA_PATH = userDataPath;
 process.env.DORY_CLOUD_API_URL = 'https://app.getdory.dev/api';
 
-const [{ proxyAuthRequest }, { DORY_DESKTOP_PROTOCOL_HEADER }, { readDesktopAuthSnapshot, writeDesktopAuthSnapshot }] = await Promise.all([
+const [{ proxyAuthRequest, createAuthProxyHeaders }, { DORY_DESKTOP_PROTOCOL_HEADER }, { readDesktopAuthSnapshot, writeDesktopAuthSnapshot }] = await Promise.all([
     import('../../lib/auth/auth-proxy.desktop'),
     import('../../lib/auth/desktop-protocol'),
     import('../../lib/auth/desktop-auth-snapshot'),
@@ -115,4 +115,12 @@ test('desktop auth proxy forwards the resolved desktop protocol to cloud auth ro
             process.env.DORY_PROTOCOL_SCHEME = previousProtocol;
         }
     }
+});
+
+test('local runtime credentials never enter forwarded cloud requests', () => {
+    const local = new Headers({ 'X-Dory-Runtime-Secret': 'local-only', cookie: 'session=example' });
+    const forwarded = createAuthProxyHeaders(local, 'https://example.org/api');
+    assert.equal(forwarded.has('x-dory-runtime-secret'), false);
+    assert.equal(forwarded.get('cookie'), 'session=example');
+    assert.equal(local.has('x-dory-runtime-secret'), true);
 });

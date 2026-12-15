@@ -1,0 +1,18 @@
+{
+    "schemaVersion": 1,
+    "hostApi": 1,
+    "id": "dory.composed-sql-fixture",
+    "name": "Demo browser",
+    "publisher": "dorylab",
+    "version": "0.1.0",
+    "ui": { "root": "frontend/out", "entry": "/" },
+    "workspace": {
+        "mode": "composed",
+        "defaultView": "overview",
+        "views": [
+            { "id": "overview", "title": "Overview", "path": "/" },
+            { "id": "inspect", "builtin": "dory.explorer" },
+            { "id": "query", "builtin": "dory.sql-console" }
+        ]
+    }
+}

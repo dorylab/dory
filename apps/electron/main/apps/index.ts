@@ -74,7 +74,7 @@ export function registerApps(host: Host) {
         void drivers.stop();
     });
     session.defaultSession.cookies.on('changed', (_event, cookie, _cause, removed) => {
-        if (removed && cookie.name.endsWith('better-auth.session_token')) reset();
+        if (removed && (cookie.name.endsWith('better-auth.session_token') || cookie.name === 'dory.desktop_session_token')) reset();
     });
     const timer = setInterval(() => {
         for (const [id, item] of sessions) if (item.expires <= Date.now()) void close(id, 'SESSION_CLOSED');
@@ -112,6 +112,7 @@ export function registerApps(host: Host) {
     async function authorize(event: IpcMainInvokeEvent) {
         const frame = event.senderFrame;
         ensure(frame && frame === event.sender.mainFrame && event.sender === host.window()?.webContents);
+        const epoch = generation;
         const origin = new URL(await host.url()).origin;
         const page = new URL(frame!.url);
         ensure(page.origin === origin && ['localhost', '127.0.0.1'].includes(page.hostname));
@@ -131,7 +132,14 @@ export function registerApps(host: Host) {
         const access = (await response.json()) as Scope;
         const org = decodeURIComponent(page.pathname.split('/')[1] ?? '');
         ensure(access.userId && access.organizationId && (org === access.organizationId || org === access.slug));
-        ensure(event.senderFrame === event.sender.mainFrame && event.sender.getURL() === page.href, 'SESSION_CLOSED');
+        const current = new URL(event.sender.getURL());
+        ensure(
+            (epoch === generation || activeKey === contextKey(access)) &&
+                event.senderFrame === event.sender.mainFrame &&
+                current.origin === page.origin &&
+                current.pathname === page.pathname,
+            'SESSION_CLOSED',
+        );
         if (activeKey !== contextKey(access)) {
             reset();
             activeKey = contextKey(access);

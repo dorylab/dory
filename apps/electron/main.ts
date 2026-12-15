@@ -276,6 +276,15 @@ async function launch(workspacePath?: string | null) {
           log,
         });
         const contents = getMainWindow()?.webContents;
+        let routeScope = '';
+        const scopeFor = (url: string) => new URL(url).pathname.split('/').slice(0, 3).join('/');
+        contents?.on('did-navigate', (_event, url) => { routeScope = scopeFor(url); });
+        contents?.on('did-navigate-in-page', (_event, url, mainFrame) => {
+          if (!mainFrame) return;
+          const next = scopeFor(url);
+          if (next !== routeScope) resetApps?.();
+          routeScope = next;
+        });
         contents?.once('destroyed', () => resetApps?.());
         contents?.on('render-process-gone', () => resetApps?.());
         contents?.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {

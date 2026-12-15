@@ -17,19 +17,4 @@ export type ConnectionParameterDialect =
 
 export type ConnectionDriverCtor = DriverCtor;
 
-export function isConnectionDriverType(value: unknown): value is ConnectionDriverType {
-    return (
-        value === 'clickhouse' ||
-        value === 'cloudflare-d1' ||
-        value === 'duckdb' ||
-        value === 'mariadb' ||
-        value === 'mysql' ||
-        value === 'neon' ||
-        value === 'oracle' ||
-        value === 'postgres' ||
-        value === 'sqlite' ||
-        value === 'snowflake' ||
-        value === 'supabase' ||
-        value === 'sqlserver'
-    );
-}
+export { isConnectionDriverType } from './driver-types';
