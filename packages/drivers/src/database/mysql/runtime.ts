@@ -1,3 +1,4 @@
+import { defaultMysqlPort } from '@dory/drivers/types';
 import { createPool, type FieldPacket, type Pool, type PoolConnection, type PoolOptions, type ResultSetHeader, type SslOptions } from 'mysql2/promise';
 import { DEFAULT_MAX_RESULT_ROWS } from '@dory/drivers/types';
 import { enforceSelectLimit } from '@dory/drivers/core';
@@ -68,7 +69,7 @@ function parseHostInput(host: string, fallbackPort?: number | string): ParsedHos
 
     const parseWithScheme = (scheme: string) => {
         const url = new URL(hasProtocol ? trimmedHost : `${scheme}://${trimmedHost}`);
-        if (!/^(mysql|mariadb)s?:$/i.test(url.protocol)) {
+        if (!/^(mysql2?|mysqls|mariadbs?|doris|starrocks):$/i.test(url.protocol)) {
             throw new Error('unsupported protocol');
         }
 
@@ -131,7 +132,7 @@ export function buildMySqlPoolConfig(config: BaseConfig, databaseOverride?: stri
 
     return {
         host: connectionOverride?.host ?? hostConfig.host,
-        port: connectionOverride?.port ?? hostConfig.port ?? 3306,
+        port: connectionOverride?.port ?? hostConfig.port ?? defaultMysqlPort(config.type),
         user: config.username ?? hostConfig.user,
         password: config.password ?? hostConfig.password,
         database: databaseOverride ?? config.database ?? hostConfig.database,
@@ -239,7 +240,7 @@ export function parseMysqlTableReference(table: string): { database?: string; ta
 
 export function resolveMysqlPort(config: BaseConfig): number {
     const hostConfig = parseHostInput(config.host, config.port);
-    return hostConfig.port ?? 3306;
+    return hostConfig.port ?? defaultMysqlPort(config.type);
 }
 
 export function createMySqlPool(config: BaseConfig, databaseOverride?: string, connectionOverride?: MySqlConnectionOverride): Pool {

@@ -2,6 +2,7 @@ export type ConnectionType =
     | 'clickhouse'
     | 'cloudflare-d1'
     | 'doris'
+    | 'starrocks'
     | 'duckdb'
     | 'mariadb'
     | 'mysql'
