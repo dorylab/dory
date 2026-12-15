@@ -337,6 +337,7 @@ async function installFromStore({ id, version }) {
     await page.screenshot({ path: path.join(out, 'catalog.png'), animations: 'disabled' });
     await open();
     await checkStudioLogo(detail);
+    await expect(detail.getByRole('button', { name: 'Install', exact: true })).toHaveText('Install');
     await expect(shots.getByTestId(/^app-screenshot-/)).toHaveCount(4);
     const first = shots.getByTestId('app-screenshot-0');
     await first.locator('img').evaluate(image => image.decode());
@@ -365,9 +366,24 @@ async function installFromStore({ id, version }) {
     await expect(preview).toBeHidden();
     await back();
 
-    await card.getByRole('button', { name: 'Install', exact: true }).press('Enter');
+    const install = card.getByRole('button', { name: 'Install', exact: true });
+    const hint = page.getByRole('tooltip', { name: 'Install', exact: true });
+    await expect(install).toHaveText('');
+    await expect(install.locator('svg')).toBeVisible();
+    await card.getByTestId('app-details-' + id).press('Tab');
+    await expect(install).toBeFocused();
+    await expect(hint).toBeVisible();
+    await page.keyboard.press('Shift+Tab');
+    await expect(hint).toBeHidden();
+    await install.hover();
+    await expect(hint).toBeVisible();
+    await page.screenshot({ path: path.join(out, 'catalog-install-hover.png'), animations: 'disabled' });
+    await install.click();
     await expect(card.getByRole('alert')).toBeVisible({ timeout: 30000 });
-    await card.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(detail).toBeHidden();
+    const retry = card.getByRole('button', { name: 'Retry', exact: true });
+    await expect(retry).toHaveText('Retry');
+    await retry.press('Enter');
     await expect(progress).toHaveAttribute('data-phase', 'downloading', { timeout: 30000 });
     await expect.poll(() => page.evaluate(async () => (await window.doryApps.list()).jobs?.[0]?.received), { timeout: 30000 }).toBeGreaterThan(0);
     await open();

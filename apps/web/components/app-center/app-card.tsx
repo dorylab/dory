@@ -26,6 +26,7 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 import { Card } from '@/registry/new-york-v4/ui/card';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Progress } from '@/registry/new-york-v4/ui/progress';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
 import type { AppAction, AppJob, AppSnapshot } from '@dory/app-protocol';
 
 type ConfirmAction = 'update' | 'rollback' | 'disable' | 'uninstall';
@@ -39,6 +40,37 @@ type AppProps = {
     error: unknown;
     run: (action: AppAction) => void;
 };
+
+function InstallButton({ compact, retry, onInstall }: { compact: boolean; retry: boolean; onInstall: () => void }) {
+    const t = useTranslations('AppCenter');
+    const label = t(retry ? 'retry' : 'install');
+    if (!compact || retry) {
+        return (
+            <Button type="button" variant={compact ? 'outline' : 'default'} size={compact ? 'xs' : 'sm'} onClick={onInstall}>
+                <Download />
+                {label}
+            </Button>
+        );
+    }
+
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    className="size-7 text-muted-foreground hover:text-primary focus-visible:text-primary"
+                    aria-label={label}
+                    onClick={onInstall}
+                >
+                    <Download className="size-4" strokeWidth={1.75} />
+                </Button>
+            </TooltipTrigger>
+            <TooltipContent sideOffset={4}>{label}</TooltipContent>
+        </Tooltip>
+    );
+}
 
 function Installation({ job, cancel }: { job: AppJob; cancel?: () => void }) {
     const t = useTranslations('AppCenter');
@@ -124,13 +156,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
             ) : pending ? (
                 <LoaderCircle className="size-4 animate-spin" aria-label={t('working')} />
             ) : !installed ? (
-                compatible &&
-                canManage && (
-                    <Button type="button" size="sm" onClick={() => run('install')}>
-                        <Download />
-                        {t(retry ? 'retry' : 'install')}
-                    </Button>
-                )
+                compatible && canManage && <InstallButton compact={Boolean(showDetails)} retry={retry} onInstall={() => run('install')} />
             ) : (
                 <>
                     {update && canManage && (
