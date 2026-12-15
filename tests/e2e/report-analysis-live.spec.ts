@@ -113,13 +113,21 @@ test('real report analysis edits, runs, applies, refreshes and saves an immutabl
     });
     const ref = fixture.reference;
     await page.goto(`/${organization}/reports/${ref.documentId}`);
-    await page.getByRole('button', { name: 'View source and data', exact: true }).first().click();
+    await page.getByRole('link', { name: 'View evidence · 1', exact: true }).first().click();
     const evidenceDialog = page.getByTestId('report-evidence-panel');
+    await evidenceDialog.getByRole('button', { name: /Customer count for the same source/ }).click();
     await expect(evidenceDialog.getByText('1 row · Complete result', { exact: true })).toBeVisible();
     await expect(evidenceDialog.getByRole('button', { name: /Full result/ })).toHaveCount(0);
-    await expect(evidenceDialog.getByRole('link', { name: 'Edit SQL', exact: true })).toHaveAttribute('href', /componentId=metric/);
-    await evidenceDialog.getByRole('link', { name: 'Edit SQL', exact: true }).click();
-    await expect(page).toHaveURL(/componentId=metric/);
+    await expect(evidenceDialog.getByRole('link', { name: 'Edit SQL', exact: true })).toHaveAttribute('href', /groupId=one/);
+    await page.keyboard.press('Escape');
+    await expect(evidenceDialog).toBeHidden();
+    const metric = page.locator('[id="visual:metric"]');
+    await metric.hover();
+    await metric.getByRole('button', { name: 'Open SQL workspace', exact: true }).click();
+    await expect(page).toHaveURL(/componentId=metric/, { timeout: 30_000 });
+    await expect(page.getByTestId('report-updates')).toBeVisible();
+    // The report opens the live run. The versioned artifact URL opens the snapshot editor.
+    await page.goto(`/${organization}/reports/${ref.documentId}/workspace/${ref.artifactId}?revision=${ref.revision}&snapshot=${ref.snapshotId}&componentId=metric`);
     const workspace = page.getByTestId('report-workspace');
     await expect(workspace).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Report snapshot', exact: true })).toBeVisible();
@@ -140,54 +148,46 @@ test('real report analysis edits, runs, applies, refreshes and saves an immutabl
     await page.evaluate(() => window.__DORY_E2E_MONACO__!.setValue('SELECT COUNT(*) AS count FROM customers WHERE active = 1'));
     await page.getByRole('button', { name: 'Run', exact: true }).click();
     await expect(page.getByTestId('report-workspace-result').getByText('2', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Apply to report', exact: true }).click();
-    await expect(page.getByRole('dialog').getByText('Customer count', { exact: true })).toBeVisible();
-    await expect(page.getByRole('dialog', { name: 'Apply to report', exact: true }).getByRole('combobox', { name: 'Select a report target' })).toContainText('Customer count');
-    await page.getByRole('dialog').getByRole('button', { name: 'Apply to report', exact: true }).click();
-    await expect(page.getByRole('tab', { name: 'Applied to draft', exact: true })).toBeVisible();
+    const canvas = page.getByTestId('report-canvas');
+    const place = page.getByRole('button', { name: 'Place in report', exact: true });
+    const update = page.getByRole('button', { name: 'Update report', exact: true });
+    const table = canvas.locator('[data-canvas-block="table"]');
+    await expect(update).toBeDisabled();
+    await place.click();
+    await table.getByRole('button', { name: 'Update this table', exact: true }).click();
+    const confirmation = page.getByRole('dialog').last();
+    await expect(confirmation).toContainText('Customer total');
+    await confirmation.getByRole('button', { name: 'Update this table', exact: true }).click();
+    await expect(table.getByText('2', { exact: true })).toBeVisible();
+    await expect(canvas.locator('[data-canvas-block="metric"]')).toContainText('3');
     await expect(page.getByText('Missing report snapshot.', { exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Save new version', exact: true })).toBeDisabled();
     await page.getByRole('button', { name: 'Duplicate query', exact: true }).click();
-    const copy = page.getByRole('tab', { name: 'Customer count (copy)' });
+    const copy = page.getByRole('tab', { name: fixture.countTitle + ' (copy)' });
     await expect(copy).toHaveAttribute('aria-selected', 'true');
-    await page.getByRole('combobox', { name: 'Move component to this query', exact: true }).click();
-    await page.getByRole('option', { name: 'Customer total', exact: true }).click();
-    await expect(page.getByText('Draft saved', { exact: true })).toBeVisible();
     await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getValue())).toContain('WHERE active');
-    await page.evaluate(() => window.__DORY_E2E_MONACO__!.setValue('SELECT 4 AS count'));
-    await page.getByRole('button', { name: 'Run', exact: true }).click();
-    await expect(page.getByTestId('report-workspace-result').getByText('4', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Apply to report', exact: true }).click();
-    await expect(page.getByRole('dialog').getByRole('button', { name: 'Apply to report', exact: true })).toBeDisabled();
-    await page.getByRole('dialog', { name: 'Apply to report', exact: true }).getByRole('combobox', { name: 'Select a report target' }).click();
-    await page.getByRole('option', { name: 'Customer total', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Apply to report', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: 'Apply to report', exact: true })).toHaveCount(0);
-    await page.evaluate(() => window.__DORY_E2E_MONACO__!.setValue('SELECT 5 AS count'));
-    await page.getByRole('button', { name: 'Run', exact: true }).click();
-    await expect(page.getByTestId('report-workspace-result').getByText('5', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Apply to report', exact: true }).click();
-    await page.getByRole('dialog', { name: 'Apply to report', exact: true }).getByRole('combobox', { name: 'Select a report target' }).click();
-    await page.getByRole('option', { name: 'There are three customers.', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Apply to report', exact: true }).click();
-    await copy.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Close', exact: true }).click();
-    await expect(copy).toHaveCount(0);
-    await page.getByRole('tab', { name: 'Queries', exact: true }).click();
-    await page.getByRole('button', { name: 'Customer count (copy) · hidden', exact: true }).click();
-    await expect(copy).toHaveAttribute('aria-selected', 'true');
-    await page.getByRole('button', { name: 'I have reviewed the text', exact: true }).click();
+    // Place two independent runs of the same query. Re-running must not rewrite earlier snapshots.
+    for (const value of [4, 5]) {
+        await page.evaluate(value => window.__DORY_E2E_MONACO__!.setValue('SELECT ' + value + ' AS count'), value);
+        await page.getByRole('button', { name: 'Run', exact: true }).click();
+        await expect(page.getByTestId('report-workspace-result').getByText(String(value), { exact: true })).toBeVisible();
+        await place.click();
+        await canvas.getByRole('button', { name: 'Insert here', exact: true }).last().click();
+        await expect(canvas.getByRole('article').last()).toContainText(String(value));
+    }
     await expect(page.getByText('Draft saved', { exact: true })).toBeVisible();
     await page.reload();
-    await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getValue())).toContain('WHERE active');
-    await expect(page.getByRole('tab', { name: 'Applied to draft', exact: true })).toBeVisible();
+    await expect(table.getByText('2', { exact: true })).toBeVisible();
+    await expect(canvas.getByRole('article').last()).toContainText('5');
     expect(executed).toBe(3);
     await page.screenshot({ path: testInfo.outputPath('report-analysis-workspace.png'), fullPage: true });
-    await page.getByRole('button', { name: 'Save new version', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: 'Save new version', exact: true }).getByText(/result not applied/)).toHaveCount(0);
-    await page.getByRole('dialog').getByRole('button', { name: 'Save new version', exact: true }).click();
-    await expect(page).toHaveURL(/publication=/);
-    await expect(page.getByTestId('work-report')).toBeVisible();
+    await update.click();
+    const review = page.getByRole('dialog').last();
+    const save = review.getByRole('button', { name: 'Update report', exact: true });
+    await expect(save).toBeDisabled();
+    await review.getByRole('checkbox', { name: /I have checked/ }).check();
+    await save.click();
+    await expect(page.getByRole('checkbox', { name: /I have checked/ })).toBeHidden();
+    await expect(page.getByRole('button', { name: '0 changes', exact: true })).toBeVisible();
     const versions = await page.evaluate(
         async ({ organization, ref }) => {
             const action = async (input: unknown) => {
@@ -205,9 +205,11 @@ test('real report analysis edits, runs, applies, refreshes and saves an immutabl
     expect(versions.old.content.evidence.find((e: { artifactId: string }) => e.artifactId === ref.artifactId).rows[0].count).toBe('3');
     expect(versions.latest.content.evidence.some((e: { rows: { count: number }[] }) => e.rows.length === 1 && Number(e.rows[0].count) === 2)).toBe(true);
     expect(versions.latest.content.body).toContain('There are three customers.');
-    const conclusionResult = versions.latest.content.evidenceGroups[0].references[0].artifactId;
-    expect(conclusionResult).not.toBe(ref.artifactId);
-    expect(Number(versions.latest.content.evidence.find((e: { artifactId: string }) => e.artifactId === conclusionResult).rows[0].count)).toBe(5);
+    expect(versions.latest.revision).toBeGreaterThan(ref.revision);
+    for (const value of [4, 5]) {
+        expect(versions.latest.content.evidence.some((e: { rows: { count: number }[] }) => e.rows.length === 1 && Number(e.rows[0].count) === value)).toBe(true);
+    }
+    expect(versions.latest.content.evidenceGroups[0].references[0].artifactId).toBe(ref.artifactId);
     expect(versions.latest.content.evidenceGroups[1].references[0].artifactId).toBe(ref.artifactId);
     expect(versions.old.content.evidenceGroups[0].references[0].artifactId).toBe(ref.artifactId);
     expect(versions.latest.content.visuals.find((v: { id: string }) => v.id === 'metric').evidenceId).not.toBe(
@@ -216,11 +218,7 @@ test('real report analysis edits, runs, applies, refreshes and saves an immutabl
     expect(versions.latest.content.workspaceOrigin.baseRevision).toBe(ref.revision);
     await page.screenshot({ path: testInfo.outputPath('saved-analysis-report.png'), fullPage: true });
     await page.goto(`/${organization}/reports/${ref.documentId}/workspace/${ref.artifactId}?revision=${ref.revision}&snapshot=${ref.snapshotId}`);
-    await page.getByRole('tab', { name: 'Current run', exact: true }).click();
-    await page.getByRole('button', { name: 'Apply to report', exact: true }).click();
-    const legacyApply = page.getByRole('dialog', { name: 'Apply to report', exact: true });
-    await expect(legacyApply.getByRole('button', { name: 'Apply to report', exact: true })).toBeDisabled();
-    await legacyApply.getByRole('combobox', { name: 'Select a report target' }).click();
-    await expect(page.getByRole('option', { name: 'Customer count', exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: 'Report snapshot', exact: true }).click();
+    await expect(page.getByTestId('report-workspace-result').getByText('3', { exact: true })).toBeVisible();
     await expectAppHealthy(appErrors);
 });

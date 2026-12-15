@@ -211,6 +211,7 @@ test('keeps one Monaco editor with independent SQL models', async ({ page, appEr
     const firstTab = sqlTabs.first();
 
     await page.getByRole('button', { name: /Add tab/i }).click();
+    await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getModelCount())).toBe(2);
     await setSqlEditorValue(page, 'SELECT 2 AS second_tab');
     await setSqlEditorValue(page, 'SELECT 3 AS second_tab');
     const secondTab = sqlTabs.nth(1);
