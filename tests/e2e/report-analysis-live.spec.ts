@@ -122,10 +122,12 @@ test('real report analysis edits, runs, applies, refreshes and saves an immutabl
     await page.keyboard.press('Escape');
     await expect(evidenceDialog).toBeHidden();
     const metric = page.locator('[id="visual:metric"]');
+    const liveSnapshot = page.waitForResponse(response => new URL(response.url()).pathname === '/api/works/report_' + ref.documentId + '/snapshot', { timeout: 30_000 });
     await metric.hover();
     await metric.getByRole('button', { name: 'Open SQL workspace', exact: true }).click();
     await expect(page).toHaveURL(/componentId=metric/, { timeout: 30_000 });
     await expect(page.getByTestId('report-updates')).toBeVisible();
+    expect(await (await liveSnapshot).json()).toMatchObject({ code: 0, data: { snapshot: expect.any(Object) } });
     // The report opens the live run. The versioned artifact URL opens the snapshot editor.
     await page.goto(`/${organization}/reports/${ref.documentId}/workspace/${ref.artifactId}?revision=${ref.revision}&snapshot=${ref.snapshotId}&componentId=metric`);
     const workspace = page.getByTestId('report-workspace');
