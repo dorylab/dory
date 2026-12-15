@@ -1,4 +1,6 @@
 // Usage: node scripts/acceptance/app-web-smoke.mjs /path/to/lancedb-studio [/path/to/sample-root]
+// Discover requires dist/release and dist/release-v2 signed with the same test key.
+// DORY_DISCOVER_TEST_PUBLIC_KEY=/path/to/key.pub node scripts/acceptance/app-web-smoke.mjs /path/to/discover --discover
 // Requires local DORY_WEB_TEST_IMAGE and postgres:17-alpine images, Chromium, openssl and Docker Compose.
 // Set DORY_WEB_TEST_BROWSER to chromium (default), firefox or webkit.
 // Each run uses its own Compose project, disposable database and TLS catalog, with no published catalog port.
@@ -20,9 +22,10 @@ const studio = resolve(process.argv[2] || '../lancedb-studio');
 const image = process.env.DORY_WEB_TEST_IMAGE || 'dory-app-center:local-check';
 const architecture = execFileSync('docker', ['image', 'inspect', image, '-f', '{{.Architecture}}'], { encoding: 'utf8' }).trim();
 const arch = architecture === 'amd64' ? 'x64' : architecture;
-const pkg = join(studio, 'dist/artifacts/studio-linux-' + arch);
+const discover = process.argv[3] === '--discover' ? await import('./discover-web.mjs') : null;
+const pkg = join(studio, discover ? 'dist/release' : 'dist/artifacts/studio-linux-' + arch);
 const readJSON = async name => JSON.parse(await readFile(join(pkg, name), 'utf8'));
-const entry = await readJSON('entry.json');
+const entry = discover ? await discover.release(pkg, arch) : await readJSON('entry.json');
 assert.equal(entry.platform, 'linux');
 assert.equal(entry.arch, arch);
 const appId = entry.id;
@@ -45,6 +48,7 @@ const origin = 'http://127.0.0.1:' + port;
 let admin = '';
 let created = false;
 let browser;
+let publishUpdate;
 const compose = (...args) => {
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(COMPOSE_|POSTGRES_|BETTER_AUTH_|TRUSTED_ORIGINS|DS_SECRET_KEY|DORY_)/.test(key)));
     return execFileSync(
@@ -62,21 +66,36 @@ const compose = (...args) => {
 
 async function prepare() {
     await mkdir(catalog);
-    if (process.argv[3]) {
+    if (discover) {
+        await discover.createLogs(datasets);
+    } else if (process.argv[3]) {
         for (const name of ['A', 'B']) await cp(join(resolve(process.argv[3]), name), join(datasets, name), { recursive: true });
     } else {
         execFileSync(process.execPath, ['fixtures/create.cjs', datasets], { cwd: studio });
     }
     const url = 'https://catalog:8443/';
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');
-    const signed = async (name, app) => {
-        const data = Buffer.from(JSON.stringify({ schemaVersion: 1, revision: 1, apps: [app] }));
+    const signed = async (name, app, revision) => {
+        const data = Buffer.from(JSON.stringify({ schemaVersion: 1, revision, apps: [app] }));
         await writeFile(join(catalog, name), data);
         await writeFile(join(catalog, name + '.sig'), sign(null, data, privateKey).toString('base64'));
     };
-    await signed('catalog.json', { ...entry, url: url + 'package.doryapp', screenshot: undefined });
     const icon = await readFile(join(studio, 'assets/icon.png'), 'base64');
-    await signed('catalog-media.json', { id: appId, sha256: entry.sha256, icon, screenshots: [] });
+    const publish = async (directory, item, revision) => {
+        if (discover) await cp(join(directory, new URL(item.url).pathname.split('/').at(-1)), join(catalog, 'package.doryapp'));
+        await signed('catalog.json', { ...item, url: url + 'package.doryapp', screenshot: undefined }, revision);
+        await signed('catalog-media.json', { id: appId, sha256: item.sha256, icon, screenshots: [] }, revision);
+    };
+    await publish(pkg, entry, 1);
+    if (discover) {
+        publishUpdate = async () => {
+            const directory = join(studio, 'dist/release-v2');
+            const update = await discover.release(directory, arch);
+            assert.notEqual(update.version, entry.version);
+            await publish(directory, update, 2);
+            return update.version;
+        };
+    }
     execFileSync(
         'openssl',
         ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'key.pem', '-out', 'cert.pem', '-subj', '/CN=catalog', '-addext', 'subjectAltName=DNS:catalog', '-days', '1'],
@@ -89,7 +108,7 @@ async function prepare() {
         import { createReadStream, readFileSync } from 'node:fs';
         import { createServer } from 'node:https';
         createServer({ key: readFileSync('/catalog/key.pem'), cert: readFileSync('/catalog/cert.pem') }, (req,res) => {
-            if (req.url === '/package.doryapp') return createReadStream('/package.doryapp').pipe(res);
+            if (req.url === '/package.doryapp') return createReadStream('${discover ? '/catalog/package.doryapp' : '/package.doryapp'}').pipe(res);
             if (!/^\\/catalog(-media)?\\.json(\\.sig)?$/.test(req.url)) return res.writeHead(404).end();
             res.end(readFileSync('/catalog' + req.url));
         }).listen(8443);
@@ -135,7 +154,7 @@ async function prepare() {
                     init: true,
                     image,
                     command: ['node', '/catalog/serve.mjs'],
-                    volumes: [catalog + ':/catalog:ro', join(pkg, new URL(entry.url).pathname.split('/').at(-1)) + ':/package.doryapp:ro'],
+                    volumes: [catalog + ':/catalog:ro', ...(discover ? [] : [join(pkg, new URL(entry.url).pathname.split('/').at(-1)) + ':/package.doryapp:ro'])],
                 },
             },
         }),
@@ -268,6 +287,11 @@ async function exercise() {
         .toBe(entry.version);
     assert.ok(acknowledged, 'Expected a real browser SDK readiness probe');
     console.log('Signed server install and sandboxed browser probes passed');
+
+    if (discover) {
+        await discover.exercise({ appId, page, owner, member, request, apps, auth, origin, card, publishUpdate });
+        return;
+    }
 
     const { directories } = await request('/directories', 'admin');
     const { handle } = directories.find(d => d.label === 'A');
