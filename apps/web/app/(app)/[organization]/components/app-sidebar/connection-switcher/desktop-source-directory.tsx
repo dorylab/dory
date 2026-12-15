@@ -1,7 +1,7 @@
 'use client';
 
 import type { ConnectionListItem } from '@dory/shared/types/connections';
-import type { PluginConnection } from '@dory/app-protocol';
+import { isPluginConnection, type PluginConnection } from '@dory/app-protocol';
 import { Blocks, Check, ChevronsUpDown, Grip, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
@@ -23,6 +23,7 @@ import { DatabaseTypeIcon } from '../../../connections/components/database-type-
 type Props = {
     sources: ConnectionListItem[];
     pluginSources: PluginConnection[];
+    pluginStatus: ConnectionListItem['connection']['lastCheckStatus'];
     canOpenPlugin: boolean;
     onChoosePlugin: (connection: PluginConnection) => void;
     sourceId?: string;
@@ -55,6 +56,7 @@ function SourceStatus({ status }: { status: ConnectionListItem['connection']['la
 export function DesktopSourceDirectory({
     sources,
     pluginSources,
+    pluginStatus,
     canOpenPlugin,
     onChoosePlugin,
     sourceId,
@@ -74,7 +76,8 @@ export function DesktopSourceDirectory({
     const { isMobile } = useSidebar();
     const selected = sources.find(item => item.connection.id === sourceId)?.connection;
     const plugin = pluginSources.find(item => item.id === sourceId);
-    const title = plugin?.name || selected?.name || workspace;
+    const pluginRoute = isPluginConnection(sourceId);
+    const title = pluginRoute ? (plugin?.name ?? t(pluginStatus === 'error' ? 'Disconnected' : 'Loading connections')) : selected?.name || workspace;
     return (
         <SidebarMenu>
             <SidebarMenuItem>
@@ -82,9 +85,9 @@ export function DesktopSourceDirectory({
                     <DropdownMenuTrigger asChild>
                         <SidebarMenuButton size="lg" title={title} className="gap-2 data-[state=open]:bg-sidebar-accent">
                             <span className="grid size-8 shrink-0 place-items-center">
-                                {plugin ? <Blocks className="size-5" /> : selected ? <DatabaseTypeIcon type={selected.type} className="max-h-7 max-w-7" /> : <WorkspaceIcon />}
+                                {pluginRoute ? <Blocks className="size-5" /> : selected ? <DatabaseTypeIcon type={selected.type} className="max-h-7 max-w-7" /> : <WorkspaceIcon />}
                             </span>
-                            {selected && <SourceStatus status={selected.lastCheckStatus} />}
+                            {pluginRoute ? <SourceStatus status={pluginStatus} /> : selected && <SourceStatus status={selected.lastCheckStatus} />}
                             <span className="flex-1 truncate font-semibold">{title}</span>
                             <ChevronsUpDown className="ml-auto size-3 shrink-0 text-muted-foreground" />
                         </SidebarMenuButton>

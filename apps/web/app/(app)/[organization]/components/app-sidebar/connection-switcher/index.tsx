@@ -9,6 +9,7 @@ import { useTranslations } from 'next-intl';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import type { ConnectionListItem } from '@dory/shared/types/connections';
+import { usePluginSession } from '@/components/app-workspace/session';
 import { useApps, useOpenAppConnection } from '@/lib/apps/client';
 import { setActiveOrganization } from '@/lib/organization/api';
 import { currentConnectionAtom } from '@/shared/stores/app.store';
@@ -31,6 +32,7 @@ export function ConnectionSwitcher({ user }: { user: User | null }) {
     const canListConnections = Boolean((connectionId || (desktop && open)) && permissions?.connection.read && permissions.workspace.read);
     const connections = useConnections(undefined, canListConnections);
     const apps = useApps();
+    const { session, error: sessionError } = usePluginSession();
     const openApp = useOpenAppConnection();
     const connection = canListConnections && connections.data?.find(item => item.connection.id === connectionId);
     const { mutate: connectRoute, mutateAsync: connectSource } = useConnectConnection();
@@ -96,13 +98,17 @@ export function ConnectionSwitcher({ user }: { user: User | null }) {
     };
     if (desktop) {
         const page = permissions?.sql?.read ? 'sql-console' : permissions?.data?.read ? 'explorer' : permissions?.work?.read ? 'chatbot' : undefined;
+        const plugins = canListConnections ? (apps.data?.connections ?? []) : [];
+        const active = session?.connection;
         return (
             <DesktopSourceDirectory
                 sources={canListConnections ? (connections.data ?? []) : []}
-                pluginSources={canListConnections ? (apps.data?.connections ?? []) : []}
+                pluginSources={active ? [active, ...plugins.filter(plugin => plugin.id !== active.id)] : plugins}
+                pluginStatus={active ? 'ok' : sessionError ? 'error' : 'unknown'}
                 canOpenPlugin={Boolean(permissions?.data.read)}
                 onChoosePlugin={source => {
                     setMenuOpen(false);
+                    if (source.id === active?.id) return;
                     openApp(
                         source,
                         apps.data?.installed.find(item => item.manifest.id === source.appId),
@@ -115,7 +121,10 @@ export function ConnectionSwitcher({ user }: { user: User | null }) {
                 error={access.error ?? connections.error}
                 canCreate={Boolean(permissions?.connection.create)}
                 canOpen={Boolean(current && page)}
-                onOpenChange={setMenuOpen}
+                onOpenChange={next => {
+                    setMenuOpen(next);
+                    if (next && apps.isError) void apps.refetch();
+                }}
                 onWorkspace={() => router.push('/' + encodeURIComponent(organization) + '/connections')}
                 onChoose={(source, identityId) => {
                     if (current && page)

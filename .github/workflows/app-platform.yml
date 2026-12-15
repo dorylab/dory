@@ -6,6 +6,9 @@ on:
             - '.github/workflows/app-platform.yml'
             - 'apps/electron/**'
             - 'apps/web/app/api/desktop/**'
+            - 'apps/web/app/**/components/app-sidebar/**'
+            - 'apps/web/app/**/components/organization-app-shell.tsx'
+            - 'apps/web/scripts/tests/app-*.test.ts'
             - 'apps/web/components/app-*/**'
             - 'apps/web/lib/apps/**'
             - 'packages/app-*/**'
@@ -88,11 +91,12 @@ jobs:
                   npm --prefix driver ci --omit=dev --omit=optional --ignore-scripts
                   npm --prefix frontend ci --ignore-scripts
                   npm test
+                  npm run typecheck
                   npm run fixtures
                   npm run build
-                  npm run pack:app -- --version 0.1.3
-                  npm run pack:app -- --version 0.1.4
-                  npm run pack:app -- --version 0.1.5 --mode composed
+                  npm run pack:app -- --version 0.1.3 --mode full
+                  npm run pack:app -- --version 0.1.4 --mode full
+                  npm run pack:app -- --version 0.1.6
             - name: Run signed desktop acceptance
               run: |
                   export DORY_CONTRACT_APP="$PWD/.tmp/studio"

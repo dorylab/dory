@@ -9,6 +9,11 @@ export function allowsConnectionPath(path: string, connectionId: string | undefi
     return page === 'apps' ? Boolean(view && !extra) : page === 'explorer' && !view;
 }
 
+// Keep the signed manifest intact. Older driver UIs use the SDK context to decide who owns navigation.
+export function workspaceMode(manifest: Manifest) {
+    return manifest.driver ? 'composed' : manifest.workspace.mode;
+}
+
 export function appMenuViews(workspace: Manifest['workspace'], features: Features, sqlAuthorized = false) {
-    return workspace.views.filter(view => (workspace.mode === 'composed' || 'builtin' in view) && canOpenView(view, features, sqlAuthorized));
+    return workspace.views.filter(view => canOpenView(view, features, sqlAuthorized));
 }

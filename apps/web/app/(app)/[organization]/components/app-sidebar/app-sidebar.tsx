@@ -9,13 +9,32 @@ import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenuButto
 import { isDesktopRuntime } from '@dory/shared/runtime';
 import { isPluginConnection } from '@dory/app-protocol';
 import { appMenuViews } from '@/lib/apps/navigation';
-import { useAppEvents, useAppFeatures, useApps } from '@/lib/apps/client';
+import { useAppEvents } from '@/lib/apps/client';
+import { viewTarget } from '@/lib/apps/workspace';
+import { usePluginSession } from '@/components/app-workspace/session';
+import { parseAsString, useQueryState } from 'nuqs';
 import { pageCapability } from '@/lib/organization/feature-navigation';
 import { hasCapability } from '@dory/shared/types/organization';
 import { useOrganizationPermissions } from '../organization-context';
 import { NavMain } from './nav-main';
 import { NavUser } from './nav-user';
-import { Blocks, Archive, ArrowDownToLine, ArrowUpCircle, Bot, BrainCircuit, Compass, Database, FileChartColumnIncreasing, GitCompareArrows, SquareCode, Star, X } from 'lucide-react';
+import {
+    Blocks,
+    Layers,
+    PanelsTopLeft,
+    Archive,
+    ArrowDownToLine,
+    ArrowUpCircle,
+    Bot,
+    BrainCircuit,
+    Compass,
+    Database,
+    FileChartColumnIncreasing,
+    GitCompareArrows,
+    SquareCode,
+    Star,
+    X,
+} from 'lucide-react';
 import { NavSecondary } from './nav-secondary';
 import { ConnectionSwitcher } from './connection-switcher';
 import { Separator } from '@/registry/new-york-v4/ui/separator';
@@ -68,6 +87,26 @@ function getExplorerDefaultDatabase(connection?: ConnectionListItem['connection'
     }
 
     return null;
+}
+
+function PluginNavMain({ organization }: { organization: string }) {
+    const { session } = usePluginSession();
+    const [table] = useQueryState('table', parseAsString);
+    const t = useTranslations('AppSidebar');
+    if (!session) return null;
+
+    const { workspace } = session.manifest;
+    const items = appMenuViews(workspace, session).map(view => {
+        const { url, pathname } = viewTarget(organization, session, view.id, table ?? undefined);
+        return {
+            title: 'path' in view ? view.title : t('Explorer'),
+            icon: 'builtin' in view ? Compass : view.id === workspace.defaultView ? Layers : PanelsTopLeft,
+            url,
+            matchPrefix: pathname,
+            requiresConnection: true,
+        };
+    });
+    return <NavMain items={items} hasActiveConnection />;
 }
 
 export function AppSidebar({ initialUser = null, organizationId, enterpriseLicense, ...props }: AppSidebarProps) {
@@ -169,20 +208,6 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
                   : []),
           ]
         : organizationItems;
-    const apps = useApps();
-    const session = useAppFeatures(connectionId);
-    const workspace = apps.data?.installed.find(item => item.enabled && item.manifest.id === session?.connection.appId)?.manifest.workspace;
-    const views = session && workspace && permissions?.data.read ? appMenuViews(workspace, session) : [];
-    const navMain = isPluginConnection(connectionId)
-        ? [
-              ...organizationItems,
-              ...views.map(view =>
-                  'path' in view
-                      ? { title: view.title, url: `/${organization}/${connectionId}/apps/${view.id}`, icon: Blocks, requiresConnection: true }
-                      : { title: workspace?.mode === 'full' ? appsT('openExplorer') : t('Explorer'), url: explorerUrl, icon: Compass, requiresConnection: true },
-              ),
-          ]
-        : nativeItems;
     const moreItems = [
         { title: t('AgentRuns'), url: `/${organization}/agent-runs`, icon: Bot, requiresConnection: false },
         {
@@ -258,10 +283,16 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
 
     return (
         <Sidebar {...props}>
-            <SidebarHeader className="pb-2"><ConnectionSwitcher user={resolvedUser} /></SidebarHeader>
+            <SidebarHeader className="pb-2">
+                <ConnectionSwitcher user={resolvedUser} />
+            </SidebarHeader>
 
             <SidebarContent>
-                <NavMain items={navMain.filter(visible)} moreItems={visibleMoreItems} moreTitle={t('More')} disabled={!connectionId} hasActiveConnection={!!connectionId} />
+                {isPluginConnection(connectionId) ? (
+                    <PluginNavMain organization={organization} />
+                ) : (
+                    <NavMain items={nativeItems.filter(visible)} moreItems={visibleMoreItems} moreTitle={t('More')} disabled={!connectionId} hasActiveConnection={!!connectionId} />
+                )}
                 <div className="mt-auto space-y-2">
                     {showStarNotification ? (
                         <div className="px-2 group-data-[collapsible=icon]:hidden">

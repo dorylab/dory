@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { parseAsString, useQueryState } from 'nuqs';
@@ -9,7 +9,7 @@ import { getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-
 import { ArrowLeft, RefreshCw, Table } from 'lucide-react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
 
-import { appEntry, DEFAULT_ROWS, MAX_ROWS, type AppSession, type Column, type DriverCall, type ScanPage } from '@dory/app-protocol';
+import { DEFAULT_ROWS, MAX_ROWS, type AppSession, type Column, type DriverCall, type ScanPage } from '@dory/app-protocol';
 import { DataPreviewPaginationBar } from '@/app/(app)/[organization]/components/table-browser/components/data-preview/DataPreviewPaginationBar';
 import { ColumnsSection } from '@/app/(app)/[organization]/components/table-browser/components/structure/columns-section';
 import { StickyDataTable } from '@/components/@dory/ui/sticky-data-table';
@@ -78,7 +78,10 @@ function Explorer({ session, organization }: { session: AppSession; organization
     const selected = urlTable || (typeof previous === 'string' && tables.includes(previous) ? previous : tables[0]);
     const normalized = filter.trim().toLowerCase();
     const open = ({ name }: SidebarObjectTarget) => void setTable(name);
-    const back = appEntry(organization, connection, { manifest, enabled: true });
+    useEffect(() => {
+        if (!urlTable && selected && saved.isSuccess) void setTable(selected, { history: 'replace' });
+    }, [selected, saved.isSuccess, urlTable, setTable]);
+    const back = viewTarget(organization, session, manifest.workspace.defaultView, selected).url;
     const error = catalog.error ?? (!urlTable ? saved.error : null);
     const refresh = () => void queryClient.invalidateQueries({ queryKey: ['plugin-explorer', sessionId] });
     const breadcrumbs = [{ label: connection.name, href: back }];

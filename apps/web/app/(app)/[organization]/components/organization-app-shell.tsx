@@ -1,5 +1,6 @@
 'use client';
 
+import { PluginSessionProvider } from '@/components/app-workspace/session';
 import { ReleaseAlbumProvider } from '@/components/release-album/release-album-provider';
 import { DocumentTasks } from '@/components/background-tasks/document-tasks';
 import type { User } from 'better-auth';
@@ -40,17 +41,19 @@ export function OrganizationAppShell({
                         }
                     >
                         <ConnectionDialogRoot />
-                        <AppSidebar
-                            className="md:top-0 md:bottom-0 md:h-auto"
-                            variant="inset"
-                            collapsible="icon"
-                            initialUser={initialUser}
-                            organizationId={organizationId}
-                            enterpriseLicense={enterpriseLicense}
-                        />
-                        <SidebarInset tabIndex={-1} className="flex min-h-0 min-w-0 flex-col" style={{ height: 'calc(100% - 1rem)' }}>
-                            <AppContentShell>{children}</AppContentShell>
-                        </SidebarInset>
+                        <PluginSessionProvider>
+                            <AppSidebar
+                                className="md:top-0 md:bottom-0 md:h-auto"
+                                variant="inset"
+                                collapsible="icon"
+                                initialUser={initialUser}
+                                organizationId={organizationId}
+                                enterpriseLicense={enterpriseLicense}
+                            />
+                            <SidebarInset tabIndex={-1} className="flex min-h-0 min-w-0 flex-col" style={{ height: 'calc(100% - 1rem)' }}>
+                                <AppContentShell>{children}</AppContentShell>
+                            </SidebarInset>
+                        </PluginSessionProvider>
                     </SidebarProvider>
                 </div>
             </ReleaseAlbumProvider>
