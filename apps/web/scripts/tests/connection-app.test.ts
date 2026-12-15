@@ -42,6 +42,7 @@ test('signed extensions share only authorized bindings and keep personal state a
     const { connection, config } = await fixture(t, 'duckdb');
     config.source.schema = 'main';
     const manifest = manifestSchema.parse(manifestJson);
+    assert.equal(manifest.type, 'connection');
     const app = { enabled: true, activationId: 'v1', manifest };
     let allowed = true;
     const make = (userId: string, organizationId = 'a'): Parameters<typeof handleExtension>[0] => ({
@@ -66,7 +67,9 @@ test('signed extensions share only authorized bindings and keep personal state a
     const invoke = (ctx: typeof owner, session: AppSession, call: ConnectionCall) =>
         handleExtension(ctx, { action: 'call', sessionId: session.sessionId, requestId: randomUUID(), call });
     const editor = await open(owner);
-    assert.ok(editor.canEditViews);
+    assert.ok(editor.capabilities.includes('views.manage'));
+    assert.ok(editor.capabilities.includes('workspace.openSqlConsole'));
+    assert.deepEqual(editor.methods, []);
     assert.equal('path' in editor.connection, false);
     await assert.rejects(open(owner, 'c4'), /INCOMPATIBLE/);
     await assert.rejects(open(other), /FORBIDDEN/);
@@ -78,6 +81,7 @@ test('signed extensions share only authorized bindings and keep personal state a
     assert.deepEqual(await invoke(owner, editor, { method: 'listViews', params: {} }), []);
     const saved = (await invoke(owner, editor, { method: 'createView', params: { config, name: 'Logs' } })) as ConnectionAppView;
     const session = await open(reader);
+    assert.deepEqual(session.capabilities, ['schema.read', 'data.read', 'data.aggregate']);
     const list = { method: 'listViews', params: {} } as const;
     assert.deepEqual(await invoke(reader, session, list), [saved]);
     assert.deepEqual(await invoke(owner, await open(owner, 'c2'), list), []);
@@ -99,11 +103,33 @@ test('signed extensions share only authorized bindings and keep personal state a
         1000,
     );
     await assert.rejects(invoke(reader, session, { method: 'query', params: { ...params, viewId: randomUUID() } }), /CONFLICT/);
+    // Even the owner must not receive operations omitted by the publisher.
+    const limited: typeof owner = {
+        ...owner,
+        installed: async () => ({ ...app, manifest: { ...manifest, permissions: ['schema.read', 'data.read'] } }),
+    };
+    const viewer = await open(limited);
+    assert.deepEqual(viewer.capabilities, ['schema.read', 'data.read']);
+    assert.deepEqual(await invoke(limited, viewer, list), [saved]);
+    await invoke(limited, viewer, { method: 'describeTable', params: config.source });
+    const denied: ConnectionCall[] = [
+        { method: 'listDatabases', params: {} },
+        { method: 'listTables', params: { database: config.source.database } },
+        { method: 'preview', params: config.source },
+        { method: 'createView', params: { name: 'Forbidden', config } },
+        { method: 'updateView', params: saved },
+        { method: 'removeView', params: { id: saved.id, version: saved.version } },
+        { method: 'aggregate', params: { ...params, kind: 'histogram' } },
+        { method: 'openSqlConsole', params },
+    ];
+    for (const call of denied) await assert.rejects(invoke(limited, viewer, call), /FORBIDDEN/);
+    assert.match(String(await invoke(owner, editor, { method: 'openSqlConsole', params })), /^SELECT/);
     const read = { method: 'getViewState', params: { viewId: saved.id } } as const;
     const state = { keyword: 'timeout', columns: ['message'] };
     await invoke(reader, session, { method: 'saveViewState', params: { viewId: saved.id, state } });
     assert.deepEqual(await invoke(owner, editor, read), {});
     assert.deepEqual(await invoke(reader, session, read), state);
+    await assert.rejects(invoke(limited, editor, list), /SESSION_CLOSED/);
     app.activationId = 'reinstalled';
     await assert.rejects(invoke(reader, session, list), /SESSION_CLOSED/);
     const again = await open(reader);

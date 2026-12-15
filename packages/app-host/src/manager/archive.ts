@@ -51,6 +51,11 @@ export async function contentDigest(root: string) {
     return (await inspectPackage(root)).digest;
 }
 
+// Both arrays have already passed the duplicate checks in the signed schemas.
+function sameSet(a: string[], b: string[]) {
+    return a.length === b.length && a.every(value => b.includes(value));
+}
+
 export async function verifyManifest(root: string, entry: CatalogEntry) {
     const { digest, icon } = await inspectPackage(root);
     if (digest !== entry.contentSha256) throw new Error('VERIFICATION_FAILED');
@@ -60,18 +65,29 @@ export async function verifyManifest(root: string, entry: CatalogEntry) {
     const data = await readFile(file);
     const manifest = manifestSchema.parse(JSON.parse(data.toString('utf8')));
     if (
-        isConnectionDriverType(manifest.driver?.id.toLowerCase()) ||
         manifest.id !== entry.id ||
         manifest.publisher !== entry.publisher ||
         manifest.name !== entry.name ||
         manifest.version !== entry.version ||
-        manifest.driver?.name !== entry.driverName ||
-        manifest.hostApi !== entry.hostApi ||
-        (entry.target !== undefined && JSON.stringify(entry.target) !== JSON.stringify(manifest.target))
+        manifest.apiVersion !== entry.apiVersion
     )
         throw new Error('VERIFICATION_FAILED');
+    if (manifest.type === 'datasource') {
+        const { driver } = manifest;
+        if (
+            entry.type !== 'datasource' ||
+            isConnectionDriverType(driver.id.toLowerCase()) ||
+            driver.id !== entry.driverId ||
+            driver.name !== entry.driverName ||
+            !sameSet(driver.capabilities, entry.capabilities) ||
+            !sameSet(driver.methods, entry.methods)
+        )
+            throw new Error('VERIFICATION_FAILED');
+    } else if (entry.type !== 'connection' || !sameSet(manifest.target.drivers, entry.target.drivers) || !sameSet(manifest.permissions, entry.permissions)) {
+        throw new Error('VERIFICATION_FAILED');
+    }
     const files = [manifest.ui.entry, ...manifest.workspace.views.flatMap(v => ('path' in v ? [v.path] : []))].map(page => path.join(manifest.ui.root, page, 'index.html'));
-    if (manifest.driver) files.push(manifest.driver.entry);
+    if (manifest.type === 'datasource') files.push(manifest.driver.entry);
     for (const name of files) {
         const stat = await lstat(path.join(root, name));
         if (!stat.isFile() || !stat.size) throw new Error('VERIFICATION_FAILED');

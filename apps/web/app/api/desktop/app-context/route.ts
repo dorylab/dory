@@ -23,6 +23,7 @@ export async function GET(req: NextRequest) {
             organizationId,
             slug: access.organization?.slug,
             read: data.read,
+            sqlRead: !!access.permissions.sql?.read,
             manage: workspace.write,
             create: connection.create,
             edit: connection.update,

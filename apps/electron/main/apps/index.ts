@@ -2,6 +2,8 @@ import { DesktopAppStore, profileKey } from '@dory/database/desktop-apps';
 import {
     appId,
     canOpenView,
+    grantedDriverFeatures,
+    viewStateSchema,
     extensionRequest,
     type ExtensionRequest,
     type Manifest,
@@ -22,7 +24,7 @@ import { DriverRuntime } from './runtime/index.js';
 import { errorCode } from '@dory/app-host/runtime/wire';
 import { AppResources } from './protocol.js';
 
-type Scope = { userId: string; organizationId: string; slug?: string; read: boolean; create: boolean; edit: boolean; manage: boolean; remove: boolean };
+type Scope = { userId: string; organizationId: string; slug?: string; read: boolean; sqlRead: boolean; create: boolean; edit: boolean; manage: boolean; remove: boolean };
 type Binding = { session: AppSession; release: () => void; expires: number };
 type Method = Exclude<keyof DesktopAppsBridge, 'onEvent'>;
 type Host = {
@@ -57,7 +59,7 @@ const ensure = (ok: unknown, code = 'FORBIDDEN') => {
 };
 const lifetime = 30 * 60 * 1000;
 function contextKey(scope: Scope) {
-    return JSON.stringify([scope.userId, scope.organizationId]);
+    return JSON.stringify([scope.userId, scope.organizationId, scope.read, scope.sqlRead, scope.edit]);
 }
 
 export function registerApps(host: Host) {
@@ -111,7 +113,7 @@ export function registerApps(host: Host) {
                     if (activeKey && JSON.parse(activeKey)[0] === user) notify(event);
                 },
                 stop: id => {
-                    for (const [sid, binding] of sessions) if (binding.session.manifest.id === id && binding.session.manifest.target) revoke(sid, 'SESSION_CLOSED');
+                    for (const [sid, binding] of sessions) if (binding.session.manifest.id === id && binding.session.manifest.type === 'connection') revoke(sid, 'SESSION_CLOSED');
                     return drivers.stop(id);
                 },
                 health: async (root, manifest) => {
@@ -203,7 +205,7 @@ export function registerApps(host: Host) {
             const item = sessions.get(id);
             if (
                 !user.read ||
-                !item?.session.manifest.target ||
+                item?.session.manifest.type !== 'connection' ||
                 item.expires < Date.now() ||
                 manager.get(item.session.manifest.id).manifest.version !== item.session.manifest.version
             )
@@ -213,7 +215,7 @@ export function registerApps(host: Host) {
         }
         const active = (id: string) => {
             const item = sessions.get(id);
-            if (!user.read || !item || item.expires < Date.now()) throw new Error('SESSION_CLOSED');
+            if (!user.read || item?.session.manifest.type !== 'datasource' || item.expires < Date.now()) throw new Error('SESSION_CLOSED');
             const connection = item.session.connection;
             const installed = manager.get(connection.appId);
             ensure(
@@ -226,7 +228,7 @@ export function registerApps(host: Host) {
         const state = (id: string, viewId: string, next?: Record<string, unknown>) => {
             const target = active(id);
             ensure(target.manifest.workspace.views.some(v => v.id === viewId && canOpenView(v, target)));
-            if (next !== undefined) ensure(next && typeof next === 'object' && !Array.isArray(next) && Buffer.byteLength(JSON.stringify(next)) <= 16384, 'INVALID_REQUEST');
+            if (next !== undefined) ensure(viewStateSchema.safeParse(next).success, 'INVALID_REQUEST');
             return store.state(target.connection.id, viewId, next);
         };
         const test = async (id: string, handle: string) => {
@@ -284,8 +286,8 @@ export function registerApps(host: Host) {
                 const target = await test(input.appId, input.handle);
                 if (input.id) await closeConnection(input.id);
                 check();
+                if (target.manifest.type !== 'datasource' || manager.get(input.appId) !== target) throw new Error('DRIVER_UNAVAILABLE');
                 const { driver, name } = target.manifest;
-                if (!driver || manager.get(input.appId) !== target) throw new Error('DRIVER_UNAVAILABLE');
                 const record = store.save({ appId: input.appId, appName: name, driverId: driver.id, name: input.name.trim() }, selection(input.handle), input.id);
                 selections.delete(input.handle);
                 notify({ type: 'changed' });
@@ -301,7 +303,7 @@ export function registerApps(host: Host) {
             openExtension: async (connectionId, appId, viewId) => {
                 ensure(user.read);
                 const target = manager.get(appId);
-                ensure(target.manifest.target);
+                ensure(target.manifest.type === 'connection');
                 const session = await forward<AppSession>({ action: 'open', connectionId, appId, viewId }, target.manifest);
                 ensure(manager.get(appId) === target && session.connection.id === connectionId && session.sessionId.startsWith('ext_'), 'SESSION_CLOSED');
                 const { origin, release } = resources.mount(target.root, target.manifest);
@@ -332,14 +334,14 @@ export function registerApps(host: Host) {
                 const { connection, directory } = store.resolve(id);
                 const target = manager.get(connection.appId);
                 const { manifest, root } = target;
-                ensure(manifest.driver?.id === connection.driverId, 'DRIVER_INCOMPATIBLE');
+                ensure(manifest.type === 'datasource' && manifest.driver.id === connection.driverId, 'DRIVER_INCOMPATIBLE');
                 const sessionId = randomUUID();
                 const features = await drivers.open(root, manifest, directory, sessionId);
                 try {
                     check();
                     ensure(manager.get(connection.appId) === target && store.resolve(id).connection.configVersion === connection.configVersion, 'SESSION_CLOSED');
                     const { origin, release } = resources.mount(root, manifest);
-                    const value = { sessionId, connection, manifest, icon: target.icon, origin, ...features };
+                    const value = { sessionId, connection, manifest, icon: target.icon, origin, ...grantedDriverFeatures(features, user.sqlRead) };
                     sessions.set(sessionId, { session: value, release, expires: Date.now() + lifetime });
                     return value;
                 } catch (error) {
