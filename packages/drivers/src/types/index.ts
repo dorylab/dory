@@ -45,6 +45,7 @@ export type DriverQueryContext = {
     queryId?: string;
     statementIndex?: number;
     statementTimeoutMs?: number;
+    signal?: AbortSignal;
 };
 export type ConnectionQueryContext = DriverQueryContext;
 

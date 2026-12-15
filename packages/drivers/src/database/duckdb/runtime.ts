@@ -199,6 +199,33 @@ async function duckDbQueryConnection(handle: DuckDbConnectionHandle, context?: D
     const configuredDatabase = context?.database?.trim();
     const database = (handle.mode === 'motherduck' ? configuredDatabase?.replace(/^md:/i, '') : configuredDatabase) || undefined;
     const schema = context?.schema?.trim();
+    // Interrupting a connection cancels every running statement on it. An
+    // abortable read must never share the pooled SQL Console handle.
+    if (context?.signal) {
+        const { signal } = context;
+        signal.throwIfAborted();
+        const connection = await handle.instance.connect();
+        const interrupt = () => connection.interrupt();
+        signal.addEventListener('abort', interrupt, { once: true });
+        let closed = false;
+        const close = () => {
+            if (closed) return;
+            closed = true;
+            signal.removeEventListener('abort', interrupt);
+            connection.closeSync();
+        };
+        try {
+            signal.throwIfAborted();
+            if (database || schema) {
+                const prefix = database ? quoteIdentifier(database) + '.' : '';
+                await connection.run(`USE ${prefix}${quoteIdentifier(schema || 'main')}`);
+            }
+            return { connection, close };
+        } catch (error) {
+            close();
+            throw error;
+        }
+    }
     if (!database && !schema) return { connection: handle.connection, close: () => {} };
 
     const current = (await handle.connection.runAndReadAll('SELECT current_database() AS catalog, current_schema() AS schema')).getRowObjects()[0];
@@ -237,6 +264,10 @@ export async function executeDuckDbQuery<Row = any>(
     const { connection, close } = await duckDbQueryConnection(handle, context);
     try {
         const plan = await prepareResult(connection, limitedSql, compiledParams);
+        if (context?.signal?.aborted) {
+            plan?.statement.destroySync();
+            context.signal.throwIfAborted();
+        }
         const reader = plan ? await plan.statement.runAndReadAll().finally(() => plan.statement.destroySync()) : await connection.runAndReadAll(limitedSql, compiledParams as any);
         const rows = toRows<Row>(reader);
         return {
