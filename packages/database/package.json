@@ -33,7 +33,7 @@
         "@dory/shared": "0.1.0",
         "@electric-sql/pglite": "^0.6.1",
         "@electric-sql/pglite-tools": "0.5.1",
-        "better-sqlite3": "^12.8.0",
+        "better-sqlite3": "^12.11.1",
         "drizzle-orm": "^0.45.4",
         "pg": "^8.20.0",
         "pglite-pg17": "npm:@electric-sql/pglite@0.4.6"
