@@ -55,7 +55,7 @@ export default function ConnectionForm({ form, isEditMode, app, onBrowseApps, bu
     const options: TypeOption[] = [...CONNECTION_TYPE_OPTIONS];
     if (canBrowseApps || app.appId) {
         for (const { manifest, enabled, icon } of app.apps) {
-            if (!manifest.driver || (!enabled && manifest.id !== app.appId)) continue;
+            if (manifest.type !== 'datasource' || (!enabled && manifest.id !== app.appId)) continue;
             options.push({ value: 'app:' + manifest.id, label: manifest.driver.name, icon });
         }
         if (options.length > CONNECTION_TYPE_OPTIONS.length) options.sort((a, b) => a.label.localeCompare(b.label));

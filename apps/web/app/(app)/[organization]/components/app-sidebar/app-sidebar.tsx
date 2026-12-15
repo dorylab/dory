@@ -7,15 +7,14 @@ import React from 'react';
 import { useTranslations } from 'next-intl';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenuButton } from '@/registry/new-york-v4/ui/sidebar';
 import { useAppsEnabled, useServerApps } from '@/lib/apps/transport';
-import { connectionEngine, isPluginConnection } from '@dory/app-protocol';
-import { appMenuViews } from '@/lib/apps/navigation';
+import { isPluginConnection } from '@dory/app-protocol';
+import { appMenuViews, canUseConnectionApp, connectionAppPath } from '@/lib/apps/navigation';
 import { useAppEvents, useApps } from '@/lib/apps/client';
 import { viewTarget } from '@/lib/apps/workspace';
 import { usePluginSession } from '@/components/app-workspace/session';
 import { parseAsString, useQueryState } from 'nuqs';
 import { pageCapability } from '@/lib/organization/feature-navigation';
 import { hasCapability } from '@dory/shared/types/organization';
-import { includesSources } from '@dory/shared/types/source-scope';
 import { useCurrentOrganizationAccess } from '../organization-context';
 import { NavMain } from './nav-main';
 import { NavUser } from './nav-user';
@@ -94,7 +93,7 @@ function PluginNavMain({ organization }: { organization: string }) {
     const { session } = usePluginSession();
     const [table] = useQueryState('table', parseAsString);
     const t = useTranslations('AppSidebar');
-    if (!session) return null;
+    if (!session || session.manifest.workspace.mode === 'full') return null;
 
     const { workspace } = session.manifest;
     const items = appMenuViews(workspace, session).map(view => {
@@ -158,21 +157,14 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
         { title: t('Knowledge'), url: `/${organization}/knowledge`, matchPrefix: `/${organization}/knowledge`, icon: BrainCircuit, requiresConnection: false },
     ];
     const apps = useApps();
-    const engine = connectionEngine.safeParse(currentConnectionType);
+    const scope = access.isSuccess ? access.data : undefined;
     const extensions =
-        connectionId &&
-        showAppCenter &&
-        includesSources(access.data?.sourceScope, [connectionId]) &&
-        permissions?.workspace.read &&
-        permissions.connection.read &&
-        permissions.data.read &&
-        engine.success
+        connectionId && showAppCenter && scope && permissions?.workspace.read && permissions.connection.read && permissions.data.read && currentRouteConnection
             ? (apps.data?.installed.flatMap(({ manifest, enabled }) => {
-                  if (!enabled || !manifest.target?.drivers.includes(engine.data)) return [];
-                  return manifest.workspace.views.flatMap(view => {
-                      if (!('path' in view)) return [];
-                      const url = '/' + encodeURIComponent(organization) + '/' + encodeURIComponent(connectionId) + '/apps/' + manifest.id + '/' + view.id;
-                      return [{ title: view.title, icon: view.icon === 'search' ? Search : PanelsTopLeft, url, matchPrefix: url, requiresConnection: true }];
+                  if (!enabled || manifest.type !== 'connection' || !canUseConnectionApp(manifest, currentRouteConnection, scope)) return [];
+                  return manifest.workspace.views.map(view => {
+                      const url = connectionAppPath(organization, connectionId, manifest, view.id);
+                      return { title: view.title, icon: view.icon === 'search' ? Search : PanelsTopLeft, url, matchPrefix: url, requiresConnection: true };
                   });
               }) ?? [])
             : [];

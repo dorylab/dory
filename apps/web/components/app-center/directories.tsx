@@ -29,7 +29,7 @@ function DirectoryEditor({ directory, organizations, installed, close }: EditorP
     const errorLabel = useAppError();
     const client = useQueryClient();
     const input = useId();
-    const drivers = installed.filter(app => app.manifest.driver && (app.enabled || app.manifest.id === directory.appId));
+    const drivers = installed.filter(app => app.manifest.type === 'datasource' && (app.enabled || app.manifest.id === directory.appId));
     const [label, setLabel] = useState(directory.label);
     const [appId, setAppId] = useState(directory.appId ?? (drivers.length === 1 ? drivers[0].manifest.id : ''));
     const [organizationId, setOrganizationId] = useState(directory.organizationId);

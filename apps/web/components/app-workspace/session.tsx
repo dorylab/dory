@@ -59,7 +59,7 @@ export function PluginSessionProvider({ children }: { children: ReactNode }) {
     const [state, setState] = useState<SessionState>();
     const extensionAppId = extensionViewId ? parent : undefined;
     const extension = !!extensionViewId && !!parent && !!connectionId && !isPluginConnection(connectionId);
-    const installed = extension ? apps.data?.installed.find(app => app.enabled && app.manifest.id === parent && app.manifest.target) : undefined;
+    const installed = extension ? apps.data?.installed.find(app => app.enabled && app.manifest.id === parent && app.manifest.type === 'connection') : undefined;
     const scope =
         user &&
         permissions?.workspace.read &&
@@ -100,7 +100,9 @@ export function PluginSessionProvider({ children }: { children: ReactNode }) {
                 if (
                     disposed ||
                     session.connection.id !== connectionId ||
-                    (extensionViewId && (!session.manifest.target || session.manifest.id !== extensionAppId || session.manifest.version !== installed?.manifest.version))
+                    (!extensionViewId && session.manifest.type !== 'datasource') ||
+                    (extensionViewId &&
+                        (session.manifest.type !== 'connection' || session.manifest.id !== extensionAppId || session.manifest.version !== installed?.manifest.version))
                 ) {
                     void bridge.close(id).catch(() => {});
                     if (!disposed) fail('FORBIDDEN');

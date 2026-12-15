@@ -1,6 +1,8 @@
 import { canOpenView, type AppSession, type ViewState } from '@dory/app-protocol';
 import { createSerializer, parseAsString } from 'nuqs/server';
 
+import { connectionAppPath } from './navigation';
+
 const serializeTable = createSerializer({ table: parseAsString });
 
 export function workspaceTable(value: unknown) {
@@ -17,6 +19,11 @@ export function viewTarget(organization: string, session: AppSession, id: string
     const view = session.manifest.workspace.views.find(v => v.id === id || ('builtin' in v && v.builtin === id));
     if (!view || !canOpenView(view, session)) throw new Error('FORBIDDEN');
     const root = '/' + encodeURIComponent(organization) + '/' + encodeURIComponent(session.connection.id);
-    const pathname = 'path' in view ? root + '/apps/' + (session.manifest.target ? session.manifest.id + '/' : '') + encodeURIComponent(view.id) : root + '/explorer';
+    const pathname =
+        session.manifest.type === 'connection'
+            ? connectionAppPath(organization, session.connection.id, session.manifest, view.id)
+            : 'path' in view
+              ? root + '/apps/' + encodeURIComponent(view.id)
+              : root + '/explorer';
     return { pathname, url: serializeTable(pathname, { table: workspaceTable(table) ?? null }), view };
 }

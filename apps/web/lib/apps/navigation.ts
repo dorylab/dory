@@ -1,4 +1,26 @@
-import { appId, canOpenView, isPluginConnection, type Features, type Manifest } from '@dory/app-protocol';
+import { appId, canOpenView, isPluginConnection, type AppFeatures, type Manifest, type ConnectionAppManifest } from '@dory/app-protocol';
+
+import { includesSources } from '@dory/shared/types/source-scope';
+import type { Connection } from '@dory/shared/types/connections';
+import type { OrganizationAccessSummary } from '@/lib/organization/api';
+
+export function canUseConnectionApp(
+    manifest: Manifest,
+    connection: Pick<Connection, 'type' | 'id'> & { organizationId?: string },
+    access: Pick<OrganizationAccessSummary, 'organizationId' | 'sourceScope'>,
+) {
+    return (
+        manifest.type === 'connection' &&
+        (connection.organizationId === undefined || connection.organizationId === access.organizationId) &&
+        access.sourceScope !== undefined &&
+        includesSources(access.sourceScope, [connection.id]) &&
+        manifest.target.drivers.some(driver => driver === connection.type)
+    );
+}
+
+export function connectionAppPath(organization: string, connectionId: string, manifest: ConnectionAppManifest, viewId = manifest.workspace.defaultView) {
+    return '/' + encodeURIComponent(organization) + '/' + encodeURIComponent(connectionId) + '/apps/' + manifest.id + '/' + encodeURIComponent(viewId);
+}
 
 // Driver sessions must never fall through to the server-backed SQL or management pages.
 export function allowsConnectionPath(path: string, connectionId: string | undefined, enabled: boolean) {
@@ -13,11 +35,6 @@ export function allowsConnectionPath(path: string, connectionId: string | undefi
     return page === 'apps' ? Boolean(view && /^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(view) && !extra) : page === 'explorer' && !view;
 }
 
-// Keep the signed manifest intact. Older driver UIs use the SDK context to decide who owns navigation.
-export function workspaceMode(manifest: Manifest) {
-    return manifest.driver ? 'composed' : manifest.workspace.mode;
-}
-
-export function appMenuViews(workspace: Manifest['workspace'], features: Features, sqlAuthorized = false) {
+export function appMenuViews(workspace: Manifest['workspace'], features: AppFeatures, sqlAuthorized = false) {
     return workspace.views.filter(view => canOpenView(view, features, sqlAuthorized));
 }

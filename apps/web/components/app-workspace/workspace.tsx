@@ -11,7 +11,6 @@ import { z } from 'zod';
 import { writeSqlConsoleTableHandoff } from '@/lib/client/sql-console-handoff';
 import { useAppsClient, useServerApps } from '@/lib/apps/transport';
 import { mountFrame, requestToken } from '@/lib/apps/frame';
-import { workspaceMode } from '@/lib/apps/navigation';
 import { readAppTheme, syncAppTheme } from '@/lib/apps/theme';
 import { restoreViewState, viewTarget, workspaceTable } from '@/lib/apps/workspace';
 
@@ -20,7 +19,6 @@ import { AppFailure, PluginSessionBoundary } from './session';
 type Params = { organization: string; connectionId: string; viewId: string };
 const request = z.strictObject({ id: z.string().min(1).max(128), method: z.string().max(64), params: z.record(z.string(), z.unknown()) });
 const openView = z.strictObject({ view: z.string().max(128), params: z.strictObject({ table: z.string().max(1024).optional() }).optional() });
-const state = z.record(z.string(), z.unknown());
 
 export function AppWorkspace(props: Params) {
     return <PluginSessionBoundary {...props}>{session => <PluginPage {...props} session={session} />}</PluginSessionBoundary>;
@@ -112,52 +110,69 @@ function PluginPage({ session, organization, viewId }: Params & { session: AppSe
                             clearTimeout(deadline);
                             setReady(true);
                         } else if (method === 'getContext') {
-                            await writes;
-                            const extension = !!session.manifest.target;
-                            const saved = extension ? await bridge.connectionCall(sid, token, { method: 'getViewState', params: {} }) : await bridge.getState(sid, viewId);
-                            if (!valid()) return;
-                            const restored = extension ? state.parse(saved) : restoreViewState(state.parse(saved), currentTable.current);
-                            if (!extension) selectTable(restored.table);
                             result = {
+                                appId: session.manifest.id,
+                                appType: session.manifest.type,
                                 connectionId: session.connection.id,
-                                name: session.connection.name,
+                                connectionName: session.connection.name,
+                                driverId: session.connection.driverId,
                                 viewId,
+                                workspaceMode: session.manifest.workspace.mode,
                                 ...readAppTheme(),
                                 locale,
-                                mode: workspaceMode(session.manifest),
-                                state: restored,
-                                ...(extension ? { driver: session.connection.driverId, canEditViews: session.canEditViews, canOpenSql: session.canOpenSql } : {}),
+                                capabilities: session.capabilities,
+                                methods: session.methods,
                             };
-                        } else if (session.manifest.target) {
-                            const call = connectionCall.parse({ method, params });
-                            if (call.method === 'saveViewState') {
-                                writes = writes
-                                    .catch(() => {})
-                                    .then(async () => {
-                                        if (valid()) await bridge.connectionCall(sid, token, call);
-                                    });
-                                await writes;
-                            } else {
-                                if (call.method === 'getViewState' || call.method === 'openSqlConsole') await writes;
-                                if (!valid()) return;
-                                result = await bridge.connectionCall(sid, token, call);
-                                if (call.method === 'openSqlConsole' && valid()) {
-                                    if (!session.canOpenSql || typeof result !== 'string') throw new Error('FORBIDDEN');
-                                    writeSqlConsoleTableHandoff({ connectionId: session.connection.id, kind: 'generated-query', sql: result });
-                                    result = undefined;
-                                    router.push('/' + encodeURIComponent(organization) + '/' + encodeURIComponent(session.connection.id) + '/sql-console');
-                                }
-                            }
-                        } else if (method === 'saveViewState') {
-                            const next = state.parse(params.state);
-                            selectTable(next.table);
-                            writes = server ? bridge.setState(sid, viewId, next) : writes.catch(() => {}).then(() => bridge.setState(sid, viewId, next));
-                            await writes;
                         } else if (method === 'openView') {
                             const dest = openView.parse(params);
                             const target = viewTarget(organization, session, dest.view, dest.params?.table ?? currentTable.current ?? undefined);
                             await writes;
                             if (valid()) router.push(target.url);
+                        } else if (method === 'getViewState' || method === 'saveViewState') {
+                            const call = connectionCall.parse({ method, params });
+                            const extension = session.manifest.type === 'connection';
+                            if (call.method !== 'getViewState' && call.method !== 'saveViewState') throw new Error('INVALID_REQUEST');
+                            if (!extension && call.params.viewId) throw new Error('FORBIDDEN');
+                            if (call.method === 'getViewState') {
+                                await writes;
+                                if (!valid()) return;
+                                if (extension) {
+                                    result = await bridge.connectionCall(sid, token, call);
+                                } else {
+                                    const saved = await bridge.getState(sid, viewId);
+                                    if (!valid()) return;
+                                    const restored = restoreViewState(saved, currentTable.current);
+                                    selectTable(restored.table);
+                                    result = restored;
+                                }
+                            } else {
+                                if (extension) {
+                                    writes = writes
+                                        .catch(() => {})
+                                        .then(async () => {
+                                            if (valid()) await bridge.connectionCall(sid, token, call);
+                                        });
+                                } else {
+                                    const next = call.params.state;
+                                    selectTable(next.table);
+                                    writes = server ? bridge.setState(sid, viewId, next) : writes.catch(() => {}).then(() => bridge.setState(sid, viewId, next));
+                                }
+                                await writes;
+                            }
+                        } else if (session.manifest.type === 'connection') {
+                            const call = connectionCall.parse({ method, params });
+                            if (call.method === 'openSqlConsole') {
+                                if (!session.capabilities.includes('workspace.openSqlConsole')) throw new Error('FORBIDDEN');
+                                await writes;
+                                if (!valid()) return;
+                                const sql = await bridge.connectionCall(sid, token, call);
+                                if (!valid()) return;
+                                if (typeof sql !== 'string') throw new Error('INVALID_REQUEST');
+                                writeSqlConsoleTableHandoff({ connectionId: session.connection.id, kind: 'generated-query', sql });
+                                router.push('/' + encodeURIComponent(organization) + '/' + encodeURIComponent(session.connection.id) + '/sql-console');
+                            } else {
+                                result = await bridge.connectionCall(sid, token, call);
+                            }
                         } else {
                             const call = authorizeCall(session, { method, params });
                             result = await bridge.call(sid, token, call);
@@ -172,7 +187,7 @@ function PluginPage({ session, organization, viewId }: Params & { session: AppSe
                 }
                 port1.onmessage = evt => void handle(evt.data);
             },
-            session.manifest.hostApi,
+            session.manifest.apiVersion,
         );
         return () => {
             clearTimeout(deadline);
