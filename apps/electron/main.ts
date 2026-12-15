@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain, shell, Menu, type MenuItemConstructorOptions } from 'electron';
+import { app, dialog, ipcMain, protocol, shell, Menu, type MenuItemConstructorOptions } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_ID, DISTRIBUTION, PROTOCOL, isDev } from './main/constants.js';
@@ -24,6 +24,11 @@ import {
 } from './main/window.js';
 import { applyTheme, getStoredTheme, registerThemeIpc } from './main/theme.js';
 import { getUserDataPath } from './paths.js';
+
+// Custom schemes must be registered before app.ready. The resource handler is installed separately.
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'dory-app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+]);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
