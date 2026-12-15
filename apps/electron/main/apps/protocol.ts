@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { type Manifest } from '@getdory/app-protocol';
 
-import { resolveAsset } from '@dory/app-host/assets';
+import { resolveAsset, assetType } from '@dory/app-host/assets';
 
 const policy =
     "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; worker-src 'none'";
@@ -40,7 +40,7 @@ async function probeView(origin: string, page: string, apiVersion: number) {
     await Promise.all([loaded, ready]);
 }
 
-type Source = { root: string; origin: string; loaded?: Set<string> };
+type Source = { origin: string; loaded?: Set<string> } & ({ root: string } | { snapshot: () => ReadonlyMap<string, Buffer> });
 export class AppResources {
     private readonly sources = new Map<string, Source>();
     register() {
@@ -58,15 +58,33 @@ export class AppResources {
         this.sources.set(key, source);
         return { origin: source.origin, release: () => this.sources.delete(key) };
     }
+    mountDevelopment(snapshot: () => ReadonlyMap<string, Buffer>) {
+        const key = randomUUID();
+        const origin = 'dory-app://' + key;
+        this.sources.set(key, { origin, snapshot });
+        return { origin, release: () => this.sources.delete(key) };
+    }
     private async serve(request: Request) {
         try {
             const url = new URL(request.url);
             const source = this.sources.get(url.hostname);
             if (!source || request.method !== 'GET') return new Response(null, { status: 403 });
-            const asset = await resolveAsset(source.root, decodeURIComponent(url.pathname));
-            if (!asset) return new Response(null, { status: 404 });
-            const { path: filename, type } = asset;
-            const body = new Uint8Array(await readFile(filename));
+            const pathname = decodeURIComponent(url.pathname);
+            let type: string;
+            let body: Uint8Array<ArrayBuffer>;
+            if ('snapshot' in source) {
+                // Only bytes from a completed build. Never proxy requests back to the CLI.
+                const key = pathname.endsWith('/') ? pathname + 'index.html' : pathname;
+                type = assetType(key);
+                const asset = source.snapshot().get(key);
+                if (!type || !asset) return new Response(null, { status: 404 });
+                body = new Uint8Array(asset);
+            } else {
+                const asset = await resolveAsset(source.root, pathname);
+                if (!asset) return new Response(null, { status: 404 });
+                type = asset.type;
+                body = new Uint8Array(await readFile(asset.path));
+            }
             source.loaded?.add(url.pathname);
             return new Response(body, {
                 headers: {

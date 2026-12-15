@@ -1,4 +1,5 @@
 export type ParsedDoryDeepLink =
+  | { type: 'app-dev'; session: string }
   | {
       type: 'open';
       path: string;
@@ -25,6 +26,13 @@ export function parseDoryDeepLink(url: string, protocol: string): ParsedDoryDeep
 
   if (parsed.protocol !== `${protocol}:`) {
     return null;
+  }
+
+  if (parsed.hostname === 'app-dev') {
+    const session = parsed.searchParams.get('session');
+    if (!session || parsed.href !== protocol + '://app-dev?session=' + session ||
+        !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(session)) return null;
+    return { type: 'app-dev', session };
   }
 
   if (parsed.hostname !== 'open') {

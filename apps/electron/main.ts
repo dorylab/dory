@@ -62,6 +62,8 @@ const mcpProxyManager = createMcpProxyManager({
   logError,
 });
 let resetApps: (() => void) | undefined;
+let attachProject: ((session: string) => void) | undefined;
+const pendingProjects = new Set<string>();
 let launchPromise: Promise<void> | null = null;
 let launchDockBounceId: number | null = null;
 let pendingWorkspacePath: string | null = null;
@@ -318,6 +320,15 @@ function handleDoryDeepLink(url: string) {
     return;
   }
 
+  if (parsed.type === 'app-dev') {
+    if (attachProject) {
+      attachProject(parsed.session);
+      if (!hasMainWindow()) void launch();
+      else focusMainWindow();
+    } else if (pendingProjects.size < 8) pendingProjects.add(parsed.session);
+    return;
+  }
+
   if (parsed.type === 'open') {
     if (!app.isReady()) {
       pendingWorkspacePath = parsed.path;
@@ -363,12 +374,16 @@ if (!gotLock) {
     log('[electron] appPath:', app.getAppPath());
     const { locale, t } = createMainI18n();
     log('[electron] locale:', locale);
-    resetApps = registerApps({
+    const apps = registerApps({
       root: path.join(resolveDesktopDataPaths(getUserDataPath()).root, 'apps'),
       window: getMainWindow,
       url: serverManager.getAppUrl,
       runtimeSecret: serverManager.getRuntimeSecret,
     });
+    resetApps = apps.reset;
+    attachProject = apps.attach;
+    for (const session of pendingProjects) attachProject(session);
+    pendingProjects.clear();
     registerProtocolClient(PROTOCOL, log);
     const updater = setupUpdater({ log, logWarn, logError, locale, t });
     const applyAppMenu = () => setupAppMenu({
@@ -403,6 +418,8 @@ if (!gotLock) {
       const parsed = parseDoryDeepLink(deepLinkArg, PROTOCOL);
       if (parsed?.type === 'open') {
         startupWorkspacePath = parsed.path;
+      } else if (parsed?.type === 'app-dev') {
+        attachProject(parsed.session);
       } else if (parsed?.type === 'auth') {
         setPendingAuthCallback(parsed.url);
       } else {

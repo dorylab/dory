@@ -1,4 +1,4 @@
-import type { DesktopAppsBridge, AppEvent } from '@getdory/app-protocol';
+import type { DesktopAppsBridge, AppEvent, DesktopDevBridge, DevEvent } from '@getdory/app-protocol';
 import { contextBridge, ipcRenderer } from 'electron';
 
 ipcRenderer.send('log:renderer', 'info', '[preload] loaded');
@@ -104,4 +104,33 @@ if (process.isMainFrame) {
         },
     };
     contextBridge.exposeInMainWorld('doryApps', bridge);
+    type DevOperations = Omit<DesktopDevBridge, 'onEvent'>;
+    async function dev<K extends keyof DevOperations>(method: K, ...args: Parameters<DevOperations[K]>): Promise<Awaited<ReturnType<DevOperations[K]>>> {
+        const reply = await ipcRenderer.invoke('apps:dev', method, ...args);
+        if (reply.error) throw new Error(reply.error);
+        return reply.result;
+    }
+    const debug: DesktopDevBridge = {
+        list: (...args) => dev('list', ...args),
+        approve: (...args) => dev('approve', ...args),
+        open: (...args) => dev('open', ...args),
+        configure: (...args) => dev('configure', ...args),
+        stop: (...args) => dev('stop', ...args),
+        browser: (...args) => dev('browser', ...args),
+        restartDriver: (...args) => dev('restartDriver', ...args),
+        storage: (...args) => dev('storage', ...args),
+        clearStorage: (...args) => dev('clearStorage', ...args),
+        getState: (...args) => dev('getState', ...args),
+        setState: (...args) => dev('setState', ...args),
+        call: (...args) => dev('call', ...args),
+        connectionCall: (...args) => dev('connectionCall', ...args),
+        cancel: (...args) => dev('cancel', ...args),
+        close: (...args) => dev('close', ...args),
+        onEvent(callback) {
+            const listener = (_: Electron.IpcRendererEvent, event: DevEvent) => callback(event);
+            ipcRenderer.on('apps:dev-event', listener);
+            return () => ipcRenderer.removeListener('apps:dev-event', listener);
+        },
+    };
+    contextBridge.exposeInMainWorld('doryAppDev', debug);
 }
