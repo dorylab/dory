@@ -4,7 +4,19 @@ import { mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { appId, version, type AppAction, type AppJob, type Manifest, type InstalledApp, type AppEvent } from '@dory/app-protocol';
 import { extractArchive, verifyManifest } from './archive.js';
-import { compatible, decodeCatalog, download, pickEntries, readCatalog, readCatalogMedia, type CatalogProof, type FetchAsset, type Trust, type Target } from './catalog.js';
+import {
+    compareVersions,
+    compatible,
+    decodeCatalog,
+    download,
+    pickEntries,
+    readCatalog,
+    readCatalogMedia,
+    type CatalogProof,
+    type FetchAsset,
+    type Trust,
+    type Target,
+} from './catalog.js';
 
 type Release = { version: string; manifestDigest: string; proof: CatalogProof };
 type RecordEntry = { id: string; enabled: boolean; active: Release; previous?: Release };
@@ -45,7 +57,8 @@ export class AppManager {
     private async load(entry: RecordEntry): Promise<RuntimeApp> {
         const root = this.root(entry.id, entry.active.version);
         const release = entry.active;
-        const row = decodeCatalog(release.proof, this.deps.trust).apps.find(item => item.id === entry.id && item.version === release.version && compatible(item, this.deps.target));
+        const rows = decodeCatalog(release.proof, this.deps.trust).apps.filter(item => item.id === entry.id && item.version === release.version);
+        const row = pickEntries(rows, this.deps.target).find(item => compatible(item, this.deps.target));
         if (!row) throw new Error('INCOMPATIBLE');
         const { manifest, icon, manifestDigest } = await verifyManifest(root, row);
         if (manifestDigest !== release.manifestDigest) throw new Error('VERIFICATION_FAILED');
@@ -163,7 +176,7 @@ export class AppManager {
             if (!this.listing) await this.catalog(signal);
             signal.throwIfAborted();
             const listing = this.listing;
-            const row = listing?.catalog.apps.find(item => item.id === id && compatible(item, this.deps.target));
+            const row = listing && pickEntries(listing.catalog.apps, this.deps.target).find(item => item.id === id && compatible(item, this.deps.target));
             if (!listing || !row) throw new Error('INCOMPATIBLE');
             if (old?.manifest.version === row.version) return;
             if (old && (old.manifest.publisher !== row.publisher || compareVersions(row.version, old.manifest.version) < 0)) throw new Error('VERIFICATION_FAILED');
@@ -226,9 +239,4 @@ export class AppManager {
             if (task.state) this.deps.notify({ type: 'settled', appId: id, error: failure });
         }
     }
-}
-function compareVersions(a: string, b: string) {
-    const aa = a.split('.').map(Number),
-        bb = b.split('.').map(Number);
-    return aa[0] - bb[0] || aa[1] - bb[1] || aa[2] - bb[2];
 }
