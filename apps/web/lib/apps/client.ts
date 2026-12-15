@@ -5,11 +5,12 @@ import { useParams, useRouter } from 'next/navigation';
 import { connectionSwitchingAtom } from '@/app/(app)/[organization]/connections/states';
 import { currentConnectionAtom } from '@/shared/stores/app.store';
 import { useSetAtom } from 'jotai';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 
 import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
-import { appEntry, type DesktopAppsBridge, type InstalledApp, type PluginConnection } from '@dory/app-protocol';
+import { applyJobEvent } from './catalog';
+import { appEntry, type AppSnapshot, type DesktopAppsBridge, type InstalledApp, type PluginConnection } from '@dory/app-protocol';
 import { isDesktopRuntime } from '@dory/shared/runtime';
 
 declare global {
@@ -39,15 +40,39 @@ export function useApps() {
     });
 }
 
+type InstallFailures = Record<string, string | undefined>;
+const failuresKey = (userId?: string) => ['desktop-app-failures', userId] as const;
+
+// A renderer reload drops mutation observers. Keep failures from running jobs visible for retry.
+export function useInstallFailures(userId?: string) {
+    return useQuery<InstallFailures>({ queryKey: failuresKey(userId), queryFn: skipToken }).data;
+}
+
 // Subscribe once in the organization shell, including when App Center is closed.
 export function useAppEvents() {
     const client = useQueryClient();
+    const { data: access } = useCurrentOrganizationAccess();
+    const userId = access?.userId;
     useEffect(() => {
         if (!isDesktopRuntime() || !window.doryApps) return;
         return window.doryApps.onEvent(event => {
-            if (event.type === 'changed') void client.invalidateQueries({ queryKey: appsKey });
+            if (userId && (event.type === 'job' || event.type === 'settled')) {
+                if (event.type === 'settled' || event.job.phase === 'preparing') {
+                    const id = event.type === 'job' ? event.job.appId : event.appId;
+                    client.setQueryData<InstallFailures>(failuresKey(userId), previous => ({
+                        ...previous,
+                        [id]: event.type === 'settled' ? event.error : undefined,
+                    }));
+                }
+                // Installations are local to a user, connections are scoped to a single organization.
+                client.setQueriesData<AppSnapshot>(
+                    { queryKey: appsKey, predicate: query => query.queryKey[2] === userId },
+                    snapshot => snapshot && { ...snapshot, jobs: applyJobEvent(snapshot.jobs, event) },
+                );
+            }
+            if (event.type === 'changed' || event.type === 'settled') void client.invalidateQueries({ queryKey: appsKey });
         });
-    }, [client]);
+    }, [client, userId]);
 }
 
 export function useOpenAppConnection() {
@@ -83,6 +108,8 @@ const errorKeys = {
     INCOMPATIBLE: 'incompatible',
     VERIFICATION_FAILED: 'verificationFailed',
     APP_BUSY: 'busy',
+    APP_INSTALL_TIMEOUT: 'installTimeout',
+    APP_INSTALL_FAILED: 'installFailed',
     APP_HEALTH_FAILED: 'healthFailed',
 } as const;
 

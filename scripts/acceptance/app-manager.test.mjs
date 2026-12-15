@@ -82,6 +82,104 @@ test('link entries cannot escape staging', async t => {
 const desktop = { skip: process.arch !== 'arm64' || process.platform !== 'darwin' };
 const icon = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
 
+test('signed media is optional, bounded and tied to the chosen catalog package', async t => {
+    const { files, manager, root } = await environment(t);
+    const mediaUrl = new URL('catalog-media.json', trust.url).href;
+    const [entry] = await manager.catalog();
+    assert.deepEqual(await manager.catalogMedia(), []);
+    const screenshots = ['https://catalog.example/gallery.png', 'https://catalog.example/table.png'];
+    const row = { id, sha256: entry.sha256, icon: icon.toString('base64'), screenshots };
+    const publishMedia = (apps, revision = 1) => {
+        const raw = Buffer.from(JSON.stringify({ schemaVersion: 1, revision, apps }));
+        files.set(mediaUrl, raw);
+        files.set(mediaUrl + '.sig', sign(null, raw, privateKey).toString('base64'));
+    };
+    publishMedia([row, { ...row, sha256: '1'.repeat(64) }]);
+    assert.deepEqual(await manager.catalogMedia(), [{ ...row, icon: 'data:image/png;base64,' + row.icon }]);
+    files.set(mediaUrl, Buffer.concat([files.get(mediaUrl), Buffer.from(' ')]));
+    assert.deepEqual(await manager.catalogMedia(), []);
+    publishMedia([row], 2);
+    assert.deepEqual(await manager.catalogMedia(), []);
+    for (const patch of [
+        { id: 'other.app' },
+        { sha256: '0'.repeat(64) },
+        { screenshots: ['http://example.org/x.png'] },
+        { screenshots: ['https://user:password@example.org/x.png'] },
+        { screenshots: Array.from({ length: 13 }, (_, index) => 'https://example.org/' + index) },
+        { icon: Buffer.alloc(32772).toString('base64') },
+        { url: 'https://example.org/unsigned.doryapp' },
+    ]) {
+        publishMedia([{ ...row, ...patch }]);
+        assert.deepEqual(await manager.catalogMedia(), []);
+    }
+    publishMedia([row, row]);
+    assert.deepEqual(await manager.catalogMedia(), []);
+    publishMedia([{ ...row, icon: Buffer.from('<svg/>').toString('base64') }]);
+    assert.deepEqual(await manager.catalogMedia(), [{ ...row, icon: undefined }]);
+    assert.doesNotMatch(await readFile(path.join(root, 'registry.json'), 'utf8'), /screenshots|data:image/);
+    assert.deepEqual(await manager.catalog(), [entry]);
+});
+
+test('install and update jobs stay visible after download until activation completes', desktop, async t => {
+    const { manager, events, deps, publish } = await environment(t);
+    for (const action of ['install', 'update']) {
+        if (action === 'update') await publish(2, '1.1.0');
+        const [entry] = await manager.catalog();
+        events.length = 0;
+        const entered = Promise.withResolvers();
+        const release = Promise.withResolvers();
+        deps.health = async () => {
+            entered.resolve();
+            await release.promise;
+        };
+        const work = manager.manage(action, id);
+        assert.equal(manager.activeJobs()[0].phase, 'preparing');
+        await Promise.race([entered.promise, work]);
+        const jobs = events.filter(e => e.type === 'job').map(e => e.job);
+        assert.deepEqual(
+            jobs.map(job => job.phase),
+            ['preparing', 'downloading', 'verifying', 'installing'],
+        );
+        assert.ok(jobs.filter(job => job.phase === 'downloading').every(job => job.received < job.total));
+        assert.deepEqual(manager.activeJobs(), [{ appId: id, action, phase: 'installing', received: entry.size, total: entry.size }]);
+        await assert.rejects(manager.manage(action, id), /APP_BUSY/);
+        await manager.manage('cancel', id); // A late cancel cannot interrupt activation.
+        release.resolve();
+        await work;
+        assert.deepEqual(manager.activeJobs(), []);
+        assert.equal(events.at(-3).job.phase, 'finishing');
+        assert.equal(events.at(-2).type, 'changed');
+        assert.equal(events.at(-1).type, 'settled');
+        assert.equal(events.at(-1).error, undefined);
+        assert.equal(manager.get(id).manifest.version, entry.version);
+    }
+});
+
+test('timed out and failed jobs settle without leaking private error messages and can retry', desktop, async t => {
+    const { manager, events, deps } = await environment(t);
+    await manager.catalog();
+    const fetchAsset = deps.fetchAsset;
+    const deadline = new AbortController();
+    const timeout = t.mock.method(AbortSignal, 'timeout', () => deadline.signal);
+    deps.fetchAsset = async (...args) => {
+        deadline.abort();
+        return fetchAsset(...args);
+    };
+    await assert.rejects(manager.manage('install', id), /APP_INSTALL_TIMEOUT/);
+    timeout.mock.restore();
+    assert.deepEqual(manager.activeJobs(), []);
+    assert.deepEqual(events.at(-1), { type: 'settled', appId: id, error: 'APP_INSTALL_TIMEOUT' });
+    deps.fetchAsset = async () => {
+        throw new Error('local secret');
+    };
+    await assert.rejects(manager.manage('install', id), /APP_INSTALL_FAILED/);
+    assert.deepEqual(events.at(-1), { type: 'settled', appId: id, error: 'APP_INSTALL_FAILED' });
+    assert.deepEqual(manager.list(), []);
+    deps.fetchAsset = fetchAsset;
+    await manager.manage('install', id);
+    assert.equal(manager.list().length, 1);
+});
+
 test('installed icons come from the signed version and recover offline without storing image data', desktop, async t => {
     const { manager, src, publish, root, deps, files } = await environment(t);
     await manager.manage('install', id);
@@ -166,7 +264,7 @@ test('install, interrupted upgrade, bad package, restart, rollback, disable and 
     assert.deepEqual(await readdir(path.join(root, 'staging')), []);
 });
 test('cancellation and failed first install leave no active version', desktop, async t => {
-    const { manager, deps, files } = await environment(t);
+    const { manager, deps, files, events } = await environment(t);
     const [entry] = await manager.catalog();
     files.set(entry.url, Buffer.from('wrong'));
     await assert.rejects(manager.manage('install', id), /VERIFICATION_FAILED/);
@@ -177,6 +275,8 @@ test('cancellation and failed first install leave no active version', desktop, a
     const work = manager.manage('install', id);
     await manager.manage('cancel', id);
     await assert.rejects(work, /CANCELLED/);
+    assert.deepEqual(manager.activeJobs(), []);
+    assert.deepEqual(events.at(-1), { type: 'settled', appId: id, error: 'CANCELLED' });
     assert.deepEqual(manager.list(), []);
 });
 

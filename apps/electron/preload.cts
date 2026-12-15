@@ -83,6 +83,7 @@ if (process.isMainFrame) {
     const bridge: DesktopAppsBridge = {
         list: () => request('list'),
         catalog: () => request('catalog'),
+        catalogMedia: () => request('catalogMedia'),
         manage: (...args) => request('manage', ...args),
         chooseDirectory: () => request('chooseDirectory'),
         testConnection: (...args) => request('testConnection', ...args),

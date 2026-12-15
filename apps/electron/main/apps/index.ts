@@ -31,6 +31,8 @@ const publicErrors = new Set([
     'APP_MISSING',
     'APP_BUSY',
     'APP_HEALTH_FAILED',
+    'APP_INSTALL_FAILED',
+    'APP_INSTALL_TIMEOUT',
     'CONNECTION_MISSING',
 ]);
 const ensure = (ok: unknown, code = 'FORBIDDEN') => {
@@ -189,8 +191,9 @@ export function registerApps(host: Host) {
             for (const [sid, item] of sessions) if (item.session.connection.id === id) await close(sid, 'SESSION_CLOSED');
         };
         return {
-            list: async () => ({ installed: manager.list(), connections: store.list(), platform: process.platform, arch: process.arch }),
+            list: async () => ({ installed: manager.list(), jobs: manager.activeJobs(), connections: store.list(), platform: process.platform, arch: process.arch }),
             catalog: async () => manager.catalog(),
+            catalogMedia: async () => manager.catalogMedia(),
             manage: async (action, id) => {
                 ensure(user.manage);
                 appId.parse(id);

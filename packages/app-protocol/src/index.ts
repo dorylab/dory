@@ -92,6 +92,32 @@ export const catalogEntrySchema = z.strictObject({
 export const catalogSchema = z
     .strictObject({ schemaVersion: z.literal(1), revision: z.int().positive(), apps: z.array(catalogEntrySchema).max(1000) })
     .refine(({ apps }) => unique(apps.map(item => [item.id, item.platform, item.arch, item.hostApi].join('/'))), 'Duplicate package');
+
+// Keep the v1 catalog strict. Optional media is a separate signed document.
+const mediaEntry = z.strictObject({
+    id: appId,
+    sha256: digest,
+    icon: z
+        .base64()
+        .max(4 * Math.ceil((32 * 1024) / 3))
+        .optional(),
+    screenshots: z
+        .array(
+            remoteUrl.refine(value => {
+                if (!URL.canParse(value)) return false;
+                const url = new URL(value);
+                return !url.username && !url.password;
+            }),
+        )
+        .max(12)
+        .refine(unique),
+});
+export const catalogMediaSchema = z
+    .strictObject({ schemaVersion: z.literal(1), revision: z.int().positive(), apps: z.array(mediaEntry).max(1000) })
+    .refine(({ apps }) => unique(apps.map(item => [item.id, item.sha256].join('/'))), 'Duplicate package media');
+// The desktop bridge returns validated PNG data URLs, never raw catalog bytes.
+export type CatalogMedia = { id: string; sha256: string; icon?: string; screenshots: string[] };
+
 export type Manifest = z.infer<typeof manifestSchema>;
 export type AppView = Manifest['workspace']['views'][number];
 export type CatalogEntry = z.infer<typeof catalogEntrySchema>;
@@ -152,16 +178,29 @@ export interface AppDriver {
 
 export type InstalledApp = { manifest: Manifest; icon?: string; enabled: boolean; lastGoodVersion?: string };
 export type PluginConnection = { id: string; appId: string; driverId: string; appName: string; name: string; configVersion: number };
-export type AppSnapshot = { installed: InstalledApp[]; connections: PluginConnection[]; platform: string; arch: string };
+export type AppJob = {
+    appId: string;
+    action: 'install' | 'update';
+    phase: 'preparing' | 'downloading' | 'verifying' | 'installing' | 'finishing';
+    received: number;
+    total: number;
+};
+export type AppSnapshot = { installed: InstalledApp[]; connections: PluginConnection[]; platform: string; arch: string; jobs?: AppJob[] };
 export type AppSession = Features & { sessionId: string; connection: PluginConnection; manifest: Manifest; icon?: string; origin: string };
 export type ViewState = Record<string, unknown>;
 export type AppAction = 'install' | 'update' | 'rollback' | 'disable' | 'enable' | 'uninstall' | 'cancel';
-export type AppEvent = { type: 'changed' } | { type: 'progress'; appId: string; received: number; total: number } | { type: 'closed'; sessionId: string; reason: string };
+export type AppEvent =
+    | { type: 'changed' }
+    | { type: 'progress'; appId: string; received: number; total: number }
+    | { type: 'job'; job: AppJob }
+    | { type: 'settled'; appId: string; error?: string }
+    | { type: 'closed'; sessionId: string; reason: string };
 export type DirectorySelection = { handle: string; label: string };
 export type SaveConnection = { appId: string; name: string; handle: string; id?: string };
 export interface DesktopAppsBridge {
     list(): Promise<AppSnapshot>;
     catalog(): Promise<CatalogEntry[]>;
+    catalogMedia(): Promise<CatalogMedia[]>;
     manage(action: AppAction, appId: string): Promise<void>;
     chooseDirectory(): Promise<DirectorySelection | null>;
     testConnection(appId: string, handle: string): Promise<void>;

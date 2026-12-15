@@ -47,29 +47,73 @@ const secondDirectory = path.join(studio, '.tmp', 'fixtures', 'B');
 const secondBefore = contents(secondDirectory);
 let profile;
 let app, page;
-async function feed(version, mode = 'full', revision = 1) {
+function signedIndex(url, revision, apps) {
+    const raw = JSON.stringify({ schemaVersion: 1, revision, apps });
+    return { [url]: raw, [url + '.sig']: sign(null, Buffer.from(raw), privateKey).toString('base64') };
+}
+
+async function feed(version, mode, revision, { legacyGrid = false, exerciseRetry = false } = {}) {
     const root = path.join(studio, 'dist', version, mode);
     const entry = JSON.parse(readFileSync(path.join(root, 'entry.json'), 'utf8'));
-    const raw = JSON.stringify({ schemaVersion: 1, revision, apps: [entry] });
-    const signature = sign(null, Buffer.from(raw), privateKey).toString('base64');
+    const listings = [entry];
+    if (legacyGrid) {
+        // These additional listings are only used to exercise the grid, never to install.
+        for (let i = 1; i <= 15; i++) {
+            listings.push({ ...entry, id: 'fixture.catalog-' + i, name: 'Fixture ' + i, arch: 'x64' });
+        }
+    }
+    const responses = signedIndex(catalogUrl, revision, listings);
+    const images = { [entry.screenshot]: path.join(root, 'studio.png') };
+    if (!legacyGrid) {
+        const assets = path.resolve(realpathSync(path.join(studio, 'dist')), '../assets');
+        const icon = readFileSync(path.join(assets, 'icon.png')).toString('base64');
+        const screenshots = ['gallery', 'table', 'similar', 'versions'].map(view => {
+            const name = 'studio-' + view + '.png';
+            const url = new URL(name, entry.url).href;
+            const preview = path.join(assets, name);
+            // Older pinned Studio checkouts only supply a single screenshot.
+            images[url] = statSync(preview, { throwIfNoEntry: false }) ? preview : images[entry.screenshot];
+            return url;
+        });
+        const mediaUrl = new URL('catalog-media.json', catalogUrl).href;
+        Object.assign(responses, signedIndex(mediaUrl, revision, [{ id: entry.id, sha256: entry.sha256, icon, screenshots }]));
+    }
     const file = path.join(
         root,
         readdirSync(root).find(file => file.endsWith('.doryapp')),
     );
     await app.evaluate(
-        ({ protocol, dialog }, { raw, signature, catalogUrl, file, url, directory, screenshot, image }) => {
+        ({ app, protocol, dialog }, { responses, images, file, url, directory, exerciseRetry }) => {
             const fs = process.getBuiltinModule('node:fs');
+            let failOnce = exerciseRetry;
             if (protocol.isProtocolHandled('https')) protocol.unhandle('https');
             protocol.handle('https', request => {
-                if (request.url === catalogUrl) return new Response(raw);
-                if (request.url === catalogUrl + '.sig') return new Response(signature);
-                if (request.url === screenshot) return new Response(fs.readFileSync(image), { headers: { 'Content-Type': 'image/png' } });
-                if (request.url === url) return new Response(fs.readFileSync(file));
-                return new Response(null, { status: 404 });
+                if (responses[request.url]) return new Response(responses[request.url]);
+                if (images[request.url]) return new Response(fs.readFileSync(images[request.url]), { headers: { 'Content-Type': 'image/png' } });
+                if (request.url !== url) return new Response(null, { status: 404 });
+                if (failOnce) {
+                    failOnce = false;
+                    return new Response(null, { status: 503 });
+                }
+                const bytes = fs.readFileSync(file);
+                if (!exerciseRetry) return new Response(bytes);
+                // Hold the transport, not the app manager, while exercising page changes.
+                return new Response(
+                    new ReadableStream({
+                        start(controller) {
+                            const split = Math.floor(bytes.length / 2);
+                            app.once('test:resume-download', () => {
+                                controller.enqueue(bytes.subarray(split));
+                                controller.close();
+                            });
+                            controller.enqueue(bytes.subarray(0, split));
+                        },
+                    }),
+                );
             });
             dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
         },
-        { raw, signature, catalogUrl, file, url: entry.url, directory, screenshot: entry.screenshot, image: path.join(root, 'studio.png') },
+        { responses, images, file, url: entry.url, directory, exerciseRetry },
     );
     return entry;
 }
@@ -232,16 +276,129 @@ async function reinstallFromForm(appId) {
     await driverType().click();
     await expect(page.getByRole('option', { name: 'LanceDB' })).toHaveCount(0);
     await page.getByRole('option', { name: 'Add from App Center' }).click();
-    await form
-        .getByTestId('app-' + appId)
-        .getByRole('button', { name: 'Install', exact: true })
-        .click();
+    const originalUrl = page.url();
+    await form.getByTestId('app-details-' + appId).click();
+    const detail = form.getByTestId('app-detail');
+    await checkStudioLogo(detail);
+    await expect(detail.getByTestId('app-screenshot-3')).toHaveCount(1);
+    await expect(page).toHaveURL(originalUrl);
+    await detail.getByRole('button', { name: 'Install', exact: true }).click();
     await form.locator('#app-connection-directory').waitFor({ timeout: 50000 });
     await checkStudioForm(original);
     await checkStudioLogo(driverType());
     await expect(connectionName()).toHaveValue('Install from picker');
     await original.dispose();
     await closeForm();
+}
+
+async function installFromStore({ id, version }) {
+    const grid = page.getByTestId('app-grid');
+    const card = grid.getByTestId('app-' + id);
+    const detail = page.getByTestId('app-detail');
+    const preview = page.getByTestId('app-preview');
+    const shots = detail.getByTestId('app-screenshots');
+    const progress = page.getByTestId('app-progress-' + id);
+    const open = async () => {
+        await card.getByTestId('app-details-' + id).click();
+        await page.waitForURL(url => url.searchParams.get('app') === id);
+        await detail.waitFor();
+    };
+    const back = async () => {
+        await page.getByTestId('app-back').click();
+        await page.waitForURL(url => !url.searchParams.has('app'));
+        await card.waitFor();
+    };
+    await expect(grid.getByTestId(/^app-details-/)).toHaveCount(16);
+    await expect.poll(() => grid.evaluate(node => new Set(Array.from(node.children, card => Math.round(card.getBoundingClientRect().left))).size)).toBeGreaterThanOrEqual(3);
+    await page.screenshot({ path: path.join(out, 'catalog-grid.png'), animations: 'disabled' });
+    const last = grid.getByTestId('app-details-fixture.catalog-15');
+    await expect(last).not.toBeInViewport();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport();
+    await last.click();
+    await page.waitForURL(url => url.searchParams.get('app') === 'fixture.catalog-15');
+    await detail.waitFor();
+    await back();
+    await expect(last).toBeInViewport();
+    await open();
+    await expect(shots.getByTestId(/^app-screenshot-/)).toHaveCount(1);
+    await shots
+        .getByTestId('app-screenshot-0')
+        .locator('img')
+        .evaluate(image => image.decode());
+    await back();
+
+    await feed(version, 'full', 2, { exerciseRetry: true });
+    await page.reload();
+    await checkStudioLogo(card);
+    await expect(grid.getByTestId(/^app-details-/)).toHaveCount(1);
+    await expect(grid.locator('img[src^="https://"]')).toHaveCount(0);
+    assert.ok(await card.evaluate(node => node.clientWidth < node.parentElement.clientWidth / 2), 'A lone app should not expand to fill the grid');
+    await page.screenshot({ path: path.join(out, 'catalog.png'), animations: 'disabled' });
+    await open();
+    await checkStudioLogo(detail);
+    await expect(shots.getByTestId(/^app-screenshot-/)).toHaveCount(4);
+    const first = shots.getByTestId('app-screenshot-0');
+    await first.locator('img').evaluate(image => image.decode());
+    await page.screenshot({ path: path.join(out, 'catalog-detail.png'), animations: 'disabled' });
+    const previous = shots.getByRole('button', { name: 'Previous screenshot' });
+    const next = shots.getByRole('button', { name: 'Next screenshot' });
+    await expect(previous).toBeDisabled();
+    await next.click();
+    await expect(previous).toBeEnabled();
+    await previous.click();
+    await expect(previous).toBeDisabled();
+    await shots.locator('[data-slot="carousel-content"]').hover();
+    await page.mouse.wheel(110, 0);
+    await expect(previous).toBeEnabled();
+    await page.mouse.wheel(-110, 0);
+    await expect(previous).toBeDisabled();
+    await first.click();
+    await expect(preview).toHaveAttribute('data-index', '0');
+    await page.keyboard.press('ArrowRight');
+    await expect(preview).toHaveAttribute('data-index', '1');
+    await preview.locator('img').evaluate(image => image.decode());
+    await expect(preview).toContainText('2 / 4');
+    await page.keyboard.press('ArrowLeft');
+    await expect(preview).toHaveAttribute('data-index', '0');
+    await page.keyboard.press('Escape');
+    await expect(preview).toBeHidden();
+    await back();
+
+    await card.getByRole('button', { name: 'Install', exact: true }).press('Enter');
+    await expect(card.getByRole('alert')).toBeVisible({ timeout: 30000 });
+    await card.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(progress).toHaveAttribute('data-phase', 'downloading', { timeout: 30000 });
+    await expect.poll(() => page.evaluate(async () => (await window.doryApps.list()).jobs?.[0]?.received), { timeout: 30000 }).toBeGreaterThan(0);
+    await open();
+    await expect(progress).toHaveAttribute('data-phase', 'downloading');
+    await page.reload();
+    await expect(detail.getByTestId('app-progress-' + id)).toHaveAttribute('data-phase', 'downloading', { timeout: 30000 });
+    await expect(detail.getByRole('button', { name: 'Install', exact: true })).toHaveCount(0);
+    await back();
+    await expect(card.getByTestId('app-progress-' + id)).toHaveAttribute('data-phase', 'downloading');
+    const jobs = await page.evaluate(async () => (await window.doryApps.list()).jobs);
+    assert.equal(jobs.length, 1);
+    assert.equal(jobs[0].appId, id);
+    assert.ok(jobs[0].received > 0 && jobs[0].received < jobs[0].total);
+    assert.ok(await app.evaluate(({ app }) => app.emit('test:resume-download')));
+    const installing = progress.and(page.locator('[data-phase="installing"]'));
+    await installing.waitFor();
+    await expect(installing).toContainText(/installing/i);
+    await expect(installing).not.toContainText('100%');
+    await page.screenshot({ path: path.join(out, 'catalog-installing.png'), animations: 'disabled' });
+    const create = card.getByRole('button', { name: 'New Connection', exact: true });
+    await create.waitFor({ timeout: 50000 });
+    await expect(progress).toHaveCount(0);
+    const installed = page.getByRole('tab', { name: 'Installed', exact: true });
+    await installed.click();
+    await page.waitForURL(url => url.searchParams.get('tab') === 'installed');
+    await open();
+    await back();
+    await expect(installed).toHaveAttribute('aria-selected', 'true');
+    assert.equal(new URL(page.url()).searchParams.get('tab'), 'installed');
+    await create.click();
+    console.log('App Center grid, legacy screenshot, signed media, preview navigation, installation across reload and tab restoration passed');
 }
 
 async function checkSecondarySidebar(active = false) {
@@ -386,7 +543,7 @@ async function run() {
 
     await page.getByTestId('guest-sign-in').click({ timeout: 60000 });
     await page.waitForURL(/\/[^/]+\/(?:connections|work)$/, { timeout: 60000 });
-    const entry = await feed('0.1.3');
+    const entry = await feed('0.1.3', 'full', 1, { legacyGrid: true });
     const root = new URL('/' + new URL(page.url()).pathname.split('/')[1] + '/', page.url());
     if (!new URL(page.url()).pathname.endsWith('/connections')) await sidebarLink('Data Sources').click();
     await page.getByTestId('add-connection').waitFor();
@@ -412,14 +569,7 @@ async function run() {
     assert.ok(permissions.connection.create && permissions.connection.update && permissions.data.read, 'The fixture user must be allowed to create, edit and read data sources');
     const list = await page.evaluate(() => window.doryApps.list());
     console.log('initial snapshot', list.platform, list.installed.length);
-    const install = page.getByRole('button', { name: /^(Install|安装)$/ });
-    await install.waitFor();
-    await page.screenshot({ path: path.join(out, 'catalog.png') });
-    await install.press('Enter');
-    await page
-        .getByRole('button', { name: /^New Connection$/i })
-        .last()
-        .click({ timeout: 50000 });
+    await installFromStore(entry);
     const form = connectionForm();
     await checkStudioForm();
     await connectionName().fill('商品图库');
@@ -560,18 +710,18 @@ async function run() {
     assert.match(denial[0], /FORBIDDEN/);
     assert.match(denial[1], /SESSION_CLOSED/);
     console.log('SQL route, undeclared method and closed session denied');
-    await feed('0.1.4', 'full', 2);
+    await feed('0.1.4', 'full', 3);
     await page.evaluate(() => window.doryApps.catalog());
     await manage('update');
     assert.equal(await active(), '0.1.4');
     await manage('rollback');
     assert.equal(await active(), '0.1.3');
     // Upgrade a composed installation with saved browsing state to the themed release with a packaged icon.
-    await feed('0.1.6', 'composed', 3);
+    await feed('0.1.6', 'composed', 4);
     await page.evaluate(() => window.doryApps.catalog());
     await manage('update');
     assert.equal(await active(), '0.1.6');
-    await feed(latestVersion, 'composed', 4);
+    await feed(latestVersion, 'composed', 5);
     await page.reload();
     const card = page.getByTestId('app-' + entry.id);
     await card.getByRole('button', { name: 'Update · v' + latestVersion }).click();
@@ -654,6 +804,14 @@ async function run() {
     assert.deepEqual((await listApps()).connections, [connection]);
     assert.equal(await active(), latestVersion);
     await checkStudioLogo(sourceButton('商品图库'));
+    await openAppCenter(root);
+    const local = page.getByTestId('app-' + entry.id);
+    await checkStudioLogo(local);
+    await local.getByRole('button', { name: 'New Connection', exact: true }).click();
+    await checkStudioForm();
+    await closeForm();
+    await page.goto(new URL(new URL(target).pathname, page.url()).href);
+    await checkGallery(scroll);
     // The second fixture has the same table names with distinct rows. Switching must not carry A's gallery, selection or URL.
     await app.evaluate(({ dialog }, directory) => {
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
