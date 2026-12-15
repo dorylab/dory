@@ -3,8 +3,9 @@ import { test } from 'node:test';
 
 import { appEntry, manifestSchema, type AppSession, type Features, type Manifest } from '@dory/app-protocol';
 import { restoreViewState, viewTarget, workspaceTable } from '../../lib/apps/workspace';
-import { allowsConnectionPath, appMenuViews, workspaceMode } from '../../lib/apps/navigation';
+import { allowsConnectionPath, appMenuViews, canUseConnectionApp, connectionAppPath } from '../../lib/apps/navigation';
 import { pageCapability } from '../../lib/organization/feature-navigation';
+import extension from '../../../../tests/fixtures/apps/extension/dory.manifest.json';
 import full from '../../../../tests/fixtures/apps/memory/dory.manifest.json';
 import composed from '../../../../tests/fixtures/apps/memory/dory.composed.manifest.json';
 
@@ -60,13 +61,9 @@ test('SQL menu requires an explicit binding, a negotiated capability and permiss
     assert.ok(appMenuViews(sql, capable, true).some(v => v.id === 'query'));
 });
 
-test('a legacy driver receives composed mode without changing its signed workspace', () => {
-    const signed = JSON.stringify(manifest);
-    assert.equal(workspaceMode(manifest), 'composed');
-    assert.equal(JSON.stringify(manifest), signed);
+test('full and composed modes remain distinct and menus honor the supplied order', () => {
     assert.equal(manifest.workspace.mode, 'full');
-    assert.equal(workspaceMode({ ...manifest, driver: undefined }), 'full');
-    assert.equal(workspaceMode({ ...manifest, workspace }), 'composed');
+    assert.equal(workspace.mode, 'composed');
     const reordered = { ...workspace, views: [...workspace.views].reverse() };
     assert.deepEqual(
         appMenuViews(reordered, features).map(view => view.id),
@@ -110,4 +107,33 @@ test('the connection extension namespace is disjoint from built-ins and app-owne
     assert.ok(!allowsConnectionPath(path + '/child', 'db', true));
     assert.ok(!allowsConnectionPath('/team/db/apps/explorer/events', 'db', true));
     assert.ok(!allowsConnectionPath('/team/app_1/apps/test.inspector/events', 'app_1', true));
+});
+
+test('connection apps can open only supported and readable sources within the organization', () => {
+    const app = manifestSchema.parse(extension);
+    const db = { id: 'db', type: 'duckdb', organizationId: 'org' } as const;
+    const access = { organizationId: 'org', sourceScope: { read: [db.id], write: [] } };
+    assert.ok(canUseConnectionApp(app, db, access));
+    assert.ok(canUseConnectionApp(app, db, { ...access, sourceScope: null }));
+    assert.ok(!canUseConnectionApp(app, db, { organizationId: 'org' }));
+    assert.ok(!canUseConnectionApp(app, { ...db, id: 'hidden' }, access));
+    assert.ok(!canUseConnectionApp(app, { ...db, organizationId: 'other' }, access));
+    assert.ok(!canUseConnectionApp(app, { ...db, type: 'mysql' }, access));
+    assert.ok(!canUseConnectionApp(manifest, db, access));
+});
+
+test('App Center and SDK navigation use the same connection app route', () => {
+    const app = manifestSchema.parse(extension);
+    assert.equal(app.type, 'connection');
+    const current: AppSession = {
+        ...session,
+        manifest: app,
+        capabilities: ['schema.read', 'data.read'],
+        methods: [],
+        connection: { ...connection, id: 'db', driverId: 'duckdb', appId: app.id, appName: app.name },
+    };
+    const path = connectionAppPath('some org', 'db', app);
+    assert.equal(path, '/some%20org/db/apps/test.inspector/events');
+    assert.equal(viewTarget('some org', current, 'events').url, path);
+    for (const view of ['notes', 'dory.explorer', 'dory.sql-console']) assert.throws(() => viewTarget('some org', current, view), /FORBIDDEN/);
 });

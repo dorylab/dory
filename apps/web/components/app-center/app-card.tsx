@@ -6,8 +6,9 @@ import { CircleCheck, Download, LoaderCircle, MoreHorizontal, ShieldAlert } from
 import { useLocale, useTranslations } from 'next-intl';
 
 import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
-import { DatabaseTypeIcon } from '@/app/(app)/[organization]/connections/components/database-type-icon';
+import { DatabaseTypeIcon, getDatabaseTypeMeta } from '@/app/(app)/[organization]/connections/components/database-type-icon';
 import { connectionOpenAtom } from '@/app/(app)/[organization]/connections/states';
+import { OpenConnectionApp } from './open-connection';
 import { AppScreenshots } from './app-screenshots';
 import { appScreenshots, installStatus, isUpdateAvailable, type AppListing } from '@/lib/apps/catalog';
 import { useAppError } from '@/lib/apps/client';
@@ -27,7 +28,18 @@ import { Card } from '@/registry/new-york-v4/ui/card';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Progress } from '@/registry/new-york-v4/ui/progress';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
-import type { AppAction, AppJob, AppSnapshot } from '@dory/app-protocol';
+import type { AppAction, AppCapability, AppJob, AppSnapshot } from '@dory/app-protocol';
+
+const capabilityLabels = {
+    'schema.read': 'schemaRead',
+    'data.read': 'dataRead',
+    'data.aggregate': 'aggregate',
+    'views.manage': 'manageViews',
+    'workspace.openSqlConsole': 'openConsole',
+    'catalog.list': 'listTables',
+    'data.scan': 'dataScan',
+    'sql.query': 'querySql',
+} as const satisfies Record<AppCapability, string>;
 
 type ConfirmAction = 'update' | 'rollback' | 'disable' | 'uninstall';
 
@@ -108,8 +120,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
     const { id, installed, compatible, release, media } = item;
     const manifest = installed?.manifest;
     const name = manifest?.name ?? release?.name ?? id;
-    const target = release?.target ?? manifest?.target;
-    const driver = manifest?.driver?.name ?? release?.driverName;
+    const driver = manifest?.type === 'datasource' ? manifest.driver.name : release?.type === 'datasource' ? release.driverName : undefined;
     const publisher = manifest?.publisher ?? release?.publisher;
     const version = manifest?.version ?? release?.version;
     const t = useTranslations('AppCenter');
@@ -126,8 +137,11 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
     const server = apps.capabilities?.runtime === 'server';
     const impact = apps.impact?.[id];
     const canCreate = access?.connection.create && access.data.read && apps.capabilities?.canBindDirectory !== false;
-    const canConnect = installed?.enabled && manifest?.driver && canCreate;
-    const native = (!installed || update) && driver;
+    const canConnect = installed?.enabled && manifest?.type === 'datasource' && canCreate;
+    const details = update ? release : (manifest ?? release);
+    const native = details?.type === 'datasource';
+    const features = details?.type === 'datasource' ? ('driver' in details ? details.driver : details) : undefined;
+    const capabilities = details?.type === 'connection' ? details.permissions : features?.capabilities;
     const activeJob = apps.jobs?.find(current => current.appId === id);
     const job: AppJob | undefined =
         activeJob ??
@@ -178,6 +192,8 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                             <Button type="button" size="sm" onClick={() => run('enable')}>
                                 {t('enable')}
                             </Button>
+                        ) : installed.enabled && manifest?.type === 'connection' ? (
+                            <OpenConnectionApp manifest={manifest} />
                         ) : showDetails && installed.enabled ? (
                             <span role="img" aria-label={t('installed')} title={t('installed')} className="grid size-7 place-items-center text-primary">
                                 <CircleCheck aria-hidden className="size-4" />
@@ -283,7 +299,9 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                             </button>
                         </h2>
                         <div className="mt-0.5 flex items-center gap-2">
-                            <p className="truncate text-sm text-muted-foreground">{publisher}</p>
+                            <p className="truncate text-sm text-muted-foreground">
+                                {publisher} · {t(details?.type === 'datasource' ? 'dataSourceApp' : 'connectionApp')}
+                            </p>
                             {!installed?.enabled && state}
                         </div>
                     </div>
@@ -324,26 +342,34 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                     </div>
                     <p className="text-sm text-muted-foreground">{publisher}</p>
                     <p className="text-sm text-muted-foreground">
-                        {driver && driver + ' · '}v{version}
+                        {t(details?.type === 'datasource' ? 'dataSourceApp' : 'connectionApp')} · {driver && driver + ' · '}v{version}
                     </p>
                 </div>
                 <div className={job ? 'w-full max-w-xs' : 'max-w-full'}>{actions}</div>
             </header>
             <div className="space-y-3">
                 {release?.description && <p className="max-w-prose text-sm leading-relaxed">{release.description}</p>}
-                {target && (
-                    <div className="space-y-2 text-sm">
-                        <div className="flex flex-wrap gap-1.5">
-                            {target.drivers.map(id => (
-                                <span className="rounded-md border bg-muted/40 px-2 py-1 text-xs" key={id}>
-                                    {{ clickhouse: 'ClickHouse', duckdb: 'DuckDB', doris: 'Apache Doris', starrocks: 'StarRocks' }[id]}
-                                </span>
+                {details?.type === 'connection' && (
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                        <span className="font-medium">{t('supportedDatabases')}</span>
+                        {details.target.drivers.map(id => (
+                            <Badge variant="secondary" key={id}>
+                                {getDatabaseTypeMeta(id).label}
+                            </Badge>
+                        ))}
+                    </div>
+                )}
+                {capabilities && (
+                    <div className="space-y-1 text-sm">
+                        <p className="font-medium">{t(native ? 'driverCapabilities' : 'connectionPermissions')}</p>
+                        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+                            {capabilities.map(id => (
+                                <li key={id}>{t(capabilityLabels[id])}</li>
                             ))}
-                        </div>
-                        <p className="text-muted-foreground">
-                            {t('connectionPermissions')}{' '}
-                            {target.capabilities.map(c => t(c === 'schema.read' ? 'schemaRead' : c === 'data.read' ? 'dataRead' : 'aggregate')).join(' · ')}
-                        </p>
+                            {features?.methods.map(method => (
+                                <li key={method}>{method.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase())}</li>
+                            ))}
+                        </ul>
                     </div>
                 )}
                 {native && (

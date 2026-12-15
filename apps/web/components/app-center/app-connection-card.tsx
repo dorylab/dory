@@ -36,7 +36,7 @@ export function AppConnectionCard({ connection, installed }: { connection: Plugi
     const open = useOpenAppConnection();
     const setDialog = useSetAtom(connectionOpenAtom);
     const edit = () => setDialog({ appId: connection.appId, connection });
-    const driverName = installed?.manifest.driver?.name ?? connection.driverId;
+    const driverName = installed?.manifest.type === 'datasource' ? installed.manifest.driver.name : connection.driverId;
     const [confirm, setConfirm] = useState(false);
     const errorLabel = useAppError();
     const client = useQueryClient();

@@ -47,7 +47,7 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
     useEffect(() => {
         if (
             pickAfterInstall &&
-            apps.data?.installed.some(app => app.enabled && app.manifest.id === pickAfterInstall) &&
+            apps.data?.installed.some(app => app.enabled && app.manifest.type === 'datasource' && app.manifest.id === pickAfterInstall) &&
             !apps.data.jobs?.some(job => job.appId === pickAfterInstall)
         ) {
             onPick?.(pickAfterInstall);
@@ -98,7 +98,8 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
     }, [selected, embedded]);
 
     const snapshot = apps.data;
-    const items = snapshot ? catalogListings(snapshot, catalog.data ?? [], !selected && filter === 'installed', media.data) : [];
+    const listings = snapshot ? catalogListings(snapshot, catalog.data ?? [], !selected && filter === 'installed', media.data) : [];
+    const items = embedded ? listings.filter(item => (item.installed?.manifest ?? item.release)?.type === 'datasource') : listings;
     const detail = items.find(item => item.id === selected);
     const refreshing = apps.isLoading || catalog.isFetching;
     const failure = apps.error ?? (directories ? null : catalog.error);
@@ -130,7 +131,7 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
                                 if (
                                     onPick &&
                                     action === 'install' &&
-                                    item.release?.driverName &&
+                                    item.release?.type === 'datasource' &&
                                     access.data?.permissions.connection.create &&
                                     access.data.permissions.data.read &&
                                     snapshot.capabilities?.canBindDirectory !== false

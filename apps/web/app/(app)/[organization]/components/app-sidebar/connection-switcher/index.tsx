@@ -120,14 +120,14 @@ export function ConnectionSwitcher({ user }: { user: User | null }) {
     if (desktop) {
         const page = permissions?.sql?.read ? 'sql-console' : permissions?.data?.read ? 'explorer' : permissions?.work?.read ? 'chatbot' : undefined;
         const plugins = canListConnections ? (apps.data?.connections ?? []) : [];
-        const active = session?.connection;
+        const active = session?.manifest.type === 'datasource' ? session.connection : undefined;
         return (
             <DesktopSourceDirectory
                 sources={canListConnections ? (connections.data ?? []) : []}
                 pluginSources={active ? [active, ...plugins.filter(plugin => plugin.id !== active.id)] : plugins}
                 pluginDriver={source => {
                     const app = session?.connection.appId === source.appId ? session : apps.data?.installed.find(item => item.manifest.id === source.appId);
-                    return { type: app?.manifest.driver?.name ?? source.driverId, icon: app?.icon };
+                    return { type: app?.manifest.type === 'datasource' ? app.manifest.driver.name : source.driverId, icon: app?.icon };
                 }}
                 pluginStatus={active ? 'ok' : sessionError ? 'error' : 'unknown'}
                 canOpenPlugin={Boolean(permissions?.data.read)}

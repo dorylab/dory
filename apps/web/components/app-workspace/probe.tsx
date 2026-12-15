@@ -47,7 +47,7 @@ export function AppProbeHost() {
                         port.close();
                     };
                 },
-                probe.hostApi,
+                probe.apiVersion,
             );
             return () => {
                 off();

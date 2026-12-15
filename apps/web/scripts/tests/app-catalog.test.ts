@@ -7,15 +7,14 @@ import extension from '../../../../tests/fixtures/apps/extension/dory.manifest.j
 import notes from '../../../../tests/fixtures/apps/memory/dory.manifest.json';
 
 const manifest = manifestSchema.parse(notes);
+assert.equal(manifest.type, 'datasource');
 const installed = { manifest, enabled: true };
 const snapshot: AppSnapshot = { platform: 'darwin', arch: 'arm64', installed: [installed], connections: [] };
-const release = catalogEntrySchema.parse({
-    name: manifest.name,
-    id: manifest.id,
+const common = {
     version: '1.0.0',
     platform: 'darwin',
     arch: 'arm64',
-    hostApi: 1,
+    apiVersion: 1,
     publisher: 'dorylab',
     description: '',
     changelog: '',
@@ -23,6 +22,16 @@ const release = catalogEntrySchema.parse({
     contentSha256: '1'.repeat(64),
     size: 123,
     url: 'https://example.org/release.doryapp',
+};
+const release = catalogEntrySchema.parse({
+    ...common,
+    name: manifest.name,
+    id: manifest.id,
+    type: manifest.type,
+    driverName: manifest.driver.name,
+    driverId: manifest.driver.id,
+    capabilities: manifest.driver.capabilities,
+    methods: manifest.driver.methods,
 });
 
 test('offline catalog keeps local apps manageable, including disabled apps', () => {
@@ -31,11 +40,11 @@ test('offline catalog keeps local apps manageable, including disabled apps', () 
     assert.deepEqual(catalogListings(apps, [], true), [{ id: manifest.id, installed: local, compatible: false }]);
 });
 
-test('only a build matching the OS, CPU and host protocol can be installed', () => {
+test('only a build matching the OS, CPU and Dory App API can be installed', () => {
     const unsupported = [
         { ...release, platform: 'linux' },
         { ...release, arch: 'x64' },
-        { ...release, hostApi: 3 },
+        { ...release, apiVersion: 3 },
     ];
     for (const other of unsupported) {
         assert.equal(catalogListings(snapshot, [other], false)[0].compatible, false);
@@ -51,7 +60,7 @@ test('manual updates are strictly newer by numeric version', () => {
     assert.ok(!isUpdateAvailable('1.0.0', '0.99.999'));
 });
 
-test('catalog artwork must match the exact release and falls back to the legacy preview', () => {
+test('catalog artwork must match the exact release and falls back to the catalog preview', () => {
     const older = { ...release, screenshot: 'https://example.org/old.png' };
     const media = { id: release.id, sha256: release.sha256, icon: 'data:image/png;base64,abc', screenshots: ['https://example.org/a.png', 'https://example.org/b.png'] };
     const [current] = catalogListings(snapshot, [older], false, [media]);
@@ -87,11 +96,19 @@ test('a job event replaces only its own task and settlement clears it after a re
     assert.deepEqual(snapshot, [first, second]);
 });
 
-test('the catalog can offer a driver and a feature app in one signed release', () => {
-    const { id, name, publisher, hostApi, target } = manifestSchema.parse(extension);
-    const feature = catalogEntrySchema.parse({ ...release, id, name, publisher, hostApi, target });
+test('the catalog offers datasource and connection apps with separate permissions on the same API', () => {
+    const app = manifestSchema.parse(extension);
+    assert.equal(app.type, 'connection');
+    const { id, name, publisher, apiVersion, type, target, permissions } = app;
+    const feature = catalogEntrySchema.parse({ ...common, id, name, publisher, apiVersion, type, target, permissions });
     const listings = catalogListings(snapshot, [release, feature], false);
     assert.equal(listings.length, 2);
     assert.ok(listings.every(item => item.compatible));
-    assert.deepEqual(listings[1].release?.target?.drivers, ['duckdb']);
+    const source = listings[0].release;
+    assert.equal(source?.type, 'datasource');
+    assert.deepEqual(source.methods, ['countPinned']);
+    const connection = listings[1].release;
+    assert.equal(connection?.type, 'connection');
+    assert.deepEqual(connection.target.drivers, ['duckdb']);
+    assert.deepEqual(connection.permissions, ['schema.read', 'data.read', 'data.aggregate', 'views.manage', 'workspace.openSqlConsole']);
 });

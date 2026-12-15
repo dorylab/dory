@@ -31,7 +31,7 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
     const bridge = useAppsClient();
     const apps = useApps();
     const installed = apps.data?.installed.find(app => app.manifest.id === appId);
-    const driver = installed?.manifest.driver;
+    const driver = installed?.manifest.type === 'datasource' ? installed.manifest.driver : undefined;
     const allowed =
         permissions?.data.read &&
         (connection ? permissions.connection.update && connection.canUpdate !== false : permissions.connection.create) &&
@@ -139,51 +139,52 @@ export function AppConnectionFields({ app }: { app: AppConnectionForm }) {
         );
     return (
         <>
-            {manifest?.driver?.fields.map(field => (
-                <div key={field.key} className="space-y-2">
-                    <Label htmlFor="app-directory-label">
-                        {t(app.managed ? 'databaseName' : field.kind)}
-                        {field.required && <RequiredMark />}
-                    </Label>
-                    {app.managed ? (
-                        <Select
-                            value={app.selection?.handle ?? ''}
-                            disabled={app.busy || app.loadingDirectories || !app.directories.length}
-                            onValueChange={handle => app.pick(app.directories.find(item => item.handle === handle))}
-                        >
-                            <SelectTrigger id="app-directory-label" className="w-full" aria-describedby="app-directory-hint">
-                                <SelectValue placeholder={t(app.loadingDirectories ? 'working' : app.directories.length ? 'selectDatabase' : 'noAssignment')} />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {app.directories.map(item => (
-                                    <SelectItem key={item.handle} value={item.handle}>
-                                        {item.label}
-                                        {app.directories.some(other => other.handle !== item.handle && other.label === item.label) && (
-                                            <code className="text-xs text-muted-foreground">{item.handle.slice(0, 8)}</code>
-                                        )}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    ) : (
-                        <div className="flex gap-2">
-                            <Input
-                                id="app-directory-label"
-                                readOnly
-                                value={app.selection?.label ?? ''}
-                                placeholder={t(app.editing ? 'reselect' : 'chooseDirectory')}
-                                aria-describedby="app-directory-hint"
-                            />
-                            <Button type="button" variant="outline" id="app-connection-directory" disabled={app.busy} onClick={app.choose}>
-                                {tc('ConnectionContent.Choose')}
-                            </Button>
-                        </div>
-                    )}
-                    <p id="app-directory-hint" className="text-xs text-muted-foreground">
-                        {t(app.managed ? 'managedHint' : 'existingOnly')}
-                    </p>
-                </div>
-            ))}
+            {manifest?.type === 'datasource' &&
+                manifest.driver.fields.map(field => (
+                    <div key={field.key} className="space-y-2">
+                        <Label htmlFor="app-directory-label">
+                            {t(app.managed ? 'databaseName' : field.kind)}
+                            {field.required && <RequiredMark />}
+                        </Label>
+                        {app.managed ? (
+                            <Select
+                                value={app.selection?.handle ?? ''}
+                                disabled={app.busy || app.loadingDirectories || !app.directories.length}
+                                onValueChange={handle => app.pick(app.directories.find(item => item.handle === handle))}
+                            >
+                                <SelectTrigger id="app-directory-label" className="w-full" aria-describedby="app-directory-hint">
+                                    <SelectValue placeholder={t(app.loadingDirectories ? 'working' : app.directories.length ? 'selectDatabase' : 'noAssignment')} />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {app.directories.map(item => (
+                                        <SelectItem key={item.handle} value={item.handle}>
+                                            {item.label}
+                                            {app.directories.some(other => other.handle !== item.handle && other.label === item.label) && (
+                                                <code className="text-xs text-muted-foreground">{item.handle.slice(0, 8)}</code>
+                                            )}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        ) : (
+                            <div className="flex gap-2">
+                                <Input
+                                    id="app-directory-label"
+                                    readOnly
+                                    value={app.selection?.label ?? ''}
+                                    placeholder={t(app.editing ? 'reselect' : 'chooseDirectory')}
+                                    aria-describedby="app-directory-hint"
+                                />
+                                <Button type="button" variant="outline" id="app-connection-directory" disabled={app.busy} onClick={app.choose}>
+                                    {tc('ConnectionContent.Choose')}
+                                </Button>
+                            </div>
+                        )}
+                        <p id="app-directory-hint" className="text-xs text-muted-foreground">
+                            {t(app.managed ? 'managedHint' : 'existingOnly')}
+                        </p>
+                    </div>
+                ))}
             {app.error ? (
                 <p role="alert" className="text-sm text-destructive">
                     {app.error}
