@@ -7,20 +7,9 @@ import { createWorkbenchConnection, mockWorkbenchApis, openMockConnectionConsole
 const seededConnection = createWorkbenchConnection();
 
 async function runQueryUntilRequest(page: Parameters<typeof test>[0]['page']) {
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-        const responsePromise = page
-            .waitForResponse(response => response.url().includes('/api/query') && response.request().method() === 'POST', { timeout: 2000 })
-            .catch(() => null);
-
-        await page.getByTestId('run-query').click();
-
-        const response = await responsePromise;
-        if (response) {
-            return response;
-        }
-    }
-
-    throw new Error('Query request was not sent after retrying the Run action.');
+    const response = page.waitForResponse(r => r.url().endsWith('/api/sql-console/query/stream') && r.request().method() === 'POST');
+    await page.getByTestId('run-query').click();
+    expect((await response).ok()).toBeTruthy();
 }
 
 async function requiredBox(locator: Locator, name: string) {
@@ -38,18 +27,18 @@ test('can create a connection from the connections page', async ({ page, appErro
     await page.goto('/');
     await openDataSources(page);
 
-    await page.getByRole('button', { name: /add connection/i }).click();
-    const dialog = page.getByRole('dialog', { name: /create connection/i });
-    await page.getByLabel(/Connection Name/i).fill('E2E ClickHouse');
+    await page.getByRole('button', { name: /add data source/i }).click();
+    const dialog = page.getByTestId('connection-dialog');
+    await dialog.getByLabel(/Data source name/i).fill('E2E ClickHouse');
     await page.getByLabel(/Host/i).fill('localhost');
     await page.getByLabel(/HTTP Port/i).fill('8123');
     await page.getByLabel(/Database Username/i).fill('default');
     await dialog.locator('input[type="password"]').fill('password');
 
-    await page.getByRole('button', { name: /test connection/i }).click();
+    await dialog.getByTestId('test-connection').click();
     await expect(page.getByText(/24\.8\.1/)).toBeVisible();
 
-    await page.getByRole('button', { name: /create connection/i }).click();
+    await dialog.getByTestId('save-connection').click();
     await expect(page.getByRole('main').getByText('E2E ClickHouse')).toBeVisible();
     await expectAppHealthy(appErrors);
 });

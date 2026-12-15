@@ -151,8 +151,8 @@ test.describe('Chatbot welcome page', () => {
         // Welcome page should disappear and chat view should appear
         await expect(page.getByText('Ask anything about your data')).toBeHidden({ timeout: 15000 });
 
-        // The chat input area should now be visible (the PromptInput textarea within ChatBotComp)
-        await expect(page.locator('textarea[name="message"]')).toBeVisible();
+        await expect(page.getByRole('log')).toContainText('Show top 10 users by order amount');
+        await expect(page.getByRole('textbox', { name: /Ask a question or request a report/i })).toBeVisible();
 
         await expectAppHealthy(appErrors);
     });

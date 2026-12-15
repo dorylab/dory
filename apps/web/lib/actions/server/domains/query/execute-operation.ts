@@ -1,3 +1,4 @@
+import { resolveConnectionId } from '../../operation-context';
 import { allowedSources } from '../../source-access';
 import { randomUUID } from 'node:crypto';
 import type { ActionContext } from '@dory/actions';
@@ -444,10 +445,7 @@ async function runSqlExecution(
         onEvent?: QueryExecutionEventSink;
     },
 ) {
-    const connectionId = input.connectionId?.trim() || ctx.currentConnectionId?.trim();
-    if (!connectionId) {
-        throw new Error('Missing connectionId.');
-    }
+    const connectionId = resolveConnectionId(ctx, input);
 
     const namer = createSqlNamer(ctx, input.database);
     const stopOnError = input.stopOnError ?? false;
