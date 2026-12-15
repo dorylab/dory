@@ -46,3 +46,11 @@ test('handoff for another connection is discarded instead of replayed later', ()
     assert.equal(consumeSqlConsoleTableHandoff('connection-2'), null);
     assert.equal(consumeSqlConsoleTableHandoff('connection-1'), null);
 });
+
+test('generated SQL is a draft, distinct from auto-running quick query', () => {
+    writeSqlConsoleTableHandoff({ connectionId: 'a', kind: 'generated-query', sql: 'SELECT 42' });
+    const handoff = consumeSqlConsoleTableHandoff('a');
+    assert.equal(handoff?.kind, 'generated-query');
+    assert.equal(handoff.sql, 'SELECT 42');
+    assert.equal(consumeSqlConsoleTableHandoff('a'), null);
+});

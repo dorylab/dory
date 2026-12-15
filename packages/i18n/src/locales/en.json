@@ -5,6 +5,10 @@
         "missingTable": "This table is unavailable. Select a table in the sidebar."
     },
     "AppCenter": {
+        "connectionPermissions": "Required permissions",
+        "schemaRead": "Read schema",
+        "dataRead": "Read data",
+        "aggregate": "Aggregate data",
         "serverSubtitle": "Browse data source apps installed on this server for all organizations.",
         "serverNativeWarning": "This app runs native code on the server. Installation affects all organizations.",
         "adminInstall": "Requires platform admin installation",

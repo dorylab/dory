@@ -7,15 +7,16 @@ import React from 'react';
 import { useTranslations } from 'next-intl';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenuButton } from '@/registry/new-york-v4/ui/sidebar';
 import { useAppsEnabled, useServerApps } from '@/lib/apps/transport';
-import { isPluginConnection } from '@dory/app-protocol';
+import { connectionEngine, isPluginConnection } from '@dory/app-protocol';
 import { appMenuViews } from '@/lib/apps/navigation';
-import { useAppEvents } from '@/lib/apps/client';
+import { useAppEvents, useApps } from '@/lib/apps/client';
 import { viewTarget } from '@/lib/apps/workspace';
 import { usePluginSession } from '@/components/app-workspace/session';
 import { parseAsString, useQueryState } from 'nuqs';
 import { pageCapability } from '@/lib/organization/feature-navigation';
 import { hasCapability } from '@dory/shared/types/organization';
-import { useOrganizationPermissions } from '../organization-context';
+import { includesSources } from '@dory/shared/types/source-scope';
+import { useCurrentOrganizationAccess } from '../organization-context';
 import { NavMain } from './nav-main';
 import { NavUser } from './nav-user';
 import {
@@ -31,6 +32,7 @@ import {
     FileChartColumnIncreasing,
     GitCompareArrows,
     SquareCode,
+    Search,
     Star,
     X,
 } from 'lucide-react';
@@ -140,7 +142,8 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
     const updateTooltip = updaterState.version ? t('UpdateTooltip', { version: updaterState.version }) : t('UpdateTooltipUnknown');
     const [showStarNotification, setShowStarNotification] = React.useState<boolean | null>(null);
 
-    const permissions = useOrganizationPermissions();
+    const access = useCurrentOrganizationAccess();
+    const permissions = access.isSuccess ? access.data.permissions : undefined;
     const visible = (item: { url: string }) => {
         const required = pageCapability(item.url, connectionId);
         return !required || Boolean(permissions && hasCapability(permissions, required));
@@ -154,6 +157,25 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
         { title: t('Reports'), url: `/${organization}/reports`, icon: FileChartColumnIncreasing, requiresConnection: false },
         { title: t('Knowledge'), url: `/${organization}/knowledge`, matchPrefix: `/${organization}/knowledge`, icon: BrainCircuit, requiresConnection: false },
     ];
+    const apps = useApps();
+    const engine = connectionEngine.safeParse(currentConnectionType);
+    const extensions =
+        connectionId &&
+        showAppCenter &&
+        includesSources(access.data?.sourceScope, [connectionId]) &&
+        permissions?.workspace.read &&
+        permissions.connection.read &&
+        permissions.data.read &&
+        engine.success
+            ? (apps.data?.installed.flatMap(({ manifest, enabled }) => {
+                  if (!enabled || !manifest.target?.drivers.includes(engine.data)) return [];
+                  return manifest.workspace.views.flatMap(view => {
+                      if (!('path' in view)) return [];
+                      const url = '/' + encodeURIComponent(organization) + '/' + encodeURIComponent(connectionId) + '/apps/' + manifest.id + '/' + view.id;
+                      return [{ title: view.title, icon: view.icon === 'search' ? Search : PanelsTopLeft, url, matchPrefix: url, requiresConnection: true }];
+                  });
+              }) ?? [])
+            : [];
     const nativeItems = connectionId
         ? [
               {
@@ -188,6 +210,7 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
                         },
                     ]
                   : []),
+              ...extensions,
               ...(supportsOperationalPages
                   ? [
                         {

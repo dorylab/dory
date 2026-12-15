@@ -1,8 +1,10 @@
+import { requestToken } from '@/lib/apps/frame';
 import type { TableContextTarget } from '@/components/table-context-menu/types';
 
 const SQL_CONSOLE_HANDOFF_KEY = 'sql-console:pending-table-action';
 
 export type SqlConsoleTableHandoff =
+    | { id: string; connectionId: string; kind: 'generated-query'; sql: string }
     | {
           id: string;
           connectionId: string;
@@ -16,6 +18,7 @@ export type SqlConsoleTableHandoff =
       };
 
 type SqlConsoleTableHandoffInput =
+    | { connectionId: string; kind: 'generated-query'; sql: string }
     | {
           connectionId: string;
           kind: 'new-query';
@@ -27,7 +30,7 @@ type SqlConsoleTableHandoffInput =
       };
 
 export function writeSqlConsoleTableHandoff(action: SqlConsoleTableHandoffInput) {
-    const payload = { ...action, id: crypto.randomUUID() } as SqlConsoleTableHandoff;
+    const payload = { ...action, id: requestToken() } as SqlConsoleTableHandoff;
     sessionStorage.setItem(SQL_CONSOLE_HANDOFF_KEY, JSON.stringify(payload));
 }
 
@@ -38,7 +41,8 @@ export function consumeSqlConsoleTableHandoff(connectionId: string): SqlConsoleT
     sessionStorage.removeItem(SQL_CONSOLE_HANDOFF_KEY);
     try {
         const parsed = JSON.parse(raw) as Partial<SqlConsoleTableHandoff>;
-        if (!parsed.id || parsed.connectionId !== connectionId || (parsed.kind !== 'new-query' && parsed.kind !== 'quick-query')) return null;
+        if (!parsed.id || parsed.connectionId !== connectionId || (parsed.kind !== 'new-query' && parsed.kind !== 'quick-query' && parsed.kind !== 'generated-query')) return null;
+        if (parsed.kind === 'generated-query' && (typeof parsed.sql !== 'string' || !parsed.sql.trim())) return null;
         if (parsed.kind === 'quick-query' && !parsed.target) return null;
         return parsed as SqlConsoleTableHandoff;
     } catch {

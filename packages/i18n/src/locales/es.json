@@ -5,6 +5,10 @@
         "missingTable": "Esta tabla no está disponible. Selecciona una tabla en la barra lateral."
     },
     "AppCenter": {
+        "connectionPermissions": "Permisos necesarios",
+        "schemaRead": "Leer esquemas",
+        "dataRead": "Leer datos",
+        "aggregate": "Agregar datos",
         "serverSubtitle": "Explora las aplicaciones de fuentes de datos del servidor para todas las organizaciones.",
         "serverNativeWarning": "Esta aplicación ejecuta código nativo en el servidor. La instalación afecta a todas las organizaciones.",
         "adminInstall": "Requiere instalación por un administrador de la plataforma",

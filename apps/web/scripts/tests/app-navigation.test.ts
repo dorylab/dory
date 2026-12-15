@@ -100,3 +100,14 @@ test('only the same table restores view-specific record, page and scroll state',
     assert.deepEqual(restoreViewState({}, 'products'), { table: 'products' });
     for (const value of ['', null, ['products'], 1, 'a'.repeat(1025)]) assert.equal(workspaceTable(value), undefined);
 });
+
+test('the connection extension namespace is disjoint from built-ins and app-owned connections', () => {
+    const path = '/team/db/apps/test.inspector/events';
+    assert.ok(allowsConnectionPath(path, 'db', true));
+    assert.equal(pageCapability(path, 'db'), 'data.read');
+    assert.ok(!allowsConnectionPath(path, 'db', false));
+    assert.ok(!allowsConnectionPath(path, 'other', true));
+    assert.ok(!allowsConnectionPath(path + '/child', 'db', true));
+    assert.ok(!allowsConnectionPath('/team/db/apps/explorer/events', 'db', true));
+    assert.ok(!allowsConnectionPath('/team/app_1/apps/test.inspector/events', 'app_1', true));
+});
