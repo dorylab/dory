@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
+import { connectionTarget, connectionCall, type ConnectionCall } from './connection.ts';
+export * from './connection.ts';
 export const HOST_API = 1;
+export const supportsHostApi = (api: number) => api === HOST_API || api === 2;
+
 export const MAX_MESSAGE = 4 * 1024 * 1024;
 export const DEFAULT_ROWS = 50;
 export const MAX_ROWS = 200;
@@ -30,7 +34,7 @@ export const featureSet = z.strictObject({
     capabilities: z.array(capability).refine(unique),
     methods: z.array(key).max(64).refine(unique),
 });
-const localView = z.strictObject({ id: key, title, path: pagePath });
+const localView = z.strictObject({ id: key, title, path: pagePath, icon: z.literal('search').optional() });
 const builtinView = z.strictObject({ id: key, builtin });
 const driver = featureSet.extend({
     id: key,
@@ -44,7 +48,8 @@ const driver = featureSet.extend({
 export const manifestSchema = z
     .strictObject({
         schemaVersion: z.literal(1),
-        hostApi: z.literal(HOST_API),
+        hostApi: z.literal([HOST_API, 2]),
+        target: connectionTarget.optional(),
         id: appId,
         name: title,
         version,
@@ -60,6 +65,16 @@ export const manifestSchema = z
                 .max(64),
         }),
     })
+    .refine(
+        m =>
+            m.hostApi === 1
+                ? !m.target
+                : !!m.target &&
+                  !m.driver &&
+                  m.workspace.mode === 'composed' &&
+                  m.workspace.views.every(v => 'path' in v && !['explorer', 'sql-console', 'data-import', 'apps'].includes(v.id.toLowerCase())),
+        'Invalid connection extension',
+    )
     .refine(
         ({ workspace: { views, defaultView } }) =>
             unique(views.map(view => view.id)) &&
@@ -88,6 +103,7 @@ export const catalogEntrySchema = z.strictObject({
     changelog: z.string().max(3000),
     screenshot: remoteUrl.optional(),
     driverName: title.optional(),
+    target: connectionTarget.optional(),
 });
 export const catalogSchema = z
     .strictObject({ schemaVersion: z.literal(1), revision: z.int().positive(), apps: z.array(catalogEntrySchema).max(1000) })
@@ -176,7 +192,7 @@ export interface AppDriver {
     open(config: { directory: string }, signal: AbortSignal): MaybeAsync<DriverConnection>;
 }
 
-export type InstalledApp = { manifest: Manifest; icon?: string; enabled: boolean; lastGoodVersion?: string };
+export type InstalledApp = { activationId?: string; manifest: Manifest; icon?: string; enabled: boolean; lastGoodVersion?: string };
 export type PluginConnection = {
     id: string;
     appId: string;
@@ -206,7 +222,7 @@ export type AppCenterCapabilities = {
     platform: string;
     arch: string;
 };
-export type AppProbe = { token: string; appId: string; version: string; paths: string[] };
+export type AppProbe = { hostApi?: number; token: string; appId: string; version: string; paths: string[] };
 export type AppSnapshot = {
     capabilities?: AppCenterCapabilities;
     probe?: AppProbe;
@@ -218,7 +234,15 @@ export type AppSnapshot = {
     arch: string;
     jobs?: AppJob[];
 };
-export type AppSession = Features & { sessionId: string; connection: PluginConnection; manifest: Manifest; icon?: string; origin: string };
+export type AppSession = Features & {
+    canEditViews?: boolean;
+    canOpenSql?: boolean;
+    sessionId: string;
+    connection: PluginConnection;
+    manifest: Manifest;
+    icon?: string;
+    origin: string;
+};
 export type ViewState = Record<string, unknown>;
 export type AppAction = 'install' | 'update' | 'rollback' | 'disable' | 'enable' | 'uninstall' | 'cancel';
 export type AppEvent =
@@ -238,7 +262,18 @@ export type ManagedDirectory = DirectorySelection & {
 export type DirectoryOverview = { directories: ManagedDirectory[]; organizations: { id: string; name: string }[] };
 export type DirectoryAssignment = Pick<ManagedDirectory, 'handle' | 'label' | 'organizationId' | 'version'> & { appId: string };
 export type SaveConnection = { appId: string; name: string; handle: string; id?: string; environment?: string | null };
+const extensionId = z.string().regex(/^ext_[a-f0-9-]{36}$/);
+const requestId = z.string().min(1).max(128);
+export const extensionRequest = z.discriminatedUnion('action', [
+    z.strictObject({ action: z.literal('open'), appId, connectionId: z.string().min(1).max(160), viewId: key }),
+    z.strictObject({ action: z.literal('call'), sessionId: extensionId, requestId, call: connectionCall }),
+    z.strictObject({ action: z.literal('cancel'), sessionId: extensionId, requestId }),
+    z.strictObject({ action: z.literal('close'), sessionId: extensionId }),
+]);
+export type ExtensionRequest = z.infer<typeof extensionRequest>;
 export interface AppsClient {
+    openExtension(connectionId: string, appId: string, viewId: string): Promise<AppSession>;
+    connectionCall(sessionId: string, requestId: string, call: ConnectionCall): Promise<unknown>;
     list(): Promise<AppSnapshot>;
     catalog(): Promise<CatalogEntry[]>;
     catalogMedia(): Promise<CatalogMedia[]>;

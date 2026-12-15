@@ -2,7 +2,7 @@ import { BrowserWindow, protocol, session } from 'electron';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { HOST_API, type Manifest } from '@dory/app-protocol';
+import { type Manifest } from '@dory/app-protocol';
 
 import { resolveAsset } from '@dory/app-host/assets';
 
@@ -121,7 +121,7 @@ export class AppResources {
                 const pages = new Set([manifest.ui.entry, ...manifest.workspace.views.flatMap(v => ('path' in v ? [v.path] : []))]);
                 for (const page of pages) {
                     served.clear();
-                    await probe.webContents.executeJavaScript(`(${probeView.toString()})(${JSON.stringify(asset.origin)}, ${JSON.stringify(page)}, ${HOST_API})`);
+                    await probe.webContents.executeJavaScript(`(${probeView.toString()})(${JSON.stringify(asset.origin)}, ${JSON.stringify(page)}, ${manifest.hostApi})`);
                     const [frame] = probe.webContents.mainFrame.frames;
                     if (!frame || frame.url !== asset.origin + page || !served.has(page)) throw new Error('APP_HEALTH_FAILED');
                     // Chromium omits Resource Timing for custom schemes. Check the

@@ -4,10 +4,10 @@ import test from 'node:test';
 import { createDoryApp, parseThemeTokens } from '../dist/index.js';
 
 const host = 'http://127.0.0.1:3010';
-function frame(t) {
+function frame(t, version = 1) {
     const parent = {
         postMessage(data, target) {
-            assert.deepEqual(data, { type: 'dory:hello', hostApi: 1 });
+            assert.deepEqual(data, { type: 'dory:hello', hostApi: version });
             assert.equal(target, '*');
         },
     };
@@ -199,5 +199,47 @@ test('theme tokens are available without a DOM and legacy hosts need no new fiel
         port.postMessage({ id, result });
         assert.deepEqual(await context, result);
     }
+    app.dispose();
+});
+
+test('Host API 2 binds a fresh channel and sends structured requests only', async t => {
+    const connect = frame(t, 2);
+    const pending = createDoryApp({ hostApi: 2 });
+    connect();
+    const port = connect(host, window.parent, 2);
+    const app = await pending;
+    const requests = [];
+    port.onmessage = ({ data }) => {
+        requests.push([data.method, data.params]);
+        port.postMessage({ id: data.id, result: null });
+    };
+    const source = { database: 'otel', schema: 'main', table: 'events' };
+    const query = { viewId: crypto.randomUUID(), from: 0, to: 120 };
+    await app.ready();
+    await app.catalog.listDatabases();
+    await app.catalog.listTables({ database: 'otel', schema: 'main' });
+    await app.catalog.describeTable(source);
+    await app.catalog.preview(source);
+    await app.views.list();
+    await app.data.query(query);
+    await app.data.aggregate({ ...query, kind: 'histogram' });
+    await app.data.explainQuery(query);
+    await app.workspace.openSqlConsole(query);
+    await app.workspace.saveViewState({ scroll: 10 }, { viewId: query.viewId });
+    await app.workspace.getViewState(query.viewId);
+    assert.deepEqual(requests, [
+        ['ready', {}],
+        ['listDatabases', {}],
+        ['listTables', { database: 'otel', schema: 'main' }],
+        ['describeTable', source],
+        ['preview', source],
+        ['listViews', {}],
+        ['query', query],
+        ['aggregate', { ...query, kind: 'histogram' }],
+        ['explainQuery', query],
+        ['openSqlConsole', query],
+        ['saveViewState', { state: { scroll: 10 }, viewId: query.viewId }],
+        ['getViewState', { viewId: query.viewId }],
+    ]);
     app.dispose();
 });

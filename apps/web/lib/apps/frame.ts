@@ -7,11 +7,11 @@ export function requestToken(): string {
     return Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
 }
 
-export function mountFrame(iframe: HTMLIFrameElement, origin: string, path: string, connected: (port: MessagePort) => void) {
+export function mountFrame(iframe: HTMLIFrameElement, origin: string, path: string, connected: (port: MessagePort) => void, hostApi: number = HOST_API) {
     const server = origin.startsWith('/dory-app/');
     const nonce = server ? requestToken() : '';
     function connect(event: MessageEvent) {
-        if (!iframe.contentWindow || event.source !== iframe.contentWindow || event.data?.type !== 'dory:hello' || event.data.hostApi !== HOST_API) return;
+        if (!iframe.contentWindow || event.source !== iframe.contentWindow || event.data?.type !== 'dory:hello' || event.data.hostApi !== hostApi) return;
         if (server) {
             // 'null' alone cannot authenticate an opaque frame. Bind the transferred
             // port to this navigation and consume its challenge exactly once.
@@ -22,7 +22,7 @@ export function mountFrame(iframe: HTMLIFrameElement, origin: string, path: stri
             if (event.origin !== origin) return;
             const { port1, port2 } = new MessageChannel();
             connected(port1);
-            iframe.contentWindow.postMessage({ type: 'dory:connect', hostApi: HOST_API }, origin, [port2]);
+            iframe.contentWindow.postMessage({ type: 'dory:connect', hostApi }, origin, [port2]);
         }
     }
     window.addEventListener('message', connect);

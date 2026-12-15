@@ -1,6 +1,6 @@
 {
     "name": "@dory/app-sdk",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "description": "Browser SDK for Dory workspace apps",
     "type": "module",
     "files": [
@@ -23,6 +23,9 @@
         "typecheck": "tsc --noEmit",
         "test": "tsc -p tsconfig.json && node --test test/*.test.mjs",
         "prepack": "tsc -p tsconfig.json"
+    },
+    "dependencies": {
+        "@dory/app-protocol": "0.2.0"
     },
     "devDependencies": {
         "typescript": "^6.0.2"

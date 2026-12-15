@@ -66,7 +66,8 @@ export async function verifyManifest(root: string, entry: CatalogEntry) {
         manifest.name !== entry.name ||
         manifest.version !== entry.version ||
         manifest.driver?.name !== entry.driverName ||
-        manifest.hostApi !== entry.hostApi
+        manifest.hostApi !== entry.hostApi ||
+        (entry.target !== undefined && JSON.stringify(entry.target) !== JSON.stringify(manifest.target))
     )
         throw new Error('VERIFICATION_FAILED');
     const files = [manifest.ui.entry, ...manifest.workspace.views.flatMap(v => ('path' in v ? [v.path] : []))].map(page => path.join(manifest.ui.root, page, 'index.html'));

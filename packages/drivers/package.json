@@ -8,6 +8,7 @@
     "exports": {
         ".": "./src/index.ts",
         "./types": "./src/types/index.ts",
+        "./connection-app": "./src/connection-app/index.ts",
         "./core": "./src/core/index.ts",
         "./core/driver-types": "./src/core/registry/driver-types.ts",
         "./core/tls": "./src/core/tls.ts",
@@ -20,11 +21,13 @@
     },
     "scripts": {
         "typecheck": "tsc --noEmit",
+        "test:connection-app": "tsx --test scripts/tests/connection-app.test.ts",
         "test:data-reader": "tsx --test scripts/tests/data-reader.test.ts",
         "test:import": "tsx --test scripts/tests/import-writer.test.ts"
     },
     "dependencies": {
         "@clickhouse/client": "^1.18.2",
+        "@dory/app-protocol": "0.2.0",
         "@dory/data-plane": "0.1.0",
         "@dory/files": "0.1.0",
         "@dory/import": "0.1.0",

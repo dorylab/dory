@@ -34,15 +34,21 @@ export function AppProbeHost() {
             frame.referrerPolicy = 'no-referrer';
             document.body.appendChild(frame);
             let current: MessagePort | undefined;
-            const off = mountFrame(frame, '/dory-app/' + probe.appId + '/' + probe.version, path, port => {
-                current = port;
-                port.onmessage = ({ data }) => {
-                    if (done || data?.method !== 'ready' || typeof data.id !== 'string') return;
-                    pending.delete(path);
-                    if (!pending.size) finish(true);
-                    port.close();
-                };
-            });
+            const off = mountFrame(
+                frame,
+                '/dory-app/' + probe.appId + '/' + probe.version,
+                path,
+                port => {
+                    current = port;
+                    port.onmessage = ({ data }) => {
+                        if (done || data?.method !== 'ready' || typeof data.id !== 'string') return;
+                        pending.delete(path);
+                        if (!pending.size) finish(true);
+                        port.close();
+                    };
+                },
+                probe.hostApi,
+            );
             return () => {
                 off();
                 current?.close();
