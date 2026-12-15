@@ -813,7 +813,7 @@ test('Embedded report offers view, block editing and Source without saving on mo
         if (width === 1280) await page.screenshot({ path: testInfo.outputPath('report-preview-controls.png') });
     }
     expect(await toolbar.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
-    expect(await page.getByTestId('agent-resources').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    expect(await page.getByTestId('work-report').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('report-preview-controls-narrow.png') });
     await page.setViewportSize({ width: 1280, height: 720 });
     await chooseReportMode(page, 'Edit');

@@ -569,13 +569,16 @@ test('datasource Data Agent uses shared references, folders and one-turn Report 
         await expect(composer.getByText(/notes\/context.md/)).toBeVisible();
         await composer.getByRole('button', { name: 'Add', exact: true }).click();
         await page.getByRole('menuitem', { name: 'Report · generate and save' }).click();
-        await composer.getByRole('textbox').fill('Create a new report using these definitions.');
+        // Replacing the contenteditable value would remove the selected reference chip.
+        await composer.getByRole('textbox').focus();
+        await page.keyboard.press('End');
+        await page.keyboard.insertText('Create a new report using these definitions.');
         await composer.getByRole('button', { name: 'Send', exact: true }).click();
         await expect.poll(() => submission?.outputIntent).toBe('report');
         expect(submission?.references?.[0].id).toBe('ref-report');
         expect(submission?.messages.at(-1)?.parts.find(part => part.type === 'file')?.filename).toMatch(/notes\/context.md$/);
         await expect(page.getByText('Simulated model failure: draft preserved')).toBeVisible();
-        await expect(composer.getByRole('textbox')).toHaveText('Create a new report using these definitions.');
+        await expect(composer.getByRole('textbox')).toContainText('Create a new report using these definitions.');
         await expect(composer.getByText(/notes\/context.md/)).toBeVisible();
         await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('datasource-composer.png') });
     } finally {
@@ -771,8 +774,7 @@ for (const outcome of ['completed', 'failed', 'aborted'] as const) {
         const organization = new URL(page.url()).pathname.split('/')[1];
         await page.goto(`/${organization}/work?chat=analysis-chat`);
         const process = page.getByTestId('chat-analysis-process');
-        await expect(process).toHaveJSProperty('open', false);
-        await process.locator('summary').first().click();
+        await expect(process).toHaveJSProperty('open', true);
         await expect(process.getByText('先读取已有查询结果。', { exact: true })).toBeVisible();
         await expect(process.getByText('结果有 42 条记录，继续检查报告。', { exact: true })).toBeVisible();
         await expandActionGroups(page);

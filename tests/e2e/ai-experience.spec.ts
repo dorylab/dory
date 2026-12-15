@@ -118,7 +118,7 @@ async function openMockConnectionChatbot(page: Page, connection = seededConnecti
 
 test.describe('Chatbot welcome page', () => {
     test('shows welcome heading and suggested prompts when no session is selected', async ({ page, appErrors }) => {
-        await mockWorkbenchApis(page, { initialConnections: [seededConnection] });
+        await mockWorkbenchApis(page, { mockSqlConsole: true, initialConnections: [seededConnection] });
         await mockChatApis(page);
         await openMockConnectionChatbot(page);
 
@@ -138,7 +138,7 @@ test.describe('Chatbot welcome page', () => {
     });
 
     test('clicking a suggested prompt creates a session and sends a message', async ({ page, appErrors }) => {
-        await mockWorkbenchApis(page, { initialConnections: [seededConnection] });
+        await mockWorkbenchApis(page, { mockSqlConsole: true, initialConnections: [seededConnection] });
         await mockChatApis(page);
         await openMockConnectionChatbot(page);
 

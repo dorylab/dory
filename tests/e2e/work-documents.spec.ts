@@ -102,7 +102,10 @@ test('Reports edit, save, restore and export the same snapshot', async ({ page, 
         }
         await route.fallback();
     });
-    await page.route('**/api/work-documents/doc-report?*', route => route.fulfill({ json: { document: original, versions } }));
+    await page.route('**/api/work-documents/doc-report?*', route => {
+        const revision = Number(new URL(route.request().url()).searchParams.get('revision'));
+        return route.fulfill({ json: { document: revision === original.revision ? original : document, versions } });
+    });
     await page.route('**/api/work-documents/doc-report', async route => {
         if (route.request().method() === 'PATCH') {
             const body = route.request().postDataJSON();
@@ -202,6 +205,12 @@ test('Work has explicit multi-source scope without creating an unsolicited repor
     await page.getByPlaceholder('Search knowledge bases…').fill('Commerce');
     await page.getByRole('option', { name: 'Commerce', exact: true }).click();
     await page.getByRole('button', { name: 'Data sources', exact: true }).click();
+    // Knowledge and data source selections are independent.
+    for (const name of ['Orders', 'Advertising']) {
+        const source = page.getByRole('option', { name: name + ': Automatic databases', exact: true });
+        await expect(source).toHaveAttribute('aria-checked', 'false');
+        await source.click();
+    }
     await expect(page.getByRole('option', { name: 'Orders: Automatic databases', exact: true })).toHaveAttribute('aria-checked', 'true');
     await expect(page.getByRole('option', { name: 'Advertising: Automatic databases', exact: true })).toHaveAttribute('aria-checked', 'true');
     await page.getByPlaceholder('Search data sources or databases…').fill('Advertising');
@@ -1123,7 +1132,8 @@ test('history loading protects selection and restore conflicts preserve the old 
 
 test('saved payment charts recover query rows and stay correct after reload', async ({ page, appErrors }, testInfo) => {
     await mockWorkbenchApis(page, { initialConnections: [connection] });
-    await page.route('**/api/data-agent', route => route.fulfill({ json: { connections: [], models: [], sessions: [] } }));
+    const session = { id: 'payment-chart', type: 'global', title: 'Payments' };
+    await page.route('**/api/data-agent', route => route.fulfill({ json: { connections: [], models: [], sessions: [session] } }));
     await page.route('**/api/work-documents?*', route => route.fulfill({ json: { documents: [] } }));
     await page.route('**/api/chat/run-activity?*', route => route.fulfill({ json: { work: null, events: [] } }));
     await page.route('**/api/chat/session/payment-chart', route =>
@@ -1131,7 +1141,7 @@ test('saved payment charts recover query rows and stay correct after reload', as
             json: {
                 code: 0,
                 data: {
-                    session: { id: 'payment-chart', type: 'global', title: 'Payments' },
+                    session,
                     messages: [
                         { id: 'request', role: 'user', parts: [{ type: 'text', text: 'Chart payment status' }] },
                         {
@@ -1481,7 +1491,7 @@ test('automatic sources and knowledge allow attachment-only messages, preserve f
     await expectAppHealthy(appErrors);
 });
 
-test('automatic table references keep source identity and Knowledge replaces sources with automatic databases', async ({ page, appErrors }) => {
+test('automatic table references keep source identity and Knowledge preserves manual sources', async ({ page, appErrors }) => {
     await mockWorkbenchApis(page, { initialConnections: [connection] });
     await page.route('**/api/data-agent', route =>
         route.fulfill({
@@ -1536,7 +1546,7 @@ test('automatic table references keep source identity and Knowledge replaces sou
     await expectAppHealthy(appErrors);
 });
 
-test('Knowledge linkage resets databases, preserves manual additions, and limits table references', async ({ page, appErrors }) => {
+test('Knowledge selection preserves explicit sources, databases and table reference limits', async ({ page, appErrors }) => {
     await mockWorkbenchApis(page, { initialConnections: [connection] });
     await page.route('**/api/data-agent', route =>
         route.fulfill({
@@ -1603,22 +1613,17 @@ test('Knowledge linkage resets databases, preserves manual additions, and limits
     await expect(page.getByRole('option', { name: 'Orders: main', exact: true })).toHaveAttribute('aria-checked', 'true');
     await expect(page.getByRole('option', { name: 'Advertising: Automatic databases', exact: true })).toHaveAttribute('aria-checked', 'true');
     await page.keyboard.press('Escape');
-    await chooseKnowledge('Commerce');
-    await expect(databases).toHaveText('2 sources · automatic databases');
-    await chooseKnowledge('Campaigns');
-    await expect(sources).toHaveText('1 source · automatic databases');
-    await chooseKnowledge('Auto');
-    await expect(sources).toHaveText('1 source · automatic databases');
-    await chooseKnowledge('No knowledge base');
-    await expect(sources).toHaveText('1 source · automatic databases');
-    await chooseKnowledge('General definitions');
-    await expect(sources).toHaveText('Auto');
-    await chooseKnowledge('Unavailable Knowledge');
-    await expect(page.getByRole('alert').filter({ hasText: 'unavailable' })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(sources).toHaveText('Auto');
-    await chooseKnowledge('Excess sources');
-    await expect(page.getByRole('alert').filter({ hasText: '12' })).toBeVisible();
+    // Knowledge models can reference sources outside this workspace. Changing the
+    // model must not grant access to those sources or reset a manual selection.
+    for (const name of ['Commerce', 'Campaigns', 'Auto', 'No knowledge base', 'General definitions', 'Unavailable Knowledge', 'Excess sources']) {
+        await chooseKnowledge(name);
+        await expect(page.getByRole('button', { name: 'Knowledge base', exact: true })).toHaveText(name);
+        await expect(sources).toHaveText('main · 1 source · automatic databases');
+    }
+    await sources.click();
+    await page.getByRole('button', { name: 'Orders: Databases', exact: true }).click();
+    await expect(page.getByRole('option', { name: 'Orders: main', exact: true })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('option', { name: 'Advertising: Automatic databases', exact: true })).toHaveAttribute('aria-checked', 'true');
     await page.keyboard.press('Escape');
     await expectAppHealthy(appErrors);
 });
@@ -1910,7 +1915,7 @@ test('report pie charts retain source values on screen, after reload and in HTML
         { month: 'Active', revenue: 6400 },
         { month: 'Inactive', revenue: 18600 },
     ];
-    await page.route('**/api/work-documents/doc-report', route => route.fulfill({ json: { document, versions: [] } }));
+    await page.route(/\/api\/work-documents\/doc-report(?:\?.*)?$/, route => route.fulfill({ json: { document, versions: [] } }));
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
     await page.goto(`/${organization}/reports/doc-report`);
@@ -1926,7 +1931,7 @@ test('report pie charts retain source values on screen, after reload and in HTML
     let html = '';
     for await (const chunk of stream!) html += chunk.toString();
     expect(html).toContain('data-chart-type="pie"');
-    expect(html).toContain('6400');
+    expect(html).toContain('Active: 6,400.00 (25.6%)');
     expect(html).toContain('25.6%');
     await page.emulateMedia({ media: 'print' });
     await expect(page.locator('[data-chart-type="pie"]')).toBeVisible();
@@ -2579,7 +2584,7 @@ test('report navigation protects unsaved changes and exports a complete Markdown
     document.content.markdown += '\n\n| Label | Amount |\n| :--- | ---: |\n| ' + 'LongColumn'.repeat(35) + ' | 42 |';
     let failSave = true;
     let writes = 0;
-    await page.route('**/api/work-documents/doc-report', async route => {
+    await page.route(/\/api\/work-documents\/doc-report(?:\?.*)?$/, async route => {
         if (route.request().method() === 'PATCH') {
             writes++;
             if (failSave) return route.fulfill({ status: 409, json: { error: 'Save conflict' } });
