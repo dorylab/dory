@@ -182,6 +182,15 @@ export async function mockWorkbenchApis(page: Page, options: MockWorkbenchOption
                 return respond({ ok: true, schema: { 'default.numbers': columns } });
             case 'schema.describeTable':
                 return respond({ columns });
+            case 'table.getProperties':
+                return respond({ properties: { engine: 'MergeTree', totalRows: 1, primaryKey: 'number' } });
+            case 'table.getStats':
+                return respond({ stats: { rowCount: 1, partitions: [], partitionCount: 0, partCount: 0, activeMutations: [] } });
+            case 'table.preview':
+                return respond({
+                    queryResultSets: [{ columns: columns.map(c => ({ name: c.columnName, type: c.columnType })), totalRows: 1, unfilteredTotalRows: 1 }],
+                    results: [[{ number: 1, label: 'One' }]],
+                });
             case 'tab.list':
                 return respond([...tabs.values()]);
             case 'tab.save':
