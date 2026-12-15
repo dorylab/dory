@@ -161,6 +161,57 @@ async function checkGallery(scroll) {
     assert.equal(await frame.locator('nav').count(), 0);
     assert.equal(await frame.getByRole('button', { name: 'Open in Explorer' }).count(), 0);
 }
+// Compare the effective host palette with the isolated document and its rendered controls.
+function palette(node) {
+    const style = getComputedStyle(node);
+    const names = ['--primary', '--primary-foreground', '--background', '--foreground', '--sidebar', '--border', '--muted-foreground', '--radius', '--app-font-size'];
+    return Object.fromEntries(names.map(name => [name, style.getPropertyValue(name).trim()]));
+}
+async function checkTheme(gallery = false) {
+    const frame = studioFrame();
+    const host = await page.locator('body').evaluate(palette);
+    await expect.poll(() => frame.locator('body').evaluate(palette)).toEqual(host);
+    if (gallery) {
+        await page.mouse.move(1, 1);
+        const button = frame.getByRole('button', { name: 'Find similar', exact: true });
+        const { backgroundColor, color } = await button.evaluate(node => {
+            const { backgroundColor, color } = getComputedStyle(node);
+            return { backgroundColor, color };
+        });
+        await expect(sidebarLink('Datasets')).toHaveCSS('background-color', backgroundColor);
+        await expect(sidebarLink('Datasets')).toHaveCSS('color', color);
+        await expect(frame.locator('.gallery button[aria-pressed=true]')).toHaveCSS('border-top-color', backgroundColor);
+    }
+    return frame.locator('.tables button[aria-pressed=true]').evaluate(node => getComputedStyle(node).backgroundColor);
+}
+async function checkLiveThemes(scroll) {
+    const frame = studioFrame();
+    const started = () => frame.locator('html').evaluate(() => performance.timeOrigin);
+    const initial = await started();
+    const toggle = page.getByRole('button', { name: 'Toggle theme', exact: true });
+    // Settings is a separate route. Switch the same host classes in place to exercise the live channel.
+    const accent = async (from, to) => {
+        assert.ok(await page.locator('body').evaluate((node, [from, to]) => node.classList.replace('theme-' + from, 'theme-' + to), [from, to]));
+        return checkTheme(true);
+    };
+    await expect(page.locator('body')).toHaveClass(/\btheme-green\b/);
+    const green = await checkTheme(true);
+    assert.notEqual(await accent('green', 'blue'), green);
+    assert.equal(await accent('blue', 'green'), green);
+    await toggle.click();
+    await expect(frame.locator('html')).toHaveAttribute('data-theme', 'dark');
+    const dark = await checkTheme(true);
+    assert.notEqual(dark, green);
+    await page.screenshot({ path: path.join(out, 'theme-green-dark.png') });
+    assert.notEqual(await accent('green', 'amber'), dark);
+    assert.equal(await accent('amber', 'green'), dark);
+    await toggle.click();
+    await expect(frame.locator('html')).toHaveAttribute('data-theme', 'light');
+    assert.equal(await checkTheme(true), green);
+    assert.equal(await started(), initial, 'Changing the host theme must not reload Studio');
+    await checkGallery(scroll);
+    console.log('Host theme inheritance, live accent and light/dark changes without reloading Studio passed');
+}
 async function checkWithoutConnectionList(scroll) {
     // Reproduce the startup race with no cached list and no successful retry.
     const file = path.join(profile, 'unavailable-list.cjs');
@@ -356,20 +407,34 @@ async function run() {
     assert.equal(await active(), '0.1.4');
     await manage('rollback');
     assert.equal(await active(), '0.1.3');
+    // Upgrade a composed installation with saved browsing state to the theme-aware release.
     await feed('0.1.6', 'composed', 3);
+    await page.evaluate(() => window.doryApps.catalog());
+    await manage('update');
+    assert.equal(await active(), '0.1.6');
+    await feed('0.1.7', 'composed', 4);
     await page.reload();
     const card = page.getByTestId('app-' + entry.id);
-    await card.getByRole('button', { name: 'Update · v0.1.6' }).click();
+    await card.getByRole('button', { name: 'Update · v0.1.7' }).click();
     const confirm = page.getByRole('alertdialog');
     await confirm.getByText('商品图库', { exact: true }).waitFor();
     await confirm.getByRole('button', { name: 'Update', exact: true }).click();
-    await expect.poll(active, { timeout: 50000 }).toBe('0.1.6');
+    await expect.poll(active, { timeout: 50000 }).toBe('0.1.7');
     await card.getByRole('button', { name: 'New Connection' }).waitFor();
     assert.equal((await listApps()).installed[0].manifest.workspace.mode, 'composed');
     assert.deepEqual((await listApps()).connections, [connection]);
+    await sidebarLink('Settings').click();
+    await page.locator('#theme-selector').click();
+    await page.getByRole('option', { name: 'Green', exact: true }).click();
+    await expect(page.locator('body')).toHaveClass(/\btheme-green\b/);
+    const toggle = page.getByRole('button', { name: 'Toggle theme', exact: true });
+    if (await page.locator('html').evaluate(node => node.classList.contains('dark'))) await toggle.click();
+    await expect(toggle.locator('svg.lucide-sun')).toBeVisible();
     await page.goto(target);
     await checkGallery(scroll);
+    await checkLiveThemes(scroll);
     await checkVersions();
+    await checkTheme();
     await page.screenshot({ path: path.join(out, 'composed.png') });
     await openView('Explorer');
     await explorer.getByText('Product 001', { exact: true }).waitFor();
@@ -380,6 +445,7 @@ async function run() {
     await frame.locator('.tables button[title="products"]').click();
     await openView('Datasets');
     await checkGallery(scroll);
+    await checkTheme(true);
     await frame
         .locator('.details img')
         .first()
@@ -388,13 +454,13 @@ async function run() {
     await page.goto(new URL('apps', root).href);
     await card.waitFor();
     await manage('rollback');
-    assert.equal(await active(), '0.1.3');
+    assert.equal(await active(), '0.1.6');
     await page.goto(target);
     await checkGallery(scroll);
     await page.goto(new URL('apps', root).href);
     await card.waitFor();
     await manage('update');
-    assert.equal(await active(), '0.1.6');
+    assert.equal(await active(), '0.1.7');
     await manage('disable');
     assert.equal((await listApps()).installed[0].enabled, false);
     await manage('enable');
@@ -402,7 +468,7 @@ async function run() {
     assert.equal((await listApps()).installed.length, 0);
     assert.deepEqual((await listApps()).connections[0], connection);
     await manage('install');
-    assert.equal(await active(), '0.1.6');
+    assert.equal(await active(), '0.1.7');
     await page.goto(target);
     await checkGallery(scroll);
     console.log('Update, rollback, disable, reinstall, composed mode and preserved connection passed');
@@ -412,8 +478,9 @@ async function run() {
     await page.waitForURL(url => url.pathname.startsWith(root.pathname), { timeout: 60000 });
     await page.goto(new URL(new URL(target).pathname, page.url()).href);
     await checkGallery(scroll);
+    await checkTheme(true);
     assert.deepEqual((await listApps()).connections, [connection]);
-    assert.equal(await active(), '0.1.6');
+    assert.equal(await active(), '0.1.7');
     // The second fixture has the same table names with distinct rows. Switching must not carry A's gallery, selection or URL.
     await app.evaluate(({ dialog }, directory) => {
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
@@ -428,6 +495,14 @@ async function run() {
     await sourceButton('Second catalog').getByRole('img', { name: 'Connected' }).waitFor();
     const secondFrame = studioFrame();
     await secondFrame.locator('.tables button[title="categories"][aria-pressed=true]').waitFor();
+    await secondFrame.getByRole('cell', { name: 'Home', exact: true }).click();
+    await page.mouse.move(1, 1);
+    const highlight = await checkTheme();
+    await expect(secondFrame.locator('.records tr[aria-selected=true]')).toHaveCSS('background-color', highlight);
+    const disabled = secondFrame.getByRole('button', { name: 'Find similar', exact: true });
+    await expect(disabled).toBeDisabled();
+    await expect(disabled).toHaveCSS('background-color', await sidebarLink('Datasets').evaluate(node => getComputedStyle(node).backgroundColor));
+    await page.screenshot({ path: path.join(out, 'theme-categories.png') });
     await secondFrame.locator('.tables button[title="products"]').click();
     await secondFrame.getByText('Product 1001', { exact: true }).waitFor();
     await expect(secondFrame.locator('.gallery, .details')).toHaveCount(0);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { getEventListeners, once } from 'node:events';
 import test from 'node:test';
-import { createDoryApp } from '../dist/index.js';
+import { createDoryApp, parseThemeTokens } from '../dist/index.js';
 
 const host = 'http://127.0.0.1:3010';
 function frame(t) {
@@ -123,4 +123,81 @@ test('theme events, host failures and page teardown', async t => {
     assert.deepEqual(changes, ['dark']);
     window.dispatchEvent(new Event('pagehide'));
     await assert.rejects(app.ready(), /closed/);
+});
+
+test('only public theme variables with resolved colors or sizes cross the bridge', () => {
+    const valid = {
+        '--primary': 'oklch(62.7% 0.194 149.214)',
+        '--accent': 'oklch(.627 .194 149.214)',
+        '--border': 'oklch(1 0 0 / 10%)',
+        '--background': '#ffffffff',
+        '--foreground': 'rgb(20, 20, 20)',
+        '--radius': '0.625rem',
+        '--app-font-size': '16px',
+    };
+    assert.deepEqual(
+        parseThemeTokens({
+            ...valid,
+            '--private': 'white',
+            'background-image': 'url(https://example.org)',
+            '--input': 'url(https://example.org)',
+            '--ring': 'var(--private)',
+            '--muted': 'red; background: black',
+            '--card': '12px',
+            '--code': 'oklch(1 0 0) !important',
+            '--chart-1': ['#123'],
+        }),
+        valid,
+    );
+    assert.deepEqual(parseThemeTokens({ '--radius': '0', '--app-font-size': 'white' }), { '--radius': '0' });
+    for (const input of [null, false, 'red', []]) assert.equal(parseThemeTokens(input), undefined);
+});
+
+test('initial context and same-mode theme events update the document and restore prior inline values on disposal', async t => {
+    const values = new Map([['--primary', ['#000', 'important']]]);
+    const style = {
+        getPropertyValue: name => values.get(name)?.[0] ?? '',
+        getPropertyPriority: name => values.get(name)?.[1] ?? '',
+        setProperty: (name, value, priority = '') => values.set(name, [value, priority]),
+        removeProperty: name => values.delete(name),
+    };
+    globalThis.document = { documentElement: { style } };
+    t.after(() => {
+        delete globalThis.document;
+    });
+    const send = frame(t);
+    const opening = createDoryApp();
+    const port = send();
+    const app = await opening;
+    const context = app.getContext();
+    const [{ id }] = await once(port, 'message');
+    const palette = { '--primary': '#65a30d', '--radius': '0.6rem' };
+    port.postMessage({ id, result: { theme: 'light', themeTokens: { ...palette, '--private': '#eee' } } });
+    assert.deepEqual((await context).themeTokens, palette);
+    assert.equal(style.getPropertyValue('--primary'), '#65a30d');
+    assert.equal(style.getPropertyValue('--radius'), '0.6rem');
+    assert.equal(style.getPropertyValue('--private'), '');
+
+    const changed = new Promise(resolve => {
+        app.onThemeChange((theme, themeTokens) => resolve({ theme, themeTokens, primary: style.getPropertyValue('--primary') }));
+    });
+    port.postMessage({ type: 'theme', theme: 'light', themeTokens: { '--primary': '#b85a00', '--input': 'var(--private)', '--card': '#fafafa' } });
+    assert.deepEqual(await changed, { theme: 'light', themeTokens: { '--primary': '#b85a00', '--card': '#fafafa' }, primary: '#b85a00' });
+    assert.equal(style.getPropertyValue('--radius'), '');
+    app.dispose();
+    assert.deepEqual([...values], [['--primary', ['#000', 'important']]]);
+});
+
+test('theme tokens are available without a DOM and legacy hosts need no new fields', async t => {
+    const send = frame(t);
+    const opening = createDoryApp();
+    const port = send();
+    const app = await opening;
+    for (const result of [{ theme: 'dark' }, { theme: 'light', themeTokens: { '--foreground': '#111' } }]) {
+        const context = app.getContext();
+        const [{ id }] = await once(port, 'message');
+        port.postMessage({ id, result });
+        assert.deepEqual(await context, result);
+    }
+    app.dispose();
 });

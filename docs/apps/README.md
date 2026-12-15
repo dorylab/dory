@@ -32,9 +32,31 @@ if (table) {
 
 Save the current table under `state.table` when first selected and whenever it changes. Dory carries this value in the view URL, including links to and from Explorer. The host returns the saved view state on the same table. A link to a different table starts with just `{ table }` to avoid reusing an unrelated record or offset. Keep view state scoped to the current connection.
 
-Use `app.onThemeChange` to subscribe. Dispose of the SDK instance on unmount. Pass an abort signal to cancel a request. Store up to 16 KiB of JSON per view. A scan defaults to 50 rows with a limit of 200 rows and 4 MiB per message. Use projected columns and the returned `nextOffset` since a page may end early. The v1 bridge transports structured-clone records. Large media should be read on demand.
+Dispose of the SDK instance on unmount. Pass an abort signal to cancel a request. Store up to 16 KiB of JSON per view. A scan defaults to 50 rows with a limit of 200 rows and 4 MiB per message. Use projected columns and the returned `nextOffset` since a page may end early. The v1 bridge transports structured-clone records. Large media should be read on demand.
 
 The parent checks the frame, per-session origin and message schema. The main process resolves the authenticated desktop organization and permissions with its local Next service on each operation. Only negotiated read capabilities and declared methods are callable. SQL Console is limited to built-in SQL connections. The composed SQL fixture binds to the real DuckDB demo for acceptance. Native code runs with local OS privileges in a separate process. Review every driver and dependency before signing.
+
+## Inherit the workspace theme
+
+Apps built with `@dory/app-sdk` 0.1.1 or newer automatically receive the host's [public theme variables](../../packages/app-sdk/src/theme.ts) on the iframe document root. Use these names in the app's own CSS. Give each property a fallback for older hosts. Dory sends resolved colors and sizes over the authenticated channel when the app connects and when the palette, mode or scale changes.
+
+```css
+:root {
+    font-size: var(--app-font-size, 16px);
+}
+.action {
+    color: var(--primary-foreground, ButtonText);
+    background: var(--primary, ButtonFace);
+    border-radius: var(--radius, 0.625rem);
+}
+.row[aria-selected='true'] {
+    background: color-mix(in oklab, var(--primary, Highlight) 12%, var(--background, Canvas));
+}
+```
+
+Use `--primary` for the user's chosen color. Dory reserves `--accent` for neutral surfaces. For charts or other programmatic drawing, read `context.themeTokens` and subscribe with `app.onThemeChange((mode, tokens) => …)`. A color change can leave the light or dark mode unchanged. The token map is optional in v1. Call the returned unsubscribe function on teardown. The SDK restores prior inline values on disposal.
+
+Apps that bundle an older SDK continue to receive light and dark events. Rebuild them with the updated SDK to inherit the palette. Existing signed archives stay unchanged.
 
 ## Publish a reviewed catalog
 
@@ -58,6 +80,7 @@ export STUDIO=/path/to/lancedb-studio
     npm run pack:app -- --version 0.1.3 --mode full
     npm run pack:app -- --version 0.1.4 --mode full
     npm run pack:app -- --version 0.1.6
+    npm run pack:app -- --version 0.1.7
 )
 yarn install --immutable
 DORY_CONTRACT_APP="$STUDIO" yarn workspace @dory/app-protocol test
@@ -85,6 +108,6 @@ node scripts/acceptance/app-composed-sql.mjs apps/electron/dist/mac-arm64/Dory.a
 
 Append `--preview` to the workspace smoke command to pause in the gallery. Press Enter in the terminal to resume or quit the app to finish the preview. This mode uses fixture A and deletes its temporary profile on exit.
 
-The workspace harness uses a unique desktop profile, an ephemeral signed HTTPS catalog fixture and controlled directory selections. A single reload simulates a failed connection list while the real session supplies the sidebar. The run also switches between two databases with identical table names and distinct records. It exercises the actual UI, authorization, installer, SDK, native driver and database. It checks the executable and app.asar fingerprint, strict code signature and fixture file hashes across an update and restart. Screenshots go to `.tmp/workspace-test`. Guest sign-in may require network access. This harness does not exercise public release hosting or notarization.
+The workspace harness uses a unique desktop profile, an ephemeral signed HTTPS catalog fixture and controlled directory selections. A single reload simulates a failed connection list while the real session supplies the sidebar. The run also switches between two databases with identical table names and distinct records. It exercises the actual UI, authorization, installer, SDK, native driver and database. It checks live palette and light/dark changes against the native sidebar while keeping the same iframe, gallery selection and scroll position. It checks the executable and app.asar fingerprint, strict code signature and fixture file hashes across an update and restart. Screenshots go to `.tmp/workspace-test`. Guest sign-in may require network access. This harness does not exercise public release hosting or notarization.
 
 The [CI workflow](../../.github/workflows/app-platform.yml) runs the memory contracts on pull requests. Its manual signed job requires the beta signing credentials and `DORY_STUDIO_TEST_REVISION` set to the reviewed 40-character commit of the independent Studio repository. It signs the test host before checking out external code and publishes no artifacts.

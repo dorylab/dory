@@ -1,10 +1,15 @@
-export type Theme = 'light' | 'dark';
+import { createThemeBinding, parseThemeTokens, type Theme, type ThemeTokens } from './theme.js';
+
+export { THEME_TOKEN_NAMES, parseThemeTokens, type Theme, type ThemeTokens } from './theme.js';
+
+type ThemeListener = (theme: Theme, themeTokens?: ThemeTokens) => void;
 export type ViewState = Record<string, unknown>;
 export interface AppContext {
     connectionId: string;
     name: string;
     viewId: string;
     theme: Theme;
+    themeTokens?: ThemeTokens;
     locale: string;
     state: ViewState;
     mode: 'full' | 'composed';
@@ -51,7 +56,7 @@ export interface DoryApp {
         openView(input: ViewRequest, options?: RequestOptions): Promise<void>;
         saveViewState(state: ViewState, options?: RequestOptions): Promise<void>;
     };
-    onThemeChange(listener: (theme: Theme) => void): () => void;
+    onThemeChange(listener: ThemeListener): () => void;
     dispose(): void;
 }
 
@@ -102,7 +107,8 @@ function connect({ signal, timeoutMs = 10000 }: RequestOptions): Promise<Message
 export async function createDoryApp(options: RequestOptions = {}): Promise<DoryApp> {
     const port = await connect(options);
     const pending = new Map<string, (reply: Reply) => void>();
-    const listeners = new Set<(theme: Theme) => void>();
+    const listeners = new Set<ThemeListener>();
+    const applyTheme = createThemeBinding();
     let nextId = 0;
     let closed = false;
 
@@ -150,13 +156,16 @@ export async function createDoryApp(options: RequestOptions = {}): Promise<DoryA
             finish({ id, error: 'Dory app connection closed.' });
         }
         listeners.clear();
+        applyTheme({});
         port.close();
     }
 
     port.onmessage = ({ data }) => {
         if (!data || typeof data !== 'object') return;
         if (data.type === 'theme' && (data.theme === 'light' || data.theme === 'dark')) {
-            for (const listener of listeners) listener(data.theme);
+            const tokens = parseThemeTokens(data.themeTokens);
+            if (tokens) applyTheme(tokens);
+            for (const listener of listeners) listener(data.theme, tokens);
         } else if (typeof data.id === 'string') {
             pending.get(data.id)?.(data);
         }
@@ -167,7 +176,13 @@ export async function createDoryApp(options: RequestOptions = {}): Promise<DoryA
 
     return {
         ready: options => request('ready', {}, options),
-        getContext: options => request('getContext', {}, options),
+        async getContext(options) {
+            const context = await request<AppContext>('getContext', {}, options);
+            if (context.themeTokens === undefined) return context;
+            const themeTokens = parseThemeTokens(context.themeTokens);
+            if (!closed && themeTokens) applyTheme(themeTokens);
+            return { ...context, themeTokens };
+        },
         catalog: {
             listTables: options => request('listTables', {}, options),
             describeTable: (table, options) => request('describeTable', { table }, options),

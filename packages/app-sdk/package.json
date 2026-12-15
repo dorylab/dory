@@ -1,6 +1,6 @@
 {
     "name": "@dory/app-sdk",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "description": "Browser SDK for Dory Desktop workspace apps",
     "type": "module",
     "files": [
@@ -12,6 +12,10 @@
         ".": {
             "types": "./dist/index.d.ts",
             "import": "./dist/index.js"
+        },
+        "./theme": {
+            "types": "./dist/theme.d.ts",
+            "import": "./dist/theme.js"
         }
     },
     "scripts": {

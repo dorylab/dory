@@ -44,6 +44,9 @@
       "@dory/app-protocol": [
         "../../packages/app-protocol/src/index.ts"
       ],
+      "@dory/app-sdk/theme": [
+        "../../packages/app-sdk/src/theme.ts"
+      ],
       "@dory/artifacts": [
         "../../packages/artifacts/src/index.ts"
       ],
