@@ -1,14 +1,14 @@
 // Run with node --import tsx --test scripts/acceptance/app-manager.test.mjs
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { cp, mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { c } from 'tar';
 import { AppManager } from '../../apps/electron/main/apps/manager/index.ts';
 import { decodeCatalog } from '../../apps/electron/main/apps/manager/catalog.ts';
-import { extractArchive } from '../../apps/electron/main/apps/manager/archive.ts';
+import { contentDigest, extractArchive, verifyManifest } from '../../apps/electron/main/apps/manager/archive.ts';
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const trust = { url: 'https://catalog.example/catalog.json', publicKey: publicKey.export({ type: 'spki', format: 'pem' }) };
@@ -16,7 +16,7 @@ const fixture = new URL('../../tests/fixtures/apps/memory/', import.meta.url);
 const manifest = JSON.parse(await readFile(new URL('dory.manifest.json', fixture), 'utf8'));
 const id = manifest.id;
 async function environment(t) {
-    const dir = await mkdtemp(path.join(tmpdir(), 'dory-apps-'));
+    const dir = await mkdtemp(path.join(await realpath(tmpdir()), 'dory-apps-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const files = new Map();
     const root = path.join(dir, 'user');
@@ -24,6 +24,8 @@ async function environment(t) {
     const events = [];
     const deps = { trust, fetchAsset: async url => new Response(files.get(url)), notify: event => events.push(event), health: async () => {}, stop: async () => {} };
     await cp(fixture, src, { recursive: true });
+    await rm(path.join(src, '.gitignore'));
+    await rm(path.join(src, 'dory.composed.manifest.json'));
     const publish = async (revision, version, patch = {}) => {
         await writeFile(path.join(src, 'dory.manifest.json'), JSON.stringify({ ...manifest, version }));
         const file = path.join(dir, 'package.tgz');
@@ -41,6 +43,7 @@ async function environment(t) {
             hostApi: 1,
             size: binary.length,
             driverName: manifest.driver.name,
+            contentSha256: await contentDigest(src),
             sha256: createHash('sha256').update(binary).digest('hex'),
             description: 'Memory app',
             changelog: 'Changes',
@@ -126,4 +129,31 @@ test('cancellation and failed first install leave no active version', desktop, a
     await manager.manage('cancel', id);
     await assert.rejects(work, /CANCELLED/);
     assert.deepEqual(manager.list(), []);
+});
+
+test('a package cannot register an existing built-in driver', async t => {
+    const { src } = await environment(t);
+    const entry = { ...manifest, version: '1.0.0', driverName: manifest.driver.name, contentSha256: await contentDigest(src) };
+    await verifyManifest(src, entry);
+    for (const id of ['postgres', 'DuckDB', 'MYSQL']) {
+        await writeFile(path.join(src, 'dory.manifest.json'), JSON.stringify({ ...manifest, version: entry.version, driver: { ...manifest.driver, id } }));
+        entry.contentSha256 = await contentDigest(src);
+        await assert.rejects(verifyManifest(src, entry), /VERIFICATION_FAILED/);
+    }
+});
+
+test('modifying installed code invalidates the release even with an intact manifest', desktop, async t => {
+    const { manager, root, deps, publish } = await environment(t);
+    await manager.manage('install', id);
+    await publish(2, '1.1.0');
+    await manager.catalog();
+    await manager.manage('update', id);
+    await writeFile(path.join(manager.get(id).root, manifest.driver.entry), 'throw new Error()');
+    const recovered = new AppManager(root, deps);
+    await recovered.init();
+    assert.equal(recovered.get(id).manifest.version, '1.0.0');
+    await writeFile(path.join(recovered.get(id).root, 'frontend/out/index.html'), 'modified');
+    const disabled = new AppManager(root, deps);
+    await disabled.init();
+    assert.deepEqual(disabled.list(), []);
 });

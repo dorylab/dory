@@ -99,6 +99,8 @@ export function createAuthProxyHeaders(incoming: Headers, baseUrl: string): Head
 
     headers.delete('host');
     headers.delete('connection');
+    // Only the local Desktop service can receive this credential.
+    headers.delete('x-dory-runtime-secret');
 
     const upstreamOrigin = new URL(baseUrl).origin;
     if (headers.has('origin')) headers.set('origin', upstreamOrigin);

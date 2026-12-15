@@ -1,0 +1,102 @@
+name: Desktop app contracts
+
+on:
+    pull_request:
+        paths:
+            - '.github/workflows/app-platform.yml'
+            - 'apps/electron/**'
+            - 'apps/web/app/api/desktop/**'
+            - 'apps/web/components/app-*/**'
+            - 'apps/web/lib/apps/**'
+            - 'packages/app-*/**'
+            - 'packages/database/src/desktop-apps.ts'
+            - 'scripts/acceptance/app-*'
+            - 'tests/fixtures/apps/**'
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    contracts:
+        runs-on: macos-latest
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-node@v6
+              with:
+                  node-version-file: .nvmrc
+            - uses: oven-sh/setup-bun@v2
+            - run: corepack enable && yarn install --immutable
+            - name: Exercise v1 contracts and driver isolation
+              run: |
+                  test "$(uname -m)" = arm64
+                  yarn workspace @dory/app-protocol test
+                  yarn workspace @dory/app-sdk test
+                  yarn electron:compile
+                  node --import tsx --test scripts/acceptance/app-{storage,manager}.test.mjs
+                  (cd apps/web && yarn tsx --test scripts/tests/{app-catalog,app-navigation,desktop-auth-proxy-signout}.test.ts)
+                  node_modules/.bin/electron scripts/acceptance/app-runtime-smoke.mjs
+                  node_modules/.bin/electron scripts/acceptance/app-health-smoke.mjs
+
+    signed:
+        needs: contracts
+        if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch
+        runs-on: macos-latest
+        environment: beta
+        timeout-minutes: 45
+        env:
+            DORY_RUNTIME: desktop
+            NEXT_PUBLIC_DORY_RUNTIME: desktop
+            DORY_BUILD_ARCH: arm64
+            DB_TYPE: pglite
+            SKIP_NOTARIZE: '1'
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v6
+              with:
+                  node-version-file: .nvmrc
+            - uses: oven-sh/setup-bun@v2
+            - name: Build a disposable host with a one-use catalog key
+              run: |
+                  corepack enable
+                  yarn install --immutable
+                  yarn electron:standalone
+                  node scripts/acceptance/app-test-key.mjs
+                  DORY_APP_CATALOG_PUBLIC_KEY="$(cat .tmp/p0-ed25519.pub)" yarn electron:compile
+            - name: Sign the test host
+              env:
+                  CSC_LINK: ${{ secrets.APPLE_CERT_BASE64 }}
+                  CSC_KEY_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+              run: yarn workspace dory exec electron-builder --config electron-builder.mjs -c.forceCodeSigning=true --mac --arm64 --dir --publish never
+            - name: Require a reviewed external revision
+              env:
+                  REVISION: ${{ vars.DORY_STUDIO_TEST_REVISION }}
+              run: '[[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]'
+            - uses: actions/checkout@v6
+              with:
+                  repository: dorylab/lancedb-studio
+                  ref: ${{ vars.DORY_STUDIO_TEST_REVISION }}
+                  path: .tmp/studio
+                  persist-credentials: false
+            - name: Package the same static export in both modes
+              working-directory: .tmp/studio
+              run: |
+                  npm ci --ignore-scripts
+                  npm --prefix driver ci --omit=dev --omit=optional --ignore-scripts
+                  npm --prefix frontend ci --ignore-scripts
+                  npm test
+                  npm run fixtures
+                  npm run build
+                  npm run pack:app -- --version 0.1.3
+                  npm run pack:app -- --version 0.1.4
+                  npm run pack:app -- --version 0.1.5 --mode composed
+            - name: Run signed desktop acceptance
+              run: |
+                  export DORY_CONTRACT_APP="$PWD/.tmp/studio"
+                  node --test packages/app-protocol/tests/*.test.mjs
+                  node_modules/.bin/electron scripts/acceptance/app-runtime-smoke.mjs "$DORY_CONTRACT_APP"
+                  node scripts/acceptance/app-workspace-smoke.mjs "$DORY_CONTRACT_APP" apps/electron/dist/mac-arm64/Dory.app
+                  node scripts/acceptance/app-composed-sql.mjs apps/electron/dist/mac-arm64/Dory.app

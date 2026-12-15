@@ -7,7 +7,10 @@ const outdir = join(__dirname, '../dist-electron/main/apps');
 const publicKey = process.env.DORY_APP_CATALOG_PUBLIC_KEY?.replace(/\\n/g, '\n').trim() || '';
 const url = process.env.DORY_APP_CATALOG_URL || 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog.json';
 if (new URL(url).protocol !== 'https:') throw new Error('App catalogs require HTTPS');
-if (publicKey && createPublicKey(publicKey).asymmetricKeyType !== 'ed25519') throw new Error('Expected Ed25519 catalog key');
+if (publicKey && (!publicKey.startsWith('-----BEGIN PUBLIC KEY-----') || createPublicKey(publicKey).asymmetricKeyType !== 'ed25519')) {
+    throw new Error('Expected an Ed25519 public key (SPKI PEM)');
+}
+if (!publicKey) console.warn('App catalog disabled. Set DORY_APP_CATALOG_PUBLIC_KEY at build time to enable signed installs.');
 writeFileSync(join(outdir, 'trust.json'), JSON.stringify({ url, publicKey }));
 
 // Bundle the isolated app modules and workspace imports. No plugin code is bundled.

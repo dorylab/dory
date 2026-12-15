@@ -82,6 +82,7 @@ export const catalogEntrySchema = z.strictObject({
         .positive()
         .max(256 * 1024 * 1024),
     sha256: digest,
+    contentSha256: digest,
     url: remoteUrl,
     description: z.string().max(1000),
     changelog: z.string().max(3000),

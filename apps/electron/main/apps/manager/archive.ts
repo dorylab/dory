@@ -1,16 +1,51 @@
 import { createHash } from 'node:crypto';
-import { lstat, readFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { x } from 'tar';
+import { isConnectionDriverType } from '@dory/drivers/core/driver-types';
 import { manifestSchema, type CatalogEntry } from '@dory/app-protocol';
 
+// The publisher signs both the compressed archive and the extracted files.
+// Recompute the latter on recovery, enable and rollback before loading native code.
+export async function contentDigest(root: string) {
+    const digest = createHash('sha256');
+    const paths: string[] = [];
+    let count = 0;
+    let expanded = 0;
+    async function walk(directory: string) {
+        for (const item of await readdir(directory, { withFileTypes: true })) {
+            if (++count > 25000 || item.name.toLowerCase().endsWith('.asar')) throw new Error('VERIFICATION_FAILED');
+            const file = path.join(directory, item.name);
+            if (item.isDirectory()) await walk(file);
+            else if (item.isFile()) paths.push(path.relative(root, file).split(path.sep).join('/'));
+            else throw new Error('VERIFICATION_FAILED');
+        }
+    }
+    if ((await realpath(root)) !== root) throw new Error('VERIFICATION_FAILED');
+    await walk(root);
+    for (const name of paths.sort()) {
+        const file = path.join(root, name);
+        const hash = createHash('sha256');
+        for await (const chunk of createReadStream(file, { highWaterMark: 1024 * 1024 })) {
+            expanded += chunk.length;
+            if (expanded > 640 * 1024 * 1024) throw new Error('VERIFICATION_FAILED');
+            hash.update(chunk);
+        }
+        digest.update(JSON.stringify([name, hash.digest('hex')]) + '\n');
+    }
+    return digest.digest('hex');
+}
+
 export async function verifyManifest(root: string, entry: CatalogEntry) {
+    if ((await contentDigest(root)) !== entry.contentSha256) throw new Error('VERIFICATION_FAILED');
     const file = path.join(root, 'dory.manifest.json');
     const info = await lstat(file);
     if (!info.isFile() || info.size > 65536) throw new Error('VERIFICATION_FAILED');
     const data = await readFile(file);
     const manifest = manifestSchema.parse(JSON.parse(data.toString('utf8')));
     if (
+        isConnectionDriverType(manifest.driver?.id.toLowerCase()) ||
         manifest.id !== entry.id ||
         manifest.publisher !== entry.publisher ||
         manifest.name !== entry.name ||

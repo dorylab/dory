@@ -1,6 +1,7 @@
 import type { SchemaSnapshot, SchemaSnapshotInput } from '@dory/schema-compare';
 import type { DataOpenOptions, DataStream } from '@dory/data-plane';
 import type { DataWriter } from '@dory/import';
+import type { DriverType } from '../core/registry/driver-types';
 import type { DriverQueryParams } from '../core/base/params/types';
 
 import type { QueryInsightsFilters, QueryInsightsRow, QueryInsightsSummary, QueryTimelinePoint } from './monitoring';
@@ -14,7 +15,7 @@ export * from './table-info';
 export const DEFAULT_MAX_RESULT_ROWS = 10000;
 export const DEFAULT_TABLE_PREVIEW_LIMIT = 200;
 
-export type DriverType = 'clickhouse' | 'cloudflare-d1' | 'duckdb' | 'mariadb' | 'mysql' | 'neon' | 'oracle' | 'postgres' | 'sqlite' | 'snowflake' | 'supabase' | 'sqlserver';
+export type { DriverType };
 export type ConnectionType = DriverType;
 
 export interface DriverConfig {

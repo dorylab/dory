@@ -18,6 +18,8 @@ COPY apps/electron/package.json ./apps/electron/
 COPY apps/admin/package.json ./apps/admin/
 COPY packages/actions/package.json ./packages/actions/
 COPY packages/analysis/package.json ./packages/analysis/
+COPY packages/app-protocol/package.json ./packages/app-protocol/
+COPY packages/app-sdk/package.json ./packages/app-sdk/
 COPY packages/artifacts/package.json ./packages/artifacts/
 COPY packages/auth-core/package.json ./packages/auth-core/
 COPY packages/cli/package.json ./packages/cli/
