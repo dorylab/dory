@@ -1,3 +1,4 @@
+import { isMysqlFamilyConnectionType } from '@dory/drivers/types';
 import type { ConnectionType } from '@dory/shared/types/connections';
 
 const DEFAULT_QUERY_TABLE_LIMIT = 200;
@@ -62,18 +63,17 @@ export function buildQueryTableSql({
     const schemaName = parsed.schema ?? schema?.trim() ?? null;
     const table = parsed.table;
 
-    const from =
-        connectionType === 'mysql' || connectionType === 'mariadb'
+    const from = isMysqlFamilyConnectionType(connectionType)
+        ? formatQualifiedName([database ?? '', table], quoteBacktick)
+        : connectionType === 'sqlserver'
+          ? formatQualifiedName([schemaName ?? 'dbo', table], quoteSqlServer)
+          : connectionType === 'clickhouse'
             ? formatQualifiedName([database ?? '', table], quoteBacktick)
-            : connectionType === 'sqlserver'
-              ? formatQualifiedName([schemaName ?? 'dbo', table], quoteSqlServer)
-              : connectionType === 'clickhouse'
-                ? formatQualifiedName([database ?? '', table], quoteBacktick)
-                : connectionType === 'sqlite' || connectionType === 'cloudflare-d1'
-                  ? formatQualifiedName([database ?? 'main', table], quoteDouble)
-                  : connectionType === 'duckdb'
-                    ? formatQualifiedName([database ?? '', schemaName ?? 'main', table], quoteDouble)
-                    : formatQualifiedName([schemaName ?? '', table], quoteDouble);
+            : connectionType === 'sqlite' || connectionType === 'cloudflare-d1'
+              ? formatQualifiedName([database ?? 'main', table], quoteDouble)
+              : connectionType === 'duckdb'
+                ? formatQualifiedName([database ?? '', schemaName ?? 'main', table], quoteDouble)
+                : formatQualifiedName([schemaName ?? '', table], quoteDouble);
 
     return `${limitSql(`SELECT *\nFROM ${from}`, connectionType)};`;
 }

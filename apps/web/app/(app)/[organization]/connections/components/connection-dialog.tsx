@@ -29,8 +29,7 @@ import IdentityForm from './forms/identity';
 import { useCreateConnection, useTestConnection, useUpdateConnection } from '../hooks/use-connections';
 import { NEW_CONNECTION_DEFAULT_VALUES, normalizeConnectionEnvironmentValue, normalizeConnectionTagColorValue } from '../constants';
 import { ConnectionDialogFormSchema } from '../form-schema';
-import { useAtomValue } from 'jotai';
-import { currentConnectionAtom } from '@/shared/stores/app.store';
+import { isMysqlFamilyConnectionType } from '@dory/drivers/types';
 import { getConnectionDriver } from './forms/connection/drivers';
 import { buildNeonConnectionStringForForm, normalizeNeonIdentityFromConnectionString } from './forms/connection/drivers/neon';
 import { buildSupabaseConnectionStringForForm, normalizeSupabaseIdentityFromConnectionString } from './forms/connection/drivers/supabase';
@@ -179,7 +178,6 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
     const [testingBuiltin, setTestingBuiltin] = useState(false);
     const [activeSection, setActiveSection] = useState<ConnectionDialogSection>('general');
     const [savePassword, setSavePassword] = useState(true);
-    const currentConnection = useAtomValue(currentConnectionAtom);
     const t = useTranslations('Connections');
     const tc = useTranslations('Connections.ConnectionContent');
 
@@ -337,6 +335,14 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
 
     const normalizeConnectionValuesForSubmit = (connectionValues: Record<string, unknown> | null | undefined, tlsPayload: { mode?: string | null } | null) => {
         const normalizedConnectionValues = normalizeConnectionMetadataValues(connectionValues);
+        if (
+            isEditMode &&
+            isMysqlFamilyConnectionType(connectionItem?.connection.type) &&
+            typeof normalizedConnectionValues?.type === 'string' &&
+            isMysqlFamilyConnectionType(normalizedConnectionValues.type)
+        ) {
+            return { ...normalizedConnectionValues, options: connectionItem?.connection.options };
+        }
         if (normalizedConnectionValues?.type !== 'clickhouse') return normalizedConnectionValues;
 
         return {
@@ -349,7 +355,6 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
         if (!open) return;
 
         if (isEditMode && connectionItem) {
-            console.log('Editing connection:', connectionItem);
             const formIdentity = connectionItem.identities?.find(identity => identity.isDefault) || {};
             const driver = getConnectionDriver(connectionItem.connection?.type ?? connectionItem.connection?.engine);
             const nextValues: FieldValues = {
@@ -471,15 +476,11 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                 ],
                 ...(shouldCreateLocalDatabase ? { createLocalDatabase: true } : {}),
             };
-            console.log('onSaveSubmit values:', values, 'savedValues:', savedValues);
             if (isEditMode && connectionItem?.connection?.id) {
-                console.log('isEditMode true, updating connection');
-
                 const updateValues = {
                     ...savedValues,
                     id: connectionItem.connection.id,
                 };
-                console.log('Updating connection with values:', updateValues);
                 await updateConnectionMutation.mutateAsync(updateValues as Parameters<typeof updateConnectionMutation.mutateAsync>[0]);
             } else {
                 await createConnectionMutation.mutateAsync(savedValues as Parameters<typeof createConnectionMutation.mutateAsync>[0]);
@@ -500,13 +501,13 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
         const normalizedConnection = driver.normalizeForSubmit(normalizeConnectionValuesForSubmit(values.connection, tlsPayload));
         const normalizedIdentity = normalizeIdentityPasswordForSubmit(normalizeIdentityValues(values.identity), 'test');
         let testPayload: FieldValues = { ...values, ssh: sshPayload };
-        if (mode === 'Edit') {
-            const mergedSsh = sshPayload ? { ...currentConnection?.ssh, ...sshPayload } : (currentConnection?.ssh ?? null);
+        if (isEditMode && connectionItem) {
+            const mergedSsh = sshPayload ? { ...connectionItem.ssh, ...sshPayload } : (connectionItem.ssh ?? null);
             testPayload = {
-                connection: { ...currentConnection?.connection, ...normalizedConnection },
-                identity: { ...currentConnection?.identities?.find(identity => identity.isDefault), ...normalizedIdentity },
+                connection: { ...connectionItem.connection, ...normalizedConnection },
+                identity: { ...connectionItem.identities?.find(identity => identity.isDefault), ...normalizedIdentity },
                 ssh: mergedSsh,
-                tls: tlsPayload ?? currentConnection?.tls ?? null,
+                tls: tlsPayload ?? connectionItem.tls ?? null,
             };
         } else {
             testPayload = { ...values, connection: normalizedConnection, identity: normalizedIdentity, ssh: sshPayload, tls: tlsPayload };

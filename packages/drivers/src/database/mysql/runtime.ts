@@ -1,6 +1,5 @@
-import { defaultMysqlPort } from '@dory/drivers/types';
 import { createPool, type FieldPacket, type Pool, type PoolConnection, type PoolOptions, type ResultSetHeader, type SslOptions } from 'mysql2/promise';
-import { DEFAULT_MAX_RESULT_ROWS } from '@dory/drivers/types';
+import { DEFAULT_MAX_RESULT_ROWS, defaultMysqlPort } from '@dory/drivers/types';
 import { enforceSelectLimit } from '@dory/drivers/core';
 import { compileParams } from '@dory/drivers/core';
 import { asyncIterableWithCleanup, onceAsync } from '@dory/drivers/core';

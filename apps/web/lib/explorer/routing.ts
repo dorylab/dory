@@ -20,6 +20,7 @@ function normalizeExplorerResourceForDriver(driver: ExplorerDriver, resource?: E
             return resolveMysqlExplorerResource(resource);
         case 'clickhouse':
             return resolveClickhouseExplorerResource(resource);
+        case 'starrocks':
         case 'doris':
             return resolveDorisExplorerResource(resource);
         case 'trino':

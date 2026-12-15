@@ -61,7 +61,12 @@ export async function getOrCreateConnectionPool(organizationId: string, connecti
     if (!identity) return undefined;
     const auditSnapshot = createSqlAuditConnectionSnapshot(record, identity);
 
-    if (existing && !isLocalFilesDatasetOptions(existing.config.options) && isSqlAuditConnectionSnapshotCurrent(existing, auditSnapshot)) {
+    if (
+        existing &&
+        existing.config.type === record.connection.type &&
+        !isLocalFilesDatasetOptions(existing.config.options) &&
+        isSqlAuditConnectionSnapshotCurrent(existing, auditSnapshot)
+    ) {
         return patchDriverPoolForSqlAudit(existing, auditSnapshot);
     }
 
@@ -79,6 +84,7 @@ export async function getOrCreateConnectionPool(organizationId: string, connecti
         const currentOptions = JSON.stringify(existing.config.options ?? {});
         const nextOptions = JSON.stringify(config.options ?? {});
         if (
+            existing.config.type !== config.type ||
             currentOptions !== nextOptions ||
             (config.updatedAt && existing.config.updatedAt !== config.updatedAt) ||
             !isSqlAuditConnectionSnapshotCurrent(existing, auditSnapshot)

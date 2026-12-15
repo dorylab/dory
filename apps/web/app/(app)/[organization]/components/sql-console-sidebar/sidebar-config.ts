@@ -24,6 +24,11 @@ const SIDEBAR_CONFIG_BY_DIALECT: Record<ConnectionType, SidebarConfig> = {
         supportsSchemas: false,
         hiddenDatabases: ['information_schema'],
     },
+    starrocks: {
+        dialect: 'starrocks',
+        supportsSchemas: false,
+        hiddenDatabases: ['information_schema'],
+    },
     duckdb: {
         dialect: 'duckdb',
         supportsSchemas: false,
