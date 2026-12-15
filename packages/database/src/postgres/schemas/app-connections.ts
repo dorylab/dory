@@ -1,6 +1,7 @@
-import { integer, jsonb, pgTable, primaryKey, text, index } from 'drizzle-orm/pg-core';
-import type { ViewState } from '@dory/app-protocol';
+import { integer, jsonb, pgTable, primaryKey, text, index, unique } from 'drizzle-orm/pg-core';
+import type { ViewState, AppViewConfig } from '@dory/app-protocol';
 
+import { connections } from './connections';
 import { user } from './auth-schema';
 import { organizations } from './organizations/organizations';
 import { sourceAccessTags } from './source-access';
@@ -63,4 +64,39 @@ export const appViewStates = pgTable(
         state: jsonb('state').$type<ViewState>().notNull(),
     },
     t => [primaryKey({ columns: [t.connectionId, t.userId, t.viewId] })],
+);
+
+const appScope = () => ({
+    organizationId: text('organization_id')
+        .notNull()
+        .references(() => organizations.id, { onDelete: 'cascade' }),
+    connectionId: text('connection_id')
+        .notNull()
+        .references(() => connections.id, { onDelete: 'cascade' }),
+    appId: text('app_id').notNull(),
+});
+export const connectionAppViews = pgTable(
+    'connection_app_views',
+    {
+        id: text('id').primaryKey(),
+        ...appScope(),
+        name: text('name').notNull(),
+        config: jsonb('config').$type<AppViewConfig>().notNull(),
+        version: integer('version').notNull(),
+        createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+    },
+    t => [unique('connection_app_views_name').on(t.organizationId, t.connectionId, t.appId, t.name)],
+);
+// Menu state uses the signed page key. Named views use their UUID, disjoint from page keys.
+export const connectionAppViewStates = pgTable(
+    'connection_app_view_states',
+    {
+        ...appScope(),
+        userId: text('user_id')
+            .notNull()
+            .references(() => user.id, { onDelete: 'cascade' }),
+        viewId: text('view_id').notNull(),
+        state: jsonb('state').$type<ViewState>().notNull(),
+    },
+    t => [primaryKey({ columns: [t.organizationId, t.connectionId, t.appId, t.userId, t.viewId] })],
 );
