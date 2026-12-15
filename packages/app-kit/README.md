@@ -1,0 +1,41 @@
+# @getdory/app-kit
+
+Develop a Dory App API v1 project with Node.js 24+ and npm. For integrated debugging use a Developer Kit enabled build of Dory Desktop on macOS Apple Silicon. Browser preview works without Dory.
+
+```sh
+npx @getdory/create-app@latest my-events --template event-explorer --yes
+cd my-events
+npm run dev
+```
+
+Accept the project in Dory. Start with Sample Events, enter text, and edit the heading in `src/App.tsx`. Compatible edits keep React state. Changes to the entry point, module graph or manifest can reload the page. A failed build leaves the last working bundle visible. Review the error, save a fix and continue. The terminal must stay open.
+
+For a data source, use `--template local-notes`. Edit `driver/index.ts` to restart your local driver. A developer driver runs as your OS user in a separate CLI child process. Only run development, validation or build commands in trusted projects. The driver is not installed in Dory.
+
+## Commands
+
+Run these through the generated npm scripts.
+
+| Command                                   | What happens                                                                                                                                                |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`                             | Opens Dory via a one-use local pairing link. Falls back to a sample browser preview when Desktop cannot launch.                                             |
+| `npm run dev -- --desktop --channel beta` | Requires Desktop and launches Dory Beta. Stable is the default channel.                                                                                     |
+| `npm run preview`                         | Opens an isolated loopback preview with a temporary in-memory sample or the local driver and sample directory. Built-in views and SQL Console require Dory. |
+| `npm run doctor`                          | Checks the runtime, project entry points and local Desktop setup.                                                                                           |
+| `npm run check`                           | Validates the manifest, workspace, types and any driver handshake.                                                                                          |
+| `npm run build`                           | Builds a production UI and stages the driver if present. Use `-- --target web` for self-hosting.                                                            |
+| `npm run package`                         | Writes unsigned review archives, SHA-256 checksums and a catalog draft under `dist/`. Use `-- --output DIR` to change the destination.                      |
+
+During development press **r** to reload, **b** to open the browser preview, **d** for diagnostics, or **q** to stop. In automation, set `DORY_DEV_NO_OPEN=1` and use the printed URL. Keep temporary URLs private.
+
+## Data and permissions
+
+Connection apps start with sample data. To debug a real table, select a connection and table in Dory and grant temporary read access there. The browser preview always uses samples. Its in-memory adapter supports the SDK query shape for UI development. Verify actual SQL, database types and authorization in Dory.
+
+Data source apps use `fixtures/` by default or `.tmp/fixtures/A/` when present. To test your own driver against another directory, run `npm run dev -- --directory /absolute/path`. The driver can access local files. Always use a development copy of your data.
+
+## Existing projects
+
+Keep `dory.manifest.json` at the project root. Vite starters import assets from source, use `src/App.tsx` as a refresh boundary and mount their provider in `src/main.tsx`. For Next.js static exports place the Next config and package in `frontend/`, supply `build` and `typecheck` scripts, and export directory pages to `frontend/out/` using trailing slashes. Read `DORY_APP_BASE_PATH` in the Next config for Web packaging. After an edit the CLI runs the static build and reloads the page on success.
+
+Connection apps can package Desktop and Web/Docker artifacts in one run. Package data source apps on each target OS and architecture with matching dependencies. Publishing requires review and the official signing process.

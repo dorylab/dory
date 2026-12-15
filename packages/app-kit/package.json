@@ -1,0 +1,33 @@
+{
+    "name": "@getdory/app-kit",
+    "version": "0.1.0",
+    "description": "Run, debug, build and package Dory apps",
+    "license": "Apache-2.0",
+    "engines": {
+        "node": ">=24"
+    },
+    "type": "module",
+    "bin": {
+        "dory-app": "./src/cli.mjs"
+    },
+    "files": [
+        "src",
+        "release.mjs",
+        "README.md"
+    ],
+    "publishConfig": {
+        "access": "public"
+    },
+    "scripts": {
+        "test": "node --test tests/*.test.mjs"
+    },
+    "dependencies": {
+        "@getdory/app-protocol": "0.3.0",
+        "@vitejs/plugin-react": "6.3.1",
+        "esbuild": "0.28.1",
+        "react-refresh": "0.19.0",
+        "tar": "7.5.24",
+        "typescript": "6.0.2",
+        "vite": "8.4.4"
+    }
+}
