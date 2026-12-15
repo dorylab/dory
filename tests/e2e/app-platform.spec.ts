@@ -9,6 +9,8 @@ test('self-hosted workspaces expose no desktop catalog or native driver access',
     await expect(page.getByRole('heading', { level: 1, name: en.Connections.title })).toBeVisible();
     const organization = new URL(page.url()).pathname.split('/')[1];
     const url = '/' + organization;
+    await expect(page.getByRole('link', { name: en.DoryUI.Settings.Title, exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: en.DoryUI.ModeToggle.ToggleTheme, exact: true })).toHaveCount(0);
     await expect(page.locator('a[href="' + url + '/apps"]')).toHaveCount(0);
     expect(await page.evaluate(() => 'doryApps' in window)).toBe(false);
     await page.getByTestId('add-connection').click();

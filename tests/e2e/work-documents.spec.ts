@@ -713,9 +713,9 @@ test('reports split beside chat, restore layout, guard edits, and use tabs on na
     await expect(page.getByTestId('work-report')).toHaveCount(0);
     expect(document.title).toBe('Unsaved analysis');
     await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('agent-resources-light.png') });
-    await page.getByText('Toggle theme', { exact: true }).click();
+    await page.emulateMedia({ colorScheme: 'dark' });
     await expect(page.locator('html')).toHaveClass(/dark/);
-    await page.getByRole('button', { name: 'Work resources', exact: true }).click();
+    await expect(page.getByTestId('agent-resources')).toBeVisible();
     await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('agent-resources-dark.png') });
     await page.setViewportSize({ width: 900, height: 900 });
     await expect(page.getByRole('dialog', { name: 'Work resources' })).toBeVisible();
@@ -2036,7 +2036,8 @@ test('work resources prioritize deduplicated outputs and refresh collapsed execu
     await expect(executions.getByRole('link', { name: 'Agent Run · Planning only' })).not.toHaveAttribute('target', '_blank');
     await expect(page.getByTestId('resource-queries').getByRole('button').first()).toContainText('SELECT revenue');
     await page.getByRole('button', { name: 'Close resources', exact: true }).click();
-    await page.getByText('Toggle theme', { exact: true }).click();
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('html')).toHaveClass(/dark/);
     await page.getByRole('button', { name: 'Work resources', exact: true }).click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await page.screenshot({ path: testInfo.outputPath('resources-outputs-dark.png'), animations: 'disabled' });

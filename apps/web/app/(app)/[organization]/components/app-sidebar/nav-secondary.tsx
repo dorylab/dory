@@ -9,7 +9,7 @@ import { useOpenReleaseAlbum } from '@/components/release-album/release-album-pr
 import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
 import { SidebarGroup, SidebarGroupContent, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/registry/new-york-v4/ui/sidebar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
-import { SidebarSettingsEntry, SidebarThemeEntry } from './nav-settings';
+import { SidebarAppCenterEntry, SidebarSettingsEntry } from './nav-settings';
 import { cn } from '@dory/web-utils';
 
 const HELP_LINKS = [
@@ -124,12 +124,12 @@ function SidebarHelpCommunityEntry() {
     );
 }
 
-export function NavSecondary({ ...props }: React.ComponentPropsWithoutRef<typeof SidebarGroup>) {
+export function NavSecondary({ appCenterUrl, ...props }: React.ComponentPropsWithoutRef<typeof SidebarGroup> & { appCenterUrl?: string }) {
     return (
         <SidebarGroup {...props} className={cn(props.className)}>
             <SidebarGroupContent>
                 <SidebarMenu>
-                    <SidebarThemeEntry />
+                    {appCenterUrl && <SidebarAppCenterEntry href={appCenterUrl} />}
                     <SidebarSettingsEntry />
                     <SidebarHelpCommunityEntry />
                 </SidebarMenu>
