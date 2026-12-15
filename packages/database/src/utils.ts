@@ -42,6 +42,10 @@ export const DatasourceTypesWithDBEngine = [
         engine: 'doris',
     },
     {
+        type: 'starrocks',
+        engine: 'starrocks',
+    },
+    {
         type: 'sqlite',
         engine: 'sqlite',
     },

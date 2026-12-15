@@ -21,6 +21,11 @@ export class MySqlDatasource extends BaseConnection {
         super(config);
         this.capabilities.metadata = createMysqlMetadataCapability(this);
         this.capabilities.tableInfo = createMysqlTableInfoCapability(this);
+        // A MySQL protocol endpoint does not imply MySQL's transactional writes.
+        if (config.type === 'doris' || config.type === 'starrocks') {
+            delete this.capabilities.tableInfo.rename;
+            return;
+        }
         this.capabilities.tableMutations = {
             dialect: 'mysql',
             atomicity: 'atomic',

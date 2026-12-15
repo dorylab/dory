@@ -8,6 +8,7 @@ import type { QueryInsightsFilters, QueryInsightsRow, QueryInsightsSummary, Quer
 import type { TableIndexInfo, TablePropertiesRow, TableStats } from './table-info';
 export * from './monitoring';
 export * from './postgres-family';
+export * from './mysql-family';
 export * from './privilege-utils';
 export * from './privileges';
 export * from './table-info';
@@ -250,6 +251,7 @@ export type DatabaseSummaryEngine =
     | 'clickhouse'
     | 'cloudflare-d1'
     | 'doris'
+    | 'starrocks'
     | 'duckdb'
     | 'mariadb'
     | 'mysql'

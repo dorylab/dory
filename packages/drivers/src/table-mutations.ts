@@ -71,12 +71,14 @@ export type TableMutationProfile = {
     atomicity: TableMutationAtomicity;
 };
 
-const TABLE_MUTATION_PROFILES: Record<DriverType, TableMutationProfile> = {
+const TABLE_MUTATION_PROFILES: Record<DriverType, TableMutationProfile | null> = {
     clickhouse: { dialect: 'clickhouse', atomicity: 'best-effort' },
     'cloudflare-d1': { dialect: 'sqlite', atomicity: 'atomic' },
     duckdb: { dialect: 'duckdb', atomicity: 'atomic' },
     mariadb: { dialect: 'mysql', atomicity: 'atomic' },
     mysql: { dialect: 'mysql', atomicity: 'atomic' },
+    doris: null,
+    starrocks: null,
     neon: { dialect: 'postgres', atomicity: 'atomic' },
     oracle: { dialect: 'oracle', atomicity: 'atomic' },
     postgres: { dialect: 'postgres', atomicity: 'atomic' },
