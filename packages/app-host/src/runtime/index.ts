@@ -18,7 +18,7 @@ export class DriverRuntime {
 
     private acquire(root: string, manifest: Manifest, scope: string, temporary = false) {
         const parsed = manifestSchema.safeParse(manifest);
-        if (!parsed.success || !parsed.data.driver) throw new Error('DRIVER_UNAVAILABLE');
+        if (!parsed.success || parsed.data.type !== 'datasource') throw new Error('DRIVER_UNAVAILABLE');
         const { id, version, driver } = parsed.data;
         const key = temporary ? randomUUID() : JSON.stringify([scope, id, version, root]);
         const current = this.hosts.get(key);
@@ -44,7 +44,7 @@ export class DriverRuntime {
     }
 
     async health(root: string, manifest: Manifest): Promise<void> {
-        if (!manifest.driver) return;
+        if (manifest.type !== 'datasource') return;
         const shared = this.acquire(root, manifest, '', true);
         try {
             await shared.host.ready;

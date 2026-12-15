@@ -1,6 +1,6 @@
 import { getExternalRequestOrigin } from '../request-origin';
 import { z } from 'zod';
-import { appId, callSchema } from '@dory/app-protocol';
+import { appId, callSchema, viewStateSchema } from '@dory/app-protocol';
 import { sourceEnvironments } from '@dory/shared/types/source-scope';
 
 const token = z.string().min(1).max(160);
@@ -40,7 +40,7 @@ export const requests = {
             action: z.literal('setState'),
             sessionId,
             viewId,
-            state: z.record(z.string(), z.unknown()).refine(value => Buffer.byteLength(JSON.stringify(value)) <= 16384),
+            state: viewStateSchema,
         }),
     ]),
     directories: z.discriminatedUnion('action', [

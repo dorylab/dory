@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { AppViewConfig, ConnectionCall, Manifest, TableRef } from '@dory/app-protocol';
+import type { AppViewConfig, ConnectionCall, AppCapability, ConnectionPermission, TableRef } from '@dory/app-protocol';
 import type { DBService } from '@dory/database';
 import { compileAppPreview, compileAppQuery, executeAppQuery } from '@dory/drivers/connection-app';
 import type { BaseConnection } from '@dory/drivers/core';
@@ -10,10 +10,8 @@ export type CallContext = {
     userId: string;
     db: DBService['apps'];
     page: string;
-    target: NonNullable<Manifest['target']>;
+    capabilities: readonly AppCapability[];
     driver: string;
-    canEditViews: boolean;
-    canOpenSql: boolean;
     connection: () => Promise<BaseConnection>;
     signal: AbortSignal;
 };
@@ -37,18 +35,33 @@ function checkMapping(config: AppViewConfig, fields: string[]) {
     for (const key of [...Object.values(mapping), ...(attributes ?? [])]) requireAccess(key === undefined || fields.includes(key), 'INVALID_FIELD');
 }
 
+// Every new method must explicitly declare its grants. State is already
+// isolated by session, page and, when supplied, the authorized view UUID.
+const requirements: Record<ConnectionCall['method'], ConnectionPermission[]> = {
+    listDatabases: ['schema.read', 'views.manage'],
+    listTables: ['schema.read', 'views.manage'],
+    describeTable: ['schema.read'],
+    preview: ['schema.read', 'data.read', 'views.manage'],
+    listViews: ['schema.read'],
+    createView: ['schema.read', 'views.manage'],
+    updateView: ['schema.read', 'views.manage'],
+    removeView: ['schema.read', 'views.manage'],
+    query: ['data.read'],
+    aggregate: ['data.aggregate'],
+    explainQuery: ['data.read'],
+    openSqlConsole: ['data.read', 'workspace.openSqlConsole'],
+    getViewState: [],
+    saveViewState: [],
+};
+
 export async function performConnectionCall(ctx: CallContext, call: ConnectionCall): Promise<unknown> {
-    const { scope, db, userId, signal, driver, canEditViews } = ctx;
-    const capabilities = ctx.target.capabilities;
+    const { scope, db, userId, signal, driver, capabilities } = ctx;
     signal.throwIfAborted();
-    const requireSchema = () => requireAccess(capabilities.includes('schema.read'));
+    requireAccess(requirements[call.method].every(permission => capabilities.includes(permission)));
     switch (call.method) {
         case 'listViews':
-            requireSchema();
             return db.listViews(scope);
         case 'removeView':
-            requireSchema();
-            requireAccess(canEditViews);
             requireAccess(await db.removeView(scope, call.params), 'CONFLICT');
             return;
         case 'getViewState':
@@ -60,8 +73,6 @@ export async function performConnectionCall(ctx: CallContext, call: ConnectionCa
             return db.saveViewState(scope, userId, key, call.params.state);
         }
         case 'listDatabases': {
-            requireSchema();
-            requireAccess(canEditViews);
             const connection = await ctx.connection();
             const databases = await connection.listDatabases();
             if (driver !== 'duckdb') return databases.map(({ value: database }) => ({ database }));
@@ -74,17 +85,14 @@ export async function performConnectionCall(ctx: CallContext, call: ConnectionCa
             return entries;
         }
         case 'listTables':
-            requireSchema();
-            requireAccess(canEditViews);
             return tables(await ctx.connection(), call.params);
         case 'createView':
         case 'updateView':
         case 'describeTable':
         case 'preview': {
-            requireSchema();
             const source = 'config' in call.params ? call.params.config.source : call.params;
-            if (!canEditViews) {
-                requireAccess(call.method === 'describeTable' && (await db.listViews(scope)).some(v => matches(v.config.source, source)));
+            if (call.method === 'describeTable' && !capabilities.includes('views.manage')) {
+                requireAccess((await db.listViews(scope)).some(v => matches(v.config.source, source)));
             }
             const connection = await ctx.connection();
             if (call.method !== 'describeTable') {
@@ -95,7 +103,6 @@ export async function performConnectionCall(ctx: CallContext, call: ConnectionCa
             signal.throwIfAborted();
             if (call.method === 'describeTable') return columns.map(c => ({ name: c.columnName, type: c.columnType ?? 'unknown' }));
             if (call.method === 'preview') {
-                requireAccess(capabilities.includes('data.read'));
                 const result = await executeAppQuery(connection, compileAppPreview(driver, source, columns), signal);
                 requireAccess('rows' in result, 'DRIVER_ERROR');
                 return result.rows;
@@ -119,8 +126,6 @@ export async function performConnectionCall(ctx: CallContext, call: ConnectionCa
         case 'aggregate':
         case 'explainQuery':
         case 'openSqlConsole': {
-            requireAccess(capabilities.includes(call.method === 'aggregate' ? 'data.aggregate' : 'data.read'));
-            if (call.method === 'openSqlConsole') requireAccess(ctx.canOpenSql);
             const binding = await db.view(scope, call.params.viewId);
             requireAccess(binding, 'CONFLICT');
             const connection = await ctx.connection();

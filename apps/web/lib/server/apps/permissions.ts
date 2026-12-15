@@ -16,6 +16,7 @@ export function appPermissions(access: OrganizationAccess | null) {
     const update = !!(unrestricted && permissions?.connection.update);
     return {
         browse,
+        sqlRead: !!(read && permissions?.sql?.read),
         read,
         create,
         bind: create || update,

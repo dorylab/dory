@@ -1,7 +1,7 @@
 import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { appId, type AppProbe, type AppSession, type Manifest } from '@dory/app-protocol';
+import { appId, grantedDriverFeatures, type AppProbe, type AppSession, type Manifest } from '@dory/app-protocol';
 import { resolveAsset } from '../assets.js';
 import type { AppHost, Scope } from '../client.js';
 import { AppManager } from '../manager/index.js';
@@ -60,7 +60,7 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
             await drivers.health(root, manifest);
             // Only the initiating administrator may acknowledge this one-time probe.
             // Never make the candidate available through manager.get before success.
-            const probe: AppProbe = { token: randomUUID(), appId: manifest.id, version: manifest.version, paths: pages(manifest), hostApi: manifest.hostApi };
+            const probe: AppProbe = { token: randomUUID(), appId: manifest.id, version: manifest.version, paths: pages(manifest), apiVersion: manifest.apiVersion };
             await new Promise<void>((resolve, reject) => {
                 const finish = (success: boolean) => {
                     clearTimeout(timer);
@@ -100,7 +100,7 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
                 platform: process.platform,
                 arch: process.arch,
                 installed: manager.list().map(app => {
-                    if (!app.enabled || !app.manifest.target) return app;
+                    if (!app.enabled || app.manifest.type !== 'connection') return app;
                     const id = app.manifest.id;
                     if (!activations.has(id)) activations.set(id, randomUUID());
                     return { ...app, activationId: activations.get(id) };
@@ -158,10 +158,10 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
             await drivers.test(target.root, target.manifest, directory, organizationId);
             if (manager.get(appId) !== target) throw new Error('SESSION_CLOSED');
         },
-        async open({ userId, organizationId, connection, directory, fingerprint }) {
+        async open({ userId, organizationId, connection, directory, fingerprint, sqlRead }) {
             const target = manager.get(connection.appId);
             const { root, manifest, icon } = target;
-            if (manifest.driver?.id !== connection.driverId) throw new Error('DRIVER_INCOMPATIBLE');
+            if (manifest.type !== 'datasource' || manifest.driver.id !== connection.driverId) throw new Error('DRIVER_INCOMPATIBLE');
             const sessionId = randomUUID();
             const binding: Binding = {
                 userId,
@@ -175,7 +175,14 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
             try {
                 const features = await drivers.open(root, manifest, directory, sessionId, organizationId);
                 if (sessions.get(sessionId) !== binding || manager.get(connection.appId) !== target) throw new Error('SESSION_CLOSED');
-                binding.session = { sessionId, connection, manifest, icon, origin: '/dory-app/' + manifest.id + '/' + manifest.version, ...features };
+                binding.session = {
+                    sessionId,
+                    connection,
+                    manifest,
+                    icon,
+                    origin: '/dory-app/' + manifest.id + '/' + manifest.version,
+                    ...grantedDriverFeatures(features, sqlRead),
+                };
                 return binding.session;
             } catch (error) {
                 await close(sessionId);

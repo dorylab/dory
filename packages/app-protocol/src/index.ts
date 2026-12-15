@@ -1,9 +1,10 @@
 import { z } from 'zod';
 
-import { connectionTarget, connectionCall, type ConnectionCall } from './connection.ts';
+import { connectionPermission, connectionTarget, connectionCall, type ConnectionPermission, type ConnectionCall } from './connection.ts';
 export * from './connection.ts';
-export const HOST_API = 1;
-export const supportsHostApi = (api: number) => api === HOST_API || api === 2;
+export const APP_API_VERSION = 1;
+export const DRIVER_PROTOCOL_VERSION = 1;
+export const supportsApiVersion = (api: number) => api === APP_API_VERSION;
 
 export const MAX_MESSAGE = 4 * 1024 * 1024;
 export const DEFAULT_ROWS = 50;
@@ -45,36 +46,47 @@ const driver = featureSet.extend({
         .regex(/^driver\/(?:[\w-]+\/)*[\w-]+\.cjs$/),
     fields: z.tuple([z.strictObject({ key: z.literal('directory'), kind: z.literal('directory'), required: z.literal(true) })]),
 });
+const common = {
+    id: appId,
+    name: title,
+    publisher: key,
+    version,
+};
+const application = {
+    ...common,
+    schemaVersion: z.literal(1),
+    apiVersion: z.literal(APP_API_VERSION),
+    ui: z.strictObject({ root: z.literal('frontend/out'), entry: pagePath }),
+};
+const workspace = z.strictObject({
+    mode: z.enum(['full', 'composed']),
+    defaultView: key,
+    views: z
+        .array(z.union([localView, builtinView]))
+        .min(1)
+        .max(64),
+});
+const extension = {
+    type: z.literal('connection'),
+    target: connectionTarget,
+    permissions: z.array(connectionPermission).min(1).refine(unique),
+};
+const reserved = new Set(['explorer', 'sql-console', 'data-import', 'apps', 'work']);
 export const manifestSchema = z
-    .strictObject({
-        schemaVersion: z.literal(1),
-        hostApi: z.literal([HOST_API, 2]),
-        target: connectionTarget.optional(),
-        id: appId,
-        name: title,
-        version,
-        publisher: key,
-        driver: driver.optional(),
-        ui: z.strictObject({ root: z.literal('frontend/out'), entry: pagePath }),
-        workspace: z.strictObject({
-            mode: z.enum(['full', 'composed']),
-            defaultView: key,
-            views: z
-                .array(z.union([localView, builtinView]))
-                .min(1)
-                .max(64),
+    .discriminatedUnion('type', [
+        z.strictObject({ ...application, type: z.literal('datasource'), driver, workspace }),
+        z.strictObject({
+            ...application,
+            ...extension,
+            workspace: workspace.extend({
+                mode: z.literal('composed'),
+                views: z
+                    .array(localView.refine(v => !reserved.has(v.id.toLowerCase())))
+                    .min(1)
+                    .max(64),
+            }),
         }),
-    })
-    .refine(
-        m =>
-            m.hostApi === 1
-                ? !m.target
-                : !!m.target &&
-                  !m.driver &&
-                  m.workspace.mode === 'composed' &&
-                  m.workspace.views.every(v => 'path' in v && !['explorer', 'sql-console', 'data-import', 'apps'].includes(v.id.toLowerCase())),
-        'Invalid connection extension',
-    )
+    ])
     .refine(
         ({ workspace: { views, defaultView } }) =>
             unique(views.map(view => view.id)) &&
@@ -84,14 +96,11 @@ export const manifestSchema = z
     );
 
 const remoteUrl = z.url({ protocol: /^https$/ }).max(2048);
-export const catalogEntrySchema = z.strictObject({
-    id: appId,
-    name: title,
-    publisher: key,
-    version,
+const release = {
+    ...common,
     platform: key,
     arch: key,
-    hostApi: z.int().positive(),
+    apiVersion: z.int().positive(),
     size: z
         .int()
         .positive()
@@ -102,12 +111,14 @@ export const catalogEntrySchema = z.strictObject({
     description: z.string().max(1000),
     changelog: z.string().max(3000),
     screenshot: remoteUrl.optional(),
-    driverName: title.optional(),
-    target: connectionTarget.optional(),
-});
+};
+export const catalogEntrySchema = z.discriminatedUnion('type', [
+    z.strictObject({ ...release, type: z.literal('datasource'), driverId: key, driverName: title, ...featureSet.shape }),
+    z.strictObject({ ...release, ...extension }),
+]);
 export const catalogSchema = z
     .strictObject({ schemaVersion: z.literal(1), revision: z.int().positive(), apps: z.array(catalogEntrySchema).max(1000) })
-    .refine(({ apps }) => unique(apps.map(item => [item.id, item.platform, item.arch, item.hostApi].join('/'))), 'Duplicate package');
+    .refine(({ apps }) => unique(apps.map(item => [item.id, item.platform, item.arch, item.apiVersion].join('/'))), 'Duplicate package');
 
 // Keep the v1 catalog strict. Optional media is a separate signed document.
 const mediaEntry = z.strictObject({
@@ -135,10 +146,15 @@ export const catalogMediaSchema = z
 export type CatalogMedia = { id: string; sha256: string; icon?: string; screenshots: string[] };
 
 export type Manifest = z.infer<typeof manifestSchema>;
+export type AppType = Manifest['type'];
+export type DataSourceAppManifest = Extract<Manifest, { type: 'datasource' }>;
+export type ConnectionAppManifest = Extract<Manifest, { type: 'connection' }>;
 export type AppView = Manifest['workspace']['views'][number];
 export type CatalogEntry = z.infer<typeof catalogEntrySchema>;
 export type Features = z.infer<typeof featureSet>;
 export type Capability = z.infer<typeof capability>;
+export type AppCapability = Capability | ConnectionPermission;
+export type AppFeatures = { capabilities: AppCapability[]; methods: string[] };
 export type Column = { name: string; type: string; nullable?: boolean };
 export type ScanPage = { rows: Record<string, unknown>[]; nextOffset: number; hasMore: boolean; total?: number };
 const table = z.string().min(1).max(1024);
@@ -156,7 +172,7 @@ export const callSchema = z.discriminatedUnion('method', [
 ]);
 export type DriverCall = z.input<typeof callSchema>;
 export type ParsedCall = z.output<typeof callSchema>;
-export function authorizeCall(features: Features, input: unknown): ParsedCall {
+export function authorizeCall(features: AppFeatures, input: unknown): ParsedCall {
     const call = callSchema.parse(input);
     if (
         call.method === 'invoke'
@@ -166,17 +182,20 @@ export function authorizeCall(features: Features, input: unknown): ParsedCall {
         throw new Error('FORBIDDEN');
     return call;
 }
+export function grantedDriverFeatures(features: Features, sqlRead: boolean): Features {
+    return { ...features, capabilities: features.capabilities.filter(cap => cap !== 'sql.query' || sqlRead) };
+}
 export function commonFeatures(declared: Features, actual: Features): Features {
     return { capabilities: declared.capabilities.filter(c => actual.capabilities.includes(c)), methods: declared.methods.filter(m => actual.methods.includes(m)) };
 }
-export function canOpenView(view: AppView, features: Features, sqlAuthorized = false) {
+export function canOpenView(view: AppView, features: AppFeatures, sqlAuthorized = false) {
     if ('path' in view) return true;
     if (view.builtin === 'dory.sql-console') return sqlAuthorized && features.capabilities.includes('sql.query');
     return (['catalog.list', 'schema.read', 'data.scan'] as const).every(c => features.capabilities.includes(c));
 }
 export type DriverMethod = DriverCall['method'] | 'hello' | 'test' | 'open' | 'capabilities' | 'cancel' | 'close';
-export type DriverRequest = { hostApi: 1; requestId: string; sessionId: string; method: DriverMethod; params: Record<string, unknown> };
-export type DriverResponse = { hostApi: 1; requestId: string; sessionId: string } & ({ result: unknown } | { error: string });
+export type DriverRequest = { protocolVersion: typeof DRIVER_PROTOCOL_VERSION; requestId: string; sessionId: string; method: DriverMethod; params: Record<string, unknown> };
+export type DriverResponse = { protocolVersion: typeof DRIVER_PROTOCOL_VERSION; requestId: string; sessionId: string } & ({ result: unknown } | { error: string });
 type MaybeAsync<T> = Promise<T> | T;
 export interface DriverConnection {
     capabilities(): MaybeAsync<Features>;
@@ -187,7 +206,7 @@ export interface DriverConnection {
     close(): MaybeAsync<void>;
 }
 export interface AppDriver {
-    hello(): MaybeAsync<Features & { hostApi: 1 }>;
+    hello(): MaybeAsync<Features & { protocolVersion: typeof DRIVER_PROTOCOL_VERSION }>;
     test(config: { directory: string }, signal: AbortSignal): MaybeAsync<void>;
     open(config: { directory: string }, signal: AbortSignal): MaybeAsync<DriverConnection>;
 }
@@ -222,7 +241,7 @@ export type AppCenterCapabilities = {
     platform: string;
     arch: string;
 };
-export type AppProbe = { hostApi?: number; token: string; appId: string; version: string; paths: string[] };
+export type AppProbe = { apiVersion: typeof APP_API_VERSION; token: string; appId: string; version: string; paths: string[] };
 export type AppSnapshot = {
     capabilities?: AppCenterCapabilities;
     probe?: AppProbe;
@@ -234,9 +253,7 @@ export type AppSnapshot = {
     arch: string;
     jobs?: AppJob[];
 };
-export type AppSession = Features & {
-    canEditViews?: boolean;
-    canOpenSql?: boolean;
+export type AppSession = AppFeatures & {
     sessionId: string;
     connection: PluginConnection;
     manifest: Manifest;

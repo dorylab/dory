@@ -23,7 +23,7 @@
     },
     "devDependencies": {
         "@dory/app-host": "0.1.0",
-        "@dory/app-protocol": "0.2.0",
+        "@dory/app-protocol": "0.3.0",
         "@dory/database": "0.1.0",
         "@electron/notarize": "^3.1.1",
         "@types/node": "^25.5.2",

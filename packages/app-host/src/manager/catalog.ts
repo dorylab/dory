@@ -1,6 +1,6 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { open } from 'node:fs/promises';
-import { catalogMediaSchema, catalogSchema, supportsHostApi, MAX_MESSAGE, type CatalogEntry, type CatalogMedia } from '@dory/app-protocol';
+import { catalogMediaSchema, catalogSchema, supportsApiVersion, MAX_MESSAGE, type CatalogEntry, type CatalogMedia } from '@dory/app-protocol';
 import { iconDataUrl } from './icon.js';
 
 export type Trust = { url: string; publicKey: string };
@@ -22,7 +22,7 @@ export type Target = 'desktop' | 'server';
 export function compatible(entry: CatalogEntry, target: Target = 'desktop') {
     const supported =
         target === 'desktop' ? process.platform === 'darwin' && process.arch === 'arm64' : process.platform === 'linux' && (process.arch === 'x64' || process.arch === 'arm64');
-    return supported && entry.platform === process.platform && entry.arch === process.arch && supportsHostApi(entry.hostApi);
+    return supported && entry.platform === process.platform && entry.arch === process.arch && supportsApiVersion(entry.apiVersion);
 }
 export function pickEntries(entries: CatalogEntry[], target?: Target) {
     const picked = new Map<string, CatalogEntry>();
@@ -34,7 +34,7 @@ export function pickEntries(entries: CatalogEntry[], target?: Target) {
         }
         if (!compatible(entry, target)) continue;
         const newer = compareVersions(entry.version, current.version);
-        if (!compatible(current, target) || newer > 0 || (newer === 0 && entry.hostApi > current.hostApi)) picked.set(entry.id, entry);
+        if (!compatible(current, target) || newer > 0 || (newer === 0 && entry.apiVersion > current.apiVersion)) picked.set(entry.id, entry);
     }
     return Array.from(picked.values());
 }

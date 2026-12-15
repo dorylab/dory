@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { authorizeCall, canOpenView, commonFeatures, manifestSchema } from '../dist/index.js';
+import { authorizeCall, canOpenView, commonFeatures, grantedDriverFeatures, manifestSchema } from '../dist/index.js';
 
 const root = fileURLToPath(new URL('../../../tests/fixtures/apps/memory', import.meta.url));
 const read = (dir, name = 'dory.manifest.json') => JSON.parse(readFileSync(path.join(dir, name), 'utf8'));
@@ -13,6 +13,12 @@ const base = read(root);
 test('reject incompatible or ambiguous contributions', () => {
     assert.equal(manifestSchema.parse(read(root, 'dory.composed.manifest.json')).workspace.mode, 'composed');
     for (const patch of [
+        { type: 'connection' },
+        { type: 'unknown' },
+        { driver: undefined },
+        { permissions: ['schema.read'] },
+        { apiVersion: 2 },
+        { driver: { ...base.driver, capabilities: ['schema.read', 'schema.read'] } },
         { id: '../outside' },
         { hostApi: 2 },
         { driver: { ...base.driver, entry: '../main.cjs' } },
@@ -27,6 +33,9 @@ test('intersect driver and session, reject unknown calls, cap rows', () => {
     assert.deepEqual(allowed, { capabilities: ['data.scan'], methods: [] });
     assert.equal(canOpenView({ id: 'sql', builtin: 'dory.sql-console' }, allowed, true), false);
     assert.equal(canOpenView({ id: 'sql', builtin: 'dory.sql-console' }, { ...allowed, capabilities: ['sql.query'] }, true), true);
+    const sql = { capabilities: ['sql.query', 'data.scan'], methods: [] };
+    assert.deepEqual(grantedDriverFeatures(sql, false).capabilities, ['data.scan']);
+    assert.deepEqual(grantedDriverFeatures(sql, true).capabilities, sql.capabilities);
     const scan = { method: 'scan', params: { table: 'notes' } };
     assert.equal(authorizeCall(allowed, scan).params.limit, 50);
     for (const bad of [
@@ -48,7 +57,7 @@ for (const [dir, a, b] of packages)
         const { driver } = manifestSchema.parse(read(dir));
         const api = createRequire(import.meta.url)(path.join(dir, driver.entry));
         const signal = new AbortController().signal;
-        assert.equal((await api.hello()).hostApi, 1);
+        assert.equal((await api.hello()).protocolVersion, 1);
         const ids = [];
         for (const directory of [a, b]) {
             await api.test({ directory }, signal);

@@ -9,7 +9,7 @@ import { resolveAsset } from '@dory/app-host/assets';
 const policy =
     "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; worker-src 'none'";
 // Executed in the isolated parent page. No preload, driver or user context is available here.
-async function probeView(origin: string, page: string, hostApi: number) {
+async function probeView(origin: string, page: string, apiVersion: number) {
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
     frame.referrerPolicy = 'no-referrer';
@@ -18,7 +18,7 @@ async function probeView(origin: string, page: string, hostApi: number) {
     });
     const ready = new Promise<void>(resolve => {
         function connect(event: MessageEvent) {
-            if (event.source !== frame.contentWindow || event.origin !== origin || event.data?.type !== 'dory:hello' || event.data.hostApi !== hostApi) return;
+            if (event.source !== frame.contentWindow || event.origin !== origin || event.data?.type !== 'dory:hello' || event.data.apiVersion !== apiVersion) return;
             window.removeEventListener('message', connect);
             const { port1, port2 } = new MessageChannel();
             port1.onmessage = ({ data }) => {
@@ -31,7 +31,7 @@ async function probeView(origin: string, page: string, hostApi: number) {
                 port1.close();
                 resolve();
             };
-            frame.contentWindow?.postMessage({ type: 'dory:connect', hostApi }, origin, [port2]);
+            frame.contentWindow?.postMessage({ type: 'dory:connect', apiVersion }, origin, [port2]);
         }
         window.addEventListener('message', connect);
     });
@@ -121,7 +121,7 @@ export class AppResources {
                 const pages = new Set([manifest.ui.entry, ...manifest.workspace.views.flatMap(v => ('path' in v ? [v.path] : []))]);
                 for (const page of pages) {
                     served.clear();
-                    await probe.webContents.executeJavaScript(`(${probeView.toString()})(${JSON.stringify(asset.origin)}, ${JSON.stringify(page)}, ${manifest.hostApi})`);
+                    await probe.webContents.executeJavaScript(`(${probeView.toString()})(${JSON.stringify(asset.origin)}, ${JSON.stringify(page)}, ${manifest.apiVersion})`);
                     const [frame] = probe.webContents.mainFrame.frames;
                     if (!frame || frame.url !== asset.origin + page || !served.has(page)) throw new Error('APP_HEALTH_FAILED');
                     // Chromium omits Resource Timing for custom schemes. Check the

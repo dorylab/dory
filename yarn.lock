@@ -3236,7 +3236,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@dory/app-host@workspace:packages/app-host"
   dependencies:
-    "@dory/app-protocol": "npm:0.2.0"
+    "@dory/app-protocol": "npm:0.3.0"
     "@dory/drivers": "npm:0.1.0"
     "@types/node": "npm:^25.5.2"
     esbuild: "npm:0.28.1"
@@ -3246,7 +3246,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@dory/app-protocol@npm:0.2.0, @dory/app-protocol@workspace:packages/app-protocol":
+"@dory/app-protocol@npm:0.3.0, @dory/app-protocol@workspace:packages/app-protocol":
   version: 0.0.0-use.local
   resolution: "@dory/app-protocol@workspace:packages/app-protocol"
   dependencies:
@@ -3255,11 +3255,11 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@dory/app-sdk@npm:0.3.0, @dory/app-sdk@workspace:packages/app-sdk":
+"@dory/app-sdk@npm:0.4.0, @dory/app-sdk@workspace:packages/app-sdk":
   version: 0.0.0-use.local
   resolution: "@dory/app-sdk@workspace:packages/app-sdk"
   dependencies:
-    "@dory/app-protocol": "npm:0.2.0"
+    "@dory/app-protocol": "npm:0.3.0"
     typescript: "npm:^6.0.2"
   languageName: unknown
   linkType: soft
@@ -3299,7 +3299,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@dory/database@workspace:packages/database"
   dependencies:
-    "@dory/app-protocol": "npm:0.2.0"
+    "@dory/app-protocol": "npm:0.3.0"
     "@dory/artifacts": "npm:0.1.0"
     "@dory/data-plane": "npm:0.1.0"
     "@dory/resultset": "npm:0.1.0"
@@ -3323,7 +3323,7 @@ __metadata:
   resolution: "@dory/drivers@workspace:packages/drivers"
   dependencies:
     "@clickhouse/client": "npm:^1.18.2"
-    "@dory/app-protocol": "npm:0.2.0"
+    "@dory/app-protocol": "npm:0.3.0"
     "@dory/data-plane": "npm:0.1.0"
     "@dory/files": "npm:0.1.0"
     "@dory/import": "npm:0.1.0"
@@ -14072,7 +14072,7 @@ __metadata:
   resolution: "dory@workspace:apps/electron"
   dependencies:
     "@dory/app-host": "npm:0.1.0"
-    "@dory/app-protocol": "npm:0.2.0"
+    "@dory/app-protocol": "npm:0.3.0"
     "@dory/database": "npm:0.1.0"
     "@electron/notarize": "npm:^3.1.1"
     "@types/node": "npm:^25.5.2"
@@ -25679,8 +25679,8 @@ __metadata:
     "@dory/actions": "npm:0.1.0"
     "@dory/analysis": "npm:0.1.0"
     "@dory/app-host": "npm:0.1.0"
-    "@dory/app-protocol": "npm:0.2.0"
-    "@dory/app-sdk": "npm:0.3.0"
+    "@dory/app-protocol": "npm:0.3.0"
+    "@dory/app-sdk": "npm:0.4.0"
     "@dory/artifacts": "npm:0.1.0"
     "@dory/data-plane": "npm:0.1.0"
     "@dory/database": "npm:0.1.0"

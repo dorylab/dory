@@ -6,7 +6,7 @@ import type { AppAction, AppSession, AppSnapshot, CatalogEntry, CatalogMedia, Dr
 
 export type Scope = { userId: string; organizationId: string };
 export type SessionFilter = Partial<Scope> & { connectionId?: string; appId?: string };
-export type OpenRequest = Scope & { connection: PluginConnection; directory: string; fingerprint: string };
+export type OpenRequest = Scope & { connection: PluginConnection; directory: string; fingerprint: string; sqlRead: boolean };
 export type ServerSession = AppSession & { fingerprint: string };
 export interface AppHost {
     list(actorId?: string): Promise<Omit<AppSnapshot, 'connections'>>;

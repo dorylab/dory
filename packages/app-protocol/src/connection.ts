@@ -2,18 +2,14 @@ import { z } from 'zod';
 
 export const connectionEngine = z.enum(['clickhouse', 'doris', 'duckdb', 'starrocks']);
 export const connectionTarget = z.strictObject({
-    kind: z.literal('connection'),
     drivers: z
         .array(connectionEngine)
         .min(1)
-        .max(4)
-        .refine(items => new Set(items).size === items.length),
-    capabilities: z
-        .array(z.enum(['schema.read', 'data.read', 'data.aggregate']))
-        .min(1)
-        .max(3)
+        .max(connectionEngine.options.length)
         .refine(items => new Set(items).size === items.length),
 });
+export const connectionPermission = z.enum(['schema.read', 'data.read', 'data.aggregate', 'views.manage', 'workspace.openSqlConsole']);
+export type ConnectionPermission = z.infer<typeof connectionPermission>;
 const identifier = z
     .string()
     .min(1)
@@ -71,7 +67,7 @@ export const appAggregate = z
 const identity = z.strictObject({ id: viewId, version: z.int().positive() });
 const view = z.strictObject({ name: z.string().trim().min(1).max(120), config: viewConfig });
 const update = view.extend(identity.shape);
-const state = z.record(z.string(), z.unknown()).refine(obj => new TextEncoder().encode(JSON.stringify(obj)).length <= 65536);
+export const viewStateSchema = z.record(z.string(), z.unknown()).refine(obj => new TextEncoder().encode(JSON.stringify(obj)).length <= 65536);
 const stateKey = z.strictObject({ viewId: viewId.optional() });
 const call = <M extends string, P extends z.ZodType>(method: M, params: P) => z.strictObject({ method: z.literal(method), params });
 export const connectionCall = z.discriminatedUnion('method', [
@@ -88,7 +84,7 @@ export const connectionCall = z.discriminatedUnion('method', [
     call('updateView', update),
     call('removeView', identity),
     call('getViewState', stateKey),
-    call('saveViewState', stateKey.extend({ state })),
+    call('saveViewState', stateKey.extend({ state: viewStateSchema })),
 ]);
 export type ConnectionCall = z.infer<typeof connectionCall>;
 export type TableRef = z.infer<typeof tableRef>;

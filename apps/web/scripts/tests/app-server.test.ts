@@ -24,7 +24,8 @@ import { isPlatformAdmin } from '../../lib/server/platform-admin';
 const appId = 'dory.sample';
 const manifest = manifestSchema.parse({
     schemaVersion: 1,
-    hostApi: 1,
+    apiVersion: 1,
+    type: 'datasource',
     id: appId,
     name: 'Sample app',
     publisher: 'dory',
@@ -71,7 +72,7 @@ test('only verified email or explicit ID permits platform management and app rou
         assert.equal(isSameOrigin(request('https://dory.example', 'cross-site')), false);
         assert.equal(requests.connections.safeParse({ action: 'testConnection', appId, handle: '../../etc' }).success, false);
         assert.equal(requests.sessions.safeParse({ action: 'open', id: 'app_1', organizationId: 'other' }).success, false);
-        assert.equal(requests.state.safeParse({ action: 'setState', sessionId: '1', viewId: 'items', state: { data: 'x'.repeat(16384) } }).success, false);
+        assert.equal(requests.state.safeParse({ action: 'setState', sessionId: '1', viewId: 'items', state: { data: 'x'.repeat(65536) } }).success, false);
     } finally {
         restore('DORY_PLATFORM_ADMIN_EMAILS', previous.emails);
         restore('DORY_PLATFORM_ADMIN_IDS', previous.ids);

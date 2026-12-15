@@ -31,6 +31,16 @@ type Dependencies = {
     health: (root: string, manifest: Manifest) => Promise<void>;
     stop: (id: string) => Promise<void>;
 };
+function checkIdentity(current: Manifest, next: Manifest) {
+    if (
+        current.id !== next.id ||
+        current.publisher !== next.publisher ||
+        current.type !== next.type ||
+        (current.type === 'datasource' && next.type === 'datasource' && current.driver.id !== next.driver.id)
+    )
+        throw new Error('INCOMPATIBLE');
+}
+
 export class AppManager {
     private readonly installed = new Map<string, RuntimeApp>();
     private readonly jobs = new Map<string, Task>();
@@ -166,6 +176,7 @@ export class AppManager {
                 if (!old?.entry.previous) throw new Error('INVALID_REQUEST');
                 progress('installing');
                 const next = await this.load({ ...old.entry, active: old.entry.previous, previous: old.entry.active });
+                checkIdentity(old.manifest, next.manifest);
                 await this.deps.health(next.root, next.manifest);
                 progress('finishing');
                 await this.activate(id, next);
@@ -201,7 +212,7 @@ export class AppManager {
                         throw new Error('VERIFICATION_FAILED');
                     }
                 })();
-                if (old && old.manifest.driver?.id !== verified.manifest.driver?.id) throw new Error('INCOMPATIBLE');
+                if (old) checkIdentity(old.manifest, verified.manifest);
                 signal.throwIfAborted();
                 await this.deps.health(incoming, verified.manifest).catch(() => {
                     throw new Error('APP_HEALTH_FAILED');

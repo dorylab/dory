@@ -135,7 +135,7 @@ async function assign(ctx: AppContext, input: DirectoryAssignment) {
             'INVALID_REQUEST',
         );
         requireAccess(
-            (await ctx.host.list()).installed.some(app => app.manifest.id === input.appId && app.manifest.driver),
+            (await ctx.host.list()).installed.some(app => app.manifest.id === input.appId && app.manifest.type === 'datasource'),
             'APP_MISSING',
         );
         await resolveDirectory(input.handle, true);
@@ -170,7 +170,7 @@ async function saveConnection(ctx: AppContext, input: SaveConnection, rights: Ri
     const grant = await testDirectory(ctx, appId, handle);
     const { installed } = await host.list();
     const app = installed.find(item => item.manifest.id === appId && item.enabled);
-    requireAccess(app?.manifest.driver, 'DRIVER_UNAVAILABLE');
+    requireAccess(app?.manifest.type === 'datasource', 'DRIVER_UNAVAILABLE');
     const refreshed = await permissions(ctx);
     requireAccess(id ? refreshed.canUpdate(id) : refreshed.create);
     const saved = await db.save({
@@ -200,7 +200,7 @@ async function ensureAppConnection(ctx: AppContext, rights: Rights, id: string, 
     // Bind the native session to one login, even when the next login has
     // the same user and organization. Only this digest crosses into App Host.
     const fingerprint = createHash('sha256')
-        .update(JSON.stringify([ctx.loginId, row.grantId, row.configVersion]))
+        .update(JSON.stringify([ctx.loginId, row.grantId, row.configVersion, rights.sqlRead]))
         .digest('hex');
     return { row, directory, connection: describe(row, grant, rights), fingerprint };
 }
@@ -251,7 +251,7 @@ export async function handleAppRequest(ctx: AppContext, input: AppRequest): Prom
         const connections = await listConnections(ctx, input.organizationId, targetRights);
         const { installed } = await host.list();
         return connections.flatMap(({ id, name, appId, driverId, available }) => {
-            const app = installed.find(item => item.enabled && item.manifest.id === appId && item.manifest.driver?.id === driverId);
+            const app = installed.find(item => item.enabled && item.manifest.id === appId && item.manifest.type === 'datasource' && item.manifest.driver.id === driverId);
             return available && app ? [{ id, name, driverId, icon: app.icon, viewId: app.manifest.workspace.defaultView }] : [];
         });
     }
@@ -288,7 +288,7 @@ export async function handleAppRequest(ctx: AppContext, input: AppRequest): Prom
         }
         case 'open': {
             const { connection, directory, fingerprint } = await ensureAppConnection(ctx, rights, input.id, true);
-            const opened = await host.open({ ...scope, connection, directory, fingerprint });
+            const opened = await host.open({ ...scope, connection, directory, fingerprint, sqlRead: rights.sqlRead });
             await active(ctx, await permissions(ctx), opened.sessionId);
             const { sessionId, manifest, icon, origin, capabilities, methods } = opened;
             return { sessionId, manifest, icon, origin, capabilities, methods, connection } satisfies AppSession;

@@ -3,7 +3,16 @@ import { constants } from 'node:fs';
 import { access, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { isAbsolute } from 'node:path';
-import { HOST_API, commonFeatures, featureSet, type AppDriver, type DriverConnection, type DriverRequest, type DriverResponse, type Features } from '@dory/app-protocol';
+import {
+    DRIVER_PROTOCOL_VERSION,
+    commonFeatures,
+    featureSet,
+    type AppDriver,
+    type DriverConnection,
+    type DriverRequest,
+    type DriverResponse,
+    type Features,
+} from '@dory/app-protocol';
 
 import { checkedCall, checkSize, errorCode } from './wire.js';
 
@@ -25,8 +34,8 @@ async function hello(declared: unknown) {
         throw new Error('DRIVER_UNAVAILABLE');
     }
     if (typeof driver?.hello !== 'function' || typeof driver.test !== 'function' || typeof driver.open !== 'function') throw new Error('DRIVER_INCOMPATIBLE');
-    const { hostApi, ...actual } = await driver.hello();
-    if (hostApi !== HOST_API) throw new Error('DRIVER_INCOMPATIBLE');
+    const { protocolVersion, ...actual } = await driver.hello();
+    if (protocolVersion !== DRIVER_PROTOCOL_VERSION) throw new Error('DRIVER_INCOMPATIBLE');
     supported = commonFeatures(parseFeatures(declared), parseFeatures(actual));
     return supported;
 }
@@ -108,15 +117,15 @@ async function dispatch({ sessionId, method, params }: DriverRequest, signal: Ab
 }
 
 export async function receive(request: DriverRequest, send: (reply: DriverResponse) => void) {
-    const { hostApi, requestId, sessionId, method } = request;
-    if (hostApi !== HOST_API) return;
+    const { protocolVersion, requestId, sessionId, method } = request;
+    if (protocolVersion !== DRIVER_PROTOCOL_VERSION) return;
     if (method === 'cancel') {
         const target = active.get(requestId);
         if (target?.sessionId === sessionId) target.controller.abort();
         return;
     }
     const controller = new AbortController();
-    const envelope = { hostApi, requestId, sessionId };
+    const envelope = { protocolVersion, requestId, sessionId };
     active.set(requestId, { sessionId, controller });
     try {
         const result = await dispatch(request, controller.signal);

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { HOST_API, featureSet, type DriverMethod, type DriverRequest, type DriverResponse, type Features, type Manifest } from '@dory/app-protocol';
+import { DRIVER_PROTOCOL_VERSION, featureSet, type DriverMethod, type DriverRequest, type DriverResponse, type Features, type DataSourceAppManifest } from '@dory/app-protocol';
 
 import { checkSize, errorCode } from './wire.js';
 
@@ -40,7 +40,7 @@ export class DriverHost {
 
     constructor(
         root: string,
-        driver: NonNullable<Manifest['driver']>,
+        driver: DataSourceAppManifest['driver'],
         launch: LaunchDriver,
         private readonly onExit: (reason: string) => void,
     ) {
@@ -54,7 +54,7 @@ export class DriverHost {
         this.child.once('error', () => this.end('DRIVER_CRASHED'));
         this.child.on('message', (reply: DriverResponse) => {
             const target = this.pending.get(reply?.requestId);
-            if (!target || reply.sessionId !== target.sessionId || reply.hostApi !== HOST_API) return;
+            if (!target || reply.sessionId !== target.sessionId || reply.protocolVersion !== DRIVER_PROTOCOL_VERSION) return;
             try {
                 checkSize(reply);
                 if ('error' in reply) target.finish(errorCode(reply.error));
@@ -76,7 +76,7 @@ export class DriverHost {
             if (signal?.aborted) throw new Error('CANCELLED');
             // External client IDs can be reused across connections and after cancellation.
             const requestId = randomUUID();
-            const message: DriverRequest = { hostApi: HOST_API, sessionId, requestId, method, params };
+            const message: DriverRequest = { protocolVersion: DRIVER_PROTOCOL_VERSION, sessionId, requestId, method, params };
             checkSize(message);
             const timer = setTimeout(() => this.end('DRIVER_TIMEOUT'), method === 'close' ? 3000 : 25000);
             const finish = (error?: string, result?: unknown) => {

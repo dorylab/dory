@@ -45,14 +45,26 @@ async function authorize(ctx: Context, connectionId: string, appId: string, page
     ensure(access?.userId === userId && access.organizationId === organizationId && appPermissions(access).canRead(connectionId));
     const app = ctx.installed ? await ctx.installed(appId) : undefined;
     const manifest = ctx.installed ? (app?.enabled ? app.manifest : undefined) : desktop;
-    ensure(manifest?.id === appId && manifest.target && manifest.workspace.views.some(view => view.id === page && 'path' in view), 'SESSION_CLOSED');
+    ensure(manifest?.id === appId && manifest.type === 'connection' && manifest.workspace.views.some(view => view.id === page), 'SESSION_CLOSED');
     const row = await ctx.db.connections.getById(organizationId, connectionId);
     ensure(row);
     const { id, type, name, configVersion } = row.connection;
     const engine = connectionEngine.safeParse(type);
     ensure(engine.success && manifest.target.drivers.includes(engine.data), 'INCOMPATIBLE');
-    const canEditViews = !!access.permissions.connection.update && allowsSource(access, id, 'write');
-    const canOpenSql = !!access.permissions.sql?.read;
+    // All engines in connectionEngine implement schema, read and aggregate.
+    // Optional operations also need an explicit grant on this connection.
+    const capabilities = manifest.permissions.filter(permission => {
+        switch (permission) {
+            case 'views.manage':
+                return manifest.permissions.includes('schema.read') && !!access.permissions.connection.update && allowsSource(access, id, 'write');
+            case 'workspace.openSqlConsole':
+                return manifest.permissions.includes('data.read') && !!access.permissions.sql?.read;
+            case 'schema.read':
+            case 'data.read':
+            case 'data.aggregate':
+                return true;
+        }
+    });
     // Checking health or visiting Explorer also updates updatedAt. Only changes
     // to the binding, identity or effective rights should invalidate the frame.
     const { host, port, httpPort, database, path, engine: storageEngine, options } = row.connection;
@@ -72,15 +84,14 @@ async function authorize(ctx: Context, connectionId: string, appId: string, page
                 row.identities,
                 row.ssh,
                 row.tls,
-                canEditViews,
-                canOpenSql,
+                capabilities,
                 manifest.version,
                 app?.activationId,
             ]),
         )
         .digest('hex');
     const connection = { id, driverId: type, appId, appName: manifest.name, configVersion, name };
-    return { fingerprint, manifest, connection, canEditViews, canOpenSql };
+    return { fingerprint, manifest, connection, capabilities };
 }
 
 export async function handleExtension(ctx: Context, input: ExtensionRequest, desktop?: Manifest): Promise<unknown> {
@@ -91,7 +102,7 @@ export async function handleExtension(ctx: Context, input: ExtensionRequest, des
         const { fingerprint, ...data } = await authorize(ctx, connectionId, appId, viewId, desktop);
         await ctx.connection(connectionId);
         const sessionId = 'ext_' + randomUUID();
-        const session: AppSession = { ...data, sessionId, origin: '/dory-app/' + appId + '/' + data.manifest.version, capabilities: [], methods: [] };
+        const session: AppSession = { ...data, sessionId, origin: '/dory-app/' + appId + '/' + data.manifest.version, methods: [] };
         expire();
         const previous = [...sessions.values()].filter(b => b.owner === owner);
         if (previous.length >= 32) close(previous[0]);
@@ -121,8 +132,6 @@ export async function handleExtension(ctx: Context, input: ExtensionRequest, des
     }
     try {
         await check();
-        const { target } = session.manifest;
-        ensure(target);
         binding.expires = Date.now() + lifetime;
         const result = await ctx.audit(connectionId, appId, input.call.method, () =>
             performConnectionCall(
@@ -132,9 +141,7 @@ export async function handleExtension(ctx: Context, input: ExtensionRequest, des
                     page,
                     userId,
                     driver: driverId,
-                    target,
-                    canEditViews: !!session.canEditViews,
-                    canOpenSql: !!session.canOpenSql,
+                    capabilities: session.capabilities,
                     signal,
                     connection: () => ctx.connection(connectionId),
                 },
