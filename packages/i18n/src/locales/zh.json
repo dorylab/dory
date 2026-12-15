@@ -495,7 +495,10 @@
             "ContinueAgreement": "继续即表示你同意我们的",
             "Terms": "服务条款",
             "And": "和",
-            "Privacy": "隐私政策"
+            "Privacy": "隐私政策",
+            "BackToWelcome": "返回欢迎页",
+            "SwitchDescription": "登录后会打开账号的独立工作区。本地数据会保留在这台设备上。退出账号后，选择「返回欢迎页」即可切回。",
+            "SignOutFailed": "退出失败，请重试。"
         },
         "VerifyEmail": {
             "ResendFailed": "重发失败，请稍后再试",
@@ -548,6 +551,9 @@
             "Failed": "重置失败，请重试。",
             "NetworkError": "网络错误，请稍后重试。",
             "Success": "密码重置成功，现在可以登录了。"
+        },
+        "LocalWorkspace": {
+            "Name": "本地工作区"
         }
     },
     "HomePage": {
@@ -1527,24 +1533,16 @@
         }
     },
     "Welcome": {
-        "Badge": "匿名模式",
-        "Title": "先用匿名工作区体验，等需要工作时再登录。",
-        "Description": "无需注册即可直接进入 Dory。我们会先为你创建一个临时工作区，之后登录时保留当前 Team 和数据。",
-        "CardTitle": "立即进入 Dory",
-        "CardDescription": "点击一次即可创建匿名账号和默认工作区。",
-        "Start": "匿名开始使用",
-        "Resume": "继续匿名工作区",
-        "Starting": "正在准备工作区…",
-        "Hint": "你可以先匿名浏览。等需要工作时再登录，我们会把当前工作区绑定到正式账号。",
-        "HaveAccount": "已经有账号了？",
-        "SignIn": "去登录",
-        "Highlights": {
-            "Instant": "第一次使用前不强制注册。",
-            "Private": "临时工作区仅绑定当前会话。",
-            "Upgrade": "后续登录也不会丢失当前 Team。"
-        },
+        "Title": "欢迎使用 Dory",
+        "Description": "连接数据库，编写 SQL，用 AI 探索你的数据。",
+        "Start": "开始使用",
+        "Resume": "回到工作区",
+        "Starting": "正在打开工作区…",
+        "HaveAccount": "已有账号？",
+        "SignIn": "登录",
         "Errors": {
-            "StartFailed": "匿名工作区启动失败，请稍后重试。"
+            "StartFailed": "无法打开工作区，请重试。",
+            "RecoveryExpired": "无法恢复原工作区。请重试，或登录已有账号。"
         }
     },
     "Monitoring": {
@@ -5831,7 +5829,8 @@
                 "Description": "由当前 Dory 部署配置的默认 AI 服务。",
                 "ModelDescription": "Dory 提供的默认 AI 模型。",
                 "ActiveModelDescription": "当前 Team 正在使用的默认模型。",
-                "UnavailableDescription": "Dory AI 暂不可用。"
+                "UnavailableDescription": "Dory AI 暂不可用。",
+                "LocalUserDescription": "登录后可使用 Dory 托管的 AI。你也可以在下方配置自己的模型。"
             },
             "AdminAi": {
                 "Title": "系统管理员提供",

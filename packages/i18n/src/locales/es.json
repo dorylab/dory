@@ -491,7 +491,10 @@
             "ContinueAgreement": "Al hacer clic en continuar, aceptas nuestros",
             "Terms": "Términos del servicio",
             "And": "y",
-            "Privacy": "Política de privacidad"
+            "Privacy": "Política de privacidad",
+            "BackToWelcome": "Volver a la bienvenida",
+            "SwitchDescription": "Al iniciar sesión se abrirá otro espacio de trabajo. Tus datos locales seguirán en este dispositivo. Para volver, cierra sesión y selecciona «Volver a la bienvenida».",
+            "SignOutFailed": "No se pudo cerrar la sesión. Inténtalo de nuevo."
         },
         "VerifyEmail": {
             "ResendFailed": "El reenvío falló. Inténtalo más tarde.",
@@ -544,6 +547,9 @@
             "Failed": "El restablecimiento falló. Inténtalo de nuevo.",
             "NetworkError": "Error de red. Inténtalo más tarde.",
             "Success": "Contraseña restablecida correctamente. Ya puedes iniciar sesión."
+        },
+        "LocalWorkspace": {
+            "Name": "Espacio de trabajo local"
         }
     },
     "HomePage": {
@@ -1523,24 +1529,16 @@
         }
     },
     "Welcome": {
-        "Badge": "Modo anónimo",
-        "Title": "Empieza con un espacio de trabajo anónimo y mejora solo cuando necesites Trabajo.",
-        "Description": "Explora Dory de inmediato sin crear una cuenta. Crearemos un espacio de trabajo temporal para ti y conservaremos los datos de tu equipo cuando más tarde inicies sesión.",
-        "CardTitle": "Entra en Dory al instante",
-        "CardDescription": "Crea una cuenta anónima y un espacio de trabajo personal con un solo clic.",
-        "Start": "Empezar con una cuenta anónima",
-        "Resume": "Continuar en el espacio de trabajo anónimo",
-        "Starting": "Preparando espacio de trabajo…",
-        "Hint": "Puedes seguir navegando de forma anónima. Cuando necesites Trabajo, inicia sesión y vincularemos este espacio de trabajo con tu cuenta real.",
+        "Title": "Te damos la bienvenida a Dory",
+        "Description": "Conecta tus bases de datos, escribe SQL y explora tus datos con IA.",
+        "Start": "Empezar",
+        "Resume": "Volver al espacio de trabajo",
+        "Starting": "Abriendo el espacio de trabajo…",
         "HaveAccount": "¿Ya tienes una cuenta?",
         "SignIn": "Iniciar sesión",
-        "Highlights": {
-            "Instant": "Sin barrera de registro antes del primer uso.",
-            "Private": "Espacio de trabajo temporal limitado a tu sesión.",
-            "Upgrade": "Inicia sesión más tarde sin perder tu equipo."
-        },
         "Errors": {
-            "StartFailed": "No se pudo iniciar el espacio de trabajo anónimo. Inténtalo de nuevo."
+            "StartFailed": "No se pudo abrir tu espacio de trabajo. Inténtalo de nuevo.",
+            "RecoveryExpired": "No se pudo recuperar tu espacio de trabajo. Inténtalo de nuevo o inicia sesión con una cuenta existente."
         }
     },
     "Monitoring": {
@@ -5819,7 +5817,8 @@
                 "Description": "Servicio de IA predeterminado configurado por el despliegue actual de Dory.",
                 "ModelDescription": "Modelo de IA predeterminado proporcionado por Dory.",
                 "ActiveModelDescription": "Modelo predeterminado que usa actualmente este equipo.",
-                "UnavailableDescription": "Dory AI no está disponible temporalmente."
+                "UnavailableDescription": "Dory AI no está disponible temporalmente.",
+                "LocalUserDescription": "Inicia sesión para usar la IA alojada por Dory o configura tu propio modelo a continuación."
             },
             "AdminAi": {
                 "Title": "Proporcionado por el administrador del sistema",

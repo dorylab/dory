@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server';
 import type { DBService } from '@dory/database';
 import { getDBService } from '@dory/database';
+import { isDesktopRuntime } from '@dory/shared/runtime';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { canUseWorkModel, deployedWorkProvider, organizationWorkProvider, resolveWorkModelId } from '@/lib/server/work-model-selection';
 import { isCloudflareProvider } from './cloudflare-work-catalog';
@@ -33,6 +34,7 @@ export type ResolveAiExecutionTargetOptions = {
     allowCloudProxy?: boolean;
     includeModel?: boolean;
     personalAnalysis?: boolean;
+    localUser?: boolean;
 };
 
 async function resolveDb(options: ResolveAiExecutionTargetOptions): Promise<DBService | null> {
@@ -44,6 +46,10 @@ async function resolveDb(options: ResolveAiExecutionTargetOptions): Promise<DBSe
 export async function resolveAiExecutionTargetForOrganization<R extends ModelRole>(role: R, options: ResolveAiExecutionTargetOptions = {}): Promise<AiExecutionTarget<R>> {
     const organizationId = options.organizationId ?? null;
     const db = organizationId ? await resolveDb(options) : null;
+    // Background work may have no HTTP session. Resolve its persisted device workspace.
+    const localUser =
+        options.localUser ??
+        Boolean(isDesktopRuntime() && db && organizationId && (await db.organizations.getOrganizationBySlugOrId(organizationId))?.provisioningKind === 'anonymous');
     const explicitSystem = options.workModelConfigId?.startsWith('system/') === true;
     const provider =
         db && organizationId && !explicitSystem
@@ -51,7 +57,7 @@ export async function resolveAiExecutionTargetForOrganization<R extends ModelRol
                 ? await db.organizationAiProviders.getResolved(organizationId, options.workModelConfigId)
                 : await db.organizationAiProviders.getDefaultResolved(organizationId)
             : null;
-    const entitlement = db && organizationId && !options.personalAnalysis ? await resolveOrganizationAiProviderEntitlementForRequest(db, organizationId, options.req) : null;
+    const entitlement = db && organizationId && !options.personalAnalysis ? await resolveOrganizationAiProviderEntitlementForRequest(db, organizationId, options.req, localUser) : null;
     if (options.workModelConfigId && !explicitSystem && (!db || !(await canUseWorkModel(db, provider, entitlement?.capability.enabled ?? false)))) {
         throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 409);
     }
@@ -59,6 +65,9 @@ export async function resolveAiExecutionTargetForOrganization<R extends ModelRol
     const policy = resolveAiExecutionPolicy({
         organizationProvider: provider,
         personalAnalysis: options.personalAnalysis,
+        // Only request-backed cloud dispatch checks guest consent in resolveAiExecution.
+        // Background jobs and unavailable configured providers must stay local.
+        localUser: localUser && !(options.req && options.useCloudAi && options.cloudApiBaseUrl && options.allowCloudProxy && !provider),
         workModelConfigId: explicitSystem ? null : options.workModelConfigId,
         organizationCapability: entitlement?.capability ?? null,
         requestedModel: options.modelName ?? null,

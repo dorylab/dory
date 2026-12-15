@@ -1,3 +1,4 @@
+import { signedOutPath } from '@/lib/auth/entry';
 import { redirect } from 'next/navigation';
 
 import { getAppBootstrapState } from '@/lib/server/app-bootstrap';
@@ -12,7 +13,7 @@ export default async function OrganizationQueryAuditPage({ params }: { params: P
     const organizationId = bootstrap.organization?.id ?? bootstrap.activeOrganizationId;
 
     if (!userId || !organizationId) {
-        redirect('/sign-in');
+        redirect(signedOutPath());
     }
 
     const access = await resolveOrganizationAccess(organizationId, userId);

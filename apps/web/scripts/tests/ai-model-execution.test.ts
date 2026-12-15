@@ -396,3 +396,20 @@ test('table summary passes fast/default preset through defaultModelName', () => 
     assert.equal(source.includes("resolveModelName('table_summary', { variant: colList.length > 50 ? 'fast' : 'default' })"), true);
     assert.equal(source.includes('defaultModelName'), true);
 });
+
+test('a local desktop user uses a configured provider and never falls back to the hosted model', () => {
+    const settings = {
+        localUser: true,
+        organizationCapability: enabledCapability,
+        useCloudAi: true,
+        cloudApiBaseUrl: 'https://cloud.example.test',
+        defaultModel: 'system',
+    };
+    const result = resolveAiExecutionPolicy({ ...settings, organizationProvider: provider() });
+    assert.equal(result.source, 'organization');
+    assert.equal(result.shouldUseCloudProxy, false);
+    assert.throws(() => resolveAiExecutionPolicy(settings), /WORK_MODEL_UNAVAILABLE/);
+    assert.throws(() => resolveAiExecutionPolicy({ ...settings, organizationProvider: provider({ enabled: false }) }), /WORK_MODEL_UNAVAILABLE/);
+    assert.throws(() => resolveAiExecutionPolicy({ ...settings, organizationProvider: provider(), organizationCapability: disabledCapability }), /WORK_MODEL_UNAVAILABLE/);
+    assert.equal(resolveAiExecutionPolicy({ ...settings, localUser: false }).shouldUseCloudProxy, true);
+});

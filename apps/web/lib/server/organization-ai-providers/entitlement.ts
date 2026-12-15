@@ -49,10 +49,10 @@ async function resolveCloudBillingPlan(organizationId: string, req?: NextRequest
     return normalizeOrganizationPlan(payload.data?.billingStatus?.plan);
 }
 
-export async function resolveOrganizationAiProviderEntitlementForRequest(db: DBService, organizationId: string, req?: NextRequest): Promise<OrganizationAiProviderEntitlement> {
+export async function resolveOrganizationAiProviderEntitlementForRequest(db: DBService, organizationId: string, req?: NextRequest, localUser = false): Promise<OrganizationAiProviderEntitlement> {
     const entitlementMode = getOrganizationAiProviderEntitlementModeForServer();
     const billingPlan =
-        entitlementMode !== 'cloud-plan'
+        entitlementMode !== 'cloud-plan' || localUser
             ? null
             : shouldProxyCloudRequest()
               ? await resolveCloudBillingPlan(organizationId, req)
