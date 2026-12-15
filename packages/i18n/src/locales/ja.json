@@ -5,6 +5,10 @@
         "missingTable": "このテーブルは利用できません。サイドバーからテーブルを選択してください。"
     },
     "AppCenter": {
+        "connectionPermissions": "必要な権限",
+        "schemaRead": "スキーマの読み取り",
+        "dataRead": "データの読み取り",
+        "aggregate": "データの集計",
         "serverSubtitle": "このサーバー上で全組織が利用できるデータソースアプリを確認できます。",
         "serverNativeWarning": "このアプリはサーバーでネイティブコードを実行し、全組織で利用可能になります。",
         "adminInstall": "プラットフォーム管理者によるインストールが必要です",

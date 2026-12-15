@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { MAX_MESSAGE, authorizeCall, type AppSession } from '@dory/app-protocol';
+import { connectionCall, MAX_MESSAGE, authorizeCall, type AppSession } from '@dory/app-protocol';
 import { LoaderCircle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useLocale } from 'next-intl';
 import { parseAsString, useQueryState } from 'nuqs';
 import { z } from 'zod';
 
+import { writeSqlConsoleTableHandoff } from '@/lib/client/sql-console-handoff';
 import { useAppsClient, useServerApps } from '@/lib/apps/transport';
 import { mountFrame, requestToken } from '@/lib/apps/frame';
 import { workspaceMode } from '@/lib/apps/navigation';
@@ -73,78 +74,106 @@ function PluginPage({ session, organization, viewId }: Params & { session: AppSe
             for (const id of requests.values()) void bridge.cancel(sid, id).catch(() => {});
             requests.clear();
         }
-        const off = mountFrame(iframe, session.origin, view.path, port1 => {
-            release();
-            active.current = port1;
-            stopThemeSync = syncAppTheme(port1);
-            const current = () => active.current === port1;
-            async function handle(input: unknown) {
-                if (!current()) return;
-                const cancel = z.object({ type: z.literal('cancel'), id: z.string() }).safeParse(input);
-                if (cancel.success) {
-                    const id = requests.get(cancel.data.id);
-                    if (id) {
-                        requests.delete(cancel.data.id);
-                        await bridge.cancel(sid, id).catch(() => {});
+        const off = mountFrame(
+            iframe,
+            session.origin,
+            view.path,
+            port1 => {
+                release();
+                active.current = port1;
+                stopThemeSync = syncAppTheme(port1);
+                const current = () => active.current === port1;
+                async function handle(input: unknown) {
+                    if (!current()) return;
+                    const cancel = z.object({ type: z.literal('cancel'), id: z.string() }).safeParse(input);
+                    if (cancel.success) {
+                        const id = requests.get(cancel.data.id);
+                        if (id) {
+                            requests.delete(cancel.data.id);
+                            await bridge.cancel(sid, id).catch(() => {});
+                        }
+                        return;
                     }
-                    return;
-                }
-                const parsed = request.safeParse(input);
-                if (!parsed.success) return;
-                const { id, method, params } = parsed.data;
-                if (requests.has(id)) return;
-                if (requests.size >= 32) {
-                    port1.postMessage({ id, error: 'APP_BUSY' });
-                    return;
-                }
-                const token = requestToken();
-                requests.set(id, token);
-                const valid = () => current() && requests.get(id) === token;
-                try {
-                    if (new TextEncoder().encode(JSON.stringify(input)).length > MAX_MESSAGE) throw new Error('MESSAGE_TOO_LARGE');
-                    let result: unknown;
-                    if (method === 'ready') {
-                        clearTimeout(deadline);
-                        setReady(true);
-                    } else if (method === 'getContext') {
-                        await writes;
-                        const saved = await bridge.getState(sid, viewId);
-                        if (!valid()) return;
-                        const restored = restoreViewState(saved, currentTable.current);
-                        selectTable(restored.table);
-                        result = {
-                            connectionId: session.connection.id,
-                            name: session.connection.name,
-                            viewId,
-                            ...readAppTheme(),
-                            locale,
-                            mode: workspaceMode(session.manifest),
-                            state: restored,
-                        };
-                    } else if (method === 'saveViewState') {
-                        const next = state.parse(params.state);
-                        selectTable(next.table);
-                        writes = server ? bridge.setState(sid, viewId, next) : writes.catch(() => {}).then(() => bridge.setState(sid, viewId, next));
-                        await writes;
-                    } else if (method === 'openView') {
-                        const dest = openView.parse(params);
-                        const target = viewTarget(organization, session, dest.view, dest.params?.table ?? currentTable.current ?? undefined);
-                        await writes;
-                        if (valid()) router.push(target.url);
-                    } else {
-                        const call = authorizeCall(session, { method, params });
-                        result = await bridge.call(sid, token, call);
+                    const parsed = request.safeParse(input);
+                    if (!parsed.success) return;
+                    const { id, method, params } = parsed.data;
+                    if (requests.has(id)) return;
+                    if (requests.size >= 32) {
+                        port1.postMessage({ id, error: 'APP_BUSY' });
+                        return;
                     }
-                    if (valid()) port1.postMessage({ id, result });
-                } catch (error) {
-                    const code = String(error).match(/\b[A-Z][A-Z_]{2,50}$/)?.[0] ?? 'INVALID_REQUEST';
-                    if (valid()) port1.postMessage({ id, error: code });
-                } finally {
-                    if (valid()) requests.delete(id);
+                    const token = requestToken();
+                    requests.set(id, token);
+                    const valid = () => current() && requests.get(id) === token;
+                    try {
+                        if (new TextEncoder().encode(JSON.stringify(input)).length > MAX_MESSAGE) throw new Error('MESSAGE_TOO_LARGE');
+                        let result: unknown;
+                        if (method === 'ready') {
+                            clearTimeout(deadline);
+                            setReady(true);
+                        } else if (method === 'getContext') {
+                            await writes;
+                            const extension = !!session.manifest.target;
+                            const saved = extension ? await bridge.connectionCall(sid, token, { method: 'getViewState', params: {} }) : await bridge.getState(sid, viewId);
+                            if (!valid()) return;
+                            const restored = extension ? state.parse(saved) : restoreViewState(state.parse(saved), currentTable.current);
+                            if (!extension) selectTable(restored.table);
+                            result = {
+                                connectionId: session.connection.id,
+                                name: session.connection.name,
+                                viewId,
+                                ...readAppTheme(),
+                                locale,
+                                mode: workspaceMode(session.manifest),
+                                state: restored,
+                                ...(extension ? { driver: session.connection.driverId, canEditViews: session.canEditViews, canOpenSql: session.canOpenSql } : {}),
+                            };
+                        } else if (session.manifest.target) {
+                            const call = connectionCall.parse({ method, params });
+                            if (call.method === 'saveViewState') {
+                                writes = writes
+                                    .catch(() => {})
+                                    .then(async () => {
+                                        if (valid()) await bridge.connectionCall(sid, token, call);
+                                    });
+                                await writes;
+                            } else {
+                                if (call.method === 'getViewState' || call.method === 'openSqlConsole') await writes;
+                                if (!valid()) return;
+                                result = await bridge.connectionCall(sid, token, call);
+                                if (call.method === 'openSqlConsole' && valid()) {
+                                    if (!session.canOpenSql || typeof result !== 'string') throw new Error('FORBIDDEN');
+                                    writeSqlConsoleTableHandoff({ connectionId: session.connection.id, kind: 'generated-query', sql: result });
+                                    result = undefined;
+                                    router.push('/' + encodeURIComponent(organization) + '/' + encodeURIComponent(session.connection.id) + '/sql-console');
+                                }
+                            }
+                        } else if (method === 'saveViewState') {
+                            const next = state.parse(params.state);
+                            selectTable(next.table);
+                            writes = server ? bridge.setState(sid, viewId, next) : writes.catch(() => {}).then(() => bridge.setState(sid, viewId, next));
+                            await writes;
+                        } else if (method === 'openView') {
+                            const dest = openView.parse(params);
+                            const target = viewTarget(organization, session, dest.view, dest.params?.table ?? currentTable.current ?? undefined);
+                            await writes;
+                            if (valid()) router.push(target.url);
+                        } else {
+                            const call = authorizeCall(session, { method, params });
+                            result = await bridge.call(sid, token, call);
+                        }
+                        if (valid()) port1.postMessage({ id, result });
+                    } catch (error) {
+                        const code = String(error).match(/\b[A-Z][A-Z_]{2,50}$/)?.[0] ?? 'INVALID_REQUEST';
+                        if (valid()) port1.postMessage({ id, error: code });
+                    } finally {
+                        if (valid()) requests.delete(id);
+                    }
                 }
-            }
-            port1.onmessage = evt => void handle(evt.data);
-        });
+                port1.onmessage = evt => void handle(evt.data);
+            },
+            session.manifest.hostApi,
+        );
         return () => {
             clearTimeout(deadline);
             off();

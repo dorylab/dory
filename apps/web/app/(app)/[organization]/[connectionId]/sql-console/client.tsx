@@ -252,12 +252,16 @@ export default function SQLConsoleClient({
 
         const handoff = consumeSqlConsoleTableHandoff(connectionId);
         if (!handoff) return;
+        if (handoff.kind === 'generated-query') {
+            void addTab({ activate: true, content: handoff.sql });
+            return;
+        }
         if (handoff.kind === 'new-query') {
             void handleOpenQueryConsole();
             return;
         }
         void handleQueryTable(handoff.target);
-    }, [areTabsHydrated, currentConnection?.connection?.id, handleOpenQueryConsole, handleQueryTable, isLoading]);
+    }, [addTab, areTabsHydrated, currentConnection?.connection?.id, handleOpenQueryConsole, handleQueryTable, isLoading]);
 
     useEffect(() => {
         if (chatWidth !== normalizedChatWidth) {

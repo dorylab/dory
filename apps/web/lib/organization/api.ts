@@ -2,7 +2,7 @@
 
 import type { OrganizationGrants, OrganizationPermissionMap, OrganizationRole } from '@dory/shared/types/organization';
 
-import type { SourceDirectory, SourcePolicy } from '@dory/shared/types/source-scope';
+import type { SourceDirectory, SourcePolicy, SourceScope } from '@dory/shared/types/source-scope';
 
 type FetchMethod = 'GET' | 'POST' | 'PATCH';
 const REQUEST_TIMEOUT_MS = 10000;
@@ -132,6 +132,7 @@ export type OrganizationFull = OrganizationSummary & {
 };
 
 export type OrganizationAccessSummary = {
+    sourceScope?: SourceScope | null;
     source: 'desktop_cloud' | 'local';
     organizationId: string;
     userId: string;

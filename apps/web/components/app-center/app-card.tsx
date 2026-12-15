@@ -108,6 +108,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
     const { id, installed, compatible, release, media } = item;
     const manifest = installed?.manifest;
     const name = manifest?.name ?? release?.name ?? id;
+    const target = release?.target ?? manifest?.target;
     const driver = manifest?.driver?.name ?? release?.driverName;
     const publisher = manifest?.publisher ?? release?.publisher;
     const version = manifest?.version ?? release?.version;
@@ -330,6 +331,21 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
             </header>
             <div className="space-y-3">
                 {release?.description && <p className="max-w-prose text-sm leading-relaxed">{release.description}</p>}
+                {target && (
+                    <div className="space-y-2 text-sm">
+                        <div className="flex flex-wrap gap-1.5">
+                            {target.drivers.map(id => (
+                                <span className="rounded-md border bg-muted/40 px-2 py-1 text-xs" key={id}>
+                                    {{ clickhouse: 'ClickHouse', duckdb: 'DuckDB', doris: 'Apache Doris', starrocks: 'StarRocks' }[id]}
+                                </span>
+                            ))}
+                        </div>
+                        <p className="text-muted-foreground">
+                            {t('connectionPermissions')}{' '}
+                            {target.capabilities.map(c => t(c === 'schema.read' ? 'schemaRead' : c === 'data.read' ? 'dataRead' : 'aggregate')).join(' · ')}
+                        </p>
+                    </div>
+                )}
                 {native && (
                     <p className="flex items-start gap-2 text-sm text-muted-foreground">
                         <ShieldAlert className="mt-0.5 size-4 shrink-0" />
