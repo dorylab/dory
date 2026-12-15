@@ -10,7 +10,7 @@
     },
     "type": "module",
     "scripts": {
-        "compile": "yarn workspace @dory/app-protocol build && tsc -p tsconfig.json && node ./scripts/copy-assets.cjs && node ./scripts/bundle-apps.cjs",
+        "compile": "yarn workspace @getdory/app-protocol build && tsc -p tsconfig.json && node ./scripts/copy-assets.cjs && node ./scripts/bundle-apps.cjs",
         "dev": "yarn run compile && electron ./dist-electron/main.js",
         "dev:app": "yarn run electron:standalone && yarn run compile && electron-builder --config electron-builder.mjs --mac --dir && open \"dist/mac-arm64/Dory.app\"",
         "electron:standalone": "bash ../../scripts/build-app-standalone.sh",
@@ -23,7 +23,7 @@
     },
     "devDependencies": {
         "@dory/app-host": "0.1.0",
-        "@dory/app-protocol": "0.3.0",
+        "@getdory/app-protocol": "0.3.0",
         "@dory/database": "0.1.0",
         "@electron/notarize": "^3.1.1",
         "@types/node": "^25.5.2",

@@ -13,7 +13,7 @@
         "resolveJsonModule": true,
         "types": ["node"],
         "paths": {
-            "@dory/app-protocol": ["../app-protocol/src/index.ts"],
+            "@getdory/app-protocol": ["../app-protocol/src/index.ts"],
             "@dory/artifacts": ["../artifacts/src/index.ts"],
             "@dory/artifacts/*": ["../artifacts/src/*"],
             "@dory/database": ["./src/index.ts"],

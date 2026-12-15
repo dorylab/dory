@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { AppViewConfig, ConnectionCall, AppCapability, ConnectionPermission, TableRef } from '@dory/app-protocol';
+import type { AppViewConfig, ConnectionCall, AppCapability, ConnectionPermission, TableRef } from '@getdory/app-protocol';
 import type { DBService } from '@dory/database';
 import { compileAppPreview, compileAppQuery, executeAppQuery } from '@dory/drivers/connection-app';
 import type { BaseConnection } from '@dory/drivers/core';

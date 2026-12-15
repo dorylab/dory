@@ -2,7 +2,7 @@
 // registry are owned exclusively by the local App Host.
 import { connect, type Socket } from 'node:net';
 import { deserialize, serialize } from 'node:v8';
-import type { AppAction, AppSession, AppSnapshot, CatalogEntry, CatalogMedia, DriverCall, PluginConnection } from '@dory/app-protocol';
+import type { AppAction, AppSession, AppSnapshot, CatalogEntry, CatalogMedia, DriverCall, PluginConnection } from '@getdory/app-protocol';
 
 export type Scope = { userId: string; organizationId: string };
 export type SessionFilter = Partial<Scope> & { connectionId?: string; appId?: string };

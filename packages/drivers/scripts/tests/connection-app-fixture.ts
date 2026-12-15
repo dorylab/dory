@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
 
-import type { AppViewConfig } from '@dory/app-protocol';
+import type { AppViewConfig } from '@getdory/app-protocol';
 import type { BaseConnection } from '@dory/drivers/core';
 import { ClickhouseDatasource } from '../../src/database/clickhouse/datasource';
 import { DuckDbDatasource } from '../../src/database/duckdb/datasource';

@@ -1,5 +1,5 @@
 import { integer, jsonb, pgTable, primaryKey, text, index, unique } from 'drizzle-orm/pg-core';
-import type { ViewState, AppViewConfig } from '@dory/app-protocol';
+import type { ViewState, AppViewConfig } from '@getdory/app-protocol';
 
 import { connections } from './connections';
 import { user } from './auth-schema';

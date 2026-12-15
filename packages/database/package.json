@@ -27,7 +27,7 @@
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
-        "@dory/app-protocol": "0.3.0",
+        "@getdory/app-protocol": "0.3.0",
         "@dory/artifacts": "0.1.0",
         "@dory/data-plane": "0.1.0",
         "@dory/resultset": "0.1.0",

@@ -7,7 +7,7 @@ import React from 'react';
 import { useTranslations } from 'next-intl';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenuButton } from '@/registry/new-york-v4/ui/sidebar';
 import { useAppsEnabled, useServerApps } from '@/lib/apps/transport';
-import { isPluginConnection } from '@dory/app-protocol';
+import { isPluginConnection } from '@getdory/app-protocol';
 import { appMenuViews, canUseConnectionApp, connectionAppPath } from '@/lib/apps/navigation';
 import { useAppEvents, useApps } from '@/lib/apps/client';
 import { viewTarget } from '@/lib/apps/workspace';

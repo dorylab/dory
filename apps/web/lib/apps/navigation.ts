@@ -1,4 +1,4 @@
-import { appId, canOpenView, isPluginConnection, type AppFeatures, type Manifest, type ConnectionAppManifest } from '@dory/app-protocol';
+import { appId, canOpenView, isPluginConnection, type AppFeatures, type Manifest, type ConnectionAppManifest } from '@getdory/app-protocol';
 
 import { includesSources } from '@dory/shared/types/source-scope';
 import type { Connection } from '@dory/shared/types/connections';

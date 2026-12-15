@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { MAX_MESSAGE, type AppBuckets, type AppPage, type AppTop } from '@dory/app-protocol';
+import { MAX_MESSAGE, type AppBuckets, type AppPage, type AppTop } from '@getdory/app-protocol';
 import type { BaseConnection } from '@dory/drivers/core';
 
 import { OFFSET_LIMIT, type AppStatement } from './compiler';

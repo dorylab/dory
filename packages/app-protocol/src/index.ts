@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { connectionPermission, connectionTarget, connectionCall, type ConnectionPermission, type ConnectionCall } from './connection.ts';
+import { connectionPermission, connectionTarget, connectionCall, type ConnectionPermission, type ConnectionCall, type AppViewConfig } from './connection.ts';
 export * from './connection.ts';
 export const APP_API_VERSION = 1;
 export const DRIVER_PROTOCOL_VERSION = 1;
@@ -314,4 +314,31 @@ export function isPluginConnection(id?: string | null): boolean {
 export function appEntry(organization: string, connection: PluginConnection, installed?: InstalledApp) {
     const base = '/' + encodeURIComponent(organization) + '/' + encodeURIComponent(connection.id);
     return base + '/apps/' + encodeURIComponent(installed?.manifest.workspace.defaultView ?? 'unavailable');
+}
+
+export type DevLive = { connectionId: string; config: AppViewConfig };
+export type DevProject = {
+    id: string;
+    project: string;
+    manifest: Manifest;
+    revision: number;
+    status: 'pending' | 'ready';
+    error?: string;
+    live?: DevLive;
+    reader: boolean;
+};
+export type DevEvent =
+    | { type: 'changed' | 'reload' | 'stopped' | 'error'; id: string }
+    | { type: 'hot'; id: string; update: Record<string, unknown>; revision: number };
+export interface DesktopDevBridge extends Pick<AppsClient, 'getState' | 'setState' | 'call' | 'connectionCall' | 'cancel' | 'close'> {
+    list(): Promise<DevProject[]>;
+    approve(id: string, revision: number, live?: DevLive): Promise<void>;
+    open(id: string, viewId: string): Promise<AppSession>;
+    configure(id: string, live: DevLive | null, reader: boolean): Promise<void>;
+    stop(id: string): Promise<void>;
+    browser(id: string): Promise<void>;
+    restartDriver(id: string): Promise<void>;
+    storage(sessionId: string): Promise<Record<string, ViewState>>;
+    clearStorage(sessionId: string): Promise<void>;
+    onEvent(callback: (event: DevEvent) => void): () => void;
 }

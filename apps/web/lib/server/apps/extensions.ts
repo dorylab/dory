@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { connectionEngine, type AppSession, type ExtensionRequest, type InstalledApp, type Manifest } from '@dory/app-protocol';
+import { connectionEngine, type AppSession, type ExtensionRequest, type InstalledApp, type Manifest } from '@getdory/app-protocol';
 import type { DBService } from '@dory/database';
 import type { BaseConnection } from '@dory/drivers/core';
 import type { OrganizationAccess } from '../authz/types';

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, protocol, session } from 'electron';
-import { manifestSchema } from '@dory/app-protocol';
+import { manifestSchema } from '@getdory/app-protocol';
 
 import { AppResources } from '../../apps/electron/dist-electron/main/apps/protocol.js';
 

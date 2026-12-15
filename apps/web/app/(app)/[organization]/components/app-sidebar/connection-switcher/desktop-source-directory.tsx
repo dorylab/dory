@@ -1,7 +1,7 @@
 'use client';
 
 import type { ConnectionListItem } from '@dory/shared/types/connections';
-import { isPluginConnection, type PluginConnection } from '@dory/app-protocol';
+import { isPluginConnection, type PluginConnection } from '@getdory/app-protocol';
 import { Database, Check, ChevronsUpDown, Grip, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 

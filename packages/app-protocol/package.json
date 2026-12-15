@@ -1,5 +1,5 @@
 {
-    "name": "@dory/app-protocol",
+    "name": "@getdory/app-protocol",
     "version": "0.3.0",
     "type": "module",
     "exports": {
@@ -21,5 +21,14 @@
     },
     "devDependencies": {
         "typescript": "^6.0.2"
+    },
+    "license": "Apache-2.0",
+    "publishConfig": {
+        "access": "public"
+    },
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/dorylab/dory.git",
+        "directory": "packages/app-protocol"
     }
 }

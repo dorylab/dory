@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { commonFeatures, featureSet, manifestSchema, type DriverCall, type Features, type Manifest } from '@dory/app-protocol';
+import { commonFeatures, featureSet, manifestSchema, type DriverCall, type Features, type Manifest } from '@getdory/app-protocol';
 
 import { DriverHost, type LaunchDriver } from './host.js';
 import { checkedCall } from './wire.js';

@@ -4,7 +4,7 @@ import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { x } from 'tar';
 import { isConnectionDriverType } from '@dory/drivers/core/driver-types';
-import { manifestSchema, type CatalogEntry } from '@dory/app-protocol';
+import { manifestSchema, type CatalogEntry } from '@getdory/app-protocol';
 import { iconDataUrl, MAX_ICON_BYTES } from './icon.js';
 
 // The publisher signs both the compressed archive and the extracted files.

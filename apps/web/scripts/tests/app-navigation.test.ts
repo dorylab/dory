@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { appEntry, manifestSchema, type AppSession, type Features, type Manifest } from '@dory/app-protocol';
+import { appEntry, manifestSchema, type AppSession, type Features, type Manifest } from '@getdory/app-protocol';
 import { restoreViewState, viewTarget, workspaceTable } from '../../lib/apps/workspace';
 import { allowsConnectionPath, appMenuViews, canUseConnectionApp, connectionAppPath } from '../../lib/apps/navigation';
 import { pageCapability } from '../../lib/organization/feature-navigation';

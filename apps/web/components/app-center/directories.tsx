@@ -2,7 +2,7 @@
 
 import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { DirectoryOverview, InstalledApp, ManagedDirectory } from '@dory/app-protocol';
+import type { DirectoryOverview, InstalledApp, ManagedDirectory } from '@getdory/app-protocol';
 import { FolderLock, RotateCw } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';

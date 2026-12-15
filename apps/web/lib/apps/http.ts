@@ -1,4 +1,4 @@
-import type { AppsClient, AppEvent, DirectoryAssignment, DirectoryOverview, DirectorySelection } from '@dory/app-protocol';
+import type { AppsClient, AppEvent, DirectoryAssignment, DirectoryOverview, DirectorySelection } from '@getdory/app-protocol';
 
 export type AppPreview = { id: string; name: string; driverId: string; viewId: string; icon?: string };
 

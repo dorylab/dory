@@ -1,6 +1,6 @@
 import { getExternalRequestOrigin } from '../request-origin';
 import { z } from 'zod';
-import { appId, callSchema, viewStateSchema } from '@dory/app-protocol';
+import { appId, callSchema, viewStateSchema } from '@getdory/app-protocol';
 import { sourceEnvironments } from '@dory/shared/types/source-scope';
 
 const token = z.string().min(1).max(160);

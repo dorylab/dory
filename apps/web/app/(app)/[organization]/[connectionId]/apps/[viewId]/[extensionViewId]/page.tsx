@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { appId, isPluginConnection } from '@dory/app-protocol';
+import { appId, isPluginConnection } from '@getdory/app-protocol';
 import { isAppCenterEnabledForServer } from '@dory/shared/runtime';
 import { AppWorkspace } from '@/components/app-workspace/workspace';
 

@@ -27,7 +27,7 @@
     },
     "dependencies": {
         "@clickhouse/client": "^1.18.2",
-        "@dory/app-protocol": "0.3.0",
+        "@getdory/app-protocol": "0.3.0",
         "@dory/data-plane": "0.1.0",
         "@dory/files": "0.1.0",
         "@dory/import": "0.1.0",

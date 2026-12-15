@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { catalogEntrySchema, manifestSchema, type AppJob, type AppSnapshot } from '@dory/app-protocol';
+import { catalogEntrySchema, manifestSchema, type AppJob, type AppSnapshot } from '@getdory/app-protocol';
 import { appScreenshots, applyJobEvent, catalogListings, installStatus, isUpdateAvailable } from '../../lib/apps/catalog';
 import extension from '../../../../tests/fixtures/apps/extension/dory.manifest.json';
 import notes from '../../../../tests/fixtures/apps/memory/dory.manifest.json';

@@ -1,4 +1,4 @@
-import { APP_API_VERSION } from '@dory/app-protocol';
+import { APP_API_VERSION } from '@getdory/app-protocol';
 
 // crypto.randomUUID requires a secure context. A self-hosted LAN may use HTTP.
 export function requestToken(): string {

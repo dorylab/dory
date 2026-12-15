@@ -1,5 +1,5 @@
-import type { AppFilter, AppViewConfig, FieldPath, TableRef } from '@dory/app-protocol';
-import { connectionEngine } from '@dory/app-protocol';
+import type { AppFilter, AppViewConfig, FieldPath, TableRef } from '@getdory/app-protocol';
+import { connectionEngine } from '@getdory/app-protocol';
 import type { DriverQueryParams } from '@dory/drivers/core';
 import type { TableColumnInfo } from '@dory/drivers/types';
 import { AppQueryError } from './errors';

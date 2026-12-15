@@ -9,7 +9,7 @@ import { getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-
 import { ArrowLeft, RefreshCw, Table } from 'lucide-react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
 
-import { DEFAULT_ROWS, MAX_ROWS, type AppSession, type Column, type DriverCall, type ScanPage } from '@dory/app-protocol';
+import { DEFAULT_ROWS, MAX_ROWS, type AppSession, type Column, type DriverCall, type ScanPage } from '@getdory/app-protocol';
 import { DataPreviewPaginationBar } from '@/app/(app)/[organization]/components/table-browser/components/data-preview/DataPreviewPaginationBar';
 import { ColumnsSection } from '@/app/(app)/[organization]/components/table-browser/components/structure/columns-section';
 import { StickyDataTable } from '@/components/@dory/ui/sticky-data-table';

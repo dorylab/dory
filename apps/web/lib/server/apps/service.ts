@@ -8,7 +8,7 @@ import {
     type DirectoryOverview,
     type PluginConnection,
     type SaveConnection,
-} from '@dory/app-protocol';
+} from '@getdory/app-protocol';
 import type { AppHost, Scope } from '@dory/app-host/client';
 import type { DBService } from '@dory/database';
 

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { catalogEntrySchema } from '@dory/app-protocol';
+import { catalogEntrySchema } from '@getdory/app-protocol';
 import { contentDigest, verifyManifest } from '../src/manager/archive.ts';
 import { pickEntries } from '../src/manager/catalog.ts';
 

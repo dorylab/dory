@@ -1,6 +1,6 @@
 'use client';
 
-import { isPluginConnection } from '@dory/app-protocol';
+import { isPluginConnection } from '@getdory/app-protocol';
 import { useAppsEnabled, useServerApps } from '@/lib/apps/transport';
 import { allowsConnectionPath } from '@/lib/apps/navigation';
 import { pageCapability, firstWorkspacePage } from '@/lib/organization/feature-navigation';

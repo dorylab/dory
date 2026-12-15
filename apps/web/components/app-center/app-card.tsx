@@ -28,7 +28,7 @@ import { Card } from '@/registry/new-york-v4/ui/card';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Progress } from '@/registry/new-york-v4/ui/progress';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
-import type { AppAction, AppCapability, AppJob, AppSnapshot } from '@dory/app-protocol';
+import type { AppAction, AppCapability, AppJob, AppSnapshot } from '@getdory/app-protocol';
 
 const capabilityLabels = {
     'schema.read': 'schemaRead',

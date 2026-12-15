@@ -2,7 +2,7 @@ import { and, eq, isNull, or, inArray } from 'drizzle-orm';
 import type { PostgresDBClient } from '@dory/shared';
 import { isBuiltinRole, validCustomGrants, type OrganizationGrants } from '@dory/shared/types/organization';
 import type { SourceDirectory, SourcePolicy } from '@dory/shared/types/source-scope';
-import { isPluginConnection } from '@dory/app-protocol';
+import { isPluginConnection } from '@getdory/app-protocol';
 import {
     appConnections,
     appSourceTagAssignments,

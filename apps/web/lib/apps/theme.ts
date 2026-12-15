@@ -1,4 +1,4 @@
-import { parseThemeTokens, THEME_TOKEN_NAMES, type Theme, type ThemeTokens } from '@dory/app-sdk/theme';
+import { parseThemeTokens, THEME_TOKEN_NAMES, type Theme, type ThemeTokens } from '@getdory/app-sdk/theme';
 
 type AppTheme = { theme: Theme; themeTokens: ThemeTokens };
 

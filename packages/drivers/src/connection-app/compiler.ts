@@ -1,5 +1,5 @@
-import type { AppAggregate, AppQuery, AppViewConfig, FieldPath, TableRef } from '@dory/app-protocol';
-import { appAggregate, appQuery, tableRef, viewConfig } from '@dory/app-protocol';
+import type { AppAggregate, AppQuery, AppViewConfig, FieldPath, TableRef } from '@getdory/app-protocol';
+import { appAggregate, appQuery, tableRef, viewConfig } from '@getdory/app-protocol';
 import type { TableColumnInfo } from '@dory/drivers/types';
 
 import { AppDialect } from './dialect';

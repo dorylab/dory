@@ -1,4 +1,4 @@
-import { canOpenView, type AppSession, type ViewState } from '@dory/app-protocol';
+import { canOpenView, type AppSession, type ViewState } from '@getdory/app-protocol';
 import { createSerializer, parseAsString } from 'nuqs/server';
 
 import { connectionAppPath } from './navigation';

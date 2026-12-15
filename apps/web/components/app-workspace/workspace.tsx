@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { connectionCall, MAX_MESSAGE, authorizeCall, type AppSession } from '@dory/app-protocol';
+import { connectionCall, MAX_MESSAGE, authorizeCall, type AppSession } from '@getdory/app-protocol';
 import { LoaderCircle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useLocale } from 'next-intl';

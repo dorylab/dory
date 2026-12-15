@@ -10,7 +10,7 @@ import { drizzle as drizzlePg } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
 import type { AppHost, ServerSession } from '@dory/app-host/client';
-import { manifestSchema, type AppSnapshot, type DirectoryOverview, type PluginConnection } from '@dory/app-protocol';
+import { manifestSchema, type AppSnapshot, type DirectoryOverview, type PluginConnection } from '@getdory/app-protocol';
 import { PostgresAppsRepository } from '@dory/database/postgres/impl/apps';
 import { PostgresOrganizationsRepository } from '@dory/database/postgres/impl/organization';
 import type { PostgresDBClient } from '@dory/shared';

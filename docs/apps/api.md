@@ -9,7 +9,7 @@ Use one browser SDK for both kinds of app. The manifest describes what the app a
 | `type`             | `datasource` provides a driver, `connection` extends existing connections |
 | `version`          | Independent release number of the app, for example `0.3.2`                |
 
-The public packages for this release are `@dory/app-sdk@0.4.0` and `@dory/app-protocol@0.3.0`. The independent projects pin package tarballs in their lockfiles. To produce them locally, run `yarn workspace @dory/app-protocol build` and `yarn workspace @dory/app-sdk build`, then run `npm pack --ignore-scripts` inside each package directory. Consume the tarballs from the app project. Keep host source and credentials outside the app bundle.
+The public packages for this release are `@getdory/app-sdk@0.4.0` and `@getdory/app-protocol@0.3.0`. The independent projects pin package tarballs in their lockfiles. To produce them locally, run `yarn workspace @getdory/app-protocol build` and `yarn workspace @getdory/app-sdk build`, then run `npm pack --ignore-scripts` inside each package directory. Consume the tarballs from the app project. Keep host source and credentials outside the app bundle.
 
 ## Choose a type
 
@@ -21,7 +21,7 @@ Full mode gives the app control of its own view navigation. Composed mode shows 
 ## Connect a page
 
 ```ts
-import { createDoryApp } from '@dory/app-sdk';
+import { createDoryApp } from '@getdory/app-sdk';
 
 const dory = await createDoryApp();
 await dory.app.ready();

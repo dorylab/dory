@@ -6,7 +6,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { drizzle as pgDrizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
-import { manifestSchema, type AppSession, type ConnectionCall, type ConnectionAppView, type AppPage, type AppBuckets } from '@dory/app-protocol';
+import { manifestSchema, type AppSession, type ConnectionCall, type ConnectionAppView, type AppPage, type AppBuckets } from '@getdory/app-protocol';
 import { PostgresAppsRepository } from '@dory/database/postgres/impl/apps';
 import { PostgresConnectionsRepository } from '@dory/database/postgres/impl/connections';
 import type { PostgresDBClient } from '@dory/shared';

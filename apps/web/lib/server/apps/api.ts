@@ -1,5 +1,5 @@
 import type { NextRequest } from 'next/server';
-import { MAX_MESSAGE } from '@dory/app-protocol';
+import { MAX_MESSAGE } from '@getdory/app-protocol';
 import { getDBService } from '@dory/database';
 import { isServerAppsEnabled } from '@dory/shared/runtime';
 

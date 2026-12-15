@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { notFound } from 'next/navigation';
 
-import { isPluginConnection } from '@dory/app-protocol';
+import { isPluginConnection } from '@getdory/app-protocol';
 import { isAppCenterEnabledForServer } from '@dory/shared/runtime';
 import { PluginExplorer } from '@/components/app-workspace/plugin-explorer';
 import { getImportConfig } from '@/lib/server/imports/config';
