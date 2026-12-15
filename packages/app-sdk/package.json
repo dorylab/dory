@@ -1,5 +1,5 @@
 {
-    "name": "@dory/app-sdk",
+    "name": "@getdory/app-sdk",
     "version": "0.4.0",
     "description": "Browser SDK for Dory workspace apps",
     "type": "module",
@@ -25,9 +25,18 @@
         "prepack": "tsc -p tsconfig.json"
     },
     "dependencies": {
-        "@dory/app-protocol": "0.3.0"
+        "@getdory/app-protocol": "0.3.0"
     },
     "devDependencies": {
         "typescript": "^6.0.2"
+    },
+    "license": "Apache-2.0",
+    "publishConfig": {
+        "access": "public"
+    },
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/dorylab/dory.git",
+        "directory": "packages/app-sdk"
     }
 }

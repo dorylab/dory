@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, realpath, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { _electron } from 'playwright';
-import { isPluginConnection } from '@dory/app-protocol';
+import { isPluginConnection } from '@getdory/app-protocol';
 import { hasCapability } from '@dory/shared/types/organization';
 import { isConnectionDriverType } from '@dory/drivers/core/driver-types';
 import { allowsConnectionPath, appMenuViews } from '../../apps/web/lib/apps/navigation.ts';

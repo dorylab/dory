@@ -1,4 +1,4 @@
-import { supportsApiVersion, type AppEvent, type AppJob, type AppSnapshot, type CatalogEntry, type CatalogMedia, type InstalledApp } from '@dory/app-protocol';
+import { supportsApiVersion, type AppEvent, type AppJob, type AppSnapshot, type CatalogEntry, type CatalogMedia, type InstalledApp } from '@getdory/app-protocol';
 
 export type AppListing = {
     id: string;

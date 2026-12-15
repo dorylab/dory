@@ -1,4 +1,4 @@
-import type { DesktopAppsBridge, AppEvent } from '@dory/app-protocol';
+import type { DesktopAppsBridge, AppEvent } from '@getdory/app-protocol';
 import { contextBridge, ipcRenderer } from 'electron';
 
 ipcRenderer.send('log:renderer', 'info', '[preload] loaded');

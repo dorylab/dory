@@ -42,10 +42,10 @@
       "@dory/analysis/*": [
         "../../packages/analysis/src/*"
       ],
-      "@dory/app-protocol": [
+      "@getdory/app-protocol": [
         "../../packages/app-protocol/src/index.ts"
       ],
-      "@dory/app-sdk/theme": [
+      "@getdory/app-sdk/theme": [
         "../../packages/app-sdk/src/theme.ts"
       ],
       "@dory/artifacts": [

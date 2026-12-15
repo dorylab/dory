@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, Fragment, type ReactNode, useContext, useEffect, useState } from 'react';
-import { canOpenView, isPluginConnection, type AppSession } from '@dory/app-protocol';
+import { canOpenView, isPluginConnection, type AppSession } from '@getdory/app-protocol';
 import { useAppsClient, useAppsEnabled } from '@/lib/apps/transport';
 import { LoaderCircle, Unplug } from 'lucide-react';
 import Link from 'next/link';

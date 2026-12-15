@@ -36,8 +36,8 @@ npm run pack:app -- --version 0.2.1 --revision 2 --key "$DORY/.tmp/p0-ed25519.pe
 From the Dory root with `DISCOVER` and `STUDIO` set to their respective checkouts and `DORY_WEB_TEST_IMAGE` set to a Linux image built from this tree, run the matching commands.
 
 ```sh
-yarn workspace @dory/app-protocol test
-yarn workspace @dory/app-sdk test
+yarn workspace @getdory/app-protocol test
+yarn workspace @getdory/app-sdk test
 yarn workspace @dory/app-host test
 (cd apps/web && yarn tsx --test scripts/tests/connection-app.test.ts)
 node scripts/acceptance/discover-desktop.mjs "$DISCOVER" apps/electron/dist/mac-arm64/Dory.app release "$STUDIO"

@@ -1,5 +1,5 @@
 import { atom } from 'jotai';
-import type { PluginConnection } from '@dory/app-protocol';
+import type { PluginConnection } from '@getdory/app-protocol';
 import { ConnectionListItem } from '@dory/shared/types/connections';
 import type { ConnectionEnvironmentValue, ConnectionTagColorValue } from './constants';
 

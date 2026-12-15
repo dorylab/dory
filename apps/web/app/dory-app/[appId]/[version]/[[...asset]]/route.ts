@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { NextRequest } from 'next/server';
-import { appId as validId, version as validVersion } from '@dory/app-protocol';
+import { appId as validId, version as validVersion } from '@getdory/app-protocol';
 import { isServerAppsEnabled } from '@dory/shared/runtime';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { isAnonymousUser } from '@/lib/auth/anonymous-user';

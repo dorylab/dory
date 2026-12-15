@@ -14,12 +14,12 @@
         "./assets": "./src/assets.ts"
     },
     "scripts": {
-        "build": "yarn workspace @dory/app-protocol build && node build.mjs",
+        "build": "yarn workspace @getdory/app-protocol build && node build.mjs",
         "typecheck": "tsc --noEmit",
         "test": "yarn build && node --import tsx --test tests/*.test.mjs"
     },
     "dependencies": {
-        "@dory/app-protocol": "0.3.0",
+        "@getdory/app-protocol": "0.3.0",
         "@dory/drivers": "0.1.0",
         "tar": "^7.5.21"
     },

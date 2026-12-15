@@ -1,6 +1,6 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { open } from 'node:fs/promises';
-import { catalogMediaSchema, catalogSchema, supportsApiVersion, MAX_MESSAGE, type CatalogEntry, type CatalogMedia } from '@dory/app-protocol';
+import { catalogMediaSchema, catalogSchema, supportsApiVersion, MAX_MESSAGE, type CatalogEntry, type CatalogMedia } from '@getdory/app-protocol';
 import { iconDataUrl } from './icon.js';
 
 export type Trust = { url: string; publicKey: string };

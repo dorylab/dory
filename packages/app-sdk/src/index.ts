@@ -13,7 +13,7 @@ import type {
     FieldPath,
     ConnectionAppView,
     TableRef,
-} from '@dory/app-protocol';
+} from '@getdory/app-protocol';
 export type {
     AppType,
     AppCapability,
@@ -27,7 +27,7 @@ export type {
     FieldPath,
     ConnectionAppView,
     TableRef,
-} from '@dory/app-protocol';
+} from '@getdory/app-protocol';
 import { createThemeBinding, parseThemeTokens, type Theme, type ThemeTokens } from './theme.js';
 
 export { THEME_TOKEN_NAMES, parseThemeTokens, type Theme, type ThemeTokens } from './theme.js';

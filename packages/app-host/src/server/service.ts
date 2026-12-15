@@ -1,7 +1,7 @@
 import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { appId, grantedDriverFeatures, type AppProbe, type AppSession, type Manifest } from '@dory/app-protocol';
+import { appId, grantedDriverFeatures, type AppProbe, type AppSession, type Manifest } from '@getdory/app-protocol';
 import { resolveAsset } from '../assets.js';
 import type { AppHost, Scope } from '../client.js';
 import { AppManager } from '../manager/index.js';

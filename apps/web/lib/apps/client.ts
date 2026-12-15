@@ -10,7 +10,7 @@ import { useTranslations } from 'next-intl';
 
 import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
 import { applyJobEvent } from './catalog';
-import { appEntry, type AppSnapshot, type InstalledApp, type PluginConnection } from '@dory/app-protocol';
+import { appEntry, type AppSnapshot, type InstalledApp, type PluginConnection } from '@getdory/app-protocol';
 import { isDesktopRuntime } from '@dory/shared/runtime';
 import { useAppsClient, useServerApps } from './transport';
 

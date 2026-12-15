@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { appId, version, type AppAction, type AppJob, type Manifest, type InstalledApp, type AppEvent } from '@dory/app-protocol';
+import { appId, version, type AppAction, type AppJob, type Manifest, type InstalledApp, type AppEvent } from '@getdory/app-protocol';
 import { extractArchive, verifyManifest } from './archive.js';
 import {
     compareVersions,

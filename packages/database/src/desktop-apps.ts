@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { PluginConnection, ViewState } from '@dory/app-protocol';
+import type { PluginConnection, ViewState } from '@getdory/app-protocol';
 
 type RecordEntry = {
     userId: string;

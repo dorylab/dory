@@ -11,7 +11,7 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Select, SelectContent, SelectItem, SelectValue, SelectTrigger } from '@/registry/new-york-v4/ui/select';
 import { Label } from '@/registry/new-york-v4/ui/label';
-import type { DirectorySelection, SaveConnection } from '@dory/app-protocol';
+import type { DirectorySelection, SaveConnection } from '@getdory/app-protocol';
 import type { AppConnectionRequest } from '../../../states';
 import RequiredMark from '../../require-mark';
 

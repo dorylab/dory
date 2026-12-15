@@ -1,6 +1,6 @@
 import { AppQueryError } from '@dory/drivers/connection-app';
 import { NextRequest } from 'next/server';
-import { extensionRequest, manifestSchema, MAX_MESSAGE } from '@dory/app-protocol';
+import { extensionRequest, manifestSchema, MAX_MESSAGE } from '@getdory/app-protocol';
 import { getDBService } from '@dory/database';
 import { getRuntimeForServer, isAppCenterEnabledForServer } from '@dory/shared/runtime';
 import { X_CONNECTION_ID_KEY } from '@/app/config/app';

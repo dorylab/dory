@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
-import type { AppAggregate, AppFilter, AppPage, AppQuery, AppViewConfig } from '@dory/app-protocol';
+import type { AppAggregate, AppFilter, AppPage, AppQuery, AppViewConfig } from '@getdory/app-protocol';
 import { compileAppQuery, compileAppPreview, executeAppQuery } from '@dory/drivers/connection-app';
 
 import { drivers, fixture, start, events } from './connection-app-fixture';

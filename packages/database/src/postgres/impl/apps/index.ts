@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, count, countDistinct, eq } from 'drizzle-orm';
 import type { PostgresDBClient } from '@dory/shared';
-import type { ViewState, ConnectionAppView } from '@dory/app-protocol';
+import type { ViewState, ConnectionAppView } from '@getdory/app-protocol';
 
 import { appConnections, appDirectories, appViewStates, organizations, connectionAppViews as views, connectionAppViewStates as states } from '../../schemas';
 

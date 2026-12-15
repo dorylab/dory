@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useSetAtom } from 'jotai';
-import type { ConnectionAppManifest } from '@dory/app-protocol';
+import type { ConnectionAppManifest } from '@getdory/app-protocol';
 
 import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
 import { DatabaseTypeIcon, getDatabaseTypeMeta } from '@/app/(app)/[organization]/connections/components/database-type-icon';

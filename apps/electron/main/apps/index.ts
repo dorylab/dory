@@ -11,7 +11,7 @@ import {
     type AppSession,
     type DesktopAppsBridge,
     type SaveConnection,
-} from '@dory/app-protocol';
+} from '@getdory/app-protocol';
 import { app, dialog, ipcMain, net, session, type IpcMainInvokeEvent, type BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';

@@ -74,7 +74,7 @@ To display a driver logo, include a static PNG at `assets/icon.png` in the signe
 
 ## Inherit the workspace theme
 
-Apps built with `@dory/app-sdk` automatically receive the host's [public theme variables](../../packages/app-sdk/src/theme.ts) on the iframe document root. Use these names in the app's own CSS. Give each property a fallback for standalone previews. Dory sends resolved colors and sizes over the authenticated channel when the app connects and when the palette, mode or scale changes.
+Apps built with `@getdory/app-sdk` automatically receive the host's [public theme variables](../../packages/app-sdk/src/theme.ts) on the iframe document root. Use these names in the app's own CSS. Give each property a fallback for standalone previews. Dory sends resolved colors and sizes over the authenticated channel when the app connects and when the palette, mode or scale changes.
 
 ```css
 :root {
@@ -123,8 +123,8 @@ export STUDIO=/path/to/lancedb-studio
     npm run pack:app -- --version 0.3.3
 )
 yarn install --immutable
-DORY_CONTRACT_APP="$STUDIO" yarn workspace @dory/app-protocol test
-yarn workspace @dory/app-sdk test
+DORY_CONTRACT_APP="$STUDIO" yarn workspace @getdory/app-protocol test
+yarn workspace @getdory/app-sdk test
 node --import tsx --test scripts/acceptance/app-{manager,storage}.test.mjs
 (cd apps/web && yarn tsx --test scripts/tests/{app-catalog,app-navigation,desktop-auth-proxy-signout}.test.ts)
 yarn workspace web run typecheck

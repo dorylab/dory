@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
-import type { AppsClient, DesktopAppsBridge } from '@dory/app-protocol';
+import type { AppsClient, DesktopAppsBridge } from '@getdory/app-protocol';
 import { isDesktopRuntime } from '@dory/shared/runtime';
 import { serverAppsClient, type ServerAppsClient } from './http';
 

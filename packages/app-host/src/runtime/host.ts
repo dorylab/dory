@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { DRIVER_PROTOCOL_VERSION, featureSet, type DriverMethod, type DriverRequest, type DriverResponse, type Features, type DataSourceAppManifest } from '@dory/app-protocol';
+import { DRIVER_PROTOCOL_VERSION, featureSet, type DriverMethod, type DriverRequest, type DriverResponse, type Features, type DataSourceAppManifest } from '@getdory/app-protocol';
 
 import { checkSize, errorCode } from './wire.js';
 

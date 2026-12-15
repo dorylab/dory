@@ -12,7 +12,7 @@ import {
     type DriverRequest,
     type DriverResponse,
     type Features,
-} from '@dory/app-protocol';
+} from '@getdory/app-protocol';
 
 import { checkedCall, checkSize, errorCode } from './wire.js';
 

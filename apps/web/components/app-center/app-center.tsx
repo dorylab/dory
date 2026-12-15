@@ -13,7 +13,7 @@ import { useAppsClient } from '@/lib/apps/transport';
 import { appsKey, useAppError, useApps, useInstallFailures } from '@/lib/apps/client';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
-import type { AppAction } from '@dory/app-protocol';
+import type { AppAction } from '@getdory/app-protocol';
 import { DataDirectories } from './directories';
 import { AppCard } from './app-card';
 

@@ -2,7 +2,7 @@ import { BrowserWindow, protocol, session } from 'electron';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { type Manifest } from '@dory/app-protocol';
+import { type Manifest } from '@getdory/app-protocol';
 
 import { resolveAsset } from '@dory/app-host/assets';
 

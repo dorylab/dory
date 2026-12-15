@@ -1,5 +1,5 @@
 import { serialize } from 'node:v8';
-import { MAX_MESSAGE, authorizeCall, type Features, type ParsedCall } from '@dory/app-protocol';
+import { MAX_MESSAGE, authorizeCall, type Features, type ParsedCall } from '@getdory/app-protocol';
 
 const codes = new Set([
     'DRIVER_UNAVAILABLE',

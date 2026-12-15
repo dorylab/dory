@@ -49,8 +49,8 @@ jobs:
             - name: Exercise both application types and driver isolation
               run: |
                   test "$(uname -m)" = arm64
-                  yarn workspace @dory/app-protocol test
-                  yarn workspace @dory/app-sdk test
+                  yarn workspace @getdory/app-protocol test
+                  yarn workspace @getdory/app-sdk test
                   yarn workspace @dory/app-host typecheck
                   yarn workspace @dory/app-host test
                   yarn electron:compile
@@ -68,7 +68,7 @@ jobs:
               with:
                   node-version-file: .nvmrc
             - run: corepack enable && yarn install --immutable
-            - run: yarn workspace @dory/app-host test && yarn workspace @dory/app-sdk build
+            - run: yarn workspace @dory/app-host test && yarn workspace @getdory/app-sdk build
             - run: yarn workspace @dory/drivers test:connection-app
             - run: yarn playwright install --with-deps chromium firefox webkit
             - run: node --import tsx --test scripts/acceptance/app-frame.test.mjs

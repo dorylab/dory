@@ -17,7 +17,7 @@ The host resolves an authorized view and obtains current column metadata before 
 From the Dory root, install workspace dependencies and build the protocol once. DuckDB uses a private temporary file. The other tests are opt-in and require **disposable local** services. Each creates a randomly named database, inserts 10,000 events, checks the same read paths and drops only that database.
 
 ```sh
-yarn workspace @dory/app-protocol build
+yarn workspace @getdory/app-protocol build
 yarn workspace @dory/drivers typecheck
 yarn workspace @dory/drivers test:connection-app
 ```

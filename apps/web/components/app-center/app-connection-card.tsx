@@ -25,7 +25,7 @@ import {
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
-import type { InstalledApp, PluginConnection } from '@dory/app-protocol';
+import type { InstalledApp, PluginConnection } from '@getdory/app-protocol';
 
 export function AppConnectionCard({ connection, installed }: { connection: PluginConnection; installed?: InstalledApp }) {
     const t = useTranslations('AppCenter');
