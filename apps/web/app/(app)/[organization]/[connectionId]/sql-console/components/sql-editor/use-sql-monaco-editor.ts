@@ -41,7 +41,6 @@ interface UseSqlMonacoEditorProps {
     editorSettings: SqlEditorSettings;
     currentConnectionId?: string;
     scopedDatabase?: string;
-    disableOccurrenceHighlight?: boolean;
     currentConnectionType?: ConnectionType;
     containerRef: RefObject<HTMLDivElement | null>;
     onContentChange: ContentChangeHandler;
@@ -448,7 +447,6 @@ export function useSqlMonacoEditor({
     editorSettings,
     currentConnectionId,
     scopedDatabase,
-    disableOccurrenceHighlight = false,
     currentConnectionType,
     containerRef,
     onContentChange,
@@ -600,7 +598,7 @@ export function useSqlMonacoEditor({
                 },
                 ...editorOptions,
                 // Monaco's delayed word highlighter rejects on rapid model/source switches.
-                ...(disableOccurrenceHighlight ? { occurrencesHighlight: 'off' as const } : {}),
+                occurrencesHighlight: 'off',
             });
 
             void parserPromise
@@ -762,7 +760,7 @@ export function useSqlMonacoEditor({
             editorRef.current = null;
             monacoRef.current = null;
         };
-    }, [containerRef, currentConnectionId, currentConnectionType, disableOccurrenceHighlight, fetchColumnsForCompletion, setSelectionByTab, t]);
+    }, [containerRef, currentConnectionId, currentConnectionType, fetchColumnsForCompletion, setSelectionByTab, t]);
 
     useEffect(() => {
         const editor = editorRef.current;

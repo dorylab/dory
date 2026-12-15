@@ -1,19 +1,18 @@
-import { test, expect } from '@playwright/test';
-
-/**
- * E2E tests for the Automation API (/api/automation/*).
- *
- * These tests run against a live Dory instance.
- * They use direct HTTP requests (not browser context) to bypass
- * any client-side rendering issues with the auth setup.
- */
+import { test, expect, type APIRequestContext } from '@playwright/test';
 
 // Skip the browser-based auth setup — we authenticate via API directly.
 test.use({ storageState: { cookies: [], origins: [] } });
 
 let sessionCookie: string;
 let organizationId: string;
-let connectionId: string | null = null;
+let connectionId: string;
+
+function execute(request: APIRequestContext, actionId: string, input: Record<string, unknown> = {}, organization = organizationId) {
+    return request.post('/api/actions/execute', {
+        headers: { Cookie: sessionCookie },
+        data: { actionId, organizationId: organization, input },
+    });
+}
 
 test.describe.serial('Automation API', () => {
     test('authenticate demo user via API', async ({ request }) => {
@@ -37,146 +36,67 @@ test.describe.serial('Automation API', () => {
         expect(organizationId, 'should have an active organization').toBeTruthy();
     });
 
-    test('returns 400 without x-organization-id header', async ({ request }) => {
-        const res = await request.get('/api/automation/connections', {
-            headers: { Cookie: sessionCookie },
-        });
-        expect(res.status()).toBe(400);
-        const body = await res.json();
-        expect(body?.message).toContain('organization');
+    test('rejects an explicitly empty organization context', async ({ request }) => {
+        const res = await execute(request, 'connection.list', {}, '');
+        expect(res.status()).toBe(401);
+        expect(await res.json()).toMatchObject({ ok: false, code: 'MISSING_ORGANIZATION_CONTEXT' });
     });
 
-    test('returns 403 for wrong organization', async ({ request }) => {
-        const res = await request.get('/api/automation/connections', {
-            headers: {
-                Cookie: sessionCookie,
-                'x-organization-id': 'nonexistent-org-id',
-            },
-        });
+    test('returns 403 for another organization', async ({ request }) => {
+        const res = await execute(request, 'connection.list', {}, 'nonexistent-org-id');
         expect(res.status()).toBe(403);
     });
 
-    test('GET /api/automation/connections lists connections', async ({ request }) => {
-        const res = await request.get('/api/automation/connections', {
-            headers: {
-                Cookie: sessionCookie,
-                'x-organization-id': organizationId,
-            },
-        });
+    test('connection.list includes the bundled DuckDB demo', async ({ request }) => {
+        const res = await execute(request, 'connection.list');
         expect(res.status()).toBe(200);
         const body = await res.json();
-        expect(body?.code).toBe(0);
-
-        const connections = body?.data;
-        expect(Array.isArray(connections)).toBe(true);
-
-        if (connections.length > 0) {
-            const conn = connections[0];
-            expect(conn?.connection?.id).toBeTruthy();
-            connectionId = conn.connection.id;
-        }
+        expect(body.ok).toBe(true);
+        const demo = body.data.connections.find(({ connection }: { connection: { type: string } }) => connection.type === 'duckdb');
+        expect(demo?.connection.id).toBeTruthy();
+        connectionId = demo.connection.id;
     });
 
-    test('GET /api/automation/schema returns 400 without connectionId', async ({ request }) => {
-        const res = await request.get('/api/automation/schema', {
-            headers: {
-                Cookie: sessionCookie,
-                'x-organization-id': organizationId,
-            },
+    for (const action of ['schema.get', 'query.execute']) {
+        test(action + ' returns 400 without a connection', async ({ request }) => {
+            const res = await execute(request, action, action === 'query.execute' ? { sql: 'SELECT 1' } : {});
+            expect(res.status()).toBe(400);
+            expect(await res.json()).toMatchObject({ ok: false, code: 'ACTION_INPUT_INVALID', message: expect.stringContaining('connectionId') });
         });
+    }
+
+    test('query.execute returns 400 without SQL', async ({ request }) => {
+        const res = await execute(request, 'query.execute', { connectionId });
         expect(res.status()).toBe(400);
-        const body = await res.json();
-        expect(body?.message).toContain('connectionId');
+        expect(await res.json()).toMatchObject({ ok: false, code: 'ACTION_INPUT_INVALID', details: [{ path: ['sql'] }] });
     });
 
-    test('POST /api/automation/query/execute returns 400 without connectionId', async ({ request }) => {
-        const res = await request.post('/api/automation/query/execute', {
-            headers: {
-                Cookie: sessionCookie,
-                'x-organization-id': organizationId,
-                'Content-Type': 'application/json',
-            },
-            data: { sql: 'SELECT 1' },
-        });
-        expect(res.status()).toBe(400);
-        const body = await res.json();
-        expect(body?.message).toContain('connectionId');
-    });
-
-    test('POST /api/automation/query/execute returns 400 without sql', async ({ request }) => {
-        test.skip(!connectionId, 'no connection available');
-
-        const res = await request.post('/api/automation/query/execute', {
-            headers: {
-                Cookie: sessionCookie,
-                'x-organization-id': organizationId,
-                'Content-Type': 'application/json',
-            },
-            data: { connectionId },
-        });
-        expect(res.status()).toBe(400);
-        const body = await res.json();
-        expect(body?.message).toContain('sql');
-    });
-
-    test('POST /api/automation/query/execute runs SQL', async ({ request }) => {
-        test.skip(!connectionId, 'no connection available');
-
-        const res = await request.post('/api/automation/query/execute', {
-            headers: {
-                Cookie: sessionCookie,
-                'x-organization-id': organizationId,
-                'Content-Type': 'application/json',
-            },
-            data: { connectionId, sql: 'SELECT 1 AS value' },
-        });
+    async function query(request: APIRequestContext, sql: string, stopOnError = false) {
+        const res = await execute(request, 'query.execute', { connectionId, sql, stopOnError });
         expect(res.status()).toBe(200);
         const body = await res.json();
-        expect(body?.code).toBe(0);
-        expect(body?.data?.results?.length).toBe(1);
-        expect(body?.data?.results?.[0]?.ok).toBe(true);
-        expect(body?.data?.results?.[0]?.rows?.length).toBeGreaterThan(0);
-        expect(body?.data?.summary?.successful).toBe(1);
-        expect(body?.data?.summary?.failed).toBe(0);
+        expect(body.ok).toBe(true);
+        return body.data;
+    }
+
+    test('query.execute runs SQL', async ({ request }) => {
+        const data = await query(request, 'SELECT 1 AS value');
+        expect(data.session).toMatchObject({ status: 'success', resultSetCount: 1 });
+        expect(data.queryResultSets).toMatchObject([{ status: 'success', rowCount: 1 }]);
+        expect(data.results).toEqual([[{ value: '1' }]]);
     });
 
-    test('POST /api/automation/query/execute handles multi-statement SQL', async ({ request }) => {
-        test.skip(!connectionId, 'no connection available');
-
-        const res = await request.post('/api/automation/query/execute', {
-            headers: {
-                Cookie: sessionCookie,
-                'x-organization-id': organizationId,
-                'Content-Type': 'application/json',
-            },
-            data: { connectionId, sql: 'SELECT 1 AS a; SELECT 2 AS b' },
-        });
-        expect(res.status()).toBe(200);
-        const body = await res.json();
-        expect(body?.data?.results?.length).toBe(2);
-        expect(body?.data?.summary?.totalStatements).toBe(2);
-        expect(body?.data?.summary?.successful).toBe(2);
+    test('query.execute handles multi-statement SQL', async ({ request }) => {
+        const data = await query(request, 'SELECT 1 AS a; SELECT 2 AS b');
+        expect(data.session).toMatchObject({ status: 'success', resultSetCount: 2 });
+        expect(data.queryResultSets).toMatchObject([{ status: 'success' }, { status: 'success' }]);
+        expect(data.results).toEqual([[{ a: '1' }], [{ b: '2' }]]);
     });
 
-    test('POST /api/automation/query/execute stopOnError stops at first failure', async ({ request }) => {
-        test.skip(!connectionId, 'no connection available');
-
-        const res = await request.post('/api/automation/query/execute', {
-            headers: {
-                Cookie: sessionCookie,
-                'x-organization-id': organizationId,
-                'Content-Type': 'application/json',
-            },
-            data: {
-                connectionId,
-                sql: 'SELECT * FROM nonexistent_table_xyz; SELECT 1 AS value',
-                stopOnError: true,
-            },
-        });
-        expect(res.status()).toBe(200);
-        const body = await res.json();
-        expect(body?.data?.results?.length).toBe(1);
-        expect(body?.data?.results?.[0]?.ok).toBe(false);
-        expect(body?.data?.summary?.failed).toBe(1);
+    test('query.execute stopOnError stops at the first failure', async ({ request }) => {
+        const data = await query(request, 'SELECT * FROM nonexistent_table_xyz; SELECT 1 AS value', true);
+        expect(data.session).toMatchObject({ status: 'error', resultSetCount: 1 });
+        expect(data.queryResultSets).toMatchObject([{ status: 'error', errorMessage: expect.stringContaining('nonexistent_table_xyz') }]);
+        expect(data.results).toHaveLength(1);
     });
 });

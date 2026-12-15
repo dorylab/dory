@@ -405,7 +405,9 @@ test('failed finalization preserves the answer and clearly marks incomplete conc
     const search = page.getByTestId('chat-response-timeline').locator('[data-tool-name="search_assets"]');
     await expect(search.getByText('Failed', { exact: true })).toBeVisible();
     await search.getByRole('button').click();
-    await expect(search.getByText('Knowledge temporarily unavailable', { exact: true })).toBeVisible();
+    await expect(search.getByRole('status')).toContainText('temporary failure');
+    await search.getByText('Show raw details', { exact: true }).click();
+    await expect(search).toContainText('Knowledge temporarily unavailable');
     await expect(page.getByRole('link', { name: 'View Agent Run' })).toBeVisible();
 });
 
@@ -559,7 +561,7 @@ test('datasource Data Agent uses shared references, folders and one-turn Report 
         });
         const composer = page.getByTestId('agent-composer');
         await composer.getByRole('textbox').fill('@report');
-        await composer.getByRole('option', { name: /Quarterly report/ }).click();
+        await page.getByRole('option', { name: /Quarterly report/ }).click();
         await composer.getByRole('button', { name: 'Add', exact: true }).click();
         const picker = page.waitForEvent('filechooser');
         await page.getByRole('menuitem', { name: 'Add folder', exact: true }).click();
@@ -567,13 +569,16 @@ test('datasource Data Agent uses shared references, folders and one-turn Report 
         await expect(composer.getByText(/notes\/context.md/)).toBeVisible();
         await composer.getByRole('button', { name: 'Add', exact: true }).click();
         await page.getByRole('menuitem', { name: 'Report · generate and save' }).click();
-        await composer.getByRole('textbox').fill('Create a new report using these definitions.');
+        // Replacing the contenteditable value would remove the selected reference chip.
+        await composer.getByRole('textbox').focus();
+        await page.keyboard.press('End');
+        await page.keyboard.insertText('Create a new report using these definitions.');
         await composer.getByRole('button', { name: 'Send', exact: true }).click();
         await expect.poll(() => submission?.outputIntent).toBe('report');
         expect(submission?.references?.[0].id).toBe('ref-report');
         expect(submission?.messages.at(-1)?.parts.find(part => part.type === 'file')?.filename).toMatch(/notes\/context.md$/);
         await expect(page.getByText('Simulated model failure: draft preserved')).toBeVisible();
-        await expect(composer.getByRole('textbox')).toHaveValue('Create a new report using these definitions.');
+        await expect(composer.getByRole('textbox')).toContainText('Create a new report using these definitions.');
         await expect(composer.getByText(/notes\/context.md/)).toBeVisible();
         await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('datasource-composer.png') });
     } finally {
@@ -765,12 +770,11 @@ for (const outcome of ['completed', 'failed', 'aborted'] as const) {
             });
         });
         // Exercise the global Work entry using the same shared renderer.
-        await page.route('**/api/data-agent', route => route.fulfill({ json: { sessions: [session], connections: [connection], models: [] } }));
+        await page.route('**/api/data-agent', route => route.fulfill({ json: { sessions: [session], connections: [connection.connection], models: [] } }));
         const organization = new URL(page.url()).pathname.split('/')[1];
         await page.goto(`/${organization}/work?chat=analysis-chat`);
         const process = page.getByTestId('chat-analysis-process');
-        await expect(process).toHaveJSProperty('open', false);
-        await process.locator('summary').first().click();
+        await expect(process).toHaveJSProperty('open', true);
         await expect(process.getByText('先读取已有查询结果。', { exact: true })).toBeVisible();
         await expect(process.getByText('结果有 42 条记录，继续检查报告。', { exact: true })).toBeVisible();
         await expandActionGroups(page);
@@ -817,7 +821,7 @@ for (const version of ['legacy', 'current'] as const) {
         await expect(page.getByTestId('report-save-error')).toBeVisible();
         await expect(page.getByText(answer, { exact: true })).toBeVisible();
         const organization = new URL(page.url()).pathname.split('/')[1];
-        await page.route('**/api/data-agent', route => route.fulfill({ json: { sessions: [session], connections: [connection], models: [] } }));
+        await page.route('**/api/data-agent', route => route.fulfill({ json: { sessions: [session], connections: [connection.connection], models: [] } }));
         await page.goto(`/${organization}/work?chat=analysis-chat`);
         await expect(page.getByTestId('report-save-error')).toBeVisible();
         await expect(page.getByText(answer, { exact: true })).toBeVisible();

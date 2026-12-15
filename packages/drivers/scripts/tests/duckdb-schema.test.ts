@@ -69,3 +69,23 @@ test('native VARIANT survives materialized queries, parameters, cursor and singl
     const param = await datasource.query('SELECT 1::VARIANT AS v, ? AS n', [42]);
     assert.deepEqual(param.rows, [{ v: '1', n: 42 }]);
 });
+
+test('a schema refresh cannot invalidate an open DuckDB row cursor', async t => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'dory-duckdb-cursor-'));
+    const datasource = new DuckDbDatasource({ id: 'cursor', type: 'duckdb', host: '', path: path.join(directory, 'workspace.duckdb'), options: { createIfMissing: true } });
+    t.after(async () => {
+        await datasource.close();
+        await rm(directory, { recursive: true, force: true });
+    });
+    await datasource.init();
+    await datasource.command('CREATE TABLE items AS SELECT i::INTEGER AS id FROM range(5000) t(i)');
+    const cursor = await datasource.openRowCursorWithContext('SELECT id FROM items ORDER BY id');
+    try {
+        assert.deepEqual(await datasource.getSchema('workspace'), { items: ['id'] });
+        let count = 0;
+        for await (const row of cursor.rows) assert.equal(row[0], count++);
+        assert.equal(count, 5000);
+    } finally {
+        await cursor.close?.();
+    }
+});

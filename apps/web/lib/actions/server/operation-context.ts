@@ -1,4 +1,4 @@
-import type { ActionContext } from '@dory/actions';
+import { ActionError, type ActionContext } from '@dory/actions';
 import type { QuerySource } from '@dory/shared/types/audit';
 import type { WebActionServices } from './types';
 import { querySources } from './schemas';
@@ -27,6 +27,6 @@ export function actorAuditSource(ctx: { actor: { type: string } }, fallback: Que
 
 export function resolveConnectionId(ctx: { currentConnectionId?: string | null }, input: { connectionId?: string | null }) {
     const connectionId = input.connectionId?.trim() || ctx.currentConnectionId?.trim();
-    if (!connectionId) throw new Error('Missing connectionId.');
+    if (!connectionId) throw new ActionError('ACTION_INPUT_INVALID', 'Missing connectionId.', { status: 400 });
     return connectionId;
 }
