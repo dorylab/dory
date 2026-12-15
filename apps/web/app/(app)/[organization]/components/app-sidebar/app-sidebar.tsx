@@ -6,12 +6,14 @@ import { IconBrandGithub } from '@tabler/icons-react';
 import React from 'react';
 import { useTranslations } from 'next-intl';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenuButton } from '@/registry/new-york-v4/ui/sidebar';
+import { isDesktopRuntime } from '@dory/shared/runtime';
+import { useAppEvents } from '@/lib/apps/client';
 import { pageCapability } from '@/lib/organization/feature-navigation';
 import { hasCapability } from '@dory/shared/types/organization';
 import { useOrganizationPermissions } from '../organization-context';
 import { NavMain } from './nav-main';
 import { NavUser } from './nav-user';
-import { Archive, ArrowDownToLine, ArrowUpCircle, Bot, BrainCircuit, Compass, Database, FileChartColumnIncreasing, GitCompareArrows, SquareCode, Star, X } from 'lucide-react';
+import { Blocks, Archive, ArrowDownToLine, ArrowUpCircle, Bot, BrainCircuit, Compass, Database, FileChartColumnIncreasing, GitCompareArrows, SquareCode, Star, X } from 'lucide-react';
 import { NavSecondary } from './nav-secondary';
 import { ConnectionSwitcher } from './connection-switcher';
 import { Separator } from '@/registry/new-york-v4/ui/separator';
@@ -70,6 +72,8 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
     const params = useParams<{ organization: string; connectionId?: string }>();
     const resolvedUser = initialUser ?? null;
     const t = useTranslations('AppSidebar');
+    const appsT = useTranslations('AppCenter');
+    useAppEvents();
     const organization = params.organization;
     const connectionId = params.connectionId;
     const currentConnection = useAtomValue(currentConnectionAtom);
@@ -104,6 +108,7 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
     };
     const organizationItems = [
         { title: t('DataSources'), url: dataSourcesUrl, icon: Database, requiresConnection: false },
+        ...(isDesktopRuntime() && permissions?.workspace.read ? [{ title: appsT('title'), url: `/${organization}/apps`, icon: Blocks, requiresConnection: false }] : []),
         { title: t('Chatbot'), url: `/${organization}/work`, icon: Bot, requiresConnection: false },
         { title: t('Reports'), url: `/${organization}/reports`, icon: FileChartColumnIncreasing, requiresConnection: false },
         { title: t('Knowledge'), url: `/${organization}/knowledge`, matchPrefix: `/${organization}/knowledge`, icon: BrainCircuit, requiresConnection: false },

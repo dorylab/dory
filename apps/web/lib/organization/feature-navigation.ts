@@ -2,6 +2,7 @@ import { hasCapability, type OrganizationCapability, type OrganizationPermission
 
 const organizationPages: Record<string, OrganizationCapability> = {
     connections: 'connection.read',
+    apps: 'connection.read',
     work: 'work.read',
     'data-agent': 'work.read',
     reports: 'report.read',
