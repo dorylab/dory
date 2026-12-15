@@ -41,6 +41,9 @@
       "@dory/analysis/*": [
         "../../packages/analysis/src/*"
       ],
+      "@dory/app-protocol": [
+        "../../packages/app-protocol/src/index.ts"
+      ],
       "@dory/artifacts": [
         "../../packages/artifacts/src/index.ts"
       ],
