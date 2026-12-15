@@ -192,51 +192,16 @@ async function linkAnonymousUserLocally(params: {
 
 export async function POST(req: Request) {
     if (shouldProxyAuthRequest()) {
-        // Buffer the body as text first — reading it as JSON would consume the stream
-        // and proxyAuthRequest would receive an empty body.
-        const rawBodyText = await req.text().catch(() => '{}');
-        let rawBody: unknown = {};
-        try {
-            rawBody = JSON.parse(rawBodyText);
-        } catch {
-            /* leave as {} */
-        }
-
-        const parsed = bodySchemaWithAnonymous.safeParse(rawBody);
+        const parsed = bodySchemaWithAnonymous.pick({ ticket: true }).safeParse(await req.json().catch(() => null));
         if (!parsed.success) {
             return NextResponse.json({ error: 'invalid_request_body' }, { status: 400 });
         }
 
-        const { anonymousUserId } = parsed.data;
-
-        console.log('[electron-auth][consume] proxying request', {
-            hasAnonymousUserId: Boolean(anonymousUserId),
-        });
-
-        // Forward the original body text — cloud's Zod schema strips unknown fields.
-        const proxyReq = new Request(req.url, {
-            method: req.method,
-            headers: req.headers,
-            body: rawBodyText,
-        });
-
-        const response = await proxyAuthRequest(proxyReq);
-
-        console.log('[electron-auth][consume] proxy response', {
-            status: response.status,
-        });
-
-        if (response.ok && anonymousUserId) {
-            const responseHeaders = new Headers(response.headers);
-            appendClearAnonymousRecoveryCookieHeader(responseHeaders, req.url);
-            return new Response(response.body, {
-                status: response.status,
-                statusText: response.statusText,
-                headers: responseHeaders,
-            });
-        }
-
-        return response;
+        // A desktop sign-in switches workspaces. Even an older client must not
+        // send local identifiers to the authority or link its anonymous account.
+        const headers = new Headers(req.headers);
+        headers.delete('content-length');
+        return proxyAuthRequest(new Request(req.url, { method: req.method, headers, body: JSON.stringify(parsed.data) }));
     }
 
     const body = bodySchemaWithAnonymous.parse(await req.json().catch(() => ({})));

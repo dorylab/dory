@@ -2,6 +2,8 @@ import type { GuestAuthorization } from '../desktop-guest-store';
 import 'server-only';
 
 import type { NextRequest } from 'next/server';
+import { isDesktopRuntime } from '@dory/shared/runtime';
+import { filterDesktopCloudCookies } from '@/lib/auth/desktop-auth-cookies';
 
 const FORWARDED_HEADERS = ['content-type', 'cookie', 'authorization', 'x-connection-id', 'accept-language', 'origin', 'referer', 'user-agent'];
 
@@ -34,6 +36,7 @@ export function buildCloudForwardHeaders(req: NextRequest, baseUrl?: string): He
     headers.delete('host');
     headers.delete('connection');
 
+    if (isDesktopRuntime() && (!baseUrl || new URL(baseUrl).origin !== new URL(req.url).origin)) filterDesktopCloudCookies(headers);
     if (baseUrl) {
         const upstreamOrigin = new URL(baseUrl).origin;
         if (headers.has('origin')) headers.set('origin', upstreamOrigin);

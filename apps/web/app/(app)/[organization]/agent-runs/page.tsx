@@ -1,3 +1,4 @@
+import { signedOutPath } from '@/lib/auth/entry';
 import { notFound } from 'next/navigation';
 import { resolveOrganizationAccess } from '@/lib/server/authz';
 import { redirect } from 'next/navigation';
@@ -61,7 +62,7 @@ export default async function AgentRunsPage({
     const organizationId = bootstrap.organization?.id ?? bootstrap.activeOrganizationId;
 
     if (!userId || !organizationId) {
-        redirect('/sign-in');
+        redirect(signedOutPath());
     }
 
     const access = await resolveOrganizationAccess(organizationId, userId);

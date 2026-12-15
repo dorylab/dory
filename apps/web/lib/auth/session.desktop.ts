@@ -1,4 +1,5 @@
 import { getDesktopGuestSession } from './desktop-guest-session';
+import { hasDesktopDeviceSession } from './desktop-auth-cookies';
 import { headers } from 'next/headers';
 import type { NextRequest } from 'next/server';
 import { cache } from 'react';
@@ -25,7 +26,7 @@ async function resolveSessionFromHeaders(reqHeaders: Headers, url: string | null
         const guest = await getDesktopGuestSession(reqHeaders);
         if (guest) return guest;
         if (shouldProxyAuthRequest()) {
-            if (!desktopSessionBinding(reqHeaders)) return null;
+            if (!desktopSessionBinding(reqHeaders) || hasDesktopDeviceSession(reqHeaders)) return null;
             const refreshed = await refreshDesktopWorkspace({ headers: reqHeaders });
             if (!refreshed.ok) return null;
             snapshot = boundDesktopSnapshot(reqHeaders);

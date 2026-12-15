@@ -1,3 +1,4 @@
+import { signedOutPath } from '@/lib/auth/entry';
 import { resolveOrganizationAccess } from '@/lib/server/authz';
 import { GenerateWorkFromRun } from '@/components/work-documents/generate-from-run';
 import Link from 'next/link';
@@ -39,7 +40,7 @@ export default async function AgentRunDetailPage({
     const userId = bootstrap.session?.user?.id ?? null;
     const organizationId = bootstrap.organization?.id ?? bootstrap.activeOrganizationId;
 
-    if (!userId || !organizationId) redirect('/sign-in');
+    if (!userId || !organizationId) redirect(signedOutPath());
 
     const access = await resolveOrganizationAccess(organizationId, userId);
     if (!access?.isMember || !access.permissions.runHistory?.read) notFound();

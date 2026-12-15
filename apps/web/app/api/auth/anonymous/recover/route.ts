@@ -1,14 +1,15 @@
 import { NextResponse } from 'next/server';
 import { serializeSignedCookie } from 'better-call';
-import { proxyAuthRequest, shouldProxyAuthRequest } from '@/lib/auth/auth-proxy';
+import { proxyAuthRequest } from '@/lib/auth/auth-proxy';
 import { getAuth } from '@/lib/auth';
 import {
     appendClearAnonymousRecoveryCookieHeader,
     appendAnonymousRecoveryCookieHeader,
+    clearAnonymousRecovery,
     issueAnonymousRecoveryToken,
-    readAnonymousRecoveryPayload,
-    resolveRecoverableAnonymousPayload,
+    resolveAnonymousRecovery,
 } from '@/lib/auth/anonymous-recovery';
+import { LOCAL_RECOVERY_COOKIE } from '@/lib/auth/desktop-auth-cookies';
 import { buildSessionOrganizationPatch } from '@/lib/auth/migration-state';
 import { isDesktopAuthRequest, resolveSessionLifetime } from '@/lib/auth/session-lifetime';
 import { isDesktopRuntime } from '@dory/shared/runtime';
@@ -17,35 +18,21 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
-    const payload = await readAnonymousRecoveryPayload(req.headers);
-    if (shouldProxyAuthRequest() && !payload) {
-        console.log('[auth][anonymous-recover] proxying request');
-        return proxyAuthRequest(req);
-    }
-
-    console.log('[auth][anonymous-recover] payload', {
-        hasPayload: Boolean(payload),
-        userId: payload?.userId ?? null,
-        activeOrganizationId: payload?.activeOrganizationId ?? null,
-    });
-    if (!payload) {
-        const response = NextResponse.json({ error: 'ANONYMOUS_RECOVERY_NOT_FOUND' }, { status: 401 });
-        appendClearAnonymousRecoveryCookieHeader(response.headers, req.url);
+    const recovery = await resolveAnonymousRecovery(req.headers);
+    if (recovery.source === 'cloud') {
+        const response = await proxyAuthRequest(req);
+        if (response.ok) appendClearAnonymousRecoveryCookieHeader(response.headers, req.url, LOCAL_RECOVERY_COOKIE);
         return response;
     }
 
-    const recoverableUser = await resolveRecoverableAnonymousPayload(payload);
-    console.log('[auth][anonymous-recover] recoverable user', {
-        recoverable: Boolean(recoverableUser),
-        userId: recoverableUser?.userId ?? null,
-        activeOrganizationId: recoverableUser?.activeOrganizationId ?? null,
-    });
-    if (!recoverableUser) {
-        const response = NextResponse.json({ error: 'ANONYMOUS_RECOVERY_INVALID' }, { status: 401 });
-        appendClearAnonymousRecoveryCookieHeader(response.headers, req.url);
+    if (!recovery.payload) {
+        const response = NextResponse.json({ error: recovery.invalid ? 'ANONYMOUS_RECOVERY_INVALID' : 'ANONYMOUS_RECOVERY_NOT_FOUND' }, { status: 401 });
+        // A failed return must not turn the next desktop launch into first use.
+        if (!isDesktopRuntime()) clearAnonymousRecovery(response.headers, req.url);
         return response;
     }
 
+    const recoverableUser = recovery.payload;
     const auth = await getAuth();
     const ctx = await auth.$context;
     const desktopRequest = isDesktopRuntime() || isDesktopAuthRequest(req.headers);
@@ -93,15 +80,12 @@ export async function POST(req: Request) {
         requestUrl: req.url,
         token: refreshedRecoveryToken,
     });
-    console.log('[auth][anonymous-recover] issued local session', {
-        userId: recoverableUser.userId,
-        activeOrganizationId: recoverableUser.activeOrganizationId ?? null,
-    });
+    if (isDesktopRuntime() && recovery.source === 'legacy') appendClearAnonymousRecoveryCookieHeader(response.headers, req.url);
     return response;
 }
 
 export async function DELETE(req: Request) {
     const response = NextResponse.json({ success: true });
-    appendClearAnonymousRecoveryCookieHeader(response.headers, req.url);
+    clearAnonymousRecovery(response.headers, req.url);
     return response;
 }

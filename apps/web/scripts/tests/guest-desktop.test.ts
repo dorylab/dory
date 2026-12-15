@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
+import { createRequire, registerHooks } from 'node:module';
 import { mkdtemp, rm, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,6 +25,12 @@ Object.assign(process.env, {
     BETTER_AUTH_SECRET: randomUUID(),
     BETTER_AUTH_URL: origin,
     DORY_CLOUD_API_URL: cloud + '/api',
+});
+// tsx does not apply the desktop session alias from next.config.ts.
+const sessionAlias = registerHooks({
+    resolve(specifier, context, nextResolve) {
+        return nextResolve(specifier === '@/lib/auth/session' ? '@/lib/auth/session.desktop' : specifier, context);
+    },
 });
 const { getClient } = await import('@dory/database/postgres/client');
 const { resetPgliteClient } = await import('@dory/database/postgres/client/pglite');
@@ -61,6 +67,7 @@ before(async () => {
     assert.ok(id && cookie);
 });
 after(async () => {
+    sessionAlias.deregister();
     globalThis.fetch = originalFetch;
     await resetPgliteClient();
     await rm(directory, { recursive: true, force: true });
@@ -174,7 +181,9 @@ test('a rejected local credential renews once with the same installation; changi
     assert.equal(hasGuestConsent(snapshot, id, cloud), false);
 });
 test('cloud guests only forward the bound session cookie and never switch to a token after account rejection', async () => {
-    const req = request(undefined, { cookie: cookie + '; unrelated=private' });
+    // A device-signed session must never serve as a cloud credential.
+    const cloudToken = randomUUID();
+    const req = request(undefined, { cookie: `better-auth.session_token=${cloudToken}; unrelated=private; dory.local_recovery=private` });
     const user = { id, email: null, emailVerified: false, image: null, name: null, isAnonymous: true };
     writeDesktopAuthSnapshot({
         sessionBinding: desktopSessionBinding(req.headers),
@@ -190,7 +199,7 @@ test('cloud guests only forward the bound session cookie and never switch to a t
         calls++;
         const headers = new Headers(init?.headers);
         assert.ok(String(url).endsWith('/api/ai/model/generate'));
-        assert.match(headers.get('cookie')!, /better-auth.session_token=/);
+        assert.equal(headers.get('cookie'), `better-auth.session_token=${cloudToken}; __Secure-better-auth.session_token=${cloudToken}`);
         assert.ok(!headers.get('cookie')?.includes('unrelated') && !headers.has('x-dory-guest-token'));
         return new Response(null, { status: 401, headers: { 'x-dory-model-error-code': 'AI_GUEST_AUTH_REQUIRED' } });
     };

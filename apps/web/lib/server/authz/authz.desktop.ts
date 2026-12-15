@@ -74,6 +74,7 @@ export async function resolveDesktopOrganizationAccessResult(organizationId: str
           ? await resolveLocalOrganizationAccess(organizationId, userId)
           : null;
     if (localAccess) return { status: 'granted_locally', access: localAccess };
+    if (!snapshot && isAnonymousUser(session?.user)) return { status: 'denied', access: null };
     return finalizeDesktopOrganizationAccessResult({
         organizationId,
         userId,
@@ -90,7 +91,7 @@ export async function resolveDesktopOrganizationAccess(organizationId: string, u
 
 export async function resolveDesktopCloudActionAccess(organizationId: string, userId: string) {
     const session = await getSessionFromRequest();
-    if (session?.user.id !== userId || resolveCurrentOrganizationId(session) !== organizationId) return null;
+    if (session?.user.id !== userId || resolveCurrentOrganizationId(session) !== organizationId || isAnonymousUser(session.user)) return null;
     const snapshot = boundDesktopSnapshot(await headers());
     const cloudId = snapshot ? snapshot.activeOrganizationId : organizationId;
     if (!cloudId) return null;

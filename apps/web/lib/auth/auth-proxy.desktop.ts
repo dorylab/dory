@@ -3,6 +3,7 @@ import { isDesktopRuntime } from '@dory/shared/runtime';
 import { boundDesktopSnapshot, clearDesktopAuthSnapshot, readDesktopAuthSnapshot } from '@/lib/auth/desktop-auth-snapshot';
 import { DORY_DESKTOP_PROTOCOL_HEADER, getDesktopProtocolSchemeForAuth } from '@/lib/auth/desktop-protocol';
 import { appendClearSessionCookieHeaders } from '@/lib/auth/session-cookie-cleanup';
+import { ANONYMOUS_RECOVERY_COOKIE, filterDesktopCloudCookies, hasDesktopDeviceSession, LOCAL_RECOVERY_COOKIE } from './desktop-auth-cookies';
 import { getCloudApiBaseUrl } from '@/lib/cloud/url';
 
 export function shouldProxyAuthRequest(): boolean {
@@ -94,7 +95,7 @@ function formatHeadersForLog(headers: Headers): Record<string, string> {
     return result;
 }
 
-export function createAuthProxyHeaders(incoming: Headers, baseUrl: string): Headers {
+export function createAuthProxyHeaders(incoming: Headers, baseUrl: string, pathname?: string): Headers {
     const headers = new Headers(incoming);
 
     headers.delete('host');
@@ -112,12 +113,20 @@ export function createAuthProxyHeaders(incoming: Headers, baseUrl: string): Head
         headers.set('referer', upstreamOrigin + u.pathname + u.search);
     }
 
+    filterDesktopCloudCookies(headers, {
+        omitSession: isAccountSwitch(pathname),
+        recoverLegacy: pathname === '/api/auth/anonymous/recover',
+    });
     const cookieHeader = headers.get('cookie');
     if (cookieHeader) {
         headers.set('cookie', rewriteCookieHeaderForUpstream(cookieHeader));
     }
 
     return headers;
+}
+
+function isAccountSwitch(pathname?: string) {
+    return Boolean(pathname && /^\/api\/(?:auth\/(?:sign-in|sign-up|verify-email)|electron\/auth\/(?:consume|sign-in|start))(?:\/|$)/.test(pathname));
 }
 
 export async function proxyAuthRequest(req: Request): Promise<Response> {
@@ -131,7 +140,7 @@ export async function proxyAuthRequest(req: Request): Promise<Response> {
 
     const incomingUrl = new URL(req.url);
     const targetUrl = new URL(incomingUrl.pathname + incomingUrl.search, baseUrl);
-    const headers = createAuthProxyHeaders(req.headers, baseUrl);
+    const headers = createAuthProxyHeaders(req.headers, baseUrl, incomingUrl.pathname);
 
     headers.delete('host');
     headers.delete('connection');
@@ -151,7 +160,10 @@ export async function proxyAuthRequest(req: Request): Promise<Response> {
         headers,
         body,
         redirect: 'manual',
-        signal: ['/api/auth/sign-in/anonymous', '/api/auth/sign-out'].includes(incomingUrl.pathname) ? AbortSignal.timeout(4000) : req.signal,
+        signal:
+            incomingUrl.pathname === '/api/auth/sign-in/anonymous' || incomingUrl.pathname === '/api/auth/sign-out'
+                ? AbortSignal.any([req.signal, AbortSignal.timeout(4000)])
+                : req.signal,
     });
 
     console.log('[auth-proxy] upstream response', {
@@ -168,6 +180,13 @@ export async function proxyAuthRequest(req: Request): Promise<Response> {
     const isSecureRequest = incomingUrl.protocol === 'https:';
     const setCookies = getSetCookies(upstream.headers)
         .map(cookie => rewriteSetCookie(cookie, isSecureRequest))
+        .filter(cookie => !cookie.startsWith(`${LOCAL_RECOVERY_COOKIE}=`))
+        .filter(
+            cookie =>
+                !cookie.startsWith(`${ANONYMOUS_RECOVERY_COOKIE}=`) ||
+                (upstream.ok && incomingUrl.pathname.startsWith('/api/auth/anonymous/')) ||
+                incomingUrl.pathname === '/api/auth/delete-anonymous-user',
+        )
         .filter(Boolean);
     for (const cookie of setCookies) {
         responseHeaders.append('set-cookie', cookie);
@@ -180,6 +199,14 @@ export async function proxyAuthRequest(req: Request): Promise<Response> {
 
     if (!isSecureRequest && hasSessionCookieFromUpstream) {
         responseHeaders.append('set-cookie', '__Secure-better-auth.session_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax');
+    }
+
+    if (upstream.ok && hasSessionCookieFromUpstream && isAccountSwitch(incomingUrl.pathname) && hasDesktopDeviceSession(req.headers)) {
+        // A pre-upgrade local user may switch accounts before the first session refresh.
+        const { getDesktopGuestSession } = await import('./desktop-guest-session');
+        const { appendDesktopRecoveryForSession } = await import('./anonymous-recovery');
+        const local = await getDesktopGuestSession(req.headers);
+        if (local) await appendDesktopRecoveryForSession(responseHeaders, local, req.url);
     }
 
     if (upstream.ok && incomingUrl.pathname === '/api/auth/sign-out') {

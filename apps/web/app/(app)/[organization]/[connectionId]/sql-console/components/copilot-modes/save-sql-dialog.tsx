@@ -21,7 +21,7 @@ import { executeActionClient } from '@/lib/actions/client';
 import { currentConnectionAtom } from '@/shared/stores/app.store';
 import { useLocale, useTranslations } from 'next-intl';
 import { authClient } from '@/lib/auth-client';
-import { isAnonymousUser } from '@/lib/auth/anonymous-user';
+import { requiresAccountForSavedQueries } from '@/lib/auth/local-user';
 import { AuthLinkSheet } from '@/components/auth/auth-link-sheet';
 import { useRouteConnectionId } from '../../hooks/useRouteConnectionId';
 
@@ -56,7 +56,7 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
     const [authSheetOpen, setAuthSheetOpen] = useState(false);
     const descriptionEditedRef = useRef(false);
     const wasOpenRef = useRef(false);
-    const isAnonymous = isAnonymousUser(session?.user);
+    const requiresSignIn = requiresAccountForSavedQueries(session?.user);
 
     const resolvedDefaultTitle = useMemo(() => {
         const raw = defaultTitle?.trim();
@@ -89,7 +89,7 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
 
     const savedQueryMetadata = useQuery({
         queryKey: ['saved-query-metadata', connectionId, resolvedDefaultTitle, sqlTextForMetadata, locale],
-        enabled: open && addToBusinessKnowledge && !isAnonymous && Boolean(connectionId) && Boolean(sqlTextForMetadata),
+        enabled: open && addToBusinessKnowledge && !requiresSignIn && Boolean(connectionId) && Boolean(sqlTextForMetadata),
         queryFn: async ({ signal }) => {
             const controller = new AbortController();
             const abort = () => controller.abort();
@@ -122,7 +122,7 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
     }, [savedQueryMetadata.data, addToBusinessKnowledge, open]);
 
     useEffect(() => {
-        if (!open || !connectionId || isAnonymous) {
+        if (!open || !connectionId || requiresSignIn) {
             setFolderOptions([]);
             setLoadingFolders(false);
             return;
@@ -162,11 +162,11 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
         return () => {
             cancelled = true;
         };
-    }, [connectionId, isAnonymous, open, t]);
+    }, [connectionId, requiresSignIn, open, t]);
 
     const handleSave = async () => {
         if (saving) return;
-        if (isAnonymous) {
+        if (requiresSignIn) {
             setAuthSheetOpen(true);
             return;
         }
