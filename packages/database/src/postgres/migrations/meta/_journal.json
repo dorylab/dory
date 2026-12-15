@@ -449,6 +449,13 @@
             "when": 1797120000000,
             "tag": "0064_app_connections",
             "breakpoints": true
+        },
+        {
+            "idx": 64,
+            "version": "7",
+            "when": 1797206400000,
+            "tag": "0065_connection_app_views",
+            "breakpoints": true
         }
     ]
 }

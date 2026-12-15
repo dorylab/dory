@@ -1,18 +1,85 @@
 import { randomUUID } from 'node:crypto';
 import { and, count, countDistinct, eq } from 'drizzle-orm';
 import type { PostgresDBClient } from '@dory/shared';
-import type { ViewState } from '@dory/app-protocol';
+import type { ViewState, ConnectionAppView } from '@dory/app-protocol';
 
-import { appConnections, appDirectories, appViewStates, organizations } from '../../schemas';
+import { appConnections, appDirectories, appViewStates, organizations, connectionAppViews as views, connectionAppViewStates as states } from '../../schemas';
 
 type Directory = typeof appDirectories.$inferSelect;
 type Connection = typeof appConnections.$inferSelect;
 type SavedConnection = Omit<Connection, 'id' | 'configVersion'> & { id?: string; configVersion?: number };
 const inOrganization = (organizationId: string, id: string) => and(eq(appConnections.organizationId, organizationId), eq(appConnections.id, id));
 
+type AppScope = { organizationId: string; connectionId: string; appId: string };
+const scoped = (table: typeof views | typeof states, scope: AppScope) =>
+    and(eq(table.organizationId, scope.organizationId), eq(table.connectionId, scope.connectionId), eq(table.appId, scope.appId));
+const publicView = { id: views.id, name: views.name, version: views.version, config: views.config };
 export class PostgresAppsRepository {
     constructor(private readonly db: PostgresDBClient) {}
 
+    listViews(scope: AppScope) {
+        return this.db.select(publicView).from(views).where(scoped(views, scope)).orderBy(views.name);
+    }
+    async view(scope: AppScope, id: string) {
+        const [view] = await this.db
+            .select(publicView)
+            .from(views)
+            .where(and(scoped(views, scope), eq(views.id, id)));
+        return view;
+    }
+    async createView(scope: AppScope, userId: string, input: Pick<ConnectionAppView, 'name' | 'config'>) {
+        const [row] = await this.db
+            .insert(views)
+            .values({ ...scope, id: randomUUID(), name: input.name, config: input.config, version: 1, createdBy: userId })
+            .onConflictDoNothing()
+            .returning(publicView);
+        return row;
+    }
+    async updateView(scope: AppScope, { id, version, name, config }: ConnectionAppView) {
+        const [row] = await this.db
+            .update(views)
+            .set({ version: version + 1, name, config })
+            .where(and(scoped(views, scope), eq(views.id, id), eq(views.version, version)))
+            .returning(publicView);
+        return row;
+    }
+    removeView(scope: AppScope, { id, version }: Pick<ConnectionAppView, 'id' | 'version'>) {
+        return this.db.transaction(async tx => {
+            const [row] = await tx
+                .delete(views)
+                .where(and(scoped(views, scope), eq(views.id, id), eq(views.version, version)))
+                .returning({ id: views.id });
+            if (!row) return false;
+            await tx.delete(states).where(and(scoped(states, scope), eq(states.viewId, id)));
+            return true;
+        });
+    }
+    async viewState(scope: AppScope, userId: string, viewId: string) {
+        const [row] = await this.db
+            .select({ state: states.state })
+            .from(states)
+            .where(and(scoped(states, scope), eq(states.userId, userId), eq(states.viewId, viewId)));
+        return row?.state ?? {};
+    }
+    async saveViewState(scope: AppScope, userId: string, viewId: string, state: ViewState) {
+        await this.db.transaction(async tx => {
+            if (!viewId.startsWith('menu:')) {
+                const [row] = await tx
+                    .select({ id: views.id })
+                    .from(views)
+                    .where(and(scoped(views, scope), eq(views.id, viewId)))
+                    .for('share');
+                if (!row) throw new Error('CONFLICT');
+            }
+            await tx
+                .insert(states)
+                .values({ ...scope, userId, viewId, state })
+                .onConflictDoUpdate({
+                    target: [states.organizationId, states.connectionId, states.appId, states.userId, states.viewId],
+                    set: { state },
+                });
+        });
+    }
     organizations() {
         return this.db.select({ id: organizations.id, name: organizations.name }).from(organizations).orderBy(organizations.name);
     }

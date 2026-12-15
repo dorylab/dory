@@ -969,5 +969,14 @@
     "bps": true,
     "folderMillis": 1797120000000,
     "hash": "6086bc9f65772c3fc7285dbf655a6bd6fc293a252de7ccf4fc53c2587d3ce4d5"
+  },
+  {
+    "sql": [
+      "CREATE TABLE connection_app_views (\n    id text PRIMARY KEY,\n    organization_id text NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,\n    connection_id text NOT NULL REFERENCES connections(id) ON DELETE CASCADE,\n    app_id text NOT NULL,\n    name text NOT NULL,\n    config jsonb NOT NULL,\n    version integer NOT NULL,\n    created_by text REFERENCES \"user\"(id) ON DELETE SET NULL,\n    CONSTRAINT connection_app_views_name UNIQUE(organization_id, connection_id, app_id, name)\n);\n",
+      "\nCREATE TABLE connection_app_view_states (\n    organization_id text NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,\n    connection_id text NOT NULL REFERENCES connections(id) ON DELETE CASCADE,\n    app_id text NOT NULL,\n    user_id text NOT NULL REFERENCES \"user\"(id) ON DELETE CASCADE,\n    view_id text NOT NULL,\n    state jsonb NOT NULL,\n    PRIMARY KEY(organization_id, connection_id, app_id, user_id, view_id)\n);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1797206400000,
+    "hash": "1805605bcb27375f80aa095f8041260a63e940dee38211041a78f3649dfa2b61"
   }
 ]
