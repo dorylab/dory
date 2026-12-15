@@ -1,5 +1,5 @@
 import { isDesktopRuntime } from '@dory/shared/runtime';
-import { includesSources } from '@dory/shared/types/source-scope';
+import { allowsSource } from './apps/permissions';
 import { resolveOrganizationAccess } from '@/lib/server/authz';
 import { X_CONNECTION_ID_KEY } from '@/app/config/app';
 import { ErrorCodes } from '@dory/shared/errors';
@@ -70,7 +70,7 @@ export async function ensureConnection(req: NextRequest, options?: EnsureConnect
 
     if (!isDesktopRuntime()) {
         const access = session?.user?.id && (await resolveOrganizationAccess(organizationId, session.user.id));
-        if (!access || !includesSources(access.sourceScope, [connectionId], options?.level)) {
+        if (!access || !allowsSource(access, connectionId, options?.level)) {
             return { response: NextResponse.json(ResponseUtil.error({ code: ErrorCodes.FORBIDDEN, message: 'Data source access denied.' }), { status: 403 }) };
         }
     }

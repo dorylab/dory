@@ -1,0 +1,13 @@
+# docker compose -f docker-compose.yml -f docker-compose.apps.yml up -d
+services:
+    dory:
+        environment:
+            DORY_APPS_ENABLED: 'true'
+            DORY_APP_DATA_ROOT: /mnt/dory-datasets
+        volumes:
+            - type: bind
+              source: ${DORY_DATASETS_DIR:-./datasets}
+              target: /mnt/dory-datasets
+              read_only: true
+              bind:
+                  create_host_path: false

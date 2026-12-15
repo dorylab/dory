@@ -1,5 +1,6 @@
 // lib/api/with-organization-handler.ts
 import { NextRequest, NextResponse } from 'next/server';
+import { isPlatformAdmin } from '@/lib/server/platform-admin';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { getDBService } from '@dory/database';
 import { ErrorCodes } from '@dory/shared/errors';
@@ -33,27 +34,7 @@ type UserHandlerFn = (ctx: UserHandlerContext) => Promise<Response>;
 type ManagedOrganizationHandlerFn = (ctx: ManagedOrganizationHandlerContext) => Promise<Response>;
 type PlatformAdminHandlerFn = (ctx: UserHandlerContext) => Promise<Response>;
 
-function parseCsvEnv(name: string): string[] {
-    const raw = process.env[name];
-    if (!raw) return [];
-    return raw
-        .split(',')
-        .map(v => v.trim())
-        .filter(Boolean);
-}
-
-function isPlatformAdmin(session: Awaited<ReturnType<typeof getSessionFromRequest>>): boolean {
-    const user = session?.user;
-    if (!user) return false;
-
-    const adminIds = new Set(parseCsvEnv('DORY_PLATFORM_ADMIN_IDS'));
-    const adminEmails = new Set(parseCsvEnv('DORY_PLATFORM_ADMIN_EMAILS').map(email => email.toLowerCase()));
-
-    if (user.id && adminIds.has(user.id)) return true;
-    if (user.email && adminEmails.has(user.email.toLowerCase())) return true;
-
-    return false;
-}
+export { isPlatformAdmin };
 
 async function withHandlerErrorBoundary(handler: () => Promise<Response>) {
     const locale = await getApiLocale();

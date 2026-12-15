@@ -1,12 +1,12 @@
 import { canOpenView, isPluginConnection, type Features, type Manifest } from '@dory/app-protocol';
 
 // Driver sessions must never fall through to the server-backed SQL or management pages.
-export function allowsConnectionPath(path: string, connectionId: string | undefined, desktop: boolean) {
+export function allowsConnectionPath(path: string, connectionId: string | undefined, enabled: boolean) {
     if (!connectionId) return true;
     const [, , id, page, view, extra] = path.split('/');
     if (!isPluginConnection(connectionId)) return page !== 'apps';
-    if (!desktop || id !== connectionId) return false;
-    return page === 'apps' ? Boolean(view && !extra) : page === 'explorer' && !view;
+    if (!enabled || id !== connectionId) return false;
+    return page === 'apps' ? Boolean(view && /^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(view) && !extra) : page === 'explorer' && !view;
 }
 
 // Keep the signed manifest intact. Older driver UIs use the SDK context to decide who owns navigation.

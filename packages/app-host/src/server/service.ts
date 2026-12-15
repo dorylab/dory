@@ -1,0 +1,211 @@
+import { fork } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { appId, type AppProbe, type AppSession, type Manifest } from '@dory/app-protocol';
+import { resolveAsset } from '../assets.js';
+import type { AppHost, Scope } from '../client.js';
+import { AppManager } from '../manager/index.js';
+import type { FetchAsset, Target, Trust } from '../manager/catalog.js';
+import { DriverRuntime } from '../runtime/index.js';
+import type { LaunchDriver } from '../runtime/host.js';
+
+const launch =
+    (bootstrap: string): LaunchDriver =>
+    (root, entry) => {
+        const child = fork(bootstrap, [entry], {
+            cwd: root,
+            env: { LANG: 'en_US.UTF-8' },
+            execArgv: [],
+            serialization: 'advanced',
+            stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+        });
+        return {
+            get pid() {
+                return child.pid;
+            },
+            once: (event, handler) => child.once(event === 'exit' ? 'close' : event, handler),
+            on: (event, handler) => child.on(event, handler),
+            postMessage: request => child.send(request),
+            kill: () => child.kill('SIGKILL'),
+        };
+    };
+
+type Binding = Scope & { connectionId: string; appId: string; fingerprint: string; expires: number; session?: AppSession };
+type Candidate = { actorId: string; probe: AppProbe; root: string; finish: (success: boolean) => void };
+const lifetime = 30 * 60 * 1000;
+const pages = (manifest: Manifest) => [...new Set([manifest.ui.entry, ...manifest.workspace.views.flatMap(v => ('path' in v ? [v.path] : []))])];
+
+export async function createAppService(storage: string, trust: Trust, driverBootstrap: string, fetchAsset: FetchAsset, target: Target = 'server') {
+    const sessions = new Map<string, Binding>();
+    const drivers = new DriverRuntime(id => sessions.delete(id), launch(driverBootstrap));
+    const actors = new Map<string, string>();
+    const failures = new Map<string, string>();
+    const candidates = new Map<string, Candidate>();
+    const manager = new AppManager(storage, {
+        trust,
+        target,
+        fetchAsset,
+        notify: event => {
+            if (event.type === 'settled' && event.error && event.error !== 'CANCELLED') failures.set(event.appId, event.error);
+        },
+        stop: id => drivers.stop(id),
+        async health(root, manifest) {
+            const actorId = actors.get(manifest.id);
+            if (!actorId) throw new Error('APP_HEALTH_FAILED');
+            await drivers.health(root, manifest);
+            // Only the initiating administrator may acknowledge this one-time probe.
+            // Never make the candidate available through manager.get before success.
+            const probe: AppProbe = { token: randomUUID(), appId: manifest.id, version: manifest.version, paths: pages(manifest) };
+            await new Promise<void>((resolve, reject) => {
+                const finish = (success: boolean) => {
+                    clearTimeout(timer);
+                    candidates.delete(manifest.id);
+                    if (success) resolve();
+                    else reject(new Error('APP_HEALTH_FAILED'));
+                };
+                const timer = setTimeout(() => finish(false), 60000);
+                candidates.set(manifest.id, { probe, root: join(root, manifest.ui.root), actorId, finish });
+            });
+        },
+    });
+    await manager.init();
+
+    function active(scope: Scope, id: string) {
+        const binding = sessions.get(id);
+        if (!binding?.session || binding.expires <= Date.now() || binding.userId !== scope.userId || binding.organizationId !== scope.organizationId) {
+            throw new Error('SESSION_CLOSED');
+        }
+        if (manager.get(binding.appId).manifest.version !== binding.session.manifest.version) throw new Error('SESSION_CLOSED');
+        binding.expires = Date.now() + lifetime;
+        return binding.session;
+    }
+    async function close(id: string) {
+        sessions.delete(id);
+        await drivers.close(id).catch(() => {});
+    }
+    const expiry = setInterval(() => {
+        for (const [id, binding] of sessions) if (binding.expires <= Date.now()) void close(id);
+    }, 60000);
+    expiry.unref();
+
+    const api: AppHost = {
+        async list(actorId) {
+            const candidate = actorId ? [...candidates.values()].find(c => c.actorId === actorId) : undefined;
+            return {
+                platform: process.platform,
+                arch: process.arch,
+                installed: manager.list(),
+                jobs: manager.activeJobs(),
+                failures: Object.fromEntries(failures),
+                probe: candidate?.probe,
+            };
+        },
+        catalog: () => manager.catalog(),
+        catalogMedia: () => manager.catalogMedia(),
+        async manage(action, id, actorId) {
+            if (!actorId || !appId.safeParse(id).success) throw new Error('INVALID_REQUEST');
+            if (action === 'cancel') return manager.manage(action, id);
+            if (actors.has(id)) throw new Error('APP_BUSY');
+            actors.set(id, actorId);
+            failures.delete(id);
+            const work = manager.manage(action, id).finally(() => actors.delete(id));
+            if (action === 'install' || action === 'update' || action === 'rollback') {
+                // The admin browser must be free to poll jobs and run the SDK probe.
+                void work.catch(() => {
+                    if (action === 'rollback') failures.set(id, 'APP_HEALTH_FAILED');
+                });
+                return;
+            }
+            await work;
+        },
+        async probe(actorId, token, success) {
+            const candidate = [...candidates.values()].find(c => c.probe.token === token && c.actorId === actorId);
+            if (!candidate || typeof success !== 'boolean') throw new Error('FORBIDDEN');
+            candidate.finish(success);
+        },
+        async asset(id, version, path, actorId) {
+            // Opaque sandbox frames load static scripts without user credentials.
+            // HTML documents always require the corresponding web authorization.
+            const candidate = candidates.get(id);
+            const route = path.endsWith('/') ? path : path + '/';
+            if (candidate?.probe.version === version) {
+                const asset = await resolveAsset(candidate.root, path);
+                if (!asset || (asset.type === 'text/html' && (candidate.actorId !== actorId || !candidate.probe.paths.includes(route)))) return null;
+                return { ...asset, staged: true };
+            }
+            try {
+                const { root, manifest } = manager.get(id);
+                if (manifest.version !== version) return null;
+                const asset = await resolveAsset(join(root, manifest.ui.root), path);
+                if (!asset || (asset.type === 'text/html' && !pages(manifest).includes(route))) return null;
+                return { ...asset, staged: false };
+            } catch {
+                return null;
+            }
+        },
+        async test({ organizationId, appId, directory }) {
+            const target = manager.get(appId);
+            await drivers.test(target.root, target.manifest, directory, organizationId);
+            if (manager.get(appId) !== target) throw new Error('SESSION_CLOSED');
+        },
+        async open({ userId, organizationId, connection, directory, fingerprint }) {
+            const target = manager.get(connection.appId);
+            const { root, manifest, icon } = target;
+            if (manifest.driver?.id !== connection.driverId) throw new Error('DRIVER_INCOMPATIBLE');
+            const sessionId = randomUUID();
+            const binding: Binding = {
+                userId,
+                organizationId,
+                connectionId: connection.id,
+                appId: connection.appId,
+                fingerprint,
+                expires: Date.now() + lifetime,
+            };
+            sessions.set(sessionId, binding);
+            try {
+                const features = await drivers.open(root, manifest, directory, sessionId, organizationId);
+                if (sessions.get(sessionId) !== binding || manager.get(connection.appId) !== target) throw new Error('SESSION_CLOSED');
+                binding.session = { sessionId, connection, manifest, icon, origin: '/dory-app/' + manifest.id + '/' + manifest.version, ...features };
+                return binding.session;
+            } catch (error) {
+                await close(sessionId);
+                throw error;
+            }
+        },
+        async session(scope, id) {
+            return { ...active(scope, id), fingerprint: sessions.get(id)!.fingerprint };
+        },
+        async call(scope, id, requestId, call) {
+            active(scope, id);
+            const result = await drivers.call(id, requestId, call);
+            active(scope, id);
+            return result;
+        },
+        async cancel(scope, id, requestId) {
+            active(scope, id);
+            drivers.cancel(id, requestId);
+        },
+        async close(scope, id) {
+            if (!sessions.has(id)) return;
+            active(scope, id);
+            await close(id);
+        },
+        async revoke(filter) {
+            const matches = [...sessions].filter(
+                ([, b]) =>
+                    (filter.userId === undefined || filter.userId === b.userId) &&
+                    (filter.organizationId === undefined || filter.organizationId === b.organizationId) &&
+                    (filter.appId === undefined || filter.appId === b.appId) &&
+                    (filter.connectionId === undefined || filter.connectionId === b.connectionId),
+            );
+            await Promise.all(matches.map(([id]) => close(id)));
+        },
+    };
+
+    async function stop() {
+        clearInterval(expiry);
+        for (const candidate of candidates.values()) candidate.finish(false);
+        await drivers.stop();
+    }
+    return { api, stop };
+}

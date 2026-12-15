@@ -260,6 +260,7 @@ fi
 # The bootstrap resolves both PGlite engines and their WASM from node_modules.
 mkdir -p "${OUT_WEB_DIR}/dist-scripts"
 cp "${WEB_DIR}/dist-scripts/bootstrap.mjs" "${OUT_WEB_DIR}/dist-scripts/bootstrap.mjs"
+cp -R "${WEB_DIR}/dist-scripts/app-host" "${OUT_WEB_DIR}/dist-scripts/"
 
 if [[ -d "${ROOT_DIR}/node_modules/@duckdb" ]]; then
   echo "Overlaying full DuckDB native packages into standalone output..."

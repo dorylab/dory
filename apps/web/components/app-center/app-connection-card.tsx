@@ -10,7 +10,8 @@ import { useOrganizationPermissions } from '@/app/(app)/[organization]/component
 import { DatabaseTypeIcon } from '@/app/(app)/[organization]/connections/components/database-type-icon';
 import { connectionOpenAtom } from '@/app/(app)/[organization]/connections/states';
 import { DataSourceCard } from '@/components/data-source/data-source-card';
-import { appsBridge, appsKey, useAppError, useOpenAppConnection } from '@/lib/apps/client';
+import { useAppsClient } from '@/lib/apps/transport';
+import { appsKey, useAppError, useOpenAppConnection } from '@/lib/apps/client';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -30,7 +31,8 @@ export function AppConnectionCard({ connection, installed }: { connection: Plugi
     const t = useTranslations('AppCenter');
     const tc = useTranslations('Connections');
     const permissions = useOrganizationPermissions();
-    const canUpdate = installed?.enabled && permissions?.connection.update && permissions.data.read;
+    const canDelete = permissions?.connection.delete && connection.canDelete !== false;
+    const canUpdate = connection.canUpdate !== false && installed?.enabled && permissions?.connection.update && permissions.data.read;
     const open = useOpenAppConnection();
     const setDialog = useSetAtom(connectionOpenAtom);
     const edit = () => setDialog({ appId: connection.appId, connection });
@@ -38,18 +40,23 @@ export function AppConnectionCard({ connection, installed }: { connection: Plugi
     const [confirm, setConfirm] = useState(false);
     const errorLabel = useAppError();
     const client = useQueryClient();
+    const bridge = useAppsClient();
     const remove = useMutation({
-        mutationFn: () => appsBridge().removeConnection(connection.id),
+        mutationFn: () => bridge!.removeConnection(connection.id),
         networkMode: 'always',
         onSuccess: () => client.invalidateQueries({ queryKey: appsKey }),
     });
-    const caption = installed?.enabled ? driverName : t(installed ? 'requiresEnable' : 'requiresApp', { app: connection.appName });
+    const caption = installed?.enabled
+        ? connection.available === false
+            ? t('mountMissing')
+            : driverName
+        : t(installed ? 'requiresEnable' : 'requiresApp', { app: connection.appName });
     return (
         <DataSourceCard data-testid="connection-card" data-connection-id={connection.id}>
             <button
                 type="button"
                 className="grid cursor-pointer grid-cols-[2.25rem_minmax(0,1fr)] items-center gap-x-1 gap-y-1 text-left disabled:cursor-default"
-                disabled={!permissions?.data.read || remove.isPending}
+                disabled={!permissions?.data.read || remove.isPending || (installed?.enabled && connection.available === false)}
                 onClick={() => open(connection, installed)}
             >
                 <Tooltip>
@@ -92,7 +99,7 @@ export function AppConnectionCard({ connection, installed }: { connection: Plugi
                         <TooltipContent>{tc('Edit')}</TooltipContent>
                     </Tooltip>
                 )}
-                {(canUpdate || permissions?.connection.delete) && (
+                {(canUpdate || canDelete) && (
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                             <Button
@@ -112,7 +119,7 @@ export function AppConnectionCard({ connection, installed }: { connection: Plugi
                                     <FolderOpen /> {t('reselect')}
                                 </DropdownMenuItem>
                             )}
-                            {permissions?.connection.delete && (
+                            {canDelete && (
                                 <DropdownMenuItem variant="destructive" onSelect={() => setConfirm(true)}>
                                     <Trash2 /> {t('remove')}
                                 </DropdownMenuItem>
@@ -125,7 +132,7 @@ export function AppConnectionCard({ connection, installed }: { connection: Plugi
                 <AlertDialogContent>
                     <AlertDialogHeader>
                         <AlertDialogTitle>{t('remove')}</AlertDialogTitle>
-                        <AlertDialogDescription>{t('removeHint', { name: connection.name })}</AlertDialogDescription>
+                        <AlertDialogDescription>{t(connection.available !== undefined ? 'serverRemoveHint' : 'removeHint', { name: connection.name })}</AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                         <AlertDialogCancel>{tc('Cancel')}</AlertDialogCancel>

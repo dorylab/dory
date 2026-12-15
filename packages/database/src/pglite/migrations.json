@@ -957,5 +957,17 @@
     "bps": true,
     "folderMillis": 1797033600000,
     "hash": "e0b674ddf1586213d521a32582142dcf8d11fef5cc16389c6be43441a59fe864"
+  },
+  {
+    "sql": [
+      "CREATE TABLE app_directories (\n    handle text PRIMARY KEY,\n    label text NOT NULL,\n    app_id text NOT NULL,\n    organization_id text REFERENCES organizations(id) ON DELETE SET NULL,\n    grant_id text NOT NULL,\n    version integer NOT NULL\n);\n",
+      "\nCREATE TABLE app_connections (\n    id text PRIMARY KEY,\n    organization_id text NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,\n    app_id text NOT NULL,\n    app_name text NOT NULL,\n    driver_id text NOT NULL,\n    name text NOT NULL,\n    environment text,\n    handle text NOT NULL REFERENCES app_directories(handle),\n    grant_id text NOT NULL,\n    config_version integer NOT NULL\n);\n",
+      "\nCREATE INDEX app_connections_org ON app_connections(organization_id);\n",
+      "\nCREATE TABLE app_source_tag_assignments (\n    tag_id text NOT NULL REFERENCES source_access_tags(id) ON DELETE CASCADE,\n    connection_id text NOT NULL REFERENCES app_connections(id) ON DELETE CASCADE,\n    PRIMARY KEY (tag_id, connection_id)\n);\n",
+      "\nCREATE TABLE app_view_states (\n    connection_id text NOT NULL REFERENCES app_connections(id) ON DELETE CASCADE,\n    user_id text NOT NULL REFERENCES \"user\"(id) ON DELETE CASCADE,\n    view_id text NOT NULL,\n    state jsonb NOT NULL,\n    PRIMARY KEY (connection_id, user_id, view_id)\n);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1797120000000,
+    "hash": "6086bc9f65772c3fc7285dbf655a6bd6fc293a252de7ccf4fc53c2587d3ce4d5"
   }
 ]

@@ -10,6 +10,7 @@ import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import type { ConnectionListItem } from '@dory/shared/types/connections';
 import { usePluginSession } from '@/components/app-workspace/session';
+import type { AppPreview } from '@/lib/apps/http';
 import { useApps, useOpenAppConnection } from '@/lib/apps/client';
 import { setActiveOrganization } from '@/lib/organization/api';
 import { currentConnectionAtom } from '@/shared/stores/app.store';
@@ -67,13 +68,33 @@ export function ConnectionSwitcher({ user }: { user: User | null }) {
     }, [connection, organization, requestedIdentity, connectRoute, t]);
 
     const activate = useMutation({
-        mutationFn: async ({ team, source, identityId, page }: { team: DirectoryOrganization; source?: ConnectionListItem; identityId?: string; page?: string }) => {
+        mutationFn: async ({
+            team,
+            source,
+            identityId,
+            page,
+            plugin,
+        }: {
+            plugin?: AppPreview;
+            team: DirectoryOrganization;
+            source?: ConnectionListItem;
+            identityId?: string;
+            page?: string;
+        }) => {
             const root = '/' + encodeURIComponent(team.slug || team.id);
-            const path = source && page ? root + '/' + encodeURIComponent(source.connection.id) + '/' + page : root;
+            const path = plugin
+                ? root + '/' + encodeURIComponent(plugin.id) + '/apps/' + encodeURIComponent(plugin.viewId)
+                : source && page
+                  ? root + '/' + encodeURIComponent(source.connection.id) + '/' + page
+                  : root;
             const destination = identityId ? path + '?identityId=' + encodeURIComponent(identityId) : path;
             if (team.id !== current?.id) {
                 await setActiveOrganization({ organizationId: team.id });
                 window.location.assign(destination);
+            } else if (plugin) {
+                setSwitching(null);
+                setCurrentConnection(null);
+                router.push(destination);
             } else if (source && page) {
                 setSwitching({ connectionId: source.connection.id, startedAt: Date.now() });
                 await connectSource({ payload: source, identityId, navigateToConsole: false, setCurrentImmediately: false });
@@ -143,11 +164,11 @@ export function ConnectionSwitcher({ user }: { user: User | null }) {
             user={user}
             current={current}
             currentSourceId={connectionId}
-            currentSource={connection ? connection.connection.name : null}
+            currentSource={session?.connection.name ?? (connection ? connection.connection.name : null)}
             open={open}
             onOpenChange={setMenuOpen}
             busy={activate.isPending}
-            onChoose={(team, source, identityId, page) => activate.mutate({ team, source, identityId, page })}
+            onChoose={(team, source, identityId, page, plugin) => activate.mutate({ team, source, identityId, page, plugin })}
             onCreateConnection={createConnection}
         />
     );

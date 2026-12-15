@@ -2,25 +2,42 @@ import { and, eq, isNull, or, inArray } from 'drizzle-orm';
 import type { PostgresDBClient } from '@dory/shared';
 import { isBuiltinRole, validCustomGrants, type OrganizationGrants } from '@dory/shared/types/organization';
 import type { SourceDirectory, SourcePolicy } from '@dory/shared/types/source-scope';
-import { connections, organizationMembers, organizationRole, organizations, roleSourcePolicies, sourceAccessTags, sourceTagAssignments } from '../../schemas';
+import { isPluginConnection } from '@dory/app-protocol';
+import {
+    appConnections,
+    appSourceTagAssignments,
+    connections,
+    organizationMembers,
+    organizationRole,
+    organizations,
+    roleSourcePolicies,
+    sourceAccessTags,
+    sourceTagAssignments,
+} from '../../schemas';
 
 type Reader = Pick<PostgresDBClient, 'select'>;
 
 export async function sourceDirectory(db: Reader, organizationId: string): Promise<SourceDirectory> {
-    const [rows, tags] = await Promise.all([
-        db
-            .select({ id: connections.id, name: connections.name, type: connections.type, environment: connections.environment, tagId: sourceAccessTags.id })
-            .from(connections)
-            .leftJoin(sourceTagAssignments, eq(sourceTagAssignments.connectionId, connections.id))
-            .leftJoin(sourceAccessTags, and(eq(sourceAccessTags.id, sourceTagAssignments.tagId), eq(sourceAccessTags.organizationId, organizationId)))
-            .where(and(eq(connections.organizationId, organizationId), isNull(connections.deletedAt)))
-            .orderBy(connections.name),
-        db
-            .select({ id: sourceAccessTags.id, name: sourceAccessTags.name })
-            .from(sourceAccessTags)
-            .where(eq(sourceAccessTags.organizationId, organizationId))
-            .orderBy(sourceAccessTags.name),
-    ]);
+    const rows = await db
+        .select({ id: connections.id, name: connections.name, type: connections.type, environment: connections.environment, tagId: sourceAccessTags.id })
+        .from(connections)
+        .leftJoin(sourceTagAssignments, eq(sourceTagAssignments.connectionId, connections.id))
+        .leftJoin(sourceAccessTags, and(eq(sourceAccessTags.id, sourceTagAssignments.tagId), eq(sourceAccessTags.organizationId, organizationId)))
+        .where(and(eq(connections.organizationId, organizationId), isNull(connections.deletedAt)))
+        .unionAll(
+            db
+                .select({ id: appConnections.id, name: appConnections.name, type: appConnections.driverId, environment: appConnections.environment, tagId: sourceAccessTags.id })
+                .from(appConnections)
+                .leftJoin(appSourceTagAssignments, eq(appSourceTagAssignments.connectionId, appConnections.id))
+                .leftJoin(sourceAccessTags, and(eq(sourceAccessTags.id, appSourceTagAssignments.tagId), eq(sourceAccessTags.organizationId, organizationId)))
+                .where(eq(appConnections.organizationId, organizationId)),
+        )
+        .orderBy(connections.name);
+    const tags = await db
+        .select({ id: sourceAccessTags.id, name: sourceAccessTags.name })
+        .from(sourceAccessTags)
+        .where(eq(sourceAccessTags.organizationId, organizationId))
+        .orderBy(sourceAccessTags.name);
     const sources = new Map<string, SourceDirectory['sources'][number]>();
     for (const { id, name, type, environment, tagId } of rows) {
         const source = sources.get(id) ?? { id, name, type, environment, tagIds: [] };
@@ -107,8 +124,9 @@ export async function changeSourceAccess(db: PostgresDBClient, organizationId: s
                 break;
             case 'assignTags': {
                 if (!sourceIds.has(change.connectionId) || change.tagIds.some(id => !tagIds.has(id))) throw new SourceAccessError('Unknown data source or tag.');
-                await tx.delete(sourceTagAssignments).where(eq(sourceTagAssignments.connectionId, change.connectionId));
-                if (change.tagIds.length) await tx.insert(sourceTagAssignments).values([...new Set(change.tagIds)].map(tagId => ({ tagId, connectionId: change.connectionId })));
+                const assignments = isPluginConnection(change.connectionId) ? appSourceTagAssignments : sourceTagAssignments;
+                await tx.delete(assignments).where(eq(assignments.connectionId, change.connectionId));
+                if (change.tagIds.length) await tx.insert(assignments).values([...new Set(change.tagIds)].map(tagId => ({ tagId, connectionId: change.connectionId })));
                 break;
             }
         }

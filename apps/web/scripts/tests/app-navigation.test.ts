@@ -20,12 +20,12 @@ test('open the installed default page without assuming a SQL route', () => {
     assert.equal(path, '/my%20team/app_123/apps/notes');
     assert.ok(allowsConnectionPath(path, connection.id, true));
     assert.equal(pageCapability(path, connection.id), 'data.read');
-    assert.equal(pageCapability('/team/apps'), 'connection.read');
+    assert.equal(pageCapability('/team/apps'), 'workspace.read');
     assert.equal(pageCapability('/team/db/sql-console', 'db'), 'sql.read');
 });
 
 test('plugin URLs cannot mount server-backed or management pages', () => {
-    for (const route of ['sql-console', 'privileges', 'import', 'chatbot', 'apps', 'apps/notes/extra', 'explorer/database/example']) {
+    for (const route of ['sql-console', 'privileges', 'import', 'chatbot', 'apps', 'apps/notes/extra', 'apps/dory.explorer', 'explorer/database/example']) {
         assert.ok(!allowsConnectionPath('/team/app_123/' + route, 'app_123', true));
     }
     for (const route of ['apps/notes', 'explorer']) {

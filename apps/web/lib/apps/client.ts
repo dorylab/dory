@@ -10,34 +10,35 @@ import { useTranslations } from 'next-intl';
 
 import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
 import { applyJobEvent } from './catalog';
-import { appEntry, type AppSnapshot, type DesktopAppsBridge, type InstalledApp, type PluginConnection } from '@dory/app-protocol';
+import { appEntry, type AppSnapshot, type InstalledApp, type PluginConnection } from '@dory/app-protocol';
 import { isDesktopRuntime } from '@dory/shared/runtime';
+import { useAppsClient, useServerApps } from './transport';
 
-declare global {
-    interface Window {
-        doryApps?: DesktopAppsBridge;
-    }
-}
+export const appsKey = ['apps'] as const;
 
-export function appsBridge(): DesktopAppsBridge {
-    if (!isDesktopRuntime() || typeof window === 'undefined' || !window.doryApps) throw new Error('DRIVER_UNAVAILABLE');
-    return window.doryApps;
-}
-
-export const appsKey = ['desktop-apps'] as const;
-
-export function useApps() {
+export function useApps(poll = false) {
+    const bridge = useAppsClient();
+    const server = useServerApps();
     const access = useCurrentOrganizationAccess();
-    const scope = access.isSuccess && access.data.permissions.workspace.read && access.data.permissions.connection.read ? access.data : undefined;
-    return useQuery({
+    const scope =
+        access.isSuccess && (server?.platformAdmin || (access.data.permissions.workspace.read && (server || access.data.permissions.connection.read))) ? access.data : undefined;
+    const snapshot = useQuery({
         queryKey: [...appsKey, scope?.organizationId, scope?.userId],
-        enabled: Boolean(isDesktopRuntime() && typeof window !== 'undefined' && window.doryApps && scope),
-        queryFn: () => appsBridge().list(),
+        enabled: Boolean(bridge && scope),
+        queryFn: bridge ? () => bridge.list() : skipToken,
+        refetchInterval: server && poll ? query => (query.state.data?.jobs?.length || query.state.data?.probe ? 750 : 15000) : false,
+        refetchIntervalInBackground: true,
         networkMode: 'always',
         // A read started before a navigation can fail the main process pathname check.
         retry: (count, error) => count === 0 && error.message.endsWith('SESSION_CLOSED'),
         staleTime: 30000,
     });
+    // A background refresh normally retains stale data. Never show an old
+    // connection list or administrator controls after losing authorization.
+    if (server && snapshot.isError && ['UNAUTHORIZED', 'FORBIDDEN'].includes(snapshot.error.message)) {
+        return { ...snapshot, data: undefined, denied: true };
+    }
+    return snapshot;
 }
 
 type InstallFailures = Record<string, string | undefined>;
@@ -88,6 +89,9 @@ export function useOpenAppConnection() {
 }
 
 const errorKeys = {
+    CONFLICT: 'conflict',
+    APP_HOST_UNAVAILABLE: 'hostFailed',
+    UNAUTHORIZED: 'denied',
     DRIVER_UNAVAILABLE: 'driverFailed',
     DRIVER_INCOMPATIBLE: 'incompatible',
     DRIVER_CRASHED: 'driverFailed',

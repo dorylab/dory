@@ -1,14 +1,15 @@
 'use client';
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { HOST_API, MAX_MESSAGE, authorizeCall, type AppSession } from '@dory/app-protocol';
+import { MAX_MESSAGE, authorizeCall, type AppSession } from '@dory/app-protocol';
 import { LoaderCircle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useLocale } from 'next-intl';
 import { parseAsString, useQueryState } from 'nuqs';
 import { z } from 'zod';
 
-import { appsBridge } from '@/lib/apps/client';
+import { useAppsClient, useServerApps } from '@/lib/apps/transport';
+import { mountFrame, requestToken } from '@/lib/apps/frame';
 import { workspaceMode } from '@/lib/apps/navigation';
 import { readAppTheme, syncAppTheme } from '@/lib/apps/theme';
 import { restoreViewState, viewTarget, workspaceTable } from '@/lib/apps/workspace';
@@ -26,6 +27,8 @@ export function AppWorkspace(props: Params) {
 
 function PluginPage({ session, organization, viewId }: Params & { session: AppSession }) {
     const locale = useLocale();
+    const transport = useAppsClient();
+    const server = useServerApps();
     const router = useRouter();
     const [ready, setReady] = useState(false);
     const [failed, setFailed] = useState(false);
@@ -52,8 +55,11 @@ function PluginPage({ session, organization, viewId }: Params & { session: AppSe
         if (failed) return;
         const iframe = frame.current;
         const { view } = viewTarget(organization, session, viewId);
-        if (!iframe || !('path' in view)) return;
-        const bridge = appsBridge();
+        if (!iframe || !('path' in view) || !transport || Boolean(server) !== session.origin.startsWith('/dory-app/')) {
+            setFailed(true);
+            return;
+        }
+        const bridge = transport;
         const sid = session.sessionId;
         const deadline = setTimeout(() => setFailed(true), 15000);
         const requests = new Map<string, string>();
@@ -67,10 +73,8 @@ function PluginPage({ session, organization, viewId }: Params & { session: AppSe
             for (const id of requests.values()) void bridge.cancel(sid, id).catch(() => {});
             requests.clear();
         }
-        function connect(event: MessageEvent) {
-            if (event.source !== iframe?.contentWindow || event.origin !== session.origin || event.data?.type !== 'dory:hello' || event.data.hostApi !== HOST_API) return;
+        const off = mountFrame(iframe, session.origin, view.path, port1 => {
             release();
-            const { port1, port2 } = new MessageChannel();
             active.current = port1;
             stopThemeSync = syncAppTheme(port1);
             const current = () => active.current === port1;
@@ -93,7 +97,7 @@ function PluginPage({ session, organization, viewId }: Params & { session: AppSe
                     port1.postMessage({ id, error: 'APP_BUSY' });
                     return;
                 }
-                const token = crypto.randomUUID();
+                const token = requestToken();
                 requests.set(id, token);
                 const valid = () => current() && requests.get(id) === token;
                 try {
@@ -120,7 +124,7 @@ function PluginPage({ session, organization, viewId }: Params & { session: AppSe
                     } else if (method === 'saveViewState') {
                         const next = state.parse(params.state);
                         selectTable(next.table);
-                        writes = writes.catch(() => {}).then(() => bridge.setState(sid, viewId, next));
+                        writes = server ? bridge.setState(sid, viewId, next) : writes.catch(() => {}).then(() => bridge.setState(sid, viewId, next));
                         await writes;
                     } else if (method === 'openView') {
                         const dest = openView.parse(params);
@@ -140,16 +144,13 @@ function PluginPage({ session, organization, viewId }: Params & { session: AppSe
                 }
             }
             port1.onmessage = evt => void handle(evt.data);
-            iframe?.contentWindow?.postMessage({ type: 'dory:connect', hostApi: HOST_API }, session.origin, [port2]);
-        }
-        window.addEventListener('message', connect);
-        iframe.src = session.origin + view.path;
+        });
         return () => {
             clearTimeout(deadline);
-            window.removeEventListener('message', connect);
+            off();
             release();
         };
-    }, [session, attempt, locale, organization, viewId, router, failed]);
+    }, [session, attempt, locale, organization, viewId, router, failed, transport, server]);
     if (failed)
         return (
             <AppFailure
@@ -163,7 +164,13 @@ function PluginPage({ session, organization, viewId }: Params & { session: AppSe
         );
     return (
         <div className="relative h-full min-h-0 flex-1 overflow-hidden">
-            <iframe ref={frame} title={session.manifest.name} className="size-full border-0" sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" />
+            <iframe
+                ref={frame}
+                title={session.manifest.name}
+                className="size-full border-0"
+                sandbox={server ? 'allow-scripts' : 'allow-scripts allow-same-origin'}
+                referrerPolicy="no-referrer"
+            />
             {!ready && (
                 <div className="absolute inset-0 grid place-items-center bg-background">
                     <LoaderCircle role="status" className="size-5 animate-spin text-muted-foreground" />

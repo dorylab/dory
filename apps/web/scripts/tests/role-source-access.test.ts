@@ -29,8 +29,10 @@ test('role scopes respect Team boundaries, match selectors dynamically and revok
               })),
           )
         : migrations;
+    const roleIndex = journal.entries.findIndex(migration => migration.tag === '0063_role_source_access');
+    assert.ok(roleIndex >= 0);
     try {
-        for (const migration of batches.slice(0, -1)) {
+        for (const migration of batches.slice(0, roleIndex)) {
             await exec(migration.sql.join('\n'));
         }
         await exec(`
@@ -41,7 +43,7 @@ test('role scopes respect Team boundaries, match selectors dynamically and revok
                 ('dev','team','Development','sqlite','sqlite','dev',now()), ('prod','team','Production','sqlite','sqlite','prod',now()),
                 ('other','team','Unlabelled','sqlite','sqlite','prod',now());
         `);
-        for (const statement of batches.at(-1)!.sql) await exec(statement);
+        for (const migration of batches.slice(roleIndex)) for (const statement of migration.sql) await exec(statement);
         const repo = new PostgresOrganizationsRepository();
         await repo.init(repoClient as unknown as PostgresDBClient);
         assert.equal((await repo.resolveAccess('team', 'analyst'))?.sourceScope, null);

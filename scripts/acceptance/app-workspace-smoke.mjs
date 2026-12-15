@@ -34,7 +34,7 @@ function contents(root) {
     return hash.digest('hex');
 }
 const studio = path.resolve(dir);
-const latestVersion = '0.1.8';
+const latestVersion = '0.2.0';
 const id = 'com.dory.app.test.' + randomUUID();
 const scheme = 'dory-test-' + randomUUID();
 const out = path.resolve('.tmp', 'workspace-test');
@@ -78,10 +78,7 @@ async function feed(version, mode, revision, { legacyGrid = false, exerciseRetry
         const mediaUrl = new URL('catalog-media.json', catalogUrl).href;
         Object.assign(responses, signedIndex(mediaUrl, revision, [{ id: entry.id, sha256: entry.sha256, icon, screenshots }]));
     }
-    const file = path.join(
-        root,
-        readdirSync(root).find(file => file.endsWith('.doryapp')),
-    );
+    const file = path.join(root, path.basename(new URL(entry.url).pathname));
     await app.evaluate(
         ({ app, protocol, dialog }, { responses, images, file, url, directory, exerciseRetry }) => {
             const fs = process.getBuiltinModule('node:fs');
@@ -173,6 +170,7 @@ const menu = ['Datasets', 'Versions', 'Explorer'];
 const connectionForm = () => page.getByTestId('connection-dialog');
 const connectionName = () => connectionForm().getByPlaceholder('Give your data source a friendly name');
 const driverType = () => connectionForm().getByLabel('Type');
+const installedCheck = card => card.getByRole('img', { name: 'Installed', exact: true });
 async function checkStudioLogo(container) {
     const icon = container.locator('img[alt="LanceDB"]');
     await expect(icon).toBeVisible();
@@ -257,10 +255,9 @@ async function checkDriverSelection(connection, appId) {
     await form.getByRole('button', { name: 'Back' }).click();
     await checkStudioForm(original);
     await showPicker();
-    await form
-        .getByTestId('app-' + appId)
-        .getByRole('button', { name: 'New Connection' })
-        .click();
+    await expect(installedCheck(form.getByTestId('app-' + appId))).toBeVisible();
+    await form.getByTestId('app-details-' + appId).click();
+    await form.getByTestId('app-detail').getByRole('button', { name: 'New Connection', exact: true }).click();
     await checkStudioForm(original);
     await expect(connectionName()).toHaveValue('Sample catalog');
     await original.dispose();
@@ -403,8 +400,9 @@ async function installFromStore({ id, version }) {
     await expect(installing).toContainText(/installing/i);
     await expect(installing).not.toContainText('100%');
     await page.screenshot({ path: path.join(out, 'catalog-installing.png'), animations: 'disabled' });
-    const create = card.getByRole('button', { name: 'New Connection', exact: true });
-    await create.waitFor({ timeout: 50000 });
+    await expect(installedCheck(card)).toBeVisible({ timeout: 50000 });
+    await expect(card.getByText('Installed', { exact: true })).toHaveCount(0);
+    await expect(card.getByRole('button', { name: 'New Connection' })).toHaveCount(0);
     await expect(progress).toHaveCount(0);
     const installed = page.getByRole('tab', { name: 'Installed', exact: true });
     await installed.click();
@@ -413,7 +411,9 @@ async function installFromStore({ id, version }) {
     await back();
     await expect(installed).toHaveAttribute('aria-selected', 'true');
     assert.equal(new URL(page.url()).searchParams.get('tab'), 'installed');
-    await create.click();
+    await expect(installedCheck(card)).toBeVisible();
+    await open();
+    await detail.getByRole('button', { name: 'New Connection', exact: true }).click();
     console.log('App Center grid, legacy screenshot, signed media, preview navigation, installation across reload and tab restoration passed');
 }
 
@@ -740,12 +740,15 @@ async function run() {
     await feed(latestVersion, 'composed', 5);
     await page.reload();
     const card = page.getByTestId('app-' + entry.id);
-    await card.getByRole('button', { name: 'Update · v' + latestVersion }).click();
+    const update = card.getByRole('button', { name: 'Update · v' + latestVersion });
+    await expect(update).toBeVisible({ timeout: 30000 });
+    await expect(installedCheck(card)).toHaveCount(0);
+    await update.click();
     const confirm = page.getByRole('alertdialog');
     await confirm.getByText('商品图库', { exact: true }).waitFor();
     await confirm.getByRole('button', { name: 'Update', exact: true }).click();
     await expect.poll(active, { timeout: 50000 }).toBe(latestVersion);
-    await card.getByRole('button', { name: 'New Connection' }).waitFor();
+    await installedCheck(card).waitFor();
     assert.equal((await listApps()).installed[0].manifest.workspace.mode, 'composed');
     assert.deepEqual((await listApps()).connections, [connection]);
     await checkDriverSelection(connection, entry.id);
@@ -799,7 +802,8 @@ async function run() {
     assert.equal(await active(), latestVersion);
     await manage('disable');
     assert.equal((await listApps()).installed[0].enabled, false);
-    await expect(card.getByRole('button', { name: 'New Connection' })).toHaveCount(0);
+    await expect(card.getByText('Disabled', { exact: true })).toBeVisible();
+    await expect(installedCheck(card)).toHaveCount(0);
     await manage('enable');
     await manage('uninstall');
     assert.equal((await listApps()).installed.length, 0);
@@ -823,7 +827,9 @@ async function run() {
     await openAppCenter(root);
     const local = page.getByTestId('app-' + entry.id);
     await checkStudioLogo(local);
-    await local.getByRole('button', { name: 'New Connection', exact: true }).click();
+    await expect(installedCheck(local)).toBeVisible();
+    await local.getByRole('button', { name: 'More actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'New Connection', exact: true }).click();
     await checkStudioForm();
     await closeForm();
     await page.goto(new URL(new URL(target).pathname, page.url()).href);

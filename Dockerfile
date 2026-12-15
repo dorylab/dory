@@ -18,6 +18,7 @@ COPY apps/electron/package.json ./apps/electron/
 COPY apps/admin/package.json ./apps/admin/
 COPY packages/actions/package.json ./packages/actions/
 COPY packages/analysis/package.json ./packages/analysis/
+COPY packages/app-host/package.json ./packages/app-host/
 COPY packages/app-protocol/package.json ./packages/app-protocol/
 COPY packages/app-sdk/package.json ./packages/app-sdk/
 COPY packages/artifacts/package.json ./packages/artifacts/
@@ -46,7 +47,9 @@ RUN yarn install --immutable
 COPY . .
 
 # Build application and bootstrap script
-RUN yarn run build \
+ARG DORY_APP_CATALOG_PUBLIC_KEY
+ARG DORY_APP_CATALOG_URL
+RUN NODE_OPTIONS=--max-old-space-size=4096 yarn run build \
  && rm -f apps/web/.next/standalone/.env apps/web/.next/standalone/.env.local \
  && rm -rf \
     apps/web/.next/standalone/apps/web/__registry__ \
@@ -82,11 +85,14 @@ ENV NODE_ENV=production \
     PORT=3000 \
     DORY_RUNTIME=docker \
     NEXT_PUBLIC_DORY_RUNTIME=docker \
+    DORY_APPS_STORAGE_DIR=/app/localdata/apps \
     POSTGRES_MIGRATIONS_DIR=/app/postgres-migrations
 
 # tzdata
 RUN apt-get update && apt-get install -y --no-install-recommends tzdata ca-certificates \
  && rm -rf /var/lib/apt/lists/*
+
+RUN mkdir -p /app/localdata/apps && chown -R node:node /app/localdata
 
 # Use built-in node user for security
 USER node
@@ -95,6 +101,7 @@ WORKDIR /app
 
 COPY --from=installer --chown=node:node /app/apps/web/.next/standalone ./
 COPY --from=installer --chown=node:node /app/apps/web/public ./apps/web/public
+COPY --from=installer --chown=node:node /app/apps/web/dist-scripts/app-host ./apps/web/dist-scripts/app-host
 COPY --from=installer --chown=node:node /app/apps/web/dist-scripts/bootstrap.mjs ./dist-scripts/bootstrap.mjs
 COPY --from=installer --chown=node:node /app/apps/web/.next/static ./apps/web/.next/static
 COPY --from=installer --chown=node:node /app/packages/database/src/postgres/migrations ./postgres-migrations

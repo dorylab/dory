@@ -134,6 +134,13 @@ jobs:
             org.opencontainers.image.created=${{ github.event.release.published_at || github.event.head_commit.timestamp || github.run_id }}
             org.opencontainers.image.revision=${{ steps.git.outputs.full_sha }}
 
+      - name: Prepare app catalog public key
+        id: catalog
+        env:
+          PUBLIC_KEY: ${{ vars.DORY_APP_CATALOG_PUBLIC_KEY }}
+        run: |
+          node -e "console.log('pem=' + (process.env.PUBLIC_KEY || '').trim().replace(/\r?\n/g, '\\\\n'))" >> "$GITHUB_OUTPUT"
+
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
@@ -145,6 +152,8 @@ jobs:
           cache-from: type=registry,ref=${{ env.IMAGE_NAME }}:buildcache
           cache-to: type=registry,ref=${{ env.IMAGE_NAME }}:buildcache,mode=max
           build-args: |
+            DORY_APP_CATALOG_PUBLIC_KEY=${{ steps.catalog.outputs.pem }}
+            DORY_APP_CATALOG_URL=${{ vars.DORY_APP_CATALOG_URL }}
             VERSION=${{ steps.git.outputs.full_sha }}
             BUILD_DATE=${{ github.event.release.published_at || github.event.head_commit.timestamp || github.run_id }}
             GIT_COMMIT=${{ steps.git.outputs.full_sha }}
