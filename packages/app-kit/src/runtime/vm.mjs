@@ -2,7 +2,7 @@ import variant from '@jitl/quickjs-singlefile-cjs-release-sync';
 import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core';
 
 // Only JSON values cross the guest boundary. No Node objects or functions are exposed.
-export async function evaluateGuest(code, dispatch, timeout = 30000) {
+export async function evaluateGuest(code, dispatch, timeout = 30000, measure) {
     const wasm = await newQuickJSWASMModuleFromVariant(variant.default ?? variant);
     const runtime = wasm.newRuntime();
     const deadline = Date.now() + timeout;
@@ -60,7 +60,17 @@ export async function evaluateGuest(code, dispatch, timeout = 30000) {
             if (Buffer.byteLength(json) > 4 * 1024 * 1024 + 2048) throw Error('MESSAGE_TOO_LARGE');
             const item = JSON.parse(json);
             if (item.failed) throw Error('BACKEND_EXECUTION');
-            if (item.done) return item.value;
+            if (item.done) {
+                if (measure) {
+                    const handle = runtime.computeMemoryUsage();
+                    try {
+                        measure(vm.dump(handle).memory_used_size);
+                    } finally {
+                        handle.dispose();
+                    }
+                }
+                return item.value;
+            }
             if (!Number.isSafeInteger(item.id) || typeof item.method !== 'string' || !Array.isArray(item.args)) throw Error('INVALID_REQUEST');
             const value = await dispatch(item.method, item.args);
             const response = JSON.stringify({ value });
