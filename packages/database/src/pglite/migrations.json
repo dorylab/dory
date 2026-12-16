@@ -978,5 +978,33 @@
     "bps": true,
     "folderMillis": 1797206400000,
     "hash": "bf30453decf7aa1e8151248e46dba4c891710a144706bd122c308ac480e05e54"
+  },
+  {
+    "sql": [
+      "CREATE TABLE app_backend_documents (\n    organization_id text NOT NULL,\n    app_id text NOT NULL,\n    connection_id text NOT NULL,\n    user_id text NOT NULL,\n    key text NOT NULL,\n    document jsonb NOT NULL,\n    bytes integer NOT NULL,\n    version integer NOT NULL,\n    expires_at timestamptz,\n    PRIMARY KEY (organization_id, app_id, connection_id, user_id, key)\n);\n",
+      "\nCREATE TABLE app_backend_bindings (\n    organization_id text NOT NULL,\n    app_id text NOT NULL,\n    owner text NOT NULL,\n    service text NOT NULL,\n    id text PRIMARY KEY,\n    origin text NOT NULL,\n    private_addresses jsonb NOT NULL,\n    policy text NOT NULL,\n    credential text,\n    CONSTRAINT app_backend_service UNIQUE (organization_id, app_id, owner, service)\n);\n",
+      "\nCREATE TABLE app_backend_grants (\n    binding_id text NOT NULL REFERENCES app_backend_bindings(id) ON DELETE CASCADE,\n    connection_id text NOT NULL,\n    user_id text NOT NULL,\n    PRIMARY KEY (binding_id, connection_id, user_id)\n);\n",
+      "\nCREATE TABLE app_backend_audit (\n    organization_id text NOT NULL,\n    app_id text NOT NULL,\n    connection_id text NOT NULL,\n    user_id text NOT NULL,\n    id text PRIMARY KEY,\n    request_id text NOT NULL,\n    method text NOT NULL,\n    code text NOT NULL,\n    target text,\n    duration_ms integer NOT NULL,\n    bytes integer NOT NULL,\n    created_at timestamptz NOT NULL DEFAULT now()\n);\n",
+      "\nCREATE INDEX app_backend_activity ON app_backend_audit(organization_id, app_id, connection_id, user_id, created_at);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1797292800000,
+    "hash": "97a0cbb59e804e09292a5157fd30d085581b1cfeb76509f08af6c2bf22fd22d3"
+  },
+  {
+    "sql": [
+      "ALTER TABLE app_backend_grants ADD COLUMN grant_id uuid NOT NULL DEFAULT gen_random_uuid();\n"
+    ],
+    "bps": true,
+    "folderMillis": 1797379200000,
+    "hash": "790dcd53298295d0ce06d405cef9c20d7e5b92c014f6f6fb5cad5ad37dbf0513"
+  },
+  {
+    "sql": [
+      "CREATE TABLE app_backend_policy (\n    organization_id text NOT NULL,\n    app_id text NOT NULL,\n    revision uuid NOT NULL DEFAULT gen_random_uuid(),\n    enabled boolean NOT NULL,\n    approved jsonb NOT NULL,\n    PRIMARY KEY (organization_id, app_id)\n);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1797379201000,
+    "hash": "7dfc48add1f799c0631e077dda3e5f4ae182cd55a8f568542a8e8d9c927c6a0e"
   }
 ]
