@@ -192,7 +192,11 @@ try {
     await expect(link).toHaveCount(0);
     console.log('Installed and opened Studio alongside Discover from one signed catalog');
     await store();
-    await card.getByRole('button', { name: 'Open', exact: true }).click();
+    await expect(card.getByRole('img', { name: 'Installed', exact: true })).toBeVisible();
+    await expect(card).not.toContainText('Connection App');
+    await expect(card.getByRole('button', { name: 'Open', exact: true })).toHaveCount(0);
+    await card.getByTestId('app-details-dory.discover').click();
+    await page.getByTestId('app-detail').getByRole('button', { name: 'Open', exact: true }).click();
     const selector = page.getByRole('dialog', { name: 'Open Discover' });
     await selector.getByRole('combobox', { name: 'Connection' }).click();
     await expect(page.getByRole('option', { name: /Gallery/ })).toHaveCount(0);

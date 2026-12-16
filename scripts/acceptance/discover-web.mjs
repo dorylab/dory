@@ -141,7 +141,11 @@ export async function exercise({ appId, page, owner, member, request, apps, auth
 
     const path = '/' + org.slug + '/' + id + '/apps/' + appId + '/discover';
     await page.reload();
-    await card.getByRole('button', { name: 'Open', exact: true }).click();
+    await expect(card.getByRole('img', { name: 'Installed', exact: true })).toBeVisible();
+    await expect(card).not.toContainText('Connection App');
+    await expect(card.getByRole('button', { name: 'Open', exact: true })).toHaveCount(0);
+    await card.getByTestId('app-details-' + appId).click();
+    await page.getByTestId('app-detail').getByRole('button', { name: 'Open', exact: true }).click();
     const selector = page.getByRole('dialog', { name: 'Open Discover' });
     await selector.getByRole('combobox', { name: 'Connection' }).click();
     await expect(page.getByRole('option', { name: /Plain MySQL|Product gallery/ })).toHaveCount(0);

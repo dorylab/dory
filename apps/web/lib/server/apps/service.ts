@@ -9,7 +9,7 @@ import {
     type PluginConnection,
     type SaveConnection,
 } from '@getdory/app-protocol';
-import type { AppHost, Scope } from '@dory/app-host/client';
+import type { AppHost, Scope, ImportActor } from '@dory/app-host/client';
 import type { DBService } from '@dory/database';
 
 import type { OrganizationAccess } from '../authz/types';
@@ -32,6 +32,11 @@ export type AppContext = {
 
 function requireAccess(condition: unknown, code = 'FORBIDDEN'): asserts condition {
     if (!condition) throw new Error(code);
+}
+
+export function importActor(ctx: AppContext): ImportActor {
+    requireAccess(ctx.admin);
+    return { ...ctx.scope, loginId: createHash('sha256').update(ctx.loginId).digest('hex') };
 }
 
 export async function permissions(ctx: AppContext, organizationId = ctx.scope.organizationId) {
@@ -100,6 +105,7 @@ async function snapshot(ctx: AppContext, rights: Rights): Promise<AppSnapshot> {
         },
         ...(admin
             ? {
+                  nativeTrust: apps.nativeTrust,
                   failures: apps.failures,
                   probe: apps.probe,
                   impact: Object.fromEntries(impact.map(({ appId, ...counts }) => [appId, counts])),
@@ -275,6 +281,23 @@ export async function handleAppRequest(ctx: AppContext, input: AppRequest): Prom
         case 'probe':
             requireAccess(admin);
             return host.probe(userId, input.token, input.success);
+        case 'startImport':
+            return host.startImport(input.kind, importActor(ctx));
+        case 'prepareImport':
+            return host.prepareImport(input.token, importActor(ctx));
+        case 'approveImport':
+            return host.approveImport(input.token, input.nativeApproved, importActor(ctx));
+        case 'cancelImport':
+            return host.cancelImport(input.token, importActor(ctx));
+        case 'setNativeTrust': {
+            requireAccess(admin);
+            const snapshot = input.enabled ? null : await host.list();
+            await host.setNativeTrust(input.enabled);
+            for (const app of snapshot?.installed ?? []) {
+                if (app.source === 'local' && app.manifest.type === 'datasource') abortCalls(app.manifest.id);
+            }
+            return;
+        }
         case 'testConnection':
             requireAccess(rights.bind);
             await testDirectory(ctx, input.appId, input.handle);
@@ -296,7 +319,7 @@ export async function handleAppRequest(ctx: AppContext, input: AppRequest): Prom
         }
         default:
             requireAccess(admin);
-            await host.manage(input.action, input.appId, userId);
+            await host.manage(input.action, input.appId, userId, input.action === 'rollback' ? input.nativeApproved : undefined);
             if (input.action === 'uninstall' || input.action === 'disable') abortCalls(input.appId);
             if (input.action === 'uninstall') await db.backend.uninstall(input.appId);
             return;

@@ -9,16 +9,28 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious, type CarouselApi } from '@/registry/new-york-v4/ui/carousel';
 import { Dialog, DialogContent, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 
+const carouselArrow = 'shadow-sm dark:bg-card dark:hover:bg-accent dark:disabled:text-muted-foreground dark:disabled:opacity-90';
+const previewArrow = 'size-8 shrink-0 rounded-full text-muted-foreground hover:text-foreground sm:size-10';
+
 export function AppScreenshots({ name, images }: { name: string; images: string[] }) {
     const t = useTranslations('AppCenter');
     const [api, setApi] = useState<CarouselApi>();
     const [index, setIndex] = useState<number | null>(null);
     const [failed, setFailed] = useState<string[]>([]);
     const trigger = useRef<HTMLButtonElement | null>(null);
+    const title = useRef<HTMLHeadingElement>(null);
     const available = images.filter(url => !failed.includes(url));
     const current = Math.min(index ?? 0, available.length - 1);
     const multiple = available.length > 1;
     const label = (i: number) => t('preview', { name }) + ' · ' + (i + 1) + ' / ' + available.length;
+
+    function move(step: -1 | 1) {
+        const next = current + step;
+        if (next < 0 || next >= available.length) return;
+        // Keep arrow keys working when the focused button becomes disabled.
+        if (next === 0 || next === available.length - 1) title.current?.focus({ preventScroll: true });
+        setIndex(next);
+    }
 
     useEffect(() => {
         if (!api || !multiple) return;
@@ -51,17 +63,9 @@ export function AppScreenshots({ name, images }: { name: string; images: string[
         );
 
     return (
-        <section className="@container min-w-0">
+        <section className="@container min-w-0 space-y-3">
+            <h2 className="text-lg font-semibold">{t('screenshots')}</h2>
             <Carousel setApi={setApi} opts={{ align: 'start' }} aria-label={t('screenshots')} data-testid="app-screenshots">
-                <div className="mb-3 flex items-center justify-between gap-2">
-                    <h2 className="text-lg font-semibold">{t('screenshots')}</h2>
-                    {multiple && (
-                        <div className="flex gap-2">
-                            <CarouselPrevious aria-label={t('previousImage')} className="static translate-y-0" />
-                            <CarouselNext aria-label={t('nextImage')} className="static translate-y-0" />
-                        </div>
-                    )}
-                </div>
                 <CarouselContent className="items-start touch-pan-y">
                     {available.map((url, i) => (
                         <CarouselItem key={url} className={multiple ? 'basis-[90%] @2xl:basis-[49%] @3xl:basis-[43%] @6xl:basis-[40%]' : 'max-w-2xl'}>
@@ -89,6 +93,12 @@ export function AppScreenshots({ name, images }: { name: string; images: string[
                         </CarouselItem>
                     ))}
                 </CarouselContent>
+                {multiple && (
+                    <>
+                        <CarouselPrevious aria-label={t('previousImage')} className={`-left-3 ${carouselArrow}`} />
+                        <CarouselNext aria-label={t('nextImage')} className={`-right-3 ${carouselArrow}`} />
+                    </>
+                )}
             </Carousel>
             <Dialog
                 open={index !== null}
@@ -102,6 +112,10 @@ export function AppScreenshots({ name, images }: { name: string; images: string[
                     data-testid="app-preview"
                     data-index={current}
                     className="block max-h-[94dvh] overflow-hidden p-0 sm:max-w-[min(94vw,1400px)]"
+                    onOpenAutoFocus={event => {
+                        event.preventDefault();
+                        title.current?.focus();
+                    }}
                     onCloseAutoFocus={event => {
                         event.preventDefault();
                         trigger.current?.focus({ preventScroll: true });
@@ -109,43 +123,57 @@ export function AppScreenshots({ name, images }: { name: string; images: string[
                     onKeyDown={event => {
                         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
                             event.preventDefault();
-                            setIndex(Math.min(available.length - 1, Math.max(0, current + (event.key === 'ArrowRight' ? 1 : -1))));
+                            move(event.key === 'ArrowRight' ? 1 : -1);
                         }
                     }}
                 >
-                    <div className="flex h-14 items-center justify-between gap-3 border-b pr-14 pl-5">
-                        <DialogTitle className="truncate text-base">{name}</DialogTitle>
-                        <div className="flex items-center gap-3">
-                            {multiple && (
-                                <Button variant="ghost" size="icon-sm" aria-label={t('previousImage')} disabled={!current} onClick={() => setIndex(current - 1)}>
-                                    <ChevronLeft />
-                                </Button>
-                            )}
+                    <div className="flex h-12 items-center justify-between gap-3 border-b pr-14 pl-5">
+                        <DialogTitle ref={title} tabIndex={-1} className="truncate text-base outline-none">
+                            {name}
+                        </DialogTitle>
+                        {multiple && (
                             <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums" aria-live="polite">
                                 {current + 1} / {available.length}
                             </span>
-                            {multiple && (
-                                <Button
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    aria-label={t('nextImage')}
-                                    disabled={current === available.length - 1}
-                                    onClick={() => setIndex(current + 1)}
-                                >
-                                    <ChevronRight />
-                                </Button>
-                            )}
-                        </div>
+                        )}
                     </div>
-                    <Image
-                        src={available[current]}
-                        alt={label(current)}
-                        referrerPolicy="no-referrer"
-                        unoptimized
-                        width={1240}
-                        height={780}
-                        className="block max-h-[calc(94dvh-3.5rem)] w-full object-contain"
-                    />
+                    <div className={multiple ? 'flex items-center gap-1 px-1 sm:gap-3 sm:px-4' : undefined}>
+                        {multiple && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="icon"
+                                className={previewArrow}
+                                aria-label={t('previousImage')}
+                                disabled={current === 0}
+                                onClick={() => move(-1)}
+                            >
+                                <ChevronLeft className="size-5" />
+                            </Button>
+                        )}
+                        <Image
+                            src={available[current]}
+                            alt={label(current)}
+                            referrerPolicy="no-referrer"
+                            unoptimized
+                            width={1240}
+                            height={780}
+                            className="block max-h-[calc(94dvh-3rem-2px)] w-full min-w-0 object-contain"
+                        />
+                        {multiple && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="icon"
+                                className={previewArrow}
+                                aria-label={t('nextImage')}
+                                disabled={current === available.length - 1}
+                                onClick={() => move(1)}
+                            >
+                                <ChevronRight className="size-5" />
+                            </Button>
+                        )}
+                    </div>
                 </DialogContent>
             </Dialog>
         </section>

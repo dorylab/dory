@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, realpath, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +20,7 @@ import migrations from '../../../../packages/database/src/pglite/migrations.json
 import { discoverDirectories, resolveDirectory } from '../../lib/server/apps/directory';
 import { isSameOrigin, requests } from '../../lib/server/apps/requests';
 import { handleAppRequest, type AppContext } from '../../lib/server/apps/service';
+import { handleAppUpload } from '../../lib/server/apps/imports';
 import { isPlatformAdmin } from '../../lib/server/platform-admin';
 
 const appId = 'dory.sample';
@@ -71,6 +73,11 @@ test('only verified email or explicit ID permits platform management and app rou
         assert.equal(isSameOrigin(request('null')), false);
         assert.equal(isSameOrigin(request('https://dory.example', 'cross-site')), false);
         assert.equal(requests.connections.safeParse({ action: 'testConnection', appId, handle: '../../etc' }).success, false);
+        assert.equal(requests.imports.safeParse({ action: 'startImport', kind: 'folder', path: '/home/app' }).success, false);
+        assert.equal(requests.imports.safeParse({ action: 'approveImport', token: randomUUID() }).success, false);
+        assert.equal(requests.imports.safeParse({ action: 'setNativeTrust', enabled: 'true' }).success, false);
+        assert.equal(requests.manage.safeParse({ action: 'rollback', appId, nativeApproved: true }).success, true);
+        assert.equal(requests.manage.safeParse({ action: 'install', appId, nativeApproved: true }).success, false);
         assert.equal(requests.sessions.safeParse({ action: 'open', id: 'app_1', organizationId: 'other' }).success, false);
         assert.equal(requests.state.safeParse({ action: 'setState', sessionId: '1', viewId: 'items', state: { data: 'x'.repeat(65536) } }).success, false);
     } finally {
@@ -151,6 +158,12 @@ test('server connections follow source permissions, isolate view state and revok
                 return ['items'];
             },
             manage: unexpected,
+            startImport: unexpected,
+            importChunk: unexpected,
+            prepareImport: unexpected,
+            approveImport: unexpected,
+            cancelImport: unexpected,
+            setNativeTrust: unexpected,
             probe: unexpected,
             catalog: unexpected,
             catalogMedia: unexpected,
@@ -162,6 +175,59 @@ test('server connections follow source permissions, isolate view state and revok
         const member = { ...owner, scope: { ...owner.scope, userId: 'member' } };
         const list = (ctx: AppContext) => handleAppRequest(ctx, { action: 'list' }) as Promise<AppSnapshot>;
         await assert.rejects(handleAppRequest(owner, { action: 'install', appId }), /FORBIDDEN/);
+        const token = randomUUID();
+        for (const actor of [owner, member]) {
+            await assert.rejects(handleAppRequest(actor, { action: 'startImport', kind: 'folder' }), /FORBIDDEN/);
+            await assert.rejects(handleAppRequest(actor, { action: 'prepareImport', token }), /FORBIDDEN/);
+            await assert.rejects(handleAppRequest(actor, { action: 'approveImport', token, nativeApproved: true }), /FORBIDDEN/);
+            await assert.rejects(handleAppRequest(actor, { action: 'cancelImport', token }), /FORBIDDEN/);
+            await assert.rejects(handleAppRequest(actor, { action: 'setNativeTrust', enabled: true }), /FORBIDDEN/);
+            await assert.rejects(handleAppUpload(actor, Buffer.alloc(0)), /FORBIDDEN/);
+        }
+        const importScope = { ...admin.scope, loginId: createHash('sha256').update(admin.loginId).digest('hex') };
+        const writesReceived: string[] = [];
+        const uploading: AppContext = {
+            ...admin,
+            host: {
+                ...host,
+                async startImport(kind, actor) {
+                    assert.equal(kind, 'folder');
+                    assert.deepEqual(actor, importScope);
+                    return token;
+                },
+                async importChunk(id, path, offset, bytes, actor) {
+                    assert.equal(id, token);
+                    assert.deepEqual(actor, importScope);
+                    writesReceived.push([path, offset, Buffer.from(bytes).toString()].join(':'));
+                },
+                async approveImport(id, nativeApproved, actor) {
+                    assert.equal(id, token);
+                    assert.equal(nativeApproved, true);
+                    assert.deepEqual(actor, importScope);
+                },
+            },
+        };
+        assert.equal(await handleAppRequest(uploading, { action: 'startImport', kind: 'folder' }), token);
+        const packet = (path: string, payload: string) =>
+            Buffer.from(
+                JSON.stringify({
+                    token,
+                    parts: [
+                        { path: 'dory.manifest.json', offset: 0, bytes: 2 },
+                        { path, offset: 0, bytes: 1 },
+                    ],
+                }) +
+                    '\n' +
+                    payload,
+            );
+        for (const path of ['frontend/out/../secret', '/tmp/index.html', 'driver/.env', 'src/index.js']) {
+            await assert.rejects(handleAppUpload(uploading, packet(path, '{}!')), /INVALID_REQUEST/);
+        }
+        await assert.rejects(handleAppUpload(uploading, packet('frontend/out/index.html', '{}')), /INVALID_REQUEST/);
+        assert.equal(writesReceived.length, 0);
+        await handleAppUpload(uploading, packet('frontend/out/index.html', '{}!'));
+        assert.deepEqual(writesReceived, ['dory.manifest.json:0:{}', 'frontend/out/index.html:0:!']);
+        await handleAppRequest(uploading, { action: 'approveImport', token, nativeApproved: true });
         await assert.rejects(handleAppRequest(owner, { action: 'admin' }), /FORBIDDEN/);
         const { directories } = (await handleAppRequest(admin, { action: 'admin' })) as DirectoryOverview;
         const { handle } = directories[0];

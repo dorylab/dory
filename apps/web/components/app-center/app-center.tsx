@@ -18,10 +18,11 @@ import { Tabs, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
 import type { AppAction } from '@getdory/app-protocol';
 import { DataDirectories } from './directories';
 import { AppCard } from './app-card';
+import { LocalInstall } from './local-install';
 
 type Filter = 'all' | 'installed' | 'directories' | 'development';
 type Selection = { selected: string | null; select: (id: string | null) => void; onPick?: (appId: string) => void };
-type Request = { id: string; action: AppAction };
+type Request = { id: string; action: AppAction; nativeApproved?: boolean };
 
 export function AppCenter() {
     const [filter, setFilter] = useQueryState('tab', parseAsStringLiteral(['all', 'installed', 'directories', 'development'] as const).withDefault('all'));
@@ -80,7 +81,7 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
     const mutationKey = ['app-action', ...scope];
     const management = useMutation({
         mutationKey,
-        mutationFn: ({ action, id }: Request) => bridge!.manage(action, id),
+        mutationFn: ({ action, id, nativeApproved }: Request) => bridge!.manage(action, id, nativeApproved),
         networkMode: 'always',
         onSuccess: () => client.invalidateQueries({ queryKey: appsKey }),
     });
@@ -121,16 +122,16 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
         const request = latest.get(item.id);
         return (
             <AppCard
-                key={item.id}
+                key={JSON.stringify([...scope, item.id])}
                 item={item}
                 apps={snapshot}
                 onPick={onPick}
                 showDetails={selected ? undefined : () => select(item.id)}
                 pending={request?.pending ? request.request.action : undefined}
                 error={request?.error ?? snapshot.failures?.[item.id] ?? failures?.[item.id]}
-                run={action =>
+                run={(action, nativeApproved) =>
                     management.mutate(
-                        { id: item.id, action },
+                        { id: item.id, action, nativeApproved },
                         {
                             onSuccess: () => {
                                 if (
@@ -187,10 +188,13 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
                                 </TabsList>
                             </Tabs>
                             {!development && !directories && (
-                                <Button type="button" variant="ghost" size="sm" disabled={refreshing} onClick={retry}>
-                                    {refreshing ? <DelayedLoader variant="inline" /> : <RotateCw />}
-                                    {failure ? t('retry') : t('refresh')}
-                                </Button>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {!onPick && snapshot?.capabilities?.canManageApps && <LocalInstall key={JSON.stringify(scope)} apps={snapshot} />}
+                                    <Button type="button" variant="ghost" size="sm" disabled={refreshing} onClick={retry}>
+                                        {refreshing ? <DelayedLoader variant="inline" /> : <RotateCw />}
+                                        {failure ? t('retry') : t('refresh')}
+                                    </Button>
+                                </div>
                             )}
                         </div>
                     </>

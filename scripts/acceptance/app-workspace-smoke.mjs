@@ -349,6 +349,8 @@ async function installFromStore({ id, version }) {
     const card = grid.getByTestId('app-' + id);
     const detail = page.getByTestId('app-detail');
     const preview = page.getByTestId('app-preview');
+    const previousImage = preview.getByRole('button', { name: 'Previous screenshot' });
+    const nextImage = preview.getByRole('button', { name: 'Next screenshot' });
     const shots = detail.getByTestId('app-screenshots');
     const progress = page.getByTestId('app-progress-' + id);
     const open = async () => {
@@ -379,17 +381,30 @@ async function installFromStore({ id, version }) {
         .getByTestId('app-screenshot-0')
         .locator('img')
         .evaluate(image => image.decode());
+    await shots.getByTestId('app-screenshot-0').click();
+    await expect(preview).toBeVisible();
+    await expect(previousImage).toHaveCount(0);
+    await expect(nextImage).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(preview).toBeHidden();
     await back();
 
     await feed(version, 2, { exerciseRetry: true });
     await page.reload();
     await checkStudioLogo(card);
+    await expect(card).not.toContainText('Data Source App');
     await expect(grid.getByTestId(/^app-details-/)).toHaveCount(1);
     await expect(grid.locator('img[src^="https://"]')).toHaveCount(0);
     assert.ok(await card.evaluate(node => node.clientWidth < node.parentElement.clientWidth / 2), 'A lone app should not expand to fill the grid');
     await page.screenshot({ path: path.join(out, 'catalog.png'), animations: 'disabled' });
     await open();
     await checkStudioLogo(detail);
+    const permissions = detail.getByRole('button', { name: 'Permissions and capabilities', exact: true });
+    await expect(permissions).toHaveAttribute('aria-expanded', 'false');
+    await permissions.click();
+    await expect(detail.getByText('Driver capabilities', { exact: true })).toBeVisible();
+    await permissions.click();
+    await expect(permissions).toHaveAttribute('aria-expanded', 'false');
     await expect(detail.getByRole('button', { name: 'Install', exact: true })).toHaveText('Install');
     await expect(shots.getByTestId(/^app-screenshot-/)).toHaveCount(4);
     const first = shots.getByTestId('app-screenshot-0');
@@ -409,6 +424,17 @@ async function installFromStore({ id, version }) {
     await expect(previous).toBeDisabled();
     await first.click();
     await expect(preview).toHaveAttribute('data-index', '0');
+    await expect(previousImage).toBeDisabled();
+    await nextImage.hover();
+    const [left, image, right] = await Promise.all([previousImage, preview.locator('img'), nextImage].map(locator => locator.boundingBox()));
+    assert.ok(left.x + left.width <= image.x && right.x >= image.x + image.width, 'Preview controls should flank the image');
+    for (const button of [left, right]) {
+        assert.ok(Math.abs(button.y + button.height / 2 - (image.y + image.height / 2)) < 2, 'Preview controls should be vertically centered');
+    }
+    await nextImage.click();
+    await expect(preview).toHaveAttribute('data-index', '1');
+    await previousImage.click();
+    await expect(preview).toHaveAttribute('data-index', '0');
     await page.keyboard.press('ArrowRight');
     await expect(preview).toHaveAttribute('data-index', '1');
     await preview.locator('img').evaluate(image => image.decode());
@@ -417,6 +443,7 @@ async function installFromStore({ id, version }) {
     await expect(preview).toHaveAttribute('data-index', '0');
     await page.keyboard.press('Escape');
     await expect(preview).toBeHidden();
+    await expect(first).toBeFocused();
     await back();
 
     const install = card.getByRole('button', { name: 'Install', exact: true });

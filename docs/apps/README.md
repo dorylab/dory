@@ -2,6 +2,8 @@
 
 [English](guide/en/index.md) · [简体中文](guide/zh/index.md) · [日本語](guide/ja/index.md) · [Español](guide/es/index.md)
 
+**Install a private app** · [English](local-install/en.md) · [简体中文](local-install/zh.md) · [日本語](local-install/ja.md) · [Español](local-install/es.md)
+
 ## Maintaining public developer guides
 
 Edit all four Markdown files under `guide/<locale>` together. The file stem is also the offline CLI topic ID. Keep the first paragraph as the page description. The first prompt and installation code blocks in `agent.md` and the first shell block in `quickstart.md` supply the App Center copy buttons.
@@ -17,6 +19,8 @@ Desktop installs locally on macOS arm64. Self-hosted Web and Docker share one in
 Upgrade Dory, the signed catalog and both apps together. Only packages and catalog entries declaring `apiVersion: 1` and their application type are supported in this release. Use a fresh test profile for development.
 
 ## Try an app
+
+For an unpublished `local.*` app, choose **Install from local files**. You can select a project with a completed `.dory/build`, a built folder, or a matching `.doryapp` package. See [private app installation](local-install/en.md) for native driver approval and manual updates.
 
 1. Open **App Center** above **Settings**. Select an app card to review its publisher, release notes, screenshots and platform, or use **Install** directly on the card. Check the requested permissions and any native code notice first. Download progress changes to **Verifying**, **Installing** and **Finishing**. You can browse other apps during installation.
 2. A checkmark on the card shows that the app is installed. For a connection app, choose **Open** and select a compatible connection. For a data source, open its details and choose **New Connection**, or select the installed driver under **Type** in **Create Data Source**. Both show the driver’s fields in the same dialog. Pick an existing local directory on Desktop or a database assigned to your organization on Web, then choose **Test** and **Create**.

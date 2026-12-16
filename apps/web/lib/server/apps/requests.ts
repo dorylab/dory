@@ -11,13 +11,22 @@ const sessionId = token;
 const requestId = token;
 const viewId = token;
 const organizationId = token;
+const importToken = z.uuid();
 
 export const requests = {
     snapshot: z.strictObject({ action: z.literal('list') }),
     catalog: z.strictObject({ action: z.enum(['catalog', 'catalogMedia']) }),
     manage: z.discriminatedUnion('action', [
-        z.strictObject({ action: z.enum(['install', 'update', 'rollback', 'disable', 'enable', 'uninstall', 'cancel']), appId }),
+        z.strictObject({ action: z.enum(['install', 'update', 'disable', 'enable', 'uninstall', 'cancel']), appId }),
+        z.strictObject({ action: z.literal('rollback'), appId, nativeApproved: z.boolean().optional() }),
         z.strictObject({ action: z.literal('probe'), token, success: z.boolean() }),
+    ]),
+    imports: z.discriminatedUnion('action', [
+        z.strictObject({ action: z.literal('startImport'), kind: z.enum(['archive', 'folder']) }),
+        z.strictObject({ action: z.literal('prepareImport'), token: importToken }),
+        z.strictObject({ action: z.literal('approveImport'), token: importToken, nativeApproved: z.boolean() }),
+        z.strictObject({ action: z.literal('cancelImport'), token: importToken }),
+        z.strictObject({ action: z.literal('setNativeTrust'), enabled: z.boolean() }),
     ]),
     connections: z.discriminatedUnion('action', [
         z.strictObject({ action: z.literal('testConnection'), appId, handle }),

@@ -19,6 +19,11 @@ declare const BUILD_CATALOG: Trust;
 // a mounted file, process arguments, or the driver's environment.
 const token = randomUUID();
 const managerErrors = new Set([
+    'NATIVE_TRUST_REQUIRED',
+    'IMPORT_EXPIRED',
+    'LOCAL_BUILD_REQUIRED',
+    'LOCAL_ID_REQUIRED',
+    'NEWER_VERSION_REQUIRED',
     'APP_BUSY',
     'APP_DISABLED',
     'APP_MISSING',

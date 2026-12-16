@@ -115,6 +115,12 @@ const errorKeys = {
     APP_INSTALL_TIMEOUT: 'installTimeout',
     APP_INSTALL_FAILED: 'installFailed',
     APP_HEALTH_FAILED: 'healthFailed',
+    LOCAL_BUILD_REQUIRED: 'localBuildRequired',
+    LOCAL_ID_REQUIRED: 'localIdRequired',
+    LOCAL_APP_MISMATCH: 'localMismatch',
+    NATIVE_TRUST_REQUIRED: 'nativeTrustRequired',
+    NEWER_VERSION_REQUIRED: 'newerVersionRequired',
+    IMPORT_EXPIRED: 'importExpired',
 } as const;
 
 export function useAppError() {

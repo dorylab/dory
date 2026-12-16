@@ -246,7 +246,23 @@ export interface AppDriver {
     open(config: { directory: string }, signal: AbortSignal): MaybeAsync<DriverConnection>;
 }
 
-export type InstalledApp = { activationId?: string; manifest: Manifest; icon?: string; enabled: boolean; lastGoodVersion?: string };
+export type AppInstallSource = 'catalog' | 'local';
+export function validBuildPath(path: string) {
+    const parts = path.split('/');
+    return (
+        path.length <= 1024 &&
+        parts.length <= 48 &&
+        !/[\\:]/.test(path) &&
+        !Array.from(path).some(char => char.charCodeAt(0) < 32) &&
+        !parts.some(part => !part || part.startsWith('.') || part.toLowerCase().endsWith('.asar')) &&
+        !/\.(?:map|pem|pfx|p12|key|[mc]?tsx?|jsx)$/i.test(path) &&
+        /^(?:dory\.manifest\.json|frontend\/out\/.+|driver\/(?:index\.cjs|node_modules\/.+)|backend\/(?:index\.js|contract\.json)|assets\/.+)$/.test(path)
+    );
+}
+
+export type LocalImportKind = 'archive' | 'folder';
+export type LocalCandidate = { token: string; manifest: Manifest; icon?: string; contentSha256: string };
+export type InstalledApp = { source?: AppInstallSource; activationId?: string; manifest: Manifest; icon?: string; enabled: boolean; lastGoodVersion?: string };
 export type PluginConnection = {
     id: string;
     appId: string;
@@ -278,6 +294,7 @@ export type AppCenterCapabilities = {
 };
 export type AppProbe = { apiVersion: typeof APP_API_VERSION; token: string; appId: string; version: string; paths: string[] };
 export type AppSnapshot = {
+    nativeTrust?: boolean;
     capabilities?: AppCenterCapabilities;
     probe?: AppProbe;
     failures?: Record<string, string>;
@@ -332,7 +349,11 @@ export interface AppsClient {
     list(): Promise<AppSnapshot>;
     catalog(): Promise<CatalogEntry[]>;
     catalogMedia(): Promise<CatalogMedia[]>;
-    manage(action: AppAction, appId: string): Promise<void>;
+    manage(action: AppAction, appId: string, nativeApproved?: boolean): Promise<void>;
+    pickImport?(kind: LocalImportKind): Promise<LocalCandidate | null>;
+    approveImport?(token: string, nativeApproved: boolean): Promise<void>;
+    cancelImport?(token: string): Promise<void>;
+    setNativeTrust?(enabled: boolean): Promise<void>;
     chooseDirectory(): Promise<DirectorySelection | null>;
     testConnection(appId: string, handle: string): Promise<void>;
     saveConnection(input: SaveConnection): Promise<PluginConnection>;

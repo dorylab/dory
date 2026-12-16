@@ -57,16 +57,20 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
             if (event.type === 'settled' && event.error && event.error !== 'CANCELLED') failures.set(event.appId, event.error);
         },
         stop: id => {
+            if (id) candidates.get(id)?.finish(false);
+            for (const [sid, binding] of sessions) if (!id || binding.appId === id) invalidate(sid);
             for (const [controller, call] of calls) if (!id || call.app === id) controller.abort();
             if (id) activations.delete(id);
             else activations.clear();
             return drivers.stop(id);
         },
-        async health(root, manifest) {
+        async health(root, manifest, check) {
             const actorId = actors.get(manifest.id);
             if (!actorId) throw new Error('APP_HEALTH_FAILED');
             await backendHealth(root, manifest);
+            check();
             await drivers.health(root, manifest);
+            check();
             // Only the initiating administrator may acknowledge this one-time probe.
             // Never make the candidate available through manager.get before success.
             const probe: AppProbe = { token: randomUUID(), appId: manifest.id, version: manifest.version, paths: pages(manifest), apiVersion: manifest.apiVersion };
@@ -108,6 +112,7 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
             return {
                 platform: process.platform,
                 arch: process.arch,
+                nativeTrust: manager.nativeTrust,
                 installed: manager.list().map(app => {
                     if (!app.enabled) return app;
                     const id = app.manifest.id;
@@ -121,17 +126,43 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
         },
         catalog: () => manager.catalog(),
         catalogMedia: () => manager.catalogMedia(),
-        async manage(action, id, actorId) {
+        startImport: (kind, actor) => manager.imports.start(kind, actor),
+        importChunk: (token, name, offset, bytes, actor) => manager.imports.chunk(token, name, offset, bytes, actor),
+        prepareImport: (token, actor) => manager.review(manager.imports.prepare(token, actor), actor),
+        cancelImport: (token, actor) => manager.imports.cancel(token, actor),
+        setNativeTrust: enabled => manager.setNativeTrust(enabled),
+        async approveImport(token, nativeApproved, actor) {
+            const { id } = manager.imports.candidate(token, actor).manifest;
+            if (actors.has(id)) throw new Error('APP_BUSY');
+            // Approval checks are synchronous. Health checks run as a job so
+            // the initiating browser can inspect the pending app in a sandbox.
+            const work = manager.approveImport(token, nativeApproved, actor);
+            actors.set(id, actor.userId);
+            failures.delete(id);
+            void work
+                .catch(() => {
+                    if (!failures.has(id)) failures.set(id, 'APP_INSTALL_FAILED');
+                })
+                .finally(() => actors.delete(id));
+        },
+        async manage(action, id, actorId, nativeApproved) {
             if (!actorId || !appId.safeParse(id).success) throw new Error('INVALID_REQUEST');
             if (action === 'cancel') return manager.manage(action, id);
             if (actors.has(id)) throw new Error('APP_BUSY');
+            if (
+                action === 'rollback' &&
+                manager.list().some(app => app.manifest.id === id && app.source === 'local' && app.manifest.type === 'datasource') &&
+                (!manager.nativeTrust || nativeApproved !== true)
+            )
+                throw new Error('NATIVE_TRUST_REQUIRED');
+            if ((action === 'install' || action === 'update') && id.startsWith('local.')) throw new Error('INVALID_REQUEST');
             actors.set(id, actorId);
             failures.delete(id);
-            const work = manager.manage(action, id).finally(() => actors.delete(id));
+            const work = manager.manage(action, id, nativeApproved).finally(() => actors.delete(id));
             if (action === 'install' || action === 'update' || action === 'rollback') {
                 // The admin browser must be free to poll jobs and run the SDK probe.
                 void work.catch(() => {
-                    if (action === 'rollback') failures.set(id, 'APP_HEALTH_FAILED');
+                    if (!failures.has(id)) failures.set(id, 'APP_INSTALL_FAILED');
                 });
                 return;
             }

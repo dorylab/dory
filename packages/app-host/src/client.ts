@@ -4,9 +4,10 @@ export { dataOperation } from '@dory/app-host/backend-data';
 import { tunnel, type BackendTunnel } from '@dory/app-host/backend-wire';
 import { connect, type Socket } from 'node:net';
 import { deserialize, serialize } from 'node:v8';
-import type { AppAction, AppSession, AppSnapshot, CatalogEntry, CatalogMedia, DriverCall, PluginConnection } from '@getdory/app-protocol';
+import type { AppAction, AppSession, AppSnapshot, CatalogEntry, CatalogMedia, DriverCall, LocalCandidate, LocalImportKind, PluginConnection } from '@getdory/app-protocol';
 
 export type Scope = { userId: string; organizationId: string };
+export type ImportActor = Scope & { loginId: string };
 export type SessionFilter = Partial<Scope> & { connectionId?: string; appId?: string };
 export type OpenRequest = Scope & { connection: PluginConnection; directory: string; fingerprint: string; sqlRead: boolean; page?: string };
 export type ServerSession = AppSession & { fingerprint: string; page?: string };
@@ -15,7 +16,13 @@ export interface AppHost {
     list(actorId?: string): Promise<Omit<AppSnapshot, 'connections'>>;
     catalog(): Promise<CatalogEntry[]>;
     catalogMedia(): Promise<CatalogMedia[]>;
-    manage(action: AppAction, appId: string, actorId: string): Promise<void>;
+    manage(action: AppAction, appId: string, actorId: string, nativeApproved?: boolean): Promise<void>;
+    startImport(kind: LocalImportKind, actor: ImportActor): Promise<string>;
+    importChunk(token: string, path: string, offset: number, bytes: Uint8Array, actor: ImportActor): Promise<void>;
+    prepareImport(token: string, actor: ImportActor): Promise<LocalCandidate>;
+    approveImport(token: string, nativeApproved: boolean, actor: ImportActor): Promise<void>;
+    cancelImport(token: string, actor: ImportActor): Promise<void>;
+    setNativeTrust(enabled: boolean): Promise<void>;
     probe(actorId: string, token: string, success: boolean): Promise<void>;
     asset(appId: string, version: string, path: string, actorId?: string): Promise<{ path: string; type: string; staged: boolean } | null>;
     test(input: { organizationId: string; appId: string; directory: string }): Promise<void>;
@@ -71,6 +78,12 @@ export function connectHost(path: string, token: string): AppHost {
         catalog: rpc('catalog'),
         catalogMedia: rpc('catalogMedia'),
         manage: rpc('manage'),
+        startImport: rpc('startImport'),
+        importChunk: rpc('importChunk'),
+        prepareImport: rpc('prepareImport'),
+        approveImport: rpc('approveImport'),
+        cancelImport: rpc('cancelImport'),
+        setNativeTrust: rpc('setNativeTrust'),
         probe: rpc('probe'),
         asset: rpc('asset'),
         test: rpc('test'),

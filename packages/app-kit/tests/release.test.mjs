@@ -55,6 +55,7 @@ test('package creates platform-specific static archives with reproducible checks
         const html = await readFile(join(dir, 'frontend/out/index.html'), 'utf8');
         assert.equal(html.includes('/dory-app/local.test/1.2.3/'), item.platform === 'linux');
         assert.equal(JSON.parse(await readFile(join(dir, 'dory.manifest.json'))).version, '1.2.3');
+        assert.deepEqual(JSON.parse(await readFile(join(dir, 'assets/dory-target.json'))), { platform: item.platform, arch: 'any' });
     }
     assert.equal(manifest.version, '1.0.0');
 });

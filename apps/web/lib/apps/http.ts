@@ -1,9 +1,11 @@
-import type { AppsClient, AppEvent, DirectoryAssignment, DirectoryOverview, DirectorySelection } from '@getdory/app-protocol';
+import type { AppsClient, AppEvent, DirectoryAssignment, DirectoryOverview, DirectorySelection, LocalCandidate, LocalImportKind } from '@getdory/app-protocol';
+import { importFiles, uploadBatches } from './import-upload';
 
 export type AppPreview = { id: string; name: string; driverId: string; viewId: string; icon?: string };
 
 export interface ServerAppsClient extends AppsClient {
     readonly platformAdmin: boolean;
+    uploadImport(kind: LocalImportKind, files: File[], signal: AbortSignal, onProgress: (percent: number) => void): Promise<LocalCandidate>;
     preview(organizationId: string): Promise<AppPreview[]>;
     directories(appId: string): Promise<DirectorySelection[]>;
     overview(): Promise<DirectoryOverview>;
@@ -17,13 +19,14 @@ export function serverAppsClient(organizationId: string, userId: string, platfor
     const writes = new Map<string, Promise<void>>();
     const inflight = new Map<string, AbortController>();
     const events = new Set<(event: AppEvent) => void>();
-    async function post<T>(resource: string, action: string, params: object = {}): Promise<T> {
+    async function post<T>(resource: string, action: string | Blob, params: object = {}, signal?: AbortSignal): Promise<T> {
         const response = await fetch('/api/apps' + resource, {
             method: 'POST',
-            headers: { 'content-type': 'application/json', 'x-dory-organization-id': organizationId, 'x-dory-user-id': userId },
+            headers: { 'content-type': typeof action === 'string' ? 'application/json' : action.type, 'x-dory-organization-id': organizationId, 'x-dory-user-id': userId },
             credentials: 'same-origin',
             redirect: 'error',
-            body: JSON.stringify({ action, ...params }),
+            signal,
+            body: typeof action === 'string' ? JSON.stringify({ action, ...params }) : action,
         });
         const envelope = await response.json();
         if (!response.ok || envelope.error) {
@@ -91,7 +94,33 @@ export function serverAppsClient(organizationId: string, userId: string, platfor
         list: () => post('', 'list'),
         catalog: () => post('/catalog', 'catalog'),
         catalogMedia: () => post('/catalog', 'catalogMedia'),
-        manage: (action, appId) => post('/manage', action, { appId }),
+        manage: (action, appId, nativeApproved) => post('/manage', action, { appId, nativeApproved }),
+        async uploadImport(kind, files, signal, onProgress) {
+            if (!platformAdmin) throw Error('FORBIDDEN');
+            signal.throwIfAborted();
+            const entries = importFiles(kind, files);
+            const total = entries.reduce((sum, entry) => sum + entry.file.size, 0);
+            const token = await post<string>('/imports', 'startImport', { kind });
+            try {
+                let sent = 0;
+                for (const { body, size } of uploadBatches(token, entries)) {
+                    signal.throwIfAborted();
+                    await post('/imports', body, {}, signal);
+                    sent += size;
+                    onProgress(total ? Math.floor((100 * sent) / total) : 100);
+                }
+                signal.throwIfAborted();
+                const candidate = await post<LocalCandidate>('/imports', 'prepareImport', { token }, signal);
+                signal.throwIfAborted();
+                return candidate;
+            } catch (err) {
+                await post('/imports', 'cancelImport', { token }).catch(() => {});
+                throw err;
+            }
+        },
+        approveImport: (token, nativeApproved) => post('/imports', 'approveImport', { token, nativeApproved }),
+        cancelImport: token => post('/imports', 'cancelImport', { token }),
+        setNativeTrust: enabled => post('/imports', 'setNativeTrust', { enabled }),
         probe: (token, success) => post('/manage', 'probe', { token, success }),
         preview: organizationId => post('/connections', 'preview', { organizationId }),
         directories: appId => post('/directories', 'list', { appId }),
