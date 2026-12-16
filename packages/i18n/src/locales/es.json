@@ -2,7 +2,7 @@
     "GuestAi": {
         "title": "¿Usar la IA en la nube de Dory como invitado?",
         "description": "Tus preguntas, SQL, esquemas de tablas y fragmentos de resultados pueden enviarse a la nube de Dory y a su proveedor de IA. Si aceptas, las funciones automáticas como los títulos SQL también podrán enviarlos. Puedes desactivarlo en el menú de invitado.",
-        "trial": "La prueba incluye 50.000 tokens diarios entre entrada y salida. Se renueva a las 00:00 UTC.",
+        "trial": "La prueba incluye 500.000 tokens diarios entre entrada y salida. Se renueva a las 00:00 UTC.",
         "allow": "Permitir y continuar",
         "cancel": "Cancelar",
         "revoke": "Desactivar la IA en la nube de Dory",

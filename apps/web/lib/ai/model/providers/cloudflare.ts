@@ -74,7 +74,7 @@ export function createCloudflareGatewayProvider(options: CloudflareGatewayOption
         gateway,
         apiKey: token,
     });
-    const unified = createUnified({ transformRequestBody: normalizeGatewayBody });
+    const unified = createUnified({ includeUsage: true, transformRequestBody: normalizeGatewayBody });
     // Let AI Gateway supply upstream credentials and retain the configured gateway's billing and logs.
     const openai = createGatewayOpenAI({ baseURL: 'https://api.openai.com/v1' });
 

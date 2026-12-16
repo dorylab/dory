@@ -25,6 +25,8 @@ process.env.DORY_RUNTIME = 'web';
 process.env.BETTER_AUTH_SECRET = randomUUID();
 process.env.BETTER_AUTH_URL = 'http://localhost:3000';
 process.env.DORY_GUEST_AI_ENABLED = 'true';
+// Keep the quota edge cases below on a small, explicitly configured budget.
+process.env.DORY_GUEST_AI_DAILY_TOKENS = '50000';
 process.env.DORY_GUEST_AI_TRUSTED_IP_HEADER = 'x-verified-ip';
 process.env.DORY_AI_PROVIDER = 'openai-compatible';
 process.env.DORY_AI_MODEL = 'guest-fixture';
@@ -57,6 +59,17 @@ function request(installation?: string, token?: string, method = 'POST') {
     if (token) headers.set('x-dory-guest-token', token);
     return new NextRequest('http://localhost:3000/api/ai/guest/session', { method, headers });
 }
+
+test('the default guest budget accommodates multi-step Work and retains rate and concurrency limits', () => {
+    assert.deepEqual(guestLimits({ NODE_ENV: 'test' }), {
+        dailyTokens: 500_000,
+        requestsPerMinute: 10,
+        concurrency: 2,
+        networkDailyTokens: 1_000_000,
+        networkRequestsPerMinute: 100,
+    });
+    assert.equal(guestLimits().dailyTokens, 50_000);
+});
 
 test('guest credentials cannot activate trials on desktop, headless, docker or self-hosted default', async () => {
     const req = request(randomUUID(), 'a'.repeat(43));

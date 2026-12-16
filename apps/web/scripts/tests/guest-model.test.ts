@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4StreamPart } from '@ai-sdk/provider';
+import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4GenerateResult, LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { createGuestModel, guestCallOptions, isGuestModel } from '../../lib/ai/guest-model';
 import type { GuestTrial } from '../../lib/ai/guest-trial';
 
@@ -9,8 +9,12 @@ const finish = {
     usage: { inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 20, text: 20, reasoning: 0 } },
 } as const;
 const prompt: LanguageModelV4CallOptions['prompt'] = [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }];
+const missingUsage = {
+    inputTokens: { total: undefined, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: undefined, text: undefined, reasoning: undefined },
+};
 
-function fixture(upstream?: ReadableStream<LanguageModelV4StreamPart>) {
+function fixture(upstream?: ReadableStream<LanguageModelV4StreamPart>, generated?: Pick<LanguageModelV4GenerateResult, 'usage' | 'content'>) {
     const calls: LanguageModelV4CallOptions[] = [];
     const settled: unknown[] = [];
     const trial: GuestTrial = {
@@ -32,7 +36,7 @@ function fixture(upstream?: ReadableStream<LanguageModelV4StreamPart>) {
         supportedUrls: {},
         async doGenerate(options) {
             calls.push(options);
-            return { ...finish, content: [], warnings: [], response: { headers: { internal: 'untrusted' } } };
+            return { ...finish, content: [], ...generated, warnings: [], response: { headers: { internal: 'untrusted' } } };
         },
         async doStream(options) {
             calls.push(options);
@@ -73,6 +77,57 @@ test('stream ignores raw provider data and settles exact usage once', async () =
     assert.equal((await reader.read()).value?.type, 'finish');
     assert.ok((await reader.read()).done);
     assert.deepEqual(settled, [{ inputTokens: 10, outputTokens: 20 }]);
+});
+
+test('stream without usage estimates visible output once, including interleaved tool arguments and reasoning', async () => {
+    const { model, settled } = fixture(
+        new ReadableStream({
+            start(controller) {
+                controller.enqueue({ type: 'text-delta', id: 'id', delta: '好' });
+                controller.enqueue({ type: 'reasoning-delta', id: 'r', delta: 'abc' });
+                controller.enqueue({ type: 'tool-input-start', id: 'a', toolName: 'list' });
+                controller.enqueue({ type: 'tool-input-delta', id: 'a', delta: '{}' });
+                controller.enqueue({ type: 'tool-call', toolCallId: 'b', toolName: 'scan', input: '{}' });
+                controller.enqueue({ type: 'tool-call', toolCallId: 'a', toolName: 'list', input: '{}' });
+                controller.enqueue({ type: 'finish', finishReason: finish.finishReason, usage: missingUsage });
+                controller.close();
+            },
+        }),
+    );
+    const reader = (await model.doStream({ prompt })).stream.getReader();
+    while (!(await reader.read()).done) {
+        // Drain the stream through the normal finish and EOF paths.
+    }
+    assert.deepEqual(settled, [{ inputTokens: undefined, outputTokens: 6 }]);
+});
+
+test('generation keeps known input counts and bounds missing output estimates by the reservation', async () => {
+    const usage = { ...missingUsage, inputTokens: finish.usage.inputTokens };
+    const short = fixture(undefined, {
+        usage,
+        content: [
+            { type: 'text', text: 'abc' },
+            { type: 'reasoning', text: '好' },
+            { type: 'tool-call', toolCallId: 'a', toolName: 'list', input: '{}' },
+        ],
+    });
+    await short.model.doGenerate({ prompt });
+    assert.deepEqual(short.settled, [{ inputTokens: 10, outputTokens: 4 }]);
+    const long = fixture(undefined, { usage, content: [{ type: 'text', text: 'x'.repeat(1000) }] });
+    await long.model.doGenerate({ prompt });
+    assert.deepEqual(long.settled, [{ inputTokens: 10, outputTokens: 40 }]);
+});
+
+test('partial usage keeps reported reasoning and estimates only missing text', async () => {
+    const { model, settled } = fixture(undefined, {
+        usage: { ...missingUsage, outputTokens: { ...missingUsage.outputTokens, reasoning: 17 } },
+        content: [
+            { type: 'text', text: 'abc' },
+            { type: 'reasoning', text: 'summary' },
+        ],
+    });
+    await model.doGenerate({ prompt });
+    assert.deepEqual(settled, [{ inputTokens: undefined, outputTokens: 18 }]);
 });
 
 test('abort and consumer cancellation release the same reservation once', async () => {

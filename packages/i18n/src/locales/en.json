@@ -2,7 +2,7 @@
     "GuestAi": {
         "title": "Use Dory cloud AI as a guest?",
         "description": "Your prompts, SQL, table schemas and result snippets may be sent to Dory cloud and its AI provider. Once allowed, automatic features such as SQL titles may also send this information. You can turn this off in the guest menu.",
-        "trial": "The trial includes 50,000 input and output tokens combined per day. It resets at midnight UTC.",
+        "trial": "The trial includes 500,000 input and output tokens combined per day. It resets at midnight UTC.",
         "allow": "Allow and continue",
         "cancel": "Cancel",
         "revoke": "Turn off Dory cloud AI",

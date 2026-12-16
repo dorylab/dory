@@ -81,7 +81,7 @@ function positive(value: string | undefined, fallback: number) {
 
 export function guestLimits(env = process.env) {
     return {
-        dailyTokens: positive(env.DORY_GUEST_AI_DAILY_TOKENS, 50_000),
+        dailyTokens: positive(env.DORY_GUEST_AI_DAILY_TOKENS, 500_000),
         requestsPerMinute: positive(env.DORY_GUEST_AI_REQUESTS_PER_MINUTE, 10),
         concurrency: positive(env.DORY_GUEST_AI_CONCURRENCY, 2),
         networkDailyTokens: positive(env.DORY_GUEST_AI_NETWORK_DAILY_TOKENS, 1_000_000),
