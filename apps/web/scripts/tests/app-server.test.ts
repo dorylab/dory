@@ -23,7 +23,7 @@ import { isPlatformAdmin } from '../../lib/server/platform-admin';
 
 const appId = 'dory.sample';
 const manifest = manifestSchema.parse({
-    schemaVersion: 1,
+    schemaVersion: 2,
     apiVersion: 1,
     type: 'datasource',
     id: appId,

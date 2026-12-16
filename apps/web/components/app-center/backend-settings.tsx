@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
-import type { AppSnapshot, BackendManifest, BackendPermission, Manifest } from '@getdory/app-protocol';
+import { supportsBackend, type CatalogEntry, type AppSnapshot, type BackendManifest, type BackendPermission, type Manifest } from '@getdory/app-protocol';
 import { Database, Globe, ShieldCheck, Trash2 } from 'lucide-react';
 
 import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
@@ -40,7 +40,7 @@ const accessLabels = {
     'data.export': 'exportData',
 } as const satisfies Record<BackendPermission, string>;
 
-export function BackendPermissions({ backend, previous }: { backend: BackendManifest; previous?: BackendManifest }) {
+export function BackendPermissions({ backend, previous }: { backend: NonNullable<CatalogEntry['backend']>; previous?: BackendManifest }) {
     const t = useTranslations('AppBackend');
     const app = useTranslations('AppCenter');
     const methods = Object.entries(backend.methods);
@@ -48,7 +48,10 @@ export function BackendPermissions({ backend, previous }: { backend: BackendMani
         <div className="space-y-2 text-sm">
             <div className="flex items-center gap-2 font-medium">
                 <ShieldCheck className="size-4" />
-                {t('runtime')}
+                {supportsBackend(backend) ? t('runtime') : backend.runtime}
+                <Badge variant="outline">
+                    {supportsBackend(backend) ? 'QuickJS · ' : ''}ABI {backend.abiVersion}
+                </Badge>
             </div>
             <ul className="max-h-56 space-y-2 overflow-auto">
                 {methods.map(([method, spec]) => {

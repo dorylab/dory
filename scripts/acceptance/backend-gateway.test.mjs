@@ -22,6 +22,7 @@ const call = { method: 'events', input: {}, viewId: 'events', stream: true };
 const manifest = JSON.parse(await readFile(join(root, 'tests/fixtures/apps/extension/dory.manifest.json')));
 manifest.backend = {
     runtime: 'javascript',
+    abiVersion:1,
     entry: 'backend/index.js',
     contract: 'backend/contract.json',
     methods: {

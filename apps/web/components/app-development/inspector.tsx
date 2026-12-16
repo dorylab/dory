@@ -12,7 +12,7 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 
-export type InspectorTab = 'backend' | 'logs' | 'services' | 'requests' | 'errors' | 'permissions' | 'storage' | 'driver';
+export type InspectorTab = 'backend' | 'contracts' | 'logs' | 'services' | 'requests' | 'errors' | 'permissions' | 'storage' | 'driver';
 type InspectorProps = {
     project: DevProject;
     bridge: DesktopDevBridge;
@@ -59,7 +59,7 @@ export function Inspector({ session, project, bridge, requests, traces, error, a
     const label = useAppError();
     const tabs: InspectorTab[] = ['requests', 'errors', 'permissions', 'storage'];
     const manifest = project.manifest;
-    if (manifest.backend) tabs.push('backend', 'logs', 'services');
+    if (manifest.backend) tabs.push('backend', 'contracts', 'logs', 'services');
     if (manifest.type === 'datasource') tabs.push('driver');
     const granted = new Set<string>([...(session?.capabilities ?? []), ...(session?.methods ?? [])]);
     const rows = active === 'errors' ? requests.filter(item => item.status === 'error') : requests;
@@ -161,8 +161,34 @@ export function Inspector({ session, project, bridge, requests, traces, error, a
                         {!Object.keys(manifest.backend?.services ?? {}).length && '—'}
                     </div>
                 )}
+                {active === 'contracts' && project.contract && (
+                    <div className="space-y-2 p-3">
+                        <p className="break-all font-mono text-muted-foreground">
+                            v{project.contract.contractVersion} · SHA-256 {project.contractDigest}
+                        </p>
+                        {Object.entries(project.contract.methods).map(([name, schema]) => (
+                            <details key={name} className="rounded-md border p-2">
+                                <summary className="cursor-pointer font-mono">{name}</summary>
+                                <pre className="mt-2 whitespace-pre-wrap break-all bg-muted/50 p-2">{JSON.stringify(schema, null, 2)}</pre>
+                            </details>
+                        ))}
+                    </div>
+                )}
                 {(active === 'backend' || active === 'logs') && (
                     <div className="space-y-2 p-3">
+                        {active === 'backend' && (
+                            <p className="flex flex-wrap gap-3 text-muted-foreground">
+                                <span>TypeScript · QuickJS · ABI {manifest.backend?.abiVersion}</span>
+                                <span>
+                                    {t('buildRevision')} {project.revision}
+                                </span>
+                                {project.buildDurationMs !== undefined && (
+                                    <span>
+                                        {t('lastBuild')} {Math.round(project.buildDurationMs)} ms
+                                    </span>
+                                )}
+                            </p>
+                        )}
                         {active === 'backend' &&
                             Object.entries(manifest.backend?.methods ?? {}).map(([key, spec]) => (
                                 <div key={key} className="flex gap-3 border-b pb-2">

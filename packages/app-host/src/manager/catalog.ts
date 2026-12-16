@@ -1,6 +1,6 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { open } from 'node:fs/promises';
-import { catalogMediaSchema, catalogSchema, supportsApiVersion, MAX_MESSAGE, type CatalogEntry, type CatalogMedia } from '@getdory/app-protocol';
+import { catalogMediaSchema, catalogSchema, supportsBackend, supportsApiVersion, MAX_MESSAGE, type CatalogEntry, type CatalogMedia } from '@getdory/app-protocol';
 import { iconDataUrl } from './icon.js';
 
 export type Trust = { url: string; publicKey: string };
@@ -22,7 +22,7 @@ export type Target = 'desktop' | 'server';
 export function compatible(entry: CatalogEntry, target: Target = 'desktop') {
     const supported =
         target === 'desktop' ? process.platform === 'darwin' && process.arch === 'arm64' : process.platform === 'linux' && (process.arch === 'x64' || process.arch === 'arm64');
-    return supported && entry.platform === process.platform && entry.arch === process.arch && supportsApiVersion(entry.apiVersion);
+    return supported && entry.platform === process.platform && entry.arch === process.arch && supportsApiVersion(entry.apiVersion) && supportsBackend(entry.backend);
 }
 export function pickEntries(entries: CatalogEntry[], target?: Target) {
     const picked = new Map<string, CatalogEntry>();
