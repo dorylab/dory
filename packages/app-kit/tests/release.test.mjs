@@ -1,3 +1,4 @@
+import { minimalProject } from './fixture.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
@@ -11,7 +12,7 @@ import { check, pack } from '../release.mjs';
 import { archive } from '../src/archive.mjs';
 
 const manifest = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     apiVersion: 1,
     id: 'local.test',
     name: 'Test',
@@ -26,9 +27,7 @@ const manifest = {
 async function project(t) {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'dory-release-')));
     t.after(() => rm(root, { recursive: true, force: true }));
-    await writeFile(join(root, 'index.html'), '<script type="module" src="/main.ts"></script>');
-    await writeFile(join(root, 'main.ts'), "document.title = 'Hello';");
-    await writeFile(join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: { target: 'ES2022', strict: true, types: [] }, include: ['main.ts'] }));
+    await minimalProject(root, manifest);
     return root;
 }
 
@@ -76,8 +75,9 @@ test('rejects invalid views, missing pages, reserved drivers and mismatched hand
     const app = { ...common, type: 'datasource', driver };
     await assert.rejects(check({ root, manifest: app }), /reserved/);
     driver.id = 'local';
-    await mkdir(join(root, 'driver'));
-    await writeFile(join(root, driver.entry), "exports.hello=()=>({protocolVersion:1, capabilities:['catalog.list'],methods:[]});exports.open=exports.test=()=>{};");
+    await mkdir(join(root, 'driver/src'));
+    for (const file of ['package.json', 'package-lock.json']) await writeFile(join(root, 'driver', file), '{}');
+    await writeFile(join(root, 'driver/src/index.ts'), "exports.hello=()=>({protocolVersion:1, capabilities:['catalog.list'],methods:[]});exports.open=exports.test=()=>{};");
     await assert.rejects(check({ root, manifest: app }), /missing methods/);
 });
 

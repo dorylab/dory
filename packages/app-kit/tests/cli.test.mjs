@@ -1,3 +1,4 @@
+import { minimalProject } from './fixture.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -19,7 +20,7 @@ async function scratch(t) {
 async function project(t) {
     const cwd = await scratch(t);
     const manifest = {
-        schemaVersion: 1,
+        schemaVersion: 2,
         apiVersion: 1,
         id: 'local.example',
         type: 'connection',
@@ -31,12 +32,8 @@ async function project(t) {
         ui: { root: 'frontend/out', entry: '/' },
         workspace: { mode: 'composed', defaultView: 'home', views: [{ id: 'home', path: '/', title: 'Home' }] },
     };
-    await mkdir(join(cwd, 'src'));
-    await writeFile(join(cwd, 'dory.manifest.json'), JSON.stringify(manifest));
-    await writeFile(join(cwd, 'tsconfig.json'), JSON.stringify({ compilerOptions: { target: 'ES2022', strict: true, types: [] }, include: ['src/main.ts'] }));
-    await writeFile(join(cwd, 'index.html'), '<script type="module" src="/src/main.ts"></script>');
-    await writeFile(join(cwd, 'src/main.ts'), 'document.title = "ready";');
-    await writeFile(join(cwd, 'vite.config.mjs'), "console.log('PASSWORD=off-stream'); export default {};");
+    await minimalProject(cwd, manifest);
+    await writeFile(join(cwd, 'vite.config.ts'), "console.log('PASSWORD=off-stream'); export default {};");
     return cwd;
 }
 
@@ -95,11 +92,11 @@ test('doctor, check, build and package return one result and keep tool output of
     const cwd = await project(t);
     assert.equal(invoke(cwd, ['doctor']).data.project, 'vite');
     assert.equal(invoke(cwd, ['check']).data.appId, 'local.example');
-    assert.deepEqual(invoke(cwd, ['build', '--locale', 'zh']).data.outputs, ['frontend/out']);
+    assert.deepEqual(invoke(cwd, ['build', '--locale', 'zh']).data.outputs, ['.dory/build']);
     const packaged = invoke(cwd, ['package', '--target', 'desktop', '--locale', 'ja']);
     assert.equal(packaged.data.output, join(cwd, 'dist'));
     assert.deepEqual(packaged.data.checksums, JSON.parse(await readFile(join(cwd, 'dist/checksums.json'), 'utf8')));
-    await writeFile(join(cwd, 'src/main.ts'), 'const value: number = "off-stream";');
+    await writeFile(join(cwd, 'frontend/src/main.ts'), 'const value: number = "off-stream";');
     assert.equal(invoke(cwd, ['check']).error.code, 'TYPECHECK_FAILED');
 });
 
@@ -135,7 +132,7 @@ for (const locale of languages) {
         assert.ok(html.includes('lang="' + locale + '"'));
         const token = html.match(/name="dory-session" content="([^"]+)"/)[1];
         assert.ok(!JSON.stringify(data).includes(token));
-        const entry = join(cwd, 'src/main.ts');
+        const entry = join(cwd, 'frontend/src/main.ts');
         await writeFile(entry, 'document.title = ;');
         const failed = await receive('error');
         assert.equal(failed.error.code, 'BUILD_FAILED');

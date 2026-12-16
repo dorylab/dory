@@ -5,8 +5,7 @@ import { resolve } from 'node:path';
 import { DRIVER_PROTOCOL_VERSION, MAX_MESSAGE } from '@getdory/app-protocol';
 
 export function sampleDirectory(root) {
-    const studioSample = resolve(root, '.tmp/fixtures/A');
-    return existsSync(studioSample) ? studioSample : resolve(root, 'fixtures');
+    return resolve(root, 'fixtures/data');
 }
 
 // Development drivers run with the developer's OS privileges. Pass only the
@@ -14,7 +13,7 @@ export function sampleDirectory(root) {
 export function launchDriver(root, driver, directory, onCrash = () => {}) {
     const sessionId = randomUUID();
     const pending = new Map();
-    const source = resolve(root, driver.entry.replace(/\.cjs$/, '.ts'));
+    const source = resolve(root, 'driver/src/index.ts');
     const entry = existsSync(source) ? source : resolve(root, driver.entry);
     const child = fork(new URL('driver-child.mjs', import.meta.url), [entry, directory], {
         cwd: root,
