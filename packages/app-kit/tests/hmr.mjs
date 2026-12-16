@@ -10,6 +10,9 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
+import { compile } from '../src/compile.mjs';
+import { createPreview } from '../src/preview.mjs';
+
 const kit = fileURLToPath(new URL('../', import.meta.url));
 const runs = Number(process.env.DORY_HOT_UPDATES ?? 3);
 async function project(t, template) {
@@ -35,7 +38,11 @@ for (const [template, title] of [
 ]) {
     test(template + ' preserves state across hot updates and recovers from a syntax error', { timeout: 150000 }, async t => {
         const cwd = await project(t, template);
-        const child = spawn(process.execPath, [join(kit, 'src/cli.mjs'), 'preview'], { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, DORY_DEV_NO_OPEN: '1' } });
+        const child = spawn(process.execPath, [join(kit, 'src/cli.mjs'), 'preview'], {
+            cwd,
+            stdio: ['ignore', 'pipe', 'pipe'],
+            env: { ...process.env, DORY_APP_LOCALE: 'en', DORY_DEV_NO_OPEN: '1' },
+        });
         t.after(async () => {
             if (child.exitCode !== null || child.signalCode) return;
             const exited = once(child, 'exit');
@@ -89,5 +96,50 @@ for (const [template, title] of [
         await frame.locator('td').first().waitFor();
         times.sort((a, b) => a - b);
         t.diagnostic(runs + ' updates, median ' + times[Math.floor(runs / 2)] + ' ms, p95 ' + times[Math.ceil(runs * 0.95) - 1] + ' ms');
+    });
+}
+
+for (const template of ['event-explorer', 'local-notes', 'blank', 'blank-datasource']) {
+    test(template + ' displays four languages in the preview toolbar, manifest and SDK frame', { timeout: 60000 }, async t => {
+        const root = await project(t, template);
+        const manifest = JSON.parse(await readFile(join(root, 'dory.manifest.json'), 'utf8'));
+        const assets = await compile(root, new AbortController().signal, manifest);
+        const preview = await createPreview({ root, snapshot: () => ({ manifest, assets }), locale: 'ja' });
+        t.after(() => preview.close());
+        const browser = await chromium.launch();
+        t.after(() => browser.close());
+        const page = await browser.newPage({ locale: 'en-US' });
+        page.setDefaultTimeout(6000);
+        await page.goto(preview.url);
+        const frame = page.frameLocator('iframe');
+        const view = manifest.workspace.views[0];
+        for (const [locale, button, greeting] of [
+            ['ja', '再読み込み', 'こんにちは、Dory'],
+            ['zh', '重新加载', '你好，Dory'],
+            ['es', 'Recargar', 'Hola, Dory'],
+            ['en', 'Reload', 'Hello Dory'],
+        ]) {
+            if (locale === 'ja') assert.equal(await page.locator('#locale').inputValue(), 'ja');
+            else await page.locator('#locale').selectOption(locale);
+            const title = locale === 'en' ? view.title : view.titleI18n[locale];
+            await frame.locator('.dory-root[lang="' + locale + '"] h1').waitFor();
+            assert.equal(await page.locator('#page option:checked').textContent(), title);
+            assert.equal(await page.locator('button').textContent(), button);
+            assert.equal(await frame.locator('h1').textContent(), template.startsWith('blank') ? greeting : title);
+            if (!template.startsWith('blank')) await frame.locator('td').first().waitFor();
+            if (locale === 'zh' && template === 'event-explorer') {
+                const keyword = frame.getByRole('searchbox', { name: '搜索事件' });
+                await keyword.fill('no-event-like-this');
+                await keyword.press('Enter');
+                await frame.getByText('最近 15 分钟没有匹配的事件。').waitFor();
+                await keyword.fill('');
+                await keyword.press('Enter');
+                await frame.locator('td').first().waitFor();
+            }
+            if (locale === 'es' && template === 'local-notes') {
+                await frame.getByRole('button', { name: 'Abrir el explorador' }).click();
+                await page.getByText('Abre la aplicación en Dory Desktop para usar las vistas integradas.').waitFor();
+            }
+        }
     });
 }

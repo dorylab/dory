@@ -1,8 +1,8 @@
 {
     "AppDevelopment": {
-        "development": "Desarrollo",
+        "development": "Crear aplicaciones",
         "localProjects": "Proyectos locales",
-        "start": "Crea un proyecto con estos comandos o ejecuta npm run dev en una app existente. Dory solicitará autorización antes de abrirla.",
+        "start": "Ejecuta npm run dev en el proyecto y confirma su ruta en Dory.",
         "approval": "¿Ejecutar {name} en Dory?",
         "source": "Fuente de datos de {name}",
         "trust": "Esta app local no está firmada y cambia al editarla. Ejecuta solo proyectos de confianza.",
@@ -54,7 +54,17 @@
         "noRequests": "Aún no hay solicitudes.",
         "allowed": "Permitido",
         "denied": "No disponible",
-        "ended": "Esta sesión de desarrollo ha terminado."
+        "ended": "Esta sesión de desarrollo ha terminado.",
+        "agentTitle": "Crear con un agente",
+        "manualTitle": "Crear desde una plantilla",
+        "manualHint": "Usa Node.js 24 o superior y npm para explorar eventos de ejemplo en el navegador.",
+        "copyTask": "Copiar instrucción",
+        "copyInstall": "Copiar instalación de la habilidad",
+        "copyCreate": "Copiar comandos",
+        "guide": "Documentación",
+        "examples": "Ver ejemplos",
+        "copyDone": "Copiado",
+        "copyFailed": "Copia el texto manualmente"
     },
     "AppExplorer": {
         "backTo": "Volver a {name}",

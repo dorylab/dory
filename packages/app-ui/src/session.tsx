@@ -3,6 +3,7 @@ import { createDoryApp, type AppContext, type AppQuery, type DoryApp } from '@ge
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 
 import { ErrorState, Loading } from './components.js';
+import { appLocale, LocaleContext, useUiMessages } from './i18n.js';
 
 type Session = { client: DoryApp; context: AppContext };
 const SessionContext = createContext<Session | null>(null);
@@ -38,6 +39,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error?: Error }
 
 /** Keep this mounted above the editable component tree. Each frame owns its SDK and cache. */
 export function DoryProvider({ children }: { children: ReactNode }) {
+    const text = useUiMessages();
     const [session, setSession] = useState<Session>();
     const [error, setError] = useState<Error>();
     const [cache] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } }));
@@ -72,14 +74,16 @@ export function DoryProvider({ children }: { children: ReactNode }) {
     }, [cache]);
 
     if (error) return <ErrorState error={error} />;
-    if (!session) return <Loading>Connecting to Dory…</Loading>;
+    if (!session) return <Loading>{text.connecting}</Loading>;
     return (
         <SessionContext.Provider value={session}>
-            <QueryClientProvider client={cache}>
-                <div className="dory-root" lang={session.context.locale} style={{ colorScheme: session.context.theme }}>
-                    <ErrorBoundary>{children}</ErrorBoundary>
-                </div>
-            </QueryClientProvider>
+            <LocaleContext.Provider value={appLocale(session.context.locale)}>
+                <QueryClientProvider client={cache}>
+                    <div className="dory-root" lang={session.context.locale} style={{ colorScheme: session.context.theme }}>
+                        <ErrorBoundary>{children}</ErrorBoundary>
+                    </div>
+                </QueryClientProvider>
+            </LocaleContext.Provider>
         </SessionContext.Provider>
     );
 }
@@ -94,6 +98,7 @@ export type ViewQueryOptions = Omit<AppQuery, 'viewId' | 'from' | 'to'> & {
 /** Uses the first accessible view by default. Results never outlive the current SDK session. */
 export function useViewQuery({ viewId, range = '15m', enabled = true, ...options }: ViewQueryOptions = {}) {
     const dory = useDory();
+    const text = useUiMessages();
     const views = useQuery({
         queryKey: ['dory', 'views'],
         queryFn: ({ signal }) => dory.views.list({ signal }),
@@ -104,7 +109,7 @@ export function useViewQuery({ viewId, range = '15m', enabled = true, ...options
         queryKey: ['dory', 'query', id, range, options],
         enabled: enabled && Boolean(id),
         queryFn: async ({ signal }) => {
-            if (!id) throw new Error('Select a view before querying.');
+            if (!id) throw new Error(text.select);
             const to = Date.now();
             const bounds = typeof range === 'string' ? { from: to - windows[range], to } : { from: range.from, to: range.to };
             const query = { ...options, viewId: id, ...bounds };

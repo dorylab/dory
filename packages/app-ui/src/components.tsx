@@ -1,5 +1,7 @@
 import type { ComponentProps, ReactNode } from 'react';
 
+import { useAppLocale, useUiMessages } from './i18n.js';
+
 export function AppPage({ title, children, actions }: { title: ReactNode; children: ReactNode; actions?: ReactNode }) {
     return (
         <main className="dory-page">
@@ -28,25 +30,30 @@ export function Select({ className = '', ...props }: ComponentProps<'select'>) {
     return <select className={`dory-input ${className}`} {...props} />;
 }
 
-export function Loading({ children = 'Loading…' }: { children?: ReactNode }) {
+export function Loading({ children }: { children?: ReactNode }) {
+    const text = useUiMessages();
     return (
         <div className="dory-status" role="status">
-            {children}
+            {children ?? text.loading}
         </div>
     );
 }
 
-export function EmptyState({ children = 'No rows to show.' }: { children?: ReactNode }) {
-    return <div className="dory-status">{children}</div>;
+export function EmptyState({ children }: { children?: ReactNode }) {
+    const text = useUiMessages();
+    return <div className="dory-status">{children ?? text.empty}</div>;
 }
 
 export function ErrorState({ error, retry }: { error: unknown; retry?: () => void }) {
+    const text = useUiMessages();
     return (
         <div className="dory-status" role="alert">
-            <span>{error instanceof Error ? error.message : String(error)}</span>
+            <span>
+                {text.failed} {error instanceof Error ? error.message : String(error)}
+            </span>
             {retry && (
                 <Button variant="outline" onClick={retry}>
-                    Try again
+                    {text.retry}
                 </Button>
             )}
         </div>
@@ -60,10 +67,10 @@ export type DataColumn = {
     render?: (value: unknown, row: RecordRow) => ReactNode;
 };
 
-function display(value: unknown): string {
+function display(value: unknown, locale: string, bytes: string): string {
     if (value == null) return '—';
     if (typeof value !== 'object') return String(value);
-    if (ArrayBuffer.isView(value)) return `[${value.byteLength} bytes]`;
+    if (ArrayBuffer.isView(value)) return `[${value.byteLength.toLocaleString(locale)} ${bytes}]`;
     return JSON.stringify(value, (_, item) => (typeof item === 'bigint' ? String(item) : item));
 }
 
@@ -82,6 +89,8 @@ export function DataTable({
     empty?: ReactNode;
     retry?: () => void;
 }) {
+    const locale = useAppLocale();
+    const { bytes } = useUiMessages();
     if (error) return <ErrorState error={error} retry={retry} />;
     if (!rows.length) return loading ? <Loading /> : <EmptyState>{empty}</EmptyState>;
     return (
@@ -100,7 +109,7 @@ export function DataTable({
                     {rows.map((row, index) => (
                         <tr key={index}>
                             {columns.map(c => {
-                                const text = display(row[c.key]);
+                                const text = display(row[c.key], locale, bytes);
                                 return (
                                     <td key={c.key} title={text}>
                                         {c.render ? c.render(row[c.key], row) : text}

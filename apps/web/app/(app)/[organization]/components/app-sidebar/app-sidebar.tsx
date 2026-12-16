@@ -4,10 +4,10 @@ import { useParams } from 'next/navigation';
 import { IconFileAi, IconUsers } from '@tabler/icons-react';
 import { IconBrandGithub } from '@tabler/icons-react';
 import React from 'react';
-import { useTranslations } from 'next-intl';
+import { useTranslations, useLocale } from 'next-intl';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenuButton } from '@/registry/new-york-v4/ui/sidebar';
 import { useAppsEnabled, useServerApps } from '@/lib/apps/transport';
-import { isPluginConnection } from '@getdory/app-protocol';
+import { isPluginConnection, localizedViewTitle } from '@getdory/app-protocol';
 import { appMenuViews, canUseConnectionApp, connectionAppPath } from '@/lib/apps/navigation';
 import { useAppEvents, useApps } from '@/lib/apps/client';
 import { viewTarget } from '@/lib/apps/workspace';
@@ -96,13 +96,14 @@ function PluginNavMain({ organization, devId }: { organization: string; devId?: 
     const session = devId ? development?.session : installed.session;
     const [table] = useQueryState('table', parseAsString);
     const t = useTranslations('AppSidebar');
+    const locale = useLocale();
     if (!session || session.manifest.workspace.mode === 'full') return null;
 
     const { workspace } = session.manifest;
     const items = appMenuViews(workspace, session).map(view => {
         const { url, pathname } = viewTarget(organization, session, view.id, table ?? undefined, devId);
         return {
-            title: 'path' in view ? view.title : t('Explorer'),
+            title: 'path' in view ? localizedViewTitle(view, devId && development ? development.locale : locale) : t('Explorer'),
             icon: 'builtin' in view ? Compass : view.id === workspace.defaultView ? Layers : PanelsTopLeft,
             url,
             matchPrefix: pathname,
@@ -116,6 +117,7 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
     const params = useParams<{ organization: string; connectionId?: string; devId?: string }>();
     const resolvedUser = initialUser ?? null;
     const t = useTranslations('AppSidebar');
+    const locale = useLocale();
     useAppEvents();
     const organization = params.organization;
     const connectionId = params.connectionId;
@@ -167,7 +169,7 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
                   if (!enabled || manifest.type !== 'connection' || !canUseConnectionApp(manifest, currentRouteConnection, scope)) return [];
                   return manifest.workspace.views.map(view => {
                       const url = connectionAppPath(organization, connectionId, manifest, view.id);
-                      return { title: view.title, icon: view.icon === 'search' ? Search : PanelsTopLeft, url, matchPrefix: url, requiresConnection: true };
+                      return { title: localizedViewTitle(view, locale), icon: view.icon === 'search' ? Search : PanelsTopLeft, url, matchPrefix: url, requiresConnection: true };
                   });
               }) ?? [])
             : [];

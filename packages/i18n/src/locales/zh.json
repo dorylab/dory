@@ -1,8 +1,8 @@
 {
     "AppDevelopment": {
-        "development": "开发",
+        "development": "开发 App",
         "localProjects": "本地项目",
-        "start": "用以下命令创建项目，或在现有 App 项目目录运行 npm run dev。Dory 会在打开项目前请你确认授权。",
+        "start": "在项目中运行 npm run dev，在 Dory 中确认项目路径后即可开始调试。",
         "approval": "在 Dory 中运行 {name}？",
         "source": "{name} 的调试数据源",
         "trust": "本地 App 未经签名，代码修改后将自动更新。请仅运行可信项目。",
@@ -54,7 +54,17 @@
         "noRequests": "暂无请求。",
         "allowed": "已授权",
         "denied": "不可用",
-        "ended": "此调试会话已结束。"
+        "ended": "此调试会话已结束。",
+        "agentTitle": "使用 Agent 开发",
+        "manualTitle": "从模板开始",
+        "manualHint": "使用 Node.js 24+ 和 npm，在浏览器用样例数据运行事件浏览器。",
+        "copyTask": "复制任务提示词",
+        "copyInstall": "复制 Skill 安装命令",
+        "copyCreate": "复制创建命令",
+        "guide": "开发文档",
+        "examples": "浏览示例",
+        "copyDone": "已复制",
+        "copyFailed": "请手动复制以下内容"
     },
     "AppExplorer": {
         "backTo": "返回 {name}",

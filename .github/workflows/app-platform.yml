@@ -31,6 +31,9 @@ on:
             - 'packages/database/src/desktop-apps.ts'
             - 'scripts/acceptance/app-*'
             - 'scripts/pack-app-kit.mjs'
+            - 'scripts/sync-app-docs.mjs'
+            - 'docs/apps/**'
+            - 'skills/dory-app-dev/**'
             - 'tests/fixtures/apps/**'
     workflow_dispatch:
 
@@ -54,6 +57,8 @@ jobs:
                   yarn workspace @getdory/app-protocol test
                   yarn workspace @getdory/app-sdk test
                   yarn workspace @getdory/app-ui test
+                  yarn apps:docs --check
+                  node --test scripts/acceptance/app-docs.test.mjs
                   yarn workspace @getdory/create-app test
                   yarn workspace @getdory/app-kit test
                   node --import tsx --test scripts/acceptance/app-development.test.mjs apps/electron/scripts/tests/deep-link.test.ts

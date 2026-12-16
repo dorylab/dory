@@ -1,8 +1,8 @@
 {
     "AppDevelopment": {
-        "development": "Development",
+        "development": "Build Apps",
         "localProjects": "Local projects",
-        "start": "Create a new project below, or run npm run dev in an existing App. Dory asks for approval before opening it.",
+        "start": "Run npm run dev in a project to connect it here. Confirm the project path in Dory.",
         "approval": "Run {name} in Dory?",
         "source": "Data source for {name}",
         "trust": "This local App is unsigned and can change as you edit it. Only run projects you trust.",
@@ -54,7 +54,17 @@
         "noRequests": "No requests yet.",
         "allowed": "Granted",
         "denied": "Unavailable",
-        "ended": "This development session is no longer active."
+        "ended": "This development session is no longer active.",
+        "agentTitle": "Build with an agent",
+        "manualTitle": "Start from a template",
+        "manualHint": "Use Node.js 24+ and npm to run Event Explorer with sample data in your browser.",
+        "copyTask": "Copy prompt",
+        "copyInstall": "Copy skill install command",
+        "copyCreate": "Copy commands",
+        "guide": "Developer docs",
+        "examples": "Browse examples",
+        "copyDone": "Copied",
+        "copyFailed": "Copy the text manually"
     },
     "AppExplorer": {
         "backTo": "Back to {name}",

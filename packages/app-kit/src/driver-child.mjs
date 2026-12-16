@@ -94,7 +94,7 @@ process.on('message', async request => {
     } catch (error) {
         if (!process.connected) return;
         const code = error?.name === 'AbortError' ? 'CANCELLED' : /^[A-Z_]{1,64}$/.test(error?.message) ? error.message : 'DRIVER_ERROR';
-        if (code === 'DRIVER_ERROR') console.error(error?.message ?? String(error));
+        // Driver exceptions can include connection strings and local paths. Return only the code.
         process.send({ ...reply, error: code });
     }
 });

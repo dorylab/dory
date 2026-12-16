@@ -19,7 +19,7 @@ export function launchDriver(root, driver, directory, onCrash = () => {}) {
     const child = fork(new URL('driver-child.mjs', import.meta.url), [entry, directory], {
         cwd: root,
         execArgv: [],
-        stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+        stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
         env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR },
     });
     let closed = false;

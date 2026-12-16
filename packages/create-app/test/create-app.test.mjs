@@ -25,7 +25,9 @@ test('every starter creates an independent project with a valid manifest', async
         for (const command of ['dev', 'preview', 'build', 'package', 'check', 'doctor']) assert.equal(pkg.scripts[command], 'dory-app ' + command);
         assert.doesNotMatch(JSON.stringify(pkg), /workspace:|file:|@dory\//);
         const files = await readdir(root, { recursive: true });
-        for (const file of ['src/App.tsx', 'src/main.tsx', 'assets/icon.png', '.gitignore', 'README.md', 'AGENTS.md']) assert.ok(files.includes(file), file);
+        for (const file of ['src/App.tsx', 'src/main.tsx', 'assets/icon.png', '.gitignore', 'README.md', 'README.zh.md', 'README.ja.md', 'README.es.md', 'AGENTS.md', 'CLAUDE.md'])
+            assert.ok(files.includes(file), file);
+        assert.equal((await readFile(join(root, 'CLAUDE.md'), 'utf8')).trim(), '@AGENTS.md');
         assert.equal(files.includes('driver/index.ts'), datasource);
         if (datasource) {
             assert.equal((await json(join(root, 'fixtures/notes.json'))).length, 123);
@@ -43,4 +45,40 @@ test('fails before overwriting existing files or accepting invalid input', async
     generate(cwd);
     assert.throws(() => generate(cwd), /already exists/);
     assert.equal((await json(join(cwd, 'my-first-app/dory.manifest.json'))).workspace.defaultView, 'events');
+});
+
+test('four-language scaffolding and machine output need no interactive input', async t => {
+    const cwd = await mkdtemp(join(tmpdir(), 'dory-create-'));
+    t.after(() => rm(cwd, { recursive: true, force: true }));
+    const messages = new Set();
+    for (const tag of ['en-GB', 'zh-CN', 'ja_JP.UTF-8', 'es-MX']) {
+        const locale = tag.slice(0, 2);
+        const result = JSON.parse(generate(cwd, locale, '--locale', tag, '--json'));
+        assert.equal(result.schemaVersion, 1);
+        assert.equal(result.command, 'create');
+        assert.equal(result.event, 'result');
+        assert.equal(result.data.locale, locale);
+        assert.equal(result.data.installed, false);
+        const project = await json(join(cwd, locale, 'package.json'));
+        assert.equal(project.scripts.docs, 'dory-app docs');
+        assert.equal(project.scripts.typecheck, 'tsc --noEmit');
+        const [view] = (await json(join(cwd, locale, 'dory.manifest.json'))).workspace.views;
+        assert.deepEqual(Object.keys(view.titleI18n), ['zh', 'ja', 'es']);
+        assert.throws(
+            () => generate(cwd, locale, '--locale', tag, '--json'),
+            error => {
+                const event = JSON.parse(error.stdout);
+                assert.equal(event.event, 'error');
+                assert.equal(event.error.code, 'DIRECTORY_EXISTS');
+                assert.equal(event.data.locale, locale);
+                messages.add(event.error.message);
+                return true;
+            },
+        );
+    }
+    assert.equal(messages.size, 4);
+    assert.throws(
+        () => generate(cwd, '--locale', 'invalid', '--json'),
+        error => JSON.parse(error.stdout).error.code === 'INVALID_LOCALE',
+    );
 });

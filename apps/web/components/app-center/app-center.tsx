@@ -7,11 +7,11 @@ import { useTranslations } from 'next-intl';
 import { parseAsString, parseAsStringLiteral, useQueryState } from 'nuqs';
 
 import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
-import { useDevelopment } from '@/components/app-development/host';
+import { DeveloperGuide } from '@/components/app-development/guide';
 import { DevelopmentProjects } from '@/components/app-development/projects';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { catalogListings, type AppListing } from '@/lib/apps/catalog';
-import { useAppsClient } from '@/lib/apps/transport';
+import { useAppsClient, useAppsEnabled } from '@/lib/apps/transport';
 import { appsKey, useAppError, useApps, useInstallFailures } from '@/lib/apps/client';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
@@ -43,9 +43,8 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
     const failures = useInstallFailures(access.data?.userId);
     const client = useQueryClient();
     const scope = [access.data?.organizationId, access.data?.userId];
-    const dev = useDevelopment();
     const devLabels = useTranslations('AppDevelopment');
-    const devTab = Boolean(dev && !onPick);
+    const devTab = useAppsEnabled() && !onPick;
     const development = devTab && filter === 'development' && !selected;
     const adminTab = Boolean(!onPick && apps.data?.capabilities?.canManageDirectories);
     const directories = filter === 'directories' && adminTab && !selected;
@@ -207,7 +206,10 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
                     </div>
                 )}
                 {development ? (
-                    <DevelopmentProjects />
+                    <>
+                        <DeveloperGuide />
+                        <DevelopmentProjects />
+                    </>
                 ) : directories && snapshot && access.data ? (
                     <DataDirectories installed={snapshot.installed} userId={access.data.userId} />
                 ) : selected && detail ? (

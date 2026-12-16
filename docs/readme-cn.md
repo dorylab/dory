@@ -146,6 +146,10 @@ npx skills add https://github.com/dorylab/skills --skill dory
 
 独立 CLI、无界面运行和已有 Web 部署的桥接方式，见 [MCP 指南](./mcp.md)和 [CLI 文档](../packages/cli/README.md)。
 
+## 开发 Dory App
+
+[使用 Agent 开发](./apps/guide/zh/agent.md) · [第一个 App](./apps/guide/zh/quickstart.md) · [SDK 和开发指南](./apps/guide/zh/index.md)
+
 ## ⚙️ 自托管与数据存储
 
 桌面端将 SQL 标签页、已保存查询等工作区数据保存在本机。通过 Docker Compose 自托管时，工作区数据保存在部署的 PostgreSQL 中。AI 请求由工作区或部署配置的模型服务商处理。

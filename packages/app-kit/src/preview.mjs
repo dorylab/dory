@@ -3,20 +3,33 @@ import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname } from 'node:path';
-import { MAX_MESSAGE, viewStateSchema, connectionCall } from '@getdory/app-protocol';
+import { MAX_MESSAGE, viewStateSchema, connectionCall, localizedViewTitle } from '@getdory/app-protocol';
 import { sampleDirectory, launchDriver } from './driver.mjs';
 import { sampleSource } from './sample.mjs';
 
-const html = `<!DOCTYPE html>
-<html><head><meta charset="UTF-8"><title>Dory · Browser preview</title>
+const sampleNames = { en: 'Sample Events', zh: '示例事件', ja: 'サンプルイベント', es: 'Eventos de ejemplo' };
+const locales = Object.keys(sampleNames);
+const html = (locale, token) => `<!DOCTYPE html>
+<html lang="${locale}"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dory-session" content="${token}">
+<title>Dory</title>
 <style>
-body { display:grid; margin:0; height:100vh; grid-template-rows:auto auto 1fr; font:14px system-ui }
-nav { display:flex; align-items:center; gap:16px; padding:10px 14px; border-bottom:1px solid ButtonBorder }
-button,select { font:inherit; padding:3px 8px }
+body { display:grid; margin:0; height:100dvh; grid-template-rows:auto auto minmax(0,1fr); font:14px system-ui }
+nav { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 16px; border-bottom:1px solid color-mix(in srgb,CanvasText 14%,transparent) }
+#caption { margin-inline-end:auto; color:color-mix(in srgb,CanvasText 70%,transparent) }
+button,select { font:inherit; font-size:13px; color:inherit; padding:6px 8px; border:1px solid color-mix(in srgb,CanvasText 20%,transparent); border-radius:6px; background:Canvas; cursor:pointer; max-width:100% }
+button:hover,select:hover { background:ButtonFace }
 output { white-space:pre-wrap; font-family:monospace; max-height:35vh; overflow:auto; background:Mark; color:MarkText }
 iframe { border:0; height:100%; width:100% }
 </style></head><body>
-<nav><strong>Dory</strong>Browser preview · Sample data<select aria-label="Page"></select><button>Reload</button></nav>
+<nav><strong>Dory</strong><span id="caption"></span>
+<select id="page"></select>
+<select id="locale">
+<option value="en" lang="en">English</option><option value="zh" lang="zh">简体中文</option>
+<option value="ja" lang="ja">日本語</option><option value="es" lang="es">Español</option>
+</select>
+<button disabled></button></nav>
 <output role="alert"></output><iframe title="App" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
 <script type="module" src="/_kit/browser.mjs"></script></body></html>`;
 
@@ -32,16 +45,24 @@ const mime = {
     '.woff2': 'font/woff2',
 };
 
-export async function createPreview({ root, snapshot }) {
+export async function createPreview({ root, snapshot, locale = 'en' }) {
     const token = randomUUID();
-    const path = '/_kit/' + token;
+    const path = '/_kit/' + randomUUID();
+    const initialLocale = locales.includes(locale) ? locale : 'en';
     const script = await readFile(new URL('browser.mjs', import.meta.url));
     const clients = new Set();
     const states = new Map();
     let adapter, driver, opened;
     const views = () => {
         const { workspace } = snapshot().manifest;
-        return workspace.views.filter(view => view.path).sort((a, b) => Number(b.id === workspace.defaultView) - Number(a.id === workspace.defaultView));
+        return workspace.views
+            .filter(view => view.path)
+            .sort((a, b) => Number(b.id === workspace.defaultView) - Number(a.id === workspace.defaultView))
+            .map(view => ({
+                id: view.id,
+                path: view.path,
+                titles: Object.fromEntries(locales.map(lang => [lang, localizedViewTitle(view, lang)])),
+            }));
     };
     const send = payload => {
         for (const client of clients) client.write('data: ' + JSON.stringify(payload) + '\n\n');
@@ -50,9 +71,9 @@ export async function createPreview({ root, snapshot }) {
         driver?.close();
         driver = opened = undefined;
     };
-    async function handle({ viewId, method, params }, res) {
+    async function handle({ viewId, method, params, locale: requested }, res) {
         const { manifest } = snapshot();
-        if (!views().some(view => view.id === viewId)) throw Error('INVALID_VIEW');
+        if (!manifest.workspace.views.some(view => view.path && view.id === viewId)) throw Error('INVALID_VIEW');
         if (method === 'ready') return;
         const source = manifest.type === 'datasource';
         if (method === 'getViewState' || method === 'saveViewState') {
@@ -66,12 +87,13 @@ export async function createPreview({ root, snapshot }) {
         if (source && !['getContext', 'listTables', 'describeTable', 'scan', 'invoke'].includes(method)) throw Error('FORBIDDEN');
         if (source && !driver) {
             driver = launchDriver(root, manifest.driver, sampleDirectory(root), () => {
-                send({ error: 'Sample driver stopped. Save a change to restart.' });
+                send({ driverStopped: true });
                 restart();
             });
             opened = driver.request('open');
         }
         if (method === 'getContext') {
+            const language = locales.includes(requested) ? requested : initialLocale;
             const features = source
                 ? await opened
                 : {
@@ -84,10 +106,10 @@ export async function createPreview({ root, snapshot }) {
                 connectionId: 'sample',
                 viewId,
                 workspaceMode: manifest.workspace.mode,
-                connectionName: source ? manifest.name : 'Sample Events',
+                connectionName: source ? manifest.name : sampleNames[language],
                 driverId: source ? manifest.driver.id : manifest.target.drivers.includes('duckdb') ? 'duckdb' : manifest.target.drivers[0],
                 theme: 'light',
-                locale: 'en',
+                locale: language,
                 ...features,
             };
         }
@@ -128,7 +150,11 @@ export async function createPreview({ root, snapshot }) {
                     const target = snapshot().manifest.workspace.views.find(v => (v.builtin || v.id) === call.params.view);
                     if (!target) throw Error('INVALID_VIEW');
                     if (target.path && call.params.params) {
-                        states.set(target.id, viewStateSchema.parse({ ...states.get(target.id), ...call.params.params }));
+                        const params = viewStateSchema.parse(call.params.params);
+                        const previous = states.get(target.id);
+                        if (snapshot().manifest.type === 'datasource' && params.table !== undefined && previous?.table !== params.table) {
+                            states.set(target.id, params);
+                        } else states.set(target.id, viewStateSchema.parse({ ...previous, ...params }));
                     }
                     reply = { openView: target.builtin || target.id };
                 } else reply = { result: await handle(call, res) };
@@ -143,7 +169,7 @@ export async function createPreview({ root, snapshot }) {
             res.writeHead(200, {
                 'Content-Type': 'text/html; charset=utf-8',
                 'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; style-src 'unsafe-inline'",
-            }).end(html);
+            }).end(html(initialLocale, token));
         } else if (url.pathname === '/_kit/browser.mjs') {
             res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(script);
         } else if (url.pathname === path + '/events') {
