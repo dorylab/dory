@@ -10,7 +10,14 @@ import { AI_PROVIDER_OPTIONS, isLocalAiAgentProvider } from '@dory/ee/ai/provide
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { fetchDesktopCloud } from '@/lib/server/desktop-cloud';
 import { USE_CLOUD_AI } from '@/app/config/app';
-import { workSelectionKey, WORK_MODEL_UNAVAILABLE, type WorkProviderCatalog, type WorkProviderModel, type WorkModelCatalog } from '@/lib/work-documents/model-selection';
+import {
+    GUEST_WORK_CONFIG_ID,
+    workSelectionKey,
+    WORK_MODEL_UNAVAILABLE,
+    type WorkProviderCatalog,
+    type WorkProviderModel,
+    type WorkModelCatalog,
+} from '@/lib/work-documents/model-selection';
 import { assertLocalAiBridgeAvailable, localAiBridgeSupportsDoryMcpTools, parseLocalAiBridgeTarget } from './local-ai/bridge';
 import { assertLocalAiAgentAvailable } from './local-ai/detection';
 import { resolveGlobalAiProviderForRequest } from './organization-ai-providers/cloud-system-provider';
@@ -94,7 +101,7 @@ export function desktopWorkCatalog(source: WorkProviderCatalog, baseUrl: string)
 export async function deployedWorkProvider(db: DBService, organizationId: string, req?: NextRequest): Promise<WorkProviderCatalog | null> {
     if (USE_CLOUD_AI) {
         if (isAnonymousUser((await getSessionFromRequest(req))?.user))
-            return { configId: 'system/dory-guest', provider: 'dory-guest', label: 'Dory AI', baseModel: 'default', models: [{ id: 'default', label: 'Dory AI' }] };
+            return { configId: GUEST_WORK_CONFIG_ID, provider: 'dory-guest', label: 'Dory AI', baseModel: 'default', models: [{ id: 'default', label: 'Dory AI' }] };
         const cloud = await fetchDesktopCloud('/api/data-agent?view=deployed-work-models');
         if (!cloud.response?.ok) return null;
         const payload = await cloud.response.json().catch(() => null);
@@ -178,6 +185,8 @@ export async function listWorkModels(db: DBService, organizationId: string, user
 }
 
 export async function configureWorkModels(db: DBService, organizationId: string, configId: string, provider: string, models: WorkProviderModel[] | null) {
+    // The hosted guest model is selected by the service. Never forward edits to the cloud.
+    if (configId === GUEST_WORK_CONFIG_ID) throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 403);
     const { providers } = await listWorkProviders(db, organizationId);
     if (!providers.some(row => row.configId === configId && row.provider === provider)) throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 409);
     if (models === null && !isCloudflareProvider(provider)) throw new DatabaseError('Automatic catalog requires Cloudflare Gateway.', 400);

@@ -65,6 +65,17 @@ after(async () => {
     await resetPgliteClient();
     await rm(directory, { recursive: true, force: true });
 });
+test('a guest can use the managed Work model but cannot edit its cloud catalog', async t => {
+    const { configureWorkModels } = await import('@/lib/server/work-model-selection');
+    const { getDBService } = await import('@dory/database');
+    const cloudRequest = t.mock.method(globalThis, 'fetch', async () => {
+        throw new Error('Unexpected cloud request');
+    });
+    const db = await getDBService();
+    await assert.rejects(configureWorkModels(db, 'guest-workspace', 'system/dory-guest', 'dory-guest', [{ id: 'other', label: 'Other' }]), { code: 403 });
+    assert.equal(cloudRequest.mock.callCount(), 0);
+});
+
 test('local guest needs active same-origin consent before any hosted model call; local cookie and workspace stay local', async () => {
     const log: { path: string; headers: Headers; body: string; method?: string }[] = [];
     let issue = 0;

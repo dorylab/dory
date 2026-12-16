@@ -29,3 +29,4 @@ export type WorkModelCatalog = {
 };
 
 export const WORK_MODEL_UNAVAILABLE = 'WORK_MODEL_UNAVAILABLE';
+export const GUEST_WORK_CONFIG_ID = 'system/dory-guest';
