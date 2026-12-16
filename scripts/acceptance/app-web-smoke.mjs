@@ -298,6 +298,7 @@ async function exercise() {
         const { id, version } = release;
         const card = page.getByTestId('app-' + id);
         await card.getByRole('button', { name: 'Install', exact: true }).click();
+        if (release.backend) await page.getByRole('alertdialog').getByRole('button', { name: 'Install', exact: true }).click();
         await expect
             .poll(
                 async () => {

@@ -53,6 +53,7 @@ async function serve(release, studioVersion, revision) {
     assert.equal(dataSource.id, studioId);
     assert.equal(dataSource.type, 'datasource');
     assert.equal(dataSource.apiVersion, entry.apiVersion);
+    assert.equal(dataSource.backend?.runtime, 'javascript');
     assert.equal(dataSource.version, studioVersion);
     const apps = [entry, dataSource];
     const files = {};
@@ -164,12 +165,15 @@ try {
     const url = new URL(connectionId + '/apps/dory.discover/discover', root);
     const link = page.locator('a[href="' + url.pathname + '"]');
     await store();
+    const approve = () => page.getByRole('alertdialog').getByRole('button', { name: 'Install', exact: true }).click();
     await card.getByRole('button', { name: 'Install', exact: true }).click();
+    await approve();
     await expect.poll(() => status(), { timeout: 40000 }).toBe(initial);
     await page
         .getByTestId('app-' + studioId)
         .getByRole('button', { name: 'Install', exact: true })
         .click();
+    await approve();
     await expect.poll(() => status(studioId), { timeout: 60000 }).toBe('0.3.2');
     const studioConnection = await page.evaluate(async appId => {
         const { handle } = await window.doryApps.chooseDirectory();

@@ -279,6 +279,7 @@ async function reinstallFromForm(appId) {
     await expect(detail.getByTestId('app-screenshot-3')).toHaveCount(1);
     await expect(page).toHaveURL(originalUrl);
     await detail.getByRole('button', { name: 'Install', exact: true }).click();
+    await acceptBackendInstall();
     await form.locator('#app-connection-directory').waitFor({ timeout: 50000 });
     await checkStudioForm(original);
     await checkStudioLogo(driverType());
@@ -287,6 +288,9 @@ async function reinstallFromForm(appId) {
     await closeForm();
 }
 
+async function acceptBackendInstall() {
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Install', exact: true }).click();
+}
 async function installFromStore({ id, version }) {
     const grid = page.getByTestId('app-grid');
     const card = grid.getByTestId('app-' + id);
@@ -375,11 +379,13 @@ async function installFromStore({ id, version }) {
     await expect(hint).toBeVisible();
     await page.screenshot({ path: path.join(out, 'catalog-install-hover.png'), animations: 'disabled' });
     await install.click();
+    await acceptBackendInstall();
     await expect(card.getByRole('alert')).toBeVisible({ timeout: 30000 });
     await expect(detail).toBeHidden();
     const retry = card.getByRole('button', { name: 'Retry', exact: true });
     await expect(retry).toHaveText('Retry');
     await retry.press('Enter');
+    await acceptBackendInstall();
     await expect(progress).toHaveAttribute('data-phase', 'downloading', { timeout: 30000 });
     await expect.poll(() => page.evaluate(async () => (await window.doryApps.list()).jobs?.[0]?.received), { timeout: 30000 }).toBeGreaterThan(0);
     await open();
