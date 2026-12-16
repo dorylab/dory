@@ -2,26 +2,34 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { extname } from 'node:path';
 import { MAX_MESSAGE, viewStateSchema, connectionCall, localizedViewTitle } from '@getdory/app-protocol';
 import { sampleDirectory, launchDriver } from './driver.mjs';
+import { nativePreview } from './native-preview.mjs';
 import { previewBackend } from './preview-backend.mjs';
 import { sampleSource } from './sample.mjs';
 
 const sampleNames = { en: 'Sample Events', zh: '示例事件', ja: 'サンプルイベント', es: 'Eventos de ejemplo' };
 const locales = Object.keys(sampleNames);
-const html = (locale, token) => `<!DOCTYPE html>
+const html = (locale, token, base) => `<!DOCTYPE html>
 <html lang="${locale}"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="dory-session" content="${token}">
+<meta name="dory-preview" content="${base}">
 <title>Dory</title>
 <style>
-body { display:grid; margin:0; height:100dvh; grid-template-rows:auto auto minmax(0,1fr); font:14px system-ui }
+body { display:grid; margin:0; height:100dvh; grid-template-rows:auto auto minmax(0,1fr) auto; font:14px system-ui }
 nav { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 16px; border-bottom:1px solid color-mix(in srgb,CanvasText 14%,transparent) }
 #caption { margin-inline-end:auto; color:color-mix(in srgb,CanvasText 70%,transparent) }
 button,select { font:inherit; font-size:13px; color:inherit; padding:6px 8px; border:1px solid color-mix(in srgb,CanvasText 20%,transparent); border-radius:6px; background:Canvas; cursor:pointer; max-width:100% }
 button:hover,select:hover { background:ButtonFace }
 output { white-space:pre-wrap; font-family:monospace; max-height:35vh; overflow:auto; background:Mark; color:MarkText }
+#inspector { border-top:1px solid color-mix(in srgb,CanvasText 14%,transparent); padding:8px 16px; font-size:13px; max-height:36vh; overflow:auto }
+summary { cursor:pointer; font-weight:500 }
+#inspector section { display:grid; grid-template-columns:minmax(16rem,1fr) 2fr; gap:16px; padding-top:8px }
+#calls > div { display:flex; gap:12px; padding:4px 0; align-items:baseline }
+#calls span { white-space:pre-wrap; overflow-wrap:anywhere }
+#calls button { padding:2px 6px }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:20vh; overflow:auto }
 iframe { border:0; height:100%; width:100% }
 </style></head><body>
 <nav><strong>Dory</strong><span id="caption"></span>
@@ -30,21 +38,16 @@ iframe { border:0; height:100%; width:100% }
 <option value="en" lang="en">English</option><option value="zh" lang="zh">简体中文</option>
 <option value="ja" lang="ja">日本語</option><option value="es" lang="es">Español</option>
 </select>
-<button disabled></button></nav>
+<select id="theme"><option value="light"></option><option value="dark"></option></select>
+<button id="reload" disabled></button></nav>
 <output role="alert"></output><iframe title="App" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+<details id="inspector">
+<summary></summary>
+<section>
+<div><code id="permissions"></code><details id="contract"><summary></summary><pre></pre></details></div>
+<div id="calls" role="log"></div>
+</section></details>
 <script type="module" src="/_kit/browser.mjs"></script></body></html>`;
-
-const mime = {
-    '.html': 'text/html; charset=utf-8',
-    '.js': 'text/javascript',
-    '.css': 'text/css',
-    '.json': 'application/json',
-    '.png': 'image/png',
-    '.svg': 'image/svg+xml',
-    '.webp': 'image/webp',
-    '.woff': 'font/woff',
-    '.woff2': 'font/woff2',
-};
 
 export async function createPreview({ root, snapshot, locale = 'en', emit }) {
     const token = randomUUID();
@@ -68,14 +71,31 @@ export async function createPreview({ root, snapshot, locale = 'en', emit }) {
     const send = payload => {
         for (const client of clients) client.write('data: ' + JSON.stringify(payload) + '\n\n');
     };
-    const backend = previewBackend(snapshot, handle, emit);
-    let bundle = snapshot().backend;
+    const buildInfo = () => {
+        const { manifest, revision, buildDurationMs, backend } = snapshot();
+        return {
+            revision,
+            buildDurationMs,
+            permissions: manifest.permissions ?? manifest.driver?.capabilities ?? [],
+            contract: backend?.contract,
+            methods: manifest.backend?.methods,
+            services: Object.keys(manifest.backend?.services ?? {}),
+            runtime: backend?.runtime,
+            abiVersion: backend?.abiVersion,
+        };
+    };
+    const backend = previewBackend(snapshot, handle, (event, data) => {
+        send({ call: data });
+        if (event === 'backend-call') emit?.(event, data);
+    });
+    let bundle = snapshot().backend?.digest;
+    let frontend, origin;
     const restart = () => {
         backend.cancel();
         driver?.close();
         driver = opened = undefined;
     };
-    async function handle({ viewId, method, params, locale: requested }, res, signal) {
+    async function handle({ viewId, method, params, locale: requested, theme }, res, signal) {
         const { manifest } = snapshot();
         if (!manifest.workspace.views.some(view => view.path && view.id === viewId)) throw Error('INVALID_VIEW');
         if (method === 'ready') return;
@@ -112,7 +132,7 @@ export async function createPreview({ root, snapshot, locale = 'en', emit }) {
                 workspaceMode: manifest.workspace.mode,
                 connectionName: source ? manifest.name : sampleNames[language],
                 driverId: source ? manifest.driver.id : manifest.target.drivers.includes('duckdb') ? 'duckdb' : manifest.target.drivers[0],
-                theme: 'light',
+                theme: theme === 'dark' ? 'dark' : 'light',
                 locale: language,
                 ...features,
             });
@@ -138,7 +158,7 @@ export async function createPreview({ root, snapshot, locale = 'en', emit }) {
     }
     const server = createServer(async (req, res) => {
         const deny = () => res.writeHead(403).end();
-        if ('http://' + req.headers.host !== origin || !URL.canParse(req.url, origin)) return deny();
+        if (!frontend || 'http://' + req.headers.host !== origin || !URL.canParse(req.url, origin)) return deny();
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('Referrer-Policy', 'no-referrer');
         const url = new URL(req.url, origin);
@@ -155,6 +175,10 @@ export async function createPreview({ root, snapshot, locale = 'en', emit }) {
                 if (call.method === 'backend') {
                     await backend.execute(call, res);
                     return;
+                }
+                if (call.method === 'cancelBackend') {
+                    backend.abort(call.requestId);
+                    return void res.end('{}');
                 }
                 if (call.method === 'ack') {
                     backend.ack(call);
@@ -183,43 +207,34 @@ export async function createPreview({ root, snapshot, locale = 'en', emit }) {
         if (url.pathname === path) {
             res.writeHead(200, {
                 'Content-Type': 'text/html; charset=utf-8',
-                'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; style-src 'unsafe-inline'",
-            }).end(html(initialLocale, token));
+                'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; style-src 'unsafe-inline'; frame-src " + frontend.origin,
+            }).end(html(initialLocale, token, frontend.base));
         } else if (url.pathname === '/_kit/browser.mjs') {
             res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(script);
         } else if (url.pathname === path + '/events') {
             res.writeHead(200, { 'Content-Type': 'text/event-stream' });
             clients.add(res);
-            res.write('data: ' + JSON.stringify({ views: views() }) + '\n\n');
+            res.write('data: ' + JSON.stringify({ views: views(), build: buildInfo() }) + '\n\n');
             res.on('close', () => clients.delete(res));
-        } else {
-            let pathname;
-            try {
-                pathname = decodeURIComponent(url.pathname);
-            } catch {
-                return deny();
-            }
-            const key = pathname.replace(/^\/dory-app\//, '/').replace(/\/$/, '/index.html');
-            const value = snapshot().assets[key];
-            if (typeof value !== 'string') return void res.writeHead(404).end();
-            res.writeHead(200, {
-                'X-Content-Type-Options': 'nosniff',
-                'Content-Type': mime[extname(key)] ?? 'application/octet-stream',
-                'Access-Control-Allow-Origin': 'null',
-                'Content-Security-Policy':
-                    "sandbox allow-scripts; frame-ancestors 'self'; default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:",
-            }).end(Buffer.from(value, 'base64'));
-        }
+        } else res.writeHead(404).end();
     });
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
-    const origin = 'http://127.0.0.1:' + server.address().port;
+    origin = 'http://127.0.0.1:' + server.address().port;
+    try {
+        frontend = await nativePreview(root, origin);
+    } catch (error) {
+        server.close();
+        throw error;
+    }
     let identity = JSON.stringify(snapshot().manifest);
     return {
         url: origin + path,
-        publish({ manifest, update, backend: nextBackend }) {
-            if (bundle !== nextBackend) backend.cancel();
-            bundle = nextBackend;
+        configure: frontend.configure,
+        publish({ manifest, update, backend: nextBackend }, { navigation = !update, changedDriver } = {}) {
+            if (changedDriver) restart();
+            if (bundle !== nextBackend?.digest) backend.cancel();
+            bundle = nextBackend?.digest;
             const next = JSON.stringify(manifest);
             if (identity !== next) {
                 restart();
@@ -228,7 +243,7 @@ export async function createPreview({ root, snapshot, locale = 'en', emit }) {
                 adapter = undefined;
                 identity = next;
             }
-            send(update ? { update } : { views: views() });
+            send({ build: buildInfo(), views: navigation ? views() : undefined });
         },
         error(message) {
             send({ error: message });
@@ -242,6 +257,7 @@ export async function createPreview({ root, snapshot, locale = 'en', emit }) {
             for (const client of clients) client.end();
             server.close();
             server.closeAllConnections();
+            return frontend.close();
         },
     };
 }

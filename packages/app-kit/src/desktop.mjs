@@ -3,6 +3,7 @@ import { chmod, lstat, mkdir } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { MAX_MESSAGE } from '@getdory/app-protocol';
+import { serializeArtifact } from './execution.mjs';
 import { launchDriver } from './driver.mjs';
 import { issue, text } from './i18n.mjs';
 
@@ -26,7 +27,8 @@ export async function pair({ root, directory, scheme, snapshot, onStop, onBrowse
     function send(data) {
         if (!peer?.writable) return;
         if (peer.writableLength > 64 * 1024 * 1024) return peer.destroy();
-        peer.write(JSON.stringify(data) + '\n');
+        const wire = data.type === 'build' && data.backend ? { ...data, backend: serializeArtifact(data.backend) } : data;
+        peer.write(JSON.stringify(wire) + '\n');
     }
     function reset() {
         for (const driver of drivers.values()) driver.close();
@@ -128,5 +130,5 @@ export async function pair({ root, directory, scheme, snapshot, onStop, onBrowse
         peer?.destroy();
         revoke();
     }
-    return { url: scheme + '://app-dev?session=' + session, close, send, restart, revoke };
+    return { url: scheme + '://app-dev?session=' + session, close, send, reset, restart, revoke };
 }

@@ -29,19 +29,20 @@ export function previewBackend(snapshot, handle, emit) {
         const close = () => controller.abort(Error('CANCELLED'));
         const check = () => {
             signal.throwIfAborted();
-            if (snapshot().backend !== bundle || res.destroyed) throw Error('CANCELLED');
+            if (snapshot().backend?.digest !== bundle.digest || res.destroyed) throw Error('CANCELLED');
         };
         res.once('close', close);
         active.set(requestId, request);
         res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
         const write = data => res.write(JSON.stringify(data) + '\n');
-        const diagnostic = { revision, method: call.method, operations: [] };
+        const diagnostic = { requestId, revision, method: call.method, operations: [] };
+        emit?.('backend-started', diagnostic);
         try {
             const context = await handle({ method: 'getContext', viewId, locale }, res);
             check();
             const policy = authorizeBackend(manifest, viewId, context, call.method);
             if (!context.backend?.methods.includes(call.method)) throw Error('SERVICE_UNAVAILABLE');
-            const { runBackend, createDevelopmentStore } = await import('./runtime/index.mjs');
+            const { runBackend, createDevelopmentStore } = await import('./execution.mjs');
             check();
             store ??= createDevelopmentStore();
             const operation = async (method, args, operationSignal) => {
@@ -97,6 +98,9 @@ export function previewBackend(snapshot, handle, emit) {
                 onEvent,
                 operation,
                 check,
+                measure(bytes) {
+                    diagnostic.memoryBytes = bytes;
+                },
                 mock: true,
                 features: context,
                 connection: { id: context.connectionId, name: context.connectionName, driverId: context.driverId },
@@ -117,6 +121,9 @@ export function previewBackend(snapshot, handle, emit) {
     return {
         execute,
         cancel,
+        abort(requestId) {
+            active.get(requestId)?.controller.abort(Error('CANCELLED'));
+        },
         ack({ requestId, seq }) {
             const frame = active.get(requestId)?.ack;
             if (!frame || frame.seq !== seq) throw Error('INVALID_REQUEST');

@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { minimalProject } from './fixture.mjs';
 import { createPreview } from '../src/preview.mjs';
 import { sampleSource } from '../src/sample.mjs';
 
@@ -43,8 +47,15 @@ test('sample queries honor grants, time windows, keywords, dynamic field paths a
 test('browser preview requires the session and exact origin for every SDK call and isolates its state', async t => {
     let current = manifest;
     const snapshot = () => ({ manifest: current, assets: { '/index.html': Buffer.from('safe').toString('base64') } });
-    const preview = await createPreview({ root: process.cwd(), snapshot, locale: 'zh' });
-    t.after(() => preview.close());
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'dory-preview-')));
+    await minimalProject(root, manifest);
+    await writeFile(join(root, 'driver/secret.ts'), 'secret');
+    await mkdir(join(root, 'frontend/public'));
+    const preview = await createPreview({ root, snapshot, locale: 'zh' });
+    t.after(async () => {
+        await preview.close();
+        await rm(root, { recursive: true, force: true });
+    });
     const { origin, pathname } = new URL(preview.url);
     const body = await (await fetch(preview.url)).text();
     const token = body.match(/<meta name="dory-session" content="([^"]+)">/)[1];
@@ -60,9 +71,29 @@ test('browser preview requires the session and exact origin for every SDK call a
     const call = async (...input) => (await request(...input)).json();
     assert.equal((await fetch(origin + '/.env')).status, 404);
     assert.equal((await fetch(origin + '/_kit/not-the-session')).status, 404);
-    const asset = await fetch(origin + '/dory-app/');
+    const base = body.match(/<meta name="dory-preview" content="([^"]+)">/)[1];
+    assert.notEqual(new URL(base).origin, origin);
+    const asset = await fetch(base + '/');
     assert.match(asset.headers.get('Content-Security-Policy'), /sandbox allow-scripts/);
-    assert.equal(await asset.text(), 'safe');
+    assert.match(await asset.text(), /@vite\/client/);
+    assert.equal((await fetch(new URL(base).origin + '/@vite/client')).status, 403);
+    assert.equal((await fetch(base + '/@vite/client', { headers: { origin } })).status, 403);
+    const denied = [
+        '/.env',
+        '/src/private.key?raw',
+        '/@id/virtual',
+        '/__open-in-editor',
+        '/@fs/' + root + '/driver/secret.ts?raw',
+        '/@fs/' + root + '/backend/index.js.map',
+        '/@fs/' + root + '/fixtures/services/test.json?raw',
+        '/@fs/' + root + '/.dory/cache/keys',
+    ];
+    if (process.platform !== 'win32') {
+        await symlink(join(root, 'driver/secret.ts'), join(root, 'frontend/src/linked.ts'));
+        await symlink(join(root, 'driver/secret.ts'), join(root, 'frontend/public/linked.txt'));
+        denied.push('/src/linked.ts?raw', '/linked.txt');
+    }
+    for (const path of denied) assert.equal((await fetch(base + path)).status, 403, path);
     assert.equal((await request('listViews', {}, { origin: 'null' })).status, 403);
     assert.equal((await request('listViews', {}, { 'x-dory-session': 'invalid' })).status, 403);
     const { result: context } = await call('getContext');

@@ -4,10 +4,24 @@ const frame = document.querySelector('iframe');
 const alert = document.querySelector('output');
 const menu = document.querySelector('#page');
 const language = document.querySelector('#locale');
-const refresh = document.querySelector('button');
+const refresh = document.querySelector('#reload');
+const theme = document.querySelector('#theme');
+const preview = document.querySelector('meta[name="dory-preview"]').content;
+const inspector = document.querySelector('#inspector > summary');
+const contract = document.querySelector('#contract');
+const calls = document.querySelector('#calls');
 const token = document.querySelector('meta[name="dory-session"]').content;
 const messages = {
     en: {
+        inspector: 'Inspector',
+        contract: 'Contract',
+        permissions: 'Permissions',
+        services: 'Services',
+        running: 'Running',
+        cancel: 'Cancel',
+        theme: 'Theme',
+        light: 'Light',
+        dark: 'Dark',
         caption: 'Browser preview · Sample data',
         page: 'Page',
         language: 'Language',
@@ -17,6 +31,15 @@ const messages = {
         driverStopped: 'Sample driver stopped. Save a change to restart.',
     },
     zh: {
+        inspector: '开发检查器',
+        contract: '接口契约',
+        permissions: '权限',
+        services: '服务',
+        running: '运行中',
+        cancel: '取消',
+        theme: '主题',
+        light: '浅色',
+        dark: '深色',
         caption: '浏览器预览 · 示例数据',
         page: '页面',
         language: '语言',
@@ -26,6 +49,15 @@ const messages = {
         driverStopped: '示例驱动已停止。修改并保存文件即可重启。',
     },
     ja: {
+        inspector: 'インスペクター',
+        contract: '契約',
+        permissions: '権限',
+        services: 'サービス',
+        running: '実行中',
+        cancel: 'キャンセル',
+        theme: 'テーマ',
+        light: 'ライト',
+        dark: 'ダーク',
         caption: 'ブラウザーでプレビュー · サンプルデータ',
         page: 'ページ',
         language: '言語',
@@ -35,6 +67,15 @@ const messages = {
         driverStopped: 'サンプルドライバーが停止しました。変更を保存して再起動してください。',
     },
     es: {
+        inspector: 'Inspector',
+        contract: 'Contrato',
+        permissions: 'Permisos',
+        services: 'Servicios',
+        running: 'En curso',
+        cancel: 'Cancelar',
+        theme: 'Tema',
+        light: 'Claro',
+        dark: 'Oscuro',
         caption: 'Vista previa en el navegador · Datos de ejemplo',
         page: 'Página',
         language: 'Idioma',
@@ -55,6 +96,57 @@ function translate() {
     menu.setAttribute('aria-label', text.page);
     language.setAttribute('aria-label', text.language);
     refresh.textContent = text.reload;
+    theme.setAttribute('aria-label', text.theme);
+    for (const option of theme.options) option.textContent = text[option.value];
+    if (build) describe(build);
+}
+let build;
+function describe(data) {
+    build = data;
+    inspector.textContent = [
+        text.inspector,
+        'Vite',
+        data.runtime && 'TypeScript / QuickJS ABI ' + data.abiVersion,
+        '#' + (data.revision ?? 1),
+        Number.isFinite(data.buildDurationMs) && data.buildDurationMs + ' ms',
+    ]
+        .filter(Boolean)
+        .join('  ·  ');
+    document.querySelector('#permissions').textContent =
+        text.permissions + ' · ' + data.permissions.join(', ') + (data.services.length ? ' · ' + text.services + ' · ' + data.services.join(', ') : '');
+    contract.hidden = !data.contract;
+    if (!contract.hidden) {
+        contract.querySelector('summary').textContent = text.contract + ' · ' + Object.keys(data.methods).join(', ');
+        contract.querySelector('pre').textContent = JSON.stringify({ contract: data.contract, methods: data.methods }, null, 2);
+    }
+}
+function showCall(call) {
+    // Never expose raw payloads, session tokens, service credentials or SDK inputs.
+    const item = document.getElementById(call.requestId) ?? document.createElement('div');
+    item.id = call.requestId;
+    const name = document.createElement('code');
+    name.textContent = '#' + call.revision + ' ' + call.method;
+    const details = document.createElement('span');
+    details.textContent = [
+        call.error,
+        call.durationMs == null ? text.running : call.durationMs + ' ms',
+        call.memoryBytes && Math.ceil(call.memoryBytes / 1024) + ' KiB',
+        call.operations.join(' → '),
+    ]
+        .filter(Boolean)
+        .join(' · ');
+    item.replaceChildren(name, details);
+    if (call.durationMs == null) {
+        const cancel = document.createElement('button');
+        cancel.textContent = text.cancel;
+        cancel.onclick = () => {
+            cancel.disabled = true;
+            void post({ method: 'cancelBackend', requestId: call.requestId });
+        };
+        item.append(cancel);
+    }
+    calls.prepend(item);
+    while (calls.childElementCount > 64) calls.lastElementChild.remove();
 }
 translate();
 let nonce, port, activeTable, appId;
@@ -67,7 +159,7 @@ function post(input, signal) {
         signal,
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Dory-Session': token },
-        body: JSON.stringify({ ...input, viewId: menu.value, locale: language.value }),
+        body: JSON.stringify({ ...input, viewId: menu.value, locale: language.value, theme: theme.value }),
     });
 }
 
@@ -146,7 +238,10 @@ function reload() {
     pending.clear();
     nonce = crypto.randomUUID();
     // A new fragment alone would reuse the old document and its stale SDK port.
-    frame.src = '/dory-app' + menu.selectedOptions[0].dataset.path + '?revision=' + ++revision + '#dory-nonce=' + nonce;
+    const url = new URL(preview + menu.selectedOptions[0].dataset.path);
+    url.searchParams.set('revision', String(++revision));
+    url.hash = new URLSearchParams({ 'dory-nonce': nonce, 'dory-parent': location.origin }).toString();
+    frame.src = url.href;
 }
 function load(views) {
     pages = views;
@@ -166,6 +261,7 @@ function load(views) {
 window.addEventListener('message', event => {
     const { data, ports, origin, source } = event;
     if (source !== frame.contentWindow || origin !== 'null') return;
+    if (data?.type === 'dory:reload') return reload();
     if (data?.type === 'dory:dev-error') {
         alert.textContent = data.message;
         return;
@@ -177,7 +273,7 @@ window.addEventListener('message', event => {
         if (channel !== port || !data) return;
         if (data.type === 'cancel') return pending.get(data.id)?.abort();
         if (data.type === 'ack') return pending.get(data.id)?.ack?.(data.seq);
-        if (pending.has(data.id)) return;
+        if (pending.has(data.id) || data.method === 'cancelBackend' || data.method === 'ack') return;
         const controller = new AbortController();
         pending.set(data.id, controller);
         try {
@@ -191,6 +287,10 @@ window.addEventListener('message', event => {
     };
 });
 menu.onchange = reload;
+theme.onchange = () => {
+    document.documentElement.style.colorScheme = theme.value;
+    port?.postMessage({ type: 'theme', theme: theme.value });
+};
 refresh.onclick = reload;
 language.onchange = () => {
     translate();
@@ -198,10 +298,11 @@ language.onchange = () => {
 };
 const events = new EventSource(location.pathname + '/events');
 events.onmessage = ({ data }) => {
-    const { update, views, error, driverStopped } = JSON.parse(data);
+    const { build, call, views, error, driverStopped } = JSON.parse(data);
+    if (call) return showCall(call);
+    if (build) describe(build);
     alert.textContent = driverStopped ? text.driverStopped : (error ?? '');
     if (views) load(views);
-    else if (update) frame.contentWindow.postMessage(update, '*');
 };
 events.onerror = () => {
     alert.textContent = text.disconnected;

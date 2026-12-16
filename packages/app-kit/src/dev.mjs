@@ -1,12 +1,15 @@
 import { execFile } from 'node:child_process';
 import { existsSync, watch } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+import { readFile, readdir } from 'node:fs/promises';
 import { promisify } from 'node:util';
-import { resolve } from 'node:path';
-import { compileBackend, checkFrontend } from './backend.mjs';
-import { compile, isNext, pages, refresh } from './compile.mjs';
+import { join, relative, resolve } from 'node:path';
+import { checkFrontend } from './backend.mjs';
+import { compile, pages, refresh } from './compile.mjs';
 import { pair, socketDirectory } from './desktop.mjs';
-import { sampleDirectory } from './driver.mjs';
+import { launchDriver, sampleDirectory } from './driver.mjs';
+import { contractDigest, serializeArtifact } from './execution.mjs';
+import { checkProject, readProject } from './project.mjs';
 import { issue } from './i18n.mjs';
 
 export async function doctor({ root, channel, manifest, output: { log, t } }) {
@@ -14,21 +17,22 @@ export async function doctor({ root, channel, manifest, output: { log, t } }) {
         node: process.version,
         platform: process.platform,
         arch: process.arch,
-        project: isNext(root) ? 'next' : 'vite',
+        project: 'vite',
         desktopSupported: process.platform === 'darwin' && process.arch === 'arm64',
         desktopInstalled: false,
     };
     log('Node', process.version, process.platform, process.arch);
     log(t('project'), root, '(' + t(diagnostics.project) + ')');
-    const required = isNext(root) ? ['frontend/package.json', 'frontend/node_modules/next'] : ['tsconfig.json', ...pages(manifest).map(page => '.' + page + 'index.html')];
+    const required = ['tsconfig.json', 'vite.config.ts', 'dory.config.json', 'frontend/tsconfig.json', ...pages(manifest).map(page => 'frontend' + page + 'index.html')];
     if (manifest.backend) {
         diagnostics.backend = Object.keys(manifest.backend.methods);
-        required.push('backend/index.ts', 'shared/contract.ts', 'node_modules/@getdory/app-backend');
+        const project = await readProject(root);
+        diagnostics.toolchain = await project.toolchain.detect(project);
+        diagnostics.runtime = { id: manifest.backend.runtime, abiVersion: manifest.backend.abiVersion };
+        required.push(project.config.backend.entry, project.config.backend.contract, 'node_modules/@getdory/app-backend');
     }
     if (manifest.driver) {
-        const entry = manifest.driver.entry;
-        const ts = entry.replace(/\.cjs$/, '.ts');
-        required.push(existsSync(resolve(root, ts)) ? ts : entry);
+        required.push('driver/src/index.ts', 'driver/tsconfig.json');
         diagnostics.fixtures = existsSync(sampleDirectory(root));
         log(t('fixtures'), diagnostics.fixtures ? sampleDirectory(root) : t('noFixtures'));
     }
@@ -57,14 +61,35 @@ async function launch(url) {
     await promisify(execFile)(file, args);
 }
 
-function buildSnapshot(project, manifest, assets, revision, previous, backend) {
+async function driverFingerprint(root) {
+    const base = join(root, 'driver');
+    const hash = createHash('sha256');
+    const files = await readdir(join(base, 'src'), { recursive: true, withFileTypes: true });
+    const paths = files.filter(file => file.isFile()).map(file => relative(base, join(file.parentPath, file.name)));
+    for (const file of [...paths.sort(), 'package.json', 'package-lock.json']) {
+        const bytes = await readFile(join(base, file));
+        hash.update(file).update(createHash('sha256').update(bytes).digest());
+    }
+    return hash.digest('hex');
+}
+
+function buildSnapshot(project, manifest, assets, revision, previous, backend, driverDigest, started, restart) {
     for (const path of pages(manifest)) {
         if (!assets[path + 'index.html']) throw issue('MISSING_PAGE', path);
     }
-    const update = JSON.stringify(previous?.manifest) === JSON.stringify(manifest) ? refresh(previous.assets, assets, revision) : undefined;
-    if (update && backend && previous.backend !== backend && assets['/assets/app.js']) update.js = true;
-    const snapshot = { type: 'build', project, revision, manifest, assets, update, backend };
-    if (Buffer.byteLength(JSON.stringify(snapshot)) > 64 * 1024 * 1024) throw issue('DEV_BUNDLE_SIZE');
+    const digests = {
+        frontendDigest: previous?.assets === assets ? previous.frontendDigest : contractDigest(assets),
+        manifestDigest: contractDigest(manifest),
+        driverDigest,
+        backendDigest: backend?.digest,
+        contractDigest: backend && contractDigest(backend.contract),
+    };
+    const compatible =
+        previous && !restart && previous.manifestDigest === digests.manifestDigest && previous.contractDigest === digests.contractDigest && previous.driverDigest === driverDigest;
+    const update = compatible ? refresh(previous.assets, assets, revision) : undefined;
+    const buildDurationMs = Math.round(performance.now() - started);
+    const snapshot = { type: 'build', project, revision, manifest, assets, update, backend, ...digests, buildDurationMs };
+    if (Buffer.byteLength(JSON.stringify({ ...snapshot, backend: backend && serializeArtifact(backend) })) > 64 * 1024 * 1024) throw issue('DEV_BUNDLE_SIZE');
     return snapshot;
 }
 
@@ -74,7 +99,6 @@ export async function start({ root, readManifest, manifest, browser, desktop, di
         host,
         preview,
         timer,
-        driverTimer,
         watcher,
         closed = false;
     let revision = 1;
@@ -84,7 +108,6 @@ export async function start({ root, readManifest, manifest, browser, desktop, di
         if (closed) return;
         closed = true;
         clearTimeout(timer);
-        clearTimeout(driverTimer);
         controller.abort();
         watcher?.close();
         host?.close();
@@ -114,16 +137,16 @@ export async function start({ root, readManifest, manifest, browser, desktop, di
             preview = await opening;
             if (closed) return preview.close();
             log(t('browser'), preview.url);
-            emit('ready', { target: 'browser', url: preview.url, sample: true });
+            emit('ready', { target: 'browser', url: preview.url, sample: true, hmr: 'vite', revision: current.revision });
         }
         await launch(preview.url).catch(() => log(t('open'), preview.url));
     }
-    // Coalesce saves, especially during a long static export. Only publish
-    // complete successful snapshots. A stale or failed build is never served.
+    // Accumulate changes until the entire candidate passes. A failed build
+    // never loses its dirty flags, even if the next save is in another target.
     let building = false;
-    let uiDirty = true;
-    let backendDirty = true;
-    let contractDirty = false;
+    const dirty = new Set();
+    const cache = new Map();
+    let watchFiles = [];
     async function rebuild() {
         if (building || closed) return;
         building = true;
@@ -131,36 +154,72 @@ export async function start({ root, readManifest, manifest, browser, desktop, di
         do {
             clearTimeout(timer);
             sequence = revision;
+            const started = performance.now();
             try {
                 const next = await readManifest();
-                const [assets, backend] = await Promise.all([
+                const project = await readProject(root);
+                const full = !current || dirty.has('project');
+                const backendDirty = full || dirty.has('backend');
+                const uiDirty = full || dirty.has('frontend') || dirty.has('vite');
+                const driverDirty = full || dirty.has('driver');
+                const restart = dirty.has('vite') || dirty.has('shared');
+                const verifiedContract = !full && !dirty.has('contract') && !dirty.has('shared') ? current.backend?.contract : undefined;
+                const [assets, backend, driverDigest] = await Promise.all([
                     uiDirty ? compile(root, controller.signal, next) : current.assets,
-                    backendDirty ? compileBackend(root, next, true) : current.backend,
-                    uiDirty && isNext(root) && checkFrontend(root, true),
-                    contractDirty &&
-                        next.backend &&
-                        !isNext(root) &&
-                        promisify(execFile)(process.execPath, [fileURLToPath(import.meta.resolve('typescript/bin/tsc')), '--noEmit', '-p', 'tsconfig.json'], {
-                            cwd: root,
-                            signal: controller.signal,
-                        }).catch(error => {
-                            throw issue('TYPECHECK_FAILED', String(error.stdout).slice(0, 1024), error);
-                        }),
+                    backendDirty ? project.toolchain?.build(project, { development: true, verifiedContract }) : current.backend,
+                    next.driver && driverDirty ? driverFingerprint(root) : current?.driverDigest,
                 ]);
                 if (sequence !== revision || closed) continue;
-                const build = buildSnapshot(root, next, assets, sequence, current, backend);
+                const changedContract = backend && contractDigest(backend.contract) !== current?.contractDigest;
+                if (full || restart || driverDirty || changedContract) await checkProject(root, next, backend);
+                else {
+                    if (uiDirty) await checkFrontend(root);
+                    if (backendDirty) await project.toolchain?.check(project, { cache, backendOnly: !!verifiedContract });
+                }
+                if (sequence !== revision || closed) continue;
+                const changedDriver = !!current && !!driverDigest && current.driverDigest !== driverDigest;
+                if (changedDriver) {
+                    const probe = launchDriver(root, next.driver, sampleDirectory(root));
+                    try {
+                        await probe.request('hello');
+                    } finally {
+                        probe.close();
+                    }
+                }
+                if (sequence !== revision || closed) continue;
+                const build = buildSnapshot(root, next, assets, sequence, current, backend, driverDigest, started, restart);
+                if (restart) await preview?.configure();
+                if (sequence !== revision || closed) continue;
+                const metrics = {
+                    revision: sequence,
+                    toolchain: project.toolchain?.language,
+                    runtime: backend?.runtime,
+                    abiVersion: backend?.abiVersion,
+                    backendDigest: backend?.digest,
+                    contract: build.contractDigest,
+                    buildDurationMs: build.buildDurationMs,
+                };
                 if (backendDirty && backend) {
-                    emit('backend-built', { revision: sequence, methods: Object.keys(next.backend.methods) });
+                    emit('backend-built', { ...metrics, methods: Object.keys(next.backend.methods) });
                     log('✓ ' + t('backendReady'));
                 }
-                uiDirty = backendDirty = contractDirty = false;
-                if (current && JSON.stringify(current.manifest) !== JSON.stringify(next)) host?.revoke();
+                if (current && current.manifestDigest !== build.manifestDigest) host?.revoke();
+                if (changedDriver) {
+                    host?.reset();
+                    log(t('driverRestart'));
+                    emit('driver-restart', { revision: sequence });
+                }
                 const event = !current ? 'built' : build.update ? 'hot-update' : 'reload';
+                const navigation = !current || restart || changedDriver || changedContract || build.manifestDigest !== current.manifestDigest;
                 current = build;
+                watchFiles = project.toolchain?.watchFiles(project) ?? [];
+                dirty.clear();
                 host?.send(build);
-                preview?.publish(build);
+                // Native Vite HMR has its own module graph. Never force an iframe
+                // reload merely because the Desktop snapshot's chunks changed.
+                preview?.publish(build, { navigation, changedDriver });
                 log('#' + sequence, t(build.update ? 'hot' : 'reload'));
-                emit(event, { revision: sequence });
+                emit(event, metrics);
             } catch (error) {
                 if (sequence !== revision || closed) continue;
                 if (!current) throw error;
@@ -168,12 +227,6 @@ export async function start({ root, readManifest, manifest, browser, desktop, di
             }
         } while (!closed && revision !== sequence);
         building = false;
-    }
-    function restartDriver() {
-        log(t('driverRestart'));
-        emit('driver-restart');
-        host?.restart();
-        preview?.restart();
     }
     function reload() {
         if (!current) return;
@@ -183,37 +236,30 @@ export async function start({ root, readManifest, manifest, browser, desktop, di
         emit('reload', { revision });
     }
     try {
-        const next = isNext(root);
-        log(t('compiling') + ' · ' + t(next ? 'next' : 'vite') + '…');
+        process.env.NODE_ENV = 'development';
+        log(t('compiling') + ' · ' + t('vite') + '…');
         await rebuild();
         if (closed) return;
         watcher = watch(root, { recursive: true, signal: controller.signal }, (_, filename) => {
             if (!filename) return;
             const path = filename.replaceAll('\\', '/');
             if (/(^|\/)(?:node_modules|\.|(?:dist|out)(?:\/|$))/.test(path)) return;
-            if (path.startsWith('driver/')) {
-                clearTimeout(driverTimer);
-                if (current.manifest.driver) driverTimer = setTimeout(restartDriver, 120);
-                return;
-            }
-            if (
-                !path.startsWith(next ? 'frontend/' : 'src/') &&
-                !path.startsWith('shared/') &&
-                !path.startsWith('backend/') &&
-                !path.startsWith('fixtures/services/') &&
-                !path.endsWith('index.html') &&
-                !/^(?:dory\.manifest\.json|vite\.config\.\w+)$/.test(path)
-            )
-                return;
-            if (path.endsWith('.tsbuildinfo') || path.endsWith('next-env.d.ts')) return;
-            const shared = path.startsWith('shared/');
-            const backendOnly = path.startsWith('backend/') || path.startsWith('fixtures/services/');
-            contractDirty ||= shared;
-            backendDirty ||= backendOnly || shared || path === 'dory.manifest.json';
-            uiDirty ||= !backendOnly;
+            if (path.endsWith('.tsbuildinfo')) return;
+            if (path === 'vite.config.ts') dirty.add('vite');
+            else if (/^(?:dory\.(?:manifest|config)\.json|.*tsconfig(?:\.[^/]+)?\.json)$/.test(path)) dirty.add('project');
+            else if (current.manifest.driver && path.startsWith('driver/')) dirty.add('driver');
+            else if (path.startsWith('frontend/')) dirty.add('frontend');
+            else if (watchFiles.some(file => path === file || path.startsWith(file + '/'))) {
+                dirty.add('backend');
+                if (path === 'shared/contract.ts') dirty.add('contract');
+                else if (path.startsWith('shared/')) {
+                    dirty.add('shared');
+                    dirty.add('frontend');
+                }
+            } else return;
             revision++;
             clearTimeout(timer);
-            timer = setTimeout(rebuild, next ? 350 : 50);
+            timer = setTimeout(rebuild, 50);
         });
         watcher.on('error', report);
         if (!browser && process.platform === 'darwin' && process.arch === 'arm64') {
