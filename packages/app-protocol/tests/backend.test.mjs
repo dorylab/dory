@@ -5,7 +5,7 @@ import source from '../../../tests/fixtures/apps/memory/dory.manifest.json' with
 import connection from '../../../tests/fixtures/apps/extension/dory.manifest.json' with { type: 'json' };
 
 const method = { views: ['events'], permissions: ['data.read'] };
-const backend = { runtime: 'javascript', entry: 'backend/index.js', contract: 'backend/contract.json', methods: { search: method } };
+const backend = { runtime: 'javascript', abiVersion: 1, entry: 'backend/index.js', contract: 'backend/contract.json', methods: { search: method } };
 const service = { title: 'Model', authentication: 'bearer', operations: { generate: { method: 'POST', path: '/v1/generate', stream: true } } };
 
 test('both app types support optional, page-scoped, bounded backends', () => {
@@ -52,14 +52,18 @@ test('only named operations with exact service-relative paths can be declared', 
 test('contract validation rejects undeclared methods, schema code, references, unknown fields and non-JSON values', () => {
     const schema = { type: 'object', properties: { name: { type: 'string', minLength: 2 } }, required: ['name'], additionalProperties: false };
     const procedure = { input: schema, output: { type: 'integer' } };
-    const parsed = parseBackendContract(backend, { search: procedure }).search;
+    const parse = methods => parseBackendContract(backend, { contractVersion: 1, methods }).methods;
+    const parsed = parse({ search: procedure }).search;
+    assert.throws(() => parseBackendContract(backend, { search: procedure }));
+    assert.equal(validateBackendValue({}, Number.MAX_SAFE_INTEGER + 1), false);
+    assert.throws(() => manifestSchema.parse({ ...connection, schemaVersion: 1 }));
+    assert.throws(() => manifestSchema.parse({ ...connection, backend: { ...backend, abiVersion: 2 } }));
     assert.ok(validateBackendValue(parsed.input, { name: 'abc' }));
     for (const value of [[], {}, null, { name: 'a' }, { foo: 'bar' }, { name: 'abc', extra: true }]) assert.equal(validateBackendValue(parsed.input, value), false);
     assert.equal(validateBackendValue(parsed.output, 2.5), false);
     assert.equal(validateBackendValue(parsed.progress, 2), false);
     assert.equal(validateBackendValue({}, new Date()), false);
     assert.equal(validateBackendValue({}, Number.NaN), false);
-    for (const input of [{ $ref: 'http://example.org' }, { pattern: '.*' }, { type: 'javascript' }, 'x'])
-        assert.throws(() => parseBackendContract(backend, { search: { ...procedure, input } }));
-    for (const invalid of [{}, { search: procedure, test: procedure }, { wrong: procedure }]) assert.throws(() => parseBackendContract(backend, invalid));
+    for (const input of [{ $ref: 'http://example.org' }, { pattern: '.*' }, { type: 'javascript' }, 'x']) assert.throws(() => parse({ search: { ...procedure, input } }));
+    for (const invalid of [{}, { search: procedure, test: procedure }, { wrong: procedure }]) assert.throws(() => parse(invalid));
 });

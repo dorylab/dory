@@ -143,12 +143,17 @@ function connect({ signal, timeoutMs = 10000 }: RequestOptions): Promise<Message
         signal?.throwIfAborted();
         // A web app has an opaque origin. Send a fresh channel only to the exact
         // origin that served this package. No parent-to-frame wildcard messages.
-        if (window.location?.pathname.startsWith('/dory-app/')) {
+        const preview = /^\/__dory-preview\/[a-f0-9-]{36}\//.test(window.location?.pathname);
+        if (preview || window.location?.pathname.startsWith('/dory-app/')) {
             const url = new URL(window.location.href);
-            const nonce = new URLSearchParams(url.hash.slice(1)).get('dory-nonce');
+            const params = new URLSearchParams(url.hash.slice(1));
+            const nonce = params.get('dory-nonce');
+            const origin = preview ? params.get('dory-parent') : url.origin;
+            if (!origin || (preview && ![url.origin, origin].every(value => value.startsWith('http://127.0.0.1:') && isDesktopOrigin(value))))
+                throw new Error('Invalid preview origin.');
             if (!/^https?:$/.test(url.protocol) || !nonce || !/^[a-f0-9-]{36}$/.test(nonce)) throw new Error('Invalid workspace frame.');
             const { port1, port2 } = new MessageChannel();
-            window.parent.postMessage({ type: 'dory:hello', apiVersion, nonce }, url.origin, [port2]);
+            window.parent.postMessage({ type: 'dory:hello', apiVersion, nonce }, origin, [port2]);
             resolve(port1);
             return;
         }

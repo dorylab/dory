@@ -19,7 +19,7 @@ test('typed procedure contracts generate portable data accepted by the host', ()
             return { rows: [] };
         },
     });
-    const { query } = parseBackendContract({ methods: { query: {} } }, JSON.parse(JSON.stringify(generateContract(backend.contract))));
+    const { query } = parseBackendContract({ methods: { query: {} } }, JSON.parse(JSON.stringify(generateContract(backend.contract)))).methods;
     const input = { viewId: '5b430761-fc13-48e4-886f-aec34b13c948', limit: 10, columns: ['a'] };
     assert.ok(validateBackendValue(query.input, input));
     assert.ok(validateBackendValue(query.output, { rows: [{ id: 1 }] }));

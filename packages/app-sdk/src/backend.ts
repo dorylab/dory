@@ -3,23 +3,22 @@ import type { BackendEvent } from '@getdory/app-protocol';
 import type { RequestOptions } from './index.js';
 
 // A structural view of the contract keeps validators and handler code out of the page.
-type Schema = { readonly _output: unknown };
-export type AppContract = Record<string, { input: Schema; output: Schema; progress?: Schema; chunk?: Schema }>;
+export type AppContract = Record<string, { input: unknown; output: unknown; progress?: unknown; chunk?: unknown }>;
 type Method<C extends AppContract, Streaming extends boolean> = string extends keyof C
     ? string
-    : { [M in keyof C]: (C[M] extends { chunk: Schema } ? true : false) extends Streaming ? M : never }[keyof C] & string;
-type Progress<P> = P extends { progress: Schema } ? P['progress']['_output'] : number;
+    : { [M in keyof C]: (C[M] extends { chunk: unknown } ? true : false) extends Streaming ? M : never }[keyof C] & string;
+type Progress<P> = P extends { progress: unknown } ? P['progress'] : number;
 export type StreamEvent<P extends AppContract[string]> =
     | { type: 'progress'; seq: number; value: Progress<P> }
-    | { type: 'chunk'; seq: number; value: P extends { chunk: Schema } ? P['chunk']['_output'] : unknown }
-    | { type: 'result'; seq: number; value: P['output']['_output'] };
+    | { type: 'chunk'; seq: number; value: P extends { chunk: unknown } ? P['chunk'] : unknown }
+    | { type: 'result'; seq: number; value: P['output'] };
 export interface BackendClient<C extends AppContract> {
     invoke<M extends Method<C, false>>(
         method: M,
-        input: C[M]['input']['_output'],
+        input: C[M]['input'],
         options?: RequestOptions & { onProgress?: (value: Progress<C[M]>) => void | Promise<void> },
-    ): Promise<C[M]['output']['_output']>;
-    stream<M extends Method<C, true>>(method: M, input: C[M]['input']['_output'], options?: RequestOptions): AsyncIterable<StreamEvent<C[M]>>;
+    ): Promise<C[M]['output']>;
+    stream<M extends Method<C, true>>(method: M, input: C[M]['input'], options?: RequestOptions): AsyncIterable<StreamEvent<C[M]>>;
 }
 export type Reply = { id: string; result?: unknown; error?: string; event?: BackendEvent };
 

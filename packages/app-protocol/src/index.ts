@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { backendManifestSchema, validBackend, type BackendCall, type BackendEvent, type BackendAvailability } from './backend.ts';
+import { catalogBackendSchema, javascriptArtifact, backendManifestSchema, validBackend, type BackendCall, type BackendEvent, type BackendAvailability } from './backend.ts';
 export * from './backend.ts';
 export * from './contract.ts';
 import { connectionPermission, connectionTarget, connectionCall, type ConnectionPermission, type ConnectionCall, type AppViewConfig } from './connection.ts';
@@ -51,10 +51,7 @@ const builtinView = z.strictObject({ id: key, builtin });
 const driver = featureSet.extend({
     id: key,
     name: title,
-    entry: z
-        .string()
-        .max(240)
-        .regex(/^driver\/(?:[\w-]+\/)*[\w-]+\.cjs$/),
+    entry: z.literal('driver/index.cjs'),
     fields: z.tuple([z.strictObject({ key: z.literal('directory'), kind: z.literal('directory'), required: z.literal(true) })]),
 });
 const common = {
@@ -66,7 +63,7 @@ const common = {
 const application = {
     ...common,
     backend: backendManifestSchema.optional(),
-    schemaVersion: z.literal(1),
+    schemaVersion: z.literal(2),
     apiVersion: z.literal(APP_API_VERSION),
     ui: z.strictObject({ root: z.literal('frontend/out'), entry: pagePath }),
 };
@@ -108,10 +105,30 @@ export const manifestSchema = z
     )
     .refine(validBackend, 'Invalid backend scope');
 
+const sourceFields = {
+    $schema: z.literal('./.dory/generated/manifest.schema.json').optional(),
+    backend: z.strictObject({ methods: backendManifestSchema.shape.methods, services: backendManifestSchema.shape.services }).optional(),
+};
+export const projectManifestSchema = z.discriminatedUnion('type', [manifestSchema.options[0].extend(sourceFields), manifestSchema.options[1].extend(sourceFields)]);
+export const projectConfigSchema = z.strictObject({
+    $schema: z.literal('./.dory/generated/config.schema.json').optional(),
+    frontend: z.strictObject({ toolchain: z.literal('vite'), root: z.literal('frontend') }),
+    backend: z.strictObject({ language: z.literal('typescript'), entry: z.literal('backend/src/index.ts'), contract: z.literal('shared/contract.ts') }).optional(),
+    development: z.strictObject({ data: z.literal('fixtures/data'), services: z.literal('fixtures/services') }),
+});
+export function resolveProjectManifest(input: unknown, artifact = javascriptArtifact) {
+    const { $schema, backend, ...rest } = projectManifestSchema.parse(input);
+    return manifestSchema.parse(backend ? { ...rest, backend: { ...backend, ...artifact } } : rest);
+}
+export function editorSchemas() {
+    const options = { target: 'draft-2020-12', io: 'input' } as const;
+    return { manifest: z.toJSONSchema(projectManifestSchema, options), config: z.toJSONSchema(projectConfigSchema, options) };
+}
+
 const remoteUrl = z.url({ protocol: /^https$/ }).max(2048);
 const release = {
     ...common,
-    backend: backendManifestSchema.optional(),
+    backend: catalogBackendSchema.optional(),
     platform: key,
     arch: key,
     apiVersion: z.int().positive(),
@@ -121,6 +138,7 @@ const release = {
         .max(256 * 1024 * 1024),
     sha256: digest,
     contentSha256: digest,
+    contractSha256: digest.optional(),
     url: remoteUrl,
     description: z.string().max(1000),
     changelog: z.string().max(3000),
@@ -131,12 +149,13 @@ export const catalogEntrySchema = z
         z.strictObject({ ...release, type: z.literal('datasource'), driverId: key, driverName: title, ...featureSet.shape }),
         z.strictObject({ ...release, ...extension }),
     ])
-    .refine(validBackend, 'Invalid backend scope');
+    .refine(validBackend, 'Invalid backend scope')
+    .refine(entry => Boolean(entry.backend) === Boolean(entry.contractSha256), 'Contract digest must accompany Backend metadata');
 export const catalogSchema = z
-    .strictObject({ schemaVersion: z.literal(1), revision: z.int().positive(), apps: z.array(catalogEntrySchema).max(1000) })
+    .strictObject({ schemaVersion: z.literal(2), revision: z.int().positive(), apps: z.array(catalogEntrySchema).max(1000) })
     .refine(({ apps }) => unique(apps.map(item => [item.id, item.platform, item.arch, item.apiVersion].join('/'))), 'Duplicate package');
 
-// Keep the v1 catalog strict. Optional media is a separate signed document.
+// Optional media is a separate signed document.
 const mediaEntry = z.strictObject({
     id: appId,
     sha256: digest,
@@ -156,7 +175,7 @@ const mediaEntry = z.strictObject({
         .refine(unique),
 });
 export const catalogMediaSchema = z
-    .strictObject({ schemaVersion: z.literal(1), revision: z.int().positive(), apps: z.array(mediaEntry).max(1000) })
+    .strictObject({ schemaVersion: z.literal(2), revision: z.int().positive(), apps: z.array(mediaEntry).max(1000) })
     .refine(({ apps }) => unique(apps.map(item => [item.id, item.sha256].join('/'))), 'Duplicate package media');
 // The desktop bridge returns validated PNG data URLs, never raw catalog bytes.
 export type CatalogMedia = { id: string; sha256: string; icon?: string; screenshots: string[] };
@@ -171,8 +190,8 @@ export type Features = z.infer<typeof featureSet>;
 export type Capability = z.infer<typeof capability>;
 export type AppCapability = Capability | ConnectionPermission;
 export type AppFeatures = { capabilities: AppCapability[]; methods: string[] };
-export type Column = { name: string; type: string; nullable?: boolean };
-export type ScanPage = { rows: Record<string, unknown>[]; nextOffset: number; hasMore: boolean; total?: number };
+import type { Column, ScanPage } from './core.ts';
+export type { Column, ScanPage, ScanInput } from './core.ts';
 const table = z.string().min(1).max(1024);
 export const scanParams = z.strictObject({
     table,
@@ -306,7 +325,7 @@ export const extensionRequest = z.discriminatedUnion('action', [
 ]);
 export type ExtensionRequest = z.infer<typeof extensionRequest>;
 export interface AppsClient {
-    backendManage?(appId:string,connectionId:string,input:unknown):Promise<unknown>;
+    backendManage?(appId: string, connectionId: string, input: unknown): Promise<unknown>;
     backendCall?(sessionId: string, requestId: string, call: BackendCall, onEvent?: (event: BackendEvent) => Promise<void>): Promise<unknown>;
     openExtension(connectionId: string, appId: string, viewId: string): Promise<AppSession>;
     connectionCall(sessionId: string, requestId: string, call: ConnectionCall): Promise<unknown>;
@@ -318,7 +337,7 @@ export interface AppsClient {
     testConnection(appId: string, handle: string): Promise<void>;
     saveConnection(input: SaveConnection): Promise<PluginConnection>;
     removeConnection(id: string): Promise<void>;
-    open(id: string, viewId?:string): Promise<AppSession>;
+    open(id: string, viewId?: string): Promise<AppSession>;
     call(sessionId: string, requestId: string, call: DriverCall): Promise<unknown>;
     cancel(sessionId: string, requestId: string): Promise<void>;
     close(sessionId: string): Promise<void>;
@@ -336,7 +355,17 @@ export function appEntry(organization: string, connection: PluginConnection, ins
 }
 
 export type DevLive = { connectionId: string; config: AppViewConfig };
-export type DevProject = {
+export interface DevelopmentRevision {
+    revision: number;
+    frontendDigest: string;
+    backendDigest?: string;
+    contractDigest?: string;
+    manifestDigest: string;
+    driverDigest?: string;
+    buildDurationMs?: number;
+}
+export type DevProject = Partial<DevelopmentRevision> & {
+    contract?: import('./contract.ts').BackendContract;
     id: string;
     project: string;
     manifest: Manifest;
@@ -346,8 +375,11 @@ export type DevProject = {
     live?: DevLive;
     reader: boolean;
 };
-export type BackendTrace={requestId:string;method:string;durationMs:number;bytes?:number;summary?:string;kind:'operation'|'log'|'memory'};
-export type DevEvent = {type:'backend';id:string;sessionId:string;trace:BackendTrace}| { type: 'changed' | 'reload' | 'stopped' | 'error'; id: string } | { type: 'hot'; id: string; update: Record<string, unknown>; revision: number };
+export type BackendTrace = { requestId: string; method: string; durationMs: number; bytes?: number; summary?: string; kind: 'operation' | 'log' | 'memory' };
+export type DevEvent =
+    | { type: 'backend'; id: string; sessionId: string; trace: BackendTrace }
+    | { type: 'changed' | 'reload' | 'stopped' | 'error'; id: string }
+    | { type: 'hot'; diagnostics?: DevelopmentRevision; id: string; update: Record<string, unknown>; revision: number };
 export interface DesktopDevBridge extends Pick<AppsClient, 'backendCall' | 'getState' | 'setState' | 'call' | 'connectionCall' | 'cancel' | 'close'> {
     list(): Promise<DevProject[]>;
     approve(id: string, revision: number, live?: DevLive): Promise<void>;

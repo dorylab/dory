@@ -71,7 +71,7 @@ test('the release index binds each app to one type-specific contract per platfor
         description: '',
         changelog: '',
     };
-    const parse = (...apps) => catalogSchema.parse({ schemaVersion: 1, revision: 1, apps });
+    const parse = (...apps) => catalogSchema.parse({ schemaVersion: 2, revision: 1, apps });
     assert.doesNotThrow(() => parse(release, { ...release, arch: 'arm64' }));
     assert.throws(() => parse(release, { ...release, version: '2.0.0' }));
     for (const change of [{ type: 'datasource' }, { driverName: 'extra' }, { permissions: undefined }, { apiVersion: undefined }])
