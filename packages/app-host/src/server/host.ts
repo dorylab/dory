@@ -10,6 +10,7 @@ import { serialize } from 'node:v8';
 import { readMessage, type AppHost } from '../client.js';
 import type { Trust } from '../manager/catalog.js';
 import { errorCode } from '../runtime/wire.js';
+import { receiveBackend } from '../backend-wire.js';
 import { createAppService } from './service.js';
 
 declare const BUILD_CATALOG: Trust;
@@ -32,7 +33,7 @@ async function handle(api: AppHost, socket: Socket) {
     try {
         const { method, args, token: provided } = (await readMessage(socket)) as { method: keyof AppHost; args: unknown[]; token: string };
         if (provided !== token) throw new Error('FORBIDDEN');
-        if (!Object.hasOwn(api, method) || !Array.isArray(args)) throw new Error('INVALID_REQUEST');
+        if (method === 'backend' || !Object.hasOwn(api, method) || !Array.isArray(args)) throw new Error('INVALID_REQUEST');
         const result: unknown = await Reflect.apply(api[method], api, args);
         socket.end(serialize({ result }));
     } catch (error) {
@@ -79,7 +80,7 @@ async function run() {
     const lock = new DatabaseSync(join(directory, 'writer.sqlite'));
     lock.exec('BEGIN EXCLUSIVE');
     const path = join(directory, 'host.sock');
-    if (Buffer.byteLength(path) > 103) throw new Error('INVALID_STORAGE');
+    if (Buffer.byteLength(path + '.be') > 103) throw new Error('INVALID_STORAGE');
     await rm(path, { force: true });
     const driver = fileURLToPath(new URL('./driver.mjs', import.meta.url));
     const service = await createAppService(storage, trust, driver, fetchAsset);
@@ -89,10 +90,18 @@ async function run() {
         server.listen(path, resolve);
     });
     await chmod(path, 0o600);
+    const backendServer = createServer(socket => void receiveBackend(socket, token, service.backend));
+    await rm(path + '.be', { force: true });
+    await new Promise<void>((resolve, reject) => {
+        backendServer.once('error', reject);
+        backendServer.listen(path + '.be', resolve);
+    });
+    await chmod(path + '.be', 0o600);
     let closing = false;
     async function shutdown() {
         if (closing) return;
         closing = true;
+        backendServer.close();
         server.close();
         await service.stop();
         lock.close();

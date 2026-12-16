@@ -1,14 +1,17 @@
 // The Next server imports only this module. Native driver packages and the
 // registry are owned exclusively by the local App Host.
+export { dataOperation } from '@dory/app-host/backend-data';
+import { tunnel, type BackendTunnel } from '@dory/app-host/backend-wire';
 import { connect, type Socket } from 'node:net';
 import { deserialize, serialize } from 'node:v8';
 import type { AppAction, AppSession, AppSnapshot, CatalogEntry, CatalogMedia, DriverCall, PluginConnection } from '@getdory/app-protocol';
 
 export type Scope = { userId: string; organizationId: string };
 export type SessionFilter = Partial<Scope> & { connectionId?: string; appId?: string };
-export type OpenRequest = Scope & { connection: PluginConnection; directory: string; fingerprint: string; sqlRead: boolean };
-export type ServerSession = AppSession & { fingerprint: string };
+export type OpenRequest = Scope & { connection: PluginConnection; directory: string; fingerprint: string; sqlRead: boolean; page?: string };
+export type ServerSession = AppSession & { fingerprint: string; page?: string };
 export interface AppHost {
+    backend?: BackendTunnel;
     list(actorId?: string): Promise<Omit<AppSnapshot, 'connections'>>;
     catalog(): Promise<CatalogEntry[]>;
     catalogMedia(): Promise<CatalogMedia[]>;
@@ -51,7 +54,7 @@ export function readMessage(socket: Socket): Promise<unknown> {
 }
 
 export function connectHost(path: string, token: string): AppHost {
-    function rpc<M extends keyof AppHost>(method: M) {
+    function rpc<M extends Exclude<keyof AppHost, 'backend'>>(method: M) {
         return async (...args: Parameters<AppHost[M]>): Promise<Awaited<ReturnType<AppHost[M]>>> => {
             const payload = serialize({ token, method, args });
             const socket = connect({ path, allowHalfOpen: true });
@@ -63,6 +66,7 @@ export function connectHost(path: string, token: string): AppHost {
         };
     }
     return {
+        backend: tunnel(path + '.be', token),
         list: rpc('list'),
         catalog: rpc('catalog'),
         catalogMedia: rpc('catalogMedia'),

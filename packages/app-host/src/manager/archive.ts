@@ -4,6 +4,7 @@ import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { x } from 'tar';
 import { isConnectionDriverType } from '@dory/drivers/core/driver-types';
+import { isDeepStrictEqual } from 'node:util';
 import { manifestSchema, type CatalogEntry } from '@getdory/app-protocol';
 import { iconDataUrl, MAX_ICON_BYTES } from './icon.js';
 
@@ -65,6 +66,7 @@ export async function verifyManifest(root: string, entry: CatalogEntry) {
     const data = await readFile(file);
     const manifest = manifestSchema.parse(JSON.parse(data.toString('utf8')));
     if (
+        !isDeepStrictEqual(manifest.backend, entry.backend) ||
         manifest.id !== entry.id ||
         manifest.publisher !== entry.publisher ||
         manifest.name !== entry.name ||
@@ -87,6 +89,7 @@ export async function verifyManifest(root: string, entry: CatalogEntry) {
         throw new Error('VERIFICATION_FAILED');
     }
     const files = [manifest.ui.entry, ...manifest.workspace.views.flatMap(v => ('path' in v ? [v.path] : []))].map(page => path.join(manifest.ui.root, page, 'index.html'));
+    if (manifest.backend) files.push(manifest.backend.entry, manifest.backend.contract);
     if (manifest.type === 'datasource') files.push(manifest.driver.entry);
     for (const name of files) {
         const stat = await lstat(path.join(root, name));
@@ -127,7 +130,7 @@ export async function extractArchive(file: string, root: string, signal: AbortSi
                 segments.length > 48 ||
                 /[\\:\x00-\x1f]/.test(name) ||
                 segments.some(part => part === '' || part === '.' || part === '..' || part.endsWith('.asar')) ||
-                !['frontend', 'driver', 'assets', 'dory.manifest.json'].includes(segments[0])
+                !['frontend', 'driver', 'assets', 'backend', 'dory.manifest.json'].includes(segments[0])
             ) {
                 rejected = true;
                 return false;

@@ -72,13 +72,23 @@ test(
         await cp(fixture, source, { recursive: true });
         const manifest = JSON.parse(await readFile(join(source, 'dory.manifest.json')));
         const { id } = manifest;
+        manifest.backend = {
+            runtime: 'javascript',
+            entry: 'backend/index.js',
+            contract: 'backend/contract.json',
+            methods: { first: { views: ['notes'], permissions: ['data.scan'] } },
+        };
+        await mkdir(join(source, 'backend'));
+        const code = 'globalThis.__doryBackend={default:{handlers:{first:async(ctx)=>{const data=await ctx.data.scan({table:"notes",limit:1});return data.rows[0].id}}}}';
+        await writeFile(join(source, manifest.backend.entry), code);
+        await writeFile(join(source, manifest.backend.contract), JSON.stringify({ first: { input: { type: 'null' }, output: { type: 'string' } } }));
         const { privateKey, publicKey } = generateKeyPairSync('ed25519');
         const trust = { url: 'https://example.test/catalog.json', publicKey: publicKey.export({ type: 'spki', format: 'pem' }) };
         const files = new Map();
         async function publish(version, revision) {
             await writeFile(join(source, 'dory.manifest.json'), JSON.stringify({ ...manifest, version }));
             const archive = join(root, 'archive.tgz');
-            await c({ cwd: source, file: archive, gzip: true }, ['frontend', 'driver', 'dory.manifest.json']);
+            await c({ cwd: source, file: archive, gzip: true }, ['frontend', 'driver', 'backend', 'dory.manifest.json']);
             const bytes = await readFile(archive);
             const entry = {
                 id,
@@ -86,6 +96,7 @@ test(
                 name: manifest.name,
                 publisher: manifest.publisher,
                 apiVersion: 1,
+                backend: manifest.backend,
                 type: 'datasource',
                 driverId: manifest.driver.id,
                 capabilities: manifest.driver.capabilities,
@@ -140,17 +151,43 @@ test(
             const connection = { id: 'app_1', appId: id, driverId: manifest.driver.id, appName: manifest.name, name: 'Test', configVersion: 1 };
             await mkdir(join(root, 'A'));
             await mkdir(join(root, 'B'));
-            const first = await api.open({ ...scope, connection, directory: join(root, 'A'), fingerprint: 'grant1' });
-            const second = await api.open({ ...other, connection, directory: join(root, 'B'), fingerprint: 'grant2' });
+            const first = await api.open({ ...scope, connection, directory: join(root, 'A'), page: 'notes', fingerprint: 'grant1' });
+            const second = await api.open({ ...other, connection, directory: join(root, 'B'), page: 'notes', fingerprint: 'grant2' });
             const scan = (who, sid) => api.call(who, sid, 'query', { method: 'scan', params: { table: 'notes', limit: 1 } });
             await assert.rejects(scan(other, first.sessionId), /SESSION_CLOSED/);
             await assert.rejects(scan({ ...scope, userId: 'other' }, first.sessionId), /SESSION_CLOSED/);
             assert.equal((await scan(scope, first.sessionId)).rows[0].id, 'A-1');
+            const activation = (await api.list()).installed[0].activationId;
+            const invoke = (session, who) =>
+                service.backend(
+                    { ...who, session, activation, call: { method: 'first', viewId: 'notes', input: null, stream: false } },
+                    {
+                        signal: AbortSignal.timeout(6000),
+                        check: async () => {},
+                        operation: async (method, args) => {
+                            assert.equal(method, 'data.scan');
+                            return api.call(who, session.sessionId, 'nested', { method: 'scan', params: args[0] });
+                        },
+                    },
+                );
+            assert.equal(await invoke(first, scope), 'A-1');
+            await assert.rejects(invoke(first, other), /SESSION_CLOSED/);
+            assert.equal(await invoke(second, other), 'B-1');
+            assert.equal(await api.asset(id, '1.0.0', '/backend/index.js'), null);
+            assert.equal(await api.asset(id, '1.0.0', '/../backend/contract.json'), null);
             await api.revoke({ organizationId: scope.organizationId, connectionId: connection.id });
             await assert.rejects(scan(scope, first.sessionId), /SESSION_CLOSED/);
+            await assert.rejects(invoke(first, scope), /SESSION_CLOSED/);
             assert.equal((await scan(other, second.sessionId)).rows[0].id, 'B-1');
 
-            await publish('2.0.0', 2);
+            await writeFile(join(source, manifest.backend.entry), 'throw Error("broken")');
+            await publish('1.1.0', 2);
+            await api.catalog();
+            await api.manage('update', id, 'admin');
+            assert.equal((await idle()).failures[id], 'APP_HEALTH_FAILED');
+            assert.equal(await invoke(second, other), 'B-1');
+            await writeFile(join(source, manifest.backend.entry), code);
+            await publish('2.0.0', 3);
             await api.catalog();
             for (const passed of [false, true]) {
                 await api.manage('update', id, 'admin');
@@ -164,6 +201,7 @@ test(
                 }
             }
             await assert.rejects(scan(other, second.sessionId), /SESSION_CLOSED/);
+            await assert.rejects(invoke(second, other), /SESSION_CLOSED/);
             await api.manage('rollback', id, 'admin');
             const rollback = await waitFor(api, s => s.probe);
             assert.equal(rollback.jobs[0].action, 'rollback');
@@ -173,6 +211,11 @@ test(
             files.clear();
             service = await start();
             assert.equal((await service.api.list()).installed[0].manifest.version, '1.0.0');
+            await service.api.manage('disable', id, 'admin');
+            assert.equal((await service.api.list()).installed[0].enabled, false);
+            await service.api.manage('enable', id, 'admin');
+            await service.api.manage('uninstall', id, 'admin');
+            assert.equal((await service.api.list()).installed.length, 0);
         } finally {
             await service.stop();
         }

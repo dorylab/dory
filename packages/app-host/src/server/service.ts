@@ -1,3 +1,5 @@
+import type { BackendTunnel } from '../backend-wire.js';
+import { loadBundle, runBackend, backendHealth } from '../backend.js';
 import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -30,7 +32,7 @@ const launch =
         };
     };
 
-type Binding = Scope & { connectionId: string; appId: string; fingerprint: string; expires: number; session?: AppSession };
+type Binding = Scope & { connectionId: string; appId: string; fingerprint: string; expires: number; page?: string; session?: AppSession };
 type Candidate = { actorId: string; probe: AppProbe; root: string; finish: (success: boolean) => void };
 const lifetime = 30 * 60 * 1000;
 const pages = (manifest: Manifest) => [...new Set([manifest.ui.entry, ...manifest.workspace.views.flatMap(v => ('path' in v ? [v.path] : []))])];
@@ -38,7 +40,12 @@ const pages = (manifest: Manifest) => [...new Set([manifest.ui.entry, ...manifes
 export async function createAppService(storage: string, trust: Trust, driverBootstrap: string, fetchAsset: FetchAsset, target: Target = 'server') {
     const activations = new Map<string, string>();
     const sessions = new Map<string, Binding>();
-    const drivers = new DriverRuntime(id => sessions.delete(id), launch(driverBootstrap));
+    const calls = new Map<AbortController, { app: string; sid: string }>();
+    function invalidate(sid: string) {
+        sessions.delete(sid);
+        for (const [controller, call] of calls) if (call.sid === sid) controller.abort();
+    }
+    const drivers = new DriverRuntime(invalidate, launch(driverBootstrap));
     const actors = new Map<string, string>();
     const failures = new Map<string, string>();
     const candidates = new Map<string, Candidate>();
@@ -50,6 +57,7 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
             if (event.type === 'settled' && event.error && event.error !== 'CANCELLED') failures.set(event.appId, event.error);
         },
         stop: id => {
+            for (const [controller, call] of calls) if (!id || call.app === id) controller.abort();
             if (id) activations.delete(id);
             else activations.clear();
             return drivers.stop(id);
@@ -57,6 +65,7 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
         async health(root, manifest) {
             const actorId = actors.get(manifest.id);
             if (!actorId) throw new Error('APP_HEALTH_FAILED');
+            await backendHealth(root, manifest);
             await drivers.health(root, manifest);
             // Only the initiating administrator may acknowledge this one-time probe.
             // Never make the candidate available through manager.get before success.
@@ -85,7 +94,7 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
         return binding.session;
     }
     async function close(id: string) {
-        sessions.delete(id);
+        invalidate(id);
         await drivers.close(id).catch(() => {});
     }
     const expiry = setInterval(() => {
@@ -100,7 +109,7 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
                 platform: process.platform,
                 arch: process.arch,
                 installed: manager.list().map(app => {
-                    if (!app.enabled || app.manifest.type !== 'connection') return app;
+                    if (!app.enabled) return app;
                     const id = app.manifest.id;
                     if (!activations.has(id)) activations.set(id, randomUUID());
                     return { ...app, activationId: activations.get(id) };
@@ -158,7 +167,7 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
             await drivers.test(target.root, target.manifest, directory, organizationId);
             if (manager.get(appId) !== target) throw new Error('SESSION_CLOSED');
         },
-        async open({ userId, organizationId, connection, directory, fingerprint, sqlRead }) {
+        async open({ userId, organizationId, connection, directory, fingerprint, sqlRead, page }) {
             const target = manager.get(connection.appId);
             const { root, manifest, icon } = target;
             if (manifest.type !== 'datasource' || manifest.driver.id !== connection.driverId) throw new Error('DRIVER_INCOMPATIBLE');
@@ -169,6 +178,7 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
                 connectionId: connection.id,
                 appId: connection.appId,
                 fingerprint,
+                page,
                 expires: Date.now() + lifetime,
             };
             sessions.set(sessionId, binding);
@@ -190,7 +200,7 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
             }
         },
         async session(scope, id) {
-            return { ...active(scope, id), fingerprint: sessions.get(id)!.fingerprint };
+            return { ...active(scope, id), page: sessions.get(id)!.page, fingerprint: sessions.get(id)!.fingerprint };
         },
         async call(scope, id, requestId, call) {
             active(scope, id);
@@ -221,8 +231,56 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
 
     async function stop() {
         clearInterval(expiry);
+        for (const controller of calls.keys()) controller.abort();
         for (const candidate of candidates.values()) candidate.finish(false);
         await drivers.stop();
     }
-    return { api, stop };
+    const backend: BackendTunnel = async ({ session, userId, organizationId, activation, call }, callbacks) => {
+        const id = session.manifest.id;
+        const current = manager.get(id);
+        const sid = session.sessionId;
+        // The private gateway authenticates extensions. For native connections
+        // the host also owns the authoritative driver session and page grant.
+        const resolve = () => {
+            if (current.manifest.type === 'connection') return session;
+            const value = active({ userId, organizationId }, sid);
+            if (value.manifest.id !== id || value.connection.id !== session.connection.id || !call.viewId || sessions.get(sid)?.page !== call.viewId) throw Error('FORBIDDEN');
+            return value;
+        };
+        const binding = resolve();
+        const controller = new AbortController();
+        const signal = AbortSignal.any([controller.signal, callbacks.signal]);
+        const check = async () => {
+            await callbacks.check();
+            if (
+                signal.aborted ||
+                current !== manager.get(id) ||
+                activations.get(id) !== activation ||
+                !activation ||
+                session.manifest.version !== current.manifest.version ||
+                binding !== resolve()
+            )
+                throw Error('SESSION_CLOSED');
+        };
+        calls.set(controller, { app: id, sid });
+        try {
+            await check();
+            const bundle = await loadBundle(current.root, current.manifest);
+            return await runBackend({
+                manifest: current.manifest,
+                features: binding,
+                connection: binding.connection,
+                scope: JSON.stringify([userId, id]),
+                bundle,
+                call,
+                check,
+                operation: callbacks.operation,
+                signal,
+                onEvent: callbacks.event,
+            });
+        } finally {
+            calls.delete(controller);
+        }
+    };
+    return { api, stop, backend };
 }
