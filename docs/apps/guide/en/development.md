@@ -7,6 +7,6 @@ npm run doctor
 npm run dev -- --desktop
 ```
 
-Vite refreshes components. Static Next.js exports reload the page after a successful build. If the host does not open, check the channel (`--channel beta`) and run `doctor` again. Manifest changes need a new approval.
+Inspect requests, permissions and backend diagnostics. Reapprove changes to the manifest. If Desktop does not open, check `--channel beta` and run `npm run doctor`.
 
 See also · [cli](cli.md) · [testing](testing.md)

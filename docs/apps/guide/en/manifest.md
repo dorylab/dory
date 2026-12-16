@@ -1,10 +1,10 @@
 # Manifest
 
-Edit `dory.manifest.json` and run `npm run check`. Keep schema and API at 1. Increment the app version for each release. IDs and page paths must be unique.
+Use `schemaVersion: 2` with `apiVersion: 1` in `dory.manifest.json`. Assign unique page IDs and paths. Run `npm run check`. Older manifests and archives are rejected.
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "apiVersion": 1,
   "id": "example.events",
   "name": "Events",

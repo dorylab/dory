@@ -2,7 +2,7 @@
 
 Define un esquema portátil para la entrada, la salida y los fragmentos opcionales de cada método.
 
-Edita `shared/contract.ts` en la plantilla `blank`. Haz coincidir `greet` con `backend.methods` en `dory.manifest.json`. Pasa `contract` y las funciones a `defineBackend` en `backend/index.ts`.
+Edita `shared/contract.ts` en la plantilla `blank`. Haz coincidir `greet` con `backend.methods` en `dory.manifest.json`. Pasa `contract` y las funciones a `defineBackend` en `backend/src/index.ts`.
 
 ```ts
 import { defineContract, procedure } from '@getdory/app-backend/contract';

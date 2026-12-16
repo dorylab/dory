@@ -2,7 +2,7 @@
 
 使用命名服务和操作。Dory 管理地址并代为注入凭据。
 
-从 `event-explorer --backend` 开始。`backend.services` 为 `model.generate` 声明 POST、`/v1/summary`、流式响应及 Bearer 身份验证。预览读取以下模拟文件，替换文本块即可测试界面。
+从 `event-explorer --backend typescript` 开始。`backend.services` 为 `model.generate` 声明 POST、`/v1/summary`、流式响应及 Bearer 身份验证。预览读取以下模拟文件，替换文本块即可测试界面。
 
 ```bash
 cat fixtures/services/model/generate.json

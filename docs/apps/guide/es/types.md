@@ -6,4 +6,4 @@ Usa `datasource` para un formulario de conexión, un controlador y un espacio pr
 
 Más información · [connection](connection.md) · [datasource](datasource.md) · [permissions](permissions.md)
 
-Ambos tipos admiten un backend TypeScript aislado con `--backend`. Discover y LanceDB Studio usan Vite y comparten contratos entre la interfaz y el backend. [backend](backend.md)
+Ambos tipos admiten un backend TypeScript aislado con `--backend typescript`. Discover y LanceDB Studio usan Vite y comparten contratos entre la interfaz y el backend. [backend](backend.md)

@@ -2,7 +2,7 @@
 
 Usa un servicio y una operación con nombre. Dory gestiona el destino e inserta las credenciales.
 
-En `event-explorer --backend`, `model.generate` declara POST, `/v1/summary`, streaming y autenticación bearer en `backend.services`. Cambia los fragmentos de este archivo simulado para probar la interfaz.
+En `event-explorer --backend typescript`, `model.generate` declara POST, `/v1/summary`, streaming y autenticación bearer en `backend.services`. Cambia los fragmentos de este archivo simulado para probar la interfaz.
 
 ```bash
 cat fixtures/services/model/generate.json

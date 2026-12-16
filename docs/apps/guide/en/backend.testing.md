@@ -10,6 +10,6 @@ npm run typecheck
 npm run --silent check -- --json
 ```
 
-Use `@getdory/app-kit/testing.mjs` to compile the test app with `compileBackend`, then call `runBackend` with fixture operations. Test a denied method, malformed input, cancellation and a failed service. For Desktop use `npm run dev -- --desktop` with a new grant for any real table.
+Use `@getdory/app-kit/testing` to compile the test app with `compileBackend`, then call `runBackend` with fixture operations. Test a denied method, malformed input, cancellation and a failed service. For Desktop use `npm run dev -- --desktop` with a new grant for any real table.
 
 See also · [development](development.md) · [testing](testing.md) · [backend.packaging](backend.packaging.md)

@@ -2,7 +2,7 @@
 
 入力、出力、必要な場合はストリームの断片に共通のスキーマを定義します。
 
-`blank` の `shared/contract.ts` を編集します。`greet` を `dory.manifest.json` の `backend.methods` と一致させ、`backend/index.ts` の `defineBackend` に `contract` と実装を渡します。
+`blank` の `shared/contract.ts` を編集します。`greet` を `dory.manifest.json` の `backend.methods` と一致させ、`backend/src/index.ts` の `defineBackend` に `contract` と実装を渡します。
 
 ```ts
 import { defineContract, procedure } from '@getdory/app-backend/contract';

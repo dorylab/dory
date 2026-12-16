@@ -12,9 +12,9 @@ cd my-events
 npm run dev
 ```
 
-Accept the project in Dory. Start with Sample Events, enter text, and edit the heading in `src/App.tsx`. Compatible edits keep React state. Changes to the entry point, module graph or manifest can reload the page. A failed build leaves the last working bundle visible. Review the error, save a fix and continue. The terminal must stay open.
+Accept the project in Dory. Start with Sample Events, enter text, and edit the heading in `frontend/src/App.tsx`. Compatible edits keep React state. Changes to the entry point, module graph or manifest can reload the page. A failed build leaves the last working bundle visible. Review the error, save a fix and continue. The terminal must stay open.
 
-For a data source, use `--template local-notes`. Edit `driver/index.ts` to restart your local driver. A developer driver runs as your OS user in a separate CLI child process. Only run development, validation or build commands in trusted projects. The driver is not installed in Dory.
+For a data source, use `--template local-notes`. Edit `driver/src/index.ts` to restart your local driver. A developer driver runs as your OS user in a separate CLI child process. Only run development, validation or build commands in trusted projects. The driver is not installed in Dory.
 
 ## Commands
 
@@ -36,11 +36,13 @@ During development press **r** to reload, **b** to open the browser preview, **d
 
 Connection apps start with sample data. To debug a real table, select a connection and table in Dory and grant temporary read access there. The browser preview always uses samples. Its in-memory adapter supports the SDK query shape for UI development. Verify actual SQL, database types and authorization in Dory.
 
-Data source apps use `fixtures/` by default or `.tmp/fixtures/A/` when present. To test your own driver against another directory, run `npm run dev -- --directory /absolute/path`. The driver can access local files. Always use a development copy of your data.
+Data source apps use `fixtures/data/` for samples. To test your own driver against another directory, run `npm run dev -- --directory /absolute/path`. The driver can access local files. Always use a development copy of your data.
 
-## Existing projects
+## Standard projects
 
-Keep `dory.manifest.json` at the project root. Vite starters import assets from source, use `src/App.tsx` as a refresh boundary and mount their provider in `src/main.tsx`. For Next.js static exports place the Next config and package in `frontend/`, supply `build` and `typecheck` scripts, and export directory pages to `frontend/out/` using trailing slashes. Read `DORY_APP_BASE_PATH` in the Next config for Web packaging. After an edit the CLI runs the static build and reloads the page on success.
+Use `dory.manifest.json` schema 2 and Dory App API v1. Configure Vite in `vite.config.ts` with entry pages in `frontend/`. Native Vite HMR runs in an isolated browser frame. Desktop receives build snapshots over the paired channel. Keep private files out of `frontend/public`.
+
+Use `--backend typescript` when creating a project, or run `npx dory-app add backend --language typescript` at the root of a compatible app. Edit `shared/contract.ts` and `backend/src/index.ts`, run `npm run generate` and use the generated `BackendMethods` in the frontend. Run `npm run typecheck`, `npm run lint`, `npm run format:check` and `npm test` before packaging. Install Chromium only when running Playwright.
 
 Connection apps can package Desktop and Web/Docker artifacts in one run. Package data source apps on each target OS and architecture with matching dependencies. Publishing requires review and the official signing process.
 

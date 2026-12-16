@@ -25,3 +25,5 @@ export default function App() {
 Also available are `Toolbar`, `Button`, `Input`, `Select`, `Loading`, `EmptyState` and `ErrorState`. `DataTable` accepts an ordered `columns` array with per-cell render functions. Theme tokens come from Dory at runtime.
 
 Use `useAppLocale()` under `DoryProvider` for Intl formatting. Pass matching `en`, `zh`, `ja` and `es` dictionaries to `useMessages()`. Run `dory-app docs i18n` for an example.
+
+Keep `DoryProvider` in `frontend/src/main.tsx` outside the editable App component. In the sample preview change language and theme, edit a React component and verify state is preserved.

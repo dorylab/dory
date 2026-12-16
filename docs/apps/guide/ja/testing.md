@@ -1,9 +1,12 @@
 # テスト
 
-生成したプロジェクトで検証します。宣言と入口を一致させ、型エラーを解消してください。既存の Next.js は専用スクリプトを確認します。
+Vitest と Testing Library を実行します。Chromium のインストールは Playwright または CI の実行時だけ必要です。
 
 ```bash
 npm test
+npm run test:ui
+npx playwright install chromium
+npm run test:e2e
 npm run check
 npm run build
 ```

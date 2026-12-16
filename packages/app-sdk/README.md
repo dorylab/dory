@@ -17,3 +17,5 @@ window.addEventListener('pagehide', () => dory.app.dispose(), { once: true });
 ```
 
 Run `npm run --silent docs -- api.data --locale en` in a generated project for typed queries and permission checks. Start a sample host with `npm run preview`.
+
+For a backend call, run `npm run generate`, import `BackendMethods` as a type from `@dory/generated` and use `createDoryApp<BackendMethods>()`. Inside DoryProvider, use `useDory<BackendMethods>()` to reuse the open channel.

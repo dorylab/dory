@@ -6,4 +6,4 @@ Choose `datasource` for a new connection form, driver and workspace, as in Lance
 
 See also · [connection](connection.md) · [datasource](datasource.md) · [permissions](permissions.md)
 
-Both types can add an isolated TypeScript backend with `--backend`. Discover and LanceDB Studio use Vite and share contracts between UI and backend. [backend](backend.md)
+Both types can add an isolated TypeScript backend with `--backend typescript`. Discover and LanceDB Studio use Vite and share contracts between UI and backend. [backend](backend.md)

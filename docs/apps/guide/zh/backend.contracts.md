@@ -2,7 +2,7 @@
 
 为每个方法声明输入、输出及可选的流式数据块类型。
 
-在 `blank` 模板的 `shared/contract.ts` 中定义契约。`greet` 必须与 `dory.manifest.json` 的 `backend.methods` 一致。在 `backend/index.ts` 中将 `contract` 和实现传给 `defineBackend`。
+在 `blank` 模板的 `shared/contract.ts` 中定义契约。`greet` 必须与 `dory.manifest.json` 的 `backend.methods` 一致。在 `backend/src/index.ts` 中将 `contract` 和实现传给 `defineBackend`。
 
 ```ts
 import { defineContract, procedure } from '@getdory/app-backend/contract';

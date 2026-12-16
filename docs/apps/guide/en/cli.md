@@ -6,7 +6,9 @@ Use the installed `dory-app` binary or `npm run --silent docs -- api.data --json
 dory-app docs --search aggregate --json
 dory-app docs api.data --locale ja
 dory-app docs backend --locale en
-dory-app add backend --json
+dory-app add backend --language typescript --json
+dory-app generate --json
+dory-app typecheck --json
 dory-app doctor --json
 dory-app preview --json
 dory-app dev --desktop --channel beta

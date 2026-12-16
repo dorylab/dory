@@ -2,7 +2,7 @@
 
 Define one portable schema for each input, output and optional stream chunk.
 
-Edit `shared/contract.ts` in the `blank` template. Keep the name `greet` aligned with `backend.methods` in `dory.manifest.json`. Pass `contract` and the handlers to `defineBackend` in `backend/index.ts`.
+Edit `shared/contract.ts` in the `blank` template. Keep the name `greet` aligned with `backend.methods` in `dory.manifest.json`. Pass `contract` and the handlers to `defineBackend` in `backend/src/index.ts`.
 
 ```ts
 import { defineContract, procedure } from '@getdory/app-backend/contract';

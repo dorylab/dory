@@ -19,14 +19,23 @@ const groups = [
         ['types', 'manifest', 'permissions', 'architecture'],
     ],
     [
+        ['Project standards', '工程规范', 'プロジェクト規約', 'Normas del proyecto'],
+        ['project.structure', 'project.typescript', 'project.dependencies', 'project.quality'],
+    ],
+    [
+        ['Frontend', '前端开发', 'フロントエンド', 'Interfaz'],
+        ['frontend.vite', 'frontend.hmr', 'theme', 'i18n'],
+    ],
+    [
         ['Guides', '开发指南', 'ガイド', 'Guías'],
-        ['connection', 'datasource', 'development', 'i18n', 'theme'],
+        ['connection', 'datasource', 'development'],
     ],
     [
         ['Backend', '应用后端', 'バックエンド', 'Backend'],
         [
             'backend',
             'backend.contracts',
+            'backend.generated',
             'backend.queries',
             'backend.storage',
             'backend.services',
@@ -44,6 +53,10 @@ const groups = [
     [
         ['Distribution', '分发', '配布', 'Distribución'],
         ['cli', 'testing', 'packaging', 'publishing'],
+    ],
+    [
+        ['Specifications', '架构规范', 'アーキテクチャ仕様', 'Especificaciones'],
+        ['architecture.toolchain', 'architecture.runtime', 'architecture.capabilities'],
     ],
 ];
 const ids = ['index', ...groups.flatMap(([, names]) => names)];
@@ -90,6 +103,8 @@ function index(stamp) {
         kitVersion: version('app-kit'),
         backendVersion: version('app-backend'),
         apiVersion: 1,
+        manifestSchemaVersion: 2,
+        contractVersion: 1,
         topics: ids.map(id => ({ id, titles: Object.fromEntries(locales.map(locale => [locale, md(locale, id).split('\n')[0].slice(2)])) })),
     };
 }

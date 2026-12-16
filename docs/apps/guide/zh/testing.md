@@ -1,9 +1,12 @@
 # 测试与验收
 
-在新项目内执行检查。清单必须和入口一致。打包前修复类型错误。已有 Next.js 应用按其项目指南运行测试。
+在本地运行 Vitest 和 Testing Library。执行 Playwright 或 CI 测试时再安装 Chromium。
 
 ```bash
 npm test
+npm run test:ui
+npx playwright install chromium
+npm run test:e2e
 npm run check
 npm run build
 ```

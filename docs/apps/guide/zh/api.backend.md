@@ -2,13 +2,13 @@
 
 使用前端 SDK 并仅导入共享契约的类型。
 
-以下独立页面入口调用 `blank --backend` 模板的问候方法。已有 DoryProvider 时直接使用 `useDory<typeof contract>()`，避免重复连接。
+以下独立页面入口调用 `blank --backend typescript` 模板的问候方法。已有 DoryProvider 时直接使用 `useDory<BackendMethods>()`，避免重复连接。
 
 ```ts
 import { createDoryApp } from '@getdory/app-sdk';
-import type { contract } from './shared/contract';
+import type { BackendMethods } from '@dory/generated';
 
-const client = await createDoryApp<typeof contract>();
+const client = await createDoryApp<BackendMethods>();
 try {
     await client.app.ready();
     const context = await client.app.getContext();
