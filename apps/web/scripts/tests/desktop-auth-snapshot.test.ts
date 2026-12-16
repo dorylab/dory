@@ -205,14 +205,39 @@ test('offline access requires the credential enrolled on this device and its pri
     const snapshot = readDesktopAuthSnapshot({ env });
     assert.ok(snapshot);
     assert.ok(boundDesktopSnapshot(headers, snapshot));
-    assert.equal(desktopWorkspaceAccess(snapshot, 'org_1', 'user_1')?.permissions.sql.read, true);
-    assert.equal(desktopWorkspaceAccess(snapshot, 'org_1', 'user_1')?.permissions.member.create, false);
+    const access = desktopWorkspaceAccess(snapshot, 'org_1', 'user_1');
+    assert.ok(access);
+    assert.equal(access.source, 'local');
+    assert.equal(access.isMember, true);
+    assert.equal(access.role, 'owner');
+    assert.equal(access.permissions.sql.read, true);
+    assert.equal(access.permissions.connection.create, true);
+    assert.equal(access.permissions.workspace.write, true);
+    assert.equal(access.permissions.organization.transfer, false);
+    assert.equal(access.permissions.member.create, false);
+    assert.equal(access.permissions.ac.read, false);
+    assert.equal(access.permissions.invitation.create, false);
+    assert.equal(access.permissions.billing.manage, false);
+    const guest = { ...snapshot, user: { ...snapshot.user, isAnonymous: true } };
+    assert.equal(desktopWorkspaceAccess(guest, 'org_1', 'user_1')?.role, null);
+    assert.equal(desktopWorkspaceAccess({ ...snapshot, sessionBinding: undefined }, 'org_1', 'user_1'), null);
     assert.equal(desktopWorkspaceAccess(snapshot, 'org_2', 'user_1'), null);
     assert.equal(desktopWorkspaceAccess(snapshot, 'org_1', 'user_2'), null);
     for (const cookie of ['', 'better-auth.session_token=other', 'better-auth.session_token=verified.signature; __Secure-better-auth.session_token=other']) {
         assert.equal(boundDesktopSnapshot(new Headers({ cookie }), snapshot), null);
     }
     assert.equal(boundDesktopSnapshot(headers, writeDesktopAuthSnapshot(input, { env })), null);
+});
+
+test('device ownership is independent of cloud membership and does not grant billing access', () => {
+    const env = desktopEnv(createTempUserDataPath());
+    const localWorkspace = { id: 'local_1', slug: 'device', name: 'Workspace' };
+    for (const access of [null, organizationAccess({ role: 'member', permissions: getOrganizationPermissionMap('member') })]) {
+        const snapshot = writeDesktopAuthSnapshot(snapshotInput({ sessionBinding: 'binding', localWorkspace, access }), { env });
+        assert.ok(snapshot);
+        assert.equal(desktopWorkspaceAccess(snapshot, localWorkspace.id, snapshot.user.id)?.role, 'owner');
+        assert.equal(resolveDesktopBillingTarget(snapshot, localWorkspace.id)?.canManage, false);
+    }
 });
 
 test('device workspaces survive signing out and isolate accounts that used the same cloud team', () => {

@@ -46,16 +46,52 @@ test('anonymous ownership registry keeps audit and ai usage tables explicit no-m
     assert.equal(policyByTable.get('aiUsageTraces')?.strategy, 'no-migrate');
 });
 
+test('linking a guest never transfers app state, grants or data source policies to another workspace', () => {
+    const policyByTable = new Map(getAnonymousOwnershipTablePolicies().map(policy => [policy.table, policy]));
+    for (const table of [
+        'appBackendAudit',
+        'appBackendBindings',
+        'appBackendDocuments',
+        'appBackendGrants',
+        'appBackendPolicy',
+        'appConnections',
+        'appDirectories',
+        'appViewStates',
+        'connectionAppViews',
+        'connectionAppViewStates',
+        'roleSourcePolicies',
+        'sourceAccessTags',
+    ]) {
+        assert.equal(policyByTable.get(table)?.strategy, 'retain-source', table);
+    }
+});
+
 test('anonymous ownership migrations only cover business resources', () => {
     const migrationTableSet = new Set(anonymousOwnershipMigrations.flatMap(migration => migration.tables));
     const noMigrateTableSet = new Set(anonymousOwnershipNoMigratePolicies.map(policy => policy.table));
 
-    assert.deepEqual(
-        [...migrationTableSet].sort(),
-        ['chatMessages', 'chatSessionState', 'chatSessions', 'connectionIdentities', 'connections', 'savedQueries', 'savedQueryCollections', 'savedQueryFolders', 'syncOperations', 'tabs'],
-    );
-    assert.deepEqual(
-        [...noMigrateTableSet].sort(),
-        ['account', 'aiUsageEvents', 'aiUsageTraces', 'demoInstallations', 'invitation', 'organizationMembers', 'organizationRole', 'queryAudit', 'querySaveRequests', 'session'],
-    );
+    assert.deepEqual([...migrationTableSet].sort(), [
+        'chatMessages',
+        'chatSessionState',
+        'chatSessions',
+        'connectionIdentities',
+        'connections',
+        'savedQueries',
+        'savedQueryCollections',
+        'savedQueryFolders',
+        'syncOperations',
+        'tabs',
+    ]);
+    assert.deepEqual([...noMigrateTableSet].sort(), [
+        'account',
+        'aiUsageEvents',
+        'aiUsageTraces',
+        'demoInstallations',
+        'invitation',
+        'organizationMembers',
+        'organizationRole',
+        'queryAudit',
+        'querySaveRequests',
+        'session',
+    ]);
 });

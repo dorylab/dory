@@ -60,8 +60,24 @@ export const anonymousOwnershipNoMigratePolicies: AnonymousOwnershipTablePolicy[
 // inventory explicit so a new ownership-scoped table requires a policy decision.
 const sourceScopedResources = [
     {
-        tables: ['actionAudit', 'agentActivities', 'queryRuns'],
+        tables: ['actionAudit', 'agentActivities', 'queryRuns', 'appBackendAudit'],
         reason: 'Execution history records the organization and identity that performed the operation.',
+    },
+    {
+        tables: ['roleSourcePolicies', 'sourceAccessTags'],
+        reason: 'Data source policies and tags grant access only within the organization that defined them.',
+    },
+    {
+        tables: ['appDirectories', 'appConnections', 'appViewStates'],
+        reason: 'App connections and their view state depend on directory grants issued to the original workspace.',
+    },
+    {
+        tables: ['connectionAppViews', 'connectionAppViewStates'],
+        reason: 'Shared view mappings and personal filters remain scoped to the original workspace even when a connection moves.',
+    },
+    {
+        tables: ['appBackendDocuments', 'appBackendPolicy', 'appBackendBindings', 'appBackendGrants'],
+        reason: 'App storage, service credentials and consent are bound to the original workspace and its principals.',
     },
     {
         tables: ['agentPrincipals', 'mcpAccessTokens', 'mcpAuthorizationRequests', 'localAiBridges', 'localAiJobs'],

@@ -12,7 +12,8 @@ export function desktopWorkspaceAccess(snapshot: DesktopAuthSnapshot, organizati
         userId,
         organization: workspace,
         isMember: true,
-        role: null,
+        // Ownership is local to this account's device workspace. Cloud grants stay separate.
+        role: snapshot.user.isAnonymous ? null : 'owner',
         permissions: organizationPermissionMap({
             ...organizationStatements,
             organization: ['read'],
