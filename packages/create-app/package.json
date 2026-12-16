@@ -1,6 +1,6 @@
 {
     "name": "@getdory/create-app",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "description": "Create a standalone Dory app",
     "type": "module",
     "license": "Apache-2.0",
@@ -25,6 +25,6 @@
         "test": "node --test test/*.test.mjs"
     },
     "devDependencies": {
-        "@getdory/app-protocol": "0.4.0"
+        "@getdory/app-protocol": "0.5.0"
     }
 }

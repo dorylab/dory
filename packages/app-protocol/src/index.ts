@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+import { backendManifestSchema, validBackend, type BackendCall, type BackendEvent, type BackendAvailability } from './backend.ts';
+export * from './backend.ts';
+export * from './contract.ts';
 import { connectionPermission, connectionTarget, connectionCall, type ConnectionPermission, type ConnectionCall, type AppViewConfig } from './connection.ts';
 export * from './connection.ts';
 export const APP_API_VERSION = 1;
@@ -62,6 +65,7 @@ const common = {
 };
 const application = {
     ...common,
+    backend: backendManifestSchema.optional(),
     schemaVersion: z.literal(1),
     apiVersion: z.literal(APP_API_VERSION),
     ui: z.strictObject({ root: z.literal('frontend/out'), entry: pagePath }),
@@ -101,11 +105,13 @@ export const manifestSchema = z
             unique(views.map(view => ('path' in view ? view.path : view.builtin))) &&
             views.some(view => view.id === defaultView && 'path' in view),
         'Invalid workspace navigation',
-    );
+    )
+    .refine(validBackend, 'Invalid backend scope');
 
 const remoteUrl = z.url({ protocol: /^https$/ }).max(2048);
 const release = {
     ...common,
+    backend: backendManifestSchema.optional(),
     platform: key,
     arch: key,
     apiVersion: z.int().positive(),
@@ -120,10 +126,12 @@ const release = {
     changelog: z.string().max(3000),
     screenshot: remoteUrl.optional(),
 };
-export const catalogEntrySchema = z.discriminatedUnion('type', [
-    z.strictObject({ ...release, type: z.literal('datasource'), driverId: key, driverName: title, ...featureSet.shape }),
-    z.strictObject({ ...release, ...extension }),
-]);
+export const catalogEntrySchema = z
+    .discriminatedUnion('type', [
+        z.strictObject({ ...release, type: z.literal('datasource'), driverId: key, driverName: title, ...featureSet.shape }),
+        z.strictObject({ ...release, ...extension }),
+    ])
+    .refine(validBackend, 'Invalid backend scope');
 export const catalogSchema = z
     .strictObject({ schemaVersion: z.literal(1), revision: z.int().positive(), apps: z.array(catalogEntrySchema).max(1000) })
     .refine(({ apps }) => unique(apps.map(item => [item.id, item.platform, item.arch, item.apiVersion].join('/'))), 'Duplicate package');
@@ -262,6 +270,7 @@ export type AppSnapshot = {
     jobs?: AppJob[];
 };
 export type AppSession = AppFeatures & {
+    backend?: BackendAvailability;
     sessionId: string;
     connection: PluginConnection;
     manifest: Manifest;
@@ -297,6 +306,8 @@ export const extensionRequest = z.discriminatedUnion('action', [
 ]);
 export type ExtensionRequest = z.infer<typeof extensionRequest>;
 export interface AppsClient {
+    backendManage?(appId:string,connectionId:string,input:unknown):Promise<unknown>;
+    backendCall?(sessionId: string, requestId: string, call: BackendCall, onEvent?: (event: BackendEvent) => Promise<void>): Promise<unknown>;
     openExtension(connectionId: string, appId: string, viewId: string): Promise<AppSession>;
     connectionCall(sessionId: string, requestId: string, call: ConnectionCall): Promise<unknown>;
     list(): Promise<AppSnapshot>;
@@ -307,7 +318,7 @@ export interface AppsClient {
     testConnection(appId: string, handle: string): Promise<void>;
     saveConnection(input: SaveConnection): Promise<PluginConnection>;
     removeConnection(id: string): Promise<void>;
-    open(id: string): Promise<AppSession>;
+    open(id: string, viewId?:string): Promise<AppSession>;
     call(sessionId: string, requestId: string, call: DriverCall): Promise<unknown>;
     cancel(sessionId: string, requestId: string): Promise<void>;
     close(sessionId: string): Promise<void>;
@@ -335,8 +346,9 @@ export type DevProject = {
     live?: DevLive;
     reader: boolean;
 };
-export type DevEvent = { type: 'changed' | 'reload' | 'stopped' | 'error'; id: string } | { type: 'hot'; id: string; update: Record<string, unknown>; revision: number };
-export interface DesktopDevBridge extends Pick<AppsClient, 'getState' | 'setState' | 'call' | 'connectionCall' | 'cancel' | 'close'> {
+export type BackendTrace={requestId:string;method:string;durationMs:number;bytes?:number;summary?:string;kind:'operation'|'log'|'memory'};
+export type DevEvent = {type:'backend';id:string;sessionId:string;trace:BackendTrace}| { type: 'changed' | 'reload' | 'stopped' | 'error'; id: string } | { type: 'hot'; id: string; update: Record<string, unknown>; revision: number };
+export interface DesktopDevBridge extends Pick<AppsClient, 'backendCall' | 'getState' | 'setState' | 'call' | 'connectionCall' | 'cancel' | 'close'> {
     list(): Promise<DevProject[]>;
     approve(id: string, revision: number, live?: DevLive): Promise<void>;
     open(id: string, viewId: string): Promise<AppSession>;

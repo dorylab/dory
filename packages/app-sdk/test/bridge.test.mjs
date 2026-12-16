@@ -37,7 +37,7 @@ test('the parent and the protocol version are checked before accepting exactly o
     send();
     const app = await opening;
     assert.equal(getEventListeners(window, 'message').length, 0);
-    assert.deepEqual(Object.keys(app).sort(), ['app', 'catalog', 'data', 'driver', 'storage', 'views', 'workspace']);
+    assert.deepEqual(Object.keys(app).sort(), ['app', 'backend', 'catalog', 'data', 'driver', 'storage', 'views', 'workspace']);
     assert.deepEqual(Object.keys(app.workspace).sort(), ['openSqlConsole', 'openView']);
     const replies = [
         ['ready', {}, undefined],
@@ -268,4 +268,69 @@ test('getTheme and getLocale use the current session and live theme without anot
     app.dispose();
     await assert.rejects(app.getTheme(), /closed/);
     await assert.rejects(app.getLocale(), /closed/);
+});
+
+test('Backend unary calls support ordered, acknowledged progress and final results', async t => {
+    const send = frame(t);
+    const opening = createDoryApp();
+    const port = send();
+    const app = await opening;
+    const changes = [];
+    const task = app.backend.invoke('count', { limit: 10 }, { onProgress: value => changes.push(value) });
+    const [req] = await once(port, 'message');
+    assert.deepEqual(req, { id: req.id, method: 'backend', params: { method: 'count', input: { limit: 10 }, stream: false } });
+    port.postMessage({ id: req.id, event: { type: 'progress', seq: 0, value: 0.5 } });
+    assert.deepEqual((await once(port, 'message'))[0], { id: req.id, type: 'ack', seq: 0 });
+    assert.deepEqual(changes, [0.5]);
+    port.postMessage({ id: req.id, result: 42 });
+    assert.equal(await task, 42);
+    app.app.dispose();
+    await assert.rejects(app.backend.invoke('count', {}), /closed/);
+});
+test('Backend streams apply backpressure and cancel if consumers return early', async t => {
+    const send = frame(t);
+    const opening = createDoryApp();
+    const port = send();
+    const app = await opening;
+    const stream = app.backend.stream('summarize', {});
+    const reading = stream.next();
+    const [{ id, params }] = await once(port, 'message');
+    assert.deepEqual(params, { method: 'summarize', input: {}, stream: true });
+    const message = { type: 'chunk', seq: 0, value: 'hello' };
+    port.postMessage({ id, event: message });
+    assert.deepEqual((await reading).value, message);
+    const more = stream.next();
+    assert.deepEqual((await once(port, 'message'))[0], { id, type: 'ack', seq: 0 });
+    port.postMessage({ id, result: 'end' });
+    assert.deepEqual((await more).value, { type: 'result', seq: 1, value: 'end' });
+    assert.ok((await stream.next()).done);
+    const task = app.backend.stream('again', {});
+    const first = task.next();
+    const [req] = await once(port, 'message');
+    port.postMessage({ id: req.id, event: message });
+    await first;
+    await task.return();
+    assert.deepEqual((await once(port, 'message'))[0], { id: req.id, type: 'cancel' });
+    app.app.dispose();
+});
+test('Backend streams cancel on invalid sequence, AbortSignal and teardown', async t => {
+    const send = frame(t);
+    const opening = createDoryApp();
+    const port = send();
+    const app = await opening;
+    const bad = app.backend.stream('bad', {}).next();
+    const [{ id }] = await once(port, 'message');
+    port.postMessage({ id, event: { seq: 1, type: 'chunk', value: 'out of order' } });
+    await assert.rejects(bad, /INVALID_BACKEND_SEQUENCE/);
+    assert.deepEqual((await once(port, 'message'))[0], { type: 'cancel', id });
+    const signal = new AbortController();
+    const abort = app.backend.stream('test', {}, { signal: signal.signal }).next();
+    const [request] = await once(port, 'message');
+    signal.abort();
+    await assert.rejects(abort, { name: 'AbortError' });
+    assert.deepEqual((await once(port, 'message'))[0], { type: 'cancel', id: request.id });
+    const closed = app.backend.stream('test', {}).next();
+    await once(port, 'message');
+    app.app.dispose();
+    await assert.rejects(closed, /closed/);
 });
