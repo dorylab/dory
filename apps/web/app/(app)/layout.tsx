@@ -11,7 +11,7 @@ export default async function AppRootLayout({ children }: { children: React.Reac
 
     return (
         <SWRConfigWrapper>
-            <QueryClientWrapper>
+            <QueryClientWrapper key={bootstrap.session.user.id}>
                 <UserLocaleSync userId={bootstrap.session.user.id} />
                 <SessionRecoverySync
                     initialUserId={bootstrap.session.user.id}
