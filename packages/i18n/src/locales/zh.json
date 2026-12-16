@@ -2,7 +2,7 @@
     "GuestAi": {
         "title": "允许游客使用 Dory 云端 AI 吗？",
         "description": "你的问题、SQL、表结构和查询结果片段可能会发送给 Dory 云端及其 AI 服务商。允许后，自动生成 SQL 标题等功能也可能发送这些信息。你可以随时在游客菜单中关闭。",
-        "trial": "每天可试用 5 万 Token，输入和输出合计，UTC 零点重置。",
+        "trial": "每天可试用 50 万 Token，输入和输出合计，UTC 零点重置。",
         "allow": "允许并继续",
         "cancel": "取消",
         "revoke": "关闭 Dory 云端 AI",

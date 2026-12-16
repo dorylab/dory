@@ -1,4 +1,4 @@
-import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4StreamPart, LanguageModelV4Usage } from '@ai-sdk/provider';
+import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4Content, LanguageModelV4StreamPart, LanguageModelV4Usage } from '@ai-sdk/provider';
 import type { GuestTrial } from './guest-trial';
 
 // Do not let the SDK fetch an attachment URL on behalf of a trial user.
@@ -19,8 +19,33 @@ export function isGuestModel(model: unknown) {
     return typeof model === 'object' && model !== null && guestModels.has(model);
 }
 
-function tokens(usage: LanguageModelV4Usage) {
-    return { inputTokens: usage.inputTokens.total, outputTokens: usage.outputTokens.total };
+// A successful finish can lack usage. Retain byte counts only, so a short answer
+// doesn't consume the entire output reservation when the provider omits totals.
+function trackOutput(maxOutputTokens: number) {
+    let textBytes = 0;
+    let reasoningBytes = 0;
+    const toolBytes = new Map<string, number>();
+    return {
+        record(part: LanguageModelV4Content | LanguageModelV4StreamPart) {
+            if (part.type === 'text') textBytes += Buffer.byteLength(part.text);
+            if (part.type === 'text-delta') textBytes += Buffer.byteLength(part.delta);
+            if (part.type === 'reasoning') reasoningBytes += Buffer.byteLength(part.text);
+            if (part.type === 'reasoning-delta') reasoningBytes += Buffer.byteLength(part.delta);
+            if (part.type === 'tool-input-start') toolBytes.set(part.id, Buffer.byteLength(part.toolName));
+            if (part.type === 'tool-input-delta') toolBytes.set(part.id, (toolBytes.get(part.id) ?? 0) + Buffer.byteLength(part.delta));
+            // A completed call repeats the arguments already emitted as deltas.
+            if (part.type === 'tool-call') toolBytes.set(part.toolCallId, Buffer.byteLength(part.toolName) + Buffer.byteLength(part.input));
+        },
+        tokens(usage?: LanguageModelV4Usage) {
+            const reported = usage?.outputTokens;
+            let bytes = textBytes;
+            for (const size of toolBytes.values()) bytes += size;
+            const text = reported?.text ?? Math.ceil(bytes / 3);
+            const reasoning = reported?.reasoning ?? Math.ceil(reasoningBytes / 3);
+            const outputTokens = reported?.total ?? Math.min(maxOutputTokens, text + reasoning);
+            return usage ? { inputTokens: usage.inputTokens?.total, outputTokens } : { outputTokens };
+        },
+    };
 }
 
 // Only forward portable call options. Model, provider-specific settings, network headers
@@ -57,7 +82,9 @@ export function createGuestModel(trial: GuestTrial, model: LanguageModelV4): Lan
             const { call, settle } = await prepare(options);
             try {
                 const result = await model.doGenerate(call);
-                await settle(tokens(result.usage));
+                const output = trackOutput(call.maxOutputTokens);
+                if (result.usage?.outputTokens?.total == null) result.content.forEach(output.record);
+                await settle(output.tokens(result.usage));
                 const { content, finishReason, usage, warnings } = result;
                 return { content, finishReason, usage, warnings };
             } catch (error) {
@@ -70,10 +97,10 @@ export function createGuestModel(trial: GuestTrial, model: LanguageModelV4): Lan
             const signal = call.abortSignal;
             try {
                 const reader = (await model.doStream(call)).stream.getReader();
-                let bytes = 0;
+                const output = trackOutput(call.maxOutputTokens);
                 const finalize = (usage?: LanguageModelV4Usage) => {
                     signal?.removeEventListener('abort', abort);
-                    return settle(usage ? tokens(usage) : { outputTokens: Math.ceil(bytes / 3) });
+                    return settle(output.tokens(usage));
                 };
                 const cancel = async (reason: unknown) => {
                     await Promise.all([finalize(), reader.cancel(reason)]);
@@ -102,7 +129,7 @@ export function createGuestModel(trial: GuestTrial, model: LanguageModelV4): Lan
                                     controller.close();
                                     return;
                                 }
-                                if ('delta' in value && typeof value.delta === 'string') bytes += Buffer.byteLength(value.delta);
+                                output.record(value);
                                 controller.enqueue(value);
                             } catch {
                                 await finalize();

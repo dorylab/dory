@@ -139,6 +139,43 @@ test('GPT-5 guest generation and streaming forward the reserved completion budge
     }
 });
 
+test('guest tool streams request and settle the gateway usage instead of the reserved ceiling', async t => {
+    const gateway = createCloudflareGatewayProvider({ accountId: 'fixture', gateway: 'fixture', apiKey: 'fixture' });
+    const settled: unknown[] = [];
+    const guest = createGuestModel(
+        {
+            subject: 'fixture',
+            kind: 'credential',
+            reserve: async () => ({
+                maxOutputTokens: 4096,
+                async settle(usage) {
+                    settled.push(usage);
+                },
+            }),
+        },
+        gateway.chatModel('openai/gpt-5.4-mini'),
+    );
+    t.mock.method(globalThis, 'fetch', async (_input: string, init: RequestInit) => {
+        const [{ query }] = JSON.parse(String(init.body));
+        assert.equal(query.stream_options.include_usage, true);
+        const chunks = [
+            {
+                choices: [
+                    { index: 0, delta: { tool_calls: [{ index: 0, id: 'a', type: 'function', function: { name: 'lookup', arguments: '{}' } }] }, finish_reason: 'tool_calls' },
+                ],
+            },
+            { choices: [], usage: { prompt_tokens: 9200, completion_tokens: 38, total_tokens: 9238 } },
+        ];
+        return new Response(chunks.map(chunk => 'data: ' + JSON.stringify(chunk) + '\n\n').join('') + 'data: [DONE]\n\n', {
+            headers: { 'content-type': 'text/event-stream' },
+        });
+    });
+    const { stream } = await guest.doStream({ prompt: [] });
+    const parts = await Array.fromAsync(stream);
+    assert.ok(parts.some(part => part.type === 'tool-call'));
+    assert.deepEqual(settled, [{ inputTokens: 9200, outputTokens: 38 }]);
+});
+
 test('legacy cloud 500 messages get actionable categories without fabricating HTTP status', async () => {
     const { modelErrorKind } = await import('../../lib/ai/model-errors');
     for (const [message, expected] of [

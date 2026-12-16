@@ -15,7 +15,7 @@ A cloud guest uses the anonymous session already bound to the desktop profile. A
 
 | Scope | Default |
 | --- | --- |
-| Guest and installation | 50,000 input and output tokens combined per UTC day, 10 calls per minute, 2 in flight |
+| Guest and installation | 500,000 input and output tokens combined per UTC day, 10 calls per minute, 2 in flight |
 | Network | 1,000,000 tokens per UTC day, 100 calls per minute |
 | Credential issuance | 3 per installation and 20 per network per minute |
 
