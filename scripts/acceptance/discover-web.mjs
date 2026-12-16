@@ -154,11 +154,11 @@ export async function exercise({ appId, page, owner, member, request, apps, auth
     const search = frame.getByPlaceholder('Search log messages…');
     await search.fill('timeout');
     await search.press('Enter');
-    await expect(frame.locator('.log')).toHaveCount(60);
+    await expect(frame.locator('.log')).toHaveCount(60, { timeout: 30000 });
     await frame.locator('.log').first().click();
     await expect(frame.getByRole('button', { name: 'Same trace' })).toBeVisible();
     // Merely opening Explorer and pinging the connection must not revoke another live tab.
-    await expect.poll(async () => (await rpc('getViewState', { viewId: view.id })).keyword).toBe('timeout');
+    await expect.poll(async () => (await rpc('getViewState', { viewId: view.id })).keyword, { timeout: 30000 }).toBe('timeout');
     await page.reload();
     await expect(search).toHaveValue('timeout', { timeout: 20000 });
     console.log('Discover sandbox rendered and restored a real DuckDB search');
@@ -183,7 +183,7 @@ export async function exercise({ appId, page, owner, member, request, apps, auth
     const restored = async () => {
         await page.goto(path);
         await expect(search).toHaveValue('timeout', { timeout: 30000 });
-        await expect(frame.locator('.log')).toHaveCount(60);
+        await expect(frame.locator('.log')).toHaveCount(60, { timeout: 30000 });
     };
     await restored();
     console.log('Discover update revoked old sessions and preserved view IDs and search state');

@@ -45,7 +45,8 @@ runs:
           run: |
               host=apps/electron/dist/mac-arm64/Dory.app
               node --import tsx scripts/acceptance/discover-desktop.mjs .tmp/discover "$host" rc-v2 .tmp/studio
-              KIT_CANDIDATE="$PWD/.tmp/dory-app-kit" KIT_BACKEND=1 node --import tsx scripts/acceptance/app-kit-desktop.mjs "$host" .tmp/discover .tmp/studio
+              export KIT_CANDIDATE="$PWD/.tmp/dory-app-kit" KIT_BACKEND=1 KIT_EDITS=30 KIT_BACKEND_EDITS=30
+              node --import tsx scripts/acceptance/app-kit-desktop.mjs "$host" .tmp/discover .tmp/studio
         - name: Exercise both packaged backends and verify installation in Docker
           if: runner.os == 'Linux'
           shell: bash

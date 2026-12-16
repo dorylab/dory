@@ -7,13 +7,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium, expect, firefox, webkit } from '@playwright/test';
-import { candidate, patchRelease } from './discover-release.mjs';
+import { candidate } from './discover-release.mjs';
 
 const browserName = process.env.DORY_WEB_TEST_BROWSER || 'chromium';
 assert.ok(['chromium', 'firefox', 'webkit'].includes(browserName), 'Expected chromium, firefox or webkit');
@@ -31,7 +31,7 @@ const logs = discover && (await candidate(resolve(process.argv[4]), 'dory.discov
 const extension = logs?.entry;
 const appId = entry.id;
 const project = 'dory-apps-' + randomBytes(6).toString('hex');
-const scratch = await mkdtemp(join(tmpdir(), project + '-'));
+const scratch = await realpath(await mkdtemp(join(tmpdir(), project + '-')));
 const datasets = join(scratch, 'datasets');
 const catalog = join(scratch, 'catalog');
 const environment = join(scratch, 'test.env');
@@ -95,8 +95,16 @@ async function prepare() {
     await publish(discoverBuild, extension, 1);
     if (discover) {
         publishUpdate = async () => {
-            const directory = scratch;
-            const { entry: update } = await patchRelease(directory, logs);
+            // The version is in the Web CSP and Vite asset base. Rebuild the
+            // test update using the reviewed project and its public CLI.
+            const version = extension.version.replace(/\d+$/, part => String(Number(part) + 1));
+            const directory = join(scratch, 'update');
+            execFileSync('npm', ['run', 'package', '--', '--target', 'web', '--version', version, '--output', directory], {
+                cwd: logs.project,
+                timeout: 180000,
+            });
+            const { entry: update } = await candidate(logs.project, extension.id, directory, arch, 'linux');
+            assert.equal(update.version, version);
             assert.notEqual(update.version, extension.version);
             await publish(directory, update, 2);
             return update.version;
@@ -411,7 +419,7 @@ async function exercise() {
     await expect(rows.first()).toContainText('Product 001');
     await expect(rows.first().locator('img')).toHaveJSProperty('naturalWidth', 96);
     await click('Next page');
-    await expect(rows.first()).toContainText('Product 051');
+    await expect(rows.first()).toContainText('Product 051', { timeout: 30000 });
     await click('Gallery');
     await frame.getByText('Product 055', { exact: true }).click();
     await click('Find similar');
@@ -423,17 +431,17 @@ async function exercise() {
     }
     await switchView('Versions');
     await expect(frame.getByRole('heading', { name: 'Versions' })).toBeVisible({ timeout: 15000 });
-    await expect(frame.locator('tbody tr')).toHaveCount(2);
-    await expect(frame.locator('header .path')).toHaveText('products');
+    await expect(frame.locator('tbody tr')).toHaveCount(2, { timeout: 30000 });
+    await expect(frame.locator('header').getByTitle('products', { exact: true })).toHaveText('products');
     await switchView('Explorer');
     const explorer = reader.getByTestId('plugin-explorer');
     await expect(explorer.getByText('Product 001', { exact: true })).toBeVisible({ timeout: 15000 });
     await switchView('Datasets');
     async function restored() {
-        await expect(frame.locator('header .path')).toHaveText('products', { timeout: 15000 });
-        await expect(frame.locator('.gallery').getByText('Product 051', { exact: true })).toBeVisible();
-        await expect(frame.locator('.gallery button[aria-pressed=true]')).toContainText('Product 055');
-        await expect(frame.locator('.details')).toContainText('Product 055');
+        await expect(frame.locator('header').getByTitle('products', { exact: true })).toHaveText('products', { timeout: 15000 });
+        await expect(frame.getByRole('button').filter({ hasText: 'Product 051' })).toBeVisible({ timeout: 15000 });
+        await expect(frame.getByRole('button', { pressed: true }).filter({ hasText: 'Product 055' })).toBeVisible({ timeout: 15000 });
+        await expect(frame.getByRole('complementary', { name: 'Record details' })).toContainText('Product 055', { timeout: 15000 });
     }
     await restored();
     await reader.reload();

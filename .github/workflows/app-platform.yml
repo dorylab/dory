@@ -82,7 +82,8 @@ jobs:
               run: node scripts/pack-app-kit.mjs
             - name: Create, check and package all eight template combinations from the tarballs
               run: |
-                  export KIT_CANDIDATE="$PWD/.tmp/dory-app-kit"
+                  yarn playwright install chromium
+                  export KIT_CANDIDATE="$PWD/.tmp/dory-app-kit" KIT_E2E=1
                   node --import tsx scripts/acceptance/app-kit-smoke.mjs
                   KIT_BACKEND=1 node --import tsx scripts/acceptance/app-kit-smoke.mjs
             - uses: actions/upload-artifact@v4
@@ -292,7 +293,7 @@ jobs:
                   node scripts/acceptance/app-native-smoke.mjs apps/electron/dist/mac-arm64/Dory.app "$DORY_CONTRACT_APP"
                   node --import tsx scripts/acceptance/app-workspace-smoke.mjs "$DORY_CONTRACT_APP" apps/electron/dist/mac-arm64/Dory.app
                   node --import tsx scripts/acceptance/app-composed-sql.mjs apps/electron/dist/mac-arm64/Dory.app
-                  KIT_CANDIDATE="$PWD/.tmp/dory-app-kit" node --import tsx scripts/acceptance/app-kit-desktop.mjs apps/electron/dist/mac-arm64/Dory.app
+                  KIT_CANDIDATE="$PWD/.tmp/dory-app-kit" KIT_EDITS=30 node --import tsx scripts/acceptance/app-kit-desktop.mjs apps/electron/dist/mac-arm64/Dory.app
             - uses: ./.github/actions/check-discover
               with:
                   revision: ${{ vars.DORY_DISCOVER_TEST_REVISION }}
