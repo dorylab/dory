@@ -44,10 +44,10 @@ export function ColumnTree({ field, scope, inferred = false }: Props) {
             >
                 {expandable ? <ChevronRight aria-hidden size={13} className={open ? 'shrink-0 rotate-90' : 'shrink-0'} /> : <span className="w-[13px] shrink-0" />}
                 <Icon aria-hidden size={14} className="shrink-0" />
-                <span className="min-w-0 flex-1 truncate" title={field.name}>
+                <span className="min-w-[4ch] flex-1 truncate" title={field.name}>
                     {field.name}
                 </span>
-                <Badge variant="outline" className="h-4 max-w-[48%] shrink justify-start overflow-hidden px-1 py-0 text-[11px] text-muted-foreground" title={label}>
+                <Badge variant="outline" className="h-4 min-w-0 max-w-[48%] shrink justify-start overflow-hidden px-1 py-0 text-[11px] text-muted-foreground" title={label}>
                     <span className="truncate">{label}</span>
                 </Badge>
             </Row>

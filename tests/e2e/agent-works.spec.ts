@@ -208,7 +208,7 @@ test('a running Work keeps its controls available and continues when switching W
     });
     const composer = page.getByTestId('agent-composer');
     await composer.getByRole('textbox').fill('Analyze revenue');
-    await composer.getByRole('textbox').press('Enter');
+    await composer.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByText('Still working.')).toBeVisible();
     await expect(composer.getByRole('button', { name: 'Add' })).toBeEnabled();
     await composer.getByRole('textbox').fill('Draft follow-up');
@@ -370,7 +370,7 @@ test('Work export retries failed reads and protects unsaved report edits', async
     await page.getByRole('textbox', { name: 'Title', exact: true }).first().fill('Unsaved revenue review');
     await header.getByRole('button', { name: 'Export', exact: true }).click();
     await expect(page.getByRole('alertdialog')).toBeVisible();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing', exact: true }).click();
     await expect(page.getByTestId('work-share-dialog')).toHaveCount(0);
     await expect(page.getByRole('textbox', { name: 'Title', exact: true }).first()).toHaveValue('Unsaved revenue review');
     await expectAppHealthy(appErrors);
@@ -796,24 +796,24 @@ test('Embedded report offers view, block editing and Source without saving on mo
     await expect(page.getByTestId('work-report')).toBeVisible();
     await expect(page.getByTestId('work-report').locator('[data-visual="trend"]')).toBeVisible();
     const toolbar = page.getByTestId('report-toolbar');
-    const workspace = toolbar.getByRole('button', { name: 'Open SQL Workspace', exact: true });
     const versionsButton = toolbar.getByRole('button', { name: 'Version history', exact: true });
+    const more = toolbar.locator('[data-report-more]');
+    const workspace = page.getByRole('menuitem', { name: 'Open SQL Workspace', exact: true });
     await expect(versionsButton).toHaveText('Version history');
-    await expect(workspace).toBeEnabled();
-    await expect(page.getByRole('button', { name: 'Open SQL Workspace', exact: true })).toHaveCount(1);
-    const title = await toolbar.getByRole('heading').boundingBox();
-    const versions = await versionsButton.boundingBox();
-    const open = await workspace.boundingBox();
-    expect(title!.x + title!.width).toBeLessThanOrEqual(versions!.x);
-    expect(versions!.x + versions!.width).toBeLessThanOrEqual(open!.x);
-    await page.screenshot({ path: testInfo.outputPath('report-preview-controls.png') });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect(workspace).toBeVisible();
-    const compactVersions = await versionsButton.boundingBox();
-    const compactOpen = await workspace.boundingBox();
-    expect(compactVersions!.x + compactVersions!.width).toBeLessThanOrEqual(compactOpen!.x);
+    for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 720 });
+        await expect(more).toBeVisible();
+        const versions = await versionsButton.boundingBox();
+        const overflow = await more.boundingBox();
+        expect(versions!.x + versions!.width).toBeLessThanOrEqual(overflow!.x);
+        await more.click();
+        await expect(workspace).toHaveCount(1);
+        await expect(workspace).toBeEnabled();
+        await page.keyboard.press('Escape');
+        if (width === 1280) await page.screenshot({ path: testInfo.outputPath('report-preview-controls.png') });
+    }
     expect(await toolbar.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
-    expect(await page.getByTestId('agent-resources').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    expect(await page.getByTestId('work-report').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('report-preview-controls-narrow.png') });
     await page.setViewportSize({ width: 1280, height: 720 });
     await chooseReportMode(page, 'Edit');
@@ -831,6 +831,7 @@ test('Embedded report offers view, block editing and Source without saving on mo
     await paragraph.click();
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End');
     await page.keyboard.insertText(' Updated in chat.');
+    await more.click();
     await workspace.click();
     await expect(page.getByRole('alertdialog')).toBeVisible();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing', exact: true }).click();

@@ -70,9 +70,10 @@ test('legacy Work links preserve conversation, report and repeated query paramet
     await page.waitForURL(/\/[^/]+\/connections$/);
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
     const query = 'chat=saved-chat&document=saved-report&revision=2&sources=one%2Ctwo&tag=a&tag=b';
-    const response = await page.request.get(`/${organization}/data-agent?${query}`, { maxRedirects: 0 });
-    expect(response.status()).toBe(307);
-    const target = new URL(response.headers().location, page.url());
+    // Next may stream a redirect after sending the initial HTML shell.
+    await page.goto('/' + organization + '/data-agent?' + query);
+    await page.waitForURL(url => url.pathname === '/' + organization + '/work');
+    const target = new URL(page.url());
     expect(target.pathname).toBe(`/${organization}/work`);
     expect([...target.searchParams]).toEqual([...new URLSearchParams(query)]);
 });
