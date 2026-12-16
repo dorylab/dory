@@ -50,7 +50,7 @@ test('intersect driver and session, reject unknown calls, cap rows', () => {
 const packages = [[root, '/a', '/b']];
 if (process.env.DORY_CONTRACT_APP) {
     const dir = path.resolve(process.env.DORY_CONTRACT_APP);
-    packages.push([dir, path.join(dir, '.tmp/fixtures/A'), path.join(dir, '.tmp/fixtures/B')]);
+    packages.push([path.join(dir, '.dory/build'), path.join(dir, 'fixtures/data'), path.join(dir, 'fixtures/secondary')]);
 }
 for (const [dir, a, b] of packages)
     test('external read-only driver contract ' + path.basename(dir), async () => {

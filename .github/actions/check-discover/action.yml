@@ -18,29 +18,40 @@ runs:
               ref: ${{ inputs.revision }}
               path: .tmp/discover
               persist-credentials: false
-        - name: Generate an ephemeral catalog key for Linux
-          if: runner.os == 'Linux'
-          shell: bash
-          run: node scripts/acceptance/app-test-key.mjs
         - name: Verify the local kit against the reviewed Discover lockfile
           shell: bash
           run: node scripts/acceptance/install-app-review.mjs .tmp/discover
-        - name: Package two independent versions
+        - name: Build and package Discover with the reviewed public tools
           shell: bash
           working-directory: .tmp/discover
           run: |
+              npm run generate
               npm run typecheck
-              npm run check
+              npm run lint
+              npm run format:check
               npm test
-              npm run pack:app -- --version 0.3.0 --revision 1 --key "$GITHUB_WORKSPACE/.tmp/p0-ed25519.pem" --output dist/release
-              npm run pack:app -- --version 0.3.1 --revision 2 --key "$GITHUB_WORKSPACE/.tmp/p0-ed25519.pem" --output dist/release-v2
-        - name: Verify installation on the signed Desktop host
+              npm run check
+              if [[ "$RUNNER_OS" == "Linux" ]]; then
+                  npm run build -- --target web
+                  npm run test:e2e
+                  DISCOVER_WEB=1 npm run test:workspace
+              else
+                  npm run build -- --target desktop
+              fi
+              npm run package -- --target all --output dist/rc-v2
+        - name: Verify signed Desktop installation and both development sessions
           if: runner.os == 'macOS'
           shell: bash
-          run: node scripts/acceptance/discover-desktop.mjs .tmp/discover apps/electron/dist/mac-arm64/Dory.app release .tmp/studio
-        - name: Verify installation on the self-hosted Docker image
+          run: |
+              host=apps/electron/dist/mac-arm64/Dory.app
+              node --import tsx scripts/acceptance/discover-desktop.mjs .tmp/discover "$host" rc-v2 .tmp/studio
+              KIT_CANDIDATE="$PWD/.tmp/dory-app-kit" KIT_BACKEND=1 node --import tsx scripts/acceptance/app-kit-desktop.mjs "$host" .tmp/discover .tmp/studio
+        - name: Exercise both packaged backends and verify installation in Docker
           if: runner.os == 'Linux'
           shell: bash
-          env:
-              DORY_DISCOVER_TEST_PUBLIC_KEY: .tmp/p0-ed25519.pub
-          run: node scripts/acceptance/app-web-smoke.mjs .tmp/studio .tmp/studio/.tmp/fixtures .tmp/discover
+          run: |
+              arch=$(node -p process.arch)
+              node --import tsx scripts/acceptance/backend-discover.mjs .tmp/discover/dist/rc-v2/*-linux-"$arch".doryapp
+              node --import tsx scripts/acceptance/backend-host-linux.mjs dory-app-center:local-check \
+                  .tmp/discover/dist/rc-v2 ".tmp/studio/dist/rc-v2/linux-$arch" .tmp/studio/fixtures/data .tmp/studio/fixtures/secondary
+              node --import tsx scripts/acceptance/app-web-smoke.mjs .tmp/studio .tmp/studio/fixtures/data .tmp/discover rc-v2
