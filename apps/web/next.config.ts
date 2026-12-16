@@ -14,6 +14,10 @@ const isProductionBuild = process.env.NODE_ENV === 'production';
 const isVercelDeployment = process.env.VERCEL === '1';
 const runtime = process.env.DORY_RUNTIME?.trim() || process.env.NEXT_PUBLIC_DORY_RUNTIME?.trim() || 'web';
 const isDesktopRuntime = runtime === 'desktop';
+// Hosted PostgreSQL never starts a local PGlite engine or runs its PG17 upgrade.
+// Exclude the binaries from automatic traces too, keeping the JS imports available.
+const omitPgliteBinaries = isVercelDeployment && !isDesktopRuntime && process.env.DB_TYPE?.trim().toLowerCase() === 'postgres';
+const pgliteBinaries = ['@electric-sql/pglite', '@electric-sql/pglite-tools', 'pglite-pg17'].map(pkg => `../../node_modules/${pkg}/dist/*.{wasm,data}`);
 const desktopRuntimeAliases: Record<string, string> = isDesktopRuntime
     ? {
           '@/lib/auth/session': './lib/auth/session.desktop.ts',
@@ -99,7 +103,7 @@ const nextConfig = {
             './public/resources/hacker-news-demo.duckdb',
             './public/resources/duckdb/**/*',
             isVercelDeployment ? `../../node_modules/@duckdb/node-bindings-${process.platform}-${process.arch}/**/*` : '../../node_modules/@duckdb/node-bindings-*/**/*',
-            ...['@electric-sql/pglite', '@electric-sql/pglite-tools', 'pglite-pg17'].map(pkg => `../../node_modules/${pkg}/dist/*.{wasm,data}`),
+            ...(omitPgliteBinaries ? [] : pgliteBinaries),
             '../../packages/database/src/pglite/migrations.json',
             '../../packages/database/src/postgres/migrations/**/*',
             '../../packages/database/src/pglite/migrations/**/*',
@@ -113,7 +117,13 @@ const nextConfig = {
     },
     outputFileTracingExcludes: isVercelDeployment
         ? {
-              '/*': ['./localdata/**/*', './dist-scripts/**/*', './public/monaco-editor/**/*', '../../packages/database/src/*/migrations/meta/*_snapshot.json'],
+              '/*': [
+                  './localdata/**/*',
+                  './dist-scripts/**/*',
+                  './public/monaco-editor/**/*',
+                  '../../packages/database/src/*/migrations/meta/*_snapshot.json',
+                  ...(omitPgliteBinaries ? pgliteBinaries : []),
+              ],
           }
         : undefined,
     logging: {
