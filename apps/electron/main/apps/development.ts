@@ -44,6 +44,7 @@ type Page = {
     page: string;
     release: () => void;
     running: Map<string, AbortController>;
+    backendCalls: Map<string, AbortController>;
     expires: number;
 };
 const ttl = 30 * 60 * 1000;
@@ -87,11 +88,12 @@ export class DevelopmentHost {
         };
         void connectDevelopment(id, {
             build: (build, channel) => {
+                const { project, manifest, revision, diagnostics } = build;
+                const snapshot = { id, project, manifest, ...diagnostics, contract: build.backend?.contract };
                 if (!current) {
                     if (!this.pending.delete(id)) return channel.stop();
-                    const { project, manifest, revision } = build;
                     current = {
-                        info: { id, project, manifest, revision, status: 'pending', reader: false },
+                        info: { ...snapshot, status: 'pending', reader: false },
                         channel,
                         build,
                         grant: randomUUID(),
@@ -105,21 +107,24 @@ export class DevelopmentHost {
                     return;
                 }
                 if (this.projects.get(id) !== current || build.revision <= current.build.revision) return;
-                const { project, manifest, revision } = build;
-                const changed = project !== current.info.project || JSON.stringify(manifest) !== JSON.stringify(current.info.manifest);
-                if (current.build.backend?.code !== build.backend?.code) {
-                    for (const page of this.pages.values()) if (page.project === current) for (const request of page.running.values()) request.abort();
+                const previous = current.build.diagnostics;
+                const changed = project !== current.info.project || previous.manifestDigest !== diagnostics.manifestDigest;
+                const reload = previous.contractDigest !== diagnostics.contractDigest || previous.driverDigest !== diagnostics.driverDigest;
+                const backendChanged = previous.backendDigest !== diagnostics.backendDigest;
+                if (backendChanged) {
+                    for (const page of this.pages.values()) if (page.project === current) for (const request of page.backendCalls.values()) request.abort();
                 }
                 current.build = build;
                 if (changed) {
                     this.revoke(current, true);
-                    current.info = { id, project, manifest, revision, status: 'pending', reader: false };
+                    current.info = { ...snapshot, status: 'pending', reader: false };
                     current.expires = Date.now() + 180000;
-                }
-                current.info.revision = revision;
+                } else Object.assign(current.info, snapshot);
                 delete current.info.error;
+                const backendOnly = backendChanged && previous.frontendDigest === diagnostics.frontendDigest;
+                const update = backendOnly ? { type: 'dory:refresh', revision, js: false, css: false } : build.update;
                 if (current.info.status !== 'ready') this.emit({ type: 'changed', id });
-                else if (build.update) this.emit({ type: 'hot', id, update: build.update, revision });
+                else if (!reload && update) this.emit({ type: 'hot', id, update, revision, diagnostics });
                 else this.reload(current);
             },
             error: message => {
@@ -152,6 +157,7 @@ export class DevelopmentHost {
         if (!page) return;
         this.pages.delete(id);
         for (const call of page.running.values()) call.abort();
+        for (const call of page.backendCalls.values()) call.abort();
         page.release();
     }
     private revoke(project: Project, rotate = false) {
@@ -280,6 +286,7 @@ export class DevelopmentHost {
                             close();
                         },
                         running: new Map(),
+                        backendCalls: new Map(),
                         services: new DevelopmentServices(manifest),
                         expires: Date.now() + ttl,
                     });
@@ -327,7 +334,7 @@ export class DevelopmentHost {
             },
             cancel: async (sessionId, requestId) => {
                 const page = active(sessionId);
-                page.running.get(requestId)?.abort();
+                page.backendCalls.get(requestId)?.abort();
                 if (page.session.manifest.type === 'connection') return forward<void>({ action: 'cancel', sessionId, requestId });
                 page.running.get(requestId)?.abort();
             },
@@ -347,7 +354,7 @@ export class DevelopmentHost {
                     if (change) requireAccess(edit && !page.project.info.reader && !!event);
                 };
                 return page.services.configure(alias, change, checkBinding, () => {
-                    for (const controller of page.running.values()) controller.abort();
+                    for (const controller of page.backendCalls.values()) controller.abort();
                 });
             },
             clearStorage: async id => {
@@ -366,7 +373,7 @@ export class DevelopmentHost {
                     session: page.session,
                     bundle,
                     scope: project.grant,
-                    controllers: page.running,
+                    controllers: page.backendCalls,
                     mock: !page.services.connected,
                     trace: trace => {
                         if (this.pages.get(id) !== page) return;
@@ -374,7 +381,7 @@ export class DevelopmentHost {
                         if (trace.summary) trace.summary = trace.summary.replace(/(bearer\s+|password[=:]|token[=:]|api[_-]?key[=:])\S+/gi, '[redacted]');
                         this.emit({ type: 'backend', sessionId: id, id: project.info.id, trace });
                     },
-                    check: async () => requireAccess(active(id) === page && project.build.backend?.code === bundle.code, 'SESSION_CLOSED'),
+                    check: async () => requireAccess(active(id) === page && project.build.backend?.digest === bundle.digest, 'SESSION_CLOSED'),
                     service: async (method, args, signal) => {
                         if (method.startsWith('http.')) {
                             const fixture = bundle.mocks?.[String(args[0])]?.[String(args[1])];
@@ -382,7 +389,7 @@ export class DevelopmentHost {
                                 method,
                                 args,
                                 signal,
-                                async () => requireAccess(active(id) === page, 'SESSION_CLOSED'),
+                                async () => requireAccess(active(id) === page && project.build.backend?.digest === bundle.digest, 'SESSION_CLOSED'),
                                 () => (method === 'http.stream' ? (fixture?.chunks ?? []) : (fixture?.response ?? null)),
                             );
                         }

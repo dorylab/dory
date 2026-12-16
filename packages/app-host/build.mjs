@@ -11,7 +11,7 @@ if (publicKey && (!publicKey.startsWith('-----BEGIN PUBLIC KEY-----') || createP
 
 await build({
     absWorkingDir: fileURLToPath(new URL('.', import.meta.url)),
-    entryPoints: { host: 'src/server/host.ts', driver: 'src/server/driver.ts', worker: '../app-kit/src/runtime/worker.mjs' },
+    entryPoints: { host: 'src/server/host.ts', driver: 'src/server/driver.ts', worker: '../app-runtime/src/runtimes/quickjs/worker.mjs' },
     platform: 'node',
     target: 'node24',
     format: 'esm',

@@ -16,7 +16,7 @@ writeFileSync(join(outdir, 'trust.json'), JSON.stringify({ url, publicKey }));
 // Bundle the isolated app modules and workspace imports. No plugin code is bundled.
 buildSync({
     entryPoints: {
-        'backend-worker': '../../packages/app-kit/src/runtime/worker.mjs',
+        'backend-worker': '../../packages/app-runtime/src/runtimes/quickjs/worker.mjs',
         index: 'main/apps/index.ts',
         child: 'main/apps/runtime/child.ts',
         'runtime/index': 'main/apps/runtime/index.ts',
