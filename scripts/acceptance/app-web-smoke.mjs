@@ -1,6 +1,6 @@
-// Usage: node scripts/acceptance/app-web-smoke.mjs /path/to/lancedb-studio [/path/to/sample-root]
+// Usage: node --import tsx scripts/acceptance/app-web-smoke.mjs /path/to/lancedb-studio [/path/to/sample-root]
 // To exercise a two-app catalog, also pass /path/to/discover and optionally the build folder under dist/.
-// Requires dist/release and dist/release-v2, signed with the same key referenced by DORY_DISCOVER_TEST_PUBLIC_KEY.
+// Uses platform packages from the local kit and a disposable signed catalog.
 // Requires local DORY_WEB_TEST_IMAGE and postgres:17-alpine images, Chromium, openssl and Docker Compose.
 // Set DORY_WEB_TEST_BROWSER to chromium (default), firefox or webkit.
 // Each run uses its own Compose project, disposable database and TLS catalog, with no published catalog port.
@@ -11,9 +11,9 @@ import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/prom
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium, expect, firefox, webkit } from '@playwright/test';
-import { readDiscoverRelease } from './discover-release.mjs';
+import { candidate, patchRelease } from './discover-release.mjs';
 
 const browserName = process.env.DORY_WEB_TEST_BROWSER || 'chromium';
 assert.ok(['chromium', 'firefox', 'webkit'].includes(browserName), 'Expected chromium, firefox or webkit');
@@ -24,15 +24,11 @@ const image = process.env.DORY_WEB_TEST_IMAGE || 'dory-app-center:local-check';
 const architecture = execFileSync('docker', ['image', 'inspect', image, '-f', '{{.Architecture}}'], { encoding: 'utf8' }).trim();
 const arch = architecture === 'amd64' ? 'x64' : architecture;
 const discover = process.argv[4] ? await import('./discover-web.mjs') : null;
-const discoverBuild = discover && resolve(process.argv[4], 'dist', process.argv[5] || 'release');
-const pkg = process.env.DORY_STUDIO_TEST_PACKAGE || join(studio, 'dist/artifacts/studio-linux-' + arch);
-const readJSON = async name => JSON.parse(await readFile(join(pkg, name), 'utf8'));
-const entry = await readJSON('entry.json');
-assert.equal(entry.type, 'datasource');
-assert.equal(entry.apiVersion, 1);
-const extension = discover && (await readDiscoverRelease(discoverBuild, arch));
-assert.equal(entry.platform, 'linux');
-assert.equal(entry.arch, arch);
+const discoverBuild = discover && resolve(process.argv[4], 'dist', process.argv[5] || 'rc-v2');
+const pkg = process.env.DORY_STUDIO_TEST_PACKAGE || join(studio, 'dist/rc-v2/linux-' + arch);
+const { entry } = await candidate(studio, 'dory.lancedb-studio', pkg, arch, 'linux');
+const logs = discover && (await candidate(resolve(process.argv[4]), 'dory.discover', discoverBuild, arch, 'linux'));
+const extension = logs?.entry;
 const appId = entry.id;
 const project = 'dory-apps-' + randomBytes(6).toString('hex');
 const scratch = await mkdtemp(join(tmpdir(), project + '-'));
@@ -71,16 +67,15 @@ const compose = (...args) => {
 
 async function prepare() {
     await mkdir(catalog);
-    if (process.argv[3]) {
-        for (const name of ['A', 'B']) await cp(join(resolve(process.argv[3]), name), join(datasets, name), { recursive: true });
-    } else {
-        execFileSync(process.execPath, ['fixtures/create.cjs', datasets], { cwd: studio });
-    }
+    const { createFixture } = await import(pathToFileURL(join(studio, 'fixtures/create.mjs')).href);
+    if (process.argv[3]) await cp(resolve(process.argv[3]), join(datasets, 'A'), { recursive: true });
+    else await createFixture(datasets, 'A', 0);
+    await createFixture(datasets, 'B', 1000);
     if (discover) await discover.createLogs(datasets);
     const url = 'https://catalog:8443/';
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');
     const signed = async (name, apps, revision) => {
-        const data = Buffer.from(JSON.stringify({ schemaVersion: 1, revision, apps }));
+        const data = Buffer.from(JSON.stringify({ schemaVersion: 2, revision, apps }));
         await writeFile(join(catalog, name), data);
         await writeFile(join(catalog, name + '.sig'), sign(null, data, privateKey).toString('base64'));
     };
@@ -100,8 +95,8 @@ async function prepare() {
     await publish(discoverBuild, extension, 1);
     if (discover) {
         publishUpdate = async () => {
-            const directory = discoverBuild + '-v2';
-            const update = await readDiscoverRelease(directory, arch);
+            const directory = scratch;
+            const { entry: update } = await patchRelease(directory, logs);
             assert.notEqual(update.version, extension.version);
             await publish(directory, update, 2);
             return update.version;

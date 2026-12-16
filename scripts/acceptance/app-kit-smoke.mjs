@@ -15,7 +15,7 @@ const execute = promisify(execFile);
 
 async function run(cwd, env, command, ...args) {
     try {
-        const { stdout } = await execute(command, args, { cwd, env, timeout: 180000 });
+        const { stdout } = await execute(command, args, { cwd, env, timeout: command === 'npx' ? 600000 : 180000 });
         console.log(stdout.trim());
     } catch (error) {
         console.error(error.stdout, error.stderr);
@@ -43,21 +43,28 @@ async function verify(project, dir) {
 }
 
 export async function setupProjects(base, templates, check = true) {
-    await packKit(base);
-    const server = await servePackages(base);
+    const kit = process.env.KIT_CANDIDATE || base;
+    if (!process.env.KIT_CANDIDATE) await packKit(base);
+    const server = await servePackages(kit);
     try {
         const npmrc = path.join(base, 'npmrc');
         await writeFile(npmrc, server.npmrc + '\n');
-        const env = { ...process.env, npm_config_userconfig: npmrc, npm_config_cache: path.join(base, 'cache'), npm_config_fund: 'false', npm_config_audit: 'false' };
+        const env = {
+            ...process.env,
+            npm_config_userconfig: npmrc,
+            npm_config_cache: process.env.KIT_QA_CACHE ?? path.join(base, 'cache'),
+            npm_config_fund: 'false',
+            npm_config_audit: 'false',
+        };
         for (const name of templates) {
             const start = Date.now();
-            await run(base, env, 'npx', '--yes', '@getdory/create-app@latest', name, '--template', name, ...(process.env.KIT_BACKEND ? ['--backend'] : []), '--yes');
+            await run(base, env, 'npx', '--yes', '@getdory/create-app@latest', name, '--template', name, ...(process.env.KIT_BACKEND ? ['--backend', 'typescript'] : []), '--yes');
             const project = path.join(base, name);
             const lock = await readFile(path.join(project, 'package-lock.json'), 'utf8');
             assert.doesNotMatch(lock, /workspace:|file:|"link": true|@dory\//);
             console.log('Installed ' + name + ' in ' + Math.round((Date.now() - start) / 1000) + 's');
             if (!check) continue;
-            for (const script of ['doctor', 'test', 'check', 'build', 'package']) await run(project, env, 'npm', 'run', script);
+            for (const script of ['doctor', 'typecheck', 'lint', 'format:check', 'test', 'check', 'build', 'package']) await run(project, env, 'npm', 'run', script);
             await verify(project, base);
         }
     } finally {

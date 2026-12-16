@@ -1,33 +1,43 @@
-// Usage: node scripts/acceptance/discover-desktop.mjs /path/to/discover apps/electron/dist/mac-arm64/Dory.app release /path/to/lancedb-studio
+// Usage: node --import tsx scripts/acceptance/discover-desktop.mjs /path/to/discover apps/electron/dist/mac-arm64/Dory.app rc-v2 /path/to/lancedb-studio
 // Both apps load from a single signed catalog. Only HTTPS transport and directory selection are fixtures.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash, randomUUID, sign } from 'node:crypto';
-import { mkdir, readFile, realpath, rm } from 'node:fs/promises';
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
+import { cp, writeFile, mkdir, readFile, realpath, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { DuckDBInstance } from '@duckdb/node-api';
 import { expect } from '@playwright/test';
 import { _electron } from 'playwright';
-import { readDiscoverRelease } from './discover-release.mjs';
+import { candidate, patchRelease } from './discover-release.mjs';
+import { developmentHost } from './development-host.mjs';
+import { once } from 'node:events';
 
 const discover = await realpath(process.argv[2]);
 const build = process.argv[4];
 const studio = await realpath(process.argv[5]);
-const fixture = await realpath(path.join(studio, '.tmp/fixtures/A'));
-const signingKey = await readFile('.tmp/p0-ed25519.pem');
+const fixture = await realpath(path.join(studio, 'fixtures/data'));
+const dev = process.argv[3] === '--development';
+const keys = dev ? generateKeyPairSync('ed25519') : undefined;
+const signingKey = keys?.privateKey ?? (await readFile('.tmp/p0-ed25519.pem'));
 const studioId = 'dory.lancedb-studio';
-const bundle = await realpath(process.argv[3]);
+const bundle = dev ? path.resolve('apps/electron/dist-electron') : await realpath(process.argv[3]);
 assert(!bundle.includes('/Applications/'));
 const fingerprint = async () =>
-    createHash('sha256')
-        .update(await readFile(path.join(bundle, 'Contents/MacOS/Dory')))
-        .update(await readFile(path.join(bundle, 'Contents/Resources/app.asar')))
-        .digest('hex');
+    dev
+        ? createHash('sha256')
+              .update(await readFile(path.join(bundle, 'main.js')))
+              .digest('hex')
+        : createHash('sha256')
+              .update(await readFile(path.join(bundle, 'Contents/MacOS/Dory')))
+              .update(await readFile(path.join(bundle, 'Contents/Resources/app.asar')))
+              .digest('hex');
 const original = await fingerprint();
-execFileSync('codesign', ['--verify', '--strict', '--deep', bundle]);
-const signature = spawnSync('codesign', ['-d', '--verbose=4', bundle], { encoding: 'utf8' });
-assert.match(signature.stderr, /^Authority=Developer ID Application:/m);
-assert.match(signature.stderr, /flags=.*\(runtime\)/);
+if (!dev) {
+    execFileSync('codesign', ['--verify', '--strict', '--deep', bundle]);
+    const signature = spawnSync('codesign', ['-d', '--verbose=4', bundle], { encoding: 'utf8' });
+    assert.match(signature.stderr, /^Authority=Developer ID Application:/m);
+    assert.match(signature.stderr, /flags=.*\(runtime\)/);
+}
 const id = 'com.dory.test.discover.' + randomUUID(),
     scheme = 'dory-discover-' + randomUUID();
 const directory = path.resolve('.tmp', id);
@@ -44,36 +54,25 @@ instance.closeSync();
 const before = createHash('sha256')
     .update(await readFile(filename))
     .digest('hex');
-let app, page, profile;
-async function serve(release, studioVersion, revision) {
-    const dir = path.join(discover, 'dist', release);
-    const entry = await readDiscoverRelease(dir, 'arm64', 'darwin', '.tmp/p0-ed25519.pub');
-    const studioDir = path.join(studio, 'dist', studioVersion, 'composed');
-    const dataSource = JSON.parse(await readFile(path.join(studioDir, 'entry.json'), 'utf8'));
-    assert.equal(dataSource.id, studioId);
-    assert.equal(dataSource.type, 'datasource');
-    assert.equal(dataSource.apiVersion, entry.apiVersion);
-    assert.equal(dataSource.backend?.runtime, 'javascript');
-    assert.equal(dataSource.version, studioVersion);
-    const apps = [entry, dataSource];
-    const files = {};
-    const media = [];
-    for (const [item, root, project] of [
-        [entry, dir, discover],
-        [dataSource, studioDir, studio],
-    ]) {
-        const itemFile = url => path.join(root, path.basename(new URL(url).pathname));
-        files[item.url] = itemFile(item.url);
-        files[item.screenshot] = itemFile(item.screenshot);
+let app, page, profile, web;
+const logs = await candidate(discover, 'dory.discover', path.join(discover, 'dist', build), 'arm64', 'darwin');
+const gallery = await candidate(studio, studioId, path.join(studio, 'dist', build, 'darwin-arm64'), 'arm64', 'darwin');
+async function serve(first, second, revision) {
+    const apps = [first.entry, second.entry];
+    const files = {},
+        media = [];
+    for (const { entry, project, file, screenshot } of [first, second]) {
+        files[entry.url] = file;
+        files[entry.screenshot] = screenshot;
         const icon = await readFile(path.join(project, 'assets/icon.png'), 'base64');
-        media.push({ id: item.id, sha256: item.sha256, icon, screenshots: [item.screenshot] });
+        media.push({ id: entry.id, sha256: entry.sha256, icon, screenshots: [entry.screenshot] });
     }
     const indexes = {};
     for (const [name, items] of [
         ['catalog.json', apps],
         ['catalog-media.json', media],
     ]) {
-        const body = JSON.stringify({ schemaVersion: 1, revision, apps: items });
+        const body = JSON.stringify({ schemaVersion: 2, revision, apps: items });
         indexes[name] = body;
         indexes[name + '.sig'] = sign(null, Buffer.from(body), signingKey).toString('base64');
     }
@@ -91,11 +90,19 @@ async function serve(release, studioVersion, revision) {
         },
         { indexes, files, fixture },
     );
-    return entry.version;
+    return first.entry.version;
 }
 try {
+    if (dev) {
+        await cp(bundle, path.join(directory, 'dist-electron'), { recursive: true });
+        await cp('apps/electron/package.json', path.join(directory, 'package.json'));
+        await writeFile(
+            path.join(directory, 'dist-electron/main/apps/trust.json'),
+            JSON.stringify({ url: 'https://example.invalid/catalog.json', publicKey: keys.publicKey.export({ type: 'spki', format: 'pem' }) }),
+        );
+    }
     app = await _electron.launch({
-        executablePath: path.join(bundle, 'Contents/MacOS/Dory'),
+        ...(dev ? { args: [path.join(directory, 'dist-electron/main.js')] } : { executablePath: path.join(bundle, 'Contents/MacOS/Dory') }),
         env: {
             HOME: process.env.HOME,
             TMPDIR: process.env.TMPDIR,
@@ -104,18 +111,19 @@ try {
             DORY_DISTRIBUTION: 'beta',
             DORY_ELECTRON_APP_ID: id,
             DORY_PROTOCOL_SCHEME: scheme,
+            ...(dev ? await developmentHost(directory, child => (web = child)) : {}),
         },
         timeout: 90000,
     });
     profile = await app.evaluate(({ app }) => app.getPath('userData'));
     assert.equal(path.basename(profile), id);
-    assert(await app.evaluate(({ app }) => app.isPackaged));
+    assert.equal(await app.evaluate(({ app }) => app.isPackaged), !dev);
     page = await app.firstWindow({ timeout: 60000 });
     page.setDefaultTimeout(25000);
     page.on('pageerror', error => console.warn(error.message.slice(0, 160)));
     await page.waitForURL(url => url.hostname === '127.0.0.1', { timeout: 90000 });
     await page.addLocatorHandler(page.getByTestId('release-album'), () => page.keyboard.press('Escape'));
-    const initial = await serve(build, '0.3.2', 1);
+    const initial = await serve(logs, gallery, 1);
     await page.getByTestId('guest-sign-in').click({ timeout: 60000 });
     await page.waitForURL(/\/[^/]+\/(connections|work)$/, { timeout: 60000 });
     const org = new URL(page.url()).pathname.split('/')[1];
@@ -174,7 +182,7 @@ try {
         .getByRole('button', { name: 'Install', exact: true })
         .click();
     await approve();
-    await expect.poll(() => status(studioId), { timeout: 60000 }).toBe('0.3.2');
+    await expect.poll(() => status(studioId), { timeout: 60000 }).toBe(gallery.entry.version);
     const studioConnection = await page.evaluate(async appId => {
         const { handle } = await window.doryApps.chooseDirectory();
         return window.doryApps.saveConnection({ appId, handle, name: 'Gallery' });
@@ -247,16 +255,18 @@ try {
     await expect(frame.locator('.chip').first()).toContainText('["http.route"]');
     console.log('Inspected surrounding logs and trace, restored filters after SQL handoff');
     await store();
+    const newLogs = await patchRelease(directory, logs);
+    const newGallery = await patchRelease(directory, gallery);
     const stage = async version => {
-        const next = await serve(build + '-v2', version, version === '0.3.2' ? 2 : 3);
+        const next = await serve(newLogs, version === gallery.entry.version ? gallery : newGallery, version === gallery.entry.version ? 2 : 3);
         await page.evaluate(() => window.doryApps.catalog());
         return next;
     };
     const { sessionId: studioSession } = await page.evaluate(connectionId => window.doryApps.open(connectionId), studioConnection.id);
-    const next = await stage('0.3.2');
+    const next = await stage(gallery.entry.version);
     await manage('update', next);
     await manage('rollback', initial);
-    assert.equal(await status(studioId), '0.3.2');
+    assert.equal(await status(studioId), gallery.entry.version);
     assert.ok(
         await page.evaluate(async sessionId => {
             const tables = await window.doryApps.call(sessionId, crypto.randomUUID(), { method: 'listTables', params: {} });
@@ -265,8 +275,8 @@ try {
         }, studioSession),
     );
     const { sessionId: logSession } = await page.evaluate(id => window.doryApps.openExtension(id, 'dory.discover', 'discover'), connectionId);
-    await stage('0.3.3');
-    await manage('update', '0.3.3', studioId);
+    await stage(newGallery.entry.version);
+    await manage('update', newGallery.entry.version, studioId);
     assert.equal(await status(), initial);
     assert.equal(
         await page.evaluate(async sessionId => {
@@ -285,14 +295,14 @@ try {
     await store();
     await manage('uninstall', 'missing');
     await manage('install', next);
-    assert.equal(await status(studioId), '0.3.3');
+    assert.equal(await status(studioId), newGallery.entry.version);
     await page.goto(url.href);
     await expect(search).toHaveValue('timeout', { timeout: 20000 });
     await expect(frame.locator('.log').first()).toBeVisible();
     await expect(count).toHaveText('1,000 events', { timeout: 15000 });
     await page.screenshot({ path: '.tmp/discover-desktop.png' });
     assert.equal(await fingerprint(), original);
-    execFileSync('codesign', ['--verify', '--strict', '--deep', bundle]);
+    if (!dev) execFileSync('codesign', ['--verify', '--strict', '--deep', bundle]);
     console.log('Upgraded, rolled back, disabled, reinstalled and restored the view without a host update');
 } catch (error) {
     if (page) {
@@ -319,6 +329,11 @@ try {
     if (app) {
         await app.evaluate(({ app }, scheme) => app.removeAsDefaultProtocolClient(scheme), scheme).catch(() => {});
         await app.close();
+    }
+    if (web && web.exitCode === null) {
+        const stopped = once(web, 'exit');
+        web.kill('SIGTERM');
+        await stopped;
     }
     if (profile && path.basename(profile) === id) await rm(profile, { recursive: true, force: true });
     const after = createHash('sha256')

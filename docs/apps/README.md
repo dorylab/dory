@@ -119,18 +119,17 @@ Each record contains the release `id`, the exact package `sha256`, an optional `
 
 ## Run acceptance
 
-See the [signed compatibility probe](native-probe.md) for the initial platform check. Use Node 24 and an isolated worktree. In a separate Studio checkout, follow its README for dependency installation, generate fresh A/B fixtures and build the frontend. Create test releases from that same export.
+See the [signed compatibility probe](native-probe.md) for the initial platform check. Use Node 24 and an isolated worktree. In a separate Studio checkout, follow its README for dependency installation, create two disposable databases and build the platform candidate. The Desktop harness generates test updates in its temporary profile.
 
 ```sh
 export STUDIO=/path/to/lancedb-studio
 (
     cd "$STUDIO"
+    npm run setup:driver
     npm run fixtures
-    npm run build
-    npm run pack:app -- --version 0.3.0 --mode full
-    npm run pack:app -- --version 0.3.1 --mode full
-    npm run pack:app -- --version 0.3.2
-    npm run pack:app -- --version 0.3.3
+    node --input-type=module -e "import { createFixture } from './fixtures/create.mjs'; await createFixture(process.cwd() + '/fixtures', 'secondary', 1000)"
+    npm run build -- --target desktop
+    npm run package -- --target desktop --output dist/rc-v2/darwin-arm64
 )
 yarn install --immutable
 DORY_CONTRACT_APP="$STUDIO" yarn workspace @getdory/app-protocol test
@@ -142,7 +141,7 @@ yarn workspace web run lint
 NEXT_PUBLIC_DORY_INSTANT_NAVIGATION=true yarn test:e2e tests/e2e/{app-platform,workspace-navigation,local-database-creation,instant-navigation}.spec.ts --project=chromium --workers=1
 ```
 
-For Linux acceptance, build the Studio package for the matching architecture into `$STUDIO/dist/artifacts/studio-linux-$(node -p process.arch)` with its `entry.json`. The [workflow](../../.github/workflows/app-platform.yml) includes the build commands. The smoke test creates and removes a disposable Compose project with a temporary HTTPS catalog, PostgreSQL and sample databases.
+For Linux acceptance, run `npm run package -- --target web --output "dist/rc-v2/linux-$(node -p process.arch)"` in the Studio checkout on the target platform. This creates the archive and `catalog-entry.json`. The [workflow](../../.github/workflows/app-platform.yml) includes the build commands. The smoke test creates and removes a disposable Compose project with a temporary HTTPS catalog, PostgreSQL and sample databases.
 
 ```sh
 yarn workspace @dory/app-host test
@@ -151,7 +150,7 @@ node --import tsx --test scripts/acceptance/app-frame.test.mjs
 (cd apps/web && yarn tsx --test scripts/tests/{app-server,role-source-access}.test.ts)
 docker pull postgres:17-alpine
 docker build -t dory-app-center:local-check .
-node scripts/acceptance/app-web-smoke.mjs "$STUDIO" "$STUDIO/.tmp/fixtures"
+node --import tsx scripts/acceptance/app-web-smoke.mjs "$STUDIO" "$STUDIO/fixtures/data"
 ```
 
 For signed tests, select an authorized macOS Developer ID Application identity. The test key generator writes a fresh pair under ignored `.tmp` and refuses to overwrite an existing pair. Use only this disposable host for the tests. Never distribute a build that trusts the test key.
@@ -162,13 +161,13 @@ node scripts/acceptance/app-test-key.mjs
 yarn electron:standalone
 DORY_APP_CATALOG_PUBLIC_KEY="$(cat .tmp/p0-ed25519.pub)" yarn electron:compile
 node_modules/.bin/electron scripts/acceptance/app-runtime-smoke.mjs "$STUDIO"
-node_modules/.bin/electron scripts/acceptance/app-health-smoke.mjs "$STUDIO"
+node_modules/.bin/electron scripts/acceptance/app-health-smoke.mjs "$STUDIO/.dory/build"
 SKIP_NOTARIZE=1 yarn workspace dory exec electron-builder --config electron-builder.mjs -c.forceCodeSigning=true --mac --arm64 --dir --publish never
-node scripts/acceptance/app-workspace-smoke.mjs "$STUDIO" apps/electron/dist/mac-arm64/Dory.app
+node --import tsx scripts/acceptance/app-workspace-smoke.mjs "$STUDIO" apps/electron/dist/mac-arm64/Dory.app
 node scripts/acceptance/app-composed-sql.mjs apps/electron/dist/mac-arm64/Dory.app
 ```
 
-Append `--preview` to the workspace smoke command to pause in the gallery. Press Enter in the terminal to resume or quit the app to finish the preview. This mode uses fixture A and deletes its temporary profile on exit.
+Append `--preview` to the workspace smoke command to pause in the gallery. Press Enter in the terminal to resume or quit the app to finish the preview. This mode uses fixtures/data and deletes its temporary profile on exit.
 
 The workspace harness uses a unique desktop profile, an ephemeral signed HTTPS catalog fixture and controlled directory selections. A single reload simulates a failed connection list while the real session supplies the sidebar. The run also switches between two databases with identical table names and distinct records. It exercises the actual UI, authorization, installer, SDK, native driver and database. It checks live palette and light/dark changes against the native sidebar while keeping the same iframe, gallery selection and scroll position. It checks the executable and app.asar fingerprint, strict code signature and fixture file hashes across an update and restart. Screenshots go to `.tmp/workspace-test`. Guest sign-in may require network access. This harness does not exercise public release hosting or notarization.
 
