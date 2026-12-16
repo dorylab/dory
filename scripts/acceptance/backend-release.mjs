@@ -1,5 +1,5 @@
 // Assemble an unsigned review directory from the three independently built targets.
-// Usage: node scripts/acceptance/backend-release.mjs DEST KIT_ZIP DISCOVER_REPO STUDIO_MAC STUDIO_ARM STUDIO_X64
+// Usage: node scripts/acceptance/backend-release.mjs DEST KIT_ZIP DISCOVER_REPO STUDIO_REPO
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
@@ -7,8 +7,8 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { catalogSchema, catalogMediaSchema } from '@getdory/app-protocol';
 
-const [target, kit, discover, ...studio] = process.argv.slice(2);
-assert.equal(studio.length, 3);
+const [target, kit, discover, studio] = process.argv.slice(2);
+assert.ok(studio);
 const read = async path => JSON.parse(await readFile(path, 'utf8'));
 const output = async (name, value) => writeFile(join(target, name), JSON.stringify(value, null, 4) + '\n', { flag: 'wx' });
 const checksums = new Map();
@@ -26,36 +26,42 @@ await mkdir(target);
 await include(kit);
 const apps = [];
 const media = new Map();
-const logs = catalogSchema.parse(await read(join(discover, 'dist/catalog-entry.json')));
-const screenshots = ['discover-logs.png', 'discover-details.png', 'discover-mapping.png'];
-const icon = (await readFile(join(discover, 'assets/icon.png'))).toString('base64');
-for (const name of screenshots) await include(join(discover, 'assets', name));
-for (const entry of logs.apps) {
-    const { id, sha256, platform, arch, version } = entry;
-    assert.equal(id, 'dory.discover');
-    const base = 'https://github.com/dorylab/discover/releases/download/v' + version + '/';
-    const name = ['discover', version, platform, arch].join('-') + '.doryapp';
-    await include(join(discover, 'dist', basename(new URL(entry.url).pathname)), name, sha256);
-    apps.push({ ...entry, url: base + name, screenshot: base + screenshots[0], description: 'Read-only log exploration for ClickHouse, Apache Doris, DuckDB and StarRocks.' });
-    media.set(sha256, { id, sha256, icon, screenshots: screenshots.map(file => base + file) });
-}
-for (const dir of studio) {
-    const entry = await read(join(dir, 'entry.json'));
-    const images = await read(join(dir, 'media-entry.json'));
-    assert.equal(entry.id, 'dory.lancedb-studio');
-    assert.equal(images.sha256, entry.sha256);
-    const name = basename(new URL(entry.url).pathname);
-    await include(join(dir, name), name, entry.sha256);
-    for (const link of new Set([entry.screenshot, ...images.screenshots].filter(Boolean))) {
-        const file = basename(new URL(link).pathname);
-        await include(join(dir, file));
+async function collect(repo, id, targets, images, description) {
+    const icon = (await readFile(join(repo, 'assets/icon.png'))).toString('base64');
+    for (const name of images) await include(join(repo, 'assets', name));
+    for (const dir of targets) {
+        const listings = catalogSchema.parse(await read(join(dir, 'catalog-entry.json')));
+        for (const entry of listings.apps) {
+            assert.equal(entry.id, id);
+            assert.equal(entry.backend?.runtime, 'javascript');
+            assert.equal(entry.backend.abiVersion, 1);
+            assert.match(entry.contractSha256, /^[a-f0-9]{64}$/);
+            const base = 'https://github.com/dorylab/' + id.slice('dory.'.length) + '/releases/download/v' + entry.version + '/';
+            const file = [id, entry.version, entry.platform, entry.arch].join('-') + '.doryapp';
+            assert.equal(basename(new URL(entry.url).pathname), file);
+            await include(join(dir, file), file, entry.sha256);
+            apps.push({ ...entry, url: base + file, screenshot: base + images[0], description });
+            media.set(entry.sha256, { id, sha256: entry.sha256, icon, screenshots: images.map(name => base + name) });
+        }
     }
-    apps.push(entry);
-    media.set(entry.sha256, images);
 }
+await collect(
+    discover,
+    'dory.discover',
+    [join(discover, 'dist/rc-v2')],
+    ['discover-logs.png', 'discover-details.png', 'discover-mapping.png'],
+    'Read-only log exploration for ClickHouse, Apache Doris, DuckDB and StarRocks.',
+);
+await collect(
+    studio,
+    'dory.lancedb-studio',
+    ['darwin-arm64', 'linux-arm64', 'linux-x64'].map(target => join(studio, 'dist/rc-v2', target)),
+    ['studio-gallery.png', 'studio-table.png', 'studio-similar.png', 'studio-versions.png'],
+    'Browse local datasets, compare similar records and inspect versions in LanceDB.',
+);
 assert.equal(apps.length, 6);
 for (const entry of apps) assert.equal(entry.backend?.runtime, 'javascript');
-const base = { schemaVersion: 1, revision: 1 };
+const base = { schemaVersion: 2, revision: 1 };
 await output('catalog.draft.json', catalogSchema.parse({ ...base, apps }));
 await output('media.draft.json', catalogMediaSchema.parse({ ...base, apps: [...media.values()] }));
 await writeFile(join(target, 'SHA256SUMS'), Array.from(checksums, ([file, digest]) => digest + '  ' + file + '\n').join(''), { flag: 'wx' });

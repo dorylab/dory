@@ -1,5 +1,5 @@
-// Used by app-web-smoke.mjs when passed a Discover checkout. The catalog is re-signed for the temporary
-// HTTPS origin only after verifying the supplied release signature and package.
+// Used by app-web-smoke.mjs when passed a Discover checkout. The harness verifies the
+// candidate archive digest, then signs a disposable catalog for its HTTPS origin.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
