@@ -1,3 +1,4 @@
+import { revokeGuestConsent } from '../ai/desktop-guest-store';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -226,6 +227,7 @@ export function writeDesktopAuthSnapshot(input: DesktopAuthSnapshotInput, option
     if (!snapshotPath || !input.user.id) return null;
 
     const now = options.now ?? Date.now();
+    revokeGuestConsent(snapshotPath, input.user.isAnonymous ? input.user.id : undefined);
     const snapshot: DesktopAuthSnapshot = {
         version: DESKTOP_AUTH_SNAPSHOT_VERSION,
         sessionBinding: input.sessionBinding,
@@ -258,6 +260,7 @@ export function clearDesktopAuthSnapshot(options: { env?: RuntimeEnv } = {}) {
 
     try {
         fs.rmSync(snapshotPath, { force: true });
+        revokeGuestConsent(snapshotPath);
     } catch {
         // Snapshot cleanup should not block sign-out or auth refresh.
     }
@@ -283,7 +286,8 @@ export function buildDesktopAuthSnapshotBootstrapState(snapshot: DesktopAuthSnap
     const organization = snapshot.localWorkspace ?? snapshot.organization;
     const session = buildDesktopAuthSnapshotSession(snapshot);
     const activeOrganizationId = session.session.activeOrganizationId;
-    const matches = !requestedOrganization || requestedOrganization === activeOrganizationId || requestedOrganization === organization?.id || requestedOrganization === organization?.slug;
+    const matches =
+        !requestedOrganization || requestedOrganization === activeOrganizationId || requestedOrganization === organization?.id || requestedOrganization === organization?.slug;
 
     return { session, activeOrganizationId, organization: matches ? organization : null };
 }

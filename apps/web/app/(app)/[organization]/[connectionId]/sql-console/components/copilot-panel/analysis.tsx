@@ -1,5 +1,6 @@
 'use client';
 
+import { useGuestAi } from '@/components/guest-ai';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { KnowledgeCitations } from '@/components/knowledge-citations';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -275,6 +276,7 @@ type AnalysisActionsProps = {
 
 export default function AnalysisActions(props: AnalysisActionsProps) {
     const { tabId, connectionId, databaseName, onDetailStateChange } = props;
+    const { confirm: confirmAi } = useGuestAi();
     const locale = useLocale();
     const t = useTranslations('SqlConsole');
     type TranslationValues = Parameters<typeof t>[1];
@@ -654,6 +656,7 @@ export default function AnalysisActions(props: AnalysisActionsProps) {
                 return;
             }
 
+            if (!(await confirmAi())) return;
             handleSelectSuggestion(suggestion);
             setRunningSuggestionId(suggestion.id);
             const optimisticId = insertOptimisticSession(suggestion, requestId);
@@ -692,18 +695,7 @@ export default function AnalysisActions(props: AnalysisActionsProps) {
                 setRunningSuggestionId(null);
             }
         },
-        [
-            activeSessionId,
-            activeSet,
-            connectionId,
-            databaseName,
-            handleSelectSuggestion,
-            insightBundle,
-            insertOptimisticSession,
-            persistAnalysisSession,
-            t,
-            tabId,
-        ],
+        [activeSessionId, activeSet, connectionId, databaseName, confirmAi, handleSelectSuggestion, insightBundle, insertOptimisticSession, persistAnalysisSession, t, tabId],
     );
 
     useEffect(() => {

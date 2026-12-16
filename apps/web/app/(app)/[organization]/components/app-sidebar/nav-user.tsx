@@ -1,21 +1,14 @@
 'use client';
 
-import { isDesktopRuntime } from '@dory/shared/runtime';
+import { useGuestAi } from '@/components/guest-ai';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { IconDotsVertical, IconLogin2, IconLogout } from '@tabler/icons-react';
-import { ClipboardList } from 'lucide-react';
+import { ClipboardList, CloudOff } from 'lucide-react';
 import { Avatar, AvatarImage } from '@/registry/new-york-v4/ui/avatar';
 import BoringAvatar from 'boring-avatars';
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuLabel,
-    DropdownMenuSeparator,
-    DropdownMenuTrigger,
-} from '@/registry/new-york-v4/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarTrigger, useSidebar } from '@/registry/new-york-v4/ui/sidebar';
 import { signOut } from '@/lib/auth-client';
 import { AuthLinkSheet } from '@/components/auth/auth-link-sheet';
@@ -38,6 +31,8 @@ export function NavUser({ user, organizationId, enterpriseLicense }: { user: Use
     const [signingOut, setSigningOut] = useState(false);
     const [signOutError, setSignOutError] = useState<string | null>(null);
     const isAnonymous = isAnonymousUser(user);
+    const guestAi = useGuestAi();
+    const aiText = useTranslations('GuestAi');
 
     const callbackURL = (() => {
         const query = searchParams?.toString();
@@ -50,7 +45,7 @@ export function NavUser({ user, organizationId, enterpriseLicense }: { user: Use
     const accessQuery = useCurrentOrganizationAccess();
     const access = accessQuery.isSuccess ? accessQuery.data : undefined;
     const formatRole = useOrganizationRoleLabel();
-    const roleLabel = !isDesktopRuntime() && access?.role ? formatRole(access.role) : null;
+    const roleLabel = access?.role ? formatRole(access.role) : null;
     const canViewQueryAudit = access?.permissions.audit?.read;
     const canUseQueryAudit = enterpriseLicense || plan === 'pro';
     const organizationSlug = params.organization ?? pathname?.split('/').filter(Boolean)[0] ?? '';
@@ -105,6 +100,12 @@ export function NavUser({ user, organizationId, enterpriseLicense }: { user: Use
                     <DropdownMenuLabel className="text-muted-foreground text-xs">{roleLabel}</DropdownMenuLabel>
                 </>
             ) : null}
+            {isAnonymous && guestAi.guest && guestAi.enabled && (
+                <DropdownMenuItem onSelect={guestAi.revoke}>
+                    <CloudOff />
+                    {aiText('revoke')}
+                </DropdownMenuItem>
+            )}
             {isAnonymous ? (
                 <DropdownMenuItem
                     onSelect={() => {

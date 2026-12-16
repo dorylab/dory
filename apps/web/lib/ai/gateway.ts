@@ -1,3 +1,4 @@
+import { isGuestModel, guestCallOptions } from './guest-model';
 import {
     generateText as sdkGenerateText,
     streamText as sdkStreamText,
@@ -519,7 +520,10 @@ function mergeCallHeaders(headers: Record<string, string | undefined> | undefine
 }
 
 export async function generateText(options: GenerateTextOptions): Promise<Awaited<ReturnType<typeof sdkGenerateText>> & { debug: AiDebugInfo }> {
-    const { context, debug: debugOptions, meter, ...callOptions } = options;
+    const { context, debug: debugOptions, meter: configuredMeter, ...callOptions } = options;
+    const guest = isGuestModel(callOptions.model);
+    const meter = guest ? { enabled: false } : configuredMeter;
+
     const startedAt = Date.now();
     const requestId = context?.requestId ?? createRequestId();
     const promptVersion = context?.promptVersion ?? 1;
@@ -538,7 +542,7 @@ export async function generateText(options: GenerateTextOptions): Promise<Awaite
         debugOptions?.redaction,
     );
 
-    const entitlements = await resolveAiEntitlements(context ?? {});
+    const entitlements = guest ? { quota: null, userEmail: null, plan: undefined } : await resolveAiEntitlements(context ?? {});
     const effectiveContext: AiGatewayContext = {
         ...context,
         userEmail: entitlements.userEmail ?? context?.userEmail ?? null,
@@ -552,6 +556,7 @@ export async function generateText(options: GenerateTextOptions): Promise<Awaite
         const cloudflareHeaders = buildCloudflareAiGatewayHeaders(effectiveContext as AiIdentityContext, gateway);
         const result = await sdkGenerateText({
             ...callOptions,
+            ...(guest ? guestCallOptions : {}),
             headers: mergeCallHeaders(callOptions.headers, cloudflareHeaders),
         });
         const usage = result.usage;
@@ -636,7 +641,10 @@ export async function generateText(options: GenerateTextOptions): Promise<Awaite
 export async function streamText<TOOLS extends ToolSet>(
     options: StreamTextOptions<TOOLS>,
 ): Promise<ReturnType<typeof sdkStreamText<TOOLS>> & { debug: AiDebugInfo; debugReady: Promise<AiDebugInfo> }> {
-    const { context, debug: debugOptions, meter, ...callOptions } = options;
+    const { context, debug: debugOptions, meter: configuredMeter, ...callOptions } = options;
+    const guest = isGuestModel(callOptions.model);
+    const meter = guest ? { enabled: false } : configuredMeter;
+
     const startedAt = Date.now();
     const requestId = context?.requestId ?? createRequestId();
     const promptVersion = context?.promptVersion ?? 1;
@@ -721,7 +729,7 @@ export async function streamText<TOOLS extends ToolSet>(
         resolveDebugReady(debug);
     };
 
-    const entitlements = await resolveAiEntitlements(context ?? {});
+    const entitlements = guest ? { quota: null, userEmail: null, plan: undefined } : await resolveAiEntitlements(context ?? {});
     const effectiveContext: AiGatewayContext = {
         ...context,
         userEmail: entitlements.userEmail ?? context?.userEmail ?? null,
@@ -823,6 +831,7 @@ export async function streamText<TOOLS extends ToolSet>(
         const cloudflareHeaders = buildCloudflareAiGatewayHeaders(effectiveContext as AiIdentityContext, gateway);
         const result = sdkStreamText<TOOLS, Context, OutputInterface<string, string, never>>({
             ...callOptions,
+            ...(guest ? guestCallOptions : {}),
             headers: mergeCallHeaders(callOptions.headers, cloudflareHeaders),
             onEnd: wrappedOnEnd,
             onError: wrappedOnError,

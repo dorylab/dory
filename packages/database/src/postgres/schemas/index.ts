@@ -16,6 +16,7 @@ import * as connectionsSchema from './connections';
 import * as savedQueriesSchema from './saved-queries';
 import * as savedQueryFoldersSchema from './saved-query-folders';
 import * as aiUsageSchema from './ai-usage';
+import * as guestAiSchema from './guest-ai';
 import * as syncOperationsSchema from './sync-operations';
 import * as mcpSchema from './mcp';
 import * as localFilesSchema from './local-files';
@@ -41,6 +42,7 @@ export * from './connections';
 export * from './saved-queries';
 export * from './saved-query-folders';
 export * from './ai-usage';
+export * from './guest-ai';
 export * from './sync-operations';
 export * from './mcp';
 export * from './local-files';
@@ -70,6 +72,7 @@ export const schema = {
     ...savedQueriesSchema,
     ...savedQueryFoldersSchema,
     ...aiUsageSchema,
+    ...guestAiSchema,
     ...syncOperationsSchema,
     ...mcpSchema,
     ...localFilesSchema,

@@ -1,3 +1,4 @@
+import type { NextRequest } from 'next/server';
 import type { DBService } from '@dory/database';
 import { getDBService } from '@dory/database';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
@@ -20,6 +21,7 @@ export type AiExecutionTarget<R extends ModelRole = ModelRole> = AiExecutionPoli
 };
 
 export type ResolveAiExecutionTargetOptions = {
+    req?: NextRequest;
     organizationId?: string | null;
     db?: DBService | null;
     modelName?: string | null;
@@ -49,7 +51,7 @@ export async function resolveAiExecutionTargetForOrganization<R extends ModelRol
                 ? await db.organizationAiProviders.getResolved(organizationId, options.workModelConfigId)
                 : await db.organizationAiProviders.getDefaultResolved(organizationId)
             : null;
-    const entitlement = db && organizationId && !options.personalAnalysis ? await resolveOrganizationAiProviderEntitlementForRequest(db, organizationId) : null;
+    const entitlement = db && organizationId && !options.personalAnalysis ? await resolveOrganizationAiProviderEntitlementForRequest(db, organizationId, options.req) : null;
     if (options.workModelConfigId && !explicitSystem && (!db || !(await canUseWorkModel(db, provider, entitlement?.capability.enabled ?? false)))) {
         throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 409);
     }
@@ -71,7 +73,7 @@ export async function resolveAiExecutionTargetForOrganization<R extends ModelRol
     let cloudWorkConfigId: string | undefined;
     if (explicitSystem && (!db || !organizationId)) throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 409);
     if (options.workModelConfigId !== undefined && db && organizationId) {
-        const system = policy.source === 'global' ? await deployedWorkProvider(db, organizationId) : null;
+        const system = policy.source === 'global' ? await deployedWorkProvider(db, organizationId, options.req) : null;
         if (explicitSystem && system?.configId !== options.workModelConfigId) throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 409);
         if (system) {
             policy.modelName = resolveWorkModelId(system.models, system.baseModel, options.workModelId, !explicitSystem);

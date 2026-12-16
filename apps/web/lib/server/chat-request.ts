@@ -716,11 +716,13 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
             }
         }
 
-        const entitlements = await resolveAiEntitlements({
-            organizationId,
-            userId,
-            feature: 'chat_agent',
-        });
+        const entitlements = execution.guest
+            ? { quota: null, userEmail: null, plan: undefined }
+            : await resolveAiEntitlements({
+                  organizationId,
+                  userId,
+                  feature: 'chat_agent',
+              });
         assertAiQuotaAllowed(entitlements.quota);
 
         const gatewayHeaders = buildCloudflareAiGatewayHeaders(
@@ -835,6 +837,7 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
             instructions: agentInstructions,
             temperature: preset.temperature,
             maxSteps: analysisScope || body.documentId || contextInput.outputIntent === 'report' ? 24 : 16,
+            recordUsage: execution.guest ? async () => {} : undefined,
             structuredCompletion: Boolean(analysis && !isLocalAiAgentProvider(execution.providerKey)),
             onSummaryInputError: analysis?.recordSummaryInputError,
             onToolInputError: analysis?.recordToolInputError,
@@ -1014,27 +1017,28 @@ export async function handleChatRequest(req: Request, runReport?: { requestId: s
             onError: error => {
                 // This callback also formats recoverable tool/input errors. Finalize
                 // only in onEnd, after the agent has had a chance to recover.
-                void recordAiUsage({
-                    requestId,
-                    context: {
-                        organizationId,
-                        userId,
-                        feature: 'chat_agent',
-                        model: execution.modelName,
+                if (!execution.guest)
+                    void recordAiUsage({
                         requestId,
-                        connectionId,
-                        gateway: execution.gateway,
-                        provider: execution.providerKey,
-                    },
-                    input: {
-                        instructions: agentContext.instructions,
-                        messages: historyMessagesForAgent as any,
-                        prompt: null,
-                    },
-                    latencyMs: Date.now() - startedAt,
-                    status: 'error',
-                    error,
-                });
+                        context: {
+                            organizationId,
+                            userId,
+                            feature: 'chat_agent',
+                            model: execution.modelName,
+                            requestId,
+                            connectionId,
+                            gateway: execution.gateway,
+                            provider: execution.providerKey,
+                        },
+                        input: {
+                            instructions: agentContext.instructions,
+                            messages: historyMessagesForAgent as any,
+                            prompt: null,
+                        },
+                        latencyMs: Date.now() - startedAt,
+                        status: 'error',
+                        error,
+                    });
 
                 responseError = formatChatToolError(error);
                 if (work && execution.gateway === 'cloudflare' && !responseError.startsWith('TOOL_INPUT_INVALID')) {

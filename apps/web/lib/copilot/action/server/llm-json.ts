@@ -61,7 +61,7 @@ export async function runLLMJson<T extends z.ZodTypeAny>(args: {
             const parsed = schema.parse(parseJsonFromModelText(text));
             return parsed as z.infer<T>;
         } catch (e) {
-            if (isAiQuotaExceededError(e)) {
+            if (isAiQuotaExceededError(e) || (e instanceof Error && e.message.startsWith('AI_GUEST_'))) {
                 throw e;
             }
             lastErr = e;

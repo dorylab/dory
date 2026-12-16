@@ -1,5 +1,6 @@
 'use client';
 
+import { useGuestAi } from '@/components/guest-ai';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -65,6 +66,7 @@ export function ComparisonDetailClient({ organization, comparisonId }: { organiz
     const t = useTranslations('SchemaCompare');
     const queryClient = useQueryClient();
     const organizationId = useOrganizationId();
+    const { enabled: aiEnabled } = useGuestAi();
     const autoReviewRunId = useRef<string | null>(null);
     const comparisonKey = ['comparison', organizationId, comparisonId] as const;
     const runsKey = ['comparison-runs', organizationId, comparisonId] as const;
@@ -127,10 +129,10 @@ export function ComparisonDetailClient({ organization, comparisonId }: { organiz
 
     useEffect(() => {
         const run = comparisonQuery.data?.latestRun;
-        if (!run || run.status !== 'success' || run.aiReviewStatus !== 'pending' || autoReviewRunId.current === run.id) return;
+        if (!aiEnabled || !run || run.status !== 'success' || run.aiReviewStatus !== 'pending' || autoReviewRunId.current === run.id) return;
         autoReviewRunId.current = run.id;
         reviewMutation.mutate(run.id);
-    }, [comparisonQuery.data?.latestRun, reviewMutation]);
+    }, [aiEnabled, comparisonQuery.data?.latestRun, reviewMutation]);
 
     if (comparisonQuery.isLoading || !comparisonQuery.data) {
         return <DelayedLoader variant="skeleton" className="p-4" label={t('Loading')} />;
@@ -265,7 +267,10 @@ export function ComparisonDetailClient({ organization, comparisonId }: { organiz
                         <AiReviewCard
                             run={successfulRun}
                             retrying={reviewMutation.isPending && reviewMutation.variables === successfulRun.id}
-                            onRetry={() => reviewMutation.mutate(successfulRun.id)}
+                            onRetry={() => {
+                                autoReviewRunId.current = successfulRun.id;
+                                reviewMutation.mutate(successfulRun.id);
+                            }}
                         />
                         {successfulRun.resultSetId ? (
                             <ComparisonHighlights organization={organization} comparisonId={comparisonId} runId={successfulRun.id} resultSetId={successfulRun.resultSetId} />

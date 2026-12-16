@@ -1,3 +1,6 @@
+import type { NextRequest } from 'next/server';
+import { getSessionFromRequest } from '@/lib/auth/session';
+import { isAnonymousUser } from '@/lib/auth/anonymous-user';
 import 'server-only';
 
 import type { DBService } from '@dory/database';
@@ -31,7 +34,8 @@ function normalizeOrganizationPlan(value: unknown): OrganizationPlan | null {
     return value === 'pro' || value === 'hobby' ? value : null;
 }
 
-async function resolveCloudBillingPlan(organizationId: string): Promise<OrganizationPlan | null> {
+async function resolveCloudBillingPlan(organizationId: string, req?: NextRequest): Promise<OrganizationPlan | null> {
+    if (isAnonymousUser((await getSessionFromRequest(req))?.user)) return null;
     const cloudResponse = await fetchDesktopCloud(`/api/organization/billing?organizationId=${encodeURIComponent(organizationId)}`);
     if (cloudResponse.state !== 'available' || !cloudResponse.response.ok) {
         return null;
@@ -45,13 +49,13 @@ async function resolveCloudBillingPlan(organizationId: string): Promise<Organiza
     return normalizeOrganizationPlan(payload.data?.billingStatus?.plan);
 }
 
-export async function resolveOrganizationAiProviderEntitlementForRequest(db: DBService, organizationId: string): Promise<OrganizationAiProviderEntitlement> {
+export async function resolveOrganizationAiProviderEntitlementForRequest(db: DBService, organizationId: string, req?: NextRequest): Promise<OrganizationAiProviderEntitlement> {
     const entitlementMode = getOrganizationAiProviderEntitlementModeForServer();
     const billingPlan =
         entitlementMode !== 'cloud-plan'
             ? null
             : shouldProxyCloudRequest()
-              ? await resolveCloudBillingPlan(organizationId)
+              ? await resolveCloudBillingPlan(organizationId, req)
               : await resolveOrganizationAiProviderBillingPlan(db, organizationId);
 
     return {

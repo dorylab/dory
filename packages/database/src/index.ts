@@ -10,6 +10,7 @@ import { PostgresConnectionsRepository } from './postgres/impl/connections';
 import { PostgresSavedQueriesRepository } from './postgres/impl/sql-console/save-queries';
 import { PostgresSavedQueryFoldersRepository } from './postgres/impl/sql-console/saved-query-folders';
 import { PostgresAiUsageRepository } from './postgres/impl/ai-usage';
+import { PostgresGuestAiRepository } from './postgres/impl/guest-ai';
 import { PostgresSyncOperationsRepository } from './postgres/impl/sync-operations';
 import { PostgresBillingRepository } from './postgres/impl/billing';
 import { PostgresMcpRepository } from './postgres/impl/mcp';
@@ -45,6 +46,7 @@ export type PostgresDBService = {
     savedQueries: PostgresSavedQueriesRepository;
     savedQueryFolders: PostgresSavedQueryFoldersRepository;
     aiUsage: AiUsageRepository;
+    guestAi: PostgresGuestAiRepository;
     syncOperations: PostgresSyncOperationsRepository;
     billing: PostgresBillingRepository;
     mcp: PostgresMcpRepository;
@@ -156,6 +158,7 @@ export async function getDBService(): Promise<DBService> {
                 savedQueries: savedQueriesRepo,
                 savedQueryFolders: savedQueryFoldersRepo,
                 aiUsage: aiUsageRepo,
+                guestAi: new PostgresGuestAiRepository(await getClient()),
                 syncOperations: syncOperationsRepo,
                 billing: billingRepo,
                 mcp: mcpRepo,

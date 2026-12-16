@@ -1,10 +1,12 @@
 'use client';
+import { useGuestAi } from '@/components/guest-ai';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReportUpdateContext, ReportUpdateItem } from '@dory/shared/types/report-updates';
 import { recoverTabUpdates } from '@/lib/work-documents/report-updates';
 import { executeActionClient } from '@/lib/actions/client';
 
 export function useReportUpdateQueue(initial: ReportUpdateContext, workId: string, organizationId: string, readOnly: boolean) {
+    const guestAi = useGuestAi();
     const key = `report-updates:${organizationId}:${initial.userId}:${initial.document.id}`;
     const [items, setItems] = useState(initial.items);
     const state = useRef(initial.items),
@@ -91,6 +93,7 @@ export function useReportUpdateQueue(initial: ReportUpdateContext, workId: strin
         setBusy(true);
         setError('');
         try {
+            if (!(await guestAi.confirm())) return;
             await saveTabs();
             await flush();
             if (request.current?.revision !== revision.current) request.current = { revision: revision.current, id: crypto.randomUUID() };
@@ -111,7 +114,7 @@ export function useReportUpdateQueue(initial: ReportUpdateContext, workId: strin
             }
             return value;
         } catch (e) {
-            setError(e instanceof Error ? e.message : String(e));
+            setError(guestAi.message(e instanceof Error ? e.message : String(e)));
         } finally {
             lock.current = false;
             setBusy(false);

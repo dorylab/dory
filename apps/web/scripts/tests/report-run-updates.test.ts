@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { organizationMembers, organizations, user } from '@dory/database/postgres/schemas';
 import type { ReportResultPointer, ReportUpdateItem } from '@dory/shared/types/report-updates';
 import { reportRetentionFixture } from '../../../../packages/database/scripts/tests/report-retention-fixture';
 import { createReportUpdateActions } from '@/lib/actions/server/domains/report/updates';
@@ -76,6 +77,10 @@ test('AI report update verifies complete runs, updates references and prose atom
         return { connectionId, tabId, sessionId, setIndex, resultSetId: result.resultSetId, sql, database: 'sec_financials', rowCount: rows.length };
     }
     try {
+        // The Web repository checks active membership when reopening a report.
+        await f.db.insert(user).values({ id: owner.userId, name: 'Alice', email: 'alice@example.test' });
+        await f.db.insert(organizations).values({ id: owner.organizationId, ownerUserId: owner.userId, name: 'Reports' });
+        await f.db.insert(organizationMembers).values({ ...owner, role: 'owner', status: 'active' });
         const old = await run('metrics', 'metrics-original', 0, 'select year, amount from financials', [{ year: 2023, amount: 1 }]);
         const id = 'artifact_' + old.resultSetId;
         const profit = await f.seedEvidence('profit-reference');

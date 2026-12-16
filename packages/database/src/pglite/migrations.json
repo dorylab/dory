@@ -1006,5 +1006,21 @@
     "bps": true,
     "folderMillis": 1797379201000,
     "hash": "7dfc48add1f799c0631e077dda3e5f4ae182cd55a8f568542a8e8d9c927c6a0e"
+  },
+  {
+    "sql": [
+      "CREATE TABLE guest_ai_credentials (\n    token_hash text PRIMARY KEY,\n    installation text NOT NULL,\n    network text NOT NULL,\n    created_at timestamptz NOT NULL,\n    expires_at timestamptz NOT NULL,\n    revoked_at timestamptz\n);\n",
+      "\nCREATE INDEX guest_ai_credentials_installation ON guest_ai_credentials (installation, created_at);\n",
+      "\nCREATE INDEX guest_ai_credentials_network ON guest_ai_credentials (network, created_at);\n",
+      "\nCREATE INDEX guest_ai_credentials_expiry ON guest_ai_credentials (expires_at);\n",
+      "\nCREATE TABLE guest_ai_requests (\n    request_hash text PRIMARY KEY,\n    subject text NOT NULL,\n    installation text NOT NULL,\n    network text NOT NULL,\n    created_at timestamptz NOT NULL,\n    input_tokens integer NOT NULL,\n    output_tokens integer NOT NULL,\n    settled_at timestamptz\n);\n",
+      "\nCREATE INDEX guest_ai_requests_installation ON guest_ai_requests (installation, created_at);\n",
+      "\nCREATE INDEX guest_ai_requests_network ON guest_ai_requests (network, created_at);\n",
+      "\nCREATE INDEX guest_ai_requests_subject ON guest_ai_requests (subject, created_at);\n",
+      "\nCREATE INDEX guest_ai_requests_created ON guest_ai_requests (created_at);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1797465600000,
+    "hash": "0f7c7cc7d314b5048be40afb7174c18694c3c2e19d7a420e2238c2fbed29756e"
   }
 ]

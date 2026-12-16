@@ -9,9 +9,10 @@ import type { ModelRole } from '@/lib/ai/model/types';
 import { resolveAiRouteExecution, requireLocalAiRouteModel, isLocalMissingAiEnvError } from '@/lib/ai/execution/route-dispatch';
 import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 
+import { hostedAiRoute } from '@/lib/ai/guest-hosted';
 export const runtime = 'nodejs';
 
-export const POST = withOrganizationPermission('work.write', async ({ req, db, organizationId }) => {
+const regular = withOrganizationPermission('work.write', async ({ req, db, organizationId }) => {
     try {
         const body = (await req.json()) as {
             model?: string | null;
@@ -62,3 +63,5 @@ export const POST = withOrganizationPermission('work.write', async ({ req, db, o
         return modelErrorResponse(error);
     }
 });
+
+export const POST = hostedAiRoute('stream', regular);

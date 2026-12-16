@@ -7,9 +7,10 @@ import { buildCloudToolSet } from '@/lib/ai/cloud-tools';
 import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { isAiQuotaExceededError, toAiQuotaExceededResponse } from '@/lib/ai/usage-quota';
 
+import { hostedAiRoute } from '@/lib/ai/guest-hosted';
 export const runtime = 'nodejs';
 
-export const POST = withOrganizationPermission('work.write', async ({ req, db, organizationId, userId }) => {
+const regular = withOrganizationPermission('work.write', async ({ req, db, organizationId, userId }) => {
     try {
         const body = (await req.json()) as {
             instructions?: string;
@@ -93,3 +94,5 @@ export const POST = withOrganizationPermission('work.write', async ({ req, db, o
         });
     }
 });
+
+export const POST = hostedAiRoute('chat', regular);
