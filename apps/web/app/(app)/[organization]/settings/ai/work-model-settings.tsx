@@ -10,7 +10,7 @@ import { Input } from '@/registry/new-york-v4/ui/input';
 import { Switch } from '@/registry/new-york-v4/ui/switch';
 import { RadioGroup, RadioGroupItem } from '@/registry/new-york-v4/ui/radio-group';
 import { workRequest } from '@/lib/work-documents/client';
-import type { WorkProviderCatalog } from '@/lib/work-documents/model-selection';
+import { GUEST_WORK_CONFIG_ID, type WorkProviderCatalog } from '@/lib/work-documents/model-selection';
 
 const url = '/api/organization/ai-providers/work-models';
 
@@ -36,9 +36,11 @@ export function WorkModelSettings({ organization }: { organization: string }) {
                         <div className="truncate text-sm font-medium">{provider.label}</div>
                         <div className="truncate text-xs text-muted-foreground">{t('Summary', { count: provider.models.length, model: provider.models[0].label })}</div>
                     </div>
-                    <Button variant="outline" size="sm" onClick={() => setEditing(provider)}>
-                        {t('Manage')}
-                    </Button>
+                    {provider.configId !== GUEST_WORK_CONFIG_ID && (
+                        <Button variant="outline" size="sm" onClick={() => setEditing(provider)}>
+                            {t('Manage')}
+                        </Button>
+                    )}
                 </div>
             ))}
             {editing && <WorkModelEditor provider={editing} organization={organization} close={() => setEditing(null)} />}

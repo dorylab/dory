@@ -55,17 +55,21 @@ export function OrganizationSettingsShell({ userId, guest, showBilling, children
         retry: false,
     });
     const member = access.data?.isMember && access.data.organizationId === organizationId && access.data.userId === userId;
+    const desktop = isDesktopRuntime();
     const active = sections.find(item => item.slug === segment);
     const visible = sections.filter(section => {
-        if (isDesktopRuntime() && ['organization', 'members', 'roles'].includes(section.slug)) return false;
-        if (section.group === 'Workspace' && (guest || !member)) return false;
+        if (desktop && ['organization', 'members', 'roles'].includes(section.slug)) return false;
+        if (section.group === 'Workspace') {
+            if (!member) return false;
+            if (guest && !(desktop && access.data?.source === 'local' && (section.slug === 'ai' || section.slug === 'storage'))) return false;
+        }
         if (section.slug === 'billing' && !showBilling) return false;
         return !section.capability || (member && access.data && hasCapability(access.data.permissions, section.capability));
     });
     const label = (section: Section) => t(`Categories.${section.label}.Label`);
     const href = (slug: string) => `/${organization}/settings/${slug}`;
     const matches = visible.filter(section => label(section).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
-    const pending = !guest && access.isPending && (active?.capability || active?.group === 'Workspace');
+    const pending = userId && (!guest || desktop) && access.isPending && active?.group === 'Workspace';
     const allowed = active && visible.includes(active);
     const wide = segment === 'members' || segment === 'roles';
 
