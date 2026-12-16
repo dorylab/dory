@@ -12,13 +12,17 @@ import { connectHost, dataOperation } from '@dory/app-host/client';
 const read = file => readFileSync('/verify/' + file);
 const { entries, range, config } = JSON.parse(read('input.json'));
 const [discover, studio] = entries;
+for (const entry of entries) {
+    assert.equal(entry.arch, process.arch);
+    assert.equal(entry.platform, process.platform);
+}
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const tls = createServer({ key: read('key.pem'), cert: read('cert.pem') });
 tls.listen(0, '127.0.0.1');
 await once(tls, 'listening');
 const url = 'https://127.0.0.1:' + tls.address().port;
 const apps = entries.map((entry, index) => ({ ...entry, url: url + '/archive-' + index, screenshot: undefined }));
-const body = Buffer.from(JSON.stringify({ schemaVersion: 1, revision: 1, apps }));
+const body = Buffer.from(JSON.stringify({ schemaVersion: 2, revision: 1, apps }));
 const signature = sign(null, body, privateKey).toString('base64');
 tls.on('request', (req, res) => {
     if (req.url === '/catalog.json') return res.end(body);
@@ -69,7 +73,8 @@ try {
             const active = installed.find(app => app.manifest.id === entry.id);
             if (active) {
                 assert.ok(active.enabled && active.activationId);
-                for (const path of ['/backend/index.js', '/backend/contract.json', '/driver/index.cjs']) assert.equal(await host.asset(entry.id, entry.version, path), null);
+                for (const path of ['/backend/index.js', '/backend/contract.json', '/driver/index.cjs', '/dory.config.json', '/shared/contract.ts'])
+                    assert.equal(await host.asset(entry.id, entry.version, path), null);
                 return active;
             }
             await sleep(75);
@@ -133,6 +138,7 @@ try {
             ...scope,
             directory: '/verify/' + directory,
             fingerprint: 'temporary',
+            sqlRead: false,
             page,
             connection: {
                 id: 'app_' + directory,
