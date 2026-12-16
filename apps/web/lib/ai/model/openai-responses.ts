@@ -14,13 +14,16 @@ export function isOpenAIReasoningModel(model: string) {
     return /^(?:openai\/)?o(?:3|4)(?:-|$)/i.test(model);
 }
 
-// OpenAI-compatible transports don't apply the native SDK's o-series capability rules.
+// Unified sends max_tokens even when the upstream expects a completion budget.
 export function normalizeReasoningRequest(body: Record<string, unknown>) {
-    if (typeof body.model !== 'string' || !isOpenAIReasoningModel(body.model)) return body;
+    if (typeof body.model !== 'string') return body;
+    const oSeries = isOpenAIReasoningModel(body.model);
+    if (!oSeries && !/^(?:openai\/)?gpt-5(?:[.-]|$)/i.test(body.model)) return body;
 
     const request = { ...body };
     if (request.max_tokens != null) request.max_completion_tokens ??= request.max_tokens;
     delete request.max_tokens;
+    if (!oSeries) return request;
     delete request.temperature;
     delete request.top_p;
     delete request.presence_penalty;
