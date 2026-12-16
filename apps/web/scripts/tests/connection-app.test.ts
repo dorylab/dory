@@ -14,7 +14,7 @@ import { getOrganizationPermissionMap } from '@dory/shared/types/organization';
 import migrations from '../../../../packages/database/src/pglite/migrations.json' with { type: 'json' };
 import { fixture, start } from '../../../../packages/drivers/scripts/tests/connection-app-fixture';
 import manifestJson from '../../../../tests/fixtures/apps/extension/dory.manifest.json';
-import { handleExtension } from '../../lib/server/apps/extensions';
+import { backendExtension, handleExtension } from '../../lib/server/apps/extensions';
 
 test('signed extensions share only authorized bindings and keep personal state across reinstall', async t => {
     const pg = process.env.DORY_TEST_EXTENSION_DATABASE ? new Pool({ connectionString: process.env.DORY_TEST_EXTENSION_DATABASE }) : null;
@@ -69,6 +69,17 @@ test('signed extensions share only authorized bindings and keep personal state a
     await t.test('Desktop development uses private demo events and one explicitly selected live table', async () => {
         const desktop = { ...owner, installed: undefined };
         const id = randomUUID();
+        const installed = await open(desktop, 'c1').catch(() => null);
+        assert.equal(installed, null);
+        const localSession = (await handleExtension(desktop, { action: 'open', connectionId: 'c1', appId: manifest.id, viewId: 'events' }, manifest)) as AppSession;
+        const validate = (page: string, loginId: string) => backendExtension({ ...desktop, loginId }, localSession.sessionId, page, randomUUID(), new AbortController());
+        await assert.rejects(validate('other', desktop.loginId), /SESSION_CLOSED/);
+        await assert.rejects(validate('events', 'another-login'), /SESSION_CLOSED/);
+        const localCheck = await validate('events', desktop.loginId);
+        await localCheck.check();
+        await handleExtension(desktop, { action: 'close', sessionId: localSession.sessionId });
+        await assert.rejects(localCheck.check(), /SESSION_CLOSED/);
+        localCheck.release();
         const startDev = { action: 'open', viewId: 'events', appId: manifest.id, connectionId: 'sample_' + id } as const;
         const grant = { id, reader: true };
         await assert.rejects(handleExtension(owner, startDev, manifest, grant), /FORBIDDEN/);

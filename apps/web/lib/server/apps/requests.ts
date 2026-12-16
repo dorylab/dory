@@ -29,7 +29,7 @@ export const requests = {
         z.strictObject({ action: z.literal('preview'), organizationId }),
     ]),
     sessions: z.discriminatedUnion('action', [
-        z.strictObject({ action: z.literal('open'), id }),
+        z.strictObject({ action: z.literal('open'), id, viewId: viewId.optional() }),
         z.strictObject({ action: z.literal('call'), sessionId, requestId, call: callSchema }),
         z.strictObject({ action: z.literal('cancel'), sessionId, requestId }),
         z.strictObject({ action: z.literal('close'), sessionId }),

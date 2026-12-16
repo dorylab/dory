@@ -1,4 +1,5 @@
-import type { DesktopAppsBridge, AppEvent, DesktopDevBridge, DevEvent } from '@getdory/app-protocol';
+import type { DesktopDevBridge } from '@dory/app-host/dev-services';
+import type { DesktopAppsBridge, AppEvent, DevEvent } from '@getdory/app-protocol';
 import { contextBridge, ipcRenderer } from 'electron';
 
 ipcRenderer.send('log:renderer', 'info', '[preload] loaded');
@@ -74,13 +75,36 @@ contextBridge.exposeInMainWorld('logBridge', {
 });
 
 if (process.isMainFrame) {
-    type Operations = Omit<DesktopAppsBridge, 'onEvent'>;
+    type Operations = Required<Omit<DesktopAppsBridge, 'onEvent'>>;
+    function backend(channel: string): NonNullable<DesktopAppsBridge['backendCall']> {
+        return async (sid, id, call, onEvent) => {
+            const listener = async (_: Electron.IpcRendererEvent, request: string, frame: import('@getdory/app-protocol').BackendEvent, ack: string) => {
+                if (request !== id) return;
+                try {
+                    await onEvent?.(frame);
+                    ipcRenderer.send(ack);
+                } catch {
+                    await ipcRenderer.invoke(channel, 'cancel', sid, id);
+                }
+            };
+            ipcRenderer.on('apps:backend:event', listener);
+            try {
+                const reply = await ipcRenderer.invoke(channel, 'backendCall', sid, id, call);
+                if (reply.error) throw Error(reply.error);
+                return reply.result;
+            } finally {
+                ipcRenderer.removeListener('apps:backend:event', listener);
+            }
+        };
+    }
     async function request<K extends keyof Operations>(method: K, ...args: Parameters<Operations[K]>): Promise<Awaited<ReturnType<Operations[K]>>> {
         const reply = await ipcRenderer.invoke('apps:request', method, ...args);
         if (reply.error) throw new Error(reply.error);
         return reply.result;
     }
     const bridge: DesktopAppsBridge = {
+        backendCall: backend('apps:request'),
+        backendManage: (...args) => request('backendManage', ...args),
         list: () => request('list'),
         catalog: () => request('catalog'),
         catalogMedia: () => request('catalogMedia'),
@@ -91,7 +115,7 @@ if (process.isMainFrame) {
         removeConnection: id => request('removeConnection', id),
         openExtension: (...args) => request('openExtension', ...args),
         connectionCall: (...args) => request('connectionCall', ...args),
-        open: id => request('open', id),
+        open: (...args) => request('open', ...args),
         call: (...args) => request('call', ...args),
         cancel: (...args) => request('cancel', ...args),
         close: id => request('close', id),
@@ -104,13 +128,14 @@ if (process.isMainFrame) {
         },
     };
     contextBridge.exposeInMainWorld('doryApps', bridge);
-    type DevOperations = Omit<DesktopDevBridge, 'onEvent'>;
+    type DevOperations = Required<Omit<DesktopDevBridge, 'onEvent'>>;
     async function dev<K extends keyof DevOperations>(method: K, ...args: Parameters<DevOperations[K]>): Promise<Awaited<ReturnType<DevOperations[K]>>> {
         const reply = await ipcRenderer.invoke('apps:dev', method, ...args);
         if (reply.error) throw new Error(reply.error);
         return reply.result;
     }
     const debug: DesktopDevBridge = {
+        backendCall: backend('apps:dev'),
         list: (...args) => dev('list', ...args),
         approve: (...args) => dev('approve', ...args),
         open: (...args) => dev('open', ...args),
@@ -119,6 +144,7 @@ if (process.isMainFrame) {
         browser: (...args) => dev('browser', ...args),
         restartDriver: (...args) => dev('restartDriver', ...args),
         storage: (...args) => dev('storage', ...args),
+        developmentService: (...args) => dev('developmentService', ...args),
         clearStorage: (...args) => dev('clearStorage', ...args),
         getState: (...args) => dev('getState', ...args),
         setState: (...args) => dev('setState', ...args),

@@ -1,3 +1,4 @@
+import type { Bundle } from '@dory/app-host/backend';
 import { randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
 import { createConnection, type Socket } from 'node:net';
@@ -7,6 +8,7 @@ import { checkSize, errorCode } from '@dory/app-host/runtime/wire';
 
 const maxBuild = 64 * 1024 * 1024;
 export type DevelopmentBuild = {
+    backend?: Bundle;
     project: string;
     manifest: Manifest;
     revision: number;
@@ -52,6 +54,11 @@ export function decodeBuild(message: JsonRecord): DevelopmentBuild {
         if (!files.get(page + 'index.html')?.length) throw new Error('INVALID_REQUEST');
     }
     const build: DevelopmentBuild = { project, manifest, revision, assets: files };
+    if (manifest.backend) {
+        const input = message.backend;
+        if (!record(input) || typeof input.code !== 'string' || Buffer.byteLength(input.code) > 4 * 1024 * 1024 || !record(input.contract)) throw Error('INVALID_BACKEND');
+        build.backend = { code: input.code, contract: input.contract, mocks: input.mocks as Bundle['mocks'] };
+    }
     if (record(update) && update.type === 'dory:refresh' && update.revision === revision) {
         build.update = { type: 'dory:refresh', revision, js: update.js === true, css: update.css === true };
     }

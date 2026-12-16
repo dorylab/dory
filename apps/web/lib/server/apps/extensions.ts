@@ -7,7 +7,7 @@ import { allowsSource, appPermissions } from './permissions';
 import { acquireDevelopmentSpace, type DevelopmentGrant } from './development';
 import { performConnectionCall } from './connection-operations';
 
-type Context = {
+export type ExtensionContext = {
     db: { apps: DBService['apps']; connections: Pick<DBService['connections'], 'getById'> };
     organizationId: string;
     userId: string;
@@ -28,7 +28,8 @@ type Binding = {
     requests: Map<string, AbortController>;
 };
 const lifetime = 30 * 60 * 1000;
-const sessions = new Map<string, Binding>();
+const state = process as typeof process & { doryExtensions?: Map<string, Binding> };
+const sessions = (state.doryExtensions ??= new Map<string, Binding>());
 function ensure(condition: unknown, code = 'FORBIDDEN'): asserts condition {
     if (!condition) throw new Error(code);
 }
@@ -42,7 +43,7 @@ function expire() {
 }
 setInterval(expire, 60000).unref();
 
-async function authorize(ctx: Context, connectionId: string, appId: string, page: string, desktop?: Manifest, grant?: DevelopmentGrant) {
+async function authorize(ctx: ExtensionContext, connectionId: string, appId: string, page: string, desktop?: Manifest, grant?: DevelopmentGrant) {
     const { userId, organizationId } = ctx;
     const access = await ctx.access();
     ensure(
@@ -116,7 +117,7 @@ async function authorize(ctx: Context, connectionId: string, appId: string, page
     return { fingerprint, manifest, connection, capabilities };
 }
 
-export async function handleExtension(ctx: Context, input: ExtensionRequest, desktop?: Manifest, grant?: DevelopmentGrant): Promise<unknown> {
+export async function handleExtension(ctx: ExtensionContext, input: ExtensionRequest, desktop?: Manifest, grant?: DevelopmentGrant): Promise<unknown> {
     const { userId, organizationId, loginId } = ctx;
     if (grant) ensure(!ctx.installed && desktop && input.action === 'open');
     const owner = JSON.stringify([organizationId, userId, loginId]);
@@ -189,4 +190,22 @@ export async function handleExtension(ctx: Context, input: ExtensionRequest, des
     } finally {
         binding.requests.delete(requestId);
     }
+}
+
+// Reuse exactly the frame's authenticated view and permission fingerprint.
+export async function backendExtension(ctx: ExtensionContext, id: string, page: string, requestId: string, controller: AbortController) {
+    const binding = sessions.get(id);
+    ensure(
+        binding && binding.owner === JSON.stringify([ctx.organizationId, ctx.userId, ctx.loginId]) && binding.page === page && !binding.development && binding.expires > Date.now(),
+        'SESSION_CLOSED',
+    );
+    ensure(!binding.requests.has(requestId) && binding.requests.size < 32, 'APP_BUSY');
+    const session = binding.session;
+    const check = async () => {
+        const current = await authorize(ctx, session.connection.id, session.manifest.id, page, session.manifest);
+        ensure(binding === sessions.get(id) && binding.expires > Date.now() && binding.fingerprint === current.fingerprint, 'SESSION_CLOSED');
+        binding.expires = Date.now() + lifetime;
+    };
+    binding.requests.set(requestId, controller);
+    return { session, check, release: () => binding.requests.delete(requestId) };
 }
