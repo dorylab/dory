@@ -1,10 +1,14 @@
 // Run after building @dory/app-host and producing local, unsigned release candidates.
-// node --import tsx scripts/acceptance/backend-host-linux.mjs IMAGE DISCOVER_DIST STUDIO_ARTIFACT FIXTURES
+// node --import tsx scripts/acceptance/backend-host-linux.mjs IMAGE DISCOVER_DIST STUDIO_DIST FIXTURE_A FIXTURE_B
+// Pass the Studio fixtures/data sample and a separate generated sample with a 1,000 ID offset.
+// The original fixtures stay on the host. Only the disposable copies are mounted, read-only.
 // IMAGE must contain Node 24 for the desired Linux architecture. No container networking, published ports,
 // host database credentials, external catalog, global trust or persistent Docker volumes are used.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
+import { createReadStream } from 'node:fs';
 import { copyFile, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -13,17 +17,32 @@ import { test } from 'node:test';
 import { build } from 'esbuild';
 import { chromium } from '@playwright/test';
 
-import { connectionCall } from '@getdory/app-protocol';
+import { catalogSchema, connectionCall } from '@getdory/app-protocol';
 import { compileAppQuery, executeAppQuery } from '@dory/drivers/connection-app';
 
 import { fixture, start } from '../../packages/drivers/scripts/tests/connection-app-fixture.ts';
 
-const [image, discover, studio, fixtures] = process.argv.slice(2);
-assert.ok(image && discover && studio && fixtures, 'Expected IMAGE DISCOVER_DIST STUDIO_ARTIFACT FIXTURES');
+const [image, discover, studio, fixtureA, fixtureB] = process.argv.slice(2);
+assert.ok(image && discover && studio && fixtureA && fixtureB, 'Expected IMAGE DISCOVER_DIST STUDIO_DIST FIXTURE_A FIXTURE_B');
 const architecture = execFileSync('docker', ['image', 'inspect', image, '-f', '{{.Architecture}}'], { encoding: 'utf8' }).trim();
 assert.ok(['arm64', 'amd64'].includes(architecture));
 const arch = architecture === 'amd64' ? 'x64' : architecture;
-const json = async (directory, file) => JSON.parse(await readFile(join(directory, file), 'utf8'));
+async function candidate(directory, appId) {
+    const catalog = catalogSchema.parse(JSON.parse(await readFile(join(directory, 'catalog-entry.json'), 'utf8')));
+    const entry = catalog.apps.find(item => item.id === appId && item.arch === arch && item.platform === 'linux');
+    assert.ok(entry?.backend && entry.contractSha256, 'Missing schema 2 backend for ' + appId + ' on ' + arch);
+    assert.equal(entry.backend.runtime, 'javascript');
+    assert.equal(entry.backend.abiVersion, 1);
+    const name = basename(new URL(entry.url).pathname);
+    assert.ok(name.endsWith('.doryapp'));
+    const archive = resolve(directory, name);
+    // Bind the temporary catalog signature to the actual package being mounted.
+    const digest = createHash('sha256');
+    for await (const data of createReadStream(archive)) digest.update(data);
+    assert.equal(digest.digest('hex'), entry.sha256);
+    return { entry, archive };
+}
+
 // The staged host supplies all assets through its real private RPC. A browser
 // intercepts requests locally so neither server needs a reachable network port.
 async function ready(browser, source, asset) {
@@ -86,19 +105,14 @@ async function ready(browser, source, asset) {
 
 const viewId = '268f3ce1-d27d-424f-b3ca-79a3f20a0313';
 
-test('signed official apps through the packaged Linux App Host on ' + arch, { timeout: 180000 }, async t => {
+test('signed official apps through the packaged Linux App Host on ' + arch, { timeout: 300000 }, async t => {
     const folder = await mkdtemp(join(tmpdir(), 'dory-linux-host-'));
     t.after(() => rm(folder, { force: true, recursive: true }));
-    const entries = [(await json(discover, 'catalog-entry.json')).apps.find(entry => entry.arch === arch && entry.platform === 'linux'), await json(studio, 'entry.json')];
-    const mounts = [];
-    for (const [i, directory] of [discover, studio].entries()) {
-        const entry = entries[i];
-        assert.ok(entry?.backend && entry.arch === arch && entry.platform === 'linux');
-        const name = basename(new URL(entry.url).pathname);
-        assert.ok(name.endsWith('.doryapp'));
-        mounts.push('-v', resolve(directory, name) + ':/archive-' + i + ':ro');
-    }
-    for (const name of ['A', 'B']) await cp(resolve(fixtures, name), join(folder, name), { recursive: true });
+    const packages = [await candidate(discover, 'dory.discover'), await candidate(studio, 'dory.lancedb-studio')];
+    const entries = packages.map(candidate => candidate.entry);
+    const mounts = packages.flatMap(({ archive }, i) => ['-v', archive + ':/archive-' + i + ':ro']);
+    await cp(resolve(fixtureA), join(folder, 'A'), { recursive: true });
+    await cp(resolve(fixtureB), join(folder, 'B'), { recursive: true });
     for (const file of ['host.mjs', 'worker.mjs', 'driver.mjs']) await copyFile(resolve('apps/web/dist-scripts/app-host', file), join(folder, file));
     await build({
         entryPoints: [resolve('scripts/acceptance/backend-host-guest.mjs')],
