@@ -1,12 +1,9 @@
-import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readFile, readdir, realpath } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { build as bundle } from 'esbuild';
 import { build, transformWithOxc } from 'vite';
-import { frontendBoundary } from './backend.mjs';
+import { appViteConfig, frontendPublicFiles } from './vite.mjs';
 import { issue } from './i18n.mjs';
 
 let runtime;
@@ -23,33 +20,12 @@ async function preamble() {
     return runtime;
 }
 
-export const isNext = root => ['js', 'ts', 'mjs'].some(ext => existsSync(join(root, 'frontend', 'next.config.' + ext)));
-
-async function nextAssets(root, signal) {
-    await promisify(execFile)('npm', ['--prefix', 'frontend', 'run', 'build'], {
-        cwd: root,
-        env: { ...process.env, NODE_ENV: 'production', DORY_APP_BASE_PATH: '', NEXT_TELEMETRY_DISABLED: '1' },
-        signal,
-        maxBuffer: 4 * 1024 * 1024,
-    });
-    const dir = join(root, 'frontend/out');
-    if ((await realpath(dir)) !== dir) throw issue('INVALID_EXPORT');
-    const assets = {};
-    for (const file of await readdir(dir, { recursive: true, withFileTypes: true })) {
-        if (file.isSymbolicLink()) throw issue('LINK_IN_EXPORT');
-        if (!file.isFile()) continue;
-        const path = join(file.parentPath, file.name);
-        const key = relative(dir, path).split(sep);
-        if (key.some(part => part.startsWith('.')) || path.endsWith('.map')) continue;
-        assets['/' + key.join('/')] = await readFile(path, 'base64');
-    }
-    return assets;
-}
-
 // All requests remain on the host's isolated asset origin. Split App away
 // from the provider and the single shared React runtime. Only that boundary
 // can be imported again without creating a second SDK connection.
-async function viteAssets(root, pages) {
+async function viteAssets(project, pages) {
+    const config = await appViteConfig(project, 'build', 'development');
+    const root = config.root;
     const app = join(root, 'src/App.tsx');
     const input = Object.fromEntries(pages.map((path, i) => [i ? 'page-' + i : 'index', join(root, path, 'index.html')]));
     if (existsSync(app)) input.app = app;
@@ -73,21 +49,17 @@ async function viteAssets(root, pages) {
         },
     };
     const built = await build({
-        root,
-        mode: 'development',
+        ...config,
         base: '/',
-        publicDir: false,
-        // Keep locally linked providers in the stable vendor chunk too.
-        resolve: { preserveSymlinks: true, dedupe: ['react', 'react-dom'] },
-        plugins: [frontendBoundary(root), plugin],
-        logLevel: 'silent',
-        define: { 'process.env.NODE_ENV': '"development"' },
+        plugins: [plugin, ...config.plugins],
+        define: { ...config.define, 'process.env.NODE_ENV': '"development"' },
         build: {
-            write: false,
+            ...config.build,
             minify: false,
             target: 'esnext',
             cssCodeSplit: false,
             rolldownOptions: {
+                ...config.build.rolldownOptions,
                 input,
                 output: {
                     entryFileNames: 'assets/[name].js',
@@ -98,8 +70,11 @@ async function viteAssets(root, pages) {
             },
         },
     });
-    const assets = { '/dory-refresh.js': await preamble() };
+    const assets = await frontendPublicFiles(project);
+    if (assets['/dory-refresh.js']) throw issue('PRIVATE_IMPORT', 'dory-refresh.js');
+    assets['/dory-refresh.js'] = await preamble();
     for (const file of built.output) {
+        if (assets['/' + file.fileName]) throw issue('PRIVATE_IMPORT', file.fileName);
         assets['/' + file.fileName] = Buffer.from(file.type === 'chunk' ? file.code : file.source).toString('base64');
     }
     return assets;
@@ -110,7 +85,10 @@ export function pages(manifest) {
 }
 
 export async function compile(root, signal, manifest) {
-    return isNext(root) ? nextAssets(root, signal) : viteAssets(root, pages(manifest));
+    signal?.throwIfAborted();
+    const assets = await viteAssets(root, pages(manifest));
+    signal?.throwIfAborted();
+    return assets;
 }
 
 export function refresh(previous, assets, revision) {

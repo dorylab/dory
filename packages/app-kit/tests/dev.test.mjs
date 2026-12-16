@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import test from 'node:test';
+import { minimalProject } from './fixture.mjs';
 import { compile, refresh } from '../src/compile.mjs';
 import { pair, socketDirectory } from '../src/desktop.mjs';
 import { launchDriver } from '../src/driver.mjs';
@@ -17,7 +18,7 @@ const driver = { entry: 'driver/index.cjs', capabilities: ['catalog.list'], meth
 const source = [
     "const features = { capabilities: ['catalog.list','data.scan'], methods: ['wait','crash','hidden'] };",
     'export const hello = () => ({ ...features, protocolVersion: 1 });',
-    'export const test = ({ directory }: { directory: string }) => { if (!directory.endsWith("fixtures")) throw Error("WRONG_DIRECTORY"); };',
+    'export const test = ({ directory }: { directory: string }) => { if (!directory.endsWith("data")) throw Error("WRONG_DIRECTORY"); };',
     'export const open = () => ({',
     '    capabilities: () => features,',
     '    listTables: () => ["notes"],',
@@ -32,10 +33,12 @@ const source = [
 async function scratch(t) {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'dory-kit-')));
     t.after(() => rm(root, { recursive: true, force: true }));
-    const directory = join(root, 'fixtures');
-    await mkdir(directory);
-    await mkdir(join(root, 'driver'));
-    await writeFile(join(root, 'driver/index.ts'), source);
+    const directory = join(root, 'fixtures/data');
+    await mkdir(directory, { recursive: true });
+    await mkdir(join(root, 'driver/src'), { recursive: true });
+    await writeFile(join(root, 'driver/package.json'), '{"type":"module"}');
+    await writeFile(join(root, 'driver/package-lock.json'), '{"lockfileVersion":3}');
+    await writeFile(join(root, 'driver/src/index.ts'), source);
     return { root, directory };
 }
 
@@ -111,22 +114,30 @@ test('Desktop pairing is single-use, private and supports driver restart and iso
     await assert.rejects(lstat(path), { code: 'ENOENT' });
 });
 
-test('Next projects export from frontend with no Web prefix, reload whole pages and reject symbolic links', async t => {
+test('Vite build shares project aliases, copies public assets and rejects symlinks and private modules', async t => {
     const { root } = await scratch(t);
+    const manifest = { ui: { entry: '/' }, workspace: { views: [] } };
+    await minimalProject(root, manifest);
     const frontend = join(root, 'frontend');
-    const out = join(frontend, 'out');
-    await mkdir(out, { recursive: true });
-    await writeFile(join(frontend, 'next.config.ts'), '');
-    await writeFile(join(frontend, 'package.json'), JSON.stringify({ scripts: { build: 'node build.cjs' } }));
-    await writeFile(join(frontend, 'build.cjs'), "require('fs').writeFileSync('out/index.html',process.env.DORY_APP_BASE_PATH + 'ok');");
-    await writeFile(join(out, '.env'), 'hidden');
-    await writeFile(join(out, 'index.js.map'), 'hidden');
-    const assets = await compile(root);
-    assert.deepEqual(assets, { '/index.html': Buffer.from('ok').toString('base64') });
-    assert.equal(refresh(assets, assets, 2), undefined);
+    await mkdir(join(frontend, 'public'));
+    await writeFile(join(frontend, 'public/icon.svg'), '<svg/>');
+    await writeFile(
+        join(root, 'vite.config.ts'),
+        'export default { resolve: { alias: { "@src": ' + JSON.stringify(join(frontend, 'src')) + ', "@private": ' + JSON.stringify(join(root, 'driver/src')) + ' } } };',
+    );
+    await writeFile(join(frontend, 'src/label.ts'), 'export default "custom label";');
+    await writeFile(join(frontend, 'src/main.ts'), 'import label from "@src/label";document.title = label;');
+    const build = () => compile(root, undefined, manifest);
+    const assets = await build();
+    assert.equal(Buffer.from(assets['/icon.svg'], 'base64').toString(), '<svg/>');
+    assert.match(Buffer.from(assets['/assets/index.js'], 'base64').toString(), /custom label/);
+    assert.deepEqual(refresh(assets, assets, 2), { type: 'dory:refresh', revision: 2, css: false, js: false });
+    await writeFile(join(frontend, 'src/main.ts'), 'import config from "@private/index.ts?raw";document.title = config;');
+    await assert.rejects(build);
     if (process.platform !== 'win32') {
-        await symlink(join(frontend, 'package.json'), join(out, 'outside'));
-        await assert.rejects(compile(root), /Symlink/);
+        await writeFile(join(frontend, 'src/main.ts'), 'document.title = "safe";');
+        await symlink(join(root, 'driver/src/index.ts'), join(frontend, 'public/driver.txt'));
+        await assert.rejects(build);
     }
 });
 
@@ -136,7 +147,7 @@ test(
     async t => {
         const { root } = await scratch(t);
         const manifest = {
-            schemaVersion: 1,
+            schemaVersion: 2,
             apiVersion: 1,
             type: 'datasource',
             id: 'local.example',
@@ -147,9 +158,8 @@ test(
             workspace: { mode: 'composed', defaultView: 'notes', views: [{ id: 'notes', title: 'Notes', path: '/' }] },
             ui: { root: 'frontend/out', entry: '/' },
         };
-        const entry = join(root, 'src/main.ts');
-        await mkdir(join(root, 'src'));
-        await writeFile(join(root, 'index.html'), '<script type="module" src="/src/main.ts"></script>');
+        await minimalProject(root, manifest);
+        const entry = join(root, 'frontend/src/main.ts');
         await writeFile(entry, "document.title = 'ok';");
         await writeFile(join(root, 'dory.manifest.json'), JSON.stringify(manifest));
         const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
@@ -201,8 +211,10 @@ test(
         const fixed = await receive('build');
         assert.ok(fixed.revision > build.revision);
         assert.match(Buffer.from(fixed.assets['/assets/index.js'], 'base64').toString(), /fixed/);
-        await writeFile(join(root, 'driver/index.ts'), source.replace('["notes"]', '["changed"]'));
-        await receive('driverChanged');
+        await writeFile(join(root, 'driver/src/index.ts'), source.replace('["notes"]', '["changed"]'));
+        const changed = await receive('build');
+        assert.match(changed.driverDigest, /^[a-f0-9]{64}$/);
+        assert.notEqual(changed.driverDigest, fixed.driverDigest);
         assert.equal((await call('listTables')).error, 'SESSION_CLOSED');
         await call('open');
         assert.deepEqual((await call('listTables')).result, ['changed']);
