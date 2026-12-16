@@ -257,6 +257,7 @@ try {
         const edits = Number(process.env.KIT_BACKEND_EDITS ?? 1);
         assert.ok(Number.isSafeInteger(edits) && edits > 0 && source.includes('yield text;'));
         const durations = [];
+        const builds = [];
         try {
             const warmups = edits >= 30 ? 3 : 0;
             for (let edit = 1 - warmups; edit <= edits; edit++) {
@@ -265,14 +266,19 @@ try {
                 await writeFile(file, source.replace('yield text;', "yield 'Updated " + edit + "';"));
                 await expect.poll(revision, { timeout: 25000, intervals: [20] }).toBeGreaterThan(previous);
                 const duration = Math.round(performance.now() - start);
-                if (edit > 0) durations.push(duration);
-                else if (edit === 1 - warmups) console.log('First backend rebuild', duration, 'ms');
+                if (edit > 0) {
+                    durations.push(duration);
+                    const build = await page.evaluate(async () => (await window.doryAppDev.list())[0].buildDurationMs);
+                    if (Number.isFinite(build)) builds.push(build);
+                } else if (edit === 1 - warmups) console.log('First backend rebuild', duration, 'ms');
                 assert.equal(await frameUrl(), before);
             }
             await expect(frame.locator('section[aria-label] strong')).toHaveText('10,000', { timeout: 15000 });
             await summary.click();
             await expect(frame.locator('[aria-live="polite"]').last()).toContainText('Updated ' + edits, { timeout: 15000 });
             durations.sort((a, b) => a - b);
+            builds.sort((a, b) => a - b);
+            if (builds.length === edits) console.log('Backend CLI build P95', builds[Math.ceil(edits * 0.95) - 1], 'ms before transport and host probe');
             console.log(
                 'Backend ' + edits + ' edits, median ' + durations[Math.floor(edits / 2)] + ' ms, P95 ' + durations[Math.ceil(edits * 0.95) - 1] + ' ms to host activation.',
             );

@@ -64,7 +64,9 @@ export async function setupProjects(base, templates, check = true) {
             assert.doesNotMatch(lock, /workspace:|file:|"link": true|@dory\//);
             console.log('Installed ' + name + ' in ' + Math.round((Date.now() - start) / 1000) + 's');
             if (!check) continue;
-            for (const script of ['doctor', 'typecheck', 'lint', 'format:check', 'test', 'check', 'build', 'package']) await run(project, env, 'npm', 'run', script);
+            const checks = ['doctor', 'typecheck', 'lint', 'format:check', 'test', 'check'];
+            if (process.env.KIT_E2E === '1') checks.push('test:e2e');
+            for (const script of [...checks, 'build', 'package']) await run(project, env, 'npm', 'run', script);
             await verify(project, base);
         }
     } finally {
