@@ -74,7 +74,7 @@ The build uses Bun to bundle the database bootstrap. Both PostgreSQL and PGlite 
 
 ## Author an app
 
-Start with the [Dory App API guide](api.md) and the [sample manifests](../../tests/fixtures/apps). Every local view and entry page needs an exported `index.html` and must complete the SDK handshake before querying data. For Web set the build-time static export `basePath` to `/dory-app/<manifest.id>/<manifest.version>`. Desktop uses `dory-app://` with an empty base path.
+Start with the [Dory App API guide](api.md) and the [sample manifests](../../tests/fixtures/apps). Every local view and entry page needs an exported `index.html` and must complete the SDK handshake before querying data. The Kit sets the Web base path to `/dory-app/<manifest.id>/<manifest.version>`. Desktop uses `dory-app://` with an empty base path.
 
 Web serves the export with a response-level sandbox and an `allow-scripts` iframe. A one-use challenge binds the SDK port to the embedding window and frame. Use the SDK for data and state. Direct requests, cookies and same-origin DOM access are unavailable to a sandboxed view.
 
@@ -108,12 +108,12 @@ Desktop and Docker builds consume the public Ed25519 SPKI PEM in `DORY_APP_CATAL
 
 1. Build the app in its own repository. Stage `dory.manifest.json`, `frontend/out` and optional `assets`. Include `driver` only for data sources. Apps with a backend include `backend/index.js` and `backend/contract.json` outside the public export. Use a gzip tar archive with the `.doryapp` extension and only regular files and directories. Never include links or installer scripts.
 2. Create a catalog entry matching the manifest, API version, type, platform and architecture. A data source entry must match the driver ID, name, capabilities and methods. A connection app entry must match the target drivers and permissions. When supplied, the backend declaration must match the manifest, including per-method permissions and named services. Bind the compressed size and SHA-256. Compute `contentSha256` over UTF-8 lines, sorted by relative POSIX file path using JavaScript string order. Each line is `JSON.stringify([path, lowercaseFileSha256]) + '\n'`. Omit directories. The host rechecks these bytes during recovery, re-enable and rollback.
-3. Publish the immutable archive and screenshots to their reviewed release URLs. Merge the entry into the complete catalog. Increase the positive integer revision and sign the exact catalog bytes using Ed25519. Distribute `catalog.json` and the detached base64 `catalog.json.sig` together. Preserve other publishers' entries and prior assets.
+3. Publish the immutable archive and screenshots to their reviewed release URLs. Merge the entry into the schema 2 catalog. For backend apps include the runtime and ABI in the backend descriptor and set `contractSha256` to the SHA-256 of the exact packaged `backend/contract.json` bytes. Increase the positive integer revision and sign the exact catalog bytes using Ed25519. Distribute `catalog.json` and the detached base64 `catalog.json.sig` together. Preserve other publishers' entries and prior assets.
 4. An update stages a second version and verifies any backend contract and startup, driver handshake, static assets and SDK readiness of every page before activation. Failures leave the previous version active. The Installed list and existing connections work without the online catalog.
 
 ### Publish App Center media
 
-App Center artwork is signed separately from the package. Publish `catalog-media.json` and its detached base64 Ed25519 signature `catalog-media.json.sig` beside `catalog.json`, using the same signing key. The media document has `schemaVersion: 1`, a matching catalog `revision`, and an `apps` array. For a shared catalog, combine the publishers’ `media-entry.json` records before signing the final bytes.
+App Center artwork is signed separately from the package. Publish `catalog-media.json` and its detached base64 Ed25519 signature `catalog-media.json.sig` beside `catalog.json`, using the same signing key. The media document has `schemaVersion: 2`, a matching catalog `revision`, and an `apps` array. For a shared catalog, combine the publishers’ `media-entry.json` records before signing the final bytes.
 
 Each record contains the release `id`, the exact package `sha256`, an optional `icon` (raw base64 of the same static PNG), and an ordered `screenshots` array of up to 12 distinct public HTTPS URLs. The signed index is limited to 4 MiB. Use sample data for previews. Dory loads screenshots on the detail page and prefers installed logos offline. Missing or invalid media leaves the original catalog and its single preview usable.
 
