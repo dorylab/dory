@@ -17,7 +17,9 @@
         "testing.mjs",
         "README.md",
         "dist",
-        "testing.d.mts"
+        "testing.d.mts",
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.txt"
     ],
     "publishConfig": {
         "access": "public"
@@ -41,5 +43,10 @@
             "types": "./testing.d.mts",
             "default": "./testing.mjs"
         }
+    },
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/dorylab/dory.git",
+        "directory": "packages/app-kit"
     }
 }
