@@ -387,7 +387,7 @@ export default function CopilotPanel({ tabs, activeTabId, activeTab, updateTab, 
                                         chat={chat}
                                         copilotEnvelope={activeCopilotEnvelope}
                                         actionsState={actionsState}
-                                        initialPrompt={activeCopilotEnvelope ? (promptRequest?.prompt ?? null) : null}
+                                        initialPrompt={activeCopilotEnvelope && promptRequest ? { id: promptRequest.id, text: promptRequest.prompt, files: [] } : null}
                                         onInitialPromptConsumed={() => {
                                             if (!promptRequest?.id) return;
                                             setPromptRequest(prev => (prev?.id === promptRequest.id ? null : prev));

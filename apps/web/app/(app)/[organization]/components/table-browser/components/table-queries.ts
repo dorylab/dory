@@ -1,6 +1,6 @@
 'use client';
 
-import { useGuestAi } from '@/components/guest-ai';
+import { useAutomaticAi } from '@/lib/client/ai-availability';
 import { useQuery } from '@tanstack/react-query';
 import { useLocale } from 'next-intl';
 import { useColumns } from '@/hooks/use-columns';
@@ -162,7 +162,7 @@ function applySemanticColumns(columns: ColumnInfo[], insights: ColumnInsights) {
 }
 
 export function useTableColumnsQuery({ databaseName, tableName, connectionId, dbType }: { databaseName?: string; tableName?: string; connectionId?: string; dbType?: string }) {
-    const { enabled } = useGuestAi();
+    const enabled = useAutomaticAi();
     const { refresh: fetchColumns } = useColumns();
     const locale = useLocale();
     const key = tableQueryKeys.columns(connectionId, databaseName, tableName, locale);
@@ -232,7 +232,7 @@ export function useTableColumnInsightsQuery({
     columns: ColumnInfo[];
 }) {
     const locale = useLocale();
-    const { enabled } = useGuestAi();
+    const enabled = useAutomaticAi();
     return useQuery({
         queryKey: tableQueryKeys.columnInsights(connectionId, databaseName, tableName, locale),
         enabled: Boolean(enabled && connectionId && databaseName && tableName && columns.length),

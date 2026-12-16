@@ -1,6 +1,5 @@
 'use client';
 
-import { useGuestAi } from '@/components/guest-ai';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Sheet, SheetContent, SheetTitle } from '@/registry/new-york-v4/ui/sheet';
@@ -15,6 +14,10 @@ import { toast } from 'sonner';
 import type { StickToBottomContext } from 'use-stick-to-bottom';
 
 import type { ChatSubmission } from '@/lib/chat-context/types';
+import { discardRejectedChatTurn } from '@/lib/ai/chat-response-state';
+import { isAiConsentError, isAiSetupError } from '@/lib/ai/errors';
+import { useAiAvailability } from '@/lib/client/ai-availability';
+import { AiSetupNotice } from '@/components/ai-setup-notice';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { AssistantFallbackCard } from '@/components/@dory/ui/ai/assistant-fallback';
 import type { SqlResultManualExecutionMode } from '@/components/@dory/ui/ai/sql-result/type';
@@ -37,7 +40,7 @@ type ChatBotCompProps = {
     initialMessages: UIMessage[];
     onConversationActivity?: () => void;
     onSessionCreated?: (sessionId: string) => void;
-    initialPrompt?: string | ChatSubmission | null;
+    initialPrompt?: ChatSubmission | null;
     onInitialPromptConsumed?: () => void;
 
     mode?: 'global' | 'copilot';
@@ -71,8 +74,6 @@ type PersistedToolCallSnapshot = {
     firstSeenOrder: number;
 };
 
-const submittedInitialPromptKeys = new Set<string>();
-
 const ChatBotComp = ({
     sessionId,
     initialMessages,
@@ -105,16 +106,20 @@ const ChatBotComp = ({
     const [editingReport, setEditingReport] = useState(false);
     const reportRef = useRef<WorkReportHandle>(null);
     const sendFailed = useRef(false);
+    const pendingMessageId = useRef<string | null>(null);
 
     const [selectedTable, setSelectedTable] = useState<string>('');
 
     const tabId = mode === 'copilot' ? (copilotEnvelope?.meta?.tabId ?? 'unknown') : null;
     const chatStateId = mode === 'copilot' ? `copilot:${tabId}` : (sessionId ?? 'global');
 
+    const { confirm: confirmAi, needsSetup, handleError, canManage, consentRequired } = useAiAvailability();
     const { messages, sendMessage, status, error, setMessages, stop } = useChat({
         id: chatStateId,
-        onError: () => {
+        onError: cause => {
             sendFailed.current = true;
+            const id = pendingMessageId.current;
+            if (handleError(cause) && id) setMessages(previous => discardRejectedChatTurn(previous, id));
         },
     });
 
@@ -224,10 +229,6 @@ const ChatBotComp = ({
             activityRef.current = false;
             onConversationActivity?.();
         }
-
-        if (status === 'ready' || status === 'error') {
-            submitInFlightRef.current = false;
-        }
     }, [status, onConversationActivity]);
 
     const handleStickToBottomContextRef = useCallback((context: StickToBottomContext | null) => {
@@ -280,10 +281,7 @@ const ChatBotComp = ({
         return () => cancelAnimationFrame(raf);
     }, [chatStateId, messages, restoreScrollPosition]);
 
-    const initialPromptSubmittedRef = useRef(false);
-    useEffect(() => {
-        initialPromptSubmittedRef.current = false;
-    }, [chatStateId, initialPrompt]);
+    const lastInitialPrompt = useRef<ChatSubmission | null>(null);
 
     const handleCopySql = useCallback(
         async (sql: string) => {
@@ -327,19 +325,17 @@ const ChatBotComp = ({
     const resolvedActiveDatabase = activeDatabase || currentConnection?.connection?.database || null;
     const resolvedActiveSchema = sidebarConfig.supportsSchemas ? activeSchema || (resolvedActiveDatabase ? (sidebarConfig.defaultSchemaName ?? null) : null) : null;
 
-    const { confirm: confirmAi, message: aiMessage } = useGuestAi();
     const submitPrompt = useCallback(
-        async (message: ChatSubmission) => {
+        async (message: ChatSubmission, { confirmed = false } = {}) => {
             const hasText = Boolean(message.text);
             const hasAttachments = Boolean(message.files?.length);
             if (!(hasText || hasAttachments) || editingReport) return false;
             if (submitInFlightRef.current || status === 'submitted' || status === 'streaming') return false;
-            if (!(await confirmAi()) || submitInFlightRef.current) return false;
             submitInFlightRef.current = true;
-            let didSend = false;
             sendFailed.current = false;
 
             try {
+                if (!confirmed && !(await confirmAi())) return false;
                 const tabId = mode === 'copilot' ? (copilotEnvelope?.meta?.tabId ?? null) : null;
                 if (mode === 'copilot' && !tabId) return false;
                 const connectionId = copilotEnvelope?.meta?.connectionId ?? params?.connectionId ?? currentConnection?.connection?.id ?? null;
@@ -396,9 +392,10 @@ const ChatBotComp = ({
                     },
                 };
 
+                pendingMessageId.current = message.id ?? crypto.randomUUID();
                 await sendMessage(
                     {
-                        id: message.id ?? crypto.randomUUID(),
+                        id: pendingMessageId.current,
                         messageId: message.id && messages.some(item => item.id === message.id) ? message.id : undefined,
                         role: 'user',
                         parts: [{ type: 'text', text: message.text || t('Input.SentWithAttachments') }, ...message.files],
@@ -411,18 +408,16 @@ const ChatBotComp = ({
                     },
                     requestOptions,
                 );
-                didSend = true;
-
-                if (mode === 'copilot') setInput('');
+                if (mode === 'copilot' && !sendFailed.current) setInput(current => (current === message.text ? '' : current));
                 return !sendFailed.current;
             } finally {
-                if (!didSend) {
-                    submitInFlightRef.current = false;
-                }
+                pendingMessageId.current = null;
+                submitInFlightRef.current = false;
             }
         },
         [
             editingReport,
+            confirmAi,
             status,
             mode,
             copilotEnvelope,
@@ -435,34 +430,40 @@ const ChatBotComp = ({
             onSessionCreated,
             t,
             webSearch,
-            confirmAi,
             sendMessage,
             messages,
         ],
     );
 
-    const handleSubmit = useCallback(async (message: ChatSubmission) => submitPrompt(message), [submitPrompt]);
     useEffect(() => {
-        if (initialPrompt && !initialPromptSubmittedRef.current && status === 'ready') {
-            const promptKey = `${mode}:${chatStateId}:${typeof initialPrompt === 'string' ? initialPrompt : initialPrompt.id}`;
-            if (submittedInitialPromptKeys.has(promptKey)) {
-                initialPromptSubmittedRef.current = true;
-                onInitialPromptConsumed?.();
-                return;
-            }
-
-            initialPromptSubmittedRef.current = true;
-            submittedInitialPromptKeys.add(promptKey);
-            onInitialPromptConsumed?.();
-            const submission = typeof initialPrompt === 'string' ? { text: initialPrompt, files: [] } : initialPrompt;
-            void handleSubmit(submission).then(sent => {
-                if (sent === false && mode === 'global') setFailedInitialDraft(submission);
-            });
-        }
-    }, [chatStateId, initialPrompt, mode, onInitialPromptConsumed, status, handleSubmit]);
+        if (!initialPrompt || busy || lastInitialPrompt.current === initialPrompt || (initialPrompt.id && initialPrompt.id === lastInitialPrompt.current?.id)) return;
+        lastInitialPrompt.current = initialPrompt;
+        onInitialPromptConsumed?.();
+        // The welcome composer already checked before uploading files and creating a session.
+        void submitPrompt(initialPrompt, { confirmed: mode === 'global' }).then(sent => {
+            if (sent) return;
+            if (mode === 'global') setFailedInitialDraft(initialPrompt);
+            else setInput(current => current || initialPrompt.text);
+        });
+    }, [initialPrompt, mode, onInitialPromptConsumed, busy, submitPrompt]);
 
     const reportT = useTranslations('WorkDocuments');
     const scopeConnection = params.connectionId ?? currentConnection?.connection?.id;
+    const continueChat = async (text: string, target: { resumeMessageId: string } | { documentId: string }) => {
+        if (busy || submitInFlightRef.current) return;
+        submitInFlightRef.current = true;
+        try {
+            if (!(await confirmAi())) return;
+            pendingMessageId.current = crypto.randomUUID();
+            await sendMessage(
+                { id: pendingMessageId.current, role: 'user', parts: [{ type: 'text', text }] },
+                { body: { chatId: sessionId, connectionId: scopeConnection, database: resolvedActiveDatabase, ...target } },
+            );
+        } finally {
+            pendingMessageId.current = null;
+            submitInFlightRef.current = false;
+        }
+    };
     const composerScope = {
         connectionIds: scopeConnection ? [scopeConnection] : [],
         databasesByConnection: scopeConnection && resolvedActiveDatabase ? { [scopeConnection]: resolvedActiveDatabase } : {},
@@ -516,16 +517,7 @@ const ChatBotComp = ({
                                     void setReportRevision(revision ?? null);
                                     void setReportId(id);
                                 }}
-                                onContinue={async messageId => {
-                                    if (busy || !(await confirmAi()) || submitInFlightRef.current) return;
-                                    submitInFlightRef.current = true;
-                                    void sendMessage(
-                                        { text: reportT('ContinueUnfinished') },
-                                        { body: { chatId: sessionId, connectionId: scopeConnection, database: resolvedActiveDatabase, resumeMessageId: messageId } },
-                                    ).finally(() => {
-                                        submitInFlightRef.current = false;
-                                    });
-                                }}
+                                onContinue={messageId => void continueChat(reportT('ContinueUnfinished'), { resumeMessageId: messageId })}
                             />
                             {mode === 'global' && (
                                 <AgentMessageReports
@@ -542,7 +534,11 @@ const ChatBotComp = ({
                         </div>
                     ))}
 
-                    {error && <AssistantFallbackCard key="global-error" reason={aiMessage(error.message)} />}
+                    {needsSetup && !reportId ? (
+                        <AiSetupNotice canManage={canManage} consentRequired={consentRequired} />
+                    ) : error && !isAiSetupError(error) && !isAiConsentError(error) ? (
+                        <AssistantFallbackCard key="global-error" reason={error.message} />
+                    ) : null}
                     {showGlobalLoader && <DelayedLoader variant="inline" />}
                 </ConversationContent>
 
@@ -557,6 +553,7 @@ const ChatBotComp = ({
             >
                 <SheetContent className="w-full p-0 sm:max-w-3xl">
                     <SheetTitle className="sr-only">{reportT('Reports')}</SheetTitle>
+                    {reportId && needsSetup && <AiSetupNotice canManage={canManage} consentRequired={consentRequired} />}
                     {reportId && (
                         <WorkReport
                             ref={reportRef}
@@ -564,10 +561,7 @@ const ChatBotComp = ({
                             documentId={reportId}
                             busy={busy}
                             onEditingChange={setEditingReport}
-                            onContinue={async text =>
-                                (await confirmAi()) &&
-                                void sendMessage({ text }, { body: { chatId: sessionId, connectionId: scopeConnection, database: resolvedActiveDatabase, documentId: reportId } })
-                            }
+                            onContinue={text => void continueChat(text, { documentId: reportId })}
                         />
                     )}
                 </SheetContent>
@@ -578,7 +572,8 @@ const ChatBotComp = ({
                         text={input}
                         restoreDraft={failedInitialDraft}
                         onTextChange={setInput}
-                        onSubmit={submitPrompt}
+                        onBeforeSubmit={confirmAi}
+                        onSubmit={message => submitPrompt(message, { confirmed: true })}
                         onStop={() => void stop()}
                         scope={composerScope}
                         sourceNames={scopeConnection ? { [scopeConnection]: currentConnection?.connection?.name ?? scopeConnection } : {}}
@@ -592,14 +587,7 @@ const ChatBotComp = ({
                         </div>
                     </AgentComposer>
                 ) : (
-                    <PromptInput
-                        onSubmit={async message => {
-                            await handleSubmit(message);
-                        }}
-                        className="mt-1"
-                        globalDrop
-                        multiple
-                    >
+                    <PromptInput onSubmit={message => submitPrompt(message)} className="mt-1" globalDrop multiple>
                         <PromptInputBody>
                             <div className="flex flex-col gap-2 w-full">
                                 <div className="flex items-start gap-2 w-full">
@@ -614,7 +602,7 @@ const ChatBotComp = ({
                         </PromptInputBody>
 
                         <PromptInputFooter className="justify-end">
-                            <PromptInputSubmit status={status} disabled={!input || status === 'submitted' || status === 'streaming'} />
+                            <PromptInputSubmit status={busy ? status : 'ready'} onStop={() => void stop()} disabled={!busy && !input.trim()} />
                         </PromptInputFooter>
                     </PromptInput>
                 )}

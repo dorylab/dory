@@ -1,16 +1,29 @@
 {
+    "AiSetup": {
+        "Title": "Configura un modelo de IA",
+        "Description": "Añade un modelo en la configuración y establécelo como predeterminado para usar esta función.",
+        "ContactAdmin": "Pide al administrador de tu espacio de trabajo que configure un modelo de IA.",
+        "Action": "Ir a configuración",
+        "OwnModel": "Configurar mi propio modelo"
+    },
     "GuestAi": {
-        "title": "¿Usar la IA en la nube de Dory como invitado?",
-        "description": "Tus preguntas, SQL, esquemas de tablas y fragmentos de resultados pueden enviarse a la nube de Dory y a su proveedor de IA. Si aceptas, las funciones automáticas como los títulos SQL también podrán enviarlos. Puedes desactivarlo en el menú de invitado.",
+        "title": "¿Usar la IA en la nube de Dory?",
+        "description": "Tus preguntas, SQL, esquemas de tablas y fragmentos de resultados pueden enviarse a Dory y a su proveedor de IA. Esto incluye funciones automáticas como los títulos y resúmenes. Puedes desactivar el servicio en la configuración de tu perfil.",
         "trial": "La prueba incluye 500.000 tokens diarios entre entrada y salida. Se renueva a las 00:00 UTC.",
         "allow": "Permitir y continuar",
-        "cancel": "Cancelar",
+        "cancel": "Cerrar",
         "revoke": "Desactivar la IA en la nube de Dory",
         "revoked": "IA en la nube de Dory desactivada",
         "quota": "Alcanzaste el límite diario. Vuelve después de las 00:00 UTC o inicia sesión desde el menú de invitado.",
         "rate": "Demasiadas solicitudes de IA. Espera un momento y vuelve a intentarlo.",
         "large": "La solicitud es demasiado grande. Acorta la pregunta o selecciona menos datos.",
-        "unavailable": "La IA en la nube de Dory no está disponible. Comprueba tu conexión y vuelve a intentarlo."
+        "unavailable": "La IA en la nube de Dory no está disponible. Comprueba tu conexión y vuelve a intentarlo.",
+        "enable": "Activar la IA de Dory",
+        "off": "La IA en la nube de Dory está desactivada",
+        "setting": "IA en la nube de Dory",
+        "settingDescription": "Usa la IA de Dory en todos los espacios de trabajo de este dispositivo. Si la desactivas, podrás seguir usando tus propios modelos.",
+        "checkFailed": "No se pudo comprobar el estado del servicio de IA. Inténtalo de nuevo.",
+        "saveFailed": "No se pudo guardar tu preferencia de IA. Inténtalo de nuevo."
     },
     "AppDevelopment": {
         "contracts": "Contratos",
@@ -3524,7 +3537,7 @@
             "HistoricalTitle": "Respuesta anterior incompleta; hay una respuesta posterior",
             "HistoricalDescription": "Este es el registro de una respuesta anterior incompleta. Las respuestas posteriores aparecen debajo.",
             "Title": "Error de respuesta",
-            "Description": "Trabajo no devolvió contenido utilizable. Inténtalo de nuevo más tarde o ajusta tu prompt.",
+            "Description": "La IA no respondió. Inténtalo de nuevo o reformula la pregunta.",
             "MissingAiEnvTitle": "Falta la configuración de IA",
             "MissingAiEnvDescription": "Define DORY_AI_API_KEY y DORY_AI_URL para habilitar las funciones de IA.",
             "ReportNotSavedTitle": "Informe sin guardar",
@@ -3763,17 +3776,29 @@
             "Current": "Actual"
         },
         "Settings": {
+            "OpenAsPage": "Abrir como página",
+            "WorkspaceId": "ID del espacio de trabajo",
+            "Shortcuts": {
+                "ToggleSidebar": "Mostrar u ocultar la barra lateral"
+            },
             "NoMatches": "No hay ajustes que coincidan",
             "AccessDenied": "No tienes permiso para acceder a este ajuste.",
             "Title": "Configuración",
             "Description": "Configuración de la aplicación",
             "SearchPlaceholder": "Buscar ajustes",
             "Groups": {
-                "App": "App",
+                "Personal": "Personal",
                 "Workspace": "Espacio de trabajo",
-                "About": "Acerca de"
+                "Developer": "Desarrollador",
+                "Dory": "Dory"
             },
             "Categories": {
+                "Profile": {
+                    "Label": "Perfil"
+                },
+                "Shortcuts": {
+                    "Label": "Atajos de teclado"
+                },
                 "members": {
                     "Label": "Miembros"
                 },
@@ -3781,12 +3806,12 @@
                     "Label": "Roles"
                 },
                 "Organization": {
-                    "Label": "Datos del equipo",
+                    "Label": "General",
                     "Title": "Equipo",
                     "Description": "Administra este espacio de trabajo sin salir de tu flujo actual."
                 },
                 "Ai": {
-                    "Label": "IA",
+                    "Label": "Proveedores de IA",
                     "Title": "Configuración de IA",
                     "Description": "Configura los modelos disponibles para este equipo."
                 },
@@ -3796,7 +3821,7 @@
                     "Description": "Gestiona los resultados de consulta retenidos y los artifacts locales."
                 },
                 "Billing": {
-                    "Label": "Planes y suscripciones",
+                    "Label": "Facturación",
                     "Title": "Planes y suscripciones",
                     "Description": "Revisa el plan actual y las opciones de facturación."
                 },
@@ -3813,7 +3838,7 @@
                     "Tag": "SQL"
                 },
                 "Data": {
-                    "Label": "Datos",
+                    "Label": "Datos y resultados",
                     "Title": "Gestión de datos",
                     "Description": "Exporta e importa los datos del espacio de trabajo."
                 },
@@ -3823,7 +3848,7 @@
                     "Description": "Versión, licencias y créditos."
                 },
                 "AgentAccess": {
-                    "Label": "MCP",
+                    "Label": "Servidor MCP",
                     "Title": "MCP",
                     "Description": "Expón un endpoint MCP local para Codex, Claude Code y otros agentes."
                 },

@@ -10,6 +10,7 @@ import { Input } from '@/registry/new-york-v4/ui/input';
 import { Switch } from '@/registry/new-york-v4/ui/switch';
 import { RadioGroup, RadioGroupItem } from '@/registry/new-york-v4/ui/radio-group';
 import { workRequest } from '@/lib/work-documents/client';
+import { invalidateAiAvailability } from '@/lib/client/ai-availability';
 import { GUEST_WORK_CONFIG_ID, type WorkProviderCatalog } from '@/lib/work-documents/model-selection';
 
 const url = '/api/organization/ai-providers/work-models';
@@ -67,10 +68,7 @@ function WorkModelEditor({ provider, organization, close }: { provider: WorkProv
                     : [rows.find(row => row.key === defaultKey)!, ...rows.filter(row => row.key !== defaultKey)].map(({ id, label }) => ({ id: id.trim(), label: label.trim() })),
             }),
         onSuccess: async () => {
-            await Promise.all([
-                client.invalidateQueries({ queryKey: ['organization-ai-providers', organization] }),
-                client.invalidateQueries({ queryKey: ['work-models', organization] }),
-            ]);
+            await Promise.all([client.invalidateQueries({ queryKey: ['organization-ai-providers', organization] }), invalidateAiAvailability(client, organization)]);
             close();
         },
     });

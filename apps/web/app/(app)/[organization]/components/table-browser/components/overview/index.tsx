@@ -1,6 +1,9 @@
 'use client';
 
+import { AiSetupNotice } from '@/components/ai-setup-notice';
 import { useGuestAi } from '@/components/guest-ai';
+import { aiErrorMessage, isAiConsentError, isAiSetupError } from '@/lib/ai/errors';
+import { useAiAvailability, useAutomaticAi } from '@/lib/client/ai-availability';
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAtomValue } from 'jotai';
@@ -198,9 +201,14 @@ export function TableOverview({ databaseName, tableName }: TableOverviewProps) {
     );
 
     const guestAi = useGuestAi();
+    const automaticAi = useAutomaticAi('workspace-analysis');
+    const { confirm, needsSetup, handleError, canManage, consentRequired } = useAiAvailability('workspace-analysis');
+    const fallbackError = useTranslations('TableStats');
     const aiOverviewQuery = useQuery({
         queryKey: tableQueryKeys.aiOverview(connectionId, databaseName, tableName),
-        enabled: Boolean(guestAi.enabled && connectionId && databaseName && tableName && !aiBlocked && columns.length),
+        meta: { silentError: true },
+        retry: (failures, error) => !isAiSetupError(error) && !isAiConsentError(error) && failures < 3,
+        enabled: Boolean(automaticAi && connectionId && databaseName && tableName && !aiBlocked && columns.length),
         staleTime: 1000 * 60 * 10,
         gcTime: 1000 * 60 * 30,
         refetchOnWindowFocus: false,
@@ -230,7 +238,10 @@ export function TableOverview({ databaseName, tableName }: TableOverviewProps) {
     });
 
     const aiOverview = aiOverviewQuery.data ?? (!aiBlocked ? fallbackOverview : null);
-    const aiError = aiOverviewQuery.error ? guestAi.message((aiOverviewQuery.error as Error).message) : null;
+    const aiError =
+        aiOverviewQuery.error && !isAiSetupError(aiOverviewQuery.error) && !isAiConsentError(aiOverviewQuery.error)
+            ? guestAi.message(aiErrorMessage(aiOverviewQuery.error)) || fallbackError('Insights failed')
+            : null;
     const aiLoading = aiOverviewQuery.isFetching;
     const aiUpdatedAt = aiOverviewQuery.dataUpdatedAt ? new Date(aiOverviewQuery.dataUpdatedAt) : null;
 
@@ -252,13 +263,16 @@ export function TableOverview({ databaseName, tableName }: TableOverviewProps) {
                     blocked={aiBlocked}
                     updatedAt={aiUpdatedAt}
                     onRefresh={async () => {
-                        if (!aiBlocked && (await guestAi.confirm())) {
-                            void aiOverviewQuery.refetch();
+                        if (!aiBlocked && (await confirm())) {
+                            const result = await aiOverviewQuery.refetch({ cancelRefetch: false });
+                            if (result.error) handleError(result.error);
                         }
                     }}
                 />
 
-                {aiError ? (
+                {needsSetup ? (
+                    <AiSetupNotice canManage={canManage} consentRequired={consentRequired} />
+                ) : aiError ? (
                     <Alert variant="destructive">
                         <AlertDescription>{aiError}</AlertDescription>
                     </Alert>

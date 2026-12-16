@@ -7,7 +7,8 @@ import { isAiQuotaExceededError } from '@/lib/ai/usage-quota';
 import { resolveAiLanguageModel } from '@/lib/ai/execution/resolver';
 import { compileSystemPrompt } from '@/lib/ai/model/compile-system';
 import { cleanJson } from '@/lib/ai/core/clean-json';
-export { isMissingAiEnvError } from '@/lib/ai/errors';
+import { isAiSetupError } from '@/lib/ai/errors';
+export { isAiSetupError };
 
 export async function runLLMJson<T extends z.ZodTypeAny>(args: {
     prompt: string;
@@ -61,7 +62,7 @@ export async function runLLMJson<T extends z.ZodTypeAny>(args: {
             const parsed = schema.parse(parseJsonFromModelText(text));
             return parsed as z.infer<T>;
         } catch (e) {
-            if (isAiQuotaExceededError(e) || (e instanceof Error && e.message.startsWith('AI_GUEST_'))) {
+            if (isAiSetupError(e) || isAiQuotaExceededError(e) || (e instanceof Error && e.message.startsWith('AI_GUEST_'))) {
                 throw e;
             }
             lastErr = e;

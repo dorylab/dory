@@ -362,7 +362,7 @@ export function ResultOverviewPanel(props: {
         setCopilotPanelOpen(true);
         setCopilotPanelTab('ask');
         setCopilotPromptRequest({
-            id: `${action.id}-${Date.now()}`,
+            id: crypto.randomUUID(),
             prompt: action.prompt,
         });
     };

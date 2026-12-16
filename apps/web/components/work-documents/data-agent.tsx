@@ -15,12 +15,15 @@ import { ListTree, Sparkles } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { parseAsArrayOf, parseAsInteger, parseAsJson, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs';
 
-import { getChatCompletion } from '@/lib/ai/chat-response-state';
+import { discardRejectedChatTurn, getChatCompletion } from '@/lib/ai/chat-response-state';
+import { aiErrorMessage, isAiConsentError, isAiSetupError } from '@/lib/ai/errors';
+import { useAiAvailability, useAutomaticAi } from '@/lib/client/ai-availability';
+import { AiSetupNotice } from '@/components/ai-setup-notice';
 import type { ChatSubmission } from '@/lib/chat-context/types';
 import { authClient } from '@/lib/auth-client';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { WorkModelSelector } from './work-model-selector';
-import { WORK_MODEL_UNAVAILABLE, workSelectionFields, workSelectionKey, type WorkModelCatalog } from '@/lib/work-documents/model-selection';
+import { GUEST_WORK_CONFIG_ID, workSelectionFields, workSelectionKey, type WorkModelCatalog } from '@/lib/work-documents/model-selection';
 import { workRequest } from '@/lib/work-documents/client';
 import { databaseSelectionsSchema } from '@/lib/work-documents/schema';
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation';
@@ -50,6 +53,12 @@ type AgentSession = ChatSessionItem & {
 };
 type Options = { connections: AgentConnection[]; models: AgentKnowledge[]; sessions: AgentSession[]; works?: AgentWorkSummary[] };
 const emptyConnections: AgentConnection[] = [];
+
+function workModelSource(configId?: string | null) {
+    if (!configId) return undefined;
+    if (configId === GUEST_WORK_CONFIG_ID) return 'guest';
+    return configId.startsWith('system/') ? 'hosted' : 'local';
+}
 
 function sessionScope(session?: AgentSession): AnalysisScope {
     const scope = session?.scope ?? { connectionIds: session?.connectionId ? [session.connectionId] : [] };
@@ -131,16 +140,18 @@ export function DataAgent() {
     const client = useQueryClient();
     const lastTitleRetry = useRef<string | null>(null);
     const { mutate: retryTitle } = useMutation({
+        meta: { silentError: true },
         mutationFn: (id: string) => workRequest(`/api/chat/session/${encodeURIComponent(id)}`, { retryWorkTitle: true }),
         onSuccess: () => client.invalidateQueries({ queryKey: ['data-agent', organization] }),
     });
     const titleSource = history.data?.detail.session.metadata?.workTitleSource;
+    const automaticTitle = useAutomaticAi('work', workModelSource(session?.workModelConfigId));
     useEffect(() => {
-        if (session && !session.title && titleSource === 'failed' && lastTitleRetry.current !== chatId) {
+        if (automaticTitle && session && !session.title && titleSource === 'failed' && lastTitleRetry.current !== chatId) {
             lastTitleRetry.current = chatId;
             retryTitle(chatId);
         }
-    }, [chatId, session, titleSource, retryTitle]);
+    }, [automaticTitle, chatId, session, titleSource, retryTitle]);
     const reports = useQuery({
         queryKey: ['work-documents', organization, chatId],
         queryFn: () => workRequest<{ documents: WorkDocumentSummary[] }>(`/api/work-documents?chatId=${encodeURIComponent(chatId)}`),
@@ -485,11 +496,14 @@ function AgentConversation({
     }
     const modelId = selectedKey(savedModelId !== undefined ? savedModelId : chosenModel !== undefined ? chosenModel : preferredModel);
     const effectiveModel = modelId ?? catalog.data?.defaultModelKey;
-    const unavailable = Boolean(
-        effectiveModel &&
-        catalog.isSuccess &&
-        !modelOptions.some(option => workSelectionKey(option.id, option.modelId) === effectiveModel && !option.unavailable && option.supportsTools !== false),
-    );
+    const usableModels = modelOptions.filter(option => !option.unavailable && option.supportsTools !== false);
+    const activeModel = usableModels.find(option => workSelectionKey(option.id, option.modelId) === effectiveModel);
+    const missingDefault = !effectiveModel && catalog.data?.defaultModelKey === null && !catalog.data.defaultModelLabel && usableModels.length > 0;
+    const unavailable = catalog.isSuccess && (missingDefault || Boolean(effectiveModel && !activeModel));
+    const canSwitch = usableModels.some(option => option !== activeModel) || Boolean(modelId && !catalog.data?.defaultModelKey && catalog.data?.defaultModelLabel);
+    const { confirm, needsSetup, handleError, clearSetup, canManage, consentRequired } = useAiAvailability('work');
+    const source = workModelSource(modelId ? activeModel?.id : null);
+    const confirmModel = useCallback(() => confirm({ source }), [confirm, source]);
     const saveModel = useMutation({
         mutationFn: async (configId: string | null) => {
             if (savedModelId !== undefined || sessionCreated.current) await workRequest(`/api/chat/session/${encodeURIComponent(chatId)}`, workSelectionFields(configId));
@@ -505,9 +519,10 @@ function AgentConversation({
         },
         onSuccess: configId => {
             clearError();
+            clearSetup();
             setChosenModel(configId);
-            client.setQueryData<Options>(
-                ['data-agent', organization],
+            client.setQueriesData<Options>(
+                { queryKey: ['data-agent', organization] },
                 data =>
                     data && {
                         ...data,
@@ -554,13 +569,10 @@ function AgentConversation({
     useEffect(() => {
         onBusy(busy);
     }, [busy, onBusy]);
-    const { confirm: confirmAi, message: aiMessage } = useGuestAi();
-    const submit = useCallback(
+    const { message: aiMessage } = useGuestAi();
+    const submitConfirmed = useCallback(
         async (message: ChatSubmission, resumeMessageId?: string) => {
             if (busy || blocked || !ready || sendLock.current) return false;
-            const config = workSelectionFields(effectiveModel ?? null).workModelConfigId;
-            if ((!config || config.startsWith('system/')) && !(await confirmAi())) return false;
-            if (sendLock.current) return false;
             sendLock.current = true;
             onBusy(true);
             try {
@@ -598,9 +610,12 @@ function AgentConversation({
                     })
                     .finally(() => {
                         const failure = chats.get(chatId)?.error;
-                        if (failure?.message.includes(WORK_MODEL_UNAVAILABLE)) {
-                            setMessages(previous => previous.filter(item => item.id !== messageId));
-                            void client.invalidateQueries({ queryKey: ['work-models', organization] });
+                        const consentError = isAiConsentError(failure);
+                        if (failure && (consentError || isAiSetupError(failure))) {
+                            // A retired selection does not imply that the workspace has no default model.
+                            if ((consentError || !canSwitch) && handleError(failure)) clearError();
+                            setMessages(previous => discardRejectedChatTurn(previous, messageId));
+                            if (!consentError) void client.invalidateQueries({ queryKey: ['work-models', organization] });
                         }
                         if (!failure && !rejected) sessionCreated.current = true;
                         acceptSubmission.current?.(!failure && !rejected);
@@ -616,8 +631,9 @@ function AgentConversation({
             }
         },
         [
-            confirmAi,
-            effectiveModel,
+            canSwitch,
+            clearError,
+            handleError,
             busy,
             blocked,
             ready,
@@ -638,6 +654,13 @@ function AgentConversation({
             setMessages,
         ],
     );
+    const submit = useCallback(
+        async (message: ChatSubmission, resumeMessageId?: string) => {
+            if (busy || blocked || !ready || sendLock.current || !(await confirmModel())) return false;
+            return submitConfirmed(message, resumeMessageId);
+        },
+        [busy, blocked, ready, confirmModel, submitConfirmed],
+    );
     useEffect(() => {
         if (prompt && prompt.id !== lastPrompt.current && !busy && !blocked && ready) {
             lastPrompt.current = prompt.id ?? null;
@@ -645,6 +668,7 @@ function AgentConversation({
         }
     }, [prompt, busy, blocked, ready, submit]);
     const displayError = error ?? saveModel.error ?? catalog.error;
+    const modelProblem = unavailable || needsSetup || isAiSetupError(displayError);
     const runIds = [
         ...new Set(
             messages.flatMap(message => {
@@ -715,9 +739,11 @@ function AgentConversation({
                 </Conversation>
             )}
             <div key="composer" className={`mx-auto w-full shrink-0 ${empty ? 'max-w-2xl' : 'mt-4 max-w-5xl'}`}>
-                {displayError ? (
-                    <p role="alert" className="mb-3 text-sm text-destructive">
-                        {displayError.message.includes(WORK_MODEL_UNAVAILABLE) ? t('ModelUnavailable') : aiMessage(displayError.message)}
+                {consentRequired || (modelProblem && !canSwitch) ? (
+                    <AiSetupNotice canManage={canManage} consentRequired={consentRequired} />
+                ) : modelProblem || displayError ? (
+                    <p role="alert" className="mb-3 text-sm text-destructive [overflow-wrap:anywhere]">
+                        {modelProblem ? t('ModelUnavailable') : aiMessage(aiErrorMessage(displayError)) || chatT('Errors.SendFailed')}
                     </p>
                 ) : null}
                 <div className="mb-2 flex flex-wrap items-center gap-1">{scopePicker}</div>
@@ -725,7 +751,8 @@ function AgentConversation({
                     restoreDraft={handoffDraft}
                     text={text}
                     onTextChange={setText}
-                    onSubmit={submit}
+                    onBeforeSubmit={confirmModel}
+                    onSubmit={submitConfirmed}
                     onStop={() => void stop()}
                     scope={scope}
                     sourceNames={sourceNames}

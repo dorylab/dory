@@ -30,6 +30,7 @@ import { ResourceMentionEditor } from './resource-mention-editor';
 export function AgentComposer({
     text,
     onTextChange,
+    onBeforeSubmit,
     onSubmit,
     onStop,
     scope,
@@ -45,6 +46,7 @@ export function AgentComposer({
 }: {
     text: string;
     onTextChange: (text: string) => void;
+    onBeforeSubmit: () => Promise<boolean>;
     onSubmit: (message: ChatSubmission) => Promise<boolean | void> | boolean | void;
     onStop?: () => void;
     scope: AnalysisScope;
@@ -191,6 +193,7 @@ export function AgentComposer({
             outputIntent: report ? ('report' as const) : ('answer' as const),
         };
         try {
+            if (!(await onBeforeSubmit())) return;
             const uploaded = [...files];
             for (let index = 0; index < uploaded.length; index++) {
                 const previous = uploaded[index];

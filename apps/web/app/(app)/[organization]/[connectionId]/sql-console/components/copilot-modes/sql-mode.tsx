@@ -200,7 +200,7 @@ export function SqlMode({
     const connectionId = source?.connectionId ?? routeConnectionId ?? currentConnection?.connection?.id ?? null;
     const currentRouteConnection = source ? source.connection?.connection : currentConnection?.connection?.id === connectionId ? currentConnection.connection : null;
     const limitDialect: SelectLimitDialect = currentRouteConnection?.type === 'sqlserver' ? 'sqlserver' : currentRouteConnection?.type === 'oracle' ? 'oracle' : 'default';
-    const generateSqlFromPrompt = useSqlInlineAskAI();
+    const { generateSqlFromPrompt, needsSetup, canManage, consentRequired, clearSetup } = useSqlInlineAskAI();
     const editorResultLayoutScopeKey = useMemo(
         () =>
             buildEditorResultLayoutScopeKey({
@@ -344,13 +344,14 @@ export function SqlMode({
     }, [requestSave, workspaceActive]);
 
     const handleOpenInlineAsk = useCallback(() => {
+        clearSetup();
         updateInlineAskState({
             mode: 'ask-ai',
             promptDraft: '',
             clarification: undefined,
             errorMessage: null,
         });
-    }, [updateInlineAskState]);
+    }, [clearSetup, updateInlineAskState]);
 
     useEffect(() => {
         const handler = (event: KeyboardEvent) => {
@@ -425,6 +426,10 @@ export function SqlMode({
                 errorMessage: t('InlineAsk.Errors.GenerateFailed'),
             });
 
+            if (!generated) {
+                updateInlineAskState({ isGenerating: false });
+                return;
+            }
             if (generated.needsClarification) {
                 updateInlineAskState({ isGenerating: false, clarification: generated.explanation });
                 return;
@@ -575,6 +580,7 @@ export function SqlMode({
                             inlineAskPromptDraft: inlineAskState.promptDraft,
                             inlineAskGenerating: inlineAskState.isGenerating,
                             inlineAskErrorMessage: inlineAskState.errorMessage,
+                            inlineAskSetup: needsSetup ? { canManage, consentRequired } : undefined,
                             inlineAskClarification: inlineAskState.clarification,
                             onInlineAskPromptChange: value => {
                                 updateInlineAskState({

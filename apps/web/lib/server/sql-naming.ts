@@ -1,3 +1,4 @@
+import { isAiSetupError } from '@/lib/ai/errors';
 import { randomUUID } from 'node:crypto';
 import type { ActionContext } from '@dory/actions';
 import type { SqlNamingTarget } from '@dory/database/postgres/impl/sql-naming';
@@ -30,8 +31,8 @@ export async function generateSqlName(ctx: NamingContext, input: { sql: string; 
         });
         const title = cleanSqlName(result.text);
         return { title: title || fallback, source: title ? ('ai' as const) : ('rule' as const) };
-    } catch {
-        return { title: fallback, source: 'rule' as const };
+    } catch (error) {
+        return { title: fallback, source: 'rule' as const, missingModel: isAiSetupError(error) };
     }
 }
 

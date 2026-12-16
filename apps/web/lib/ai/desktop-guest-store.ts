@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { decrypt, encrypt } from '@dory/shared/utils/crypto';
@@ -8,6 +8,8 @@ import { getCloudApiBaseUrl } from '@/lib/cloud/url';
 const credential = z.object({ token: z.string().min(1), expiresAt: z.string().datetime() });
 const stateSchema = z.object({
     installation: z.string().uuid(),
+    decisions: z.record(z.string(), z.enum(['allowed', 'declined'])).default({}),
+    // The current session binding and any trial credential are cleared on sign-out.
     consent: z
         .object({
             id: z.string().uuid(),
@@ -18,6 +20,7 @@ const stateSchema = z.object({
         .optional(),
 });
 type State = z.infer<typeof stateSchema>;
+export type DesktopAiConsent = 'pending' | 'allowed' | 'declined';
 type Credential = z.infer<typeof credential>;
 type ActiveConsent = { id: string; controller: AbortController; pending?: Promise<Credential> };
 const globalStore = globalThis as typeof globalThis & { doryGuestAi?: Map<string, ActiveConsent> };
@@ -27,9 +30,18 @@ function file(snapshot: string) {
     return path.join(path.dirname(snapshot), 'guest-ai.json');
 }
 
+function decisionKey(userId: string, origin: string) {
+    return createHash('sha256')
+        .update(JSON.stringify([userId, origin]))
+        .digest('hex');
+}
+
 function read(snapshot: string): State | null {
     try {
-        return stateSchema.parse(JSON.parse(fs.readFileSync(file(snapshot), 'utf8')));
+        const state = stateSchema.parse(JSON.parse(fs.readFileSync(file(snapshot), 'utf8')));
+        // Older versions kept an approval only for the current guest.
+        if (state.consent) state.decisions[decisionKey(state.consent.userId, state.consent.origin)] ??= 'allowed';
+        return state;
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
         // A corrupt approval must neither authorize a request nor break local sign-in.
@@ -45,19 +57,14 @@ function write(snapshot: string, state: State) {
     fs.renameSync(tmp, file(snapshot));
 }
 
-export function hasGuestConsent(snapshot: string, userId: string, base: string) {
-    const consent = read(snapshot)?.consent;
-    return !!consent && consent.userId === userId && consent.origin === new URL(base).origin;
+export function readDesktopAiConsent(snapshot: string, userId: string, base: string): DesktopAiConsent {
+    return read(snapshot)?.decisions[decisionKey(userId, new URL(base).origin)] ?? 'pending';
 }
 
-// Revoke locally first, even if the cloud is unreachable. An unreachable token expires server-side.
-export function revokeGuestConsent(snapshot: string, exceptUserId?: string) {
-    const state = read(snapshot);
-    const consent = state?.consent;
-    if (!state || !consent || consent.userId === exceptUserId) return;
+// Keep the decision independent of the short-lived credential and in-flight requests.
+function endSession(snapshot: string, state: State, consent: NonNullable<State['consent']>) {
     active.get(snapshot)?.controller.abort();
     active.delete(snapshot);
-    write(snapshot, { installation: state.installation });
     const base = getCloudApiBaseUrl();
     if (consent.encrypted && base && consent.origin === new URL(base).origin) {
         void decrypt(consent.encrypted)
@@ -74,11 +81,25 @@ export function revokeGuestConsent(snapshot: string, exceptUserId?: string) {
     }
 }
 
-export function grantGuestConsent(snapshot: string, userId: string, base: string) {
-    if (hasGuestConsent(snapshot, userId, base)) return;
-    revokeGuestConsent(snapshot);
-    const installation = read(snapshot)?.installation ?? randomUUID();
-    write(snapshot, { installation, consent: { id: randomUUID(), userId, origin: new URL(base).origin } });
+export function clearDesktopAiSession(snapshot: string, exceptUserId?: string) {
+    const state = read(snapshot);
+    const consent = state?.consent;
+    if (!state || !consent || consent.userId === exceptUserId) return;
+    delete state.consent;
+    write(snapshot, state);
+    endSession(snapshot, state, consent);
+}
+
+export function setDesktopAiConsent(snapshot: string, userId: string, base: string, allowed: boolean) {
+    const state: State = read(snapshot) ?? { installation: randomUUID(), decisions: {} };
+    const origin = new URL(base).origin;
+    const previous = state.consent;
+    const same = previous?.userId === userId && previous.origin === origin;
+    state.decisions[decisionKey(userId, origin)] = allowed ? 'allowed' : 'declined';
+    if (allowed && !same) state.consent = { id: randomUUID(), userId, origin };
+    if (!allowed && same) delete state.consent;
+    write(snapshot, state);
+    if (previous && previous !== state.consent) endSession(snapshot, state, previous);
 }
 
 async function issue(snapshot: string, base: string, state: State, signal: AbortSignal) {
@@ -106,24 +127,43 @@ async function issue(snapshot: string, base: string, state: State, signal: Abort
     }
     if (!response.ok) throw new Error(response.status === 429 ? 'AI_GUEST_RATE_LIMITED' : 'AI_GUEST_UNAVAILABLE');
     const value = credential.parse(await response.json());
-    consent.encrypted = await encrypt(JSON.stringify(value));
+    const encrypted = await encrypt(JSON.stringify(value));
     signal.throwIfAborted();
-    if (read(snapshot)?.consent?.id !== consent.id) throw new Error('AI_GUEST_CONSENT_REQUIRED');
-    write(snapshot, state);
+    const latest = read(snapshot);
+    if (latest?.consent?.id !== consent.id) throw new Error('AI_GUEST_CONSENT_REQUIRED');
+    latest.consent.encrypted = encrypted;
+    write(snapshot, latest);
     return value;
 }
 
-export function guestAuthorization(snapshot: string, userId: string, base: string, sessionCookie?: string) {
+function activeConsent(snapshot: string, userId: string, base: string) {
     const state = read(snapshot);
-    const consent = state?.consent;
-    if (!state || !consent || consent.userId !== userId || consent.origin !== new URL(base).origin) throw new Error('AI_GUEST_CONSENT_REQUIRED');
+    const origin = new URL(base).origin;
+    if (!state || state.decisions[decisionKey(userId, origin)] !== 'allowed') throw new Error('AI_GUEST_CONSENT_REQUIRED');
+    // Returning to an approved account creates a fresh binding, never reusing another session's token.
+    if (state.consent?.userId !== userId || state.consent.origin !== origin) {
+        const previous = state.consent;
+        state.consent = { id: randomUUID(), userId, origin };
+        write(snapshot, state);
+        if (previous) endSession(snapshot, state, previous);
+    }
+    const consent = state.consent;
     let entry = active.get(snapshot);
     if (entry?.id !== consent.id) {
         entry?.controller.abort();
         entry = { id: consent.id, controller: new AbortController() };
         active.set(snapshot, entry);
     }
-    const current = entry;
+    return entry;
+}
+
+export function desktopAiConsentSignal(snapshot: string, userId: string, base: string) {
+    return activeConsent(snapshot, userId, base).controller.signal;
+}
+
+export function guestAuthorization(snapshot: string, userId: string, base: string, sessionCookie?: string) {
+    const current = activeConsent(snapshot, userId, base);
+    const origin = new URL(base).origin;
     const signal = current.controller.signal;
     async function headers() {
         signal.throwIfAborted();
@@ -147,7 +187,7 @@ export function guestAuthorization(snapshot: string, userId: string, base: strin
     return {
         signal,
         async post(target: URL, body: string, caller?: AbortSignal) {
-            if (target.origin !== consent.origin || !['/api/ai/model/generate', '/api/ai/model/stream', '/api/ai/stream', '/api/ai/workspace-analysis'].includes(target.pathname))
+            if (target.origin !== origin || !['/api/ai/model/generate', '/api/ai/model/stream', '/api/ai/stream', '/api/ai/workspace-analysis'].includes(target.pathname))
                 throw new Error('AI_GUEST_AUTH_REQUIRED');
             const combined = caller ? AbortSignal.any([signal, caller]) : signal;
             combined.throwIfAborted();

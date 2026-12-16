@@ -1,4 +1,3 @@
-import type { GuestAuthorization } from './desktop-guest-store';
 import { createGuestModel } from './guest-model';
 import type { GuestTrial } from './guest-trial';
 import 'server-only';
@@ -11,8 +10,8 @@ import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { isAnonymousUser } from '@/lib/auth/anonymous-user';
 import { getSessionFromRequest } from '@/lib/auth/session';
-import { buildCloudForwardHeaders } from './execution/cloud-route-proxy';
-import { requireLocalAiModel, resolveAiExecution } from '@/lib/ai/execution/resolver';
+import { buildCloudForwardHeaders, cloudRequestSignal } from './execution/cloud-route-proxy';
+import { requireLocalAiModel, resolveAiExecution, type AiExecution } from '@/lib/ai/execution/resolver';
 import { generateText } from './gateway';
 import { compileSystemPrompt } from './model/compile-system';
 import { getProviderModelPresets, resolveModelName } from './model/presets';
@@ -77,7 +76,7 @@ export async function generateGuestWorkspaceAnalysis(input: Analysis, trial: Gue
     return result.text;
 }
 
-async function requestHostedAnalysis(options: Options, base: string | null, guestAuth?: GuestAuthorization) {
+async function requestHostedAnalysis(options: Options, { cloudApiBaseUrl: base, guestAuth, consentSignal }: AiExecution) {
     const { req, userId } = options;
     const session = req && (await getSessionFromRequest(req));
     if (!req || !userId || session?.user.id !== userId || (isAnonymousUser(session.user) && !guestAuth)) {
@@ -96,7 +95,7 @@ async function requestHostedAnalysis(options: Options, base: string | null, gues
                   method: 'POST',
                   headers,
                   body,
-                  signal: req.signal,
+                  signal: cloudRequestSignal(consentSignal, req.signal),
                   cache: 'no-store',
                   redirect: 'error',
               })
@@ -124,7 +123,7 @@ async function requestHostedAnalysis(options: Options, base: string | null, gues
 export async function generateWorkspaceAnalysisText(options: Options) {
     const { organizationId, userId, req, feature, requestedModel, defaultModelName, promptVersion, algoVersion } = options;
     const execution = await resolveAiExecution({ purpose: 'workspace-analysis', role: roleFor(feature), req, organizationId, requestedModel, defaultModelName });
-    if (execution.transport === 'cloud') return requestHostedAnalysis(options, execution.cloudApiBaseUrl, execution.guestAuth);
+    if (execution.transport === 'cloud') return requestHostedAnalysis(options, execution);
 
     const call = { ...generationOptions(options, execution.preset), model: requireLocalAiModel(execution), abortSignal: req?.signal };
     if (getRuntimeForServer() === 'desktop') return (await generateProviderText(call)).text;

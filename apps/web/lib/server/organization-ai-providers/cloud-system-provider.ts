@@ -94,8 +94,8 @@ function readCloudSystemProvider(payload: unknown): AiProviderSummary | null {
     return null;
 }
 
-async function fetchCloudSystemProvider(pathname: string): Promise<AiProviderSummary | null> {
-    const cloudResponse = await fetchDesktopCloud(pathname);
+async function fetchCloudSystemProvider(pathname: string, signal?: AbortSignal): Promise<AiProviderSummary | null> {
+    const cloudResponse = await fetchDesktopCloud(pathname, { signal });
     if (cloudResponse.state !== 'available' || !cloudResponse.response.ok) {
         return null;
     }
@@ -104,8 +104,10 @@ async function fetchCloudSystemProvider(pathname: string): Promise<AiProviderSum
     return readCloudSystemProvider(payload);
 }
 
-export async function resolveDesktopCloudGlobalAiProvider(): Promise<AiProviderSummary | null> {
-    return (await fetchCloudSystemProvider(CLOUD_SYSTEM_PROVIDER_STATUS_PATH)) ?? (await fetchCloudSystemProvider(CLOUD_AI_PROVIDERS_PATH));
+export async function resolveDesktopCloudGlobalAiProvider(signal?: AbortSignal): Promise<AiProviderSummary | null> {
+    const status = await fetchCloudSystemProvider(CLOUD_SYSTEM_PROVIDER_STATUS_PATH, signal);
+    if (status || signal?.aborted) return status;
+    return fetchCloudSystemProvider(CLOUD_AI_PROVIDERS_PATH, signal);
 }
 
 export async function resolveGlobalAiProviderForRequest(): Promise<AiProviderSummary | null> {

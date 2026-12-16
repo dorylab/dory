@@ -1,4 +1,4 @@
-import { revokeGuestConsent } from '../ai/desktop-guest-store';
+import { clearDesktopAiSession } from '../ai/desktop-guest-store';
 import { proxyAuthRequest, shouldProxyAuthRequest } from './auth-proxy.desktop';
 import { getAuth } from '../auth';
 import { isLocalAnonymousDeleteRequest } from './anonymous-delete';
@@ -44,7 +44,7 @@ export async function handleDesktopAuthRequest(req: Request): Promise<Response |
         const guest = await getDesktopGuestSession(req.headers);
         if (guest || boundDesktopSnapshot(req.headers)) {
             const snapshot = getDesktopAuthSnapshotPath();
-            if (snapshot) revokeGuestConsent(snapshot);
+            if (snapshot) clearDesktopAiSession(snapshot);
         }
         if (guest) {
             if (isLocalAnonymousDeleteRequest(pathname)) return null;

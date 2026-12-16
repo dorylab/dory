@@ -18,11 +18,6 @@
     content: '';
 }
 
-:global(.dark) .wave {
-    filter: invert(1) hue-rotate(198deg) brightness(0.82);
-    opacity: 0.85;
-}
-
 .content {
     display: flex;
     flex-direction: column;
@@ -38,10 +33,6 @@
     margin-bottom: clamp(1.25rem, 6.75dvh, 3.375rem);
 }
 
-:global(.dark) .mark {
-    filter: brightness(1.5);
-}
-
 .content h1 {
     font-size: clamp(2rem, 4.2vw, 3rem);
     line-height: 1.16;
@@ -52,14 +43,6 @@
     margin-top: clamp(1.5rem, 4dvh, 2.5rem);
     height: 3.125rem;
     max-width: 100%;
-}
-
-:global(.dark) .start {
-    background-color: color-mix(in srgb, var(--primary) 82%, var(--background));
-}
-
-:global(.dark) .start:hover {
-    background-color: color-mix(in srgb, var(--primary) 74%, var(--background));
 }
 
 @media (max-height: 540px) {

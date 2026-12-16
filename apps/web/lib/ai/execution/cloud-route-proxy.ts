@@ -7,6 +7,13 @@ import { filterDesktopCloudCookies } from '@/lib/auth/desktop-auth-cookies';
 
 const FORWARDED_HEADERS = ['content-type', 'cookie', 'authorization', 'x-connection-id', 'accept-language', 'origin', 'referer', 'user-agent'];
 
+// A model can outlive its request (tool calls, retries, background titles).
+// Check the original approval again at send time and abort in-flight requests on revocation.
+export function cloudRequestSignal(consent?: AbortSignal, caller?: AbortSignal) {
+    if (consent?.aborted || (!consent && isDesktopRuntime())) throw new Error('AI_GUEST_CONSENT_REQUIRED');
+    return consent && caller ? AbortSignal.any([consent, caller]) : (consent ?? caller);
+}
+
 function rewriteCookieHeaderForUpstream(value: string): string {
     const parts = value
         .split(';')
@@ -67,6 +74,7 @@ export async function proxyCloudAiRoute(
     options?: {
         body?: unknown;
         guestAuth?: GuestAuthorization;
+        consentSignal?: AbortSignal;
     },
 ): Promise<Response | null> {
     if (!baseUrl) {
@@ -101,7 +109,7 @@ export async function proxyCloudAiRoute(
               method,
               headers: buildCloudForwardHeaders(req, baseUrl),
               redirect: 'error',
-              signal: req.signal,
+              signal: cloudRequestSignal(options?.consentSignal, req.signal),
               body,
           });
 

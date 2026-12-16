@@ -1,5 +1,8 @@
 'use client';
 import { useGuestAi } from '@/components/guest-ai';
+import { aiErrorMessage } from '@/lib/ai/errors';
+import { useAiAvailability } from '@/lib/client/ai-availability';
+import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReportUpdateContext, ReportUpdateItem } from '@dory/shared/types/report-updates';
 import { recoverTabUpdates } from '@/lib/work-documents/report-updates';
@@ -7,6 +10,8 @@ import { executeActionClient } from '@/lib/actions/client';
 
 export function useReportUpdateQueue(initial: ReportUpdateContext, workId: string, organizationId: string, readOnly: boolean) {
     const guestAi = useGuestAi();
+    const { confirm, needsSetup, handleError, canManage, consentRequired } = useAiAvailability();
+    const t = useTranslations('WorkDocuments');
     const key = `report-updates:${organizationId}:${initial.userId}:${initial.document.id}`;
     const [items, setItems] = useState(initial.items);
     const state = useRef(initial.items),
@@ -93,7 +98,7 @@ export function useReportUpdateQueue(initial: ReportUpdateContext, workId: strin
         setBusy(true);
         setError('');
         try {
-            if (!(await guestAi.confirm())) return;
+            if (!(await confirm())) return;
             await saveTabs();
             await flush();
             if (request.current?.revision !== revision.current) request.current = { revision: revision.current, id: crypto.randomUUID() };
@@ -114,11 +119,11 @@ export function useReportUpdateQueue(initial: ReportUpdateContext, workId: strin
             }
             return value;
         } catch (e) {
-            setError(guestAi.message(e instanceof Error ? e.message : String(e)));
+            if (!handleError(e)) setError(guestAi.message(aiErrorMessage(e)) || t('GenerateFailed'));
         } finally {
             lock.current = false;
             setBusy(false);
         }
     };
-    return { items, state, change, flush, submit, busy, error, setError };
+    return { items, state, change, flush, submit, busy, error, setError, needsSetup, canManage, consentRequired };
 }

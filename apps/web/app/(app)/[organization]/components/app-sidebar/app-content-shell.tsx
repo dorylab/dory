@@ -6,9 +6,9 @@ import { allowsConnectionPath } from '@/lib/apps/navigation';
 import { pageCapability, firstWorkspacePage } from '@/lib/organization/feature-navigation';
 import { hasCapability } from '@dory/shared/types/organization';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
-import { useCurrentOrganizationAccess } from '../organization-context';
+import { useCurrentOrganizationAccess, useOrganizationContentPath } from '../organization-context';
 import Link from 'next/link';
-import { useParams, usePathname } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { ReactNode, useEffect } from 'react';
 import { useAtom, useAtomValue } from 'jotai';
@@ -16,9 +16,10 @@ import { useAtom, useAtomValue } from 'jotai';
 import { cn } from '@dory/web-utils';
 import { databasesAtom, tablesAtom } from '@/shared/stores/app.store';
 import { connectionLoadingMessageAtom, connectionSwitchingAtom } from '../../connections/states';
+import { SettingsViewport } from '../../settings/settings-viewport';
 
-export function AppContentShell({ children }: { children: ReactNode }) {
-    const path = usePathname();
+export function AppContentShell({ children, settingsModal }: { children: ReactNode; settingsModal: ReactNode }) {
+    const path = useOrganizationContentPath();
     const access = useCurrentOrganizationAccess();
     const permissions = !access.isError ? access.data?.permissions : undefined;
     const labels = useTranslations('OrganizationSettings.Management.Features');
@@ -61,18 +62,20 @@ export function AppContentShell({ children }: { children: ReactNode }) {
 
     return (
         <div className={cn('relative flex min-h-0 min-w-0 flex-1 flex-col overflow-auto', routeConnectionId && 'md:border-l')}>
-            {allowed ? (
-                children
-            ) : permissions || access.isError ? (
-                <div className="m-auto space-y-3 p-6 text-center">
-                    <p>{labels('Unavailable')}</p>
-                    <Link className="text-sm underline" href={`/${params.organization}/${firstWorkspacePage(permissions)}`}>
-                        {labels('GoHome')}
-                    </Link>
-                </div>
-            ) : (
-                <DelayedLoader variant="inline" label={labels('Loading')} className="m-auto size-5" />
-            )}
+            <SettingsViewport modal={settingsModal}>
+                {allowed ? (
+                    children
+                ) : permissions || access.isError ? (
+                    <div className="m-auto space-y-3 p-6 text-center">
+                        <p>{labels('Unavailable')}</p>
+                        <Link className="text-sm underline" href={`/${params.organization}/${firstWorkspacePage(permissions)}`}>
+                            {labels('GoHome')}
+                        </Link>
+                    </div>
+                ) : (
+                    <DelayedLoader variant="inline" label={labels('Loading')} className="m-auto size-5" />
+                )}
+            </SettingsViewport>
             {connectionSwitching && !isPluginConnection(targetConnectionId) ? (
                 <div className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-background/95 text-foreground">
                     <DelayedLoader variant="inline" className="h-6 w-6 text-primary" />

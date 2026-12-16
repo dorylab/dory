@@ -3,11 +3,25 @@ import test from 'node:test';
 import { createAgentUIStreamResponse, ToolLoopAgent, type UIMessage } from 'ai';
 import { MockLanguageModelV4, simulateReadableStream } from 'ai/test';
 
-import { buildChatCompletionMetadata, buildChatResponseMetadata, getAssistantResponseError, getReportSaveError, hasLaterAssistantResponse } from '@/lib/ai/chat-response-state';
+import {
+    buildChatCompletionMetadata,
+    buildChatResponseMetadata,
+    discardRejectedChatTurn,
+    getAssistantResponseError,
+    getReportSaveError,
+    hasLaterAssistantResponse,
+} from '@/lib/ai/chat-response-state';
 
 const failed: UIMessage = { id: 'failed', role: 'assistant', parts: [] };
 const user: UIMessage = { id: 'user', role: 'user', parts: [{ type: 'text', text: 'Retry' }] };
 const answer: UIMessage = { id: 'answer', role: 'assistant', parts: [{ type: 'text', text: 'Query returned 12.' }] };
+
+test('a rejected model removes just the pending turn, including an empty stream start', () => {
+    assert.deepEqual(discardRejectedChatTurn([answer, user], user.id), [answer]);
+    assert.deepEqual(discardRejectedChatTurn([answer, user, failed], user.id), [answer]);
+    assert.deepEqual(discardRejectedChatTurn([user, answer], user.id), [user, answer]);
+    assert.deepEqual(discardRejectedChatTurn([user, failed], 'another-turn'), [user, failed]);
+});
 
 test('a historical empty response is collapsed only after a later usable reply completes', () => {
     assert.equal(hasLaterAssistantResponse([failed], 0, 'ready'), false);

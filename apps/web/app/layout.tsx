@@ -123,7 +123,7 @@ export default async function RootLayout({
               try {
                 var storedTheme = localStorage.theme;
                 var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-                var isDark = storedTheme === 'dark' || ((!storedTheme || storedTheme === 'system') && prefersDark);
+                var isDark = location.pathname !== '/welcome' && (storedTheme === 'dark' || ((!storedTheme || storedTheme === 'system') && prefersDark));
                 document.documentElement.classList.toggle('dark', isDark);
                 document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
                 if (isDark) {

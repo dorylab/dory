@@ -7,7 +7,7 @@ import { buildFallbackDetail, buildFallbackHighlights, buildFallbackSnippets, bu
 import { defineWebAction } from '../../define-web-action';
 import { readWorkspace } from '../../policies';
 import { unknownOutputSchema } from '../../schemas';
-import { assertDesktopAnalysisConnection, columnInputSchema, type AiActionContext } from './shared';
+import { rethrowAiSetupError, assertDesktopAnalysisConnection, columnInputSchema, type AiActionContext } from './shared';
 
 type TableSummaryInput = {
     connectionId?: string | null;
@@ -61,6 +61,7 @@ async function runTableSummaryAction(ctx: AiActionContext, input: TableSummaryIn
             source: 'ai' as const,
         };
     } catch (error) {
+        rethrowAiSetupError(error);
         if (error instanceof ActionError) throw error;
         console.error('[action/ai.tableSummary] failed:', error);
         return fallback;
