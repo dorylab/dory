@@ -22,7 +22,7 @@ export function devPath(organization: string, id: string, viewId: string) {
 // Clear only the corresponding project's build error after a newer successful build.
 export function applyHotUpdate(projects: DevProject[], event: Extract<DevEvent, { type: 'hot' }>) {
     return projects.map(item =>
-        item.id === event.id && item.status === 'ready' && event.revision > item.revision ? { ...item, revision: event.revision, error: undefined } : item,
+        item.id === event.id && item.status === 'ready' && event.revision > item.revision ? { ...item, ...event.diagnostics, revision: event.revision, error: undefined } : item,
     );
 }
 

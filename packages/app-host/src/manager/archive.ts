@@ -5,7 +5,7 @@ import path from 'node:path';
 import { x } from 'tar';
 import { isConnectionDriverType } from '@dory/drivers/core/driver-types';
 import { isDeepStrictEqual } from 'node:util';
-import { manifestSchema, type CatalogEntry } from '@getdory/app-protocol';
+import { parseBackendContract, manifestSchema, type CatalogEntry } from '@getdory/app-protocol';
 import { iconDataUrl, MAX_ICON_BYTES } from './icon.js';
 
 // The publisher signs both the compressed archive and the extracted files.
@@ -45,7 +45,7 @@ async function inspectPackage(root: string) {
         }
         digest.update(JSON.stringify([name, hash.digest('hex')]) + '\n');
     }
-    return { digest: digest.digest('hex'), icon: iconSize && iconSize <= MAX_ICON_BYTES ? Buffer.concat(icon) : undefined };
+    return { paths, digest: digest.digest('hex'), icon: iconSize && iconSize <= MAX_ICON_BYTES ? Buffer.concat(icon) : undefined };
 }
 
 export async function contentDigest(root: string) {
@@ -58,7 +58,7 @@ function sameSet(a: string[], b: string[]) {
 }
 
 export async function verifyManifest(root: string, entry: CatalogEntry) {
-    const { digest, icon } = await inspectPackage(root);
+    const { paths, digest, icon } = await inspectPackage(root);
     if (digest !== entry.contentSha256) throw new Error('VERIFICATION_FAILED');
     const file = path.join(root, 'dory.manifest.json');
     const info = await lstat(file);
@@ -89,7 +89,19 @@ export async function verifyManifest(root: string, entry: CatalogEntry) {
         throw new Error('VERIFICATION_FAILED');
     }
     const files = [manifest.ui.entry, ...manifest.workspace.views.flatMap(v => ('path' in v ? [v.path] : []))].map(page => path.join(manifest.ui.root, page, 'index.html'));
-    if (manifest.backend) files.push(manifest.backend.entry, manifest.backend.contract);
+    const backendFiles = paths.filter(name => name.startsWith('backend/'));
+    if (backendFiles.length !== (manifest.backend ? 2 : 0)) throw new Error('VERIFICATION_FAILED');
+    if (manifest.backend) {
+        const { entry: script, contract } = manifest.backend;
+        if (![script, contract].every(name => backendFiles.includes(name))) throw new Error('VERIFICATION_FAILED');
+        const bytes = await lstat(path.join(root, script));
+        const file = path.join(root, contract);
+        if (!bytes.size || bytes.size > 4 * 1024 * 1024 || (await lstat(file)).size > 1024 * 1024) throw new Error('VERIFICATION_FAILED');
+        const data = await readFile(file);
+        if (createHash('sha256').update(data).digest('hex') !== entry.contractSha256) throw new Error('VERIFICATION_FAILED');
+        parseBackendContract(manifest.backend, JSON.parse(data.toString('utf8')));
+        files.push(script, contract);
+    }
     if (manifest.type === 'datasource') files.push(manifest.driver.entry);
     for (const name of files) {
         const stat = await lstat(path.join(root, name));

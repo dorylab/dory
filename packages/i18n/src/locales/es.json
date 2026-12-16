@@ -1,5 +1,8 @@
 {
     "AppDevelopment": {
+        "contracts": "Contratos",
+        "buildRevision": "Revisión",
+        "lastBuild": "Última compilación",
         "backend": "Backend",
         "logs": "Registros",
         "services": "Servicios",

@@ -58,7 +58,7 @@ async function environment(t) {
             changelog: 'Changes',
             ...patch,
         };
-        const raw = Buffer.from(JSON.stringify({ schemaVersion: 1, revision, apps: [app] }));
+        const raw = Buffer.from(JSON.stringify({ schemaVersion: 2, revision, apps: [app] }));
         files.set(trust.url, raw);
         files.set(trust.url + '.sig', sign(null, raw, privateKey).toString('base64'));
         files.set(url, binary);
@@ -97,7 +97,7 @@ test('signed media is optional, bounded and tied to the chosen catalog package',
     const screenshots = ['https://catalog.example/gallery.png', 'https://catalog.example/table.png'];
     const row = { id, sha256: entry.sha256, icon: icon.toString('base64'), screenshots };
     const publishMedia = (apps, revision = 1) => {
-        const raw = Buffer.from(JSON.stringify({ schemaVersion: 1, revision, apps }));
+        const raw = Buffer.from(JSON.stringify({ schemaVersion: 2, revision, apps }));
         files.set(mediaUrl, raw);
         files.set(mediaUrl + '.sig', sign(null, raw, privateKey).toString('base64'));
     };

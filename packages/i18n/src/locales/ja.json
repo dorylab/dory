@@ -1,5 +1,8 @@
 {
     "AppDevelopment": {
+        "contracts": "契約",
+        "buildRevision": "リビジョン",
+        "lastBuild": "前回のビルド",
         "backend": "バックエンド",
         "logs": "ログ",
         "services": "サービス",

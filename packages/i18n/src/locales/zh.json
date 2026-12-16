@@ -1,5 +1,8 @@
 {
     "AppDevelopment": {
+        "contracts": "契约",
+        "buildRevision": "开发版本",
+        "lastBuild": "上次构建",
         "backend": "后端",
         "logs": "日志",
         "services": "服务",
