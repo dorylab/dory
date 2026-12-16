@@ -174,7 +174,9 @@ export function LocalInstall({ apps, appId }: { apps: AppSnapshot; appId?: strin
     const action = appId ? 'localUpdate' : 'localInstall';
     const failure = upload.error ?? trust.error ?? install.error ?? (install.isSuccess && candidate && apps.failures?.[candidate.manifest.id]);
     const changingTrust = trustChange !== null;
-    const open = changingTrust || (!installed && Boolean(upload.isPending || candidate || failure));
+    // Desktop pickImport stays pending while the native picker is open, even if the user cancels.
+    const uploading = Boolean(server) && upload.isPending;
+    const open = changingTrust || (!installed && Boolean(uploading || candidate || failure));
     const pending = trust.isPending || install.isPending;
     const checkTrust = native && !apps.nativeTrust;
     const status = install.isPending || install.isSuccess ? 'installing' : server && percent < 100 ? 'localUploading' : 'verifying';
@@ -211,7 +213,7 @@ export function LocalInstall({ apps, appId }: { apps: AppSnapshot; appId?: strin
             )}
             <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                    <Button type="button" variant="outline" size="sm" data-testid="local-install">
+                    <Button type="button" variant="outline" size="sm" disabled={upload.isPending} data-testid="local-install">
                         <Upload />
                         {t(action)}
                         <ChevronDown className="text-muted-foreground" />
@@ -255,7 +257,7 @@ export function LocalInstall({ apps, appId }: { apps: AppSnapshot; appId?: strin
                             {checkTrust ? <p className="text-sm">{t('nativeTrustRequired')}</p> : native && <NativeApproval checked={approved} onChange={setApproved} />}
                         </>
                     )}
-                    {!failure && !changingTrust && (upload.isPending || install.isPending || install.isSuccess) && (
+                    {!failure && !changingTrust && (uploading || install.isPending || install.isSuccess) && (
                         <div role="status" className="flex items-center gap-2 text-sm">
                             <LoaderCircle className="size-4 animate-spin text-primary" />
                             {t(status)}

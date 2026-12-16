@@ -13,6 +13,14 @@ export function getAssistantResponseError(message: UIMessage): string | undefine
     return typeof error === 'string' && error.trim() ? error : undefined;
 }
 
+// The stream may have emitted a start event before rejecting the model.
+// Only undo our own optimistic turn, never a partial answer or loaded history.
+export function discardRejectedChatTurn(messages: UIMessage[], messageId: string): UIMessage[] {
+    const latest = messages.at(-1);
+    const index = latest?.role === 'assistant' && !latest.parts.length ? messages.length - 2 : messages.length - 1;
+    return messages[index]?.role === 'user' && messages[index].id === messageId ? messages.slice(0, index) : messages;
+}
+
 export function getReportSaveError(message: UIMessage): string | undefined {
     const save = asRecord(asRecord(message.metadata)?.reportSave);
     if (save?.status === 'failed') return typeof save.error === 'string' && save.error.trim() ? save.error : 'The report was not saved.';

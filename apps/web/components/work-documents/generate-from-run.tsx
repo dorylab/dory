@@ -8,6 +8,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 
 import { Button } from '@/registry/new-york-v4/ui/button';
+import { AiSetupNotice } from '@/components/ai-setup-notice';
+import { useGuestAi } from '@/components/guest-ai';
+import { aiErrorMessage, isAiSetupError } from '@/lib/ai/errors';
+import { useAiAvailability } from '@/lib/client/ai-availability';
 import { authFetch } from '@/lib/client/auth-fetch';
 import { workRequest } from '@/lib/work-documents/client';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
@@ -17,9 +21,12 @@ export function GenerateWorkFromRun({ runId }: { runId: string }) {
     const report = useTranslations('ReportUpdates');
     const { organization } = useParams<{ organization: string }>();
     const client = useQueryClient();
+    const { confirm, needsSetup, canManage, consentRequired } = useAiAvailability('work');
+    const { message } = useGuestAi();
     const queryKey = ['run-report', organization, runId];
     const generation = useQuery({
         queryKey,
+        meta: { silentError: true },
         queryFn: ({ signal }) => workRequest<RunReportStatus>(`/api/work-documents?runId=${encodeURIComponent(runId)}`, undefined, signal),
         refetchOnMount: 'always',
         refetchOnWindowFocus: 'always',
@@ -53,17 +60,29 @@ export function GenerateWorkFromRun({ runId }: { runId: string }) {
             </Button>
         );
     const running = start.isPending || generation.data?.status === 'running';
-    const error = start.error?.message ?? (generation.data?.status === 'failed' ? generation.data.error : generation.error?.message);
+    const error = start.error ?? (generation.data?.status === 'failed' ? generation.data.error : generation.error);
     return (
-        <div className="grid justify-items-start gap-1">
-            <Button variant="outline" aria-busy={running} disabled={running || generation.isPending} onClick={() => start.mutate()}>
+        <div className="grid min-w-0 max-w-xs justify-items-start gap-1">
+            <Button
+                variant="outline"
+                aria-busy={running}
+                disabled={running || generation.isPending}
+                onClick={async () => {
+                    if (await confirm()) start.mutate();
+                }}
+            >
                 {running && <DelayedLoader variant="inline" aria-hidden />}
                 {t('CreateWork')}
             </Button>
-            {!running && error && (
-                <span role="alert" className="max-w-xs text-xs text-destructive">
-                    {error}
-                </span>
+            {!running && (needsSetup || isAiSetupError(error)) ? (
+                <AiSetupNotice canManage={canManage} consentRequired={consentRequired} />
+            ) : (
+                !running &&
+                error && (
+                    <span role="alert" className="text-xs text-destructive [overflow-wrap:anywhere]">
+                        {message(aiErrorMessage(error)) || t('GenerateFailed')}
+                    </span>
+                )
             )}
         </div>
     );

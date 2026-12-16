@@ -346,7 +346,7 @@ export type PromptInputProps = Omit<
   onSubmit: (
     message: PromptInputMessage,
     event: FormEvent<HTMLFormElement>
-  ) => void | Promise<void>;
+  ) => boolean | void | Promise<boolean | void>;
 };
 
 export const PromptInput = ({
@@ -707,7 +707,7 @@ export const PromptInput = ({
 
     // Convert blob URLs to data URLs asynchronously
     Promise.all(
-      files.map(async ({ id, ...item }) => {
+      files.map(async ({ id: _id, ...item }) => {
         if (item.url?.startsWith("blob:")) {
           const dataUrl = await convertBlobUrlToDataUrl(item.url);
           // If conversion failed, keep the original blob URL
@@ -726,7 +726,8 @@ export const PromptInput = ({
           // Handle both sync and async onSubmit
           if (result instanceof Promise) {
             result
-              .then(() => {
+              .then((accepted) => {
+                if (accepted === false) return;
                 clear();
                 if (usingProvider) {
                   controller.textInput.clear();
@@ -735,7 +736,7 @@ export const PromptInput = ({
               .catch(() => {
                 // Don't clear on error - user may want to retry
               });
-          } else {
+          } else if (result !== false) {
             // Sync function completed without throwing, clear inputs
             clear();
             if (usingProvider) {

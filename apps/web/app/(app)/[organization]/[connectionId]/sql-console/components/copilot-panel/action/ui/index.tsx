@@ -12,8 +12,9 @@ import { QuickActionList, type QuickActionListItem } from './QuickActionList';
 import { ActionResultPanel } from './ActionResultPanel/ActionResultPanel';
 import { CopilotFixInput } from '@/app/(app)/[organization]/[connectionId]/chatbot/copilot/types/copilot-fix-input';
 import { useTranslations } from 'next-intl';
-import { isMissingAiEnvError } from '@/lib/ai/errors';
-import { USE_CLOUD_AI } from '@/app/config/app';
+import { aiErrorMessage } from '@/lib/ai/errors';
+import { useAiAvailability } from '@/lib/client/ai-availability';
+import { AiSetupNotice } from '@/components/ai-setup-notice';
 import AnalysisActions from '../../analysis';
 
 type ApplySqlResult = {
@@ -41,7 +42,6 @@ export type ActionTabProps = {
 
 export function ActionTab({ input, onApplySql, onExecuted, autoRun, onAutoRunHandled, analysisRequestId, tabId, connectionId, databaseName }: ActionTabProps) {
     const t = useTranslations('SqlConsole') as any;
-    const suppressMissingAiEnv = USE_CLOUD_AI;
     const [result, setResult] = useState<ActionResult | null>(null);
     const [instruction, setInstruction] = useState('');
     useEffect(() => setInstruction(''), [tabId, connectionId]);
@@ -83,40 +83,44 @@ export function ActionTab({ input, onApplySql, onExecuted, autoRun, onAutoRunHan
     }, [input, localizedActions, t]);
 
     const autoRunHandledRef = useRef<string | null>(null);
+    const actionPending = useRef(false);
 
-    const { confirm: confirmAi, message: aiMessage } = useGuestAi();
+    const { message: aiMessage } = useGuestAi();
+    const { confirm: confirmAi, handleError, needsSetup, canManage, consentRequired } = useAiAvailability();
     const handleSelect = useCallback(
         async (action: QuickActionListItem) => {
-            if (!action?.available || !(await confirmAi())) return;
-
-            setShowResultPanel(true);
-            setLastIntent(action.intent);
-            setRunError(null);
-            setResult(null);
-            setUndoSnapshot(null);
-
-            if (!input) {
-                setRunError(t('Copilot.Actions.NoExecutionInfo'));
-                return;
-            }
-
-            setRunning(true);
+            if (!action?.available || actionPending.current) return;
+            actionPending.current = true;
             try {
+                if (!(await confirmAi())) return;
+                setShowResultPanel(true);
+                setLastIntent(action.intent);
+                setRunError(null);
+                setResult(null);
+                setUndoSnapshot(null);
+
+                if (!input) {
+                    setRunError(t('Copilot.Actions.NoExecutionInfo'));
+                    return;
+                }
+
+                setRunning(true);
                 const change = action.intent === 'rewrite-sql' || action.intent === 'to-aggregation' ? instruction.trim() : '';
                 const r = await runQuickActionClient(action.intent, change ? { ...input, instruction: change } : input);
                 setResult(r);
                 onExecuted?.({ intent: action.intent, result: r });
-            } catch (e: any) {
-                if (isMissingAiEnvError(e) || e?.code === 'MISSING_AI_ENV') {
-                    setRunError(suppressMissingAiEnv ? t('Copilot.Actions.RunFailed') : t('Copilot.Actions.MissingAiEnv'));
+            } catch (e) {
+                if (handleError(e)) {
+                    setShowResultPanel(false);
                 } else {
-                    setRunError(aiMessage(e?.message ?? t('Copilot.Actions.RunFailed')));
+                    setRunError(aiMessage(aiErrorMessage(e) || t('Copilot.Actions.RunFailed')));
                 }
             } finally {
+                actionPending.current = false;
                 setRunning(false);
             }
         },
-        [confirmAi, aiMessage, input, instruction, onExecuted, suppressMissingAiEnv, t],
+        [confirmAi, aiMessage, input, instruction, onExecuted, handleError, t],
     );
 
     useEffect(() => {
@@ -201,7 +205,7 @@ export function ActionTab({ input, onApplySql, onExecuted, autoRun, onAutoRunHan
         }
     }, [lastIntent, onApplySql, undoSnapshot]);
 
-    if (showResultPanel) {
+    if (showResultPanel && !needsSetup) {
         return (
             <ActionResultPanel
                 result={result}
@@ -220,6 +224,11 @@ export function ActionTab({ input, onApplySql, onExecuted, autoRun, onAutoRunHan
 
     return (
         <div className="flex h-full min-h-0 flex-col overflow-auto">
+            {needsSetup && (
+                <div className="px-3">
+                    <AiSetupNotice canManage={canManage} consentRequired={consentRequired} />
+                </div>
+            )}
             <div className={analysisDetailOpen ? 'hidden' : 'shrink-0 border-b'}>
                 <div className="px-3 pt-3">
                     <Input

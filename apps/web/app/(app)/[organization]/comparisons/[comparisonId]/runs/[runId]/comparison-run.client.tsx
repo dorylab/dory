@@ -1,6 +1,6 @@
 'use client';
 
-import { useGuestAi } from '@/components/guest-ai';
+import { useAutomaticAi } from '@/lib/client/ai-availability';
 import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -24,7 +24,7 @@ export function ComparisonRunClientPage({ organization, comparisonId, runId }: {
     const t = useTranslations('SchemaCompare');
     const queryClient = useQueryClient();
     const organizationId = useOrganizationId();
-    const { enabled: aiEnabled } = useGuestAi();
+    const aiEnabled = useAutomaticAi();
     const autoReviewStarted = useRef(false);
     const runKey = ['comparison-run', organizationId, comparisonId, runId] as const;
     const comparisonQuery = useQuery({
@@ -150,6 +150,7 @@ export function ComparisonRunClientPage({ organization, comparisonId, runId }: {
                             {run.status === 'success' ? (
                                 <AiReviewCard
                                     run={run}
+                                    error={reviewMutation.error}
                                     retrying={reviewMutation.isPending}
                                     onRetry={() => {
                                         autoReviewStarted.current = true;

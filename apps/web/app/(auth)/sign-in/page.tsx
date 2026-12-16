@@ -6,7 +6,7 @@ import { SignInForm } from '@/app/(auth)/components/SignInForm';
 import { getAnonymousRecoveryCookieName, resolveRecoverableAnonymousUser } from '@/lib/auth/anonymous-recovery';
 import { shouldProxyAuthRequest } from '@/lib/auth/auth-proxy';
 import { boundDesktopSnapshot } from '@/lib/auth/desktop-auth-snapshot';
-import { resolveDesktopSignInState } from '@/lib/auth/desktop-sign-in';
+import { desktopAuthReturnPath, desktopSignInRedirect } from '@/lib/auth/desktop-sign-in';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { getRuntimeForServer } from '@dory/shared/runtime';
 // import { BubbleBackground } from '@/components/animate-ui/components/backgrounds/bubble';
@@ -44,15 +44,9 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
     const runtime = getRuntimeForServer() ?? 'web';
 
     if (runtime === 'desktop') {
-        const recoveryToken = (await cookies()).get(getAnonymousRecoveryCookieName())?.value;
-        const hasRecoverableAnonymousSession = shouldProxyAuthRequest() ? Boolean(recoveryToken) : Boolean(await resolveRecoverableAnonymousUser(recoveryToken));
-        const signInState = resolveDesktopSignInState(boundDesktopSnapshot(await headers()), callbackURL, hasRecoverableAnonymousSession);
-
-        if (signInState.redirectTo) {
-            redirect(signInState.redirectTo);
-        }
-
-        return <SignInShell runtime={runtime} resumeAnonymousSession={signInState.resumeAnonymousSession} />;
+        const redirectTo = desktopSignInRedirect(boundDesktopSnapshot(await headers()), callbackURL);
+        if (redirectTo) redirect(redirectTo);
+        return <SignInShell runtime={runtime} callbackURL={desktopAuthReturnPath(callbackURL)} />;
     }
 
     const cookieStore = await cookies();
@@ -67,7 +61,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
     return <SignInShell runtime={runtime} resumeAnonymousSession={resumeAnonymousSession} />;
 }
 
-function SignInShell({ runtime, resumeAnonymousSession }: { runtime: string; resumeAnonymousSession: boolean }) {
+function SignInShell({ runtime, resumeAnonymousSession, callbackURL }: { runtime: string; resumeAnonymousSession?: boolean; callbackURL?: string }) {
     return (
         <div
             className={cn(
@@ -82,7 +76,11 @@ function SignInShell({ runtime, resumeAnonymousSession }: { runtime: string; res
                 <RuntimeHint />
             </div>
             <div className="relative z-20 w-full max-w-[30rem]">
-                {runtime === 'web' ? <SignInForm resumeAnonymousSession={resumeAnonymousSession} showDemoOption /> : <SignInForm resumeAnonymousSession={resumeAnonymousSession} />}
+                {runtime === 'desktop' ? (
+                    <SignInForm callbackURL={callbackURL} />
+                ) : (
+                    <SignInForm resumeAnonymousSession={resumeAnonymousSession} showDemoOption={runtime === 'web'} />
+                )}
             </div>
             {/* <div className="absolute z-10 inset-0 h-full w-full bg-[#0f172a]">
 

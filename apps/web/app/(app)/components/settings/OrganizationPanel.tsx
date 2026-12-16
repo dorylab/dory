@@ -5,16 +5,13 @@ import { useParams, usePathname } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
+import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
+import { SettingsRow } from './SettingsRow';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Label } from '@/registry/new-york-v4/ui/label';
 import { Skeleton } from '@/registry/new-york-v4/ui/skeleton';
-import {
-    getFullOrganization,
-    getOrganizationAccess,
-    isValidOrganizationSlug,
-    updateOrganization,
-} from '@/lib/organization/api';
+import { getFullOrganization, getOrganizationAccess, isValidOrganizationSlug, updateOrganization } from '@/lib/organization/api';
 
 function replaceOrganizationInPath(pathname: string, currentSlug: string, nextSlug: string) {
     const segments = pathname.split('/').filter(Boolean);
@@ -28,6 +25,23 @@ function replaceOrganizationInPath(pathname: string, currentSlug: string, nextSl
     }
 
     return `/${nextSlug}`;
+}
+
+export function DesktopWorkspacePanel() {
+    const t = useTranslations();
+    const { data } = useCurrentOrganizationAccess();
+    if (!data) return null;
+
+    return (
+        <div className="divide-y">
+            <SettingsRow label={t('OrganizationSettings.Organization.Fields.Name')}>
+                <span className="text-sm">{data.organization?.name || t('Auth.LocalWorkspace.Name')}</span>
+            </SettingsRow>
+            <SettingsRow label={t('DoryUI.Settings.WorkspaceId')}>
+                <span className="select-all break-all text-sm text-muted-foreground">{data.organizationId}</span>
+            </SettingsRow>
+        </div>
+    );
 }
 
 export function OrganizationPanel() {

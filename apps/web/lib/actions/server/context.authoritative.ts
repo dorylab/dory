@@ -1,4 +1,3 @@
-import { isAnonymousUser } from '@/lib/auth/anonymous-user';
 import type { NextRequest } from 'next/server';
 
 import type { ActionContext, ActionId } from '@dory/actions';
@@ -12,23 +11,29 @@ import { createMcpActionContextFromAuth, createUserActionContext, parseActionReq
 export async function resolveActionRequest(
     req: NextRequest,
     routeActionId?: ActionId,
-    resolveAccessForAction?: (action: string | undefined, organizationId: string, userId: string, guest: boolean) => ReturnType<typeof resolveOrganizationAccess>,
+    resolveAccessForAction?: (
+        action: string | undefined,
+        organizationId: string,
+        user: { id: string; isAnonymous?: boolean | null },
+        input: unknown,
+    ) => ReturnType<typeof resolveOrganizationAccess>,
 ): Promise<ResolvedActionRequest> {
     const body = await parseActionRequestBody(req);
     const session = await getSessionFromRequest(req);
-    const userId = session?.user?.id ?? null;
+    const user = session?.user;
 
-    if (!userId) {
+    if (!user?.id) {
         throw Object.assign(new Error('Unauthorized'), { status: 401, code: 'UNAUTHORIZED' });
     }
 
+    const userId = user.id;
     const organizationId = body.organizationId ?? resolveCurrentOrganizationId(session);
     if (!organizationId) {
         throw Object.assign(new Error('Missing organization context.'), { status: 401, code: 'MISSING_ORGANIZATION_CONTEXT' });
     }
 
     const access = resolveAccessForAction
-        ? await resolveAccessForAction(routeActionId ?? body.actionId, organizationId, userId, isAnonymousUser(session?.user))
+        ? await resolveAccessForAction(routeActionId ?? body.actionId, organizationId, user, body.input)
         : await resolveOrganizationAccess(organizationId, userId);
     if (!access?.isMember) {
         throw Object.assign(new Error('Forbidden'), { status: 403, code: 'FORBIDDEN' });

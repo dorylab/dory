@@ -1,5 +1,6 @@
 'use client';
 
+import { AiSetupNotice } from '@/components/ai-setup-notice';
 import { useEffect, useRef } from 'react';
 import { Sparkles } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -14,12 +15,13 @@ type InlineAskOverlayProps = {
     isGenerating: boolean;
     clarification?: string;
     errorMessage?: string | null;
+    setup?: { canManage: boolean; consentRequired: boolean };
     onPromptChange: (value: string) => void;
     onSubmit: () => void;
     onCancel: () => void;
 };
 
-export function InlineAskOverlay({ open, promptDraft, isGenerating, clarification, errorMessage, onPromptChange, onSubmit, onCancel }: InlineAskOverlayProps) {
+export function InlineAskOverlay({ open, promptDraft, isGenerating, clarification, errorMessage, setup, onPromptChange, onSubmit, onCancel }: InlineAskOverlayProps) {
     const t = useTranslations('SqlConsole');
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     const promptDraftLengthRef = useRef(promptDraft.length);
@@ -42,7 +44,7 @@ export function InlineAskOverlay({ open, promptDraft, isGenerating, clarificatio
     if (!open) return null;
 
     return (
-        <div className="absolute inset-0 z-20 bg-background/92 backdrop-blur-[1px]">
+        <div className="absolute inset-0 z-20 overflow-y-auto bg-background/92 backdrop-blur-[1px]">
             <div className="flex h-full flex-col px-12 py-7">
                 <div className="mb-5 flex items-center gap-2 text-sm text-muted-foreground">
                     <Sparkles className="h-4 w-4 text-primary" />
@@ -91,6 +93,7 @@ export function InlineAskOverlay({ open, promptDraft, isGenerating, clarificatio
                             {clarification}
                         </p>
                     )}
+                    {setup && !isGenerating && <AiSetupNotice {...setup} />}
                     {errorMessage ? <div className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{errorMessage}</div> : null}
                 </div>
             </div>

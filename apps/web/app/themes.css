@@ -3,6 +3,8 @@
    Complete CSS File
    ============================= */
 
+@custom-variant dark (&:is(.dark *));
+
 body {
     @apply overscroll-none bg-transparent;
 }

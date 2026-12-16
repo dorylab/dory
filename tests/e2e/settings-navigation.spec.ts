@@ -12,6 +12,67 @@ async function register(request: APIRequestContext, origin: string, name: string
     return email;
 }
 
+test('settings use a single history entry and keep deep links for each panel', async ({ page, baseURL }) => {
+    const origin = new URL(baseURL!).origin;
+    await register(page.request, origin, 'SettingsOwner');
+    const [org] = await (await page.request.get('/api/auth/organization/list')).json();
+    const active = await page.request.post('/api/auth/organization/set-active', { headers: { origin }, data: { organizationId: org.id } });
+    expect(active.ok(), await active.text()).toBeTruthy();
+    const source = '/' + org.slug + '/connections?source=settings-test';
+    await page.goto(source);
+    await dismissFirstVisitAlbum(page);
+    const heading = (name: string) => page.getByRole('heading', { level: 1, name, exact: true });
+    const settingsLink = page.getByRole('link', { name: 'Settings', exact: true });
+    await settingsLink.click();
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+    const nav = page.getByRole('navigation', { name: 'Settings' });
+    await expect(settings).toBeVisible();
+    await expect(heading('Appearance')).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'General', exact: true })).toBeVisible();
+    const links = await nav.getByRole('link').allTextContents();
+    expect(links.filter(label => label !== 'Billing')).toEqual([
+        'Profile',
+        'Appearance',
+        'Editor',
+        'Data & Results',
+        'Keyboard Shortcuts',
+        'General',
+        'AI Providers',
+        'Storage',
+        'MCP Server',
+        'CLI',
+        'About',
+    ]);
+    if (links.includes('Billing')) expect(links.slice(-2)).toEqual(['Billing', 'About']);
+    const search = settings.getByRole('searchbox');
+    await search.fill('roles');
+    await expect(nav.getByRole('link', { name: 'Roles', exact: true })).toBeVisible();
+    await search.fill('short');
+    await expect(nav.getByRole('link')).toHaveCount(1);
+    await nav.getByRole('link', { name: 'Keyboard Shortcuts' }).click();
+    await expect(heading('Keyboard Shortcuts')).toBeVisible();
+    await expect(settings.getByText('Toggle sidebar')).toBeVisible();
+    await search.clear();
+    await nav.getByRole('link', { name: 'Profile', exact: true }).click();
+    await expect(settings.getByText('SettingsOwner', { exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(settings).toHaveCount(0);
+    await expect(page).toHaveURL(source);
+    await expect(settingsLink).toBeFocused();
+    await page.goForward();
+    await expect(settings).toBeVisible();
+    await expect(heading('Profile')).toBeVisible();
+    await expect(page).toHaveURL('/' + org.slug + '/settings/profile');
+    await page.reload();
+    await expect(settings).toHaveCount(0);
+    await expect(heading('Profile')).toBeVisible();
+    await nav.getByRole('link', { name: 'Keyboard Shortcuts' }).click();
+    await expect(heading('Keyboard Shortcuts')).toBeVisible();
+    await expect(settings).toHaveCount(0);
+    await page.goBack();
+    await expect(heading('Profile')).toBeVisible();
+});
+
 test('workspace header previews organizations and settings preserve manual sidebar and theme controls', async ({ page, baseURL }) => {
     await register(page.request, new URL(baseURL!).origin, 'SettingsOwner');
     const [org] = await (await page.request.get('/api/auth/organization/list')).json();
@@ -49,10 +110,16 @@ test('workspace header previews organizations and settings preserve manual sideb
     const sourceBounds = await sources.boundingBox();
     expect(dividerBounds!.x + dividerBounds!.width).toBeLessThanOrEqual(sourceBounds!.x + 1);
     await page.keyboard.press('Escape');
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+    const nav = page.getByRole('navigation', { name: 'Settings' });
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
-    await page.getByRole('link', { name: 'Team details' }).click();
-    await expect(heading('Team details')).toBeVisible();
+    await nav.getByRole('link', { name: 'General', exact: true }).click();
+    await expect(heading('General')).toBeVisible();
     await expect(page).toHaveURL(path + '/settings/organization');
+    await settings.getByRole('button', { name: 'Open as page' }).click();
+    await expect(settings).toHaveCount(0);
+    await expect(heading('General')).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(org.name);
     await expect(rail).toHaveAttribute('data-state', 'expanded');
     const sidebarToggle = page.getByRole('button', { name: 'Toggle Sidebar' });
     await sidebarToggle.click();
@@ -60,19 +127,19 @@ test('workspace header previews organizations and settings preserve manual sideb
     await expect(switcher.locator('svg').first()).toBeInViewport({ ratio: 1 });
     await sidebarToggle.click();
     await expect(rail).toHaveAttribute('data-state', 'expanded');
-    const nav = page.getByRole('navigation', { name: 'Settings' });
-    const search = page.getByRole('searchbox');
-    await search.fill('roles');
-    await expect(nav.getByRole('link')).toHaveCount(1);
-    await nav.getByRole('link', { name: 'Roles' }).click();
+    await page.getByRole('link', { name: 'Roles', exact: true }).click();
     await expect(heading('Roles')).toBeVisible();
+    await expect(settings).toHaveCount(0);
     await page.reload();
-    await expect(nav.getByRole('link', { name: 'Roles' })).toHaveAttribute('aria-current', 'page');
+    await expect(nav.getByRole('link', { name: 'General' })).toHaveAttribute('aria-current', 'page');
     await page.goBack();
-    await expect(heading('Team details')).toBeVisible();
+    await expect(heading('General')).toBeVisible();
     await page.goBack();
+    await expect(page).toHaveURL(path + '/connections');
+    await expect(switcher).toBeEnabled();
     await expect(rail).toHaveAttribute('data-state', 'expanded');
     await page.getByRole('button', { name: 'Toggle Sidebar' }).click();
+    await expect(rail).toHaveAttribute('data-state', 'collapsed');
     await switcher.press('Enter');
     await team.hover();
     await expect(page.getByRole('region', { name: 'Data Sources' })).toBeVisible();
@@ -88,6 +155,13 @@ test('workspace header previews organizations and settings preserve manual sideb
     await page.getByRole('option', { name: 'Light', exact: true }).click();
     await expect(page.locator('html')).toHaveClass(/\blight\b/);
     await page.setViewportSize({ width: 390, height: 844 });
+    const category = page.getByRole('combobox', { name: 'Settings', exact: true });
+    await category.click();
+    await page.getByRole('option', { name: 'General', exact: true }).click();
+    await expect(settings.getByRole('heading', { name: 'General' })).toBeVisible();
+    await settings.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(page).toHaveURL(path + '/connections');
+    await Promise.all([page.waitForResponse('**/api/organization/access'), page.goto(path + '/settings/appearance')]);
     await sidebarToggle.click();
     await switcher.click();
     const mobileSearch = page.getByRole('combobox', { name: 'Search teams' });
@@ -97,9 +171,9 @@ test('workspace header previews organizations and settings preserve manual sideb
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: 'Teams' })).toBeHidden();
     await page.getByRole('dialog', { name: 'Sidebar' }).getByRole('button', { name: 'Toggle Sidebar' }).click();
-    const category = page.getByRole('combobox', { name: 'Settings', exact: true });
     await category.click();
-    await page.getByRole('option', { name: 'Members' }).click();
+    await page.getByRole('option', { name: 'General' }).click();
+    await page.getByRole('link', { name: 'Members', exact: true }).click();
     await expect(heading('Members')).toBeVisible();
     const addMember = page.getByRole('button', { name: 'Add Member', exact: true });
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -228,6 +302,18 @@ test('Member and Viewer can reach leave but cannot open role management', async 
             await expect(page.getByRole('tab', { name: 'Pending invitations' })).toHaveCount(0);
             await expect(page.getByRole('button', { name: 'Add Member' })).toHaveCount(0);
         }
+        // A viewer can change personal settings even when the underlying page is restricted.
+        await page.goto('/' + org.slug + '/connections');
+        const unavailable = page.getByText('You don’t have access to this feature.');
+        await expect(unavailable).toBeVisible();
+        await page.getByRole('link', { name: 'Settings', exact: true }).click();
+        const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+        await expect(settings.getByRole('heading', { name: 'Appearance' })).toBeVisible();
+        await expect(unavailable).toBeVisible();
+        await expect(settings.getByRole('link', { name: 'AI Providers' })).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await expect(settings).toHaveCount(0);
+        await expect(unavailable).toBeVisible();
     } finally {
         await owner.dispose();
     }
@@ -244,7 +330,7 @@ test('anonymous users can open appearance and have no organization menu entry', 
     await page.goto('/' + access.organization.slug + '/settings/appearance');
     await dismissFirstVisitAlbum(page);
     await expect(page.getByRole('heading', { name: 'Appearance', level: 1 })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Team details' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'General', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Teams', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Create Team' })).toHaveCount(0);
     await page.keyboard.press('Escape');

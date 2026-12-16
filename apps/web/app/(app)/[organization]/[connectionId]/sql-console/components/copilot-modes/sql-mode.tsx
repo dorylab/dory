@@ -30,7 +30,7 @@ import type { SqlModeProps } from './types';
 import { authClient } from '@/lib/auth-client';
 import { executeActionClient } from '@/lib/actions/client';
 import { AuthLinkSheet } from '@/components/auth/auth-link-sheet';
-import { isAnonymousUser } from '@/lib/auth/anonymous-user';
+import { requiresAccountForSavedQueries } from '@/lib/auth/local-user';
 import { useTranslations } from 'next-intl';
 import {
     normalizeSqlEditorSettings,
@@ -200,7 +200,7 @@ export function SqlMode({
     const connectionId = source?.connectionId ?? routeConnectionId ?? currentConnection?.connection?.id ?? null;
     const currentRouteConnection = source ? source.connection?.connection : currentConnection?.connection?.id === connectionId ? currentConnection.connection : null;
     const limitDialect: SelectLimitDialect = currentRouteConnection?.type === 'sqlserver' ? 'sqlserver' : currentRouteConnection?.type === 'oracle' ? 'oracle' : 'default';
-    const generateSqlFromPrompt = useSqlInlineAskAI();
+    const { generateSqlFromPrompt, needsSetup, canManage, consentRequired, clearSetup } = useSqlInlineAskAI();
     const editorResultLayoutScopeKey = useMemo(
         () =>
             buildEditorResultLayoutScopeKey({
@@ -265,7 +265,7 @@ export function SqlMode({
     const queryLimitLabel = queryLimit === null ? 'No limit' : String(queryLimit);
     const runLabelWithLimit = hasSqlLimit ? `${runLabel} ( Limit: SQL )` : `${runLabel} ( Limit: ${queryLimitLabel} )`;
     const isSaved = !!currentSqlText && savedQueries.some(q => q.sqlText.trim() === currentSqlText);
-    const isAnonymous = isAnonymousUser(session?.user);
+    const requiresSignIn = requiresAccountForSavedQueries(session?.user);
     const callbackURL = useMemo(() => {
         const query = searchParams?.toString();
         return query ? `${pathname}?${query}` : pathname || '/';
@@ -290,12 +290,12 @@ export function SqlMode({
     const requestSave = useCallback(() => {
         if (!canSave) return;
         editorRef.current?.flushSave();
-        if (isAnonymous) {
+        if (requiresSignIn) {
             setAuthSheetOpen(true);
             return;
         }
         setSaveDialogOpen(true);
-    }, [canSave, editorRef, isAnonymous]);
+    }, [canSave, editorRef, requiresSignIn]);
 
     const fetchSavedQueries = useCallback(async () => {
         if (!connectionId) {
@@ -344,13 +344,14 @@ export function SqlMode({
     }, [requestSave, workspaceActive]);
 
     const handleOpenInlineAsk = useCallback(() => {
+        clearSetup();
         updateInlineAskState({
             mode: 'ask-ai',
             promptDraft: '',
             clarification: undefined,
             errorMessage: null,
         });
-    }, [updateInlineAskState]);
+    }, [clearSetup, updateInlineAskState]);
 
     useEffect(() => {
         const handler = (event: KeyboardEvent) => {
@@ -425,6 +426,10 @@ export function SqlMode({
                 errorMessage: t('InlineAsk.Errors.GenerateFailed'),
             });
 
+            if (!generated) {
+                updateInlineAskState({ isGenerating: false });
+                return;
+            }
             if (generated.needsClarification) {
                 updateInlineAskState({ isGenerating: false, clarification: generated.explanation });
                 return;
@@ -575,6 +580,7 @@ export function SqlMode({
                             inlineAskPromptDraft: inlineAskState.promptDraft,
                             inlineAskGenerating: inlineAskState.isGenerating,
                             inlineAskErrorMessage: inlineAskState.errorMessage,
+                            inlineAskSetup: needsSetup ? { canManage, consentRequired } : undefined,
                             inlineAskClarification: inlineAskState.clarification,
                             onInlineAskPromptChange: value => {
                                 updateInlineAskState({

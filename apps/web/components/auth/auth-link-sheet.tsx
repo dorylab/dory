@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { isDesktopRuntime } from '@dory/shared/runtime';
 import { authClient } from '@/lib/auth-client';
 import { SignInForm } from '@/app/(auth)/components/SignInForm';
 import { SignUpForm } from '@/app/(auth)/components/SignUpform';
@@ -15,7 +16,9 @@ type AuthLinkSheetProps = {
 };
 
 export function AuthLinkSheet({ open, onOpenChange, callbackURL }: AuthLinkSheetProps) {
-    const t = useTranslations('Chatbot');
+    const t = useTranslations();
+    const desktop = isDesktopRuntime();
+    const returnTo = desktop ? '/' : callbackURL;
     const { data: session } = authClient.useSession();
     const [tab, setTab] = useState<'sign-in' | 'sign-up'>('sign-in');
 
@@ -30,19 +33,19 @@ export function AuthLinkSheet({ open, onOpenChange, callbackURL }: AuthLinkSheet
             <SheetContent side="bottom" className="h-[95vh] w-full overflow-y-auto rounded-t-3xl border-t px-0 pb-0 sm:max-w-none">
                 <div className="mx-auto flex h-full w-full max-w-2xl flex-col px-6 pb-8">
                     <SheetHeader className="px-0 pt-6">
-                        <SheetTitle>{t('AuthRequired.SheetTitle')}</SheetTitle>
-                        <SheetDescription>{t('AuthRequired.SheetDescription')}</SheetDescription>
+                        <SheetTitle>{t(desktop ? 'Welcome.SignIn' : 'Chatbot.AuthRequired.SheetTitle')}</SheetTitle>
+                        <SheetDescription>{t(desktop ? 'Auth.SignIn.SwitchDescription' : 'Chatbot.AuthRequired.SheetDescription')}</SheetDescription>
                     </SheetHeader>
                     <Tabs value={tab} onValueChange={value => setTab(value as 'sign-in' | 'sign-up')} className="pb-8 pt-4">
                         <TabsList className="grid w-full grid-cols-2">
-                            <TabsTrigger value="sign-in">{t('AuthRequired.SignInTab')}</TabsTrigger>
-                            <TabsTrigger value="sign-up">{t('AuthRequired.SignUpTab')}</TabsTrigger>
+                            <TabsTrigger value="sign-in">{t('Chatbot.AuthRequired.SignInTab')}</TabsTrigger>
+                            <TabsTrigger value="sign-up">{t('Chatbot.AuthRequired.SignUpTab')}</TabsTrigger>
                         </TabsList>
                         <TabsContent value="sign-in" className="mt-4">
-                            <SignInForm callbackURL={callbackURL} onRequestSignUp={() => setTab('sign-up')} showGuestOption={false} />
+                            <SignInForm callbackURL={returnTo} onRequestSignUp={() => setTab('sign-up')} showGuestOption={false} />
                         </TabsContent>
                         <TabsContent value="sign-up" className="mt-4">
-                            <SignUpForm callbackURL={callbackURL} onRequestSignIn={() => setTab('sign-in')} />
+                            <SignUpForm callbackURL={returnTo} onRequestSignIn={() => setTab('sign-in')} />
                         </TabsContent>
                     </Tabs>
                 </div>

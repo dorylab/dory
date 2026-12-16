@@ -1,12 +1,13 @@
 import { redirect } from 'next/navigation';
 import { getAppBootstrapState } from '@/lib/server/app-bootstrap';
 import { isAnonymousUser } from '@/lib/auth/anonymous-user';
+import { signedOutPath } from '@/lib/auth/entry';
 
 export default async function Page() {
     const bootstrap = await getAppBootstrapState();
     const session = bootstrap.session;
 
-    if (!session) redirect('/sign-in');
+    if (!session) redirect(signedOutPath());
     const currentOrganizationId = bootstrap.activeOrganizationId;
 
     if (!currentOrganizationId) {
@@ -16,7 +17,7 @@ export default async function Page() {
         }
 
         if (isAnonymousUser(session.user)) {
-            redirect('/sign-in');
+            redirect(signedOutPath());
         }
 
         redirect('/organization/accept-invitation');

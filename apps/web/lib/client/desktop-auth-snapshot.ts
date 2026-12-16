@@ -8,6 +8,7 @@ export type DesktopAuthSnapshotRefreshResult = {
     activeOrganizationId?: string | null;
     organization?: {
         id?: string | null;
+        slug?: string | null;
     } | null;
     snapshotUpdated?: boolean;
     snapshotCleared?: boolean;

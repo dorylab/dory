@@ -10,8 +10,8 @@ export { buildSqlFallbackName as buildFallbackTabTitle } from '@dory/shared/util
 
 async function runTabTitleAction(ctx: AiActionContext, input: { sql: string; database?: string | null; model?: string | null }) {
     if (!input.sql.trim()) return { title: null };
-    const { title } = await generateSqlName(ctx, input);
-    return { title };
+    const { title, missingModel } = await generateSqlName(ctx, input);
+    return missingModel ? { title, missingModel } : { title };
 }
 
 export const aiTabTitleAction = defineWebAction({

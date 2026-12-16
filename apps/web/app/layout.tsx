@@ -23,6 +23,9 @@ import { JotaiProvider } from '@/lib/providers/jotai-provider';
 import { shouldProxyAuthRequest } from '@/lib/auth/auth-proxy';
 import { EnvProvider, EnvScript } from 'next-runtime-env';
 import { NuqsAdapter } from 'nuqs/adapters/next/app';
+import { Suspense } from 'react';
+import { getRuntimeForServer } from '@dory/shared/runtime';
+import { DesktopAuthCallback } from '@/components/auth/desktop-auth-callback';
 
 const META_THEME_COLORS = {
     light: '#ffffff',
@@ -120,7 +123,7 @@ export default async function RootLayout({
               try {
                 var storedTheme = localStorage.theme;
                 var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-                var isDark = storedTheme === 'dark' || ((!storedTheme || storedTheme === 'system') && prefersDark);
+                var isDark = location.pathname !== '/welcome' && (storedTheme === 'dark' || ((!storedTheme || storedTheme === 'system') && prefersDark));
                 document.documentElement.classList.toggle('dark', isDark);
                 document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
                 if (isDark) {
@@ -149,6 +152,11 @@ export default async function RootLayout({
                                 <NuqsAdapter>
                                     <ElectronLocaleSync />
                                     <ElectronThemeSync />
+                                    {getRuntimeForServer() === 'desktop' && (
+                                        <Suspense fallback={null}>
+                                            <DesktopAuthCallback />
+                                        </Suspense>
+                                    )}
                                     <ActiveThemeProvider initialTheme={activeThemeValue}>
                                         {children}
                                         <Toaster />

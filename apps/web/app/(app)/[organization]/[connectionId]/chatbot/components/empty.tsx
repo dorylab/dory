@@ -13,6 +13,8 @@ import { useSchema } from '@/hooks/use-schema';
 import { getSidebarConfig } from '../../../components/sql-console-sidebar/sidebar-config';
 import { getSchemaName } from '../../../components/sql-console-sidebar/utils';
 import { AgentComposer } from '@/components/work-documents/agent-composer';
+import { AiSetupNotice } from '@/components/ai-setup-notice';
+import { useAiAvailability } from '@/lib/client/ai-availability';
 import type { ChatSubmission } from '@/lib/chat-context/types';
 import { DatabaseSchemaSelect } from './database-schema-select';
 import { createSuggestionFormatters, generateSuggestions } from './suggestion-rules';
@@ -26,6 +28,7 @@ const SUGGESTION_KEYS = ['TopUsers', 'ErrorLogs', 'OrderTrends', 'TableSummary']
 
 export default function ChatWelcome({ onSend, disabled = false }: ChatWelcomeProps) {
     const t = useTranslations('Chatbot');
+    const { confirm, needsSetup, canManage, consentRequired } = useAiAvailability();
     const [input, setInput] = useState('');
     const sendLockRef = useRef(false);
     const savedDatabase = useAtomValue(activeDatabaseAtom);
@@ -58,23 +61,18 @@ export default function ChatWelcome({ onSend, disabled = false }: ChatWelcomePro
         return generateSuggestions(filteredTables, fallbacks, formatters, 4);
     }, [schema, activeDatabase, activeSchema, sidebarConfig, t]);
 
-    const handleSubmit = async (message: ChatSubmission) => {
+    const handleSubmit = async (message: ChatSubmission, { confirmed = false } = {}) => {
         if (disabled || sendLockRef.current) return false;
         sendLockRef.current = true;
         try {
+            if (!confirmed && !(await confirm())) return false;
             return await onSend({ ...message, id: crypto.randomUUID() });
         } finally {
             sendLockRef.current = false;
         }
     };
 
-    const handleSuggestionClick = (suggestion: string) => {
-        if (disabled || sendLockRef.current) return;
-        sendLockRef.current = true;
-        Promise.resolve(onSend({ id: crypto.randomUUID(), text: suggestion, files: [] })).finally(() => {
-            sendLockRef.current = false;
-        });
-    };
+    const handleSuggestionClick = (suggestion: string) => void handleSubmit({ text: suggestion, files: [] });
     return (
         <div className="flex h-full w-full flex-col items-center justify-center p-4">
             <div className="flex w-full max-w-2xl flex-col items-center gap-8">
@@ -93,10 +91,12 @@ export default function ChatWelcome({ onSend, disabled = false }: ChatWelcomePro
                 </Suggestions>
 
                 <div className="w-full">
+                    {needsSetup && <AiSetupNotice canManage={canManage} consentRequired={consentRequired} />}
                     <AgentComposer
                         text={input}
                         onTextChange={setInput}
-                        onSubmit={handleSubmit}
+                        onBeforeSubmit={confirm}
+                        onSubmit={message => handleSubmit(message, { confirmed: true })}
                         disabled={disabled}
                         sourceNames={connectionId ? { [connectionId]: currentConnection?.connection?.name ?? connectionId } : {}}
                         scope={{

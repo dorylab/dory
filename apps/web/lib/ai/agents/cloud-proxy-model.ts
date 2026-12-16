@@ -2,6 +2,7 @@ import type { GuestAuthorization } from '../desktop-guest-store';
 import 'server-only';
 
 import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4GenerateResult, LanguageModelV4StreamPart, LanguageModelV4StreamResult } from '@ai-sdk/provider';
+import { cloudRequestSignal } from '../execution/cloud-route-proxy';
 import { guestToolPreview } from '../guest-tool-preview';
 import { modelErrorDetails } from '../model-errors';
 import { cloudflareProxyOptions } from '../model/cloudflare-compat';
@@ -10,6 +11,7 @@ import type { ModelRole } from '@/lib/ai/model/types';
 type DoryCloudProxyLanguageModelOptions = {
     baseUrl: string;
     guestAuth?: GuestAuthorization;
+    consentSignal?: AbortSignal;
     headers?: HeadersInit;
     model?: string | null;
     role?: ModelRole;
@@ -119,7 +121,7 @@ export function createDoryCloudProxyLanguageModel(options: DoryCloudProxyLanguag
                         ? cloudflareProxyOptions(options.model, forwarded)
                         : forwarded,
             }),
-            signal,
+            signal: cloudRequestSignal(options.consentSignal, signal),
         });
     }
 
