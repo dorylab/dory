@@ -73,7 +73,7 @@ export default function App() {
         { key: 'id', title: 'ID' },
         { key: 'title', title: text.name },
         { key: 'owner', title: text.owner },
-        { key: 'pinned', title: text.pinned, render: value => (value ? text.yes : text.no) },
+        { key: 'pinned', title: text.pinned, render: (value) => (value ? text.yes : text.no) },
     ];
     const [table, setTable] = useState<string>();
     const [offset, setOffset] = useState(0);
@@ -85,7 +85,7 @@ export default function App() {
         const controller = new AbortController();
         void dory.storage
             .get({ signal: controller.signal })
-            .then(saved => {
+            .then((saved) => {
                 if (!controller.signal.aborted) setTable(saved.table === 'pinned' ? 'pinned' : 'notes');
             })
             .catch(() => {
@@ -99,14 +99,17 @@ export default function App() {
         const { signal } = controller;
         setPage(undefined);
         setError(undefined);
-        void Promise.all([dory.data.scan({ table, offset, limit: 50 }, { signal }), dory.driver.invoke<number>('countPinned', {}, { signal })])
+        void Promise.all([
+            dory.data.scan({ table, offset, limit: 50 }, { signal }),
+            dory.driver.invoke<number>('countPinned', {}, { signal }),
+        ])
             .then(([records, count]) => {
                 if (signal.aborted) return;
                 setPage(records);
                 setPinned(count);
                 return dory.storage.set({ table }, { signal });
             })
-            .catch(reason => {
+            .catch((reason) => {
                 if (!signal.aborted) setError(reason);
             });
         return () => controller.abort();
@@ -125,7 +128,7 @@ export default function App() {
                     aria-label={text.table}
                     disabled={!table}
                     value={table ?? 'notes'}
-                    onChange={event => {
+                    onChange={(event) => {
                         setOffset(0);
                         setTable(event.target.value);
                     }}
@@ -133,7 +136,11 @@ export default function App() {
                     <option value="notes">{text.notes}</option>
                     <option value="pinned">{text.pinned}</option>
                 </Select>
-                <Button variant="outline" disabled={!table} onClick={() => void dory.workspace.openView({ view: 'dory.explorer', params: { table: table ?? 'notes' } })}>
+                <Button
+                    variant="outline"
+                    disabled={!table}
+                    onClick={() => void dory.workspace.openView({ view: 'dory.explorer', params: { table: table ?? 'notes' } })}
+                >
                     {text.explorer}
                 </Button>
             </Toolbar>

@@ -1,13 +1,13 @@
 import { execFile } from 'node:child_process';
-import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { manifestSchema } from '@getdory/app-protocol';
+import { projectConfigSchema, resolveProjectManifest } from '@getdory/app-protocol';
 import { issue } from './i18n.mjs';
 
 const handler = `import { defineBackend } from '@getdory/app-backend';
-import { contract } from '../shared/contract';
+import { contract } from '../../shared/contract';
 
 export default defineBackend(contract, {
     async echo(ctx, { message }) {
@@ -26,39 +26,66 @@ export const contract = defineContract({
 });
 `;
 
-// Additive operation. Do not replace an existing implementation or alter
-// project TypeScript settings, UI, driver, or existing script definitions.
-export async function addBackend(root, noInstall) {
+// Reserve new sources exclusively, then replace the validated configuration
+// files together. Never follow a project symlink or overwrite a user handler.
+export async function addBackend(root, noInstall, language) {
+    if (language !== 'typescript') throw issue('UNSUPPORTED_BACKEND_LANGUAGE');
     const path = name => join(root, name);
+    const originals = new Map();
     const read = async name => {
         const file = path(name);
         if ((await realpath(file)) !== file || !(await lstat(file)).isFile()) throw issue('UNSAFE_LINK', name);
-        return JSON.parse(await readFile(file, 'utf8'));
+        const source = await readFile(file, 'utf8');
+        originals.set(file, source);
+        return JSON.parse(source);
     };
     const manifest = await read('dory.manifest.json');
-    manifestSchema.parse(manifest);
+    const config = await read('dory.config.json');
+    const project = await read('tsconfig.json');
     const pkg = await read('package.json');
-    if (manifest.backend) throw issue('BACKEND_EXISTS');
-    const page = manifest.workspace.views.find(v => v.path && v.id === manifest.workspace.defaultView) ?? manifest.workspace.views.find(v => v.path);
-    if (!page) throw issue('INVALID_MANIFEST');
-    manifest.backend = {
-        runtime: 'javascript',
-        entry: 'backend/index.js',
-        contract: 'backend/contract.json',
-        methods: { echo: { views: [page.id], permissions: [] } },
-    };
-    manifestSchema.parse(manifest);
-    pkg.dependencies ??= {};
-    for (const [name, version] of Object.entries({ '@getdory/app-backend': '0.1.0', zod: '^4.6.7' })) {
-        if (!pkg.dependencies[name] && !pkg.devDependencies?.[name]) pkg.dependencies[name] = version;
+    if (manifest.backend || config.backend || project.references?.some(({ path }) => /^(?:\.\/)?(?:backend|shared)(?:\/|$)/.test(path))) {
+        throw issue('BACKEND_EXISTS');
     }
-    const sources = { 'shared/contract.ts': contract, 'backend/index.ts': handler };
+    const { workspace } = resolveProjectManifest(manifest);
+    config.backend = { language, entry: 'backend/src/index.ts', contract: 'shared/contract.ts' };
+    manifest.backend = { methods: { echo: { views: [workspace.defaultView], permissions: [] } } };
+    resolveProjectManifest(manifest);
+    projectConfigSchema.parse(config);
+    if (!Array.isArray(project.references)) throw issue('INVALID_MANIFEST', 'tsconfig.json');
+    project.references.push({ path: 'backend' }, { path: 'shared' });
+    pkg.dependencies ??= {};
+    for (const [name, version] of Object.entries({ '@getdory/app-backend': '1.0.0', zod: '^4.6.7' })) {
+        const pinned = pkg.dependencies[name] ?? pkg.devDependencies?.[name];
+        if (pinned && pinned !== version) throw issue('BACKEND_EXISTS', name);
+        if (!pinned) pkg.dependencies[name] = version;
+    }
+
+    const json = value => JSON.stringify(value, null, 4) + '\n';
+    const target = include =>
+        json({
+            extends: '../tsconfig.base.json',
+            compilerOptions: { lib: ['ES2022'], types: [] },
+            include: [include],
+        });
+    const sources = {
+        'shared/contract.ts': contract,
+        'shared/tsconfig.json': target('*.ts'),
+        'backend/src/index.ts': handler,
+        'backend/tsconfig.json': target('src'),
+    };
     const created = [];
+    const dirs = [];
     const temporary = [];
+    const replaced = [];
     try {
-        for (const name of ['shared', 'backend']) {
-            await mkdir(path(name), { recursive: true });
-            if ((await realpath(path(name))) !== path(name)) throw issue('UNSAFE_LINK', name);
+        for (const name of ['shared', 'backend', 'backend/src']) {
+            try {
+                await mkdir(path(name));
+                dirs.push(path(name));
+            } catch (error) {
+                if (error.code !== 'EEXIST') throw error;
+            }
+            if (!(await lstat(path(name))).isDirectory() || (await realpath(path(name))) !== path(name)) throw issue('UNSAFE_LINK', name);
         }
         for (const [name, code] of Object.entries(sources)) {
             await writeFile(path(name), code, { flag: 'wx' });
@@ -66,25 +93,35 @@ export async function addBackend(root, noInstall) {
         }
         for (const [name, data] of [
             ['package.json', pkg],
+            ['tsconfig.json', project],
+            ['dory.config.json', config],
             ['dory.manifest.json', manifest],
         ]) {
             const file = path('.dory-' + randomUUID());
-            await writeFile(file, JSON.stringify(data, null, 4) + '\n', { flag: 'wx' });
+            await writeFile(file, json(data), { flag: 'wx' });
             temporary.push([file, path(name)]);
         }
-        for (const [file, dest] of temporary) await rename(file, dest);
+        for (const [file, dest] of temporary) {
+            if ((await readFile(dest, 'utf8')) !== originals.get(dest)) throw issue('BACKEND_EXISTS');
+            await rename(file, dest);
+            replaced.push(dest);
+        }
     } catch (error) {
+        for (const dest of replaced) await writeFile(dest, originals.get(dest));
         for (const [file] of temporary) await rm(file, { force: true });
         for (const file of created) await rm(file, { force: true });
+        for (const dir of dirs.reverse()) await rmdir(dir);
         if (error.code === 'EEXIST') throw issue('BACKEND_EXISTS');
         throw error;
     }
     if (!noInstall) {
+        const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
         try {
-            await promisify(execFile)(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund'], { cwd: root });
+            await promisify(execFile)(npm, ['install', '--no-audit', '--no-fund'], { cwd: root });
         } catch {
             throw issue('INSTALL_FAILED');
         }
+        await promisify(execFile)(npm, ['run', 'generate'], { cwd: root });
     }
-    return { methods: ['echo'], files: Object.keys(sources), installed: !noInstall };
+    return { methods: ['echo'], files: Object.keys(sources), installed: !noInstall, toolchain: language };
 }

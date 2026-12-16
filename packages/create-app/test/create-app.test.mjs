@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { manifestSchema } from '@getdory/app-protocol';
+import { projectConfigSchema, resolveProjectManifest } from '@getdory/app-protocol';
 
 const cli = fileURLToPath(new URL('../index.mjs', import.meta.url));
 const generate = (cwd, ...args) => execFileSync(process.execPath, [cli, '--yes', '--no-install', ...args], { cwd, stdio: 'pipe' });
@@ -17,7 +17,10 @@ test('every starter creates an independent project with a valid manifest', async
     for (const template of ['event-explorer', 'local-notes', 'blank', 'blank-datasource']) {
         generate(cwd, template, '--template', template);
         const root = join(cwd, template);
-        const app = manifestSchema.parse(await json(join(root, 'dory.manifest.json')));
+        const app = resolveProjectManifest(await json(join(root, 'dory.manifest.json')));
+        const config = projectConfigSchema.parse(await json(join(root, 'dory.config.json')));
+        assert.equal(config.backend, undefined);
+        assert.equal(app.schemaVersion, 2);
         assert.equal(app.id, 'local.' + template);
         const datasource = template === 'local-notes' || template === 'blank-datasource';
         assert.equal(app.type, datasource ? 'datasource' : 'connection');
@@ -25,13 +28,42 @@ test('every starter creates an independent project with a valid manifest', async
         for (const command of ['dev', 'preview', 'build', 'package', 'check', 'doctor']) assert.equal(pkg.scripts[command], 'dory-app ' + command);
         assert.doesNotMatch(JSON.stringify(pkg), /workspace:|file:|@dory\//);
         const files = await readdir(root, { recursive: true });
-        for (const file of ['src/App.tsx', 'src/main.tsx', 'assets/icon.png', '.gitignore', 'README.md', 'README.zh.md', 'README.ja.md', 'README.es.md', 'AGENTS.md', 'CLAUDE.md'])
+        for (const file of [
+            'frontend/src/App.tsx',
+            'frontend/src/main.tsx',
+            'assets/icon.png',
+            '.gitignore',
+            'README.md',
+            'README.zh.md',
+            'README.ja.md',
+            'README.es.md',
+            'AGENTS.md',
+            'CLAUDE.md',
+        ])
             assert.ok(files.includes(file), file);
         assert.equal((await readFile(join(root, 'CLAUDE.md'), 'utf8')).trim(), '@AGENTS.md');
-        assert.equal(files.includes('driver/index.ts'), datasource);
+        assert.equal(files.includes('driver/src/index.ts'), datasource);
+        assert.equal(files.includes('driver/package-lock.json'), datasource);
+        assert.equal(files.includes('backend'), false);
+        assert.equal(files.includes('shared'), false);
+        const targets = (await json(join(root, 'tsconfig.json'))).references.map(ref => ref.path);
+        assert.ok(targets.includes('frontend') && targets.includes('tsconfig.tooling.json'));
+        assert.equal(targets.includes('driver'), datasource);
+        for (const command of ['typecheck', 'generate', 'lint', 'format', 'format:check', 'test', 'test:ui', 'test:e2e']) assert.ok(pkg.scripts[command], command);
+        for (const file of [
+            'tests/frontend/App.test.tsx',
+            'tests/e2e/preview.spec.ts',
+            'frontend/tsconfig.json',
+            '.github/workflows/ci.yml',
+            'eslint.config.mjs',
+            'vitest.config.ts',
+            'playwright.config.ts',
+            '.prettierrc.json',
+        ])
+            assert.ok(files.includes(file), file);
         if (datasource) {
-            assert.equal((await json(join(root, 'fixtures/notes.json'))).length, 123);
-            assert.ok(files.includes('.github/workflows/build.yml'));
+            assert.equal((await json(join(root, 'fixtures/data/notes.json'))).length, 123);
+            assert.ok(files.includes('.github/workflows/ci.yml'));
         }
     }
 });
@@ -61,7 +93,7 @@ test('four-language scaffolding and machine output need no interactive input', a
         assert.equal(result.data.installed, false);
         const project = await json(join(cwd, locale, 'package.json'));
         assert.equal(project.scripts.docs, 'dory-app docs');
-        assert.equal(project.scripts.typecheck, 'tsc --noEmit');
+        assert.equal(project.scripts.typecheck, 'dory-app typecheck');
         const [view] = (await json(join(cwd, locale, 'dory.manifest.json'))).workspace.views;
         assert.deepEqual(Object.keys(view.titleI18n), ['zh', 'ja', 'es']);
         assert.throws(
@@ -87,13 +119,37 @@ test('every backend template ships contract tests and scopes method permissions 
     const cwd = await mkdtemp(join(tmpdir(), 'dory-create-'));
     t.after(() => rm(cwd, { recursive: true, force: true }));
     for (const template of ['blank', 'blank-datasource', 'event-explorer', 'local-notes']) {
-        generate(cwd, template, '--template', template, '--backend');
+        generate(cwd, template, '--template', template, '--backend', 'typescript');
         const root = join(cwd, template);
-        const manifest = manifestSchema.parse(await json(join(root, 'dory.manifest.json')));
+        const manifest = resolveProjectManifest(await json(join(root, 'dory.manifest.json')));
         for (const method of Object.values(manifest.backend.methods)) assert.deepEqual(method.views, [manifest.workspace.defaultView]);
         const pkg = await json(join(root, 'package.json'));
-        assert.ok(pkg.dependencies['@getdory/app-backend']);
+        assert.equal(pkg.dependencies['@getdory/app-backend'], '1.0.0');
+        const config = projectConfigSchema.parse(await json(join(root, 'dory.config.json')));
+        assert.equal(config.backend.language, 'typescript');
+        assert.equal((await json(join(root, 'dory.manifest.json'))).backend.runtime, undefined);
+        assert.equal(manifest.backend.abiVersion, 1);
+        for (const target of ['backend', 'shared']) {
+            const options = (await json(join(root, target, 'tsconfig.json'))).compilerOptions;
+            assert.deepEqual(options.types, []);
+            assert.deepEqual(options.lib, ['ES2022']);
+        }
+        const ui = await readFile(join(root, 'frontend/src/App.tsx'), 'utf8');
+        assert.match(ui, /@dory\/generated/);
+        assert.doesNotMatch(ui, /shared\/contract|_output/);
         const files = await readdir(root, { recursive: true });
-        for (const file of ['shared/contract.ts', 'backend/index.ts', 'tests/backend.test.ts', 'src/App.tsx']) assert.ok(files.includes(file));
+        for (const file of ['shared/contract.ts', 'backend/src/index.ts', 'tests/backend/runtime.test.ts', 'frontend/src/App.tsx']) assert.ok(files.includes(file));
     }
+});
+
+test('unsupported backend languages and the previous boolean option fail before creating files', async t => {
+    const cwd = await mkdtemp(join(tmpdir(), 'dory-unsupported-'));
+    t.after(() => rm(cwd, { recursive: true, force: true }));
+    for (const value of ['python', 'go', 'rust', 'other', undefined]) {
+        assert.throws(
+            () => generate(cwd, 'sample', '--json', '--backend', ...(value ? [value] : [])),
+            error => JSON.parse(error.stdout).error.code === 'UNSUPPORTED_BACKEND_LANGUAGE',
+        );
+    }
+    assert.deepEqual(await readdir(cwd), []);
 });

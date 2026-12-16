@@ -1,12 +1,36 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { generateContract } from '@getdory/app-backend/contract';
-import { manifestSchema, parseBackendContract } from '@getdory/app-protocol';
-import { contract } from '../shared/contract.ts';
-import definition from '../dory.manifest.json' with { type: 'json' };
+import { realpathSync } from 'node:fs';
+import { beforeAll, expect, test } from 'vitest';
+import { resolveProjectManifest } from '@getdory/app-protocol';
+import { compileBackend, runBackend } from '@getdory/app-kit/testing';
+import source from '../../dory.manifest.json';
+import { expected, input, method, operation } from './scenario';
 
-test('backend contract matches the declared methods', () => {
-    const { backend } = manifestSchema.parse(definition);
-    assert.ok(backend);
-    assert.deepEqual(parseBackendContract(backend, generateContract(contract)), generateContract(contract));
+const manifest = resolveProjectManifest(source);
+let bundle: Awaited<ReturnType<typeof compileBackend>>;
+beforeAll(async () => {
+    bundle = await compileBackend(realpathSync('.'), manifest, true);
+}, 20_000);
+
+function invoke(payload: Record<string, unknown>, viewId = manifest.workspace.defaultView) {
+    if (!bundle) throw new Error('Missing backend');
+    return runBackend({
+        bundle,
+        manifest,
+        call: { method, viewId, input: payload, stream: false },
+        connection: { id: 'test', name: 'Sample', driverId: manifest.type === 'datasource' ? manifest.driver.id : 'duckdb' },
+        operation,
+        mock: true,
+    });
+}
+
+test('the isolated handler returns the expected sample result', async () => {
+    await expect(invoke(input)).resolves.toEqual(expected);
+});
+
+test('the contract rejects unknown properties', async () => {
+    await expect(invoke({ ...input, extra: true })).rejects.toThrow('INVALID_INPUT');
+});
+
+test('another view cannot invoke this method', async () => {
+    await expect(invoke(input, 'restricted')).rejects.toThrow('FORBIDDEN');
 });

@@ -31,6 +31,12 @@ const strings = {
         '--template を省略すると対話形式で選択できます。--yes は既定値を使い、--no-install はインストールを省略します。--json は非対話モードです。',
         'Omite --template para elegir en modo interactivo. --yes usa los valores predeterminados, --no-install omite la instalación y --json desactiva las preguntas.',
     ],
+    UNSUPPORTED_BACKEND_LANGUAGE: [
+        'Unsupported backend language. Use --backend typescript.',
+        '暂不支持该后端语言。请使用 --backend typescript。',
+        '未対応のバックエンド言語です。--backend typescript を指定してください。',
+        'Lenguaje de backend no admitido. Usa --backend typescript.',
+    ],
     INVALID_TEMPLATE: ['Unknown template.', '未知模板。', '不明なテンプレートです。', 'Plantilla desconocida.'],
     INVALID_ARGUMENTS: ['Invalid arguments.', '参数无效。', '引数が無効です。', 'Argumentos no válidos.'],
     INVALID_LOCALE: [

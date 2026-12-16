@@ -1,0 +1,6 @@
+{
+    "json.schemas": [
+        { "fileMatch": ["dory.manifest.json"], "url": "./.dory/generated/manifest.schema.json" },
+        { "fileMatch": ["dory.config.json"], "url": "./.dory/generated/config.schema.json" }
+    ]
+}
