@@ -266,6 +266,38 @@ for (const template of ['blank', 'blank-datasource', 'event-explorer', 'local-no
                     await built(previous + runs + 2);
                     await frame.getByRole('searchbox').press('Enter');
                     await frame.locator('section strong').filter({ hasText: '10,000' }).waitFor();
+
+                    // A mock-only edit is a new backend revision even if the compiled
+                    // handler bytes and the client contract are both identical.
+                    const draft = frame.getByRole('searchbox');
+                    await draft.fill('pending');
+                    const previousBuild = () => output.findLast(event => event.event === 'backend-built').data;
+                    const initial = previousBuild();
+                    await writeFile(join(root, 'fixtures/services/model/generate.json'), JSON.stringify({ chunks: ['fresh', ' mock'] }));
+                    await built(previous + runs + 3);
+                    assert.notEqual(previousBuild().backendDigest, initial.backendDigest);
+                    assert.equal(previousBuild().contract, initial.contract);
+                    await frame.getByRole('button', { name: 'Stream summary' }).click();
+                    await frame.getByText('fresh mock').waitFor();
+                    assert.equal(await draft.inputValue(), 'pending');
+                    const view = page.frames()[1];
+                    assert.equal(await view.evaluate(() => performance.timeOrigin), timeOrigin);
+
+                    // Check the whole candidate before replacing generated types.
+                    const sourcePath = join(root, 'shared/contract.ts');
+                    const generatedPath = join(root, '.dory/generated/contract.json');
+                    const source = await readFile(sourcePath, 'utf8');
+                    const prior = await readFile(generatedPath, 'utf8');
+                    await writeFile(sourcePath, source.replace('z.array(z.number()).length(48)', 'z.string()'));
+                    await page.waitForFunction(() => document.querySelector('output').textContent.length > 0);
+                    assert.equal(await readFile(generatedPath, 'utf8'), prior);
+                    assert.equal(await draft.inputValue(), 'pending');
+                    await writeFile(sourcePath, source.replace('.max(2048)', '.max(2047)'));
+                    await built(previous + runs + 4);
+                    assert.notEqual(previousBuild().contract, initial.contract);
+                    assert.notEqual(await readFile(generatedPath, 'utf8'), prior);
+                    await view.waitForFunction(old => performance.timeOrigin !== old, timeOrigin);
+                    await frame.locator('section strong').filter({ hasText: '10,000' }).waitFor();
                 }
             }
             assert.ok(calls.length >= 4);
