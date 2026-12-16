@@ -2,6 +2,15 @@
 // project scripts never supply translation keys or run through these templates.
 const languages = ['en', 'zh', 'ja', 'es'];
 const strings = {
+    generate: ['Generated project files', '已生成项目文件', 'プロジェクトファイルを生成しました', 'Archivos generados'],
+    typecheck: ['Checked all TypeScript targets', '所有编译目标已通过类型检查', 'すべての型チェックが完了しました', 'Tipos comprobados en todos los entornos'],
+    INVALID_PROJECT: [
+        'Check dory.config.json and the v2 manifest.',
+        '请检查 dory.config.json 与新版清单。',
+        'dory.config.json と v2 マニフェストを確認してください。',
+        'Comprueba dory.config.json y el manifiesto v2.',
+    ],
+    UNSUPPORTED_BACKEND_LANGUAGE: ['Use --language typescript.', '请使用 --language typescript。', '--language typescript を指定してください。', 'Usa --language typescript.'],
     usage: ['Usage', '用法', '使い方', 'Uso'],
     options: [
         'Add --locale en|zh|ja|es to select a language or --json for machine output.',
@@ -16,10 +25,10 @@ const strings = {
         'Contratos y funciones del backend verificados',
     ],
     backendAdded: [
-        'Added backend/index.ts and shared/contract.ts. Call echo with dory.backend.invoke.',
-        '已添加 backend/index.ts 和 shared/contract.ts。使用 dory.backend.invoke 调用 echo。',
-        'backend/index.ts と shared/contract.ts を追加しました。dory.backend.invoke で echo を呼び出せます。',
-        'Se añadieron backend/index.ts y shared/contract.ts. Llama a echo con dory.backend.invoke.',
+        'Added backend/src/index.ts and shared/contract.ts. Call echo with dory.backend.invoke.',
+        '已添加 backend/src/index.ts 和 shared/contract.ts。使用 dory.backend.invoke 调用 echo。',
+        'backend/src/index.ts と shared/contract.ts を追加しました。dory.backend.invoke で echo を呼び出せます。',
+        'Se añadieron backend/src/index.ts y shared/contract.ts. Llama a echo con dory.backend.invoke.',
     ],
     BACKEND_EXISTS: [
         'A backend or shared contract already exists. Existing code was preserved.',
@@ -34,10 +43,10 @@ const strings = {
         'No se pudieron instalar dependencias. Ejecuta npm install.',
     ],
     BACKEND_BUILD_FAILED: [
-        'Check backend/index.ts, shared/contract.ts and the declared methods.',
-        '请检查 backend/index.ts、shared/contract.ts 和方法声明。',
-        'backend/index.ts と shared/contract.ts と宣言したメソッドを確認してください。',
-        'Comprueba backend/index.ts, shared/contract.ts y los métodos declarados.',
+        'Check backend/src/index.ts, shared/contract.ts and the declared methods.',
+        '请检查 backend/src/index.ts、shared/contract.ts 和方法声明。',
+        'backend/src/index.ts と shared/contract.ts と宣言したメソッドを確認してください。',
+        'Comprueba backend/src/index.ts, shared/contract.ts y los métodos declarados.',
     ],
     PRIVATE_IMPORT: [
         'Keep backend code, driver code and secrets out of frontend assets.',
@@ -87,7 +96,6 @@ const strings = {
     hot: ['Hot update', '热更新', 'ホットアップデート', 'Actualización en caliente'],
     reload: ['Reload', '重新加载', '再読み込み', 'Recargar'],
     compiling: ['Building', '正在构建', 'ビルド中', 'Compilando'],
-    next: ['Next.js static export', 'Next.js 静态导出', 'Next.js 静的エクスポート', 'Exportación estática de Next.js'],
     vite: ['Vite development assets', 'Vite 开发资源', 'Vite 開発用アセット', 'Recursos de desarrollo de Vite'],
     pairing: ['Waiting for approval in Dory', '正在等待 Dory 授权', 'Dory での承認を待っています', 'Esperando autorización en Dory'],
     connected: ['Dory Desktop connected', '已连接 Dory Desktop', 'Dory Desktop に接続しました', 'Conexión con Dory Desktop establecida'],
@@ -244,12 +252,6 @@ const strings = {
         'Dory reserva este identificador de controlador.',
     ],
     MISSING_CAPABILITIES: ['Missing capabilities for view', '视图缺少所需能力', 'ビューに必要な機能が不足しています', 'Faltan capacidades para la vista'],
-    INVALID_EXPORT: [
-        'Invalid Next static export directory.',
-        'Next 静态导出目录无效。',
-        'Next 静的エクスポートのディレクトリが無効です。',
-        'Directorio de exportación estática de Next no válido.',
-    ],
     LINK_IN_EXPORT: ['Symlink in static export', '静态导出中含有符号链接', '静的エクスポートにシンボリックリンクがあります', 'Hay un enlace simbólico en la exportación estática'],
     UNSAFE_LINK: ['Unexpected link or non-regular file', '链接或文件类型无效', 'リンクまたは通常ファイル以外が見つかりました', 'Enlace o archivo no permitido'],
     INVALID_OUTPUT: ['Invalid build output', '构建输出无效', 'ビルド出力が無効です', 'Salida de compilación no válida'],

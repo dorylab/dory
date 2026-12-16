@@ -3,6 +3,8 @@ import { lstat, readFile, realpath } from 'node:fs/promises';
 import { basename, join, relative, resolve } from 'node:path';
 import { build } from 'esbuild';
 import ts from 'typescript';
+import { javascriptArtifact, parseBackendContract } from '@getdory/app-protocol';
+import { checkTarget } from './typescript.mjs';
 import { issue } from './i18n.mjs';
 
 const blockedAsset = /(?:^|\/)(?:\.env(?:\.|$)|[^/]+\.(?:key|pfx|pem|p12|node|wasm)$)/i;
@@ -30,7 +32,7 @@ function inspectModule(file, source, check) {
     const node = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
     function visit(item) {
         if (ts.isImportDeclaration(item) || ts.isExportDeclaration(item)) {
-            if (!item.isTypeOnly && item.moduleSpecifier) check(item.moduleSpecifier.text);
+            if (item.moduleSpecifier) check(item.moduleSpecifier.text);
         } else if (ts.isCallExpression(item) && (item.expression.kind === ts.SyntaxKind.ImportKeyword || item.expression.getText(node) === 'require')) {
             check(item.arguments[0] && ts.isStringLiteral(item.arguments[0]) ? item.arguments[0].text : undefined, true);
         }
@@ -39,11 +41,9 @@ function inspectModule(file, source, check) {
     visit(node);
 }
 
-// Next.js owns its builder. Scan local imports in both Next and Vite projects
-// during check, before running any frontend build scripts.
-export async function checkFrontend(root, next) {
-    const directory = join(root, next ? 'frontend' : 'src');
-    const files = ts.sys.readDirectory(directory, ['.ts', '.tsx', '.js', '.jsx', '.mjs'], ['node_modules', '.next', 'out']);
+export async function checkFrontend(root) {
+    const directory = join(root, 'frontend', 'src');
+    const files = ts.sys.readDirectory(directory, ['.ts', '.tsx', '.js', '.jsx', '.mjs'], ['node_modules', 'out']);
     for (const path of files) {
         const resolved = await realpath(path);
         guardFrontend(root, resolved);
@@ -73,7 +73,10 @@ function backendGuard(root) {
             build.onLoad({ filter: /.*/ }, async ({ path }) => {
                 const name = relativeName(root, path);
                 if (blockedAsset.test(name)) throw issue('BACKEND_IMPORT', name);
-                if (name.includes('node_modules/')) return;
+                if (name.startsWith('node_modules/')) {
+                    if ((await realpath(path)) !== path) throw issue('BACKEND_IMPORT', name);
+                    return;
+                }
                 if (!/^(backend|shared)\//.test(name)) throw issue('BACKEND_IMPORT', basename(path));
                 const file = await source(root, name);
                 if (!/\.[cm]?[jt]sx?$/.test(file)) return;
@@ -111,11 +114,8 @@ async function readMocks(root, services = {}) {
     return mocks;
 }
 
-export async function compileBackend(root, manifest, development = false) {
-    if (!manifest.backend) return;
-    const entry = await source(root, 'backend/index.ts');
-    await source(root, 'shared/contract.ts');
-    const options = {
+function buildOptions(root) {
+    return {
         absWorkingDir: root,
         bundle: true,
         write: false,
@@ -131,38 +131,64 @@ export async function compileBackend(root, manifest, development = false) {
         logOverride: { 'unsupported-dynamic-import': 'error', 'unsupported-require-call': 'error' },
         plugins: [backendGuard(root)],
     };
-    try {
-        const [backend, schemas, { evaluateGuest }, { probeBackend }] = await Promise.all([
-            build({
-                ...options,
-                entryPoints: [entry],
-                globalName: '__doryBackend',
-                footer: { js: 'globalThis.__doryBackend = __doryBackend;' },
-            }),
-            build({
-                ...options,
-                stdin: {
-                    resolveDir: root,
-                    contents: [
-                        "import { contract } from './shared/contract.ts';",
-                        "import { generateContract } from '@getdory/app-backend/contract';",
-                        'export default generateContract(contract);',
-                    ].join('\n'),
-                },
-                globalName: '__contract',
-            }),
-            import('./runtime/vm.mjs'),
-            import('./runtime/index.mjs'),
+}
+export const TypeScriptToolchain = {
+    language: 'typescript',
+    artifact: javascriptArtifact,
+    async detect({ root }) {
+        return { language: this.language, version: ts.version, available: ts.sys.fileExists(join(root, 'backend/src/index.ts')) };
+    },
+    async check({ root }, { cache, backendOnly = false } = {}) {
+        for (const target of backendOnly ? ['backend'] : ['shared', 'backend']) checkTarget(root, target, undefined, cache);
+        return [];
+    },
+    watchFiles: ({ config }) => [config.backend.entry, config.backend.contract, 'backend/src', 'shared', config.development.services],
+    async generateContract({ root, manifest, config }) {
+        const { evaluateGuest } = await import('./execution.mjs');
+        await source(root, config.backend.contract);
+        const schema = await build({
+            ...buildOptions(root),
+            stdin: {
+                resolveDir: root,
+                contents: [
+                    "import { contract } from './shared/contract.ts';",
+                    "import { generateContract } from '@getdory/app-backend/contract';",
+                    'export default generateContract(contract);',
+                ].join('\n'),
+            },
+            globalName: '__contract',
+        });
+        if (schema.outputFiles[0].contents.length > limit) throw issue('DEV_BUNDLE_SIZE');
+        const raw = await evaluateGuest(schema.outputFiles[0].text + '\nreturn __contract.default;', undefined, 5000);
+        return parseBackendContract(manifest.backend, raw);
+    },
+    async build(project, { development = false, verifiedContract } = {}) {
+        const { root, manifest, config } = project;
+        const { createArtifact, probeBackend } = await import('./execution.mjs');
+        const entry = await source(root, config.backend.entry);
+        const [backend, contract, mocks] = await Promise.all([
+            build({ ...buildOptions(root), entryPoints: [entry], globalName: '__doryBackend', footer: { js: 'globalThis.__doryBackend = __doryBackend;' } }),
+            (development && verifiedContract) || this.generateContract(project),
+            development ? readMocks(root, manifest.backend.services) : undefined,
         ]);
-        const code = backend.outputFiles[0].text;
-        if (Buffer.byteLength(code) > limit) throw issue('DEV_BUNDLE_SIZE');
-        // Contract code is a project input, not trusted CLI code. Never import
-        // the project into Node, even when generating JSON schemas locally.
-        const contract = await evaluateGuest(schemas.outputFiles[0].text + '\nreturn __contract.default;', undefined, 5000);
-        const bundle = { code, contract };
-        await probeBackend(manifest, bundle);
-        if (development) bundle.mocks = await readMocks(root, manifest.backend.services);
-        return bundle;
+        const artifact = createArtifact(manifest, backend.outputFiles[0].contents, contract, mocks);
+        await probeBackend(manifest, artifact);
+        return artifact;
+    },
+};
+
+const supported = new Map([[TypeScriptToolchain.language, TypeScriptToolchain]]);
+export function resolveToolchain(language) {
+    if (!supported.has(language)) throw issue('UNSUPPORTED_BACKEND_LANGUAGE');
+    return supported.get(language);
+}
+
+export async function compileBackend(root, manifest, development = false) {
+    const { readProject } = await import('./project.mjs');
+    const project = await readProject(root);
+    if (!project.toolchain) return;
+    try {
+        return await project.toolchain.build({ ...project, manifest }, { development });
     } catch (error) {
         throw issue('BACKEND_BUILD_FAILED', undefined, error);
     }

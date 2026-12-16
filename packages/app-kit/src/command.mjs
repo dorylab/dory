@@ -1,10 +1,11 @@
-import { readFile, realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { realpath } from 'node:fs/promises';
+import { readProject, checkProject, generateProject } from './project.mjs';
 import { parseArgs } from 'node:util';
-import { APP_API_VERSION, manifestSchema } from '@getdory/app-protocol';
+import { APP_API_VERSION } from '@getdory/app-protocol';
 import { KitError, issue, language, systemLanguage, text } from './i18n.mjs';
 
 const options = {
+    language: { type: 'string' },
     'no-install': { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
     json: { type: 'boolean' },
@@ -16,40 +17,34 @@ const options = {
     directory: { type: 'string' },
     target: { type: 'string' },
     output: { type: 'string' },
+    identity: { type: 'string' },
     version: { type: 'string' },
 };
 
 const commandOptions = {
-    add: ['no-install'],
+    add: ['no-install', 'language'],
+    generate: [],
+    typecheck: [],
     dev: ['browser', 'desktop', 'channel', 'directory'],
     preview: [],
     doctor: ['channel'],
     docs: ['search'],
     check: ['version'],
-    build: ['target', 'version'],
-    package: ['target', 'output', 'version'],
+    build: ['target', 'version', 'identity'],
+    package: ['target', 'output', 'version', 'identity'],
 };
 
 function usage(t) {
     return [
         t('usage'),
         '  dory-app dev [--browser | --desktop] [--channel stable|beta] [--directory PATH]',
-        '  dory-app preview | doctor | check',
-        '  dory-app add backend [--no-install]',
+        '  dory-app preview | doctor | generate | typecheck | check',
+        '  dory-app add backend --language typescript [--no-install]',
         '  dory-app docs [<id> | --search <text>]',
         '  dory-app build [--target desktop|web]',
-        '  dory-app package [--output DIR] [--target all|desktop|web] [--version VERSION]',
+        '  dory-app package [--identity ID] [--output DIR] [--target all|desktop|web] [--version VERSION]',
         t('options'),
     ].join('\n');
-}
-
-async function loadManifest(root) {
-    try {
-        return manifestSchema.parse(JSON.parse(await readFile(join(root, 'dory.manifest.json'), 'utf8')));
-    } catch (error) {
-        if (error.code === 'ENOENT') throw issue('MANIFEST_MISSING');
-        throw issue('INVALID_MANIFEST', undefined, error);
-    }
 }
 
 const redact = value =>
@@ -117,13 +112,32 @@ export async function run(write) {
             return emit('result', await docs({ ...output, topic: rest[0], search: values.search }));
         }
         const root = await realpath(process.cwd());
-        const readManifest = () => loadManifest(root);
-        const manifest = await readManifest();
-        const identity = { appId: manifest.id, type: manifest.type, apiVersion: APP_API_VERSION };
+        const readManifest = async () => (await readProject(root)).manifest;
+        const project = await readProject(root);
+        const { manifest, toolchain } = project;
+        const identity = {
+            appId: manifest.id,
+            type: manifest.type,
+            apiVersion: APP_API_VERSION,
+            toolchain: toolchain?.language,
+            runtime: manifest.backend?.runtime,
+            abiVersion: manifest.backend?.abiVersion,
+            contract: toolchain ? 1 : undefined,
+        };
         log('✓ ' + manifest.name + ' · ' + manifest.type + ' · Dory App API v' + APP_API_VERSION);
+        if (command === 'generate' || command === 'typecheck') {
+            let generated;
+            if (command === 'generate') generated = await generateProject(project);
+            else {
+                const { compileBackend } = await import('./backend.mjs');
+                await checkProject(root, manifest, await compileBackend(root, manifest));
+            }
+            log('✓ ' + t(command));
+            return emit('result', { ...identity, generated });
+        }
         if (command === 'add') {
             const { addBackend } = await import('./add.mjs');
-            const added = await addBackend(root, values['no-install']);
+            const added = await addBackend(root, values['no-install'], values.language);
             log('✓ ' + t('backendAdded'));
             return emit('result', { ...identity, ...added });
         }
@@ -137,7 +151,14 @@ export async function run(write) {
             return await start({ root, readManifest, manifest, browser, desktop: values.desktop || !!values.directory, directory: values.directory, scheme, channel, output });
         }
         const { check, build, pack } = await import('../release.mjs');
-        const result = await { check, build, package: pack }[command]({ root, manifest, target: values.target, output: values.output, version: values.version });
+        const result = await { check, build, package: pack }[command]({
+            root,
+            manifest,
+            target: values.target,
+            identity: values.identity,
+            output: values.output,
+            version: values.version,
+        });
         log('✓ ' + t('check') + (manifest.type === 'datasource' ? ' · ' + t('handshake') : ''));
         if (command === 'build') log('✓ ' + t('build'), result.outputs.join(', '));
         if (command === 'package') log('✓ ' + t('package'), result.output);

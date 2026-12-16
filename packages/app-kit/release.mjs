@@ -1,17 +1,18 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { copyFile, cp, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { readdir, copyFile, cp, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 import { build as bundle } from 'esbuild';
 import { build as viteBuild } from 'vite';
 import { canOpenView, catalogSchema, manifestSchema } from '@getdory/app-protocol';
 
+import { driverInstallSpec } from './src/native-bindings.mjs';
 import { archive, validateIcon } from './src/archive.mjs';
-import { checkFrontend, compileBackend, frontendBoundary } from './src/backend.mjs';
-export { compileBackend };
-import { isNext } from './src/compile.mjs';
+import { compileBackend } from './src/backend.mjs';
+import { checkProject } from './src/project.mjs';
+import { appViteConfig, frontendPublicFiles } from './src/vite.mjs';
 import { launchDriver } from './src/driver.mjs';
 import { issue } from './src/i18n.mjs';
 
@@ -34,7 +35,7 @@ const builtins = new Set([
 const json = value => JSON.stringify(value, null, 4) + '\n';
 const paths = manifest => [...new Set([manifest.ui.entry, ...manifest.workspace.views.flatMap(view => ('path' in view ? [view.path] : []))])];
 const webPrefix = manifest => '/dory-app/' + manifest.id + '/' + manifest.version;
-const driverTs = driver => driver.entry.replace(/\.cjs$/, '.ts');
+const driverTs = 'driver/src/index.ts';
 
 async function regularFile(path) {
     const info = await lstat(path);
@@ -69,22 +70,12 @@ async function checkedProject({ root, manifest, version }) {
         for (const view of app.workspace.views) {
             if (!canOpenView(view, driver, true)) throw issue('MISSING_CAPABILITIES', view.id);
         }
-        const ts = join(root, driverTs(driver));
-        await regularFile(existsSync(ts) ? ts : join(root, driver.entry));
-        await verifyDriver(root, driver);
+        for (const file of [driverTs, 'driver/package.json', 'driver/package-lock.json']) await regularFile(join(root, file));
     }
-    await checkFrontend(root, isNext(root));
-    if (!isNext(root)) for (const page of paths(app)) await regularFile(join(root, page, 'index.html'));
-    try {
-        if (isNext(root)) {
-            execFileSync('npm', ['--prefix', 'frontend', 'run', 'typecheck'], { cwd: root, stdio: 'inherit' });
-        } else {
-            execFileSync(process.execPath, [fileURLToPath(import.meta.resolve('typescript/bin/tsc')), '--noEmit', '-p', 'tsconfig.json'], { cwd: root, stdio: 'inherit' });
-        }
-    } catch (error) {
-        throw issue('TYPECHECK_FAILED', undefined, error);
-    }
+    for (const page of paths(app)) await regularFile(join(root, 'frontend', page, 'index.html'));
     const backend = await compileBackend(root, app);
+    await checkProject(root, app, backend);
+    if (app.type === 'datasource') await verifyDriver(root, app.driver);
     return { app, backend };
 }
 
@@ -96,71 +87,75 @@ async function stageFrontend(root, manifest, dest, web) {
     const prefix = web ? webPrefix(manifest) : '';
     const pages = paths(manifest);
     const output = join(dest, manifest.ui.root);
-    if (isNext(root)) {
-        execFileSync('npm', ['--prefix', 'frontend', 'run', 'build'], {
-            cwd: root,
-            stdio: 'inherit',
-            env: { ...process.env, DORY_APP_BASE_PATH: prefix, NEXT_TELEMETRY_DISABLED: '1' },
-        });
-        const exported = join(root, manifest.ui.root);
-        if ((await realpath(exported)) !== exported) throw issue('INVALID_EXPORT');
-        await cp(exported, output, {
-            recursive: true,
-            filter: async file => {
-                const info = await lstat(file);
-                if (!info.isFile() && !info.isDirectory()) throw issue('UNSAFE_LINK', file);
-                return !basename(file).startsWith('.') && !file.endsWith('.map');
-            },
-        });
-    } else {
-        const result = await viteBuild({
-            root,
-            base: prefix + '/',
-            publicDir: false,
-            plugins: [frontendBoundary(root)],
-            logLevel: 'warn',
-            build: {
-                write: false,
-                sourcemap: false,
-                rolldownOptions: { input: pages.map(page => join(root, page, 'index.html')) },
-            },
-        });
-        for (const asset of result.output) {
-            const file = resolve(output, asset.fileName);
-            if (!file.startsWith(output + sep)) throw issue('INVALID_OUTPUT', asset.fileName);
-            await mkdir(dirname(file), { recursive: true });
-            await writeFile(file, asset.type === 'chunk' ? asset.code : asset.source, { flag: 'wx' });
-        }
+    const config = await appViteConfig(root, 'build');
+    const result = await viteBuild({
+        ...config,
+        base: prefix + '/',
+        build: {
+            ...config.build,
+            write: false,
+            sourcemap: false,
+            rolldownOptions: { ...config.build?.rolldownOptions, input: pages.map(page => join(root, 'frontend', page, 'index.html')) },
+        },
+    });
+    async function emit(name, bytes) {
+        const file = resolve(output, name);
+        if (!file.startsWith(output + sep) || /\.(?:map|tsx?|jsx)$/i.test(file)) throw issue('INVALID_OUTPUT', name);
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, bytes, { flag: 'wx' });
     }
+    for (const asset of result.output) await emit(asset.fileName, asset.type === 'chunk' ? asset.code : asset.source);
+    for (const [name, b64] of Object.entries(await frontendPublicFiles(root))) await emit(name.slice(1), Buffer.from(b64, 'base64'));
     for (const page of pages) {
         const html = join(output, page, 'index.html');
         await regularFile(html);
-        for (const [, url] of (await readFile(html, 'utf8')).matchAll(/\b(?:src|href)=["'](\/(?:assets|_next|dory-app)\/[^"']+)["']/g)) {
+        for (const [, url] of (await readFile(html, 'utf8')).matchAll(/\b(?:src|href)=["'](\/(?:assets|dory-app)\/[^"']+)["']/g)) {
             if (web ? !url.startsWith(prefix + '/') : url.startsWith('/dory-app/')) throw issue('ASSET_PATH', page);
         }
     }
 }
 
-async function stageDriver(root, driver, dest) {
+async function stageDriver(root, driver, dest, identity) {
     const out = join(dest, 'driver');
     const pkg = join(root, 'driver/package.json');
     if (existsSync(pkg)) {
-        const { dependencies, optionalDependencies } = JSON.parse(await readFile(pkg, 'utf8'));
-        if (Object.keys({ ...dependencies, ...optionalDependencies }).length) {
+        const source = JSON.parse(await readFile(pkg, 'utf8'));
+        if (source.dory?.nativeBindings || Object.keys({ ...source.dependencies, ...source.optionalDependencies }).length) {
             await mkdir(out, { recursive: true });
-            for (const name of ['package.json', 'package-lock.json']) {
-                const file = join(root, 'driver', name);
-                await regularFile(file);
-                await copyFile(file, join(out, name));
-            }
-            // Install only dependencies locked for this runner. Never copy the developer's node_modules.
-            execFileSync('npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-bin-links', '--no-audit', '--no-fund'], { cwd: out, stdio: 'inherit' });
+            const lock = join(root, 'driver/package-lock.json');
+            await regularFile(lock);
+            const install = driverInstallSpec(source, JSON.parse(await readFile(lock, 'utf8')));
+            await writeFile(join(out, 'package.json'), json(install.pkg));
+            await writeFile(join(out, 'package-lock.json'), json(install.lock));
+            // Installation happens only during the trusted developer build.
+            execFileSync('npm', ['ci', '--omit=dev', ...install.flags, '--ignore-scripts', '--no-bin-links', '--prefer-offline', '--no-audit', '--no-fund'], {
+                cwd: out,
+                stdio: ['ignore', 'ignore', 'inherit'],
+            });
             await rm(join(out, 'package-lock.json'));
+            await rm(join(out, 'package.json'));
+            const modules = join(out, 'node_modules');
+            for (const dirent of await readdir(modules, { recursive: true, withFileTypes: true })) {
+                const file = join(dirent.parentPath, dirent.name);
+                if (dirent.isSymbolicLink()) throw issue('UNSAFE_LINK', dirent.name);
+                if (!dirent.isFile()) continue;
+                if (/\.(?:[mc]?tsx?|jsx|map|tsbuildinfo)$/.test(file)) {
+                    await rm(file);
+                    continue;
+                }
+                if (!file.endsWith('.node')) continue;
+                const stat = await regularFile(file);
+                if (process.platform === 'linux' && stat.size > 384 * 1024 * 1024) execFileSync('strip', ['--strip-unneeded', file]);
+                if (identity && process.platform === 'darwin') {
+                    execFileSync('/usr/bin/codesign', ['--force', '--timestamp', '--options', 'runtime', '--sign', identity, file]);
+                    execFileSync('/usr/bin/codesign', ['--verify', '--strict', file]);
+                }
+            }
         }
     }
-    const ts = join(root, driverTs(driver));
+
     await bundle({
-        entryPoints: [existsSync(ts) ? ts : join(root, driver.entry)],
+        entryPoints: [join(root, driverTs)],
         outfile: join(dest, driver.entry),
         bundle: true,
         platform: 'node',
@@ -171,14 +166,15 @@ async function stageDriver(root, driver, dest) {
     await verifyDriver(dest, driver);
 }
 
-async function stage(root, app, dest, web, backend) {
+async function stage(root, app, dest, web, backend, identity) {
+    if (identity !== undefined && (!identity.trim() || web || app.type !== 'datasource' || process.platform !== 'darwin')) throw issue('INVALID_ARGUMENTS');
     await stageFrontend(root, app, dest, web);
     if (backend) {
         await mkdir(join(dest, 'backend'));
-        await writeFile(join(dest, app.backend.entry), backend.code);
-        await writeFile(join(dest, app.backend.contract), json(backend.contract));
+        await writeFile(join(dest, app.backend.entry), backend.files.get(backend.entry));
+        await writeFile(join(dest, app.backend.contract), JSON.stringify(backend.contract));
     }
-    if (app.type === 'datasource') await stageDriver(root, app.driver, dest);
+    if (app.type === 'datasource') await stageDriver(root, app.driver, dest, identity);
     await writeFile(join(dest, 'dory.manifest.json'), json(app));
     if (existsSync(join(root, 'assets/icon.png'))) {
         await mkdir(join(dest, 'assets'));
@@ -229,34 +225,27 @@ export async function build(options) {
     const { app, backend } = await checkedProject(options);
     const [platform] = targets(app, target, false);
     await staging(async dest => {
-        await stage(root, app, dest, platform === 'linux', backend);
-        for (const [source, targetDir] of [
-            [app.ui.root, app.ui.root],
-            ...(backend ? [['backend', 'dist/build/backend']] : []),
-            ...(app.type === 'datasource' ? [['driver', 'dist/build/driver']] : []),
-        ]) {
-            if (isNext(root) && source === app.ui.root) continue;
-            const dir = join(root, targetDir);
-            await mkdir(dir, { recursive: true });
-            if ((await realpath(dir)) !== dir) throw issue('UNSAFE_LINK', targetDir);
-            await cp(join(dest, source), dir, {
-                recursive: true,
-                filter: async file => {
-                    const target = join(dir, relative(join(dest, source), file));
-                    if (existsSync(target) && (await lstat(target)).isSymbolicLink()) throw issue('UNSAFE_LINK', target);
-                    return true;
-                },
-            });
+        await stage(root, app, dest, platform === 'linux', backend, options.identity);
+        const parent = join(root, '.dory');
+        if ((await realpath(parent)) !== parent) throw issue('UNSAFE_LINK', parent);
+        const dir = join(parent, 'build');
+        const next = await mkdtemp(join(parent, 'build-'));
+        try {
+            await cp(dest, next, { recursive: true });
+            await rm(dir, { recursive: true, force: true });
+            await rename(next, dir);
+        } finally {
+            await rm(next, { recursive: true, force: true });
         }
     });
-    return { outputs: [app.ui.root, ...(backend ? ['dist/build/backend'] : []), ...(app.type === 'datasource' ? ['dist/build/driver'] : [])] };
+    return { outputs: ['.dory/build'] };
 }
 
 export async function pack(options) {
     const { root, output = 'dist', target } = options;
     const { app, backend } = await checkedProject(options);
-    if (backend) {
-        const lock = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock'].find(name => existsSync(join(root, name)));
+    {
+        const lock = existsSync(join(root, 'package-lock.json')) ? 'package-lock.json' : undefined;
         if (!lock) throw issue('LOCKFILE_MISSING');
         await regularFile(join(root, lock));
         if (lock === 'package-lock.json') {
@@ -275,7 +264,7 @@ export async function pack(options) {
         const artifacts = [];
         for (const platform of stages) {
             const src = join(temp, platform);
-            await stage(root, app, src, platform === 'linux', backend);
+            await stage(root, app, src, platform === 'linux', backend, options.identity);
             const file = src + '.doryapp';
             const digests = await archive(src, file);
             const { type, name, id, version, publisher, apiVersion } = app;
@@ -295,7 +284,7 @@ export async function pack(options) {
                     changelog: '',
                     url: 'https://example.invalid/' + filename,
                     ...digests,
-                    ...(backend ? { backend: app.backend } : {}),
+                    ...(backend ? { backend: app.backend, contractSha256: createHash('sha256').update(JSON.stringify(backend.contract)).digest('hex') } : {}),
                     ...(type === 'connection'
                         ? { permissions: app.permissions, target: app.target }
                         : {
@@ -309,7 +298,7 @@ export async function pack(options) {
                 checksums[filename] = digests.sha256;
             }
         }
-        const catalog = catalogSchema.parse({ schemaVersion: 1, revision: 1, apps: entries });
+        const catalog = catalogSchema.parse({ schemaVersion: 2, revision: 1, apps: entries });
         for (const artifact of artifacts) await outputFile(out, artifact.filename, artifact);
         await outputFile(out, 'checksums.json', json(checksums));
         await outputFile(out, 'catalog-entry.json', json(catalog));
