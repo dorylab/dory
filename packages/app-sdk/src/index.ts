@@ -1,5 +1,6 @@
 import type {
     APP_API_VERSION,
+    BackendAvailability,
     AppType,
     AppCapability,
     ConnectionCall,
@@ -28,6 +29,8 @@ export type {
     ConnectionAppView,
     TableRef,
 } from '@getdory/app-protocol';
+import { backendClient, type AppContract, type BackendClient, type Reply } from './backend.js';
+export type { AppContract, BackendClient, StreamEvent } from './backend.js';
 import { createThemeBinding, parseThemeTokens, type Theme, type ThemeTokens } from './theme.js';
 
 export { THEME_TOKEN_NAMES, parseThemeTokens, type Theme, type ThemeTokens } from './theme.js';
@@ -50,6 +53,7 @@ export interface AppContext {
     locale: string;
     capabilities: AppCapability[];
     methods: string[];
+    backend?: BackendAvailability;
 }
 export interface Column {
     name: string;
@@ -80,7 +84,8 @@ export interface StorageOptions extends RequestOptions {
     /** Omit for the current page. Only connection apps can address a named view. */
     viewId?: string;
 }
-export interface DoryApp {
+export interface DoryApp<C extends AppContract = AppContract> {
+    backend: BackendClient<C>;
     app: {
         ready(options?: RequestOptions): Promise<void>;
         getContext(options?: RequestOptions): Promise<AppContext>;
@@ -121,7 +126,6 @@ export interface DoryApp {
     };
 }
 
-type Reply = { id: string; result?: unknown; error?: string };
 type Method = ConnectionCall['method'] | 'ready' | 'getContext' | 'listTables' | 'describeTable' | 'scan' | 'invoke' | 'openView' | 'saveViewState';
 
 function isDesktopOrigin(origin: string) {
@@ -176,7 +180,7 @@ function connect({ signal, timeoutMs = 10000 }: RequestOptions): Promise<Message
     });
 }
 
-export async function createDoryApp(options: RequestOptions = {}): Promise<DoryApp> {
+export async function createDoryApp<C extends AppContract = AppContract>(options: RequestOptions = {}): Promise<DoryApp<C>> {
     const port = await connect(options);
     const pending = new Map<string, (reply: Reply) => void>();
     const listeners = new Set<ThemeListener>();
@@ -284,6 +288,10 @@ export async function createDoryApp(options: RequestOptions = {}): Promise<DoryA
             },
             dispose,
         },
+        backend: backendClient<C>(port, pending, () => {
+            if (closed) throw new Error('Dory app connection closed.');
+            return String(++nextId);
+        }),
         catalog: {
             listDatabases: options => request('listDatabases', {}, options),
             listTables(input?: RequestOptions | Omit<TableRef, 'table'>, options?: RequestOptions) {

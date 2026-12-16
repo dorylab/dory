@@ -1,0 +1,41 @@
+{
+    "name": "@getdory/app-backend",
+    "version": "0.1.0",
+    "type": "module",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.js"
+        },
+        "./contract": {
+            "types": "./dist/contract.d.ts",
+            "default": "./dist/contract.js"
+        }
+    },
+    "files": [
+        "dist"
+    ],
+    "scripts": {
+        "build": "tsc -p tsconfig.json",
+        "test": "tsc -p tsconfig.json && node --test tests/*.test.mjs",
+        "prepack": "tsc -p tsconfig.json",
+        "typecheck": "tsc --noEmit"
+    },
+    "dependencies": {
+        "@getdory/app-protocol": "0.5.0",
+        "zod": "^4.6.7"
+    },
+    "devDependencies": {
+        "typescript": "^6.0.2"
+    },
+    "license": "Apache-2.0",
+    "publishConfig": {
+        "access": "public"
+    },
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/dorylab/dory.git",
+        "directory": "packages/app-backend"
+    },
+    "description": "Define typed Dory App backend handlers and shared contracts"
+}

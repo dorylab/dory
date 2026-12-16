@@ -18,6 +18,7 @@ COPY apps/electron/package.json ./apps/electron/
 COPY apps/admin/package.json ./apps/admin/
 COPY packages/actions/package.json ./packages/actions/
 COPY packages/analysis/package.json ./packages/analysis/
+COPY packages/app-backend/package.json ./packages/app-backend/
 COPY packages/app-kit/package.json ./packages/app-kit/
 COPY packages/app-ui/package.json ./packages/app-ui/
 COPY packages/create-app/package.json ./packages/create-app/

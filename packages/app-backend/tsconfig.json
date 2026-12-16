@@ -1,0 +1,7 @@
+{
+    "compilerOptions": {
+        "strict": true, "target": "ES2022", "module": "NodeNext", "skipLibCheck": true,
+        "rewriteRelativeImportExtensions": true, "declaration": true, "outDir": "dist", "rootDir": "src", "types": []
+    },
+    "include": ["src"]
+}
