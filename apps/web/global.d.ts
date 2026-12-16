@@ -1,3 +1,6 @@
+// Load static image types when typecheck runs before Next.js generates next-env.d.ts.
+/// <reference types="next/image-types/global" />
+
 declare module '*.css';
 
 declare module '*.wasm?url' {
