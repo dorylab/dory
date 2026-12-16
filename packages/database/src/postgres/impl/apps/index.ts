@@ -3,6 +3,7 @@ import { and, count, countDistinct, eq } from 'drizzle-orm';
 import type { PostgresDBClient } from '@dory/shared';
 import type { ViewState, ConnectionAppView } from '@getdory/app-protocol';
 
+import { AppBackendRepository } from './backend';
 import { appConnections, appDirectories, appViewStates, organizations, connectionAppViews as views, connectionAppViewStates as states } from '../../schemas';
 
 type Directory = typeof appDirectories.$inferSelect;
@@ -15,7 +16,10 @@ const scoped = (table: typeof views | typeof states, scope: AppScope) =>
     and(eq(table.organizationId, scope.organizationId), eq(table.connectionId, scope.connectionId), eq(table.appId, scope.appId));
 const publicView = { id: views.id, name: views.name, version: views.version, config: views.config };
 export class PostgresAppsRepository {
-    constructor(private readonly db: PostgresDBClient) {}
+    readonly backend: AppBackendRepository;
+    constructor(private readonly db: PostgresDBClient) {
+        this.backend = new AppBackendRepository(db);
+    }
 
     listViews(scope: AppScope) {
         return this.db.select(publicView).from(views).where(scoped(views, scope)).orderBy(views.name);
