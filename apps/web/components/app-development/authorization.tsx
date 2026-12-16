@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import { viewConfig, type AppViewConfig, type DesktopDevBridge, type DevProject } from '@getdory/app-protocol';
 import { includesSources } from '@dory/shared/types/source-scope';
 
+import { BackendPermissions } from '@/components/app-center/backend-settings';
 import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
 import { useConnections } from '@/app/(app)/[organization]/connections/hooks/use-connections';
 import { useDatabases } from '@/hooks/use-databases';
@@ -210,6 +211,7 @@ export function Authorization({ project, bridge, onApproved, onDismiss }: Props)
                     <code className="block break-all text-muted-foreground">{project.project}</code>
                     <p className="pt-1 font-medium">{center(manifest.type === 'connection' ? 'connectionPermissions' : 'driverCapabilities')}</p>
                     <p>{capabilities.map(key => center(capabilityLabels[key])).join(' · ')}</p>
+                    {manifest.backend && <BackendPermissions backend={manifest.backend} />}
                     {manifest.type === 'datasource' && !!manifest.driver.methods.length && <p className="font-mono">{manifest.driver.methods.join(', ')}</p>}
                 </div>
                 {manifest.type === 'connection' && (

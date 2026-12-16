@@ -1,13 +1,13 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { useTheme } from 'next-themes';
 import { Group, Panel, Separator } from 'react-resizable-panels';
 import { AlertCircle, ChevronDown, CodeXml, Database, ExternalLink, FlaskConical, Moon, PanelBottom, RefreshCw, RotateCw, Square, Sun } from 'lucide-react';
-import type { DevProject } from '@getdory/app-protocol';
+import type { BackendTrace, DevProject } from '@getdory/app-protocol';
 
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { PluginPage } from '@/components/app-workspace/workspace';
@@ -55,6 +55,16 @@ function Preview({ organization, id, viewId, project, dev }: Props & { project: 
     const [settings, setSettings] = useState(false);
     const [tab, setTab] = useState<InspectorTab | null>(null);
     const [requests, setRequests] = useState<DevRequest[]>([]);
+    const [traceState, setTraceState] = useState<{ sid: string; rows: BackendTrace[] }>();
+    const sid = session?.sessionId;
+    useEffect(
+        () =>
+            bridge.onEvent(event => {
+                if (event.type === 'backend' && sid && event.sessionId === sid)
+                    setTraceState(previous => ({ sid, rows: [event.trace, ...(previous?.sid === sid ? previous.rows : [])].slice(0, 200) }));
+            }),
+        [bridge, sid],
+    );
     const [runtimeError, setRuntimeError] = useState('');
     const command = useMutation({
         networkMode: 'always',
@@ -182,6 +192,8 @@ function Preview({ organization, id, viewId, project, dev }: Props & { project: 
                     {tab && (
                         <Panel id="dev-inspector-panel" defaultSize="33%" minSize="18%" maxSize="75%">
                             <Inspector
+                                key={sid}
+                                traces={traceState && traceState.sid === sid ? traceState.rows : []}
                                 active={tab}
                                 select={setTab}
                                 session={session}
@@ -192,6 +204,7 @@ function Preview({ organization, id, viewId, project, dev }: Props & { project: 
                                 clear={() => {
                                     setRequests(previous => previous.filter(item => item.status === 'pending'));
                                     setRuntimeError('');
+                                    setTraceState(undefined);
                                     command.reset();
                                 }}
                                 restart={restart}

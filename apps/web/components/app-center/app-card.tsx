@@ -8,6 +8,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import { DatabaseTypeIcon, getDatabaseTypeMeta } from '@/app/(app)/[organization]/connections/components/database-type-icon';
 import { connectionOpenAtom } from '@/app/(app)/[organization]/connections/states';
+import { BackendSettings, BackendPermissions } from './backend-settings';
 import { OpenConnectionApp } from './open-connection';
 import { AppScreenshots } from './app-screenshots';
 import { appScreenshots, installStatus, isUpdateAvailable, type AppListing } from '@/lib/apps/catalog';
@@ -32,7 +33,7 @@ import type { AppAction, AppJob, AppSnapshot } from '@getdory/app-protocol';
 
 import { capabilityLabels } from '@/lib/apps/permissions';
 
-type ConfirmAction = 'update' | 'rollback' | 'disable' | 'uninstall';
+type ConfirmAction = 'install' | 'update' | 'rollback' | 'disable' | 'uninstall';
 
 type AppProps = {
     item: AppListing;
@@ -167,7 +168,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
             ) : !installed ? (
                 compatible &&
                 (canManage ? (
-                    <InstallButton compact={Boolean(showDetails)} retry={retry} onInstall={() => run('install')} />
+                    <InstallButton compact={Boolean(showDetails)} retry={retry} onInstall={() => (release?.backend ? setConfirm('install') : run('install'))} />
                 ) : (
                     server && <span className="text-xs text-muted-foreground">{t('adminInstall')}</span>
                 ))
@@ -246,8 +247,11 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                     <AlertDialogTitle>
                         {confirm && t(confirm)} · {name}
                     </AlertDialogTitle>
-                    <AlertDialogDescription>{t(confirm === 'uninstall' || confirm === 'disable' ? 'keepData' : 'closeSessions')}</AlertDialogDescription>
+                    <AlertDialogDescription>
+                        {t(confirm === 'install' ? 'connectionPermissions' : confirm === 'uninstall' || confirm === 'disable' ? 'keepData' : 'closeSessions')}
+                    </AlertDialogDescription>
                 </AlertDialogHeader>
+                {(confirm === 'install' || confirm === 'update') && release?.backend && <BackendPermissions backend={release.backend} previous={manifest?.backend} />}
                 {impact && <p className="text-sm">{t('serverImpact', impact)}</p>}
                 {!server && connections.length > 0 && (
                     <ul className="max-h-48 list-inside list-disc overflow-auto text-sm">
@@ -369,8 +373,10 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                         {t(server ? 'serverNativeWarning' : 'nativeWarning')}
                     </p>
                 )}
+                {details?.backend && <BackendPermissions backend={details.backend} previous={update ? manifest?.backend : undefined} />}
                 {feedback}
             </div>
+            {installed?.enabled && manifest?.backend && <BackendSettings manifest={manifest} apps={apps} />}
             <AppScreenshots name={name} images={appScreenshots(item)} />
             {release?.changelog && (
                 <section className="space-y-2 border-t pt-5">

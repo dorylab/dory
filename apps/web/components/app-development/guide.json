@@ -1,24 +1,24 @@
 {
     "en": {
-        "task": "Build a Dory App for [describe the task]. Use the dory-app-dev skill or the project AGENTS.md. Implement all four languages, preview with sample data, test and package locally. Share the preview, commands, checks and artifact path. Ask before using real data, signing or publishing.",
+        "task": "Build a Dory App for [describe the task]. Use the dory-app-dev skill or the project AGENTS.md. Implement all four languages, preview with sample data, test and package locally. Share the preview, commands, checks and artifact path. Ask before using real data, signing or publishing. Add an isolated TypeScript backend if needed. Mock external services and ask before sending data.",
         "install": "npx skills add dorylab/skills --skill dory-app-dev",
         "create": "npx @getdory/create-app@latest my-events --template event-explorer --locale en --yes\ncd my-events\nnpm run preview -- --locale en",
         "docs": "https://getdory.dev/docs/apps"
     },
     "zh": {
-        "task": "帮我开发一个 Dory App，用于【描述需求】。请使用 dory-app-dev Skill 或项目内的 AGENTS.md，完成四语界面，用样例数据预览、测试并在本地打包。交付预览、运行命令、检查结果和产物路径。访问真实数据、签名或发布前请单独征得授权。",
+        "task": "帮我开发一个 Dory App，用于【描述需求】。请使用 dory-app-dev Skill 或项目内的 AGENTS.md，完成四语界面，用样例数据预览、测试并在本地打包。交付预览、运行命令、检查结果和产物路径。访问真实数据、签名或发布前请单独征得授权。 按需添加隔离的 TypeScript 后端，使用模拟服务，外发数据前先征得授权。",
         "install": "npx skills add dorylab/skills --skill dory-app-dev",
         "create": "npx @getdory/create-app@latest my-events --template event-explorer --locale zh --yes\ncd my-events\nnpm run preview -- --locale zh",
         "docs": "https://getdory.dev/zh/docs/apps"
     },
     "ja": {
-        "task": "【要件】を満たす Dory App を作成してください。dory-app-dev スキルまたはプロジェクトの AGENTS.md に従い、4 言語の UI を実装し、サンプルでプレビューとテストを行ってローカルでパッケージ化してください。プレビュー、実行コマンド、検証結果、成果物のパスを共有してください。実データの利用、署名、公開には個別に許可を求めてください。",
+        "task": "【要件】を満たす Dory App を作成してください。dory-app-dev スキルまたはプロジェクトの AGENTS.md に従い、4 言語の UI を実装し、サンプルでプレビューとテストを行ってローカルでパッケージ化してください。プレビュー、実行コマンド、検証結果、成果物のパスを共有してください。実データの利用、署名、公開には個別に許可を求めてください。 必要に応じて TypeScript バックエンドを追加し、模擬サービスで試してください。データ送信前に許可を得てください。",
         "install": "npx skills add dorylab/skills --skill dory-app-dev",
         "create": "npx @getdory/create-app@latest my-events --template event-explorer --locale ja --yes\ncd my-events\nnpm run preview -- --locale ja",
         "docs": "https://getdory.dev/ja/docs/apps"
     },
     "es": {
-        "task": "Crea una Dory App para [describe la tarea]. Sigue la habilidad dory-app-dev o el archivo AGENTS.md del proyecto. Implementa la interfaz en cuatro idiomas, prueba con datos de ejemplo y empaqueta en local. Entrega la vista previa, los comandos, los resultados y la ruta del paquete. Pide autorización antes de usar datos reales, firmar o publicar.",
+        "task": "Crea una Dory App para [describe la tarea]. Sigue la habilidad dory-app-dev o el archivo AGENTS.md del proyecto. Implementa la interfaz en cuatro idiomas, prueba con datos de ejemplo y empaqueta en local. Entrega la vista previa, los comandos, los resultados y la ruta del paquete. Pide autorización antes de usar datos reales, firmar o publicar. Añade un backend TypeScript aislado si hace falta. Simula los servicios y pide permiso antes de enviar datos.",
         "install": "npx skills add dorylab/skills --skill dory-app-dev",
         "create": "npx @getdory/create-app@latest my-events --template event-explorer --locale es --yes\ncd my-events\nnpm run preview -- --locale es",
         "docs": "https://getdory.dev/es/docs/apps"

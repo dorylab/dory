@@ -1,21 +1,24 @@
 'use client';
 
+import type { DesktopDevBridge } from '@dory/app-host/dev-services';
+import { TestService } from './service';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { RefreshCw, Trash2, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import type { AppSession, DesktopDevBridge, DevProject } from '@getdory/app-protocol';
+import type { BackendTrace, AppSession, DevProject } from '@getdory/app-protocol';
 import { useAppError } from '@/lib/apps/client';
 import { declaredFeatures, type DevRequest } from '@/lib/apps/development';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 
-export type InspectorTab = 'requests' | 'errors' | 'permissions' | 'storage' | 'driver';
+export type InspectorTab = 'backend' | 'logs' | 'services' | 'requests' | 'errors' | 'permissions' | 'storage' | 'driver';
 type InspectorProps = {
     project: DevProject;
     bridge: DesktopDevBridge;
     session?: AppSession;
     requests: DevRequest[];
+    traces: BackendTrace[];
     error?: string;
     active: InspectorTab;
     select: (tab: InspectorTab | null) => void;
@@ -51,11 +54,12 @@ function Storage({ sessionId, bridge, reload }: { sessionId: string; bridge: Des
     );
 }
 
-export function Inspector({ session, project, bridge, requests, error, active, select, clear, restart, reload }: InspectorProps) {
+export function Inspector({ session, project, bridge, requests, traces, error, active, select, clear, restart, reload }: InspectorProps) {
     const t = useTranslations('AppDevelopment');
     const label = useAppError();
     const tabs: InspectorTab[] = ['requests', 'errors', 'permissions', 'storage'];
     const manifest = project.manifest;
+    if (manifest.backend) tabs.push('backend', 'logs', 'services');
     if (manifest.type === 'datasource') tabs.push('driver');
     const granted = new Set<string>([...(session?.capabilities ?? []), ...(session?.methods ?? [])]);
     const rows = active === 'errors' ? requests.filter(item => item.status === 'error') : requests;
@@ -147,6 +151,40 @@ export function Inspector({ session, project, bridge, requests, error, active, s
                                 <span className={granted.has(name) ? 'text-primary' : 'text-muted-foreground'}>{t(granted.has(name) ? 'allowed' : 'denied')}</span>
                             </div>
                         ))}
+                    </div>
+                )}
+                {active === 'services' && session && (
+                    <div className="space-y-3 p-3">
+                        {Object.keys(manifest.backend?.services ?? {}).map(alias => (
+                            <TestService key={alias} alias={alias} bridge={bridge} session={session} reader={project.reader} />
+                        ))}
+                        {!Object.keys(manifest.backend?.services ?? {}).length && '—'}
+                    </div>
+                )}
+                {(active === 'backend' || active === 'logs') && (
+                    <div className="space-y-2 p-3">
+                        {active === 'backend' &&
+                            Object.entries(manifest.backend?.methods ?? {}).map(([key, spec]) => (
+                                <div key={key} className="flex gap-3 border-b pb-2">
+                                    <code>{key}</code>
+                                    <span className="text-muted-foreground">{[...spec.permissions, ...(spec.driverMethods ?? [])].join(' · ')}</span>
+                                </div>
+                            ))}
+                        {traces.length === 0 && <span className="text-muted-foreground">{t('noRequests')}</span>}
+                        {traces
+                            .filter(row => (row.kind === 'log') === (active === 'logs'))
+                            .map((row, index) => (
+                                <div key={index} className="flex gap-3 font-mono">
+                                    <span className="text-muted-foreground">{row.requestId.slice(0, 8)}</span>
+                                    <span>
+                                        {row.kind === 'operation' ? '↳ ' : ''}
+                                        {row.method}
+                                    </span>
+                                    <span>{row.durationMs} ms</span>
+                                    {row.bytes !== undefined && <span>{Math.ceil(row.bytes / 1024)} KiB</span>}
+                                    <span className="break-all">{row.summary}</span>
+                                </div>
+                            ))}
                     </div>
                 )}
                 {active === 'storage' && session && <Storage sessionId={session.sessionId} bridge={bridge} reload={reload} />}
