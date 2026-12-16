@@ -12,7 +12,7 @@ const root = path.resolve(import.meta.dirname, '..');
 export async function packKit(directory) {
     syncDocs({ portable: directory, check: true });
     const index = [];
-    for (const name of ['app-protocol', 'app-sdk', 'app-ui', 'app-kit', 'create-app']) {
+    for (const name of ['app-protocol', 'app-backend', 'app-sdk', 'app-ui', 'app-kit', 'create-app']) {
         const cwd = path.join(root, 'packages', name);
         const { stdout } = await run('npm', ['pack', '--json', '--pack-destination', directory], { cwd });
         const [{ filename: file, integrity }] = JSON.parse(stdout);
@@ -42,13 +42,14 @@ export async function packKit(directory) {
             'Use Node.js 24+ and npm. Internet access is needed for third-party dependencies.',
             'From a directory outside any existing project, run',
             '',
-            '  node /path/to/kit/create.mjs my-events --template event-explorer --yes',
+            '  node /path/to/kit/create.mjs my-events --template event-explorer --backend --yes',
             '  cd my-events',
             '  npm run preview',
             '',
             'Use npm run dev with a compatible Dory Desktop on macOS Apple Silicon.',
+            'Omit --backend for a frontend-only project or run npx dory-app add backend later.',
             'Templates include event-explorer, local-notes, blank and blank-datasource.',
-            'The launcher temporarily serves only the five bundled npm packages on loopback.',
+            'The launcher temporarily serves only the six bundled npm packages on loopback.',
             'It leaves global npm configuration unchanged. Keep the project with its installed',
             'dependencies until the packages are published. See the generated README for more.',
             '',

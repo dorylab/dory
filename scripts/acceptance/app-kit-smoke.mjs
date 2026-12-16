@@ -51,7 +51,7 @@ export async function setupProjects(base, templates, check = true) {
         const env = { ...process.env, npm_config_userconfig: npmrc, npm_config_cache: path.join(base, 'cache'), npm_config_fund: 'false', npm_config_audit: 'false' };
         for (const name of templates) {
             const start = Date.now();
-            await run(base, env, 'npx', '--yes', '@getdory/create-app@latest', name, '--template', name, '--yes');
+            await run(base, env, 'npx', '--yes', '@getdory/create-app@latest', name, '--template', name, ...(process.env.KIT_BACKEND ? ['--backend'] : []), '--yes');
             const project = path.join(base, name);
             const lock = await readFile(path.join(project, 'package-lock.json'), 'utf8');
             assert.doesNotMatch(lock, /workspace:|file:|"link": true|@dory\//);

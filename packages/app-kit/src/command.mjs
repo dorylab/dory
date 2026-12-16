@@ -5,6 +5,7 @@ import { APP_API_VERSION, manifestSchema } from '@getdory/app-protocol';
 import { KitError, issue, language, systemLanguage, text } from './i18n.mjs';
 
 const options = {
+    'no-install': { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
     json: { type: 'boolean' },
     locale: { type: 'string' },
@@ -19,6 +20,7 @@ const options = {
 };
 
 const commandOptions = {
+    add: ['no-install'],
     dev: ['browser', 'desktop', 'channel', 'directory'],
     preview: [],
     doctor: ['channel'],
@@ -33,6 +35,7 @@ function usage(t) {
         t('usage'),
         '  dory-app dev [--browser | --desktop] [--channel stable|beta] [--directory PATH]',
         '  dory-app preview | doctor | check',
+        '  dory-app add backend [--no-install]',
         '  dory-app docs [<id> | --search <text>]',
         '  dory-app build [--target desktop|web]',
         '  dory-app package [--output DIR] [--target all|desktop|web] [--version VERSION]',
@@ -99,7 +102,8 @@ export async function run(write) {
         const channel = values.channel ?? 'stable';
         if (
             Object.keys(values).some(key => !allowed.includes(key)) ||
-            rest.length > Number(command === 'docs') ||
+            rest.length > Number(command === 'docs' || command === 'add') ||
+            (command === 'add' && rest[0] !== 'backend') ||
             !['stable', 'beta'].includes(channel) ||
             (values.browser && values.desktop)
         ) {
@@ -117,6 +121,12 @@ export async function run(write) {
         const manifest = await readManifest();
         const identity = { appId: manifest.id, type: manifest.type, apiVersion: APP_API_VERSION };
         log('✓ ' + manifest.name + ' · ' + manifest.type + ' · Dory App API v' + APP_API_VERSION);
+        if (command === 'add') {
+            const { addBackend } = await import('./add.mjs');
+            const added = await addBackend(root, values['no-install']);
+            log('✓ ' + t('backendAdded'));
+            return emit('result', { ...identity, ...added });
+        }
         if (command === 'dev' || command === 'preview' || command === 'doctor') {
             const { start, doctor } = await import('./dev.mjs');
             const scheme = process.env.DORY_DEV_SCHEME || (channel === 'beta' ? 'dory-beta' : 'dory');
@@ -131,7 +141,13 @@ export async function run(write) {
         log('✓ ' + t('check') + (manifest.type === 'datasource' ? ' · ' + t('handshake') : ''));
         if (command === 'build') log('✓ ' + t('build'), result.outputs.join(', '));
         if (command === 'package') log('✓ ' + t('package'), result.output);
-        emit('result', { ...identity, version: values.version ?? manifest.version, ...(command === 'check' ? {} : result) });
+        if (manifest.backend) log('✓ ' + t('backendReady'));
+        emit('result', {
+            ...identity,
+            ...(manifest.backend ? { backend: Object.keys(manifest.backend.methods) } : {}),
+            version: values.version ?? manifest.version,
+            ...(command === 'check' ? {} : result),
+        });
     } catch (error) {
         report(error, ['build', 'package', 'dev', 'preview'].includes(command) ? 'BUILD_FAILED' : 'COMMAND_FAILED');
         process.exitCode = 1;

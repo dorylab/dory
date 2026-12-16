@@ -62,13 +62,17 @@ let source = false;
 let revision = 0;
 const pending = new Map();
 
-async function request(input, signal) {
-    const response = await fetch('/_kit/call', {
+function post(input, signal) {
+    return fetch('/_kit/call', {
         signal,
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Dory-Session': token },
         body: JSON.stringify({ ...input, viewId: menu.value, locale: language.value }),
     });
+}
+
+async function request(input, signal) {
+    const response = await post(input, signal);
     const reply = await response.json();
     if (signal.aborted) return;
     if (!reply.error) {
@@ -102,6 +106,38 @@ async function request(input, signal) {
     }
     return reply;
 }
+async function backend(input, channel, controller) {
+    const { signal } = controller;
+    const requestId = crypto.randomUUID();
+    const response = await post({ ...input, requestId }, signal);
+    if (!response.headers.get('content-type')?.includes('application/x-ndjson')) return response.json();
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let pendingText = '';
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+            signal.throwIfAborted();
+            if (done) throw Error('PREVIEW_UNAVAILABLE');
+            pendingText += value;
+            const lines = pendingText.split('\n');
+            pendingText = lines.pop();
+            for (const line of lines) {
+                const item = JSON.parse(line);
+                if (!item.event) return item;
+                const seq = item.event.seq;
+                controller.ack = value => {
+                    if (value !== seq || signal.aborted) return;
+                    controller.ack = undefined;
+                    post({ method: 'ack', requestId, seq }, signal).catch(() => controller.abort());
+                };
+                channel.postMessage({ id: input.id, event: item.event });
+            }
+        }
+    } finally {
+        await reader.cancel().catch(() => {});
+    }
+}
+
 function reload() {
     if (!menu.selectedOptions.length) return;
     alert.textContent = '';
@@ -140,10 +176,13 @@ window.addEventListener('message', event => {
     channel.onmessage = async ({ data }) => {
         if (channel !== port || !data) return;
         if (data.type === 'cancel') return pending.get(data.id)?.abort();
+        if (data.type === 'ack') return pending.get(data.id)?.ack?.(data.seq);
+        if (pending.has(data.id)) return;
         const controller = new AbortController();
         pending.set(data.id, controller);
         try {
-            channel.postMessage({ id: data.id, ...(await request(data, controller.signal)) });
+            const reply = data.method === 'backend' ? await backend(data, channel, controller) : await request(data, controller.signal);
+            if (channel === port && !controller.signal.aborted) channel.postMessage({ id: data.id, ...reply });
         } catch {
             if (!controller.signal.aborted) channel.postMessage({ id: data.id, error: 'PREVIEW_UNAVAILABLE' });
         } finally {

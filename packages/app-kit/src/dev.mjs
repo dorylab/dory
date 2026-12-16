@@ -1,7 +1,9 @@
 import { execFile } from 'node:child_process';
 import { existsSync, watch } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { resolve } from 'node:path';
+import { compileBackend, checkFrontend } from './backend.mjs';
 import { compile, isNext, pages, refresh } from './compile.mjs';
 import { pair, socketDirectory } from './desktop.mjs';
 import { sampleDirectory } from './driver.mjs';
@@ -19,6 +21,10 @@ export async function doctor({ root, channel, manifest, output: { log, t } }) {
     log('Node', process.version, process.platform, process.arch);
     log(t('project'), root, '(' + t(diagnostics.project) + ')');
     const required = isNext(root) ? ['frontend/package.json', 'frontend/node_modules/next'] : ['tsconfig.json', ...pages(manifest).map(page => '.' + page + 'index.html')];
+    if (manifest.backend) {
+        diagnostics.backend = Object.keys(manifest.backend.methods);
+        required.push('backend/index.ts', 'shared/contract.ts', 'node_modules/@getdory/app-backend');
+    }
     if (manifest.driver) {
         const entry = manifest.driver.entry;
         const ts = entry.replace(/\.cjs$/, '.ts');
@@ -51,12 +57,13 @@ async function launch(url) {
     await promisify(execFile)(file, args);
 }
 
-function buildSnapshot(project, manifest, assets, revision, previous) {
+function buildSnapshot(project, manifest, assets, revision, previous, backend) {
     for (const path of pages(manifest)) {
         if (!assets[path + 'index.html']) throw issue('MISSING_PAGE', path);
     }
     const update = JSON.stringify(previous?.manifest) === JSON.stringify(manifest) ? refresh(previous.assets, assets, revision) : undefined;
-    const snapshot = { type: 'build', project, revision, manifest, assets, update };
+    if (update && backend && previous.backend !== backend && assets['/assets/app.js']) update.js = true;
+    const snapshot = { type: 'build', project, revision, manifest, assets, update, backend };
     if (Buffer.byteLength(JSON.stringify(snapshot)) > 64 * 1024 * 1024) throw issue('DEV_BUNDLE_SIZE');
     return snapshot;
 }
@@ -103,7 +110,7 @@ export async function start({ root, readManifest, manifest, browser, desktop, di
     let opening;
     async function openBrowser() {
         if (!preview) {
-            opening ??= import('./preview.mjs').then(({ createPreview }) => createPreview({ root, snapshot, locale }));
+            opening ??= import('./preview.mjs').then(({ createPreview }) => createPreview({ root, snapshot, locale, emit }));
             preview = await opening;
             if (closed) return preview.close();
             log(t('browser'), preview.url);
@@ -114,6 +121,9 @@ export async function start({ root, readManifest, manifest, browser, desktop, di
     // Coalesce saves, especially during a long static export. Only publish
     // complete successful snapshots. A stale or failed build is never served.
     let building = false;
+    let uiDirty = true;
+    let backendDirty = true;
+    let contractDirty = false;
     async function rebuild() {
         if (building || closed) return;
         building = true;
@@ -123,9 +133,27 @@ export async function start({ root, readManifest, manifest, browser, desktop, di
             sequence = revision;
             try {
                 const next = await readManifest();
-                const assets = await compile(root, controller.signal, next);
+                const [assets, backend] = await Promise.all([
+                    uiDirty ? compile(root, controller.signal, next) : current.assets,
+                    backendDirty ? compileBackend(root, next, true) : current.backend,
+                    uiDirty && isNext(root) && checkFrontend(root, true),
+                    contractDirty &&
+                        next.backend &&
+                        !isNext(root) &&
+                        promisify(execFile)(process.execPath, [fileURLToPath(import.meta.resolve('typescript/bin/tsc')), '--noEmit', '-p', 'tsconfig.json'], {
+                            cwd: root,
+                            signal: controller.signal,
+                        }).catch(error => {
+                            throw issue('TYPECHECK_FAILED', String(error.stdout).slice(0, 1024), error);
+                        }),
+                ]);
                 if (sequence !== revision || closed) continue;
-                const build = buildSnapshot(root, next, assets, sequence, current);
+                const build = buildSnapshot(root, next, assets, sequence, current, backend);
+                if (backendDirty && backend) {
+                    emit('backend-built', { revision: sequence, methods: Object.keys(next.backend.methods) });
+                    log('✓ ' + t('backendReady'));
+                }
+                uiDirty = backendDirty = contractDirty = false;
                 if (current && JSON.stringify(current.manifest) !== JSON.stringify(next)) host?.revoke();
                 const event = !current ? 'built' : build.update ? 'hot-update' : 'reload';
                 current = build;
@@ -171,11 +199,18 @@ export async function start({ root, readManifest, manifest, browser, desktop, di
             if (
                 !path.startsWith(next ? 'frontend/' : 'src/') &&
                 !path.startsWith('shared/') &&
+                !path.startsWith('backend/') &&
+                !path.startsWith('fixtures/services/') &&
                 !path.endsWith('index.html') &&
                 !/^(?:dory\.manifest\.json|vite\.config\.\w+)$/.test(path)
             )
                 return;
             if (path.endsWith('.tsbuildinfo') || path.endsWith('next-env.d.ts')) return;
+            const shared = path.startsWith('shared/');
+            const backendOnly = path.startsWith('backend/') || path.startsWith('fixtures/services/');
+            contractDirty ||= shared;
+            backendDirty ||= backendOnly || shared || path === 'dory.manifest.json';
+            uiDirty ||= !backendOnly;
             revision++;
             clearTimeout(timer);
             timer = setTimeout(rebuild, next ? 350 : 50);

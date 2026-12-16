@@ -12,5 +12,5 @@
         "resolveJsonModule": true,
         "skipLibCheck": true
     },
-    "include": ["src", "driver", "tests", "vite.config.ts"]
+    "include": ["src", "backend", "shared", "driver", "tests", "vite.config.ts"]
 }
