@@ -1,6 +1,6 @@
 # 第一个 App
 
-在空目录中使用 Node.js 24+ 和 npm。npm 发布前将首行换成 `node /path/to/kit/create.mjs my-events --template event-explorer --yes`。便携包在本机提供五个 Dory 包，其他依赖可能需要联网。
+在空目录中使用 Node.js 24+ 和 npm。npm 发布前将首行换成 `node /path/to/kit/create.mjs my-events --template event-explorer --yes`。便携包在本机提供六个 Dory 包，其他依赖可能需要联网。
 
 ```bash
 npx @getdory/create-app@latest my-events --template event-explorer --locale zh --yes
@@ -10,4 +10,4 @@ npm run preview -- --locale zh
 
 打开终端显示的地址，筛选样例事件并切换语言。修改 React 组件的标题并保存。预览时保持 CLI 运行，在另一个终端执行 `npm test` 和 `npm run check`。按 Ctrl+C 停止。
 
-相关文档 · [development](development.md) · [testing](testing.md) · [packaging](packaging.md)
+相关文档 · [development](development.md) · [testing](testing.md) · [packaging](packaging.md) · [backend](backend.md)

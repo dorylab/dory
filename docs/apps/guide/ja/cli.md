@@ -5,6 +5,8 @@
 ```bash
 dory-app docs --search aggregate --json
 dory-app docs api.data --locale ja
+dory-app docs backend --locale ja
+dory-app add backend --json
 dory-app doctor --json
 dory-app preview --json
 dory-app dev --desktop --channel beta

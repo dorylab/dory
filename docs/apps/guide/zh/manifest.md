@@ -45,4 +45,4 @@
 
 `defaultView` 指向应用页面。连接扩展使用 `composed` 导航。数据源应用还可用 `full` 自行渲染导航。
 
-相关文档 · [permissions](permissions.md) · [i18n](i18n.md)
+相关文档 · [permissions](permissions.md) · [i18n](i18n.md) · [backend.permissions](backend.permissions.md) · [backend.contracts](backend.contracts.md)
