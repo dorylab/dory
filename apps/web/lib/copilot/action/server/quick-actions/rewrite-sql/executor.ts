@@ -3,7 +3,7 @@ import { usedKnowledgeCitations, workbenchKnowledgePrompt } from '@/lib/server/w
 
 import { buildRewriteSqlPrompt } from '@/lib/ai/prompts';
 import { RewriteSqlOutputSchema } from './schema';
-import { isMissingAiEnvError, runLLMJson } from '../../llm-json';
+import { isAiSetupError, runLLMJson } from '../../llm-json';
 import { ActionContext, ActionResult } from '../../../types';
 import { copilotErrorMessage } from '../../copilot-error-message';
 import { translate } from '@dory/i18n/translate';
@@ -49,7 +49,7 @@ export async function executeRewriteSql(ctx: ActionContext): Promise<ActionResul
             risk: changed ? out.risk : 'high',
         };
     } catch (e) {
-        if (isMissingAiEnvError(e)) {
+        if (isAiSetupError(e)) {
             throw e;
         }
         return {

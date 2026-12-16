@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { expect, test as base, type Page } from '@playwright/test';
+import { createWorkbenchConnection, mockWorkbenchApis } from '../e2e/helpers/workbench';
 import en from '../../packages/i18n/src/locales/en.json';
 import zh from '../../packages/i18n/src/locales/zh.json';
 import es from '../../packages/i18n/src/locales/es.json';
@@ -105,19 +106,53 @@ test('welcome is localized and sign-in remains optional', async ({ page, context
     expect((await context.cookies()).some(cookie => cookie.name.includes('session_token'))).toBe(false);
 });
 
-test('welcome respects reduced motion and keeps both actions visible in a compact window', async ({ page, context, baseURL }) => {
+test('welcome stays light on a dark system and respects reduced motion in a compact window', async ({ page, context, baseURL }) => {
     await page.setViewportSize({ width: 480, height: 360 });
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'no-preference' });
     await context.addCookies([{ name: 'locale', value: 'es', url: baseURL! }]);
     await page.addInitScript(() => localStorage.setItem('app:font-size', '20px'));
     await page.goto('/welcome');
     const main = page.getByRole('main');
+    await expect(main).toHaveCSS('color-scheme', 'light');
     const animations = () => main.evaluate(element => element.getAnimations({ subtree: true }).length);
     await expect.poll(animations).toBeGreaterThan(0);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect.poll(animations).toBe(0);
-    await expect(main.getByRole('button', { name: es.Welcome.Start })).toBeInViewport({ ratio: 1 });
+    const startButton = main.getByRole('button', { name: es.Welcome.Start });
+    await expect(startButton).toBeInViewport({ ratio: 1 });
     await expect(main.getByRole('link', { name: es.Welcome.SignIn })).toBeInViewport({ ratio: 1 });
+    const background = await startButton.evaluate(element => getComputedStyle(element).backgroundColor);
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+    await expect(startButton).toHaveCSS('background-color', background);
+});
+
+test('local settings open over the workspace and reload as a standalone page', async ({ page, cloud }) => {
+    cloud.unavailable = true;
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'onLine', { get: () => false });
+        if (location.pathname === '/welcome') localStorage.setItem('theme', 'dark');
+    });
+    await page.goto('/');
+    await expect(page.getByTestId('start-local-workspace')).toBeEnabled();
+    await expect(page.getByRole('main')).toHaveCSS('color-scheme', 'light');
+    expect(await page.evaluate(() => localStorage.getItem('theme'))).toBe('dark');
+    await start(page);
+    await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+    const home = page.url();
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+    await settings.getByRole('link', { name: 'Profile', exact: true }).click();
+    await expect(settings.getByText('Local User', { exact: true })).toBeVisible();
+    await settings.getByRole('link', { name: 'General', exact: true }).click();
+    await expect(settings.getByText('Workspace ID', { exact: true })).toBeVisible();
+    await expect(settings.getByRole('link', { name: 'Members' })).toHaveCount(0);
+    await settings.getByRole('link', { name: 'AI Providers' }).click();
+    await expect(page).toHaveURL(home.replace(/connections$/, 'settings/ai'));
+    await page.reload();
+    await expect(settings).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'AI Providers', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Storage', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Billing', exact: true })).toHaveCount(0);
 });
 
 test('offline startup retries incomplete setup and stays on-device after reconnect and sign-out', async ({ page, cloud }) => {
@@ -156,12 +191,20 @@ test('offline startup retries incomplete setup and stays on-device after reconne
     expect((await page.request.get('/api/desktop/app-context')).ok()).toBe(true);
     expect((await page.request.post('/api/mcp/desktop-grant', { data: {} })).ok()).toBe(true);
     await page.goto(home.replace(/connections$/, 'settings/ai'));
-    await expect(page.getByRole('heading', { name: 'AI', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'AI Providers', exact: true })).toBeVisible();
     await expect(page.getByText(en.OrganizationSettings.Ai.DoryAi.LocalUserDescription)).toBeVisible();
     await expect(page.getByRole('link', { name: 'Storage', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Billing', exact: true })).toHaveCount(0);
     await Promise.all([page.waitForResponse('**/api/organization/access'), page.goto(home.replace(/connections$/, connectionId + '/sql-console'))]);
     await page.getByRole('tab', { name: /^Queries$/i }).click();
+    await expect(page.getByText('Offline query', { exact: true }).first()).toBeVisible();
+    const consoleUrl = page.url();
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+    await expect(settings.getByRole('heading', { name: 'Appearance' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL(consoleUrl);
+    await expect(page.getByRole('tab', { name: /^Queries$/i })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByText('Offline query', { exact: true }).first()).toBeVisible();
     await Promise.all([page.waitForResponse('**/api/organization/access'), page.goto('/')]);
     await expect(page).toHaveURL(home);
@@ -353,4 +396,223 @@ test('a legacy cloud guest can retry recovery and keep the original workspace as
         cloud.close();
         cloud.closeAllConnections();
     }
+});
+
+async function openAiComposer(page: Page) {
+    const submitted: string[] = [];
+    await page.route('**/api/data-agent', route => route.fulfill({ json: { connections: [], models: [], sessions: [] } }));
+    await page.route('**/api/data-agent?view=ai-models', route =>
+        route.fulfill({
+            json: {
+                userId: 'viewer',
+                organizationId: 'test-org',
+                defaultModelLabel: 'Dory AI',
+                defaultModelKey: null,
+                aiModelOptions: [
+                    { id: 'system/hosted', label: 'Dory hosted', modelId: 'default' },
+                    { id: 'own-model', label: 'My own model', modelId: 'custom' },
+                ],
+            },
+        }),
+    );
+    await page.route('**/api/chat', route => {
+        submitted.push(route.request().postDataJSON().workModelConfigId ?? 'default');
+        return route.fulfill({ contentType: 'text/event-stream', body: 'data: [DONE]\n\n' });
+    });
+    const work = new URL(page.url()).pathname.replace(/connections$/, 'work');
+    await page.goto(work);
+    const composer = page.getByTestId('agent-composer');
+    const input = composer.getByRole('textbox');
+    const send = composer.getByRole('button', { name: 'Send', exact: true });
+    await expect(input).toBeVisible();
+    const dialog = page.getByTestId('dory-ai-consent');
+    const notice = page.getByTestId('ai-setup-notice');
+    return { composer, input, send, dialog, notice, submitted, work };
+}
+
+test('Dory AI remembers dismissal, keeps the draft, opens settings and allows a custom model', async ({ page, cloud }) => {
+    cloud.unavailable = true;
+    await page.goto('/');
+    await start(page);
+    const { input, send, dialog, notice, submitted } = await openAiComposer(page);
+    await input.fill('Keep this draft');
+    await send.click();
+    await expect(dialog.getByRole('heading')).toHaveText(en.GuestAi.title);
+    await expect(dialog).toContainText(en.GuestAi.trial);
+    await page.keyboard.press('Escape');
+    await expect(notice.getByRole('button', { name: en.GuestAi.enable })).toBeVisible();
+    await expect(input).toHaveText('Keep this draft');
+    expect(submitted).toEqual([]);
+    await notice.getByRole('link', { name: en.AiSetup.OwnModel }).click();
+    await expect(page).toHaveURL(/\/settings\/ai$/);
+    await page.goBack();
+    await expect(input).toHaveText('Keep this draft');
+    await page.reload();
+    await input.fill('Still off');
+    await send.click();
+    await expect(notice).toContainText(en.GuestAi.off);
+    await expect(dialog).toHaveCount(0);
+    expect(submitted).toEqual([]);
+    await page.getByRole('button', { name: 'AI model', exact: true }).click();
+    await page.getByRole('option', { name: /My own model/ }).click();
+    await send.click();
+    await expect.poll(() => submitted).toEqual(['own-model']);
+    await expect(dialog).toHaveCount(0);
+    expect(cloud.requests.filter(path => path.startsWith('/api/ai/'))).toEqual([]);
+});
+
+test('Dory AI continues only after approval, survives reload and can be revoked from Profile', async ({ page, cloud }, testInfo) => {
+    cloud.unavailable = true;
+    await page.goto('/');
+    await start(page);
+    const { input, send, dialog, notice, submitted, work } = await openAiComposer(page);
+    await input.fill('First request');
+    await send.click();
+    await expect(dialog).toBeVisible();
+    await dialog.screenshot({ path: testInfo.outputPath('dory-ai-consent.png'), animations: 'disabled' });
+    expect(submitted).toEqual([]);
+    await dialog.getByRole('button', { name: en.GuestAi.allow }).click();
+    await expect.poll(() => submitted).toEqual(['default']);
+    await page.goto(work);
+    await input.fill('No second prompt');
+    await send.click();
+    await expect.poll(() => submitted).toHaveLength(2);
+    await expect(dialog).toHaveCount(0);
+    await page.goto(work.replace(/work$/, 'settings/profile'));
+    const toggle = page.getByRole('switch', { name: en.GuestAi.setting });
+    await expect(toggle).toBeChecked();
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await expect(toggle).toBeEnabled();
+    await page.goto(work);
+    await input.fill('After revocation');
+    await send.click();
+    await expect(notice).toContainText(en.GuestAi.off);
+    expect(submitted).toHaveLength(2);
+    await notice.getByRole('button', { name: en.GuestAi.enable }).click();
+    await dialog.getByRole('button', { name: en.GuestAi.enable }).click();
+    await expect(notice).toHaveCount(0);
+    await expect(input).toHaveText('After revocation');
+    expect(submitted).toHaveLength(2);
+    await send.click();
+    await expect.poll(() => submitted).toHaveLength(3);
+
+    // SQL uses a different availability purpose and the same device approval.
+    const connection = createWorkbenchConnection();
+    await mockWorkbenchApis(page, { initialConnections: [connection], mockSqlConsole: true });
+    await page.route('**/api/ai/availability**', route => route.continue());
+    await page.route('**/api/actions/execute', route => {
+        if (route.request().postDataJSON().actionId !== 'tab.list') return route.fallback();
+        const tab = { tabId: 'ai-editor', userId: 'viewer', connectionId: connection.connection.id, tabType: 'sql', tabName: 'My query', content: 'select 1;', orderIndex: 0 };
+        return route.fulfill({ json: { ok: true, data: [tab] } });
+    });
+    let inlineCalls = 0;
+    await page.route('**/api/copilot/action/inline-ask', route => {
+        inlineCalls++;
+        return route.fulfill({ json: { sql: 'select 2' } });
+    });
+    await page.goto(work.replace(/work$/, connection.connection.id + '/sql-console'));
+    await page.getByRole('button', { name: 'Ask AI', exact: true }).click();
+    const inline = page.getByPlaceholder('Describe what you want...');
+    await inline.fill('Select two');
+    await inline.press('Enter');
+    await expect.poll(() => inlineCalls).toBe(1);
+    await expect(dialog).toHaveCount(0);
+});
+
+test('Dory AI never resumes an upload after a failed approval or a settings redirect', async ({ page, cloud }) => {
+    cloud.unavailable = true;
+    await page.goto('/');
+    await start(page);
+    const { input, composer, send, dialog, submitted } = await openAiComposer(page);
+    let uploads = 0;
+    await page.route('**/api/chat/attachments', route => {
+        uploads++;
+        return route.fulfill({ status: 500 });
+    });
+    await page.route('**/api/desktop/guest-ai', async route => {
+        if (route.request().method() !== 'POST') return route.fallback();
+        await page.unroute('**/api/desktop/guest-ai');
+        await route.fulfill({ status: 503 });
+    });
+    await input.fill('Keep my attachment');
+    await composer
+        .locator('input[type=file]')
+        .first()
+        .setInputFiles({ name: 'private.md', mimeType: 'text/markdown', buffer: Buffer.from('Private notes') });
+    await send.click();
+    await dialog.getByRole('button', { name: en.GuestAi.allow }).click();
+    await expect(page.getByText(en.GuestAi.saveFailed)).toBeVisible();
+    await expect(input).toHaveText('Keep my attachment');
+    await expect(composer.getByText('private.md')).toBeVisible();
+    await send.click();
+    await dialog.getByRole('button', { name: en.AiSetup.OwnModel }).click();
+    await expect(page).toHaveURL(/\/settings\/ai$/);
+    await page.goBack();
+    await expect(input).toHaveText('Keep my attachment');
+    await expect(composer.getByText('private.md')).toBeVisible();
+    expect(uploads).toBe(0);
+    expect(submitted).toEqual([]);
+});
+
+test('Dory AI checks an explicit hosted Work model for a signed-in account and remembers approval after sign-in', async ({ page, cloud, baseURL }) => {
+    await page.goto('/welcome');
+    await page.getByRole('link', { name: en.Welcome.SignIn }).click();
+    await signInToAccount(page);
+    await page.getByTestId('release-album').getByRole('button', { name: en.ReleaseAlbum.Close, exact: true }).click();
+    const headers = { origin: baseURL!, 'x-dory-guest-id': account.id };
+    const decision = await page.request.post('/api/desktop/guest-ai', { headers, data: { consent: false } });
+    expect(decision.ok()).toBe(true);
+    const { input, send, dialog, notice, submitted, work } = await openAiComposer(page);
+    await page.getByRole('button', { name: 'AI model', exact: true }).click();
+    await page.getByRole('option', { name: /Dory hosted/ }).click();
+    await input.fill('Use the hosted model');
+    await send.click();
+    await notice.getByRole('button', { name: en.GuestAi.enable }).click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog).not.toContainText(en.GuestAi.trial);
+    expect(submitted).toEqual([]);
+    await dialog.getByRole('button', { name: en.GuestAi.enable }).click();
+    await expect(notice).toHaveCount(0);
+    await send.click();
+    await expect.poll(() => submitted).toEqual(['system/hosted']);
+    await page.getByRole('button', { name: account.name }).click();
+    await page.getByRole('menuitem', { name: en.AppSidebar.LogOut }).click();
+    await expect(page).toHaveURL('/sign-in');
+    // Signing out performs a full navigation. Wait for the new form to hydrate.
+    await page.waitForLoadState('networkidle');
+    await signInToAccount(page);
+    await page.goto(work);
+    await input.fill('Same account');
+    await send.click();
+    await expect.poll(() => submitted).toEqual(['system/hosted', 'system/hosted']);
+    await expect(dialog).toHaveCount(0);
+    expect(cloud.requests.filter(path => path.startsWith('/api/ai/guest/'))).toEqual([]);
+});
+
+test('Dory AI synchronizes the personal setting across windows without resuming a pending prompt', async ({ page, context, cloud }) => {
+    cloud.unavailable = true;
+    await page.goto('/');
+    await start(page);
+    const { input, send, dialog, submitted, work, notice } = await openAiComposer(page);
+    const settings = await context.newPage();
+    await settings.goto(work.replace(/work$/, 'settings/profile'));
+    const toggle = settings.getByRole('switch', { name: en.GuestAi.setting });
+    await expect(toggle).toBeEnabled();
+    await expect(toggle).not.toBeChecked();
+    await input.fill('Do not auto-send');
+    await send.click();
+    await expect(dialog).toBeVisible();
+    await toggle.click();
+    await settings.getByTestId('dory-ai-consent').getByRole('button', { name: en.GuestAi.enable }).click();
+    await expect(toggle).toBeChecked();
+    await expect(dialog).toHaveCount(0);
+    await expect(input).toHaveText('Do not auto-send');
+    expect(submitted).toEqual([]);
+    await toggle.click();
+    await expect(toggle).toBeEnabled();
+    await expect(toggle).not.toBeChecked();
+    await send.click();
+    await expect(notice).toContainText(en.GuestAi.off);
+    expect(submitted).toEqual([]);
 });

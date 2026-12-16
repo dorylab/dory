@@ -52,6 +52,7 @@ interface SQLEditorProps {
     inlineAskGenerating?: boolean;
     inlineAskClarification?: string;
     inlineAskErrorMessage?: string | null;
+    inlineAskSetup?: { canManage: boolean; consentRequired: boolean };
     onInlineAskPromptChange?: (value: string) => void;
     onInlineAskSubmit?: () => void;
     onInlineAskCancel?: () => void;
@@ -82,6 +83,7 @@ const SQLEditor = forwardRef<SQLEditorHandle, SQLEditorProps>(
             inlineAskGenerating = false,
             inlineAskClarification,
             inlineAskErrorMessage = null,
+            inlineAskSetup,
             onInlineAskPromptChange,
             onInlineAskSubmit,
             onInlineAskCancel,
@@ -279,6 +281,7 @@ const SQLEditor = forwardRef<SQLEditorHandle, SQLEditorProps>(
                         isGenerating={inlineAskGenerating}
                         clarification={inlineAskClarification}
                         errorMessage={inlineAskErrorMessage}
+                        setup={inlineAskSetup}
                         onPromptChange={value => onInlineAskPromptChange?.(value)}
                         onSubmit={() => onInlineAskSubmit?.()}
                         onCancel={() => onInlineAskCancel?.()}

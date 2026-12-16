@@ -9,7 +9,6 @@ import { ReleaseAlbumProvider } from '@/components/release-album/release-album-p
 import { DocumentTasks } from '@/components/background-tasks/document-tasks';
 import type { User } from 'better-auth';
 import { SidebarInset, SidebarProvider } from '@/registry/new-york-v4/ui/sidebar';
-import { AppContentShell } from './app-sidebar/app-content-shell';
 import { AppSidebar } from './app-sidebar/app-sidebar';
 import { ConnectionDialogRoot } from '../connections/components/connection-dialog-root';
 import { ResultSetCleanupTrigger } from './result-set-cleanup-trigger';
@@ -61,7 +60,7 @@ export function OrganizationAppShell({
                                             enterpriseLicense={enterpriseLicense}
                                         />
                                         <SidebarInset tabIndex={-1} className="flex min-h-0 min-w-0 flex-col" style={{ height: 'calc(100% - 1rem)' }}>
-                                            <AppContentShell>{children}</AppContentShell>
+                                            {children}
                                         </SidebarInset>
                                     </DevelopmentHost>
                                 </PluginSessionProvider>

@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import type { ChatSubmission } from '@/lib/chat-context/types';
 import { CheckCircle2, ArrowRight, X } from 'lucide-react';
 
 import ChatBotComp from '../../../chatbot/thread/chatbox';
@@ -21,7 +22,7 @@ type AskTabProps = {
     actionsState?: ActionsState | null;
     onGoToActions?: () => void;
     onGoToActionsRun?: (runId: string) => void;
-    initialPrompt?: string | null;
+    initialPrompt?: ChatSubmission | null;
     onInitialPromptConsumed?: () => void;
 };
 

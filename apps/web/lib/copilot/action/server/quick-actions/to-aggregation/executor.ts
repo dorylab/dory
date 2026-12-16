@@ -3,7 +3,7 @@ import { usedKnowledgeCitations, workbenchKnowledgePrompt } from '@/lib/server/w
 
 import { buildToAggregationPrompt } from '@/lib/ai/prompts';
 import { ToAggregationOutputSchema } from './schema';
-import { isMissingAiEnvError, runLLMJson } from '../../llm-json';
+import { isAiSetupError, runLLMJson } from '../../llm-json';
 import { ActionContext, ActionResult } from '../../../types';
 import { copilotErrorMessage } from '../../copilot-error-message';
 import { translate } from '@dory/i18n/translate';
@@ -49,7 +49,7 @@ export async function executeToAggregation(ctx: ActionContext): Promise<ActionRe
             risk: changed ? out.risk : 'high',
         };
     } catch (e) {
-        if (isMissingAiEnvError(e)) {
+        if (isAiSetupError(e)) {
             throw e;
         }
         return {

@@ -139,7 +139,7 @@ function comparisonRun(
         resultSetId: options.status === 'failed' ? null : 'rs_schema_diff',
         aiReviewStatus: options.aiReviewStatus ?? 'pending',
         aiReview: null,
-        aiReviewError: options.aiReviewStatus === 'unavailable' ? 'No AI model configured' : null,
+        aiReviewError: options.aiReviewStatus === 'unavailable' ? 'WORK_MODEL_UNAVAILABLE' : null,
         failureCode: options.status === 'failed' ? 'connection_failed' : null,
         failureMessage: options.failureMessage ?? null,
         startedAt: '2026-07-23T04:00:00.000Z',
@@ -200,6 +200,7 @@ test('saved Comparisons support create, AI recovery, immutable Run history, Diff
     const resultSetInputs: Array<Record<string, unknown>> = [];
     const actionOrganizations: Array<{ actionId: string; organizationId?: string }> = [];
 
+    await page.route('**/api/ai/availability?purpose=default', route => route.fulfill({ json: { status: 'ready', canManage: true } }));
     await page.route('**/api/actions/execute', async route => {
         const body = route.request().postDataJSON() as { actionId: string; input?: Record<string, unknown>; organizationId?: string };
         actionOrganizations.push({
@@ -245,13 +246,13 @@ test('saved Comparisons support create, AI recovery, immutable Run history, Diff
                 return;
             case 'comparison.run.aiReview':
                 reviewAttempts += 1;
-                if (reviewAttempts === 1) {
-                    const unavailable = { ...created.latestRun, aiReviewStatus: 'unavailable', aiReviewError: 'No AI model configured' };
+                if (reviewAttempts <= 2) {
+                    const unavailable = { ...created.latestRun, aiReviewStatus: 'unavailable', aiReviewError: 'WORK_MODEL_UNAVAILABLE' };
                     created = { ...created, latestRun: unavailable, latestSuccessfulRun: unavailable };
                     await route.fulfill({
                         status: 200,
                         contentType: 'application/json',
-                        body: JSON.stringify({ ok: false, code: 'AI_UNAVAILABLE', message: 'No AI model configured' }),
+                        body: JSON.stringify({ ok: false, code: 'ACTION_EXECUTION_FAILED', message: 'WORK_MODEL_UNAVAILABLE' }),
                     });
                     return;
                 }
@@ -336,9 +337,15 @@ test('saved Comparisons support create, AI recovery, immutable Run history, Diff
     expect(createOrganizationId).not.toBe(organization);
     expect(actionOrganizations.some(request => request.actionId === 'connection.list' && request.organizationId === createOrganizationId)).toBe(true);
 
-    await expect(page.getByText('No AI model configured')).toBeVisible();
+    const retry = page.getByRole('button', { name: 'Retry' });
+    await expect(retry).toBeVisible();
+    await expect(page.getByTestId('ai-setup-notice')).toHaveCount(0);
+    await retry.click();
+    await expect(page.getByTestId('ai-setup-notice')).toContainText('Set up an AI model');
+    await expect(page.getByText('WORK_MODEL_UNAVAILABLE')).toHaveCount(0);
     await page.getByRole('button', { name: 'Retry' }).click();
     await expect(page.getByText(/primary-key removal is unsafe/i)).toBeVisible();
+    await expect(page.getByTestId('ai-setup-notice')).toHaveCount(0);
     await expect(page.getByText('public.users.email', { exact: true })).toBeVisible();
 
     await page.getByRole('link', { name: /2026/ }).first().click();

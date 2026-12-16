@@ -1,6 +1,7 @@
 'use client';
 
 import { DelayedLoader } from '@/components/ui/delayed-loader';
+import { useSettingsModal } from '../settings-viewport';
 import { WorkModelSettings } from './work-model-settings';
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -12,6 +13,7 @@ import { toast } from 'sonner';
 import { Bot, Check, CircleCheck, CircleHelp, Copy, Cpu, ExternalLink, FlaskConical, KeyRound, LockKeyhole, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { authClient } from '@/lib/auth-client';
 import { isLocalUser } from '@/lib/auth/local-user';
+import { invalidateAiAvailability } from '@/lib/client/ai-availability';
 import { AuthLinkSheet } from '@/components/auth/auth-link-sheet';
 import { CopyButton } from '@/components/@dory/ui/copy-button';
 import { Alert, AlertDescription } from '@/registry/new-york-v4/ui/alert';
@@ -780,6 +782,7 @@ export type AISettingsPageClientProps = {
 
 export default function AISettingsPageClient({ initialRuntime = null }: AISettingsPageClientProps) {
     const router = useRouter();
+    const modal = useSettingsModal();
     const params = useParams<{ organization: string }>();
     const organizationSlug = params.organization;
     const t = useTranslations('OrganizationSettings.Ai');
@@ -824,10 +827,16 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
     const baseUrlPlaceholder = getDefaultAiProviderBaseUrl(formProvider) || 'https://api.example.com/v1';
     const formIsSaving = false;
 
+    function applyProviderChanges(payload: AiProvidersPayload) {
+        queryClient.setQueryData(providersQueryKey, payload);
+        void queryClient.invalidateQueries({ queryKey: providersQueryKey });
+        void invalidateAiAvailability(queryClient, organizationSlug);
+    }
+
     const createMutation = useMutation({
         mutationFn: createOrganizationProvider,
         onSuccess: payload => {
-            queryClient.setQueryData(providersQueryKey, payload);
+            applyProviderChanges(payload);
             setFormMode(null);
             setForm(createDefaultForm());
             toast.success(t('Toasts.ProviderAdded'));
@@ -891,8 +900,7 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
             return { previousPayload };
         },
         onSuccess: (payload, variables) => {
-            queryClient.setQueryData(providersQueryKey, payload);
-            void queryClient.invalidateQueries({ queryKey: providersQueryKey });
+            applyProviderChanges(payload);
             setFormMode(null);
             setForm(createDefaultForm());
             toast.success(variables.body.action === 'set_default' ? t('Toasts.DefaultUpdated') : t('Toasts.Saved'));
@@ -908,7 +916,7 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
     const deleteMutation = useMutation({
         mutationFn: deleteProvider,
         onSuccess: payload => {
-            queryClient.setQueryData(providersQueryKey, payload);
+            applyProviderChanges(payload);
             setProviderToDelete(null);
             toast.success(t('Toasts.ProviderDeleted'));
         },
@@ -965,8 +973,7 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
             });
             const createdProvider = createdPayload.providers.find(provider => provider.source === 'organization' && provider.provider === agent.id);
             const nextPayload = createdProvider ? await patchProvider(createdProvider.id, { action: 'set_default' }) : createdPayload;
-            queryClient.setQueryData(providersQueryKey, nextPayload);
-            void queryClient.invalidateQueries({ queryKey: providersQueryKey });
+            applyProviderChanges(nextPayload);
             toast.success(t('Toasts.ProviderAdded'));
         } catch (error) {
             toast.error(error instanceof Error ? error.message : t('Toasts.SaveFailed'));
@@ -1065,8 +1072,7 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
                         apiKey: null,
                     });
                     const nextPayload = await patchProvider(row.id, { action: 'set_default' });
-                    queryClient.setQueryData(providersQueryKey, nextPayload);
-                    void queryClient.invalidateQueries({ queryKey: providersQueryKey });
+                    applyProviderChanges(nextPayload);
                     toast.success(t('Toasts.DefaultUpdated'));
                 } catch (error) {
                     toast.error(error instanceof Error ? error.message : t('Toasts.SaveFailed'));
@@ -1094,7 +1100,9 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
 
     function openUpgrade() {
         if (upgradeTarget === 'pro') {
-            router.push(`/${organizationSlug}/settings/billing`);
+            const href = `/${organizationSlug}/settings/billing`;
+            if (modal) router.replace(href, { scroll: false });
+            else router.push(href);
             return;
         }
 

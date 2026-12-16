@@ -6,7 +6,9 @@ import { translate } from '@dory/i18n/translate';
 import type { DocumentGenerationInput } from '@dory/shared/types/knowledge-document-draft';
 import type { NextRequest } from 'next/server';
 
+import { isAiSetupError } from '@/lib/ai/errors';
 import { resolveAiExecution } from '@/lib/ai/execution/resolver';
+import { WORK_MODEL_UNAVAILABLE } from '@/lib/work-documents/model-selection';
 import { createAuthProxyHeaders, shouldProxyAuthRequest } from '@/lib/auth/auth-proxy';
 import { hasDesktopDeviceSession } from '@/lib/auth/desktop-auth-cookies';
 import { boundDesktopSnapshot } from '@/lib/auth/desktop-auth-snapshot';
@@ -112,6 +114,10 @@ class DocumentGenerationRunner {
                     );
                     await store.complete(task.id, token, draft);
                 } catch (error) {
+                    if (isAiSetupError(error)) {
+                        await store.fail(task.id, token, WORK_MODEL_UNAVAILABLE);
+                        continue;
+                    }
                     const code = error instanceof Error ? error.message : '';
                     const locale: DocumentGenerationInput['locale'] = task.input.locale;
                     const auth = code === 'AUTH_REQUIRED' || /\b401\b|unauthorized|session.*expired/i.test(code);

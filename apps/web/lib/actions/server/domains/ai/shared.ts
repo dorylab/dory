@@ -1,3 +1,5 @@
+import { isAiConsentError, isAiSetupError } from '@/lib/ai/errors';
+import { WORK_MODEL_UNAVAILABLE } from '@/lib/work-documents/model-selection';
 import { actorConnectionIds } from '@/lib/server/knowledge-access';
 import { z } from 'zod';
 
@@ -5,6 +7,11 @@ import { ActionError, type ActionContext } from '@dory/actions';
 import type { Locale } from '@dory/i18n/routing';
 import type { ColumnInput } from '@dory/shared';
 import type { WebActionServices } from '../../types';
+
+export function rethrowAiSetupError(error: unknown) {
+    if (isAiConsentError(error)) throw new ActionError('ACTION_EXECUTION_FAILED', 'AI_GUEST_CONSENT_REQUIRED', { status: 403 });
+    if (isAiSetupError(error)) throw new ActionError('ACTION_EXECUTION_FAILED', WORK_MODEL_UNAVAILABLE, { status: 409 });
+}
 
 export const columnInputSchema = z.object({
     name: z.string().min(1),

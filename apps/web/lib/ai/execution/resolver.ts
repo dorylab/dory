@@ -15,7 +15,7 @@ import { assertAiExecutionTargetHasModel, resolveAiExecutionTargetForOrganizatio
 import type { ModelRole } from '@/lib/ai/model/types';
 import { isLocalUserRequest } from '@/lib/server/desktop-cloud';
 import { getCloudApiBaseUrl } from '@/lib/cloud/url';
-import { buildCloudForwardHeaders, proxyCloudAiRoute } from './cloud-route-proxy';
+import { buildCloudForwardHeaders, cloudRequestSignal, proxyCloudAiRoute } from './cloud-route-proxy';
 import { normalizeAiProxyBody, resolveAiRouteDispatchPolicy, type AiRouteProxyBodyMode } from './route-dispatch-policy';
 
 type AiProxyBodyBuilder<R extends ModelRole> = (execution: AiExecution<R>) => Promise<unknown> | unknown;
@@ -47,6 +47,7 @@ export type AiExecution<R extends ModelRole = ModelRole> = AiExecutionTarget<R> 
     cloudApiBaseUrl: string | null;
     guest?: boolean;
     guestAuth?: GuestAuthorization;
+    consentSignal?: AbortSignal;
 };
 
 export type AiLanguageModelExecution<R extends ModelRole = ModelRole> = Omit<AiExecution<R>, 'model'> & {
@@ -61,6 +62,7 @@ export type AiRouteProxyResult<R extends ModelRole = ModelRole> = {
 export type AiForwardRequest = {
     url: string;
     headers: Headers;
+    signal?: AbortSignal;
     transport: 'cloud' | 'local';
     forwardedModel: string | null;
 };
@@ -109,12 +111,20 @@ export async function resolveAiExecution<R extends ModelRole>(options: ResolveAi
     });
     const dispatch = resolveAiRouteDispatchPolicy(target);
     if (trial && target.model) target.model = createGuestModel(trial, target.model);
-    const guestAuth = dispatch.transport === 'cloud' && options.req && cloudApiBaseUrl ? await desktopGuestAuthorization(options.req, cloudApiBaseUrl) : undefined;
+    let consentSignal: AbortSignal | undefined;
+    let guestAuth: GuestAuthorization | undefined;
+    if (dispatch.transport === 'cloud') {
+        if (!options.req || !cloudApiBaseUrl) throw new Error('AI_GUEST_AUTH_REQUIRED');
+        guestAuth = await desktopGuestAuthorization(options.req, cloudApiBaseUrl, signal => {
+            consentSignal = signal;
+        });
+    }
 
     return {
         ...target,
         guest: !!(guestAuth || trial),
         guestAuth,
+        consentSignal,
         transport: dispatch.transport,
         forwardedModel: dispatch.forwardedModel,
         cloudApiBaseUrl,
@@ -128,6 +138,7 @@ export function buildAiForwardRequest<R extends ModelRole>(execution: AiExecutio
     return {
         url: new URL(pathname, baseUrl).toString(),
         headers: buildCloudForwardHeaders(req, baseUrl),
+        signal: execution.transport === 'cloud' ? cloudRequestSignal(execution.consentSignal, req.signal) : req.signal,
         transport: execution.transport,
         forwardedModel: execution.forwardedModel,
     };
@@ -153,6 +164,7 @@ export function resolveAiLanguageModelFromExecution<R extends ModelRole>(
         const proxy = createDoryCloudProxyLanguageModel({
             baseUrl: execution.cloudApiBaseUrl,
             guestAuth: execution.guestAuth,
+            consentSignal: execution.consentSignal,
             headers: execution.guestAuth ? undefined : buildCloudForwardHeaders(options.req, execution.cloudApiBaseUrl),
             model: execution.forwardedModel,
             workModelConfigId: execution.cloudWorkConfigId,
@@ -199,6 +211,7 @@ export async function resolveAiRouteProxy<R extends ModelRole>(
             proxiedResponse = await proxyCloudAiRoute(options.req, execution.cloudApiBaseUrl, options.proxy.pathname, {
                 ...(body === undefined ? {} : { body }),
                 guestAuth: execution.guestAuth,
+                consentSignal: execution.consentSignal,
             });
         }
     }

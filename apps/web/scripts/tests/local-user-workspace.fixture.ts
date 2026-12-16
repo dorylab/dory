@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { NextRequest } from 'next/server';
 import { getDBService } from '@dory/database';
 import { resolveAiExecution } from '../../lib/ai/execution/resolver';
+import { resolveAiAvailability } from '../../lib/server/ai-availability';
 import { resolveBackgroundAccess } from '../../lib/server/authz/background';
 import { documentGenerationExecutionContext } from '../../lib/server/knowledge-document-generation-worker';
 
@@ -22,6 +23,10 @@ export async function checkLocalWorkspace(organizationId: string, userId: string
     assert.equal(await db.savedQueries.getById({ ...scope, id: saved.id, userId: 'another-user' }), null);
 
     const options = { db, organizationId, role: 'action', includeModel: false } as const;
+    const availability = { db, organizationId, req, access, anonymous: true };
+    for (const purpose of ['default', 'workspace-analysis', 'work'] as const) {
+        assert.deepEqual(await resolveAiAvailability({ ...availability, purpose }), { status: 'guest', canManage: true });
+    }
     await assert.rejects(resolveAiExecution(options), /WORK_MODEL_UNAVAILABLE/);
     await assert.rejects(resolveAiExecution({ ...options, req }), /AI_GUEST_CONSENT_REQUIRED/);
     const provider = await db.organizationAiProviders.create({
@@ -32,6 +37,9 @@ export async function checkLocalWorkspace(organizationId: string, userId: string
         model: 'my-local-model',
         isDefault: true,
     });
+    for (const purpose of ['default', 'workspace-analysis', 'work'] as const) {
+        assert.deepEqual(await resolveAiAvailability({ ...availability, purpose }), { status: 'ready', canManage: true });
+    }
     for (const request of [req, undefined]) {
         const execution = await resolveAiExecution({ ...options, req: request });
         assert.equal(execution.transport, 'local');

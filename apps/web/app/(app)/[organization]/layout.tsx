@@ -7,16 +7,19 @@ import { isPlatformAdmin } from '@/lib/server/platform-admin';
 import { isAnonymousUser } from '@/lib/auth/anonymous-user';
 import { signedOutPath } from '@/lib/auth/entry';
 import { isServerAppsEnabled, isDesktopRuntime, isEnterpriseLicenseForServer } from '@dory/shared/runtime';
+import { AppContentShell } from './components/app-sidebar/app-content-shell';
 import { WorkspaceActivation } from './components/workspace-activation';
 import { OrganizationAppShell } from './components/organization-app-shell';
 
 export default async function TeamLayout({
     children,
     workspaceDrawer,
+    settingsModal,
     params,
 }: {
     children: React.ReactNode;
     workspaceDrawer: React.ReactNode;
+    settingsModal: React.ReactNode;
     params: Promise<{ organization: string }>;
 }) {
     const cookieStore = await cookies();
@@ -50,8 +53,10 @@ export default async function TeamLayout({
             organizationId={organization.id}
             enterpriseLicense={isEnterpriseLicenseForServer()}
         >
-            {children}
-            {workspaceDrawer}
+            <AppContentShell settingsModal={settingsModal}>
+                {children}
+                {workspaceDrawer}
+            </AppContentShell>
         </OrganizationAppShell>
     );
 }

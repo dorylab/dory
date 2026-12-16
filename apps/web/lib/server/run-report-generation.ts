@@ -6,6 +6,8 @@ import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import type { RunReportGeneration, RunReportStatus } from '@dory/shared/types/work-document';
 
 import { getChatResponseText } from '@/lib/agent-runs/chat-response';
+import { aiErrorMessage, isAiSetupError } from '@/lib/ai/errors';
+import { WORK_MODEL_UNAVAILABLE } from '@/lib/work-documents/model-selection';
 import { analysisScopeSchema } from '@/lib/work-documents/schema';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
 
@@ -57,7 +59,7 @@ export async function startRunReport(db: DBService, target: Target, req: NextReq
             const documentId = await generate(db, target, run, req, attempt, prompt);
             next = { status: 'ready', requestId: attempt.requestId, documentId };
         } catch (error) {
-            next = { status: 'failed', requestId: attempt.requestId, error: error instanceof Error ? error.message : 'Report generation failed.' };
+            next = { status: 'failed', requestId: attempt.requestId, error: isAiSetupError(error) ? WORK_MODEL_UNAVAILABLE : aiErrorMessage(error) || 'Report generation failed.' };
         }
         await db.works.replaceReportGeneration({ ...target, previous: attempt, next });
     });

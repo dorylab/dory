@@ -50,6 +50,18 @@ test('database document task is persisted and background table failures survive 
         await expect(dialog.getByText(table, { exact: true })).toBeVisible();
         await page.reload();
         await expect(dialog.getByText(table, { exact: true })).toBeVisible();
+
+        let retries = 0;
+        await page.route('**/api/ai/availability?purpose=default', route => route.fulfill({ json: { status: 'missing', canManage: true } }));
+        page.on('request', request => {
+            if (request.url().endsWith('/api/actions/execute') && request.method() === 'POST' && request.postDataJSON()?.actionId === 'knowledge.retryDocumentGenerationTask')
+                retries++;
+        });
+        await dialog.getByRole('button', { name: 'Retry', exact: true }).click();
+        const setup = dialog.getByTestId('ai-setup-notice');
+        await expect(setup.getByRole('link', { name: 'Go to settings' })).toHaveAttribute('href', /\/settings\/ai$/);
+        await expect(dialog.getByText(table, { exact: true })).toBeVisible();
+        expect(retries).toBe(0);
     } finally {
         await action('knowledge.delete', { knowledgeModelId: model.id }, 'knowledge.delete');
     }

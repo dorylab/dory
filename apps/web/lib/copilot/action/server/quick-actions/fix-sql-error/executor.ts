@@ -3,7 +3,7 @@ import 'server-only';
 import { tryHeuristicFix } from './heuristics';
 import { buildFixSqlErrorPrompt } from '@/lib/ai/prompts';
 import { FixSqlErrorOutputSchema } from './schema';
-import { isMissingAiEnvError, runLLMJson } from '../../llm-json';
+import { isAiSetupError, runLLMJson } from '../../llm-json';
 import { ActionContext, ActionResult } from '../../../types';
 import { copilotErrorMessage } from '../../copilot-error-message';
 import { translate } from '@dory/i18n/translate';
@@ -50,7 +50,7 @@ export async function executeFixSqlError(ctx: ActionContext): Promise<ActionResu
             risk: changed ? out.risk : 'high',
         };
     } catch (e) {
-        if (isMissingAiEnvError(e)) {
+        if (isAiSetupError(e)) {
             throw e;
         }
         return {

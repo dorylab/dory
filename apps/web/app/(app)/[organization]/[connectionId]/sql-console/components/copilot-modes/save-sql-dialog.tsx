@@ -18,6 +18,7 @@ import { SearchableSelect, type SelectOption } from '@/components/@dory/ui/searc
 import { useAtomValue } from 'jotai';
 import { refreshQueryLibraries } from '@/lib/knowledge-query-cache';
 import { executeActionClient } from '@/lib/actions/client';
+import { useAutomaticAi } from '@/lib/client/ai-availability';
 import { currentConnectionAtom } from '@/shared/stores/app.store';
 import { useLocale, useTranslations } from 'next-intl';
 import { authClient } from '@/lib/auth-client';
@@ -87,9 +88,11 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
         descriptionEditedRef.current = false;
     }, [open, resolvedDefaultTitle, setEnabled, setSelectedIds, setNewName]);
 
+    const automaticAi = useAutomaticAi();
     const savedQueryMetadata = useQuery({
         queryKey: ['saved-query-metadata', connectionId, resolvedDefaultTitle, sqlTextForMetadata, locale],
-        enabled: open && addToBusinessKnowledge && !requiresSignIn && Boolean(connectionId) && Boolean(sqlTextForMetadata),
+        meta: { silentError: true },
+        enabled: automaticAi && open && addToBusinessKnowledge && !requiresSignIn && Boolean(connectionId) && Boolean(sqlTextForMetadata),
         queryFn: async ({ signal }) => {
             const controller = new AbortController();
             const abort = () => controller.abort();

@@ -42,7 +42,7 @@ export function SidebarSettingsEntry() {
     return (
         <SidebarMenuItem>
             <SidebarMenuButton asChild tooltip={t('Title')} aria-label={t('Title')} className="w-full justify-start group-data-[collapsible=icon]:justify-center">
-                <Link href={`/${organization}/settings/appearance`} onClick={() => setOpenMobile(false)}>
+                <Link href={`/${organization}/settings/appearance`} scroll={false} aria-haspopup="dialog" onClick={() => setOpenMobile(false)}>
                     <Settings className="h-4 w-4 shrink-0" />
                     <span>{t('Title')}</span>
                 </Link>

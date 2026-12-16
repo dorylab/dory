@@ -1,4 +1,4 @@
-import { revokeGuestConsent } from '../ai/desktop-guest-store';
+import { clearDesktopAiSession } from '../ai/desktop-guest-store';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -227,7 +227,7 @@ export function writeDesktopAuthSnapshot(input: DesktopAuthSnapshotInput, option
     if (!snapshotPath || !input.user.id) return null;
 
     const now = options.now ?? Date.now();
-    revokeGuestConsent(snapshotPath, input.user.isAnonymous ? input.user.id : undefined);
+    clearDesktopAiSession(snapshotPath, input.user.id);
     const snapshot: DesktopAuthSnapshot = {
         version: DESKTOP_AUTH_SNAPSHOT_VERSION,
         sessionBinding: input.sessionBinding,
@@ -260,7 +260,7 @@ export function clearDesktopAuthSnapshot(options: { env?: RuntimeEnv } = {}) {
 
     try {
         fs.rmSync(snapshotPath, { force: true });
-        revokeGuestConsent(snapshotPath);
+        clearDesktopAiSession(snapshotPath);
     } catch {
         // Snapshot cleanup should not block sign-out or auth refresh.
     }

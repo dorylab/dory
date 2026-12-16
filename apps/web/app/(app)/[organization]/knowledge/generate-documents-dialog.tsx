@@ -1,6 +1,9 @@
 'use client';
 
+import { AiSetupNotice } from '@/components/ai-setup-notice';
 import { useGuestAi } from '@/components/guest-ai';
+import { aiErrorMessage, isAiSetupError } from '@/lib/ai/errors';
+import { useAiAvailability } from '@/lib/client/ai-availability';
 import { useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { newTokenId } from '@dory/shared/id';
@@ -102,7 +105,8 @@ export function GenerateDocumentsDialog({ task, model, organization, sources, cu
         queryFn: ({ signal }) =>
             executeActionClient<{ entries: { id: string; title: string }[] }>('knowledge.queryEntries', { knowledgeModelId: model.id }, { organizationId: organization, signal }),
     });
-    const { confirm: confirmAi } = useGuestAi();
+    const { message } = useGuestAi();
+    const { confirm, needsSetup, handleError, canManage, consentRequired } = useAiAvailability();
     const generate = useMutation({
         mutationFn: () => {
             const input = { ...scope, database, tables: chosen, prompt: goal, documentIds: docIds, queryIds, locale, folderId: storedFolderId(parent) };
@@ -113,6 +117,9 @@ export function GenerateDocumentsDialog({ task, model, organization, sources, cu
                 { ...input, submissionId: submission.current.id, id: task?.status === 'failed' ? task.id : submission.current.id },
                 opts,
             );
+        },
+        onError: error => {
+            handleError(error);
         },
         onSuccess: result => {
             client.setQueryData(documentTaskKey(organization, result.id), result);
@@ -167,6 +174,8 @@ export function GenerateDocumentsDialog({ task, model, organization, sources, cu
         },
     });
     const preview = Boolean(batchId);
+    const taskNeedsSetup = generate.isIdle && isAiSetupError(task?.error);
+    const showSetup = !preview && (needsSetup || taskNeedsSetup);
     const busy = generate.isPending || save.isPending;
     const doc = files.find(f => f.key === active);
     function patch(key: number, values: Partial<DraftFile>) {
@@ -212,7 +221,7 @@ export function GenerateDocumentsDialog({ task, model, organization, sources, cu
                     <fieldset disabled={busy} className="min-w-0">
                         {!preview ? (
                             <div className="space-y-4 pe-1">
-                                {task?.error && task.error !== 'TABLES_UNAVAILABLE' && (
+                                {task?.error && task.error !== 'TABLES_UNAVAILABLE' && !isAiSetupError(task.error) && (
                                     <p role="alert" className="text-sm text-destructive">
                                         {['AUTH_REQUIRED', 'ACCESS_DENIED', 'GENERATION_FAILED', 'INTERRUPTED'].includes(task.error) ? tasks('Errors.' + task.error) : task.error}
                                     </p>
@@ -473,10 +482,14 @@ export function GenerateDocumentsDialog({ task, model, organization, sources, cu
                         )}
                     </fieldset>
                 </div>
-                {(save.error || generate.error) && (
-                    <p role="alert" className="text-sm text-destructive">
-                        {(save.error ?? generate.error)?.message}
-                    </p>
+                {showSetup ? (
+                    <AiSetupNotice canManage={canManage} consentRequired={consentRequired} />
+                ) : (
+                    (save.error || (generate.error && !isAiSetupError(generate.error))) && (
+                        <p role="alert" className="text-sm text-destructive">
+                            {save.error?.message ?? (message(aiErrorMessage(generate.error)) || tasks('Failed'))}
+                        </p>
+                    )
                 )}
                 <DialogFooter>
                     <Button variant="outline" disabled={busy} onClick={close}>
@@ -507,7 +520,7 @@ export function GenerateDocumentsDialog({ task, model, organization, sources, cu
                         <Button
                             disabled={busy || !validParent || !database || !chosen.length}
                             onClick={async () => {
-                                if (await confirmAi()) generate.mutate();
+                                if (await confirm()) generate.mutate();
                             }}
                         >
                             {generate.isPending ? tasks('Submitting') : t(task?.status === 'failed' ? 'Retry' : 'Generate')}

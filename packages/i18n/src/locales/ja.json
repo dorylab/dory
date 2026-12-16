@@ -1,16 +1,29 @@
 {
+    "AiSetup": {
+        "Title": "AI モデルを設定してください",
+        "Description": "設定でモデルを追加し、既定のモデルに指定すると、この機能を使えます。",
+        "ContactAdmin": "ワークスペースの管理者に AI モデルの設定を依頼してください。",
+        "Action": "設定を開く",
+        "OwnModel": "自分のモデルを設定する"
+    },
     "GuestAi": {
-        "title": "ゲストとして Dory クラウド AI を使いますか？",
-        "description": "質問、SQL、テーブル構造、クエリ結果の一部が Dory クラウドと AI 提供元に送信される場合があります。許可すると、SQL タイトルの自動生成などでも送信されます。ゲストメニューでいつでもオフにできます。",
+        "title": "Dory のクラウド AI を使用しますか？",
+        "description": "質問、SQL、テーブル構造、クエリ結果の一部が Dory とその AI サービス提供元に送信される場合があります。タイトルや要約の自動生成にもこのサービスを使用します。プロフィール設定でいつでも無効にできます。",
         "trial": "入力と出力を合わせて 1 日 500,000 トークンまで利用できます。毎日 UTC 0 時にリセットされます。",
         "allow": "許可して続行",
-        "cancel": "キャンセル",
+        "cancel": "閉じる",
         "revoke": "Dory クラウド AI をオフにする",
         "revoked": "Dory クラウド AI をオフにしました",
         "quota": "本日のゲスト AI 上限に達しました。UTC 0 時以降に再試行するか、ゲストメニューからログインしてください。",
         "rate": "ゲスト AI のリクエストが多すぎます。しばらくしてから再試行してください。",
         "large": "リクエストが大きすぎます。質問を短くするか、選択したデータを減らしてください。",
-        "unavailable": "Dory クラウド AI を利用できません。接続を確認して再試行してください。"
+        "unavailable": "Dory クラウド AI を利用できません。接続を確認して再試行してください。",
+        "enable": "Dory AI を有効にする",
+        "off": "Dory のクラウド AI はオフです",
+        "setting": "Dory のクラウド AI",
+        "settingDescription": "このデバイスのすべてのワークスペースで Dory AI を使用します。オフにしても、独自に設定したモデルは引き続き使用できます。",
+        "checkFailed": "AI サービスの状態を確認できませんでした。もう一度お試しください。",
+        "saveFailed": "AI の設定を保存できませんでした。もう一度お試しください。"
     },
     "AppDevelopment": {
         "contracts": "契約",
@@ -3524,7 +3537,7 @@
             "HistoricalTitle": "以前の応答は未完了です。その後の返信があります",
             "HistoricalDescription": "これは以前の未完了の応答の記録です。その後の返信は下に表示されています。",
             "Title": "応答エラー",
-            "Description": "作業が利用可能な内容を返しませんでした。後でもう一度試すか、プロンプトを調整してください。",
+            "Description": "AI から応答がありませんでした。もう一度試すか、質問を言い換えてください。",
             "MissingAiEnvTitle": "AI 設定が不足しています",
             "MissingAiEnvDescription": "AI 機能を有効にするには DORY_AI_API_KEY と DORY_AI_URL を設定してください。",
             "ReportNotSavedTitle": "レポートは保存されていません",
@@ -3763,17 +3776,29 @@
             "Current": "現在"
         },
         "Settings": {
+            "OpenAsPage": "ページで開く",
+            "WorkspaceId": "ワークスペース ID",
+            "Shortcuts": {
+                "ToggleSidebar": "サイドバーを開閉"
+            },
             "NoMatches": "一致する設定はありません",
             "AccessDenied": "この設定にアクセスする権限がありません。",
             "Title": "設定",
             "Description": "アプリ設定",
             "SearchPlaceholder": "設定を検索",
             "Groups": {
-                "App": "App",
+                "Personal": "個人",
                 "Workspace": "ワークスペース",
-                "About": "情報"
+                "Developer": "開発者",
+                "Dory": "Dory"
             },
             "Categories": {
+                "Profile": {
+                    "Label": "プロフィール"
+                },
+                "Shortcuts": {
+                    "Label": "キーボードショートカット"
+                },
                 "members": {
                     "Label": "メンバー"
                 },
@@ -3781,12 +3806,12 @@
                     "Label": "ロール"
                 },
                 "Organization": {
-                    "Label": "チーム情報",
+                    "Label": "一般",
                     "Title": "チーム",
                     "Description": "現在の作業を離れずにこのワークスペースを管理します。"
                 },
                 "Ai": {
-                    "Label": "AI",
+                    "Label": "AI プロバイダー",
                     "Title": "AI 設定",
                     "Description": "このチームで利用できるモデルを設定します。"
                 },
@@ -3796,7 +3821,7 @@
                     "Description": "保持するクエリ結果とローカル artifact を管理します。"
                 },
                 "Billing": {
-                    "Label": "プランとサブスクリプション",
+                    "Label": "請求",
                     "Title": "プランとサブスクリプション",
                     "Description": "現在のプランと請求オプションを確認します。"
                 },
@@ -3813,7 +3838,7 @@
                     "Tag": "SQL"
                 },
                 "Data": {
-                    "Label": "データ",
+                    "Label": "データと結果",
                     "Title": "データ管理",
                     "Description": "ワークスペースデータをエクスポート・インポートします。"
                 },
@@ -3823,7 +3848,7 @@
                     "Description": "バージョン、ライセンス、クレジット。"
                 },
                 "AgentAccess": {
-                    "Label": "MCP",
+                    "Label": "MCP サーバー",
                     "Title": "MCP",
                     "Description": "Codex、Claude Code、その他の Agent 向けにローカル MCP エンドポイントを公開します。"
                 },
