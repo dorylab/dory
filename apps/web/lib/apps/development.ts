@@ -1,6 +1,6 @@
 import type { AppViewConfig, DesktopDevBridge, DevEvent, DevProject, DriverCall, TableRef, ConnectionCall } from '@getdory/app-protocol';
 
-export type PageBridge = Pick<DesktopDevBridge, 'call' | 'connectionCall' | 'getState' | 'setState' | 'cancel'>;
+export type PageBridge = Pick<DesktopDevBridge, 'backendCall' | 'call' | 'connectionCall' | 'getState' | 'setState' | 'cancel'>;
 export type DevRequest = {
     id: string;
     method: string;
@@ -80,6 +80,7 @@ export function inspectCalls(bridge: PageBridge, emit: (request: DevRequest) => 
         openSqlConsole: 'workspace.openSqlConsole',
     };
     return {
+        backendCall: bridge.backendCall ? (sid, id, call, event) => trace(id, 'backend.' + call.method, () => bridge.backendCall!(sid, id, call, event)) : undefined,
         call: (sid, id, call) => trace(id, methods[call.method], () => bridge.call(sid, id, call)),
         connectionCall: (sid, id, call) => trace(id, methods[call.method], () => bridge.connectionCall(sid, id, call)),
         getState: (sid, page) => trace(crypto.randomUUID(), 'storage.get', () => bridge.getState(sid, page)),

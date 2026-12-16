@@ -14,6 +14,16 @@ import { handleAppRequest } from './service';
 
 // Never put driver exceptions, directory paths or database errors into the envelope.
 export const publicErrors = new Set([
+    'INVALID_INPUT',
+    'INVALID_OUTPUT',
+    'BACKEND_OPERATION_LIMIT',
+    'BACKEND_EXECUTION',
+    'BACKEND_CRASHED',
+    'BACKEND_TIMEOUT',
+    'QUOTA_EXCEEDED',
+    'INVALID_BACKEND',
+    'SERVICE_UNAVAILABLE',
+    'SERVICE_UNAUTHORIZED',
     'INVALID_FIELD',
     'UNSUPPORTED_CAPABILITY',
     'QUERY_TIMEOUT',

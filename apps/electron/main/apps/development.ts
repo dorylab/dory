@@ -1,3 +1,6 @@
+import { DevelopmentServices, type DesktopDevBridge } from '@dory/app-host/dev-services';
+import { createDevelopmentStore } from '@dory/app-host/backend';
+import { backendInvoker } from './backend.js';
 import { randomUUID } from 'node:crypto';
 import {
     authorizeCall,
@@ -11,7 +14,6 @@ import {
     viewStateSchema,
     type AppSession,
     type AppViewConfig,
-    type DesktopDevBridge,
     type DevEvent,
     type DevLive,
     type DevProject,
@@ -31,10 +33,12 @@ type Project = {
     channel: DevelopmentChannel;
     grant: string;
     epoch: number;
+    backendStore: ReturnType<typeof createDevelopmentStore>;
     states: Map<string, ViewState>;
     expires: number;
 };
 type Page = {
+    services: DevelopmentServices;
     project: Project;
     session: AppSession;
     page: string;
@@ -92,6 +96,7 @@ export class DevelopmentHost {
                         build,
                         grant: randomUUID(),
                         epoch: 0,
+                        backendStore: createDevelopmentStore(),
                         states: new Map(),
                         expires: Date.now() + 180000,
                     };
@@ -102,6 +107,9 @@ export class DevelopmentHost {
                 if (this.projects.get(id) !== current || build.revision <= current.build.revision) return;
                 const { project, manifest, revision } = build;
                 const changed = project !== current.info.project || JSON.stringify(manifest) !== JSON.stringify(current.info.manifest);
+                if (current.build.backend?.code !== build.backend?.code) {
+                    for (const page of this.pages.values()) if (page.project === current) for (const request of page.running.values()) request.abort();
+                }
                 current.build = build;
                 if (changed) {
                     this.revoke(current, true);
@@ -151,6 +159,7 @@ export class DevelopmentHost {
         for (const [id, page] of this.pages) if (project === page.project) this.close(id);
         if (rotate) {
             project.states.clear();
+            project.backendStore = createDevelopmentStore();
             project.grant = randomUUID();
         }
     }
@@ -171,7 +180,7 @@ export class DevelopmentHost {
         for (const [id, project] of this.projects) if (project.expires <= Date.now()) this.stop(id);
     }
 
-    api(forward: Forward, check: () => void, edit: boolean): Omit<DesktopDevBridge, 'onEvent'> {
+    api(forward: Forward, check: () => void, edit: boolean, event?: Electron.IpcMainInvokeEvent): Omit<DesktopDevBridge, 'onEvent'> {
         const get = (id: string, status: DevProject['status'] = 'ready') => {
             check();
             const project = this.projects.get(id);
@@ -190,7 +199,7 @@ export class DevelopmentHost {
             requireAccess(session.manifest.workspace.views.some(v => v.id === view && canOpenView(v, session)));
             return state(project, 'menu:' + view, value);
         };
-        return {
+        const api: Omit<DesktopDevBridge, 'onEvent'> = {
             list: async () => [...this.projects.values()].map(p => p.info),
             approve: async (id, revision, live) => {
                 const project = get(id, 'pending');
@@ -271,6 +280,7 @@ export class DevelopmentHost {
                             close();
                         },
                         running: new Map(),
+                        services: new DevelopmentServices(manifest),
                         expires: Date.now() + ttl,
                     });
                     return session;
@@ -317,6 +327,7 @@ export class DevelopmentHost {
             },
             cancel: async (sessionId, requestId) => {
                 const page = active(sessionId);
+                page.running.get(requestId)?.abort();
                 if (page.session.manifest.type === 'connection') return forward<void>({ action: 'cancel', sessionId, requestId });
                 page.running.get(requestId)?.abort();
             },
@@ -325,8 +336,61 @@ export class DevelopmentHost {
             setState: async (id, view, value) => {
                 driverState(id, view, value);
             },
-            storage: async id => Object.fromEntries(active(id).project.states),
-            clearStorage: async id => active(id).project.states.clear(),
+            storage: async id => {
+                const { project } = active(id);
+                return { ...Object.fromEntries(project.states), ...(project.build.backend && !project.info.live ? { backend: project.backendStore.snapshot() } : {}) };
+            },
+            developmentService: async (id, alias, change) => {
+                const page = active(id);
+                const checkBinding = () => {
+                    requireAccess(page === active(id));
+                    if (change) requireAccess(edit && !page.project.info.reader && !!event);
+                };
+                return page.services.configure(alias, change, checkBinding, () => {
+                    for (const controller of page.running.values()) controller.abort();
+                });
+            },
+            clearStorage: async id => {
+                const { project } = active(id);
+                project.states.clear();
+                project.backendStore = createDevelopmentStore();
+            },
         };
+        if (event)
+            api.backendCall = backendInvoker(event, api, async (id, view) => {
+                const page = active(id);
+                const project = page.project;
+                const bundle = project.build.backend;
+                requireAccess(bundle && page.page === view);
+                return {
+                    session: page.session,
+                    bundle,
+                    scope: project.grant,
+                    controllers: page.running,
+                    mock: !page.services.connected,
+                    trace: trace => {
+                        if (this.pages.get(id) !== page) return;
+                        if (page.services.connected || project.info.live || page.session.manifest.type === 'datasource') delete trace.summary;
+                        if (trace.summary) trace.summary = trace.summary.replace(/(bearer\s+|password[=:]|token[=:]|api[_-]?key[=:])\S+/gi, '[redacted]');
+                        this.emit({ type: 'backend', sessionId: id, id: project.info.id, trace });
+                    },
+                    check: async () => requireAccess(active(id) === page && project.build.backend?.code === bundle.code, 'SESSION_CLOSED'),
+                    service: async (method, args, signal) => {
+                        if (method.startsWith('http.')) {
+                            const fixture = bundle.mocks?.[String(args[0])]?.[String(args[1])];
+                            return page.services.request(
+                                method,
+                                args,
+                                signal,
+                                async () => requireAccess(active(id) === page, 'SESSION_CLOSED'),
+                                () => (method === 'http.stream' ? (fixture?.chunks ?? []) : (fixture?.response ?? null)),
+                            );
+                        }
+                        requireAccess(method !== 'config.set' || (edit && !project.info.reader));
+                        return project.backendStore(method, args);
+                    },
+                };
+            });
+        return api;
     }
 }

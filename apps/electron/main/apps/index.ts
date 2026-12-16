@@ -1,3 +1,5 @@
+import { backendHealth, loadBundle } from '@dory/app-host/backend';
+import { backendInvoker, initBackend, serviceProxy } from './backend.js';
 import { DesktopAppStore, profileKey } from '@dory/database/desktop-apps';
 import {
     appId,
@@ -38,7 +40,7 @@ type Scope = {
     manage: boolean;
     remove: boolean;
 };
-type Binding = { session: AppSession; release: () => void; expires: number };
+type Binding = { page?: string; controllers: Map<string, AbortController>; session: AppSession; release: () => void; expires: number };
 type Method = Exclude<keyof DesktopAppsBridge, 'onEvent'>;
 type Host = {
     root: string;
@@ -48,6 +50,16 @@ type Host = {
 };
 type Selection = { directory: string; expires: number };
 const publicErrors = new Set([
+    'INVALID_INPUT',
+    'INVALID_OUTPUT',
+    'BACKEND_OPERATION_LIMIT',
+    'BACKEND_EXECUTION',
+    'BACKEND_CRASHED',
+    'BACKEND_TIMEOUT',
+    'QUOTA_EXCEEDED',
+    'INVALID_BACKEND',
+    'SERVICE_UNAVAILABLE',
+    'CREDENTIALS_UNAVAILABLE',
     'INVALID_REQUEST',
     'CONFLICT',
     'APP_INVALID_MAPPING',
@@ -76,6 +88,7 @@ function contextKey(scope: Scope) {
 }
 
 export function registerApps(host: Host) {
+    initBackend();
     const trust = JSON.parse(readFileSync(fileURLToPath(new URL('./trust.json', import.meta.url)), 'utf8')) as Trust;
     const resources = new AppResources();
     resources.register();
@@ -90,6 +103,7 @@ export function registerApps(host: Host) {
         const target = sessions.get(id);
         if (!target) return;
         sessions.delete(id);
+        for (const controller of target.controllers.values()) controller.abort();
         target.release();
         if (reason) notify({ type: 'closed', sessionId: id, reason });
     }
@@ -137,6 +151,7 @@ export function registerApps(host: Host) {
                     return drivers.stop(id);
                 },
                 health: async (root, manifest) => {
+                    await backendHealth(root, manifest);
                     await drivers.health(root, manifest);
                     await resources.health(root, manifest);
                 },
@@ -206,7 +221,11 @@ export function registerApps(host: Host) {
     }
 
     function extensionForwarder(event: IpcMainInvokeEvent, user: Scope, check: () => void) {
-        return async function forward<T>(request: ExtensionRequest, manifest?: Manifest, development?: Grant): Promise<T> {
+        return async function forward<T>(
+            request: ExtensionRequest | { action: 'validate'; sessionId: string; viewId: string },
+            manifest?: Manifest,
+            development?: Grant,
+        ): Promise<T> {
             const secret = host.runtimeSecret();
             ensure(secret);
             const origin = new URL(await host.url()).origin;
@@ -217,7 +236,7 @@ export function registerApps(host: Host) {
                 redirect: 'error',
                 signal: AbortSignal.timeout(40000),
                 headers: { 'x-dory-runtime-secret': secret!, 'x-dory-user-id': user.userId, 'x-dory-organization-id': user.organizationId, 'content-type': 'application/json' },
-                body: JSON.stringify({ ...extensionRequest.parse(request), manifest, development }),
+                body: JSON.stringify({ ...(request.action === 'validate' ? request : extensionRequest.parse(request)), manifest, development }),
             });
             const reply = (await response.json()) as { result: T; error?: string };
             if (!response.ok || reply.error) throw new Error(reply.error ?? 'SESSION_CLOSED');
@@ -275,7 +294,28 @@ export function registerApps(host: Host) {
         const closeConnection = async (id: string) => {
             for (const [sid, item] of sessions) if (item.session.connection.id === id) await close(sid, 'SESSION_CLOSED');
         };
-        return {
+        const proxy = serviceProxy(event, user, host, check);
+        const api: Omit<DesktopAppsBridge, 'onEvent'> = {
+            async backendManage(id, connectionId, input) {
+                const { manifest } = manager.get(id);
+                ensure(user.read && manifest.backend && typeof connectionId === 'string' && connectionId.length);
+                if (manifest.type === 'datasource') ensure(store.resolve(connectionId).connection.appId === manifest.id);
+                if (
+                    !input ||
+                    typeof input !== 'object' ||
+                    !('action' in input) ||
+                    typeof input.action !== 'string' ||
+                    ['uninstall', 'operation', 'audit', 'authorize'].includes(input.action)
+                )
+                    throw Error('FORBIDDEN');
+                const result = await proxy(manifest, connectionId, input as { action: string });
+                if (['allow', 'deny', 'bind', 'unbind', 'revoke', 'withdraw', 'grant'].includes(input.action)) {
+                    for (const { session, controllers } of sessions.values()) {
+                        if (session.manifest.id === id) for (const controller of controllers.values()) controller.abort();
+                    }
+                }
+                return result;
+            },
             list: async () => ({
                 installed: manager.list(),
                 jobs: manager.activeJobs(),
@@ -297,6 +337,7 @@ export function registerApps(host: Host) {
             manage: async (action, id) => {
                 ensure(user.manage);
                 appId.parse(id);
+                if (action === 'uninstall' && manager.list().some(item => item.manifest.id === id)) await proxy(undefined, '', { action: 'uninstall', appId: id });
                 await manager.manage(action, id);
             },
             chooseDirectory: async () => {
@@ -343,6 +384,8 @@ export function registerApps(host: Host) {
                 session.origin = origin;
                 sessions.set(session.sessionId, {
                     session,
+                    page: viewId,
+                    controllers: new Map(),
                     expires: Date.now() + lifetime,
                     release: () => {
                         release();
@@ -362,7 +405,7 @@ export function registerApps(host: Host) {
                     throw e;
                 }
             },
-            open: async id => {
+            open: async (id, page) => {
                 ensure(user.read);
                 const { connection, directory } = store.resolve(id);
                 const target = manager.get(connection.appId);
@@ -375,7 +418,7 @@ export function registerApps(host: Host) {
                     ensure(manager.get(connection.appId) === target && store.resolve(id).connection.configVersion === connection.configVersion, 'SESSION_CLOSED');
                     const { origin, release } = resources.mount(root, manifest);
                     const value = { sessionId, connection, manifest, icon: target.icon, origin, ...grantedDriverFeatures(features, user.sqlRead) };
-                    sessions.set(sessionId, { session: value, release, expires: Date.now() + lifetime });
+                    sessions.set(sessionId, { session: value, page, controllers: new Map(), release, expires: Date.now() + lifetime });
                     return value;
                 } catch (error) {
                     await close(sessionId);
@@ -390,6 +433,7 @@ export function registerApps(host: Host) {
                 return result;
             },
             cancel: async (id, request) => {
+                sessions.get(id)?.controllers.get(request)?.abort();
                 if (id.startsWith('ext_')) {
                     extension(id);
                     return forward<void>({ action: 'cancel', sessionId: id, requestId: request });
@@ -403,13 +447,49 @@ export function registerApps(host: Host) {
                 state(id, viewId, next);
             },
         };
+        api.backendCall = backendInvoker(event, api, async (sid, page, requestId, procedure) => {
+            const binding = sessions.get(sid);
+            if (!binding || binding.page !== page) throw Error('SESSION_CLOSED');
+            const current = () => (sid.startsWith('ext_') ? extension(sid).session : active(sid));
+            const session = current();
+            const { manifest, connection } = session;
+            const app = manager.get(manifest.id);
+            const methods = manifest.backend?.methods;
+            if (!methods || !Object.prototype.hasOwnProperty.call(methods, procedure)) throw Error('FORBIDDEN');
+            const spec = methods[procedure];
+            let stamp: string | undefined;
+            const checkBinding = async () => {
+                check();
+                ensure(current() === session && manager.get(manifest.id) === app, 'SESSION_CLOSED');
+                const path = new URL(event.sender.getURL()).pathname.split('/').filter(Boolean).map(decodeURIComponent);
+                ensure(path[path.length - 1] === page && path.includes(connection.id), 'FORBIDDEN');
+                await authorize(event);
+                if (manifest.type === 'connection') await forward({ action: 'validate', sessionId: sid, viewId: page });
+                if (spec.services?.length || spec.permissions.includes('config.write')) {
+                    const confirmed = await proxy(manifest, connection.id, { action: 'authorize', procedure, stamp });
+                    if (typeof confirmed !== 'string') throw Error('FORBIDDEN');
+                    stamp = confirmed;
+                }
+                check();
+            };
+            return {
+                session,
+                controllers: binding.controllers,
+                scope: JSON.stringify([user.userId, manifest.id]),
+                check: checkBinding,
+                bundle: await loadBundle(app.root, manifest),
+                service: (method, args, signal) => proxy(manifest, connection.id, { action: 'operation', requestId, method, args, procedure, stamp }, signal),
+                audit: info => proxy(manifest, connection.id, { action: 'audit', ...info }),
+            };
+        });
+        return api;
     }
     async function devOperations(event: IpcMainInvokeEvent) {
         const user = await authorize(event, true);
         ensure(user.read);
         const current = generation;
         const check = () => ensure(current === generation && activeKey === contextKey(user), 'SESSION_CLOSED');
-        return development.api(extensionForwarder(event, user, check), check, user.edit);
+        return development.api(extensionForwarder(event, user, check), check, user.edit, event);
     }
     type DevMethod = Exclude<keyof DesktopDevBridge, 'onEvent'>;
     async function invoke(event: IpcMainInvokeEvent, dev: boolean, method: Method | DevMethod, args: unknown[]) {

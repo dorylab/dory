@@ -13,6 +13,7 @@ import type { AppHost, Scope } from '@dory/app-host/client';
 import type { DBService } from '@dory/database';
 
 import type { OrganizationAccess } from '../authz/types';
+import { abortCalls } from './backend-activity';
 import { discoverDirectories, resolveDirectory } from './directory';
 import { appPermissions } from './permissions';
 import type { AppRequest } from './requests';
@@ -33,7 +34,7 @@ function requireAccess(condition: unknown, code = 'FORBIDDEN'): asserts conditio
     if (!condition) throw new Error(code);
 }
 
-async function permissions(ctx: AppContext, organizationId = ctx.scope.organizationId) {
+export async function permissions(ctx: AppContext, organizationId = ctx.scope.organizationId) {
     const access = await ctx.resolveAccess(organizationId, ctx.scope.userId);
     return appPermissions(access?.organizationId === organizationId && access.userId === ctx.scope.userId ? access : null);
 }
@@ -205,7 +206,7 @@ async function ensureAppConnection(ctx: AppContext, rights: Rights, id: string, 
     return { row, directory, connection: describe(row, grant, rights), fingerprint };
 }
 
-async function active(ctx: AppContext, rights: Rights, sessionId: string) {
+export async function active(ctx: AppContext, rights: Rights, sessionId: string) {
     const { host, scope } = ctx;
     const session = await host.session(scope, sessionId);
     try {
@@ -288,13 +289,16 @@ export async function handleAppRequest(ctx: AppContext, input: AppRequest): Prom
         }
         case 'open': {
             const { connection, directory, fingerprint } = await ensureAppConnection(ctx, rights, input.id, true);
-            const opened = await host.open({ ...scope, connection, directory, fingerprint, sqlRead: rights.sqlRead });
+            const opened = await host.open({ ...scope, connection, directory, fingerprint, sqlRead: rights.sqlRead, page: input.viewId });
             await active(ctx, await permissions(ctx), opened.sessionId);
             const { sessionId, manifest, icon, origin, capabilities, methods } = opened;
             return { sessionId, manifest, icon, origin, capabilities, methods, connection } satisfies AppSession;
         }
         default:
             requireAccess(admin);
-            return host.manage(input.action, input.appId, userId);
+            await host.manage(input.action, input.appId, userId);
+            if (input.action === 'uninstall' || input.action === 'disable') abortCalls(input.appId);
+            if (input.action === 'uninstall') await db.backend.uninstall(input.appId);
+            return;
     }
 }

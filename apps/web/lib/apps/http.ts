@@ -15,6 +15,7 @@ export function serverAppsClient(organizationId: string, userId: string, platfor
     // Keep writes ordered across frame unmounts and wait before reading or
     // closing the same session. Only in-flight operations are retained.
     const writes = new Map<string, Promise<void>>();
+    const inflight = new Map<string, AbortController>();
     const events = new Set<(event: AppEvent) => void>();
     async function post<T>(resource: string, action: string, params: object = {}): Promise<T> {
         const response = await fetch('/api/apps' + resource, {
@@ -41,6 +42,52 @@ export function serverAppsClient(organizationId: string, userId: string, platfor
     }
     return {
         platformAdmin,
+        async backendManage(appId, connectionId, input) {
+            const response = await fetch('/api/apps/backend/manage', {
+                method: 'POST',
+                credentials: 'same-origin',
+                redirect: 'error',
+                headers: { 'content-type': 'application/json', 'x-dory-organization-id': organizationId, 'x-dory-user-id': userId },
+                body: JSON.stringify({ appId, connectionId, input }),
+            });
+            const envelope = await response.json();
+            if (!response.ok || envelope.error) throw Error(envelope.error ?? 'FORBIDDEN');
+            return envelope.result;
+        },
+        async backendCall(sessionId, requestId, call, onEvent) {
+            const key = sessionId + ':' + requestId;
+            const controller = new AbortController();
+            inflight.set(key, controller);
+            try {
+                const response = await fetch('/api/apps/backend', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    redirect: 'error',
+                    signal: controller.signal,
+                    headers: { 'content-type': 'application/json', 'x-dory-organization-id': organizationId, 'x-dory-user-id': userId },
+                    body: JSON.stringify({ sessionId, requestId, call }),
+                });
+                if (!response.ok || !response.body) throw Error('FORBIDDEN');
+                const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+                let buffer = '';
+                for (;;) {
+                    const { value, done } = await reader.read();
+                    if (done) throw Error('SESSION_CLOSED');
+                    buffer += value;
+                    let n;
+                    while ((n = buffer.indexOf('\n')) >= 0) {
+                        const frame = JSON.parse(buffer.slice(0, n));
+                        buffer = buffer.slice(n + 1);
+                        if (frame.error) throw Error(frame.error);
+                        if (frame.event) await onEvent?.(frame.event);
+                        else return frame.result;
+                    }
+                }
+            } finally {
+                inflight.delete(key);
+                controller.abort();
+            }
+        },
         list: () => post('', 'list'),
         catalog: () => post('/catalog', 'catalog'),
         catalogMedia: () => post('/catalog', 'catalogMedia'),
@@ -58,10 +105,15 @@ export function serverAppsClient(organizationId: string, userId: string, platfor
         removeConnection: id => post('/connections', 'removeConnection', { id }),
         openExtension: (connectionId, appId, viewId) => post('/extensions', 'open', { connectionId, appId, viewId }),
         connectionCall: (sessionId, requestId, call) => post('/extensions', 'call', { sessionId, requestId, call }),
-        open: id => post('/sessions', 'open', { id }),
+        open: (id, viewId) => post('/sessions', 'open', { id, viewId }),
         call: (sessionId, requestId, call) => post('/sessions', 'call', { sessionId, requestId, call }),
-        cancel: (sessionId, requestId) => post(sessionId.startsWith('ext_') ? '/extensions' : '/sessions', 'cancel', { sessionId, requestId }),
+        cancel: async (sessionId, requestId) => {
+            const pending = inflight.get(sessionId + ':' + requestId);
+            if (pending) return pending.abort();
+            await post(sessionId.startsWith('ext_') ? '/extensions' : '/sessions', 'cancel', { sessionId, requestId });
+        },
         async close(sessionId) {
+            for (const [key, ctrl] of inflight) if (key.startsWith(sessionId + ':')) ctrl.abort();
             await writes.get(sessionId)?.catch(() => {});
             return post<void>(sessionId.startsWith('ext_') ? '/extensions' : '/sessions', 'close', { sessionId });
         },
