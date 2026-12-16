@@ -6,6 +6,7 @@ import { createServer } from 'node:net';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 
+import { createArtifact, serializeArtifact } from '@dory/app-runtime';
 import { DevelopmentHost } from '../../apps/electron/main/apps/development.ts';
 import { decodeBuild, connectDevelopment } from '../../apps/electron/main/apps/development-wire.ts';
 import { pair, socketDirectory } from '../../packages/app-kit/src/desktop.mjs';
@@ -38,7 +39,7 @@ test('development attaches only to an owner-private socket', async t => {
     await assert.rejects(connectDevelopment(id, {}), /FORBIDDEN/);
 });
 
-async function project(t) {
+async function project(t, initial = first) {
     const events = [];
     const sources = new Map();
     const host = new DevelopmentHost(
@@ -55,7 +56,7 @@ async function project(t) {
     const cli = await pair({
         root: process.cwd(),
         scheme: 'dory',
-        snapshot: () => first,
+        snapshot: () => initial,
         onStop: () => {
             stopped = true;
         },
@@ -84,6 +85,7 @@ async function project(t) {
         },
         () => {},
         true,
+        initial.backend ? {} : undefined,
     );
     return { host, id, cli, api, sources, until, events, calls, stopped: () => stopped };
 }
@@ -136,4 +138,75 @@ test('reconfiguration, principal change and CLI disconnect revoke outstanding ac
     assert.equal(other.sources.size, 0);
     assert.deepEqual(await other.api.list(), []);
     host.shutdown();
+});
+
+const backendManifest = {
+    ...manifest,
+    backend: {
+        runtime: 'javascript',
+        abiVersion: 1,
+        entry: 'backend/index.js',
+        contract: 'backend/contract.json',
+        methods: { compute: { views: ['events'], permissions: ['http.request', 'kv.write'], services: ['sample'] } },
+        services: { sample: { title: 'Sample', authentication: 'none', operations: { read: { method: 'GET', path: '/read' } } } },
+    },
+};
+const sampleHandler = `async (ctx,n) => {
+    if (n === 0) { for(;;) {} }
+    await ctx.kv.set('value', n);
+    return n + await ctx.http.request('sample', 'read');
+}`;
+function candidate(revision, { response = 2, handler = sampleHandler, minimum = 0 } = {}) {
+    const contract = { contractVersion: 1, methods: { compute: { input: { type: 'integer', minimum }, output: { type: 'integer' } } } };
+    const code = 'globalThis.__doryBackend={default:{handlers:{compute:' + handler + '}}}';
+    const backend = createArtifact(backendManifest, code, contract, { sample: { read: { response } } });
+    return { ...first, revision, manifest: backendManifest, backend, buildDurationMs: 120, update: { type: 'dory:refresh', revision, js: true, css: false } };
+}
+test('development wire verifies raw bytes, methods, ABI and normalized artifact digests', () => {
+    const initial = candidate(1);
+    const wire = { ...initial, backend: serializeArtifact(initial.backend) };
+    assert.equal(decodeBuild(wire).diagnostics.backendDigest, initial.backend.digest);
+    for (const patch of [
+        { backend: { code: sampleHandler, contract: initial.backend.contract } },
+        { backendDigest: '0'.repeat(64) },
+        { contractDigest: '0'.repeat(64) },
+        { backend: { ...wire.backend, mocks: {} } },
+        { backend: { ...wire.backend, abiVersion: 2 } },
+        { manifest },
+        { assets: { ...assets, '/backend/index.js': 'YWJj' } },
+        { assets: { ...assets, '/app.js.map': 'YWJj' } },
+    ])
+        assert.throws(() => decodeBuild({ ...wire, ...patch }));
+});
+
+test('handler and mock changes cancel old work without replacing the page, failed probes retain the last build and contract changes revoke the session', async t => {
+    const { api, id, cli, sources, until, events } = await project(t, candidate(1));
+    await api.approve(id, 1);
+    const { sessionId, origin } = await api.open(id, 'events');
+    const invoke = input => api.backendCall(sessionId, randomUUID(), { method: 'compute', viewId: 'events', input, stream: false });
+    assert.equal(await invoke(3), 5);
+    const pending = assert.rejects(invoke(0), /CANCELLED|SESSION_CLOSED/);
+    await wait(50);
+    cli.send(candidate(2, { response: 4 }));
+    await until(() => events.some(event => event.type === 'hot' && event.revision === 2));
+    await pending;
+    const hot = events.find(event => event.type === 'hot');
+    assert.equal(hot.update.js, false);
+    assert.equal(hot.diagnostics.buildDurationMs, 120);
+    assert.equal(hot.diagnostics.backendDigest, candidate(2, { response: 4 }).backend.digest);
+    assert.equal((await api.storage(sessionId)).backend['kv:value'].value, 3);
+    assert.ok(sources.has(origin));
+    assert.equal(await invoke(3), 7);
+    cli.send(candidate(3, { handler: '()=>9' }));
+    await until(() => events.some(event => event.type === 'hot' && event.revision === 3));
+    assert.equal(await invoke(3), 9);
+    cli.send(candidate(4, { handler: 'invalid syntax' }));
+    await until(() => events.some(event => event.type === 'error'));
+    assert.equal((await api.list())[0].revision, 3);
+    assert.equal(await invoke(3), 9);
+    cli.send(candidate(5, { minimum: 1 }));
+    await until(() => events.some(event => event.type === 'reload'));
+    assert.ok(!sources.has(origin));
+    await assert.rejects(invoke(3), /SESSION_CLOSED/);
+    assert.equal((await api.list())[0].contract.methods.compute.input.minimum, 1);
 });

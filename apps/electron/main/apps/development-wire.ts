@@ -1,14 +1,15 @@
-import type { Bundle } from '@dory/app-host/backend';
+import { contractDigest, deserializeArtifact, probeBackend, type BackendArtifact } from '@dory/app-host/backend';
 import { randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
 import { createConnection, type Socket } from 'node:net';
 import path from 'node:path';
-import { manifestSchema, MAX_MESSAGE, type Manifest } from '@getdory/app-protocol';
+import { manifestSchema, MAX_MESSAGE, type Manifest, type DevelopmentRevision } from '@getdory/app-protocol';
 import { checkSize, errorCode } from '@dory/app-host/runtime/wire';
 
 const maxBuild = 64 * 1024 * 1024;
 export type DevelopmentBuild = {
-    backend?: Bundle;
+    backend?: BackendArtifact;
+    diagnostics: DevelopmentRevision;
     project: string;
     manifest: Manifest;
     revision: number;
@@ -38,6 +39,8 @@ export function decodeBuild(message: JsonRecord): DevelopmentBuild {
     for (const [key, bytes] of Object.entries(assets)) {
         if (
             !key.startsWith('/') ||
+            /^\/(?:backend|driver|fixtures|shared|node_modules)\//i.test(key) ||
+            /\.(?:map|ts|tsx|pem|key|p12|pfx|node)$/i.test(key) ||
             key.length > 1024 ||
             /[\\\0?#]/.test(key) ||
             key
@@ -48,16 +51,27 @@ export function decodeBuild(message: JsonRecord): DevelopmentBuild {
             typeof bytes !== 'string'
         )
             throw new Error('INVALID_REQUEST');
-        files.set(key, Buffer.from(bytes, 'base64'));
+        const data = Buffer.from(bytes, 'base64');
+        if (data.toString('base64') !== bytes) throw Error('INVALID_REQUEST');
+        files.set(key, data);
     }
     for (const page of [manifest.ui.entry, ...manifest.workspace.views.flatMap(v => ('path' in v ? [v.path] : []))]) {
         if (!files.get(page + 'index.html')?.length) throw new Error('INVALID_REQUEST');
     }
-    const build: DevelopmentBuild = { project, manifest, revision, assets: files };
+    const diagnostics: DevelopmentRevision = { revision, frontendDigest: contractDigest(assets), manifestDigest: contractDigest(manifest) };
+    const { buildDurationMs, driverDigest } = message;
+    if (typeof buildDurationMs === 'number' && Number.isFinite(buildDurationMs) && buildDurationMs >= 0) diagnostics.buildDurationMs = buildDurationMs;
+    // The development driver runs only in the CLI. Its reported revision can
+    // invalidate a session but is never used as proof of trust.
+    if (manifest.type === 'datasource' && typeof driverDigest === 'string' && /^[a-f0-9]{64}$/.test(driverDigest)) diagnostics.driverDigest = driverDigest;
+    const build: DevelopmentBuild = { project, manifest, revision, assets: files, diagnostics };
     if (manifest.backend) {
-        const input = message.backend;
-        if (!record(input) || typeof input.code !== 'string' || Buffer.byteLength(input.code) > 4 * 1024 * 1024 || !record(input.contract)) throw Error('INVALID_BACKEND');
-        build.backend = { code: input.code, contract: input.contract, mocks: input.mocks as Bundle['mocks'] };
+        build.backend = deserializeArtifact(manifest, message.backend);
+        diagnostics.backendDigest = build.backend.digest;
+        diagnostics.contractDigest = contractDigest(build.backend.contract);
+    } else if (message.backend !== undefined) throw Error('INVALID_BACKEND');
+    for (const key of ['backendDigest', 'contractDigest'] as const) {
+        if (message[key] !== undefined && message[key] !== diagnostics[key]) throw Error('INVALID_BACKEND');
     }
     if (record(update) && update.type === 'dory:refresh' && update.revision === revision) {
         build.update = { type: 'dory:refresh', revision, js: update.js === true, css: update.css === true };
@@ -133,12 +147,31 @@ function attach(socket: Socket, session: string, handlers: Handlers) {
             }),
     };
 
+    // Build candidates may finish in a different order. Keep the last good
+    // revision active until the newest candidate has passed its isolated probe.
+    let candidate = -1;
+    let healthy: string | undefined;
+    async function stage(build: DevelopmentBuild) {
+        if (build.revision <= candidate) return;
+        candidate = build.revision;
+        if (build.backend && build.backend.digest !== healthy) {
+            try {
+                await probeBackend(build.manifest, build.backend);
+            } catch {
+                if (build.revision === candidate && !socket.destroyed) handlers.error('INVALID_BACKEND');
+                return;
+            }
+        }
+        if (build.revision !== candidate || socket.destroyed) return;
+        healthy = build.backend?.digest;
+        handlers.build(build, channel);
+        socket.setTimeout(0);
+    }
     function receive(bytes: Buffer) {
         const input: unknown = JSON.parse(bytes.toString('utf8'));
         if (!record(input)) throw new Error('INVALID_REQUEST');
         if (input.type === 'build') {
-            handlers.build(decodeBuild(input), channel);
-            socket.setTimeout(0);
+            void stage(decodeBuild(input)).catch(() => socket.destroy());
         } else if (input.type === 'error' && typeof input.message === 'string') {
             handlers.error(input.message.slice(0, 4096));
         } else if (input.type === 'driverChanged') {

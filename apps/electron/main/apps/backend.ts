@@ -5,7 +5,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { configureWorker, dataOperation, runBackend, type Bundle, type Operation } from '@dory/app-host/backend';
+import { configureWorker, dataOperation, runBackend, type BackendArtifact, type Operation } from '@dory/app-host/backend';
 import { backendCallSchema, type AppSession, type BackendTrace, type BackendEvent, type AppsClient, type Manifest } from '@getdory/app-protocol';
 
 export function initBackend() {
@@ -84,7 +84,7 @@ export function serviceProxy(
 
 export type BackendBinding = {
     session: AppSession;
-    bundle: Bundle;
+    bundle: BackendArtifact;
     controllers: Map<string, AbortController>;
     scope: string;
     check: () => Promise<void>;

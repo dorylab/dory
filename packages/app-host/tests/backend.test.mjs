@@ -1,3 +1,4 @@
+import { createArtifact } from '@dory/app-runtime';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
@@ -11,22 +12,23 @@ import { receiveBackend, tunnel } from '../src/backend-wire.ts';
 const manifest = JSON.parse(await readFile(new URL('../../../tests/fixtures/apps/memory/dory.manifest.json', import.meta.url)));
 manifest.backend = {
     runtime: 'javascript',
+    abiVersion: 1,
     entry: 'backend/index.js',
     contract: 'backend/contract.json',
     methods: {
         report: { views: ['notes'], permissions: ['data.scan'] },
     },
 };
-function options(code, stream = false) {
+function options(code, stream = false, input = { type: 'integer' }) {
     return {
         manifest,
         call: { method: 'report', viewId: 'notes', input: 2, stream },
         scope: 'user',
         connection: { id: 'app_1', name: 'notes', driverId: 'notes', directory: 'secret' },
-        bundle: {
-            code: 'globalThis.__doryBackend={default:{handlers:{report:' + code + '}}}',
-            contract: { report: { input: { type: 'integer' }, output: { type: 'integer' }, ...(stream ? { chunk: { type: 'string' } } : {}) } },
-        },
+        bundle: createArtifact(manifest, 'globalThis.__doryBackend={default:{handlers:{report:' + code + '}}}', {
+            contractVersion: 1,
+            methods: { report: { input, output: { type: 'integer' }, ...(stream ? { chunk: { type: 'string' } } : {}) } },
+        }),
         operation: async () => 2,
     };
 }
@@ -67,8 +69,7 @@ test('private call channel rechecks operation and streams with acknowledgements'
     ]);
 });
 test('normalizes optional Desktop inputs to the same JSON representation as Web', async () => {
-    const config = options('(_, input) => input.value');
-    config.bundle.contract.report.input = { type: 'object', properties: { value: { type: 'integer' }, key: { type: 'string' } }, required: ['value'] };
+    const config = options('(_, input) => input.value', false, { type: 'object', properties: { value: { type: 'integer' }, key: { type: 'string' } }, required: ['value'] });
     config.call.input = { value: 2, key: undefined };
     assert.equal(await runBackend(config), 2);
 });

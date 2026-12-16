@@ -74,6 +74,7 @@ test(
         const { id } = manifest;
         manifest.backend = {
             runtime: 'javascript',
+            abiVersion: 1,
             entry: 'backend/index.js',
             contract: 'backend/contract.json',
             methods: { first: { views: ['notes'], permissions: ['data.scan'] } },
@@ -81,7 +82,10 @@ test(
         await mkdir(join(source, 'backend'));
         const code = 'globalThis.__doryBackend={default:{handlers:{first:async(ctx)=>{const data=await ctx.data.scan({table:"notes",limit:1});return data.rows[0].id}}}}';
         await writeFile(join(source, manifest.backend.entry), code);
-        await writeFile(join(source, manifest.backend.contract), JSON.stringify({ first: { input: { type: 'null' }, output: { type: 'string' } } }));
+        await writeFile(
+            join(source, manifest.backend.contract),
+            JSON.stringify({ contractVersion: 1, methods: { first: { input: { type: 'null' }, output: { type: 'string' } } } }),
+        );
         const { privateKey, publicKey } = generateKeyPairSync('ed25519');
         const trust = { url: 'https://example.test/catalog.json', publicKey: publicKey.export({ type: 'spki', format: 'pem' }) };
         const files = new Map();
@@ -97,6 +101,9 @@ test(
                 publisher: manifest.publisher,
                 apiVersion: 1,
                 backend: manifest.backend,
+                contractSha256: createHash('sha256')
+                    .update(await readFile(join(source, manifest.backend.contract)))
+                    .digest('hex'),
                 type: 'datasource',
                 driverId: manifest.driver.id,
                 capabilities: manifest.driver.capabilities,
@@ -111,7 +118,7 @@ test(
                 sha256: createHash('sha256').update(bytes).digest('hex'),
                 contentSha256: await contentDigest(source),
             };
-            const catalog = Buffer.from(JSON.stringify({ schemaVersion: 1, revision, apps: [entry] }));
+            const catalog = Buffer.from(JSON.stringify({ schemaVersion: 2, revision, apps: [entry] }));
             files.set(trust.url, catalog);
             files.set(trust.url + '.sig', sign(null, catalog, privateKey).toString('base64'));
             files.set(entry.url, bytes);

@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { evaluateGuest } from '../../app-kit/src/runtime/vm.mjs';
+import { evaluateGuest } from '@dory/app-runtime';
 
 export async function probe() {
     const started = Date.now();

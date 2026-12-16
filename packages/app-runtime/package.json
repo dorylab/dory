@@ -1,0 +1,21 @@
+{
+    "name": "@dory/app-runtime",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "exports": {
+        ".": {
+            "types": "./src/index.d.mts",
+            "default": "./src/index.mjs"
+        },
+        "./worker": "./src/runtimes/quickjs/worker.mjs"
+    },
+    "scripts": {
+        "test": "yarn workspace @getdory/app-protocol build && node --test tests/*.test.mjs"
+    },
+    "dependencies": {
+        "@getdory/app-protocol": "1.0.0",
+        "@jitl/quickjs-singlefile-cjs-release-sync": "0.32.0",
+        "quickjs-emscripten-core": "0.32.0"
+    }
+}
