@@ -1,0 +1,13 @@
+# Crear aplicaciones
+
+Añade una herramienta a conexiones existentes o aporta tu propio controlador. Con Node.js 24 y npm puedes empezar con datos de ejemplo sin clonar Dory ni instalar una base de datos.
+
+## [Desarrollar con un agente](agent.md)
+
+Copia una tarea, instala la habilidad y pide un paquete local verificado.
+
+## [Desarrollar a mano](quickstart.md)
+
+Elige una [plantilla](examples.md), previsualízala en el navegador y edita un componente.
+
+Más información · [types](types.md) · [manifest](manifest.md) · [permissions](permissions.md) · [architecture](architecture.md) · [connection](connection.md) · [datasource](datasource.md) · [development](development.md) · [i18n](i18n.md) · [theme](theme.md) · [api.app](api.app.md) · [api.catalog](api.catalog.md) · [api.data](api.data.md) · [api.driver](api.driver.md) · [api.workspace](api.workspace.md) · [api.views](api.views.md) · [api.storage](api.storage.md) · [cli](cli.md) · [testing](testing.md) · [packaging](packaging.md) · [publishing](publishing.md)

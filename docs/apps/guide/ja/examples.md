@@ -1,0 +1,18 @@
+# サンプルとテンプレート
+
+作成時に `--template` で選択します。Vite テンプレートには React、TypeScript、テスト、プロジェクトガイドが含まれます。
+
+- `event-explorer` — イベントの検索とビューの集計。
+- `blank` — 読み取り専用メタデータ。
+- `local-notes` — ノートのページ表示と `countPinned`。
+- `blank-datasource` — ローカルドライバーと画面の編集。
+
+[Discover](https://github.com/dorylab/discover) · [LanceDB Studio](https://github.com/dorylab/lancedb-studio)
+
+```bash
+npx @getdory/create-app@latest my-notes --template local-notes --yes
+cd my-notes
+npm run preview
+```
+
+関連ガイド · [types](types.md) · [datasource](datasource.md) · [connection](connection.md)
