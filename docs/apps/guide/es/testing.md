@@ -1,9 +1,12 @@
 # Pruebas
 
-Verifica el proyecto generado. Comprueba las entradas declaradas y corrige errores de tipos antes de empaquetar. En Next.js usa las pruebas del proyecto.
+Usa Vitest y Testing Library en local. Instala Chromium solo para ejecutar Playwright o las pruebas de CI.
 
 ```bash
 npm test
+npm run test:ui
+npx playwright install chromium
+npm run test:e2e
 npm run check
 npm run build
 ```

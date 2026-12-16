@@ -7,6 +7,6 @@ npm run doctor
 npm run dev -- --desktop
 ```
 
-Vite 热更新组件。Next.js 静态导出成功后自动重载。宿主未启动时检查渠道（`--channel beta`）并再次运行 `doctor`。修改清单需要重新授权。
+查看请求、权限与后端诊断。清单修改后需重新授权。若 Desktop 未打开，请检查 `--channel beta` 并运行 `npm run doctor`。
 
 相关文档 · [cli](cli.md) · [testing](testing.md)

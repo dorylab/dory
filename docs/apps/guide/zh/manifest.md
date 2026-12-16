@@ -1,10 +1,10 @@
 # 应用清单
 
-编辑 `dory.manifest.json` 后运行 `npm run check`。清单和 API 版本保持为 1，每次发布递增应用版本。视图 ID 和路径各自唯一。
+在 `dory.manifest.json` 使用 `schemaVersion: 2` 和 `apiVersion: 1`。页面 ID 和路径各自唯一。运行 `npm run check` 验证。旧清单及安装包无法加载。
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "apiVersion": 1,
   "id": "example.events",
   "name": "Events",

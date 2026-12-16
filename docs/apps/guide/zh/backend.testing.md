@@ -10,6 +10,6 @@ npm run typecheck
 npm run --silent check -- --json
 ```
 
-从 `@getdory/app-kit/testing.mjs` 导入 `compileBackend` 编译测试应用，再用 `runBackend` 和模拟操作运行。测试越权方法、错误输入、取消和服务失败。Desktop 使用 `npm run dev -- --desktop`，真实表需要单独授权。
+从 `@getdory/app-kit/testing` 导入 `compileBackend` 编译测试应用，再用 `runBackend` 和模拟操作运行。测试越权方法、错误输入、取消和服务失败。Desktop 使用 `npm run dev -- --desktop`，真实表需要单独授权。
 
 相关文档 · [development](development.md) · [testing](testing.md) · [backend.packaging](backend.packaging.md)

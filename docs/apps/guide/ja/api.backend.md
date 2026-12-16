@@ -2,13 +2,13 @@
 
 フロントエンド SDK と共有契約の型のみを使います。
 
-次の独立したページは `blank --backend` の挨拶を呼び出します。DoryProvider を利用中なら `useDory<typeof contract>()` を使って既存の接続を再利用します。
+次の独立したページは `blank --backend typescript` の挨拶を呼び出します。DoryProvider を利用中なら `useDory<BackendMethods>()` を使って既存の接続を再利用します。
 
 ```ts
 import { createDoryApp } from '@getdory/app-sdk';
-import type { contract } from './shared/contract';
+import type { BackendMethods } from '@dory/generated';
 
-const client = await createDoryApp<typeof contract>();
+const client = await createDoryApp<BackendMethods>();
 try {
     await client.app.ready();
     const context = await client.app.getContext();

@@ -12,7 +12,7 @@ cd my-first-app
 npm run dev
 ```
 
-Choose **Run in Dory** in Dory Desktop on Apple Silicon, or use `npm run preview` to run with sample data in your browser. Change the title in `src/App.tsx` and save. Stop the CLI with Ctrl+C.
+Choose **Run in Dory** in Dory Desktop on Apple Silicon, or use `npm run preview` to run with sample data in your browser. Change the title in `frontend/src/App.tsx` and save. Stop the CLI with Ctrl+C.
 
 | Template           | App type    | First screen                                    |
 | ------------------ | ----------- | ----------------------------------------------- |
@@ -24,3 +24,5 @@ Choose **Run in Dory** in Dory Desktop on Apple Silicon, or use `npm run preview
 Omit `--template` for the interactive picker. `--yes` uses defaults and `--no-install` skips npm install. The destination must be a new directory. Follow the generated README for debugging, driver dependencies and creating unsigned artifacts for review.
 
 Use `--locale en|zh|ja|es` and `--yes --json` to scaffold from an agent. See the generated AGENTS.md or install `npx skills add dorylab/skills --skill dory-app-dev` after publication. For a pre-release kit run `node /path/to/kit/create.mjs` with the same project name and options. The portable kit includes Dory packages and docs. Other npm dependencies may require network access.
+
+Add `--backend typescript` to any template to generate a full-stack sample. Run `npm run generate` after changing `shared/contract.ts`. The browser preview uses fixtures and mock services.

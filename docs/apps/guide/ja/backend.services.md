@@ -2,7 +2,7 @@
 
 サービス名と操作名を使います。接続先と認証情報は Dory が管理します。
 
-`event-explorer --backend` では `backend.services` の `model.generate` に POST、`/v1/summary`、ストリーム、Bearer 認証を宣言します。プレビューでは次の模擬データの断片を変更して画面を確認できます。
+`event-explorer --backend typescript` では `backend.services` の `model.generate` に POST、`/v1/summary`、ストリーム、Bearer 認証を宣言します。プレビューでは次の模擬データの断片を変更して画面を確認できます。
 
 ```bash
 cat fixtures/services/model/generate.json

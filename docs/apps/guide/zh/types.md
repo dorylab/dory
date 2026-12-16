@@ -6,4 +6,4 @@
 
 相关文档 · [connection](connection.md) · [datasource](datasource.md) · [permissions](permissions.md)
 
-两类应用都可通过 `--backend` 添加隔离的 TypeScript 后端。Discover 与 LanceDB Studio 使用 Vite，前后端共享类型契约。 [backend](backend.md)
+两类应用都可通过 `--backend typescript` 添加隔离的 TypeScript 后端。Discover 与 LanceDB Studio 使用 Vite，前后端共享类型契约。 [backend](backend.md)

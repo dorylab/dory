@@ -1,9 +1,12 @@
 # Testing
 
-Run checks in the generated project. The manifest and declared entry points must agree. Resolve type errors before packaging. Use the project-specific test scripts in existing Next.js apps.
+Run Vitest and Testing Library locally. Install Chromium only for Playwright or CI.
 
 ```bash
 npm test
+npm run test:ui
+npx playwright install chromium
+npm run test:e2e
 npm run check
 npm run build
 ```

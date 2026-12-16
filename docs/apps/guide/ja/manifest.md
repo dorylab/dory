@@ -1,10 +1,10 @@
 # マニフェスト
 
-`dory.manifest.json` を編集し `npm run check` を実行します。スキーマと API は 1 のまま公開ごとにアプリのバージョンを上げます。ID とページパスは一意にします。
+`dory.manifest.json` に `schemaVersion: 2` と `apiVersion: 1` を指定します。ページ ID とパスは一意にし、`npm run check` で確認します。旧形式は読み込めません。
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "apiVersion": 1,
   "id": "example.events",
   "name": "Events",

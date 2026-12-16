@@ -1,6 +1,6 @@
 # データソースアプリ
 
-`local-notes` で `driver/index.ts` を編集し、成果物 `driver/index.cjs` を宣言します。`hello` で `protocolVersion: 1` と機能、メソッドを返し、接続ごとに `test`、`open`、`capabilities`、読み取り、`close` を実装します。
+`local-notes` で `driver/src/index.ts` を編集し、成果物 `driver/index.cjs` を宣言します。`hello` で `protocolVersion: 1` と機能、メソッドを返し、接続ごとに `test`、`open`、`capabilities`、読み取り、`close` を実装します。
 
 ブラウザーでも CLI は OS の権限でドライバーを実行します。ディレクトリ指定では隔離されません。信頼できるコードとサンプルを使い、許可後のみ `npm run dev -- --desktop --directory /path/to/test-copy` を使います。
 

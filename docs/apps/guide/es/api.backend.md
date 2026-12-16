@@ -2,13 +2,13 @@
 
 Usa el SDK del cliente e importa solo el tipo del contrato compartido.
 
-Esta página independiente llama al saludo de `blank --backend`. Con DoryProvider reutiliza la conexión mediante `useDory<typeof contract>()`.
+Esta página independiente llama al saludo de `blank --backend typescript`. Con DoryProvider reutiliza la conexión mediante `useDory<BackendMethods>()`.
 
 ```ts
 import { createDoryApp } from '@getdory/app-sdk';
-import type { contract } from './shared/contract';
+import type { BackendMethods } from '@dory/generated';
 
-const client = await createDoryApp<typeof contract>();
+const client = await createDoryApp<BackendMethods>();
 try {
     await client.app.ready();
     const context = await client.app.getContext();

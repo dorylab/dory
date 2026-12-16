@@ -7,6 +7,6 @@ npm run doctor
 npm run dev -- --desktop
 ```
 
-Vite はコンポーネントを更新します。Next.js の静的出力後は再読み込みします。起動しない場合はチャネル（`--channel beta`）を確認して `doctor` を再実行します。マニフェスト変更には再承認が必要です。
+リクエスト、権限、診断を確認します。マニフェストの変更は再承認します。Desktop が開かない場合は `--channel beta` を確認し、`npm run doctor` を実行します。
 
 関連ガイド · [cli](cli.md) · [testing](testing.md)

@@ -7,6 +7,6 @@ npm run doctor
 npm run dev -- --desktop
 ```
 
-Vite actualiza componentes. Next.js recarga la página tras una exportación correcta. Si no abre, revisa el canal (`--channel beta`) y repite `doctor`. Cambiar el manifiesto requiere otra autorización.
+Revisa las solicitudes, los permisos y los diagnósticos. Vuelve a aprobar los cambios del manifiesto. Si Desktop no abre, comprueba `--channel beta` y ejecuta `npm run doctor`.
 
 Más información · [cli](cli.md) · [testing](testing.md)

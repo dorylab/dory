@@ -2,7 +2,7 @@
 
 Use a named service and operation. Dory owns the endpoint and injects credentials.
 
-Start from `event-explorer --backend`. Its `model.generate` operation declares POST, `/v1/summary`, streaming and bearer authentication in `backend.services`. Preview loads the following mock file. Replace its chunks to test the UI.
+Start from `event-explorer --backend typescript`. Its `model.generate` operation declares POST, `/v1/summary`, streaming and bearer authentication in `backend.services`. Preview loads the following mock file. Replace its chunks to test the UI.
 
 ```bash
 cat fixtures/services/model/generate.json

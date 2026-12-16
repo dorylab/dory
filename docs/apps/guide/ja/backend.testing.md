@@ -10,6 +10,6 @@ npm run typecheck
 npm run --silent check -- --json
 ```
 
-`@getdory/app-kit/testing.mjs` の `compileBackend` でテスト用にビルドし、`runBackend` と模擬操作で実行します。権限拒否、不正入力、キャンセル、サービス障害を試します。Desktop は `npm run dev -- --desktop` で起動し、実テーブルは別途許可を得ます。
+`@getdory/app-kit/testing` の `compileBackend` でテスト用にビルドし、`runBackend` と模擬操作で実行します。権限拒否、不正入力、キャンセル、サービス障害を試します。Desktop は `npm run dev -- --desktop` で起動し、実テーブルは別途許可を得ます。
 
 関連ガイド · [development](development.md) · [testing](testing.md) · [backend.packaging](backend.packaging.md)

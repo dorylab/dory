@@ -1,10 +1,10 @@
 # Manifiesto
 
-Edita `dory.manifest.json` y ejecuta `npm run check`. Mantén el esquema y la API en 1. Incrementa la versión en cada entrega. Cada ID y ruta debe ser único.
+Usa `schemaVersion: 2` y `apiVersion: 1` en `dory.manifest.json`. Asigna identificadores y rutas únicos. Ejecuta `npm run check`. El host rechaza manifiestos y archivos antiguos.
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "apiVersion": 1,
   "id": "example.events",
   "name": "Events",
