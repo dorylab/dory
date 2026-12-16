@@ -32,6 +32,9 @@ on:
             - 'scripts/acceptance/app-*'
             - 'scripts/acceptance/backend-*'
             - 'scripts/acceptance/install-app-review.mjs'
+            - 'scripts/acceptance/reset-apps.test.mjs'
+            - 'scripts/acceptance/development-host.mjs'
+            - 'scripts/reset-apps.mjs'
             - 'packages/database/src/postgres/schemas/app-backend.ts'
             - 'packages/database/src/*/migrations/*backend*.sql'
             - 'scripts/pack-app-kit.mjs'
@@ -47,7 +50,7 @@ permissions:
 jobs:
     contracts:
         runs-on: macos-latest
-        timeout-minutes: 20
+        timeout-minutes: 40
         steps:
             - uses: actions/checkout@v6
             - uses: actions/setup-node@v6
@@ -59,25 +62,29 @@ jobs:
               run: |
                   test "$(uname -m)" = arm64
                   yarn workspace @getdory/app-protocol test
+                  yarn workspace @dory/app-runtime test
                   yarn workspace @getdory/app-backend test
                   yarn workspace @getdory/app-sdk test
                   yarn workspace @getdory/app-ui test
+                  yarn workspace @getdory/app-kit test
+                  yarn workspace @getdory/create-app test
                   yarn apps:docs --check
                   node --test scripts/acceptance/app-docs.test.mjs
-                  yarn workspace @getdory/create-app test
-                  yarn workspace @getdory/app-kit test
                   node --import tsx --test scripts/acceptance/app-development.test.mjs apps/electron/scripts/tests/deep-link.test.ts
-                  node --import tsx scripts/acceptance/app-kit-smoke.mjs
-                  KIT_BACKEND=1 node --import tsx scripts/acceptance/app-kit-smoke.mjs
                   yarn workspace @dory/app-host typecheck
                   yarn workspace @dory/app-host test
                   yarn electron:compile
-                  node --import tsx --test scripts/acceptance/app-{storage,manager}.test.mjs scripts/acceptance/backend-services.test.mjs
+                  node --import tsx --test scripts/acceptance/app-{storage,manager}.test.mjs scripts/acceptance/{backend-services,reset-apps}.test.mjs
                   (cd apps/web && yarn tsx --test scripts/tests/{app-development,app-catalog,app-navigation,desktop-auth-proxy-signout}.test.ts)
                   node_modules/.bin/electron scripts/acceptance/app-runtime-smoke.mjs
                   node_modules/.bin/electron scripts/acceptance/app-health-smoke.mjs
             - name: Assemble the Developer Kit for local review
               run: node scripts/pack-app-kit.mjs
+            - name: Create, check and package all eight template combinations from the tarballs
+              run: |
+                  export KIT_CANDIDATE="$PWD/.tmp/dory-app-kit"
+                  node --import tsx scripts/acceptance/app-kit-smoke.mjs
+                  KIT_BACKEND=1 node --import tsx scripts/acceptance/app-kit-smoke.mjs
             - uses: actions/upload-artifact@v4
               with:
                   name: dory-app-kit
@@ -86,19 +93,38 @@ jobs:
 
     web:
         runs-on: ubuntu-24.04
-        timeout-minutes: 20
+        timeout-minutes: 40
+        services:
+            postgres:
+                image: postgres:17-alpine
+                env:
+                    POSTGRES_PASSWORD: disposable
+                ports:
+                    - 5432/tcp
+                options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
         steps:
             - uses: actions/checkout@v6
             - uses: actions/setup-node@v6
               with:
                   node-version-file: .nvmrc
             - run: corepack enable && yarn install --immutable
-            - run: yarn workspace @dory/app-host test && yarn workspace @getdory/app-sdk build
+            - name: Verify the private executor and prepare the public packages
+              run: |
+                  yarn workspace @dory/app-runtime test
+                  yarn workspace @dory/app-host test
+                  yarn workspace @getdory/app-sdk build
+                  yarn workspace @getdory/app-backend build
+                  yarn workspace @getdory/app-ui build
+                  yarn workspace @getdory/app-kit build
+            - name: Check backend isolation and scoped resets against disposable PostgreSQL
+              env:
+                  BACKEND_TEST_PG: postgres://postgres:disposable@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres
+              run: node --import tsx --test scripts/acceptance/{backend-services,reset-apps}.test.mjs
             - run: yarn workspace @dory/drivers test:connection-app
             - run: yarn playwright install --with-deps chromium firefox webkit
             - run: node --import tsx --test scripts/acceptance/app-frame.test.mjs
             - run: node --test scripts/acceptance/backend-gateway.test.mjs
-            - run: yarn workspace @getdory/app-ui build && node --test packages/app-kit/tests/hmr.mjs
+            - run: DORY_HOT_UPDATES=30 node --test packages/app-kit/tests/hmr.mjs
             - run: cd apps/web && yarn tsx --test scripts/tests/{app-server,app-http,app-navigation,app-catalog,connection-app,sql-console-table-handoff,role-source-access}.test.ts
 
     backend-databases:
@@ -132,8 +158,8 @@ jobs:
               run: |
                   node scripts/pack-app-kit.mjs
                   node scripts/acceptance/install-app-review.mjs .tmp/discover
-                  (cd .tmp/discover && npm run package -- --target web)
-                  export DORY_DISCOVER_ARCHIVE="$(find .tmp/discover/dist -name '*-linux-arm64.doryapp' -print -quit)"
+                  (cd .tmp/discover && npm run package -- --target web --output dist/rc-v2)
+                  export DORY_DISCOVER_ARCHIVE="$(find .tmp/discover/dist/rc-v2 -name '*-linux-arm64.doryapp' -print -quit)"
                   test -f "$DORY_DISCOVER_ARCHIVE"
                   node scripts/acceptance/backend-drivers.mjs "${{ matrix.database }}"
 
@@ -172,19 +198,26 @@ jobs:
               run: |
                   npm run setup:driver
                   npm run fixtures
-                  STUDIO_VERSION=0.3.2 npm run build
-                  npm run pack:app -- --version 0.3.2
-                  mkdir -p dist/artifacts
-                  mv dist/0.3.2/composed "dist/artifacts/studio-linux-$(node -p process.arch)"
+                  npm run generate
+                  npm run typecheck
+                  npm run lint
+                  npm run format:check
+                  npm test
+                  npm run check
+                  node --input-type=module -e "import { createFixture } from './fixtures/create.mjs'; await createFixture(process.cwd() + '/fixtures', 'secondary', 1000)"
+                  npm run build -- --target web
+                  npm run package -- --target web --output "dist/rc-v2/linux-$(node -p process.arch)"
             - name: Exercise a disposable Docker installation
               run: |
+                  yarn workspace @dory/app-host build
                   docker pull postgres:17-alpine
                   docker build -t dory-app-center:local-check .
                   browsers=(chromium)
                   if [[ "$(uname -m)" == x86_64 ]]; then browsers+=(firefox webkit); fi
                   yarn playwright install --with-deps "${browsers[@]}"
+                  (cd .tmp/studio && npm run test:e2e)
                   for browser in "${browsers[@]}"; do
-                      DORY_WEB_TEST_BROWSER="$browser" node scripts/acceptance/app-web-smoke.mjs .tmp/studio .tmp/studio/.tmp/fixtures
+                      DORY_WEB_TEST_BROWSER="$browser" node --import tsx scripts/acceptance/app-web-smoke.mjs .tmp/studio .tmp/studio/fixtures/data
                   done
             - uses: ./.github/actions/check-discover
               with:
@@ -236,28 +269,30 @@ jobs:
               run: |
                   node scripts/pack-app-kit.mjs
                   node scripts/acceptance/install-app-review.mjs .tmp/studio
-            - name: Package the same static export in both modes
+            - name: Build and package Studio for the isolated Desktop host
               working-directory: .tmp/studio
               run: |
                   npm run setup:driver
-                  npm test
-                  npm run typecheck
                   npm run fixtures
-                  npm run build
-                  npm run pack:app -- --version 0.3.0 --mode full
-                  npm run pack:app -- --version 0.3.1 --mode full
-                  npm run pack:app -- --version 0.3.2
-                  npm run pack:app -- --version 0.3.3
+                  npm run generate
+                  npm run typecheck
+                  npm run lint
+                  npm run format:check
+                  npm test
+                  npm run check
+                  node --input-type=module -e "import { createFixture } from './fixtures/create.mjs'; await createFixture(process.cwd() + '/fixtures', 'secondary', 1000)"
+                  npm run build -- --target desktop
+                  npm run package -- --target desktop --output dist/rc-v2/darwin-arm64
             - name: Run signed desktop acceptance
               run: |
                   node scripts/acceptance/backend-desktop.mjs
                   export DORY_CONTRACT_APP="$PWD/.tmp/studio"
                   node --test packages/app-protocol/tests/*.test.mjs
                   node_modules/.bin/electron scripts/acceptance/app-runtime-smoke.mjs "$DORY_CONTRACT_APP"
-                  node scripts/acceptance/app-workspace-smoke.mjs "$DORY_CONTRACT_APP" apps/electron/dist/mac-arm64/Dory.app
-                  node scripts/acceptance/app-composed-sql.mjs apps/electron/dist/mac-arm64/Dory.app
-                  node --import tsx scripts/acceptance/app-kit-desktop.mjs apps/electron/dist/mac-arm64/Dory.app
-                  KIT_BACKEND=1 node --import tsx scripts/acceptance/app-kit-desktop.mjs apps/electron/dist/mac-arm64/Dory.app .tmp/studio
+                  node scripts/acceptance/app-native-smoke.mjs apps/electron/dist/mac-arm64/Dory.app "$DORY_CONTRACT_APP"
+                  node --import tsx scripts/acceptance/app-workspace-smoke.mjs "$DORY_CONTRACT_APP" apps/electron/dist/mac-arm64/Dory.app
+                  node --import tsx scripts/acceptance/app-composed-sql.mjs apps/electron/dist/mac-arm64/Dory.app
+                  KIT_CANDIDATE="$PWD/.tmp/dory-app-kit" node --import tsx scripts/acceptance/app-kit-desktop.mjs apps/electron/dist/mac-arm64/Dory.app
             - uses: ./.github/actions/check-discover
               with:
                   revision: ${{ vars.DORY_DISCOVER_TEST_REVISION }}
