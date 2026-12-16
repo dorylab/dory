@@ -13,7 +13,7 @@ export default async function CreateOrganizationPage() {
     }
 
     return (
-        <QueryClientWrapper>
+        <QueryClientWrapper key={session.user.id}>
             <CreateOrganizationClient />
         </QueryClientWrapper>
     );

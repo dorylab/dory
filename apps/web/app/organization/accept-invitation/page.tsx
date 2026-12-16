@@ -16,7 +16,7 @@ export default async function AcceptInvitationPage({ searchParams }: { searchPar
     }
 
     return (
-        <QueryClientWrapper>
+        <QueryClientWrapper key={session.user.id}>
             <AcceptInvitationClient invitationId={invitationId} emailVerified={Boolean(session.user.emailVerified)} />
         </QueryClientWrapper>
     );
