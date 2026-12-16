@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash, randomUUID, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { once } from 'node:events';
+import { pathToFileURL } from 'node:url';
+import { extractArchive, verifyManifest } from '@dory/app-host/manager/archive';
+import { archive } from '../../packages/app-kit/src/archive.mjs';
+import { candidate } from './discover-release.mjs';
+import { developmentHost } from './development-host.mjs';
 import { expect } from '@playwright/test';
 import { _electron } from 'playwright';
 
@@ -11,7 +17,8 @@ import { _electron } from 'playwright';
 // in the disposable profile. Session, authorization and driver calls always run as shipped.
 const [dir, appPath, option] = process.argv.slice(2);
 assert.ok(dir, 'Provide the independently built Studio checkout');
-const bundle = appPath && realpathSync(appPath);
+assert.ok(appPath, 'Provide the signed test build or --development for an isolated checkout');
+const bundle = appPath === '--development' ? undefined : realpathSync(appPath);
 function verifyBundle() {
     assert.ok(!bundle.includes('/Applications/'), 'Use a disposable signed app');
     execFileSync('codesign', ['--verify', '--deep', '--strict', bundle]);
@@ -34,27 +41,72 @@ function contents(root) {
     return hash.digest('hex');
 }
 const studio = path.resolve(dir);
-const latestVersion = '0.3.3';
+const release = await candidate(studio, 'dory.lancedb-studio', path.join(studio, 'dist/rc-v2/darwin-arm64'), 'arm64', 'darwin');
+const latestVersion = release.entry.version;
+const firstVersion = '0.99.7';
+const secondVersion = '0.99.8';
+const composedVersion = '0.99.9';
 const id = 'com.dory.app.test.' + randomUUID();
 const scheme = 'dory-test-' + randomUUID();
 const out = path.resolve('.tmp', 'workspace-test');
 await mkdir(out, { recursive: true });
-const privateKey = readFileSync('.tmp/p0-ed25519.pem', 'utf8');
+const scratch = path.resolve('.tmp', id);
+const keys = bundle ? undefined : generateKeyPairSync('ed25519');
+const privateKey = keys?.privateKey ?? readFileSync('.tmp/p0-ed25519.pem', 'utf8');
 const catalogUrl = 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog.json';
-const directory = path.join(studio, '.tmp', 'fixtures', 'A');
+const directory = path.join(studio, 'fixtures', 'data');
 const dataBefore = contents(directory);
-const secondDirectory = path.join(studio, '.tmp', 'fixtures', 'B');
-const secondBefore = contents(secondDirectory);
+let secondDirectory, secondBefore, web, development;
+const releases = new Map([[latestVersion, release]]);
+
+async function prepare() {
+    await mkdir(scratch);
+    const { createFixture } = await import(pathToFileURL(path.join(studio, 'fixtures/create.mjs')).href);
+    secondDirectory = await createFixture(scratch, 'B', 1000);
+    secondBefore = contents(secondDirectory);
+    // Derive the upgrade sequence from one independently built candidate. Only
+    // test versions and workspace layout differ. Native modules stay untouched.
+    const unpacked = path.join(scratch, 'studio');
+    await mkdir(unpacked);
+    try {
+        await extractArchive(release.file, unpacked, new AbortController().signal);
+        const { manifest } = await verifyManifest(unpacked, release.entry);
+        assert.equal(manifest.workspace.mode, 'composed');
+        for (const [version, mode] of [
+            [firstVersion, 'full'],
+            [secondVersion, 'full'],
+            [composedVersion, 'composed'],
+        ]) {
+            const file = path.join(scratch, 'studio-' + version + '.doryapp');
+            await writeFile(path.join(unpacked, 'dory.manifest.json'), JSON.stringify({ ...manifest, version, workspace: { ...manifest.workspace, mode } }));
+            releases.set(version, {
+                ...release,
+                file,
+                entry: { ...release.entry, version, ...(await archive(unpacked, file)), url: new URL(path.basename(file), release.entry.url).href },
+            });
+        }
+    } finally {
+        await rm(unpacked, { recursive: true, force: true });
+    }
+    if (keys) {
+        await cp('apps/electron/dist-electron', path.join(scratch, 'dist-electron'), { recursive: true });
+        await cp('apps/electron/package.json', path.join(scratch, 'package.json'));
+        await writeFile(
+            path.join(scratch, 'dist-electron/main/apps/trust.json'),
+            JSON.stringify({ url: catalogUrl, publicKey: keys.publicKey.export({ type: 'spki', format: 'pem' }) }),
+        );
+        development = await developmentHost(scratch, child => (web = child));
+    }
+}
 let profile;
 let app, page;
 function signedIndex(url, revision, apps) {
-    const raw = JSON.stringify({ schemaVersion: 1, revision, apps });
+    const raw = JSON.stringify({ schemaVersion: 2, revision, apps });
     return { [url]: raw, [url + '.sig']: sign(null, Buffer.from(raw), privateKey).toString('base64') };
 }
 
-async function feed(version, mode, revision, { sampleGrid = false, exerciseRetry = false } = {}) {
-    const root = path.join(studio, 'dist', version, mode);
-    const entry = JSON.parse(readFileSync(path.join(root, 'entry.json'), 'utf8'));
+async function feed(version, revision, { sampleGrid = false, exerciseRetry = false } = {}) {
+    const { entry, file, screenshot } = releases.get(version);
     const listings = [entry];
     if (sampleGrid) {
         // These additional listings are only used to exercise the grid, never to install.
@@ -63,9 +115,9 @@ async function feed(version, mode, revision, { sampleGrid = false, exerciseRetry
         }
     }
     const responses = signedIndex(catalogUrl, revision, listings);
-    const images = { [entry.screenshot]: path.join(root, 'studio.png') };
+    const images = { [entry.screenshot]: screenshot };
     if (!sampleGrid) {
-        const assets = path.resolve(realpathSync(path.join(studio, 'dist')), '../assets');
+        const assets = path.join(studio, 'assets');
         const icon = readFileSync(path.join(assets, 'icon.png')).toString('base64');
         const screenshots = ['gallery', 'table', 'similar', 'versions'].map(view => {
             const name = 'studio-' + view + '.png';
@@ -77,7 +129,6 @@ async function feed(version, mode, revision, { sampleGrid = false, exerciseRetry
         const mediaUrl = new URL('catalog-media.json', catalogUrl).href;
         Object.assign(responses, signedIndex(mediaUrl, revision, [{ id: entry.id, sha256: entry.sha256, icon, screenshots }]));
     }
-    const file = path.join(root, path.basename(new URL(entry.url).pathname));
     await app.evaluate(
         ({ app, protocol, dialog }, { responses, images, file, url, directory, exerciseRetry }) => {
             const fs = process.getBuiltinModule('node:fs');
@@ -115,7 +166,7 @@ async function feed(version, mode, revision, { sampleGrid = false, exerciseRetry
 }
 async function start() {
     app = await _electron.launch({
-        ...(bundle ? { executablePath: path.join(bundle, 'Contents/MacOS/Dory') } : { args: [path.resolve('apps/electron/dist-electron/main.js')] }),
+        ...(bundle ? { executablePath: path.join(bundle, 'Contents/MacOS/Dory') } : { args: [path.join(scratch, 'dist-electron/main.js')] }),
         env: {
             HOME: process.env.HOME,
             TMPDIR: process.env.TMPDIR,
@@ -124,7 +175,7 @@ async function start() {
             DORY_DISTRIBUTION: 'beta',
             DORY_ELECTRON_APP_ID: id,
             DORY_PROTOCOL_SCHEME: scheme,
-            ...(bundle ? {} : { ELECTRON_START_URL: 'http://127.0.0.1:3518' }),
+            ...development,
         },
         timeout: 90000,
     });
@@ -162,6 +213,8 @@ async function body() {
         .innerText({ timeout: 3000 })
         .catch(() => 'no document');
 }
+// The production build scopes CSS Modules. Use accessible/structural markers.
+const galleryGrid = 'main div:has(> button[aria-pressed] > div)';
 const studioFrame = () => page.frameLocator('iframe[title="LanceDB Studio"]');
 const sourceButton = title => page.locator(`button[data-sidebar="menu-button"][title="${title}"]`);
 const sidebarLink = name => page.getByRole('link', { name, exact: true }).and(page.locator('a[data-sidebar="menu-button"]'));
@@ -241,7 +294,7 @@ async function checkDriverSelection(connection, appId) {
     await expect(form.getByTestId('save-connection')).toBeDisabled();
     await form.locator('#app-connection-directory').click();
     await expect(form.getByTestId('save-connection')).toBeEnabled();
-    await expect(form.getByLabel('Database directory')).toHaveValue('A');
+    await expect(form.getByLabel('Database directory')).toHaveValue(path.basename(directory));
     await page.screenshot({ path: path.join(out, 'source-form.png') });
     await chooseSQLite();
     await driverType().click();
@@ -328,7 +381,7 @@ async function installFromStore({ id, version }) {
         .evaluate(image => image.decode());
     await back();
 
-    await feed(version, 'full', 2, { exerciseRetry: true });
+    await feed(version, 2, { exerciseRetry: true });
     await page.reload();
     await checkStudioLogo(card);
     await expect(grid.getByTestId(/^app-details-/)).toHaveCount(1);
@@ -484,7 +537,7 @@ async function checkVersions() {
     await openView('Versions');
     const frame = studioFrame();
     await frame.getByRole('heading', { name: 'Versions' }).waitFor();
-    await frame.locator('.tables button[title="products"][aria-pressed=true]').waitFor();
+    await frame.locator('aside button[title="products"][aria-pressed=true]').waitFor();
     await frame.locator('tbody tr').nth(1).waitFor();
     assert.equal(await frame.locator('tbody tr').count(), 2);
 }
@@ -492,10 +545,13 @@ async function checkGallery(scroll) {
     const frame = studioFrame();
     await frame.locator('[data-studio-ready=true]').waitFor({ timeout: 55000 });
     await checkSidebar('Datasets');
-    await frame.locator('.gallery').getByText('Product 051', { exact: true }).waitFor();
-    await frame.locator('.gallery button[aria-pressed=true]').getByText('Product 085', { exact: true }).waitFor();
-    await frame.locator('.details').getByText('Product 085', { exact: true }).first().waitFor();
-    await expect(frame.locator('.scroller')).toHaveJSProperty('scrollTop', scroll);
+    await frame.locator(galleryGrid).getByText('Product 051', { exact: true }).waitFor();
+    await frame
+        .locator(galleryGrid + ' > button[aria-pressed=true]')
+        .getByText('Product 085', { exact: true })
+        .waitFor();
+    await frame.locator('main aside').getByText('Product 085', { exact: true }).first().waitFor();
+    await expect(frame.locator(galleryGrid).locator('..')).toHaveJSProperty('scrollTop', scroll);
     assert.equal(await frame.getByRole('button', { name: 'Open in Explorer' }).count(), 0);
 }
 // Compare the effective host palette with the isolated document and its rendered controls.
@@ -517,9 +573,9 @@ async function checkTheme(gallery = false) {
         });
         await expect(sidebarLink('Datasets')).toHaveCSS('background-color', backgroundColor);
         await expect(sidebarLink('Datasets')).toHaveCSS('color', color);
-        await expect(frame.locator('.gallery button[aria-pressed=true]')).toHaveCSS('border-top-color', backgroundColor);
+        await expect(frame.locator(galleryGrid + ' > button[aria-pressed=true]')).toHaveCSS('border-top-color', backgroundColor);
     }
-    return frame.locator('.tables button[aria-pressed=true]').evaluate(node => getComputedStyle(node).backgroundColor);
+    return frame.locator('aside button[aria-pressed=true]').evaluate(node => getComputedStyle(node).backgroundColor);
 }
 async function checkLiveThemes(scroll) {
     const frame = studioFrame();
@@ -587,7 +643,7 @@ async function run() {
 
     await page.getByTestId('guest-sign-in').click({ timeout: 60000 });
     await page.waitForURL(/\/[^/]+\/(?:connections|work)$/, { timeout: 60000 });
-    const entry = await feed('0.3.0', 'full', 1, { sampleGrid: true });
+    const entry = await feed(firstVersion, 1, { sampleGrid: true });
     const root = new URL('/' + new URL(page.url()).pathname.split('/')[1] + '/', page.url());
     if (!new URL(page.url()).pathname.endsWith('/connections')) await sidebarLink('Data Sources').click();
     await page.getByTestId('add-connection').waitFor();
@@ -637,8 +693,8 @@ async function run() {
     await frame.getByText('Read only', { exact: true }).waitFor();
     const filter = frame.getByRole('textbox', { name: 'Filter tables' });
     await filter.fill('prod');
-    await expect(frame.locator('.tables button')).toHaveText(['products']);
-    await frame.locator('.tables button[title="products"]').click();
+    await expect(frame.locator('aside button[title]')).toHaveText(['products']);
+    await frame.locator('aside button[title="products"]').click();
     await filter.clear();
     await frame.getByText('Product 001', { exact: true }).first().waitFor();
     console.log('Products loaded');
@@ -670,15 +726,15 @@ async function run() {
         await frame.locator('ol li code').allTextContents(),
         Array.from({ length: 10 }, (_, i) => String((i + 1) ** 2)),
     );
-    const thumbnails = frame.locator('.gallery button');
+    const thumbnails = frame.locator(galleryGrid + ' > button');
     await thumbnails
         .first()
         .locator('img')
         .evaluate(img => img.decode());
-    await thumbnails.nth(1).locator('.noImage').waitFor();
-    await thumbnails.nth(2).locator('.noImage').waitFor();
+    await thumbnails.nth(1).locator('span[role="img"]').waitFor();
+    await thumbnails.nth(2).locator('span[role="img"]').waitFor();
     await frame
-        .locator('.details img')
+        .locator('main aside img')
         .first()
         .evaluate(img => img.decode());
     await page.screenshot({ path: path.join(out, 'gallery.png') });
@@ -687,14 +743,17 @@ async function run() {
     console.log('Three pages, 123 products, top 10 and iframe isolation passed');
     await click('Close');
     await click('Next page');
-    await frame.locator('.gallery').getByText('Product 055', { exact: true }).click();
+    await frame.locator(galleryGrid).getByText('Product 055', { exact: true }).click();
     // Open details before scrolling so the gallery has its final width.
-    await frame.locator('.details').waitFor();
-    const record = frame.locator('.gallery').getByText('Product 085', { exact: true });
+    await frame.locator('main aside').waitFor();
+    const record = frame.locator(galleryGrid).getByText('Product 085', { exact: true });
     await record.scrollIntoViewIfNeeded();
     await record.click();
-    await frame.locator('.details').getByText('Product 085', { exact: true }).first().waitFor();
-    const scroll = await frame.locator('.scroller').evaluate(node => node.scrollTop);
+    await frame.locator('main aside').getByText('Product 085', { exact: true }).first().waitFor();
+    const scroll = await frame
+        .locator(galleryGrid)
+        .locator('..')
+        .evaluate(node => node.scrollTop);
     assert.ok(scroll > 0, 'Gallery needs a non-zero scroll position to test restoration');
     await checkVersions();
     await page.screenshot({ path: path.join(out, 'versions.png') });
@@ -754,18 +813,18 @@ async function run() {
     assert.match(denial[0], /FORBIDDEN/);
     assert.match(denial[1], /SESSION_CLOSED/);
     console.log('SQL route, undeclared method and closed session denied');
-    await feed('0.3.1', 'full', 3);
+    await feed(secondVersion, 3);
     await page.evaluate(() => window.doryApps.catalog());
     await manage('update');
-    assert.equal(await active(), '0.3.1');
+    assert.equal(await active(), secondVersion);
     await manage('rollback');
-    assert.equal(await active(), '0.3.0');
+    assert.equal(await active(), firstVersion);
     // Switch the workspace to Composed and update once more with stored browsing state.
-    await feed('0.3.2', 'composed', 4);
+    await feed(composedVersion, 4);
     await page.evaluate(() => window.doryApps.catalog());
     await manage('update');
-    assert.equal(await active(), '0.3.2');
-    await feed(latestVersion, 'composed', 5);
+    assert.equal(await active(), composedVersion);
+    await feed(latestVersion, 5);
     await page.reload();
     const card = page.getByTestId('app-' + entry.id);
     const update = card.getByRole('button', { name: 'Update · v' + latestVersion });
@@ -808,21 +867,21 @@ async function run() {
     await explorer.getByText('Product 001', { exact: true }).waitFor();
     await explorer.getByRole('button', { name: 'categories', exact: true }).click();
     await openView('Versions', 'categories');
-    await frame.locator('.tables button[title="categories"][aria-pressed=true]').waitFor();
+    await frame.locator('aside button[title="categories"][aria-pressed=true]').waitFor();
     await expect(frame.locator('tbody tr')).toHaveCount(1);
-    await frame.locator('.tables button[title="products"]').click();
+    await frame.locator('aside button[title="products"]').click();
     await openView('Datasets');
     await checkGallery(scroll);
     await checkTheme(true);
     await frame
-        .locator('.details img')
+        .locator('main aside img')
         .first()
         .evaluate(img => img.decode());
     await page.screenshot({ path: path.join(out, 'restored-gallery.png') });
     await openAppCenter(root);
     await card.waitFor();
     await manage('rollback');
-    assert.equal(await active(), '0.3.2');
+    assert.equal(await active(), composedVersion);
     await page.goto(target);
     await checkGallery(scroll);
     await page.goto(new URL('apps', root).href);
@@ -863,7 +922,7 @@ async function run() {
     await closeForm();
     await page.goto(new URL(new URL(target).pathname, page.url()).href);
     await checkGallery(scroll);
-    // The second fixture has the same table names with distinct rows. Switching must not carry A's gallery, selection or URL.
+    // The second fixture has the same table names with distinct rows. Switching must not carry the first connection's gallery, selection or URL.
     await app.evaluate(({ dialog }, directory) => {
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
     }, secondDirectory);
@@ -876,25 +935,25 @@ async function run() {
     await page.getByRole('menuitem', { name: /Second catalog/ }).click();
     await sourceButton('Second catalog').getByRole('img', { name: 'Connected' }).waitFor();
     const secondFrame = studioFrame();
-    await secondFrame.locator('.tables button[title="categories"][aria-pressed=true]').waitFor();
+    await secondFrame.locator('aside button[title="categories"][aria-pressed=true]').waitFor();
     await secondFrame.getByRole('cell', { name: 'Home', exact: true }).click();
     await page.mouse.move(1, 1);
     const highlight = await checkTheme();
-    await expect(secondFrame.locator('.records tr[aria-selected=true]')).toHaveCSS('background-color', highlight);
+    await expect(secondFrame.locator('main table tr[aria-selected=true]')).toHaveCSS('background-color', highlight);
     const disabled = secondFrame.getByRole('button', { name: 'Find similar', exact: true });
     await expect(disabled).toBeDisabled();
     await expect(disabled).toHaveCSS('background-color', await sidebarLink('Datasets').evaluate(node => getComputedStyle(node).backgroundColor));
     await page.screenshot({ path: path.join(out, 'theme-categories.png') });
-    await secondFrame.locator('.tables button[title="products"]').click();
+    await secondFrame.locator('aside button[title="products"]').click();
     await secondFrame.getByText('Product 1001', { exact: true }).waitFor();
-    await expect(secondFrame.locator('.gallery, .details')).toHaveCount(0);
+    await expect(secondFrame.locator(galleryGrid + ', main aside')).toHaveCount(0);
     await sourceButton('Second catalog').click();
     await page.getByRole('menuitem', { name: /商品图库/ }).click();
     await checkGallery(scroll);
     assert.equal(contents(secondDirectory), secondBefore);
     console.log('Independent connection names, rows and browsing state passed');
     if (option === '--preview') {
-        console.log('Preview uses fixture A in a temporary profile. Press Enter to finish acceptance and remove this profile.');
+        console.log('Preview uses the generated sample in a temporary profile. Press Enter to finish acceptance and remove this profile.');
         await new Promise(resolve => {
             process.stdin.once('data', resolve);
             app.once('close', resolve);
@@ -910,6 +969,7 @@ async function run() {
 }
 
 try {
+    await prepare();
     await run();
 } catch (error) {
     if (page) {
@@ -931,5 +991,11 @@ try {
     throw error;
 } finally {
     await stop();
+    if (web && web.exitCode === null) {
+        const stopped = once(web, 'exit');
+        web.kill('SIGTERM');
+        await stopped;
+    }
     if (profile && path.basename(profile) === id) await rm(profile, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true });
 }
