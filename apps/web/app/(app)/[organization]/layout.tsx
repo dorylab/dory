@@ -5,17 +5,21 @@ import type React from 'react';
 import { getAppBootstrapState } from '@/lib/server/app-bootstrap';
 import { isPlatformAdmin } from '@/lib/server/platform-admin';
 import { isAnonymousUser } from '@/lib/auth/anonymous-user';
+import { signedOutPath } from '@/lib/auth/entry';
 import { isServerAppsEnabled, isDesktopRuntime, isEnterpriseLicenseForServer } from '@dory/shared/runtime';
+import { AppContentShell } from './components/app-sidebar/app-content-shell';
 import { WorkspaceActivation } from './components/workspace-activation';
 import { OrganizationAppShell } from './components/organization-app-shell';
 
 export default async function TeamLayout({
     children,
     workspaceDrawer,
+    settingsModal,
     params,
 }: {
     children: React.ReactNode;
     workspaceDrawer: React.ReactNode;
+    settingsModal: React.ReactNode;
     params: Promise<{ organization: string }>;
 }) {
     const cookieStore = await cookies();
@@ -25,14 +29,14 @@ export default async function TeamLayout({
     const session = bootstrap.session;
 
     if (!session) {
-        redirect('/sign-in');
+        redirect(signedOutPath());
     }
 
     const currentOrganizationId = bootstrap.activeOrganizationId;
 
     const organization = bootstrap.organization;
     if (!organization) {
-        if (isDesktopRuntime()) redirect(currentOrganizationId ? '/' : '/sign-in');
+        if (isDesktopRuntime()) redirect(currentOrganizationId ? '/' : signedOutPath());
         if (!currentOrganizationId && isAnonymousUser(session.user)) redirect('/sign-in');
         redirect('/create-organization');
     }
@@ -49,8 +53,10 @@ export default async function TeamLayout({
             organizationId={organization.id}
             enterpriseLicense={isEnterpriseLicenseForServer()}
         >
-            {children}
-            {workspaceDrawer}
+            <AppContentShell settingsModal={settingsModal}>
+                {children}
+                {workspaceDrawer}
+            </AppContentShell>
         </OrganizationAppShell>
     );
 }

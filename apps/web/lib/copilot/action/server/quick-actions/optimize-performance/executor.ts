@@ -2,7 +2,7 @@ import 'server-only';
 
 import { buildOptimizePerformancePrompt } from '@/lib/ai/prompts';
 import { OptimizePerformanceOutputSchema } from './schema';
-import { isMissingAiEnvError, runLLMJson } from '../../llm-json';
+import { isAiSetupError, runLLMJson } from '../../llm-json';
 import { ActionContext, ActionResult } from '../../../types';
 import { copilotErrorMessage } from '../../copilot-error-message';
 import { translate } from '@dory/i18n/translate';
@@ -46,7 +46,7 @@ export async function executeOptimizePerformance(ctx: ActionContext): Promise<Ac
             risk: changed ? out.risk : 'high',
         };
     } catch (e) {
-        if (isMissingAiEnvError(e)) {
+        if (isAiSetupError(e)) {
             throw e;
         }
         return {

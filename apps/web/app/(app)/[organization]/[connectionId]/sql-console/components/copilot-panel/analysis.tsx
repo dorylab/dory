@@ -1,6 +1,6 @@
 'use client';
 
-import { useGuestAi } from '@/components/guest-ai';
+import { useAiAvailability } from '@/lib/client/ai-availability';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { KnowledgeCitations } from '@/components/knowledge-citations';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -276,7 +276,7 @@ type AnalysisActionsProps = {
 
 export default function AnalysisActions(props: AnalysisActionsProps) {
     const { tabId, connectionId, databaseName, onDetailStateChange } = props;
-    const { confirm: confirmAi } = useGuestAi();
+    const { confirm: confirmAi, handleError } = useAiAvailability();
     const locale = useLocale();
     const t = useTranslations('SqlConsole');
     type TranslationValues = Parameters<typeof t>[1];
@@ -656,7 +656,7 @@ export default function AnalysisActions(props: AnalysisActionsProps) {
                 return;
             }
 
-            if (!(await confirmAi())) return;
+            if (!(await confirmAi({ toast: true }))) return;
             handleSelectSuggestion(suggestion);
             setRunningSuggestionId(suggestion.id);
             const optimisticId = insertOptimisticSession(suggestion, requestId);
@@ -690,12 +690,25 @@ export default function AnalysisActions(props: AnalysisActionsProps) {
                 notifySqlConsoleResultDataUpdated();
                 persistAnalysisSession(sourceRef.sessionId, sourceRef.setIndex, response.session, optimisticId ?? undefined);
             } catch (error) {
-                toast.error(error instanceof Error ? error.message : t('Insights.Analysis.Errors.RunFailed'));
+                if (!handleError(error, { toast: true })) toast.error(error instanceof Error ? error.message : t('Insights.Analysis.Errors.RunFailed'));
             } finally {
                 setRunningSuggestionId(null);
             }
         },
-        [activeSessionId, activeSet, connectionId, databaseName, confirmAi, handleSelectSuggestion, insightBundle, insertOptimisticSession, persistAnalysisSession, t, tabId],
+        [
+            activeSessionId,
+            activeSet,
+            connectionId,
+            databaseName,
+            confirmAi,
+            handleError,
+            handleSelectSuggestion,
+            insightBundle,
+            insertOptimisticSession,
+            persistAnalysisSession,
+            t,
+            tabId,
+        ],
     );
 
     useEffect(() => {

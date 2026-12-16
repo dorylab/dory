@@ -92,3 +92,12 @@ final result: passed
 - The development server reports pre-existing global theme hydration and injected-script diagnostics; no Artifact Viewer or Workspace restoration runtime error was observed.
 
 final result: passed
+
+## Desktop welcome · Blue wave
+
+Compared the desktop welcome page with the selected blue wave design at 1280 × 800 using Chinese text, the default blue accent and the light theme.
+
+- The diagonal highlight, white center and blue crest matched the reference. The fish mark has a slightly sharper outline.
+- Both actions stayed visible in Spanish at 480 × 360 with a 20 px base font. Reduced motion stopped both background animations.
+- Signing out of a regular account opened the sign-in page. Signing out as Local User returned to the welcome page. Returning to the workspace preserved saved queries and did not create a second account.
+- All 10 desktop tests passed in development and against the packaged server on Apple Silicon with a simulated cloud service. The Electron app opened on the welcome page. Live third-party sign-in was not tested.

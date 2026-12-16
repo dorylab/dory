@@ -8,7 +8,7 @@ import { OrganizationSettingsShell } from './organization-settings-shell';
 export default async function SettingsLayout({ children }: { children: ReactNode }) {
     const session = await getSessionFromRequest();
     return (
-        <OrganizationSettingsShell userId={session?.user.id ?? ''} guest={!session?.user || isAnonymousUser(session.user)} showBilling={isBillingSettingsVisibleForServer()}>
+        <OrganizationSettingsShell guest={!session?.user || isAnonymousUser(session.user)} showBilling={isBillingSettingsVisibleForServer()}>
             {children}
         </OrganizationSettingsShell>
     );

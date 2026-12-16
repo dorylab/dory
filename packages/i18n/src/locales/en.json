@@ -1,16 +1,29 @@
 {
+    "AiSetup": {
+        "Title": "Set up an AI model",
+        "Description": "Add a model and set it as the default in settings.",
+        "ContactAdmin": "Ask your workspace administrator to configure an AI model.",
+        "Action": "Go to settings",
+        "OwnModel": "Set up your own model"
+    },
     "GuestAi": {
-        "title": "Use Dory cloud AI as a guest?",
-        "description": "Your prompts, SQL, table schemas and result snippets may be sent to Dory cloud and its AI provider. Once allowed, automatic features such as SQL titles may also send this information. You can turn this off in the guest menu.",
+        "title": "Use Dory cloud AI?",
+        "description": "Your prompts, SQL, table schemas and excerpts from query results may be sent to Dory and its AI provider. This includes automatic features such as titles and summaries. You can turn this off anytime in your profile settings.",
         "trial": "The trial includes 500,000 input and output tokens combined per day. It resets at midnight UTC.",
         "allow": "Allow and continue",
-        "cancel": "Cancel",
+        "cancel": "Close",
         "revoke": "Turn off Dory cloud AI",
         "revoked": "Dory cloud AI is off",
         "quota": "Daily guest AI limit reached. Try again after 00:00 UTC or sign in from the guest menu.",
         "rate": "Too many guest AI requests. Wait a moment and try again.",
         "large": "This request is too large for the guest trial. Shorten the prompt or select less data.",
-        "unavailable": "Dory cloud AI is unavailable. Check your network and try again."
+        "unavailable": "Dory cloud AI is unavailable. Check your network and try again.",
+        "enable": "Enable Dory AI",
+        "off": "Dory cloud AI is off",
+        "setting": "Dory cloud AI",
+        "settingDescription": "Use Dory AI across workspaces on this device. You can still use your own models when this is off.",
+        "checkFailed": "Couldn’t check the AI service status. Try again.",
+        "saveFailed": "Couldn’t save your AI preference. Try again."
     },
     "AppDevelopment": {
         "contracts": "Contracts",
@@ -491,7 +504,10 @@
             "ContinueAgreement": "By clicking continue, you agree to our",
             "Terms": "Terms of Service",
             "And": "and",
-            "Privacy": "Privacy Policy"
+            "Privacy": "Privacy Policy",
+            "BackToWelcome": "Back to welcome",
+            "SwitchDescription": "Signing in opens a separate workspace. Your local work stays on this device. To switch back, sign out and choose “Back to welcome”.",
+            "SignOutFailed": "Couldn’t sign out. Please try again."
         },
         "VerifyEmail": {
             "ResendFailed": "Resend failed. Please try again later.",
@@ -544,6 +560,9 @@
             "Failed": "Reset failed. Please try again.",
             "NetworkError": "Network error. Please try again later.",
             "Success": "Password reset successfully. You can sign in now."
+        },
+        "LocalWorkspace": {
+            "Name": "Local workspace"
         }
     },
     "HomePage": {
@@ -1523,24 +1542,16 @@
         }
     },
     "Welcome": {
-        "Badge": "Anonymous mode",
-        "Title": "Start with an anonymous workspace, upgrade only when you need Work.",
-        "Description": "Explore Dory immediately without creating an account. We will create a temporary workspace for you and keep your team data when you later sign in.",
-        "CardTitle": "Enter Dory instantly",
-        "CardDescription": "Create an anonymous account and a personal workspace with one click.",
-        "Start": "Start with anonymous account",
-        "Resume": "Continue anonymous workspace",
-        "Starting": "Preparing workspace…",
-        "Hint": "You can keep browsing anonymously. When you need Work, sign in and we will link this workspace to your real account.",
+        "Title": "Welcome to Dory",
+        "Description": "Connect to databases, write SQL, and explore your data with AI.",
+        "Start": "Get started",
+        "Resume": "Back to workspace",
+        "Starting": "Opening workspace…",
         "HaveAccount": "Already have an account?",
         "SignIn": "Sign in",
-        "Highlights": {
-            "Instant": "No signup wall before first use.",
-            "Private": "Temporary workspace scoped to your session.",
-            "Upgrade": "Sign in later without losing your team."
-        },
         "Errors": {
-            "StartFailed": "Failed to start anonymous workspace. Please try again."
+            "StartFailed": "Couldn’t open your workspace. Please try again.",
+            "RecoveryExpired": "We couldn’t restore your workspace. Try again or sign in to an existing account."
         }
     },
     "Monitoring": {
@@ -3528,7 +3539,7 @@
             "HistoricalTitle": "Earlier response incomplete · later reply available",
             "HistoricalDescription": "This is a record of an earlier incomplete response. Later replies are shown below.",
             "Title": "Response error",
-            "Description": "Work did not return usable content. Please try again later or refine your prompt.",
+            "Description": "AI didn’t return a response. Try again or rephrase your question.",
             "MissingAiEnvTitle": "Missing AI configuration",
             "MissingAiEnvDescription": "Please set DORY_AI_API_KEY and DORY_AI_URL to enable AI features.",
             "ReportNotSavedTitle": "Report not saved",
@@ -3767,17 +3778,29 @@
             "Current": "Current"
         },
         "Settings": {
+            "OpenAsPage": "Open as page",
+            "WorkspaceId": "Workspace ID",
+            "Shortcuts": {
+                "ToggleSidebar": "Toggle sidebar"
+            },
             "NoMatches": "No matching settings",
             "AccessDenied": "You don’t have access to this setting.",
             "Title": "Settings",
             "Description": "Application settings",
             "SearchPlaceholder": "Search settings",
             "Groups": {
-                "App": "App",
+                "Personal": "Personal",
                 "Workspace": "Workspace",
-                "About": "About"
+                "Developer": "Developer",
+                "Dory": "Dory"
             },
             "Categories": {
+                "Profile": {
+                    "Label": "Profile"
+                },
+                "Shortcuts": {
+                    "Label": "Keyboard Shortcuts"
+                },
                 "members": {
                     "Label": "Members"
                 },
@@ -3785,12 +3808,12 @@
                     "Label": "Roles"
                 },
                 "Organization": {
-                    "Label": "Team details",
+                    "Label": "General",
                     "Title": "Team",
                     "Description": "Manage this workspace without leaving your current flow."
                 },
                 "Ai": {
-                    "Label": "AI",
+                    "Label": "AI Providers",
                     "Title": "AI Configuration",
                     "Description": "Configure the models available to this team."
                 },
@@ -3800,7 +3823,7 @@
                     "Description": "Manage retained query results and local artifacts."
                 },
                 "Billing": {
-                    "Label": "Plans & Subscriptions",
+                    "Label": "Billing",
                     "Title": "Plans & Subscriptions",
                     "Description": "Review the current plan and billing options."
                 },
@@ -3817,7 +3840,7 @@
                     "Tag": "SQL"
                 },
                 "Data": {
-                    "Label": "Data",
+                    "Label": "Data & Results",
                     "Title": "Data Management",
                     "Description": "Export and import workspace data."
                 },
@@ -3827,7 +3850,7 @@
                     "Description": "Version, licenses and credits."
                 },
                 "AgentAccess": {
-                    "Label": "MCP",
+                    "Label": "MCP Server",
                     "Title": "MCP",
                     "Description": "Expose a local MCP endpoint for Codex, Claude Code, and other agents."
                 },
@@ -5827,7 +5850,8 @@
                 "Description": "Default AI service configured by the current Dory deployment.",
                 "ModelDescription": "Default model provided by Dory.",
                 "ActiveModelDescription": "Default model currently used by this team.",
-                "UnavailableDescription": "Dory AI is temporarily unavailable."
+                "UnavailableDescription": "Dory AI is temporarily unavailable.",
+                "LocalUserDescription": "Sign in to use Dory’s hosted AI, or configure your own model below."
             },
             "AdminAi": {
                 "Title": "System admin AI",

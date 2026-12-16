@@ -8,6 +8,7 @@ export type AiExecutionSource = 'global' | 'organization';
 
 export type AiExecutionPolicyInput = {
     personalAnalysis?: boolean;
+    localUser?: boolean;
     organizationProvider?: OrganizationAiProviderResolved | null;
     organizationCapability?: OrganizationAiProviderCapability | null;
     workModelConfigId?: string | null;
@@ -60,7 +61,8 @@ export function resolveAiExecutionPolicy(input: AiExecutionPolicyInput): AiExecu
             ? input.organizationProvider
             : null;
 
-    if ((input.workModelConfigId || (input.personalAnalysis && input.organizationProvider)) && !organizationProvider) throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 409);
+    if ((input.localUser || input.workModelConfigId || (input.personalAnalysis && input.organizationProvider)) && !organizationProvider)
+        throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 409);
 
     if (organizationProvider) {
         const providerKey = organizationProvider.provider.trim().toLowerCase();

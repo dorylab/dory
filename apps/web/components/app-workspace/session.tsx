@@ -5,10 +5,10 @@ import { canOpenView, isPluginConnection, type AppSession } from '@getdory/app-p
 import { useAppsClient, useAppsEnabled } from '@/lib/apps/transport';
 import { LoaderCircle, Unplug } from 'lucide-react';
 import Link from 'next/link';
-import { useParams, usePathname } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 
-import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
+import { useCurrentOrganizationAccess, useOrganizationContentPath } from '@/app/(app)/[organization]/components/organization-context';
 import { allowsConnectionPath } from '@/lib/apps/navigation';
 import { useAppError, useApps } from '@/lib/apps/client';
 import { Button } from '@/registry/new-york-v4/ui/button';
@@ -48,7 +48,7 @@ export function usePluginSession() {
 // The organization shell survives view changes. Keep one driver session per authorized connection.
 export function PluginSessionProvider({ children }: { children: ReactNode }) {
     const { connectionId, viewId: parent, extensionViewId } = useParams<{ connectionId?: string; viewId?: string; extensionViewId?: string }>();
-    const path = usePathname();
+    const path = useOrganizationContentPath();
     const enabled = useAppsEnabled();
     const bridge = useAppsClient();
     const apps = useApps();

@@ -1,11 +1,10 @@
-"use client"
+'use client';
 
-import * as React from "react"
-import { ThemeProvider as NextThemesProvider } from "next-themes"
+import type { ComponentProps } from 'react';
+import { usePathname } from 'next/navigation';
+import { ThemeProvider as NextThemesProvider } from 'next-themes';
 
-export function ThemeProvider({
-  children,
-  ...props
-}: React.ComponentProps<typeof NextThemesProvider>) {
-  return <NextThemesProvider {...props}>{children}</NextThemesProvider>
+export function ThemeProvider({ forcedTheme, ...props }: ComponentProps<typeof NextThemesProvider>) {
+    const pathname = usePathname();
+    return <NextThemesProvider {...props} forcedTheme={pathname === '/welcome' ? 'light' : forcedTheme} />;
 }

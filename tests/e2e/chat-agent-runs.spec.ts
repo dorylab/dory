@@ -623,8 +623,9 @@ test('the datasource welcome screen carries attachments into its first turn and 
     await expect(composer.getByText('first.md', { exact: true })).toBeVisible();
 });
 
-test('SQL Copilot retains its original input and sends the editor context', async ({ page }) => {
+async function openSqlCopilot(page: Page, availability: 'ready' | 'missing' | Promise<'ready'> = 'ready') {
     await mockWorkbenchApis(page, { initialConnections: [connection] });
+    await page.route('**/api/ai/availability?purpose=default', async route => route.fulfill({ json: { status: await availability, canManage: true } }));
     await page.route('**/api/actions/execute', route => {
         const { actionId, input } = route.request().postDataJSON();
         if (actionId === 'tab.list')
@@ -651,11 +652,6 @@ test('SQL Copilot retains its original input and sends the editor context', asyn
     await page.route('**/api/chat/session/copilot-chat', route =>
         route.fulfill({ json: { code: 0, data: { session: { ...session, id: 'copilot-chat', type: 'copilot' }, messages: [] } } }),
     );
-    let submitted: { copilotEnvelope?: unknown; analysisScope?: unknown } | undefined;
-    await page.route('**/api/chat', route => {
-        submitted = route.request().postDataJSON();
-        return route.fulfill({ status: 400, body: 'Copilot model unavailable' });
-    });
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
     const sessionLoaded = page.waitForResponse(response => response.url().includes('/api/chat/session/copilot-chat'));
@@ -667,11 +663,148 @@ test('SQL Copilot retains its original input and sends the editor context', asyn
     await expect(input).toBeVisible();
     await expect(page.getByTestId('agent-composer')).toHaveCount(0);
     await sessionLoaded;
+    return input;
+}
+
+test('SQL Copilot submits once when Enter is repeated during the AI check', async ({ page }) => {
+    let allow!: (status: 'ready') => void;
+    const check = new Promise<'ready'>(resolve => (allow = resolve));
+    const input = await openSqlCopilot(page, check);
+    const requests: string[] = [];
+    await page.route('**/api/chat', route => {
+        requests.push(route.request().postDataJSON().messages.at(-1).parts[0].text);
+        return route.fulfill({ contentType: 'text/event-stream', body: 'data: [DONE]\n\n' });
+    });
+    await input.fill('Only one turn');
+    const checking = page.waitForRequest('**/api/ai/availability?purpose=default');
+    await input.press('Enter');
+    await checking;
+    await input.press('Enter');
+    expect(requests).toEqual([]);
+    allow('ready');
+    await expect(input).toHaveValue('');
+    expect(requests).toEqual(['Only one turn']);
+});
+
+test('SQL Copilot retains its original input and sends the editor context', async ({ page }) => {
+    const input = await openSqlCopilot(page);
+    let submitted: { copilotEnvelope?: unknown; analysisScope?: unknown } | undefined;
+    await page.route('**/api/chat', route => {
+        submitted = route.request().postDataJSON();
+        return route.fulfill({ status: 400, body: 'Copilot model unavailable' });
+    });
     await input.fill('Explain this SQL');
     await input.press('Enter');
     await expect.poll(() => submitted?.copilotEnvelope).toBeTruthy();
     expect(submitted?.analysisScope).toBeUndefined();
     await expect(page.getByText('Copilot model unavailable')).toBeVisible();
+    await expect(input).toHaveValue('Explain this SQL');
+    await expect(page.getByTestId('ai-setup-notice')).toHaveCount(0);
+});
+
+test('SQL Copilot treats a failed availability check as unknown and keeps provider errors readable', async ({ page }) => {
+    const input = await openSqlCopilot(page);
+    await page.route('**/api/ai/availability?purpose=default', route => route.fulfill({ status: 503, json: { error: 'Service unavailable' } }));
+    const message = 'Request failed ' + 'x'.repeat(120);
+    await page.route('**/api/chat', route => route.fulfill({ status: 502, json: { error: { code: 'PROVIDER_FAILURE', message } } }));
+    await input.fill('Explain this SQL');
+    await input.press('Enter');
+    const detail = page.getByText(message, { exact: true });
+    await expect(detail).toBeVisible();
+    expect(await detail.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await expect(page.getByTestId('ai-setup-notice')).toHaveCount(0);
+    await expect(page.getByText(/PROVIDER_FAILURE|WORK_MODEL_UNAVAILABLE/)).toHaveCount(0);
+    await expect(input).toHaveValue('Explain this SQL');
+});
+
+test('SQL Copilot opens AI settings without sending or losing an unconfigured prompt', async ({ page }) => {
+    const input = await openSqlCopilot(page, 'missing');
+    let posts = 0;
+    await page.route('**/api/chat', route => {
+        posts++;
+        return route.fulfill({ status: 409, json: { error: 'WORK_MODEL_UNAVAILABLE' } });
+    });
+    await input.fill('Explain this SQL');
+    await input.press('Enter');
+    const notice = page.getByTestId('ai-setup-notice');
+    await expect(notice).toHaveCount(1);
+    await expect(notice).toContainText('Set up an AI model');
+    await expect(input).toHaveValue('Explain this SQL');
+    expect(posts).toBe(0);
+    await notice.getByText('Go to settings').click();
+    await expect(page).toHaveURL(/\/settings\/ai(?:\?|$)/);
+    await page.goBack();
+    await expect(input).toHaveValue('Explain this SQL');
+    expect(posts).toBe(0);
+});
+
+test('SQL inline Ask keeps the prompt and checks availability before generating SQL', async ({ page }) => {
+    await openSqlCopilot(page, 'missing');
+    let generated = false;
+    await page.route('**/api/copilot/action/inline-ask', route => {
+        generated = true;
+        return route.fulfill({ json: { sql: 'select 2' } });
+    });
+    await page.getByRole('button', { name: 'Ask AI', exact: true }).click();
+    const prompt = page.getByPlaceholder('Describe what you want...');
+    await prompt.fill('Count rows in my table');
+    await prompt.press('Enter');
+    const notice = page.getByTestId('ai-setup-notice');
+    await expect(notice.getByRole('link', { name: 'Go to settings' })).toHaveAttribute('href', /\/settings\/ai$/);
+    await expect(prompt).toHaveValue('Count rows in my table');
+    await expect(prompt).toBeEnabled();
+    expect(generated).toBe(false);
+});
+
+test('SQL Copilot handles a rejected model without exposing JSON or duplicating the retry', async ({ page }, testInfo) => {
+    const input = await openSqlCopilot(page);
+    const turns: number[] = [];
+    await page.route('**/api/chat', route => {
+        turns.push(route.request().postDataJSON().messages.length);
+        if (turns.length === 1) return route.fulfill({ status: 409, json: { error: 'WORK_MODEL_UNAVAILABLE' } });
+        return route.fulfill({ contentType: 'text/event-stream', body: 'data: [DONE]\n\n' });
+    });
+    await input.fill('hello');
+    await input.press('Enter');
+    const notice = page.getByTestId('ai-setup-notice');
+    await expect(notice).toHaveCount(1);
+    await expect(page.getByText(/WORK_MODEL_UNAVAILABLE|Response error|Work did not return usable content/)).toHaveCount(0);
+    expect(await notice.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await notice.screenshot({ animations: 'disabled', path: testInfo.outputPath('ai-setup-notice.png') });
+    await expect(input).toHaveValue('hello');
+    await page.route('**/api/organization/ai-providers', route =>
+        route.fulfill({
+            json: {
+                code: 0,
+                data: {
+                    providers: [],
+                    canManage: true,
+                    organizationProviderCapability: { enabled: true },
+                    providerResolution: { managementMode: 'organization_editable' },
+                    runtime: 'web',
+                },
+            },
+        }),
+    );
+    await notice.getByText('Go to settings').click();
+    await page.getByRole('button', { name: 'Add custom AI' }).click();
+    await page.locator('input[type="password"]').fill('fixture-key');
+    const checked = page.waitForResponse(response => response.url().endsWith('/api/ai/availability?purpose=default'));
+    await page
+        .getByRole('dialog')
+        .filter({ has: page.locator('input[type="password"]') })
+        .last()
+        .getByRole('button', { name: 'Add custom AI' })
+        .click();
+    await checked;
+    await page.goBack();
+    await expect(notice).toHaveCount(0);
+    await expect(input).toHaveValue('hello');
+    expect(turns).toEqual([1]);
+    await input.press('Enter');
+    await expect(input).toHaveValue('');
+    await expect(notice).toHaveCount(0);
+    expect(turns).toEqual([1, 1]);
 });
 
 test('a failed conclusion save keeps the later reply visible without repeating the draft answer', async ({ page }, testInfo) => {

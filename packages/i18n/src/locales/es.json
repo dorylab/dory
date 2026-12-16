@@ -1,16 +1,29 @@
 {
+    "AiSetup": {
+        "Title": "Configura un modelo de IA",
+        "Description": "Añade un modelo en la configuración y establécelo como predeterminado para usar esta función.",
+        "ContactAdmin": "Pide al administrador de tu espacio de trabajo que configure un modelo de IA.",
+        "Action": "Ir a configuración",
+        "OwnModel": "Configurar mi propio modelo"
+    },
     "GuestAi": {
-        "title": "¿Usar la IA en la nube de Dory como invitado?",
-        "description": "Tus preguntas, SQL, esquemas de tablas y fragmentos de resultados pueden enviarse a la nube de Dory y a su proveedor de IA. Si aceptas, las funciones automáticas como los títulos SQL también podrán enviarlos. Puedes desactivarlo en el menú de invitado.",
+        "title": "¿Usar la IA en la nube de Dory?",
+        "description": "Tus preguntas, SQL, esquemas de tablas y fragmentos de resultados pueden enviarse a Dory y a su proveedor de IA. Esto incluye funciones automáticas como los títulos y resúmenes. Puedes desactivar el servicio en la configuración de tu perfil.",
         "trial": "La prueba incluye 500.000 tokens diarios entre entrada y salida. Se renueva a las 00:00 UTC.",
         "allow": "Permitir y continuar",
-        "cancel": "Cancelar",
+        "cancel": "Cerrar",
         "revoke": "Desactivar la IA en la nube de Dory",
         "revoked": "IA en la nube de Dory desactivada",
         "quota": "Alcanzaste el límite diario. Vuelve después de las 00:00 UTC o inicia sesión desde el menú de invitado.",
         "rate": "Demasiadas solicitudes de IA. Espera un momento y vuelve a intentarlo.",
         "large": "La solicitud es demasiado grande. Acorta la pregunta o selecciona menos datos.",
-        "unavailable": "La IA en la nube de Dory no está disponible. Comprueba tu conexión y vuelve a intentarlo."
+        "unavailable": "La IA en la nube de Dory no está disponible. Comprueba tu conexión y vuelve a intentarlo.",
+        "enable": "Activar la IA de Dory",
+        "off": "La IA en la nube de Dory está desactivada",
+        "setting": "IA en la nube de Dory",
+        "settingDescription": "Usa la IA de Dory en todos los espacios de trabajo de este dispositivo. Si la desactivas, podrás seguir usando tus propios modelos.",
+        "checkFailed": "No se pudo comprobar el estado del servicio de IA. Inténtalo de nuevo.",
+        "saveFailed": "No se pudo guardar tu preferencia de IA. Inténtalo de nuevo."
     },
     "AppDevelopment": {
         "contracts": "Contratos",
@@ -491,7 +504,10 @@
             "ContinueAgreement": "Al hacer clic en continuar, aceptas nuestros",
             "Terms": "Términos del servicio",
             "And": "y",
-            "Privacy": "Política de privacidad"
+            "Privacy": "Política de privacidad",
+            "BackToWelcome": "Volver a la bienvenida",
+            "SwitchDescription": "Al iniciar sesión se abrirá otro espacio de trabajo. Tus datos locales seguirán en este dispositivo. Para volver, cierra sesión y selecciona «Volver a la bienvenida».",
+            "SignOutFailed": "No se pudo cerrar la sesión. Inténtalo de nuevo."
         },
         "VerifyEmail": {
             "ResendFailed": "El reenvío falló. Inténtalo más tarde.",
@@ -544,6 +560,9 @@
             "Failed": "El restablecimiento falló. Inténtalo de nuevo.",
             "NetworkError": "Error de red. Inténtalo más tarde.",
             "Success": "Contraseña restablecida correctamente. Ya puedes iniciar sesión."
+        },
+        "LocalWorkspace": {
+            "Name": "Espacio de trabajo local"
         }
     },
     "HomePage": {
@@ -1523,24 +1542,16 @@
         }
     },
     "Welcome": {
-        "Badge": "Modo anónimo",
-        "Title": "Empieza con un espacio de trabajo anónimo y mejora solo cuando necesites Trabajo.",
-        "Description": "Explora Dory de inmediato sin crear una cuenta. Crearemos un espacio de trabajo temporal para ti y conservaremos los datos de tu equipo cuando más tarde inicies sesión.",
-        "CardTitle": "Entra en Dory al instante",
-        "CardDescription": "Crea una cuenta anónima y un espacio de trabajo personal con un solo clic.",
-        "Start": "Empezar con una cuenta anónima",
-        "Resume": "Continuar en el espacio de trabajo anónimo",
-        "Starting": "Preparando espacio de trabajo…",
-        "Hint": "Puedes seguir navegando de forma anónima. Cuando necesites Trabajo, inicia sesión y vincularemos este espacio de trabajo con tu cuenta real.",
+        "Title": "Te damos la bienvenida a Dory",
+        "Description": "Conecta tus bases de datos, escribe SQL y explora tus datos con IA.",
+        "Start": "Empezar",
+        "Resume": "Volver al espacio de trabajo",
+        "Starting": "Abriendo el espacio de trabajo…",
         "HaveAccount": "¿Ya tienes una cuenta?",
         "SignIn": "Iniciar sesión",
-        "Highlights": {
-            "Instant": "Sin barrera de registro antes del primer uso.",
-            "Private": "Espacio de trabajo temporal limitado a tu sesión.",
-            "Upgrade": "Inicia sesión más tarde sin perder tu equipo."
-        },
         "Errors": {
-            "StartFailed": "No se pudo iniciar el espacio de trabajo anónimo. Inténtalo de nuevo."
+            "StartFailed": "No se pudo abrir tu espacio de trabajo. Inténtalo de nuevo.",
+            "RecoveryExpired": "No se pudo recuperar tu espacio de trabajo. Inténtalo de nuevo o inicia sesión con una cuenta existente."
         }
     },
     "Monitoring": {
@@ -3526,7 +3537,7 @@
             "HistoricalTitle": "Respuesta anterior incompleta; hay una respuesta posterior",
             "HistoricalDescription": "Este es el registro de una respuesta anterior incompleta. Las respuestas posteriores aparecen debajo.",
             "Title": "Error de respuesta",
-            "Description": "Trabajo no devolvió contenido utilizable. Inténtalo de nuevo más tarde o ajusta tu prompt.",
+            "Description": "La IA no respondió. Inténtalo de nuevo o reformula la pregunta.",
             "MissingAiEnvTitle": "Falta la configuración de IA",
             "MissingAiEnvDescription": "Define DORY_AI_API_KEY y DORY_AI_URL para habilitar las funciones de IA.",
             "ReportNotSavedTitle": "Informe sin guardar",
@@ -3765,17 +3776,29 @@
             "Current": "Actual"
         },
         "Settings": {
+            "OpenAsPage": "Abrir como página",
+            "WorkspaceId": "ID del espacio de trabajo",
+            "Shortcuts": {
+                "ToggleSidebar": "Mostrar u ocultar la barra lateral"
+            },
             "NoMatches": "No hay ajustes que coincidan",
             "AccessDenied": "No tienes permiso para acceder a este ajuste.",
             "Title": "Configuración",
             "Description": "Configuración de la aplicación",
             "SearchPlaceholder": "Buscar ajustes",
             "Groups": {
-                "App": "App",
+                "Personal": "Personal",
                 "Workspace": "Espacio de trabajo",
-                "About": "Acerca de"
+                "Developer": "Desarrollador",
+                "Dory": "Dory"
             },
             "Categories": {
+                "Profile": {
+                    "Label": "Perfil"
+                },
+                "Shortcuts": {
+                    "Label": "Atajos de teclado"
+                },
                 "members": {
                     "Label": "Miembros"
                 },
@@ -3783,12 +3806,12 @@
                     "Label": "Roles"
                 },
                 "Organization": {
-                    "Label": "Datos del equipo",
+                    "Label": "General",
                     "Title": "Equipo",
                     "Description": "Administra este espacio de trabajo sin salir de tu flujo actual."
                 },
                 "Ai": {
-                    "Label": "IA",
+                    "Label": "Proveedores de IA",
                     "Title": "Configuración de IA",
                     "Description": "Configura los modelos disponibles para este equipo."
                 },
@@ -3798,7 +3821,7 @@
                     "Description": "Gestiona los resultados de consulta retenidos y los artifacts locales."
                 },
                 "Billing": {
-                    "Label": "Planes y suscripciones",
+                    "Label": "Facturación",
                     "Title": "Planes y suscripciones",
                     "Description": "Revisa el plan actual y las opciones de facturación."
                 },
@@ -3815,7 +3838,7 @@
                     "Tag": "SQL"
                 },
                 "Data": {
-                    "Label": "Datos",
+                    "Label": "Datos y resultados",
                     "Title": "Gestión de datos",
                     "Description": "Exporta e importa los datos del espacio de trabajo."
                 },
@@ -3825,7 +3848,7 @@
                     "Description": "Versión, licencias y créditos."
                 },
                 "AgentAccess": {
-                    "Label": "MCP",
+                    "Label": "Servidor MCP",
                     "Title": "MCP",
                     "Description": "Expón un endpoint MCP local para Codex, Claude Code y otros agentes."
                 },
@@ -5819,7 +5842,8 @@
                 "Description": "Servicio de IA predeterminado configurado por el despliegue actual de Dory.",
                 "ModelDescription": "Modelo de IA predeterminado proporcionado por Dory.",
                 "ActiveModelDescription": "Modelo predeterminado que usa actualmente este equipo.",
-                "UnavailableDescription": "Dory AI no está disponible temporalmente."
+                "UnavailableDescription": "Dory AI no está disponible temporalmente.",
+                "LocalUserDescription": "Inicia sesión para usar la IA alojada por Dory o configura tu propio modelo a continuación."
             },
             "AdminAi": {
                 "Title": "Proporcionado por el administrador del sistema",

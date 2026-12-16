@@ -1,5 +1,7 @@
 'use client';
 
+import { useAiAvailability } from '@/lib/client/ai-availability';
+import { aiErrorMessage } from '@/lib/ai/errors';
 import { useGuestAi } from '@/components/guest-ai';
 import { useCallback } from 'react';
 
@@ -24,8 +26,9 @@ type GenerateSqlFromPromptInput = {
 };
 
 export function useSqlInlineAskAI() {
-    const { confirm: confirmAi, message: aiMessage } = useGuestAi();
-    return useCallback(
+    const { message: aiMessage } = useGuestAi();
+    const { confirm, needsSetup, canManage, consentRequired, handleError, clearSetup } = useAiAvailability();
+    const generateSqlFromPrompt = useCallback(
         async (input: GenerateSqlFromPromptInput) => {
             const { prompt, connectionId, connectionType, database, activeSchema, candidateTables, copilotEnvelope, errorMessage } = input;
 
@@ -34,7 +37,7 @@ export function useSqlInlineAskAI() {
                 throw new Error(errorMessage);
             }
 
-            if (!(await confirmAi())) throw new DOMException('Cancelled', 'AbortError');
+            if (!(await confirm())) return null;
             const res = await authFetch('/api/copilot/action/inline-ask', {
                 method: 'POST',
                 headers: {
@@ -53,7 +56,8 @@ export function useSqlInlineAskAI() {
 
             if (!res.ok) {
                 const text = await res.text().catch(() => '');
-                throw new Error(aiMessage(text || errorMessage));
+                if (handleError(text)) return null;
+                throw new Error(aiMessage(aiErrorMessage(text) || errorMessage));
             }
 
             const data = (await res.json().catch(() => null)) as {
@@ -69,6 +73,7 @@ export function useSqlInlineAskAI() {
 
             return { ...data, sql: sql?.trim() ?? '' };
         },
-        [confirmAi, aiMessage],
+        [confirm, handleError, aiMessage],
     );
+    return { generateSqlFromPrompt, needsSetup, canManage, consentRequired, clearSetup };
 }

@@ -131,6 +131,7 @@ async function collectOpenConsoleDiagnostics(page: Page) {
 }
 
 export async function mockWorkbenchApis(page: Page, options: MockWorkbenchOptions = {}) {
+    await page.route('**/api/ai/availability**', route => route.fulfill({ json: { status: 'ready', canManage: true } }));
     await page.route('**/api/chat/attachments', async route => {
         const filename = decodeURIComponent(route.request().headers()['x-dory-filename']);
         const bytes = route.request().postDataBuffer()!;

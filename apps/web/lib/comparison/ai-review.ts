@@ -1,8 +1,11 @@
 import { getDoryArtifactStore } from '@dory/artifacts';
 import type { DBService } from '@dory/database';
 import type { ComparisonAiReview } from '@dory/database/postgres/schemas';
+import { isDesktopRuntime } from '@dory/shared/runtime';
 import type { NextRequest } from 'next/server';
 
+import { aiErrorMessage, isAiSetupError } from '@/lib/ai/errors';
+import { WORK_MODEL_UNAVAILABLE } from '@/lib/work-documents/model-selection';
 import { buildSchemaComparisonAiReviewPrompt, schemaComparisonAiReviewSchema } from './ai-review-output';
 
 function unavailableError(error: unknown) {
@@ -26,6 +29,12 @@ export async function reviewSchemaComparison(input: {
         throw new Error('AI Review requires a successful deterministic schema comparison.');
     }
 
+    // Leave automatic reviews pending until the selected model is permitted.
+    // A workspace provider does not require approval to use Dory AI.
+    if (isDesktopRuntime()) {
+        const { resolveAiExecution } = await import('@/lib/ai/execution/resolver');
+        await resolveAiExecution({ db: input.db, organizationId: input.organizationId, req: input.req, role: 'action', includeModel: false });
+    }
     const claimed = await input.db.comparisons.claimAiReview(input.organizationId, input.comparisonId, input.runId);
     if (!claimed) {
         const latest = await input.db.comparisons.getRun(input.organizationId, input.comparisonId, input.runId);
@@ -90,12 +99,13 @@ export async function reviewSchemaComparison(input: {
         await input.db.comparisons.setAiReviewSuccess(input.organizationId, input.comparisonId, input.runId, review);
         return review;
     } catch (error) {
+        const needsSetup = isAiSetupError(error);
         await input.db.comparisons.setAiReviewFailure(
             input.organizationId,
             input.comparisonId,
             input.runId,
-            unavailableError(error) ? 'unavailable' : 'failed',
-            error instanceof Error ? error.message : String(error),
+            needsSetup || unavailableError(error) ? 'unavailable' : 'failed',
+            needsSetup ? WORK_MODEL_UNAVAILABLE : aiErrorMessage(error),
         );
         throw error;
     }

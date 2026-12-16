@@ -231,8 +231,11 @@ function createAuth() {
                 ...authPlugins,
                 anonymous({
                     emailDomainName: 'anon.getdory.dev',
-                    generateName: () => 'Guest',
+                    generateName: ctx => (isDesktop || isDesktopAuthRequest(ctx.headers) ? 'Local User' : 'Guest'),
+                    // A local workspace stays available when switching to a Dory account.
+                    disableDeleteAnonymousUser: isDesktop,
                     onLinkAccount: async ({ anonymousUser, newUser, ctx }) => {
+                        if (isDesktop) return;
                         console.log('[auth][onLinkAccount] start', {
                             anonymousUserId: anonymousUser.user.id,
                             anonymousIsAnonymous: anonymousUser.user.isAnonymous,

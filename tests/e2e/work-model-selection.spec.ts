@@ -1,5 +1,54 @@
 import { expect, test } from '@playwright/test';
 
+test('Work checks for a model before uploading attachments or starting a conversation', async ({ page }) => {
+    const models: { id: string; modelId: string; label: string }[] = [];
+    await page.route('**/api/data-agent', route => route.fulfill({ json: { connections: [], models: [], sessions: [] } }));
+    await page.route('**/api/data-agent?view=ai-models', route =>
+        route.fulfill({ json: { userId: 'viewer', organizationId: 'test-org', defaultModelLabel: null, defaultModelKey: null, aiModelOptions: models } }),
+    );
+    await page.route('**/api/ai/availability?purpose=work', route => route.fulfill({ json: { status: 'missing', canManage: false } }));
+    const posted: string[] = [];
+    await page.route('**/api/chat/attachments', route => {
+        posted.push('upload');
+        return route.fulfill({
+            json: { file: { type: 'file', filename: 'notes.md', mediaType: 'text/markdown', byteSize: 15, url: `/api/chat/attachments/${crypto.randomUUID()}` } },
+        });
+    });
+    await page.route('**/api/chat', route => {
+        posted.push(route.request().postDataJSON().workModelConfigId);
+        return route.fulfill({ contentType: 'text/event-stream', body: 'data: [DONE]\n\n' });
+    });
+    await page.goto('/');
+    await page.waitForURL(/\/[^/]+\/(work|connections)$/);
+    await page.goto(`/${new URL(page.url()).pathname.split('/')[1]}/work`);
+    const composer = page.getByTestId('agent-composer');
+    const input = composer.getByRole('textbox');
+    await input.fill('Keep this draft');
+    await composer
+        .locator('input[type=file]')
+        .first()
+        .setInputFiles({ name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# Private notes') });
+    await expect(composer.getByText('notes.md', { exact: true })).toBeVisible();
+    await composer.getByRole('button', { name: 'Send', exact: true }).click();
+    const notice = page.getByTestId('ai-setup-notice');
+    await expect(notice).toBeVisible();
+    await expect(notice.getByText('Go to settings')).toHaveCount(0);
+    await expect(input).toHaveText('Keep this draft');
+    await expect(composer.getByText('notes.md', { exact: true })).toBeVisible();
+    expect(posted).toEqual([]);
+
+    // A configured non-default model remains selectable without permission to edit team settings.
+    models.push({ id: 'org-provider', modelId: 'local', label: 'My custom model' });
+    await composer.getByRole('button', { name: 'AI model', exact: true }).click();
+    await page.getByRole('option', { name: 'My custom model' }).click();
+    await expect(notice).toHaveCount(0);
+    await expect(input).toHaveText('Keep this draft');
+    expect(posted).toEqual([]);
+    await composer.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect.poll(() => posted).toEqual(['upload', 'org-provider']);
+    await expect(composer.getByText('notes.md', { exact: true })).toHaveCount(0);
+});
+
 test('Work remembers a device preference, restores each session, and preserves a rejected draft', async ({ page }) => {
     const models = [
         { id: 'system/cloudflare', modelId: 'custom-kimi/a', label: 'Kimi · A', family: 'Moonshot AI', baseModel: 'custom-kimi/a', providerLabel: 'Cloudflare Gateway' },
@@ -67,6 +116,8 @@ test('Work remembers a device preference, restores each session, and preserves a
     await expect(picker).toContainText('Model unavailable');
     await expect(send).toBeDisabled();
     await expect(input).toHaveText('Keep this analysis draft');
+    await expect(page.getByTestId('ai-setup-notice')).toHaveCount(0);
+    await expect(page.getByText(/WORK_MODEL_UNAVAILABLE/)).toHaveCount(0);
     await page.goto(work);
     await expect(picker).toHaveText('Moonshot AI · ' + models[0].label);
     await page.goto(`${work}?chat=${session.id}`);

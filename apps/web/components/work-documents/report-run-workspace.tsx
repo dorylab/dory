@@ -1,5 +1,6 @@
 'use client';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
+import { AiSetupNotice } from '@/components/ai-setup-notice';
 import { ReportVersionRemoved } from './report-version-removed';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryStates, parseAsString } from 'nuqs';
@@ -88,7 +89,9 @@ export function ReportRunWorkspace(initialProps: Props) {
             ) : context.error?.message === 'REPORT_VERSION_REMOVED' ? (
                 <ReportVersionRemoved organization={props.organization} documentId={props.reference.documentId} />
             ) : context.error ? (
-                <p className="p-4" role="alert">{context.error.message}</p>
+                <p className="p-4" role="alert">
+                    {context.error.message}
+                </p>
             ) : (
                 <DelayedLoader variant="skeleton" className="p-4" />
             )}
@@ -314,6 +317,7 @@ function Workspace({
                 ))}
             </div>
             <footer className="shrink-0 space-y-2 border-t p-3">
+                {queue.needsSetup && <AiSetupNotice canManage={queue.canManage} consentRequired={queue.consentRequired} />}
                 {queue.error && (
                     <div role="alert" className="text-sm text-destructive">
                         {queue.error}{' '}

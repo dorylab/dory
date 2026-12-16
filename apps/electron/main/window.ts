@@ -179,19 +179,19 @@ export function loadMainWindowUrl(targetUrl: string, log: LogFn, options: LoadMa
 
 export function sendAuthCallback(url: string, logWarn: LogFn) {
     if (!mainWindow || mainWindow.isDestroyed()) {
-        logWarn('[electron] main window unavailable, queueing auth callback:', url);
+        logWarn('[electron] main window unavailable, queueing auth callback');
         pendingAuthCallback = url;
         return;
     }
     if (!isMainAppLoaded) {
-        logWarn('[electron] main app not loaded, queueing auth callback:', url);
+        logWarn('[electron] main app not loaded, queueing auth callback');
         pendingAuthCallback = url;
         return;
     }
     if (mainWindow.isMinimized()) mainWindow.restore();
     if (!mainWindow.isVisible()) mainWindow.show();
     mainWindow.focus();
-    logWarn('[electron] sending auth callback to renderer:', url);
+    logWarn('[electron] sending auth callback to renderer');
     mainWindow.webContents.send('auth:callback', url);
 }
 

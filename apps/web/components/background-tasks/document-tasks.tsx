@@ -9,7 +9,10 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 
 import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
+import { AiSetupNotice } from '@/components/ai-setup-notice';
+import { useAiSettings } from '@/lib/client/ai-settings';
 import { executeActionClient } from '@/lib/actions/client';
+import { isAiSetupError } from '@/lib/ai/errors';
 import { documentTaskHref, documentTasksKey } from '@/lib/client/document-generation-tasks';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
@@ -26,6 +29,8 @@ export function DocumentTasks(props: DocumentTasksProps) {
 
 function DocumentTaskNotifications({ organizationId, userId }: DocumentTasksProps) {
     const t = useTranslations('Knowledge.Tasks');
+    const setup = useTranslations('AiSetup');
+    const { href: settingsHref, canManage } = useAiSettings();
     const format = useFormatter();
     const [open, setOpen] = useState(false);
     const previous = useRef<Map<string, DocumentGenerationTask['status']> | null>(null);
@@ -50,9 +55,18 @@ function DocumentTaskNotifications({ organizationId, userId }: DocumentTasksProp
         if (previous.current) {
             for (const task of tasks) {
                 if (previous.current.get(task.id) === task.status || !['ready', 'failed'].includes(task.status) || (open && visible)) continue;
+                const needsSetup = task.status === 'failed' && isAiSetupError(task.error);
                 const options = {
                     id: 'document-task-' + task.id,
-                    description: task.modelName + ' · ' + task.database,
+                    description: !needsSetup ? (
+                        task.modelName + ' · ' + task.database
+                    ) : canManage ? (
+                        <Link href={settingsHref} className="underline underline-offset-2">
+                            {setup('Action')}
+                        </Link>
+                    ) : (
+                        setup('ContactAdmin')
+                    ),
                     position: 'bottom-right' as const,
                     action: (
                         <Button asChild size="sm" variant="outline">
@@ -63,11 +77,11 @@ function DocumentTaskNotifications({ organizationId, userId }: DocumentTasksProp
                     ),
                 };
                 if (task.status === 'ready') toast.success(t('Completed'), options);
-                else toast.error(t('Failed'), options);
+                else toast.error(needsSetup ? setup('Title') : t('Failed'), options);
             }
         }
         previous.current = statuses;
-    }, [tasks, query.data, organizationId, t, open, visible]);
+    }, [tasks, query.data, organizationId, t, open, visible, canManage, settingsHref, setup]);
     useEffect(() => {
         if (!visible) setOpen(false);
     }, [visible]);
@@ -131,12 +145,16 @@ function DocumentTaskNotifications({ organizationId, userId }: DocumentTasksProp
                                     <p role="status" className="text-sm">
                                         {task.phase === 'reading' ? t('Reading', { completed: task.completedTables, total: task.totalTables }) : t('Phase.' + task.phase)}
                                     </p>
-                                    {task.error && (
-                                        <p className="text-xs text-destructive">
-                                            {['TABLES_UNAVAILABLE', 'AUTH_REQUIRED', 'ACCESS_DENIED', 'GENERATION_FAILED', 'INTERRUPTED'].includes(task.error)
-                                                ? t('Errors.' + task.error)
-                                                : task.error}
-                                        </p>
+                                    {isAiSetupError(task.error) ? (
+                                        <AiSetupNotice canManage={canManage} />
+                                    ) : (
+                                        task.error && (
+                                            <p className="text-xs text-destructive">
+                                                {['TABLES_UNAVAILABLE', 'AUTH_REQUIRED', 'ACCESS_DENIED', 'GENERATION_FAILED', 'INTERRUPTED'].includes(task.error)
+                                                    ? t('Errors.' + task.error)
+                                                    : task.error}
+                                            </p>
+                                        )
                                     )}
                                     {['ready', 'failed', 'saved'].includes(task.status) && (
                                         <Button asChild size="sm" variant="outline">

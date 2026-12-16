@@ -9,7 +9,7 @@ import { buildResultInsightsPrompt } from '@/lib/ai/prompts/tasks/result.insight
 import { defineWebAction } from '../../define-web-action';
 import { readWorkspace } from '../../policies';
 import { unknownOutputSchema } from '../../schemas';
-import { assertDesktopAnalysisConnection, type AiActionContext } from './shared';
+import { rethrowAiSetupError, assertDesktopAnalysisConnection, type AiActionContext } from './shared';
 
 const column = z.string().min(1);
 const measure = z.object({ column, aggregation: z.enum(['COUNT', 'SUM', 'AVG', 'MIN', 'MAX']) });
@@ -167,6 +167,7 @@ async function runResultInsightsAction(ctx: AiActionContext, payload: Record<str
             autoRunPolicy: 'confirm_required',
         };
     } catch (error) {
+        rethrowAiSetupError(error);
         if (error instanceof ActionError) throw error;
         console.error('[action/ai.resultInsights] failed:', error);
         return null;

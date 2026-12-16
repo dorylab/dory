@@ -2,6 +2,8 @@
 'use client';
 
 import { useGuestAi } from '@/components/guest-ai';
+import { aiErrorMessage } from '@/lib/ai/errors';
+import { useAiAvailability } from '@/lib/client/ai-availability';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { UIMessage } from 'ai';
 import { toast } from 'sonner';
@@ -35,7 +37,8 @@ type UseChatThreadParams = {
 export function useChatThread(params: UseChatThreadParams) {
     const { mode, sessionId, initialMessages, copilotEnvelope, onConversationActivity, onReloadSessionDetail } = params;
     const t = useTranslations('Chatbot');
-    const { confirm: confirmAi } = useGuestAi();
+    const { confirm: confirmAi, handleError } = useAiAvailability();
+    const { message: aiMessage } = useGuestAi();
 
     const [messages, setMessages] = useState<UIMessage[]>([]);
     const [input, setInput] = useState('');
@@ -78,7 +81,7 @@ export function useChatThread(params: UseChatThreadParams) {
             }
             const text = input.trim();
             if (!text) return;
-            if (isStreaming || !(await confirmAi())) return;
+            if (isStreaming || !(await confirmAi({ toast: true }))) return;
 
             const userMsg: UIMessage = {
                 id: `msg_${Math.random().toString(16).slice(2)}`,
@@ -147,16 +150,15 @@ export function useChatThread(params: UseChatThreadParams) {
             } catch (e: any) {
                 if (e?.name === 'AbortError') return;
 
-                console.error('[chat] send failed', e);
-                toast.error(e?.message || t('Errors.SendFailed'));
-
-                setMessages(prev => prev.slice(0, -1));
+                if (handleError(e, { toast: true })) setInput(current => current || text);
+                else toast.error(aiMessage(aiErrorMessage(e)) || t('Errors.SendFailed'));
+                setMessages(prev => (prev.at(-1)?.id === userMsg.id ? prev.slice(0, -1) : prev));
             } finally {
                 setIsStreaming(false);
                 abortRef.current = null;
             }
         },
-        [confirmAi, mode, sessionId, messages, input, isStreaming, copilotEnvelope, onConversationActivity, onReloadSessionDetail, t],
+        [confirmAi, handleError, aiMessage, mode, sessionId, messages, input, isStreaming, copilotEnvelope, onConversationActivity, onReloadSessionDetail, t],
     );
 
     const reloadSession = useCallback(async () => {
