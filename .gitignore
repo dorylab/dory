@@ -89,3 +89,6 @@ apps/web/data/
 /apps/web/public/resources/duckdb/
 
 /apps/web/.dory-native/
+
+# Assembled from docs/apps/guide during test and pack
+/packages/app-kit/docs/

@@ -1,10 +1,12 @@
 // node --import tsx scripts/acceptance/app-kit-desktop.mjs path/to/Dory.app [discover lancedb-studio]
+// Or pass --development after yarn workspace dory compile to exercise an unsigned local build.
 // A fresh application profile and generated projects. Never touch a user's installed Dory.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DuckDBInstance } from '@duckdb/node-api';
@@ -12,12 +14,14 @@ import { expect } from '@playwright/test';
 import { _electron } from 'playwright';
 import { setupProjects } from './app-kit-smoke.mjs';
 
-const bundle = await realpath(process.argv[2]);
-assert(!bundle.includes('/Applications/'));
-execFileSync('codesign', ['--verify', '--strict', '--deep', bundle]);
-const signature = spawnSync('codesign', ['-d', '--verbose=4', bundle], { encoding: 'utf8' });
-assert.match(signature.stderr, /^Authority=Developer ID Application:/m);
-assert.match(signature.stderr, /flags=.*\(runtime\)/);
+const bundle = process.argv[2] === '--development' ? undefined : await realpath(process.argv[2]);
+if (bundle) {
+    assert(!bundle.includes('/Applications/'));
+    execFileSync('codesign', ['--verify', '--strict', '--deep', bundle]);
+    const signature = spawnSync('codesign', ['-d', '--verbose=4', bundle], { encoding: 'utf8' });
+    assert.match(signature.stderr, /^Authority=Developer ID Application:/m);
+    assert.match(signature.stderr, /flags=.*\(runtime\)/);
+}
 
 const id = 'com.dory.test.appkit.' + randomUUID();
 const scheme = 'dory-kit-' + randomUUID();
@@ -29,13 +33,65 @@ await conn.run("CREATE TABLE events AS SELECT i AS id, (current_timestamp - i*in
 conn.closeSync();
 instance.closeSync();
 const before = await readFile(filename);
-let app, page, profile, child;
+let app, page, profile, child, web;
+
+// An isolated, unsigned host exercises the current checkout before a signed
+// release exists. Never connect a test project to an existing Dory database.
+async function developmentHost() {
+    const server = createServer();
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const port = String(server.address().port);
+    const origin = 'http://127.0.0.1:' + port;
+    server.close();
+    const secret = randomBytes(32).toString('base64url');
+    const cwd = path.resolve('apps/web');
+    const env = {
+        ...process.env,
+        DB_TYPE: 'pglite',
+        PGLITE_DB_PATH: path.join(base, 'pglite'),
+        DORY_DESKTOP_USER_DATA_PATH: path.join(base, 'runtime'),
+        DORY_ARTIFACTS_FILESYSTEM_DIR: path.join(base, 'artifacts'),
+        DORY_DEMO_RESOURCE_CACHE_DIR: path.join(base, 'demo'),
+        DORY_LOCAL_FILES_STORAGE_DIR: path.join(base, 'files'),
+        DORY_LOCAL_RUNTIME_SECRET: secret,
+        DORY_RUNTIME: 'desktop',
+        NEXT_PUBLIC_DORY_RUNTIME: 'desktop',
+        DS_SECRET_KEY: randomBytes(32).toString('base64'),
+        BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
+        BETTER_AUTH_URL: origin,
+        TRUSTED_ORIGINS: origin,
+        NEXT_TELEMETRY_DISABLED: '1',
+    };
+    execFileSync(process.execPath, ['--import', 'tsx', 'scripts/dev-bootstrap.ts'], { cwd, env });
+    web = spawn(process.execPath, [path.resolve('node_modules/next/dist/bin/next'), 'dev', '--hostname', '127.0.0.1', '--port', port], {
+        cwd,
+        env,
+        stdio: ['ignore', 'ignore', 'inherit'],
+    });
+    await expect
+        .poll(
+            async () =>
+                web.exitCode ??
+                fetch(origin).then(
+                    res => res.ok,
+                    () => false,
+                ),
+            { timeout: 90000 },
+        )
+        .toBe(true);
+    return { DORY_LOCAL_RUNTIME_SECRET: secret, ELECTRON_START_URL: origin };
+}
 
 async function start(cwd) {
+    // Intercept the macOS launcher in the isolated fixture. Pairing URLs are
+    // private and must never appear in CLI output.
+    const pairing = path.join(base, 'pairing-' + randomUUID());
+    await writeFile(path.join(base, 'open'), '#!/bin/sh\numask 077\nprintf %s "$1" > "$TEST_URL_FILE"\n', { mode: 0o700 });
     child = spawn('npm', ['run', 'dev', '--', '--desktop'], {
         cwd,
         detached: true,
-        env: { ...process.env, DORY_DEV_NO_OPEN: '1', DORY_DEV_SCHEME: scheme, NEXT_TELEMETRY_DISABLED: '1' },
+        env: { ...process.env, PATH: base + ':' + process.env.PATH, TEST_URL_FILE: pairing, DORY_DEV_NO_OPEN: '0', DORY_DEV_SCHEME: scheme, NEXT_TELEMETRY_DISABLED: '1' },
         stdio: ['ignore', 'pipe', 'pipe'],
     });
     let output = '';
@@ -43,9 +99,12 @@ async function start(cwd) {
     child.stderr.on('data', chunk => {
         if (!chunk.toString().includes('[PARSE_ERROR]')) console.warn(chunk.toString().slice(0, 300));
     });
-    const pattern = new RegExp(scheme + '://app-dev\\?session=[0-9a-f-]{36}');
-    await expect.poll(() => child.exitCode ?? pattern.test(output), { timeout: 100000 }).toBe(true);
-    const url = output.match(pattern)[0];
+    await expect.poll(async () => child.exitCode !== null || !!(await readFile(pairing, 'utf8').catch(() => '')), { timeout: 100000 }).toBe(true);
+    assert.equal(child.exitCode, null, 'The CLI exited before opening Dory.');
+    assert.doesNotMatch(output, /app-dev\?session=/);
+    const url = await readFile(pairing, 'utf8');
+    assert.equal(new URL(url).protocol, scheme + ':');
+    await rm(pairing);
     await app.evaluate(({ app }, value) => app.emit('open-url', { preventDefault() {} }, value), url);
     await page.getByTestId('dev-approve').waitFor();
     const project = await page.evaluate(async () => (await window.doryAppDev.list())[0]);
@@ -68,6 +127,9 @@ async function stop() {
     await page.getByTestId('dev-workspace').waitFor({ state: 'detached' });
     await done;
     child = undefined;
+    // The host rejects in-flight IPC when the active project route changes.
+    await page.waitForURL(url => url.pathname.endsWith('/apps') && url.searchParams.get('tab') === 'development');
+    await page.getByTestId('app-developer-guide').waitFor();
     assert.deepEqual(await page.evaluate(() => window.doryAppDev.list()), []);
 }
 const frameUrl = () => page.locator('[data-testid=dev-workspace] iframe').getAttribute('src');
@@ -105,14 +167,36 @@ async function testHot(frame, root) {
         await writeFile(css, style);
     }
 }
+async function testLocales(frame, root) {
+    const manifest = JSON.parse(await readFile(path.join(root, 'dory.manifest.json'), 'utf8'));
+    const view = manifest.workspace.views[0];
+    // Wait for the SDK handshake before replacing the active frame.
+    await expect(frame.locator('.dory-root h1')).toBeVisible({ timeout: 20000 });
+    for (const [locale, greeting] of [
+        ['zh', '你好，Dory'],
+        ['ja', 'こんにちは、Dory'],
+        ['es', 'Hola, Dory'],
+        ['en', 'Hello Dory'],
+    ]) {
+        await select('locale', locale.toUpperCase());
+        const title = locale === 'en' ? view.title : view.titleI18n[locale];
+        await expect(page.getByRole('link', { name: title, exact: true }).and(page.locator('a[data-sidebar="menu-button"]'))).toBeVisible();
+        // Locale changes replace the iframe. Re-resolve the active frame after navigation.
+        const current = page.frameLocator('[data-testid=dev-workspace] iframe');
+        await expect(current.locator('.dory-root[lang="' + locale + '"] h1')).toHaveText(view.id === 'home' ? greeting : title, { timeout: 20000 });
+        if (view.id !== 'home') await expect(frame.locator('td').first()).toBeVisible({ timeout: 15000 });
+    }
+    console.log('Desktop locale matrix passed', manifest.id);
+}
+
 async function select(id, option) {
     await page.getByTestId('dev-' + id).click();
     await page.getByRole('option', { name: option }).first().click();
 }
 try {
-    await setupProjects(base, ['event-explorer', 'local-notes'], false);
+    await setupProjects(base, ['event-explorer', 'local-notes', 'blank', 'blank-datasource'], false);
     app = await _electron.launch({
-        executablePath: path.join(bundle, 'Contents/MacOS/Dory'),
+        ...(bundle ? { executablePath: path.join(bundle, 'Contents/MacOS/Dory') } : { args: [path.resolve('apps/electron/dist-electron/main.js')] }),
         env: {
             HOME: process.env.HOME,
             TMPDIR: process.env.TMPDIR,
@@ -121,12 +205,13 @@ try {
             DORY_DISTRIBUTION: 'beta',
             DORY_ELECTRON_APP_ID: id,
             DORY_PROTOCOL_SCHEME: scheme,
+            ...(bundle ? {} : await developmentHost()),
         },
         timeout: 90000,
     });
     profile = await app.evaluate(({ app }) => app.getPath('userData'));
     assert.equal(path.basename(profile), id);
-    assert(await app.evaluate(({ app }) => app.isPackaged));
+    assert.equal(await app.evaluate(({ app }) => app.isPackaged), Boolean(bundle));
     page = await app.firstWindow({ timeout: 60000 });
     page.setDefaultTimeout(25000);
     page.on('pageerror', error => console.warn(error.message.slice(0, 160)));
@@ -166,7 +251,7 @@ try {
         { filename },
     );
 
-    console.log('Running signed Desktop with a new guest profile');
+    console.log('Running ' + (bundle ? 'signed' : 'development') + ' Desktop with a new guest profile');
     const events = path.join(base, 'event-explorer');
     const frame = await start(events);
     await expect(frame.locator('tbody tr')).toHaveCount(100, { timeout: 20000 });
@@ -174,6 +259,7 @@ try {
     await expect(page.getByText('data.query', { exact: true }).first()).toBeVisible();
     if (process.env.KIT_SCREENSHOT) await page.screenshot({ path: process.env.KIT_SCREENSHOT });
     await page.locator('button[data-testid=dev-inspector]').click();
+    await testLocales(frame, events);
     await testHot(frame, events);
     await frame.getByLabel('Search events').fill('timeout');
     await frame.getByLabel('Search events').press('Enter');
@@ -196,6 +282,7 @@ try {
     console.log('Single table switch and data separation passed');
     const notes = await start(path.join(base, 'local-notes'));
     await expect(notes.locator('tbody tr')).toHaveCount(50, { timeout: 15000 });
+    await testLocales(notes, path.join(base, 'local-notes'));
     const prev = await frameUrl();
     await page.getByTestId('dev-restart-driver').click();
     await expect.poll(frameUrl).not.toBe(prev);
@@ -207,6 +294,15 @@ try {
     await expect(notes.locator('tbody tr')).toHaveCount(50, { timeout: 15000 });
     await stop();
     console.log('CLI driver, restart and Explorer passed');
+    for (const name of ['blank', 'blank-datasource']) {
+        const project = path.join(base, name);
+        await testLocales(await start(project), project);
+        await stop();
+    }
+    const guide = page.getByTestId('app-developer-guide');
+    await expect(guide).toBeVisible({ timeout: 20000 });
+    await expect(guide.locator('button')).toHaveCount(3);
+    console.log('App Center developer guide passed');
     for (const project of process.argv.slice(3)) {
         const next = await start(await realpath(project));
         await expect(next.locator('body')).toContainText(/events|products/i, { timeout: 25000 });
@@ -252,7 +348,15 @@ try {
             process.kill(-child.pid, 'SIGTERM');
         } catch {}
     }
-    if (app) await app.close().catch(() => {});
+    if (app) {
+        await app.evaluate(({ app }, scheme) => app.removeAsDefaultProtocolClient(scheme), scheme).catch(() => {});
+        await app.close().catch(() => {});
+    }
+    if (web && web.exitCode === null) {
+        const closed = once(web, 'close', { signal: AbortSignal.timeout(20000) });
+        web.kill('SIGTERM');
+        await closed;
+    }
     if (profile && path.basename(profile) === id) await rm(profile, { recursive: true, force: true });
     await rm(base, { recursive: true, force: true });
 }

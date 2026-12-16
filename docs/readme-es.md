@@ -146,6 +146,10 @@ npx skills add https://github.com/dorylab/skills --skill dory
 
 Para usar la CLI de forma independiente, ejecutarla sin interfaz gráfica o conectarla a un despliegue web existente, consulta la [guía de MCP](./mcp.md) y la [documentación de la CLI](../packages/cli/README.md).
 
+## Crear aplicaciones de Dory
+
+[Desarrollo con un agente](./apps/guide/es/agent.md) · [Tu primera aplicación](./apps/guide/es/quickstart.md) · [SDK y guías](./apps/guide/es/index.md)
+
 ## ⚙️ Alojamiento propio y almacenamiento de datos
 
 Dory Desktop guarda en tu equipo los datos del espacio de trabajo, como las pestañas SQL y las consultas guardadas. En un despliegue propio con Docker Compose, estos datos se almacenan en la base de datos PostgreSQL del despliegue. El proveedor de modelos configurado para el espacio de trabajo o el despliegue procesa las solicitudes de IA.

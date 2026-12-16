@@ -31,3 +31,23 @@ test('table distinguishes pending, empty, failed and populated states', () => {
     assert.match(table, /&lt;script&gt;/);
     assert.ok(table.indexOf('blob') < table.indexOf('Name'));
 });
+
+test('the same locale controls developer messages, built-in copy and regional variants', async () => {
+    const { LocaleContext, appLocale } = await import('../dist/i18n.js');
+    const { useMessages, useAppLocale, Loading } = await import('../dist/index.js');
+    function Example() {
+        const { title } = useMessages({ en: { title: 'Time' }, zh: { title: '时间' }, ja: { title: '時刻' }, es: { title: 'Hora' } });
+        return useAppLocale() + ' ' + title;
+    }
+    for (const [tag, heading, loading, retry] of [
+        ['JA_jp', 'ja 時刻', '読み込み中', '再試行'],
+        ['zh-CN', 'zh 时间', '加载中', '重试'],
+        ['es-MX', 'es Hora', 'Cargando', 'Reintentar'],
+        ['fr', 'en Time', 'Loading', 'Try again'],
+    ]) {
+        const localize = (component, props) => render(LocaleContext.Provider, { value: appLocale(tag), children: createElement(component, props) });
+        assert.equal(localize(Example), heading);
+        assert.ok(localize(Loading).includes(loading));
+        assert.ok(localize(DataTable, { rows: [], error: Error('FORBIDDEN'), retry() {} }).includes(retry));
+    }
+});

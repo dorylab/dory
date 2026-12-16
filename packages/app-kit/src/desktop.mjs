@@ -4,17 +4,18 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { MAX_MESSAGE } from '@getdory/app-protocol';
 import { launchDriver } from './driver.mjs';
+import { issue, text } from './i18n.mjs';
 
 export async function socketDirectory() {
     const base = '/tmp/dory-app-' + process.getuid();
     await mkdir(base, { recursive: true, mode: 0o700 });
     const current = await lstat(base);
-    if (!current.isDirectory() || current.uid !== process.getuid() || (current.mode & 0o777) !== 0o700) throw Error('Unsafe Dory socket directory permissions.');
+    if (!current.isDirectory() || current.uid !== process.getuid() || (current.mode & 0o777) !== 0o700) throw issue('SOCKET_PERMISSIONS');
     return base;
 }
 
-export async function pair({ root, directory, scheme, snapshot, onStop, onBrowser }) {
-    if (!/^[a-z][a-z0-9-]*$/.test(scheme)) throw Error('Invalid Desktop scheme');
+export async function pair({ root, directory, scheme, snapshot, onStop, onBrowser, output }) {
+    if (!/^[a-z][a-z0-9-]*$/.test(scheme)) throw issue('INVALID_SCHEME');
     const session = randomUUID();
     const socketPath = (await socketDirectory()) + '/' + session + '.sock';
     const drivers = new Map();
@@ -45,7 +46,8 @@ export async function pair({ root, directory, scheme, snapshot, onStop, onBrowse
         if (type === 'stop') return onStop();
         if (type === 'accepted') {
             accepted = true;
-            console.log('Dory Desktop connected');
+            output?.log(output.t('connected'));
+            output?.emit('connected', { target: 'desktop' });
             return;
         }
         if (!accepted) return;
@@ -65,10 +67,11 @@ export async function pair({ root, directory, scheme, snapshot, onStop, onBrowse
             if (!driver) {
                 if (!['hello', 'open', 'test'].includes(method)) throw Error('SESSION_CLOSED');
                 if (drivers.size >= 8) throw Error('APP_BUSY');
-                console.log('Running project driver with your local OS permissions. Only use trusted projects.');
+                output?.log(output.t('driver'));
                 driver = launchDriver(root, manifest.driver, directory, () => {
                     drivers.delete(sessionId);
-                    send({ type: 'error', message: 'Driver exited. Restart the driver or save a change to retry.' });
+                    const message = output?.report(issue('DRIVER_EXITED'), undefined, true) ?? text('en', 'DRIVER_EXITED');
+                    send({ type: 'error', message });
                 });
                 drivers.set(sessionId, driver);
             }
@@ -97,7 +100,7 @@ export async function pair({ root, directory, scheme, snapshot, onStop, onBrowse
                     return socket.destroy();
                 }
                 buffer = buffer.slice(end + 1);
-                if (peer === socket) void receive(message).catch(error => console.error(error.message));
+                if (peer === socket) void receive(message).catch(error => output?.report(error, undefined, true));
                 else {
                     if (peer || message.type !== 'connect' || message.protocol !== 1 || message.session !== session) return socket.destroy();
                     peer = socket;

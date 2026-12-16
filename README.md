@@ -150,7 +150,7 @@ For the standalone CLI, headless mode, or a bridge to an existing web deployment
 
 Dory Desktop stores workspace data, including SQL tabs and saved queries, on your machine. A self-hosted Docker Compose deployment stores that data in its PostgreSQL database. AI requests go to the model provider configured for your workspace or deployment.
 
-Use the [Dory App Developer Kit](./docs/apps/developer-kit.md) to create a React app, preview samples in a browser and debug against one authorized table in Desktop.
+[Build with an agent](./docs/apps/guide/en/agent.md) or use the [Dory App Developer Kit](./docs/apps/guide/en/index.md) to create a React app, preview samples in a browser and debug against one authorized table in Desktop.
 
 To share reviewed data source apps across organizations, see [Enable server apps](./docs/apps/README.md#enable-server-apps). App Center is optional on Linux x64 and arm64. Platform administrators install apps and assign read-only database directories to individual organizations.
 

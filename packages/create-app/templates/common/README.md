@@ -1,21 +1,33 @@
-# Your Dory app
+# Your Dory App
 
-Use Node.js 24 or newer. Run `npm install` once if you skipped dependency installation.
+English · [简体中文](README.zh.md) · [日本語](README.ja.md) · [Español](README.es.md)
 
-1. Start `npm run dev` and open the development session in Dory Desktop on Apple Silicon. Use `npm run preview` for a browser with sample data only. Keep the terminal running and stop it with Ctrl+C.
-2. Change the heading in `src/App.tsx` and save. React refreshes the component while preserving compatible state. CSS refreshes in place. Changing the root, the driver or the manifest may require a reload or a new grant.
-3. Inspect calls, errors and permissions in the development toolbar. If Dory does not open, run `npm run doctor`. Use `npm run dev -- --desktop` to require Desktop, or `npm run dev -- --browser` for the browser.
-4. Edit `dory.manifest.json` to name your app and declare its views and minimum permissions. Change the local publisher and ID before submitting for review.
+Use Node.js 24+ and npm. If you skipped installation, run `npm install`. Initial dependency installation may need the network. After installation the documentation works offline.
 
-## Where the data comes from
+```sh
+npm run docs -- quickstart --locale en
+npm run preview -- --locale en
+```
 
-Check `type` in the manifest.
+Keep the terminal open. Change the English heading in `src/App.tsx` and save to see Fast Refresh. Switch languages in the browser toolbar. Stop the preview with Ctrl+C.
 
-- **Connection** apps use the selected Dory connection. Event Explorer starts with a sample events view. Try searching for `timeout`. The browser uses fixtures only. To try real data, use Desktop's authorization flow to select one connection, table and field mapping. The temporary view is read-only. Call `useViewQuery()` or the structured query APIs on `useDory()`.
-- **Data source** apps use the Node driver in `driver/index.ts`. The CLI runs it locally with your OS privileges. The starter reads `fixtures/notes.json`. Use `npm run dev -- --desktop --directory /absolute/path` for a different directory containing notes.json. Keep native dependencies inside `driver` and commit its lockfile, for example after `npm --prefix driver install <package>`. Your UI receives records via the SDK and never needs a filesystem path.
+## Develop with an Agent
 
-## Test and share
+> Read AGENTS.md and run this app with sample data. Add [your feature], verify it in the preview and package it locally. Report the preview URL, test results and package path.
 
-Run `npm test`, `npm run check`, then `npm run build`. Use `npm run package` to build unsigned review archives in `dist/` together with SHA-256 checksums and a catalog draft with placeholder URLs. Connection apps package Desktop and both Linux targets in one run. Data sources use the current target, with a generated GitHub Actions matrix to build macOS arm64 and Linux x64/arm64 separately. The packager uses the driver lockfile and disables dependency install scripts.
+The project guide works without an installed Skill. For API usage, run `npm run docs -- api.data --locale en`. For machine output, run `npm run --silent docs -- agent --locale en --json`.
 
-These files are for local verification and review. App Center requires official signing and approval. Keep keys, test data and your source tree out of the archives.
+## Connect to Dory
+
+On an Apple Silicon Mac, run `npm run dev -- --desktop` and approve the project in Dory Desktop. Inspect calls, errors and permissions in the development toolbar. Run `npm run doctor` if Dory does not open. Changing the manifest may require fresh approval.
+
+Check `type` in `dory.manifest.json`. Declare minimal permissions and check the actual grants. Never store credentials in the app.
+
+- **connection** adds a tool to an existing connection. In Event Explorer, search for `timeout` in the sample events. Browser preview uses fixtures. To test real data, separately authorize a connection, table and field mapping in Desktop. Query this temporary read-only view with `useViewQuery()`.
+- **datasource** runs `driver/index.ts` locally with your operating system permissions, including during browser preview. Review the code before running it. The starter reads `fixtures/notes.json`. Only use an explicitly approved directory with `npm run dev -- --desktop --directory /absolute/path`. Keep driver dependencies and their lockfile under `driver/`. Read records through the SDK.
+
+## Test and package
+
+Run `npm run typecheck`, `npm test`, `npm run check`, `npm run build` and `npm run package`. Inspect the unsigned review archives and checksums in `dist/`. Connection apps package Desktop and both Linux targets together. Data sources use the current platform, with a GitHub Actions matrix for macOS arm64 and Linux x64/arm64.
+
+Set a unique publisher and app ID before submission. App Center requires official review and signing.

@@ -146,6 +146,10 @@ npx skills add https://github.com/dorylab/skills --skill dory
 
 スタンドアロン CLI、ヘッドレス実行、既存の Web 環境へのブリッジ接続については、[MCP ガイド](./mcp.md)と [CLI ドキュメント](../packages/cli/README.md)を参照してください。
 
+## Dory アプリの開発
+
+[エージェントで開発](./apps/guide/ja/agent.md) · [初めてのアプリ](./apps/guide/ja/quickstart.md) · [SDK と開発ガイド](./apps/guide/ja/index.md)
+
 ## ⚙️ セルフホストとデータの保存先
 
 Dory Desktop は SQL タブや保存済みクエリなどのワークスペースデータを端末内に保存します。Docker Compose でセルフホストする場合、保存先はデプロイ先の PostgreSQL です。AI へのリクエストは、ワークスペースまたはデプロイ先で設定したモデルプロバイダーが処理します。

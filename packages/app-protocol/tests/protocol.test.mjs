@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { authorizeCall, canOpenView, commonFeatures, grantedDriverFeatures, manifestSchema } from '../dist/index.js';
+import { localizedViewTitle, authorizeCall, canOpenView, commonFeatures, grantedDriverFeatures, manifestSchema } from '../dist/index.js';
 
 const root = fileURLToPath(new URL('../../../tests/fixtures/apps/memory', import.meta.url));
 const read = (dir, name = 'dory.manifest.json') => JSON.parse(readFileSync(path.join(dir, name), 'utf8'));
@@ -96,3 +96,21 @@ for (const [dir, a, b] of packages)
         }
         assert.equal(ids[0].filter(id => ids[1].includes(id)).length, 0);
     });
+
+test('local page titles follow the requested language and never override built-ins', () => {
+    const fixture = structuredClone(base);
+    const page = fixture.workspace.views.find(view => 'path' in view);
+    assert.equal(localizedViewTitle(page, 'es'), page.title);
+    page.titleI18n = { zh: '数据集', ja: 'データセット' };
+    manifestSchema.parse(fixture);
+    assert.equal(localizedViewTitle(page, 'zh-CN'), '数据集');
+    assert.equal(localizedViewTitle(page, 'ja_JP'), 'データセット');
+    assert.equal(localizedViewTitle(page, 'es-ES'), page.title);
+    for (const bad of [{ it: 'Altro' }, { zh: '  ' }, { ja: 'x'.repeat(121) }, { es: 1 }]) {
+        page.titleI18n = bad;
+        assert.throws(() => manifestSchema.parse(fixture));
+    }
+    delete page.titleI18n;
+    fixture.workspace.views.push({ id: 'extra', builtin: 'dory.sql-console', titleI18n: { zh: '测试' } });
+    assert.throws(() => manifestSchema.parse(fixture));
+});

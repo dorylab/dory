@@ -9,7 +9,7 @@ Use one browser SDK for both kinds of app. The manifest describes what the app a
 | `type`             | `datasource` provides a driver, `connection` extends existing connections |
 | `version`          | Independent release number of the app, for example `0.3.2`                |
 
-Start with the [Dory App Developer Kit](developer-kit.md). The public packages for this release are `@getdory/app-sdk@0.4.0` and `@getdory/app-protocol@0.3.0`. Independent apps pin npm versions and integrity hashes in their lockfiles. Keep host source and credentials outside the app bundle.
+Start with the [Dory App Developer Kit](developer-kit.md). The public packages for this release are `@getdory/app-sdk@0.5.0` and `@getdory/app-protocol@0.4.0`. Independent apps pin npm versions and integrity hashes in their lockfiles. Keep host source and credentials outside the app bundle.
 
 ## Choose a type
 

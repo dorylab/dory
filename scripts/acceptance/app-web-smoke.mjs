@@ -286,6 +286,12 @@ async function exercise() {
             if (action === 'probe' && success) acknowledged = true;
         }
     });
+    await page.goto('/' + org.slug + '/apps?tab=development');
+    const guide = page.getByTestId('app-developer-guide');
+    await expect(guide).toBeVisible({ timeout: 30000 });
+    await expect(guide.locator('button')).toHaveCount(3);
+    await expect(guide.locator('a').first()).toHaveAttribute('href', 'https://getdory.dev/docs/apps');
+    await expect(page.getByText('Local projects', { exact: true })).toHaveCount(0);
     await page.goto('/' + org.slug + '/apps');
     async function install(release) {
         acknowledged = false;

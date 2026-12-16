@@ -1,5 +1,9 @@
 # @getdory/app-kit
 
+<!-- app-docs -->
+[English](https://getdory.dev/docs/apps/cli) · [简体中文](https://getdory.dev/zh/docs/apps/cli) · [日本語](https://getdory.dev/ja/docs/apps/cli) · [Español](https://getdory.dev/es/docs/apps/cli)
+<!-- /app-docs -->
+
 Develop a Dory App API v1 project with Node.js 24+ and npm. For integrated debugging use a Developer Kit enabled build of Dory Desktop on macOS Apple Silicon. Browser preview works without Dory.
 
 ```sh
@@ -26,7 +30,7 @@ Run these through the generated npm scripts.
 | `npm run build`                           | Builds a production UI and stages the driver if present. Use `-- --target web` for self-hosting.                                                            |
 | `npm run package`                         | Writes unsigned review archives, SHA-256 checksums and a catalog draft under `dist/`. Use `-- --output DIR` to change the destination.                      |
 
-During development press **r** to reload, **b** to open the browser preview, **d** for diagnostics, or **q** to stop. In automation, set `DORY_DEV_NO_OPEN=1` and use the printed URL. Keep temporary URLs private.
+During development press **r** to reload, **b** to open the browser preview, **d** for diagnostics, or **q** to stop. For browser automation, set `DORY_DEV_NO_OPEN=1` and use the printed loopback URL. Desktop pairing needs the OS launcher. For Desktop, `pairing` means the launch was requested and `connected` means the user approved it. Browser previews emit `ready` with `data.url`. Keep temporary URLs private.
 
 ## Data and permissions
 
@@ -39,3 +43,16 @@ Data source apps use `fixtures/` by default or `.tmp/fixtures/A/` when present. 
 Keep `dory.manifest.json` at the project root. Vite starters import assets from source, use `src/App.tsx` as a refresh boundary and mount their provider in `src/main.tsx`. For Next.js static exports place the Next config and package in `frontend/`, supply `build` and `typecheck` scripts, and export directory pages to `frontend/out/` using trailing slashes. Read `DORY_APP_BASE_PATH` in the Next config for Web packaging. After an edit the CLI runs the static build and reloads the page on success.
 
 Connection apps can package Desktop and Web/Docker artifacts in one run. Package data source apps on each target OS and architecture with matching dependencies. Publishing requires review and the official signing process.
+
+## Languages and automation
+
+Use `--locale en|zh|ja|es`, `DORY_APP_LOCALE` or the system language. Explicit flags take priority. The browser preview also lets you switch languages.
+
+```sh
+npm run --silent docs -- api.data --locale ja --json
+npm run --silent docs -- --search aggregate --locale es
+npm run --silent check -- --json
+npm run --silent preview -- --locale zh --json
+```
+
+`dory-app docs` works from any directory without a network connection. Read one JSON result for a finite command and one event per line for dev and preview. Inspect `schemaVersion`, `command`, `event`, `data` and `error.code`. Keep browser preview URLs local. Read the project's AGENTS.md before changing permissions or running a driver.

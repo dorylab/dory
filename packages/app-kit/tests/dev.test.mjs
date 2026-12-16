@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { lstat, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -153,10 +153,13 @@ test(
         await writeFile(entry, "document.title = 'ok';");
         await writeFile(join(root, 'dory.manifest.json'), JSON.stringify(manifest));
         const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
-        const processHandle = spawn(process.execPath, [cli, 'dev', '--desktop'], {
+        // Intercept the macOS opener without exposing a session ID on stdout.
+        const pairing = join(root, 'pairing');
+        await writeFile(join(root, 'open'), '#!/bin/sh\numask 077\nprintf %s "$1" > "$TEST_URL_FILE"\n', { mode: 0o700 });
+        const processHandle = spawn(process.execPath, [cli, 'dev', '--desktop', '--json', '--locale', 'ja'], {
             cwd: root,
             stdio: ['ignore', 'pipe', 'pipe'],
-            env: { ...process.env, DORY_DEV_NO_OPEN: '1' },
+            env: { ...process.env, PATH: root + ':' + process.env.PATH, TEST_URL_FILE: pairing, DORY_DEV_NO_OPEN: '0' },
         });
         const stopped = once(processHandle, 'exit');
         t.after(async () => {
@@ -168,9 +171,13 @@ test(
         processHandle.stderr.on('data', data => (stderr += data));
         processHandle.on('exit', () => ready.reject(Error(stderr)));
         createInterface({ input: processHandle.stdout }).on('line', line => {
-            if (line.startsWith('Dory dev ready ')) ready.resolve(new URL(line.split(' ').at(-1)).searchParams.get('session'));
+            assert.doesNotMatch(line, /session=|app-dev\?/);
+            const event = JSON.parse(line);
+            assert.equal(event.data.locale, 'ja');
+            if (event.event === 'pairing') ready.resolve(event.data.target);
         });
-        const session = await ready.promise;
+        assert.equal(await ready.promise, 'desktop');
+        const session = new URL(await readFile(pairing, 'utf8')).searchParams.get('session');
         const client = createConnection(join(await socketDirectory(), session + '.sock'));
         const reader = createInterface({ input: client })[Symbol.asyncIterator]();
         const send = message => client.write(JSON.stringify(message) + '\n');

@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useMutation } from '@tanstack/react-query';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { useTheme } from 'next-themes';
 import { Group, Panel, Separator } from 'react-resizable-panels';
 import { AlertCircle, ChevronDown, CodeXml, Database, ExternalLink, FlaskConical, Moon, PanelBottom, RefreshCw, RotateCw, Square, Sun } from 'lucide-react';
@@ -50,8 +50,7 @@ function Preview({ organization, id, viewId, project, dev }: Props & { project: 
     const { manifest } = project;
     const t = useTranslations('AppDevelopment');
     const label = useAppError();
-    const hostLocale = useLocale();
-    const [locale, setLocale] = useState(hostLocale);
+    const { locale, setLocale } = dev;
     const { resolvedTheme, setTheme } = useTheme();
     const [settings, setSettings] = useState(false);
     const [tab, setTab] = useState<InspectorTab | null>(null);

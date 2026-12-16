@@ -35,7 +35,15 @@ export const featureSet = z.strictObject({
     capabilities: z.array(capability).refine(unique),
     methods: z.array(key).max(64).refine(unique),
 });
-const localView = z.strictObject({ id: key, title, path: pagePath, icon: z.literal('search').optional() });
+const localizedTitles = z.strictObject({ zh: title.optional(), ja: title.optional(), es: title.optional() });
+const localView = z.strictObject({ id: key, title, titleI18n: localizedTitles.optional(), path: pagePath, icon: z.literal('search').optional() });
+
+export function localizedViewTitle(view: Pick<z.infer<typeof localView>, 'title' | 'titleI18n'>, locale: string): string {
+    const [language] = locale.toLowerCase().split(/[-_]/);
+    if (language === 'zh' || language === 'ja' || language === 'es') return view.titleI18n?.[language] ?? view.title;
+    return view.title;
+}
+
 const builtinView = z.strictObject({ id: key, builtin });
 const driver = featureSet.extend({
     id: key,
@@ -327,9 +335,7 @@ export type DevProject = {
     live?: DevLive;
     reader: boolean;
 };
-export type DevEvent =
-    | { type: 'changed' | 'reload' | 'stopped' | 'error'; id: string }
-    | { type: 'hot'; id: string; update: Record<string, unknown>; revision: number };
+export type DevEvent = { type: 'changed' | 'reload' | 'stopped' | 'error'; id: string } | { type: 'hot'; id: string; update: Record<string, unknown>; revision: number };
 export interface DesktopDevBridge extends Pick<AppsClient, 'getState' | 'setState' | 'call' | 'connectionCall' | 'cancel' | 'close'> {
     list(): Promise<DevProject[]>;
     approve(id: string, revision: number, live?: DevLive): Promise<void>;

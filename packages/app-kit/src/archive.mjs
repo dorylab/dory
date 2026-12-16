@@ -4,12 +4,13 @@ import { lstat, readdir } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { create } from 'tar';
+import { issue } from './i18n.mjs';
 
 const MiB = 1024 * 1024;
 
 // Match the App Center's static PNG requirements before a third party sends a package for review.
 export function validateIcon(data) {
-    const error = Error('assets/icon.png must be a static PNG no larger than 256 × 256 and 32 KiB.');
+    const error = issue('INVALID_ICON');
     if (data.length < 33 || data.length > 32768 || data.toString('hex', 0, 16) !== '89504e470d0a1a0a0000000d49484452') throw error;
     for (const dimension of [data.readUInt32BE(16), data.readUInt32BE(20)]) if (!dimension || dimension > 256) throw error;
     let pixels = false;
@@ -36,7 +37,7 @@ async function digest(file, name) {
         hash.update(bytes);
         if (name && /\.(?:m?[jt]s|cjs|html|css|json|txt)$/i.test(name)) {
             const text = tail + bytes.toString('utf8');
-            if (/-----BEGIN [\w ]*PRIVATE KEY-----|@vite\/client|dory-refresh\.js|__doryRefresh\./.test(text)) throw Error('Private key or development runtime in ' + name);
+            if (/-----BEGIN [\w ]*PRIVATE KEY-----|@vite\/client|dory-refresh\.js|__doryRefresh\./.test(text)) throw issue('SENSITIVE_CONTENT', name);
             tail = text.slice(-128);
         }
     }
@@ -62,22 +63,22 @@ export async function archive(root, file) {
             !['frontend', 'driver', 'assets', 'dory.manifest.json'].includes(parts[0]) ||
             /\.(?:pem|pfx|p12|key)$/i.test(name)
         ) {
-            throw Error('Invalid or sensitive archive entry: ' + name);
+            throw issue('INVALID_ENTRY', name);
         }
         seen.add(normalized);
-        if (seen.size > 25000) throw Error('Package exceeds 25,000 entries.');
+        if (seen.size > 25000) throw issue('ENTRY_COUNT');
         const source = join(root, name);
         const info = await lstat(source);
         if (!info.isDirectory()) {
-            if (!info.isFile() || info.nlink !== 1) throw Error('Unexpected link or non-regular file: ' + name);
+            if (!info.isFile() || info.nlink !== 1) throw issue('UNSAFE_LINK', name);
             total += info.size;
-            if (info.size > 384 * MiB || total > 640 * MiB) throw Error('App Center expanded size limit exceeded at ' + name);
+            if (info.size > 384 * MiB || total > 640 * MiB) throw issue('EXPANDED_SIZE', name);
             hash.update(JSON.stringify([name, await digest(source, name)]) + '\n');
         }
         entries.push(name);
     }
     await create({ file, cwd: root, gzip: true, portable: true, noMtime: true, strict: true, noDirRecurse: true }, entries);
     const { size } = await lstat(file);
-    if (size > 256 * MiB) throw Error('Compressed package exceeds 256 MiB.');
+    if (size > 256 * MiB) throw issue('ARCHIVE_SIZE');
     return { size, sha256: await digest(file), contentSha256: hash.digest('hex') };
 }

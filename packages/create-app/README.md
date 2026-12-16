@@ -1,5 +1,9 @@
 # Create a Dory app
 
+<!-- app-docs -->
+[English](https://getdory.dev/docs/apps/quickstart) · [简体中文](https://getdory.dev/zh/docs/apps/quickstart) · [日本語](https://getdory.dev/ja/docs/apps/quickstart) · [Español](https://getdory.dev/es/docs/apps/quickstart)
+<!-- /app-docs -->
+
 Use Node.js 24 or newer and npm. A Dory source checkout is unnecessary.
 
 ```sh
@@ -18,3 +22,5 @@ Choose **Run in Dory** in Dory Desktop on Apple Silicon, or use `npm run preview
 | `blank-datasource` | Data source | Show the connection name with the notes driver  |
 
 Omit `--template` for the interactive picker. `--yes` uses defaults and `--no-install` skips npm install. The destination must be a new directory. Follow the generated README for debugging, driver dependencies and creating unsigned artifacts for review.
+
+Use `--locale en|zh|ja|es` and `--yes --json` to scaffold from an agent. See the generated AGENTS.md or install `npx skills add dorylab/skills --skill dory-app-dev` after publication. For a pre-release kit run `node /path/to/kit/create.mjs` with the same project name and options. The portable kit includes Dory packages and docs. Other npm dependencies may require network access.

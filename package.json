@@ -11,6 +11,7 @@
     },
     "packageManager": "yarn@4.14.1",
     "scripts": {
+        "apps:docs": "node scripts/sync-app-docs.mjs",
         "dev": "yarn workspace web run dev",
         "build": "yarn workspace web run build",
         "build:bootstrap": "yarn workspace web run build:bootstrap",

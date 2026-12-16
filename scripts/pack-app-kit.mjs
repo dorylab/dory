@@ -4,11 +4,13 @@ import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { list } from 'tar';
+import { syncDocs } from './sync-app-docs.mjs';
 
 const run = promisify(execFile);
 const root = path.resolve(import.meta.dirname, '..');
 
 export async function packKit(directory) {
+    syncDocs({ portable: directory, check: true });
     const index = [];
     for (const name of ['app-protocol', 'app-sdk', 'app-ui', 'app-kit', 'create-app']) {
         const cwd = path.join(root, 'packages', name);
@@ -32,6 +34,11 @@ export async function packKit(directory) {
         path.join(directory, 'README.txt'),
         [
             'Dory App Developer Kit · npm release candidate',
+            'English · docs/en/quickstart.md · Local skill in skills/dory-app-dev',
+            '简体中文 · docs/zh/quickstart.md · 首次安装第三方依赖可能需要联网。',
+            '日本語 · docs/ja/quickstart.md · 外部依存関係の初回導入には通信が必要な場合があります。',
+            'Español · docs/es/quickstart.md · La instalación inicial puede requerir conexión.',
+            '',
             'Use Node.js 24+ and npm. Internet access is needed for third-party dependencies.',
             'From a directory outside any existing project, run',
             '',

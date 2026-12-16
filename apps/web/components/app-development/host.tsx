@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocale } from 'next-intl';
 import { useParams, useRouter } from 'next/navigation';
 import { canOpenView, type AppSession, type DesktopDevBridge, type DevProject } from '@getdory/app-protocol';
 import { isDesktopRuntime } from '@dory/shared/runtime';
@@ -18,6 +19,8 @@ declare global {
 
 type SessionState = { scope: string; session?: AppSession; error?: unknown };
 type Development = {
+    locale: string;
+    setLocale: (locale: string) => void;
     bridge: DesktopDevBridge;
     projects: DevProject[];
     active?: DevProject;
@@ -35,6 +38,8 @@ export function DevelopmentHost({ children }: { children: ReactNode }) {
         setBridge(isDesktopRuntime() ? (window.doryAppDev ?? null) : null);
     }, []);
     const { organization, devId, devViewId } = useParams<{ organization: string; devId?: string; devViewId?: string }>();
+    const hostLocale = useLocale();
+    const [language, chooseLanguage] = useState<{ devId?: string; locale: string }>();
     const router = useRouter();
     const access = useCurrentOrganizationAccess();
     const permissions = access.data?.permissions;
@@ -129,6 +134,8 @@ export function DevelopmentHost({ children }: { children: ReactNode }) {
             : bridge && user
               ? {
                     bridge,
+                    locale: language && language.devId === devId ? language.locale : hostLocale,
+                    setLocale: locale => chooseLanguage({ devId, locale }),
                     projects: list,
                     active,
                     session: current?.session,

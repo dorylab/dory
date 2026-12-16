@@ -43,16 +43,19 @@ test('sample queries honor grants, time windows, keywords, dynamic field paths a
 test('browser preview requires the session and exact origin for every SDK call and isolates its state', async t => {
     let current = manifest;
     const snapshot = () => ({ manifest: current, assets: { '/index.html': Buffer.from('safe').toString('base64') } });
-    const preview = await createPreview({ root: process.cwd(), snapshot });
+    const preview = await createPreview({ root: process.cwd(), snapshot, locale: 'zh' });
     t.after(() => preview.close());
     const { origin, pathname } = new URL(preview.url);
-    const token = pathname.split('/').pop();
+    const body = await (await fetch(preview.url)).text();
+    const token = body.match(/<meta name="dory-session" content="([^"]+)">/)[1];
+    assert.ok(!pathname.includes(token));
+    assert.match(body, /<html lang="zh">/);
     assert.ok(origin.startsWith('http://127.0.0.1:'));
-    const request = (method, params = {}, headers = {}) =>
+    const request = (method, params = {}, headers = {}, locale) =>
         fetch(origin + '/_kit/call', {
             method: 'POST',
             headers: { origin, 'x-dory-session': token, ...headers },
-            body: JSON.stringify({ viewId: 'events', method, params }),
+            body: JSON.stringify({ viewId: 'events', method, params, locale }),
         });
     const call = async (...input) => (await request(...input)).json();
     assert.equal((await fetch(origin + '/.env')).status, 404);
@@ -65,6 +68,10 @@ test('browser preview requires the session and exact origin for every SDK call a
     const { result: context } = await call('getContext');
     assert.equal(context.connectionId, 'sample');
     assert.deepEqual(context.capabilities, permissions);
+    assert.equal(context.locale, 'zh');
+    assert.equal((await call('getContext', {}, {}, 'ja')).result.locale, 'ja');
+    assert.equal((await call('getContext', {}, {}, '__proto__')).result.locale, 'zh');
+    assert.equal((await call('getContext')).result.locale, 'zh');
     await call('saveViewState', { state: { keyword: 'one' } });
     assert.deepEqual((await call('getViewState')).result, { keyword: 'one' });
     current = { ...manifest, id: 'local.other' };

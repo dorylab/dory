@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation } from '@tanstack/react-query';
-import { FlaskConical, Square, Terminal } from 'lucide-react';
+import { FlaskConical, Square } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
@@ -31,15 +31,7 @@ export function DevelopmentProjects() {
     return (
         <div className="space-y-3">
             <h2 className="font-medium">{t('localProjects')}</h2>
-            {!active.length && (
-                <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed p-10 text-center">
-                    <Terminal className="size-6 text-muted-foreground" />
-                    <p className="max-w-lg text-sm text-muted-foreground">{t('start')}</p>
-                    <pre className="max-w-full overflow-auto rounded-md bg-muted px-4 py-3 text-left text-xs leading-relaxed">
-                        <code>{'npx @getdory/create-app@latest my-first-app --template event-explorer --yes\ncd my-first-app\nnpm run dev'}</code>
-                    </pre>
-                </div>
-            )}
+            {!active.length && <p className="text-sm text-muted-foreground">{t('start')}</p>}
             {stop.error && (
                 <p role="alert" className="text-sm text-destructive">
                     {label(stop.error)}

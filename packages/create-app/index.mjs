@@ -6,26 +6,47 @@ import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import { language, systemLanguage, text, viewTitle } from './i18n.mjs';
+
 const templates = fileURLToPath(new URL('./templates/', import.meta.url));
 const choices = ['event-explorer', 'local-notes', 'blank', 'blank-datasource'];
-const help = `npx @getdory/create-app@latest <name> [--template ${choices.join('|')}] [--yes] [--no-install]`;
+const machine = process.argv.slice(2).includes('--json');
+let locale = systemLanguage();
+const t = key => text(locale, key);
+function help() {
+    return [t('usage'), 'npx @getdory/create-app@latest <name> [--template ' + choices.join('|') + '] [--yes] [--no-install] [--locale en|zh|ja|es] [--json]', t('options')].join(
+        '\n',
+    );
+}
+
+const log = (...args) => {
+    if (!machine) console.log(...args);
+};
+
+function result(data, error) {
+    if (machine) console.log(JSON.stringify({ schemaVersion: 1, command: 'create', event: error ? 'error' : 'result', data: { locale, ...data }, error }));
+}
+
+function fail(code, cause) {
+    throw Object.assign(new Error(t(code), { cause }), { code });
+}
 
 async function prompt(values, directory) {
-    const tty = process.stdin.isTTY && process.stdout.isTTY && !values.yes;
+    const tty = process.stdin.isTTY && process.stdout.isTTY && !values.yes && !machine;
     let template = values.template;
     if (tty) {
         const io = createInterface({ input: process.stdin, output: process.stdout });
         try {
-            directory ||= (await io.question('Project name (my-first-app) ')).trim();
+            directory ||= (await io.question(t('name') + ' (my-first-app) ')).trim();
             if (!template) {
-                console.log('  1. Connection App    Add a tool to an existing connection');
-                console.log('  2. Data Source App   Supply a driver and workspace');
-                const datasource = (await io.question('App type [1] ')).trim() === '2';
-                console.log('  1. ' + (datasource ? 'Local Notes' : 'Event Explorer') + '\n  2. Blank App');
-                const blank = (await io.question('Starter [1] ')).trim() === '2';
+                console.log('  1. ' + t('connection'));
+                console.log('  2. ' + t('datasource'));
+                const datasource = (await io.question(t('type') + ' [1] ')).trim() === '2';
+                console.log('  1. ' + t(datasource ? 'notes' : 'events') + '\n  2. ' + t('blank'));
+                const blank = (await io.question(t('starter') + ' [1] ')).trim() === '2';
                 template = datasource ? (blank ? 'blank-datasource' : 'local-notes') : blank ? 'blank' : 'event-explorer';
             }
-            if (!values['no-install']) values['no-install'] = /^n(o)?$/i.test((await io.question('Install dependencies? [Y/n] ')).trim());
+            if (!values['no-install']) values['no-install'] = /^(n(o)?|否|不|いいえ)$/i.test((await io.question(t('install') + ' [Y/n] ')).trim());
         } finally {
             io.close();
         }
@@ -68,7 +89,7 @@ function manifest(slug, template, datasource) {
         workspace: {
             mode: 'composed',
             defaultView: id,
-            views: [{ id, title: id === 'notes' ? 'Notes' : name, path: '/' }, ...(datasource ? [{ id: 'explorer', builtin: 'dory.explorer' }] : [])],
+            views: [{ id, ...viewTitle(id), path: '/' }, ...(datasource ? [{ id: 'explorer', builtin: 'dory.explorer' }] : [])],
         },
     };
 }
@@ -87,17 +108,19 @@ function pkg(name) {
             build: 'dory-app build',
             package: 'dory-app package',
             doctor: 'dory-app doctor',
+            docs: 'dory-app docs',
+            typecheck: 'tsc --noEmit',
             test: 'node --test tests/*.test.ts',
         },
         dependencies: {
-            '@getdory/app-sdk': '0.4.0',
-            '@getdory/app-protocol': '0.3.0',
-            '@getdory/app-ui': '0.1.0',
+            '@getdory/app-sdk': '0.5.0',
+            '@getdory/app-protocol': '0.4.0',
+            '@getdory/app-ui': '0.2.0',
             react: '19.3.1',
             'react-dom': '19.3.1',
         },
         devDependencies: {
-            '@getdory/app-kit': '0.1.0',
+            '@getdory/app-kit': '0.2.0',
             '@types/node': '^24',
             '@types/react': '19.3.3',
             '@types/react-dom': '19.3.0',
@@ -109,24 +132,33 @@ function pkg(name) {
 }
 
 async function create() {
-    const { values, positionals } = parseArgs({
-        options: {
-            template: { type: 'string', short: 't' },
-            yes: { type: 'boolean', short: 'y' },
-            'no-install': { type: 'boolean' },
-            help: { type: 'boolean', short: 'h' },
-        },
-        allowPositionals: true,
-    });
-    if (values.help) return console.log(help);
-    if (positionals.length > 1) throw new Error(help);
-    console.log('Dory App Developer Kit\n');
+    const options = {
+        template: { type: 'string', short: 't' },
+        locale: { type: 'string' },
+        json: { type: 'boolean' },
+        yes: { type: 'boolean', short: 'y' },
+        'no-install': { type: 'boolean' },
+        help: { type: 'boolean', short: 'h' },
+    };
+    const { values, positionals } = parseArgs({ options, allowPositionals: true, strict: false });
+    if (typeof values.locale === 'string') {
+        const selected = language(values.locale);
+        if (!selected) fail('INVALID_LOCALE');
+        locale = selected;
+    }
+    if (Object.entries(values).some(([key, value]) => typeof value !== options[key]?.type)) fail('INVALID_ARGUMENTS');
+    if (values.help) {
+        log(help());
+        return result({ help: help() });
+    }
+    if (positionals.length > 1) fail('INVALID_ARGUMENTS');
+    log('Dory App Developer Kit\n');
     const { directory, template } = await prompt(values, positionals[0]);
-    if (!choices.includes(template)) throw new Error('Unknown template. ' + help);
+    if (!choices.includes(template)) fail('INVALID_TEMPLATE');
     const root = resolve(directory);
     const slug = basename(root).toLowerCase();
     if (!/^[a-z][a-z0-9-]{0,69}$/.test(slug) || slug.endsWith('-') || slug.includes('--')) {
-        throw new Error('Use a directory name of up to 70 letters, numbers and single hyphens, starting with a letter.');
+        fail('INVALID_NAME');
     }
     const datasource = template === 'local-notes' || template === 'blank-datasource';
     // Exclusive creation keeps existing projects and symlinks untouched.
@@ -154,15 +186,36 @@ async function create() {
             })),
         );
     }
-    console.log('✓ Created ' + template + ' in ' + root);
-    if (!values['no-install']) {
-        execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund'], { cwd: root, stdio: 'inherit' });
+    log('✓ ' + t('created') + ' · ' + template + ' · ' + root);
+    const installed = !values['no-install'];
+    if (installed) {
+        try {
+            execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund'], { cwd: root, stdio: machine ? 'ignore' : 'inherit' });
+        } catch (error) {
+            fail('INSTALL_FAILED', error);
+        }
     }
     const next = relative(process.cwd(), root) || '.';
-    console.log('\nNext steps\n  cd ' + JSON.stringify(next) + (values['no-install'] ? '\n  npm install' : '') + '\n  npm run dev\n');
+    const steps = [...(installed ? [] : ['npm install']), 'npm run dev -- --locale ' + locale];
+    log('\n' + t('next') + '\n  cd ' + JSON.stringify(next) + '\n  ' + steps.join('\n  ') + '\n');
+    result({ root, template, installed, steps });
 }
 
 create().catch(error => {
-    console.error(error.code === 'EEXIST' ? 'That directory already exists. Choose a new directory.' : error.message);
+    const code =
+        error.code === 'EEXIST'
+            ? 'DIRECTORY_EXISTS'
+            : error.code?.startsWith('ERR_PARSE_ARGS')
+              ? 'INVALID_ARGUMENTS'
+              : ['INVALID_LOCALE', 'INVALID_TEMPLATE', 'INVALID_ARGUMENTS', 'INVALID_NAME', 'INSTALL_FAILED'].includes(error.code)
+                ? error.code
+                : 'CREATE_FAILED';
+    const message = t(code);
+    if (machine) result({}, { code, message });
+    else {
+        console.error(message);
+        if (code === 'INVALID_ARGUMENTS' || code === 'INVALID_TEMPLATE') console.error(help());
+        if (code === 'CREATE_FAILED') console.error(error.message);
+    }
     process.exitCode = 1;
 });

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { build as bundle } from 'esbuild';
 import { build, transformWithOxc } from 'vite';
+import { issue } from './i18n.mjs';
 
 let runtime;
 async function preamble() {
@@ -31,10 +32,10 @@ async function nextAssets(root, signal) {
         maxBuffer: 4 * 1024 * 1024,
     });
     const dir = join(root, 'frontend/out');
-    if ((await realpath(dir)) !== dir) throw Error('Expected frontend/out to be a project directory.');
+    if ((await realpath(dir)) !== dir) throw issue('INVALID_EXPORT');
     const assets = {};
     for (const file of await readdir(dir, { recursive: true, withFileTypes: true })) {
-        if (file.isSymbolicLink()) throw Error('Symlink in static export');
+        if (file.isSymbolicLink()) throw issue('LINK_IN_EXPORT');
         if (!file.isFile()) continue;
         const path = join(file.parentPath, file.name);
         const key = relative(dir, path).split(sep);
