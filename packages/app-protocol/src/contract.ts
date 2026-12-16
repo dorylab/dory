@@ -25,7 +25,8 @@ export type BackendSchema = {
     required?: string[];
     additionalProperties?: false | BackendSchema;
 };
-export type BackendContract = Record<string, { input: BackendSchema; output: BackendSchema; progress: BackendSchema; chunk?: BackendSchema }>;
+export type BackendContract = { contractVersion: 1; methods: Record<string, { input: BackendSchema; output: BackendSchema; progress: BackendSchema; chunk?: BackendSchema }> };
+export type PortableContract = BackendContract;
 
 const scalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 const size = z.int().nonnegative();
@@ -64,14 +65,14 @@ const procedure = z.strictObject({
     chunk: jsonSchema.optional(),
     progress: jsonSchema.default({ type: 'number', minimum: 0, maximum: 1 }),
 });
-const contract = z.record(prop, procedure);
+const contract = z.strictObject({ contractVersion: z.literal(1), methods: z.record(prop, procedure) });
 
 // Restrict recursion before parsing any untrusted JSON contract. In particular,
 // no remote references, regex evaluation, code generation or custom validators.
 function plain(value: unknown, depth = 0): boolean {
     if (depth > 64) return false;
     if (value === null || typeof value === 'boolean' || typeof value === 'string') return true;
-    if (typeof value === 'number') return Number.isFinite(value);
+    if (typeof value === 'number') return Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value));
     if (typeof value !== 'object') return false;
     if (Array.isArray(value)) return value.every(entry => plain(entry, depth + 1));
     const proto = Object.getPrototypeOf(value);
@@ -81,7 +82,11 @@ function plain(value: unknown, depth = 0): boolean {
 export function parseBackendContract(backend: BackendManifest, raw: unknown): BackendContract {
     if (!plain(raw) || new TextEncoder().encode(JSON.stringify(raw)).length > 1024 * 1024) throw Error('INVALID_BACKEND_CONTRACT');
     const result = contract.safeParse(raw);
-    if (!result.success || Object.keys(result.data).length !== Object.keys(backend.methods).length || !Object.keys(backend.methods).every(name => Object.hasOwn(result.data, name)))
+    if (
+        !result.success ||
+        Object.keys(result.data.methods).length !== Object.keys(backend.methods).length ||
+        !Object.keys(backend.methods).every(name => Object.hasOwn(result.data.methods, name))
+    )
         throw Error('INVALID_BACKEND_CONTRACT');
     return result.data;
 }

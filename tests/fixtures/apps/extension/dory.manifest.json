@@ -1,5 +1,5 @@
 {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "id": "test.inspector",
     "name": "Inspector",
     "publisher": "dory",

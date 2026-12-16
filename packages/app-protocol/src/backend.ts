@@ -32,10 +32,11 @@ const backendMethod = z.strictObject({
     driverMethods: names.optional(),
     services: names.optional(),
 });
-export const backendManifestSchema = z
+export const catalogBackendSchema = z
     .strictObject({
-        runtime: z.literal('javascript'),
-        entry: z.literal('backend/index.js'),
+        runtime: name,
+        abiVersion: z.int().positive(),
+        entry: z.string().regex(/^backend\/[\w-]+\.[\w-]+$/),
         contract: z.literal('backend/contract.json'),
         methods: z.record(name, backendMethod).refine(bounded),
         services: z
@@ -55,6 +56,17 @@ export const backendManifestSchema = z
             }),
         'Invalid service binding',
     );
+// A future catalog can advertise an unsupported ABI without making the
+// other listings unreadable. Executable manifests are always closed.
+export const javascriptArtifact = { runtime: 'javascript', abiVersion: 1, entry: 'backend/index.js', contract: 'backend/contract.json' } as const;
+export function supportsBackend(backend?: z.infer<typeof catalogBackendSchema>) {
+    return !backend || (backend.runtime === javascriptArtifact.runtime && backend.abiVersion === javascriptArtifact.abiVersion && backend.entry === javascriptArtifact.entry);
+}
+export const backendManifestSchema = catalogBackendSchema.safeExtend({
+    runtime: z.literal(javascriptArtifact.runtime),
+    abiVersion: z.literal(javascriptArtifact.abiVersion),
+    entry: z.literal(javascriptArtifact.entry),
+});
 export type BackendManifest = z.infer<typeof backendManifestSchema>;
 export type BackendMethod = z.infer<typeof backendMethod>;
 export const backendCallSchema = z.strictObject({
@@ -69,7 +81,7 @@ export type BackendEvent = { type: 'progress' | 'chunk'; seq: number; value: unk
 export type BackendAvailability = { methods: string[]; services: Record<string, boolean> };
 
 type Declaration = {
-    backend?: BackendManifest;
+    backend?: Pick<BackendManifest, 'methods'>;
     type: 'connection' | 'datasource';
     permissions?: string[];
     methods?: string[];

@@ -1,13 +1,17 @@
 import type { z } from 'zod';
-import type { AppAggregate, AppBuckets, AppPage, AppQuery, AppTop, AppType, Column, ConnectionAppView, ScanPage, TableRef, scanParams } from '@getdory/app-protocol';
+import type { AppAggregate, AppBuckets, AppPage, AppQuery, AppTop, AppType, Column, ConnectionAppView, ScanPage, TableRef, ScanInput } from '@getdory/app-protocol/core';
 import type { Contract, Procedure } from './contract.js';
 
 export { defineContract, procedure, type Contract, type Procedure } from './contract.js';
 
+export interface BackendSignal {
+    readonly aborted: boolean;
+    throwIfAborted(): void;
+}
 export interface BackendContext<Progress = number> {
     readonly app: { id: string; name: string; version: string; locale: string; type: AppType };
     readonly connection: { id: string; name: string; driverId: string };
-    readonly signal: Pick<AbortSignal, 'aborted' | 'throwIfAborted'>;
+    readonly signal: BackendSignal;
     readonly catalog: {
         listTables(namespace?: Omit<TableRef, 'table'>): Promise<string[]>;
         describeTable(table: string | TableRef): Promise<Column[]>;
@@ -18,7 +22,7 @@ export interface BackendContext<Progress = number> {
         aggregate(input: Extract<AppAggregate, { kind: 'histogram' }>): Promise<AppBuckets>;
         aggregate(input: Extract<AppAggregate, { kind: 'top' }>): Promise<AppTop>;
         aggregate(input: AppAggregate): Promise<AppBuckets | AppTop>;
-        scan(input: z.input<typeof scanParams>): Promise<ScanPage>;
+        scan(input: ScanInput): Promise<ScanPage>;
     };
     readonly driver: { invoke<T = unknown>(method: string, args: Record<string, unknown>): Promise<T> };
     readonly kv: {

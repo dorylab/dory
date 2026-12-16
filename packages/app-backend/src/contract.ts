@@ -45,15 +45,18 @@ function convert(schema: z.ZodType): BackendSchema {
 }
 
 export function generateContract(contract: Contract): BackendContract {
-    return Object.fromEntries(
-        Object.entries(contract).map(([method, shape]) => [
-            method,
-            {
-                input: convert(shape.input),
-                output: convert(shape.output),
-                ...(shape.chunk ? { chunk: convert(shape.chunk) } : {}),
-                progress: convert(shape.progress ?? z.number().min(0).max(1)),
-            },
-        ]),
-    );
+    return {
+        contractVersion: 1,
+        methods: Object.fromEntries(
+            Object.entries(contract).map(([method, shape]) => [
+                method,
+                {
+                    input: convert(shape.input),
+                    output: convert(shape.output),
+                    ...(shape.chunk ? { chunk: convert(shape.chunk) } : {}),
+                    progress: convert(shape.progress ?? z.number().min(0).max(1)),
+                },
+            ]),
+        ),
+    };
 }

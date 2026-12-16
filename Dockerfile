@@ -23,6 +23,7 @@ COPY packages/app-kit/package.json ./packages/app-kit/
 COPY packages/app-ui/package.json ./packages/app-ui/
 COPY packages/create-app/package.json ./packages/create-app/
 COPY packages/app-host/package.json ./packages/app-host/
+COPY packages/app-runtime/package.json ./packages/app-runtime/
 COPY packages/app-protocol/package.json ./packages/app-protocol/
 COPY packages/app-sdk/package.json ./packages/app-sdk/
 COPY packages/artifacts/package.json ./packages/artifacts/
