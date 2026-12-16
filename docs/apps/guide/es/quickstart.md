@@ -1,0 +1,13 @@
+# Tu primera aplicación
+
+Usa Node.js 24 o superior y npm en una carpeta vacía. Antes de publicar en npm sustituye la primera línea por `node /path/to/kit/create.mjs my-events --template event-explorer --yes`. El kit sirve cinco paquetes de Dory localmente. Otras dependencias pueden requerir red.
+
+```bash
+npx @getdory/create-app@latest my-events --template event-explorer --locale es --yes
+cd my-events
+npm run preview -- --locale es
+```
+
+Abre la dirección mostrada, filtra eventos y cambia el idioma. Edita un título de React y guarda. Mantén la CLI activa y ejecuta `npm test` y `npm run check` en otra terminal. Pulsa Ctrl+C para detenerla.
+
+Más información · [development](development.md) · [testing](testing.md) · [packaging](packaging.md)

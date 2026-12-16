@@ -1,0 +1,18 @@
+# 示例与模板
+
+创建时使用 `--template`。每个 Vite 模板都包含 React、TypeScript、测试和项目指南。
+
+- `event-explorer` — 查询事件，聚合命名视图。
+- `blank` — 从只读元数据开始。
+- `local-notes` — 分页浏览笔记，调用 `countPinned`。
+- `blank-datasource` — 自定义本地驱动和页面。
+
+[Discover](https://github.com/dorylab/discover) · [LanceDB Studio](https://github.com/dorylab/lancedb-studio)
+
+```bash
+npx @getdory/create-app@latest my-notes --template local-notes --yes
+cd my-notes
+npm run preview
+```
+
+相关文档 · [types](types.md) · [datasource](datasource.md) · [connection](connection.md)

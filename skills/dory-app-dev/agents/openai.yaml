@@ -1,0 +1,4 @@
+interface:
+  display_name: "Dory App Developer"
+  short_description: "Build, preview, test and package Dory Apps"
+  default_prompt: "Use $dory-app-dev to build my Dory App with sample data and deliver a tested local package."
