@@ -30,8 +30,7 @@ Use a disposable workspace and a local test key. Never publish a catalog signed 
 npm ci --ignore-scripts
 npm run typecheck
 npm test
-npm run pack:app -- --version 0.3.0 --revision 1 --key "$DORY/.tmp/p0-ed25519.pem" --output dist/release
-npm run pack:app -- --version 0.3.1 --revision 2 --key "$DORY/.tmp/p0-ed25519.pem" --output dist/release-v2
+npm run package -- --target all --output dist/rc-v2
 ```
 
 From the Dory root with `DISCOVER` and `STUDIO` set to their respective checkouts and `DORY_WEB_TEST_IMAGE` set to a Linux image built from this tree, run the matching commands.
@@ -41,8 +40,8 @@ yarn workspace @getdory/app-protocol test
 yarn workspace @getdory/app-sdk test
 yarn workspace @dory/app-host test
 (cd apps/web && yarn tsx --test scripts/tests/connection-app.test.ts)
-node scripts/acceptance/discover-desktop.mjs "$DISCOVER" apps/electron/dist/mac-arm64/Dory.app release "$STUDIO"
-DORY_DISCOVER_TEST_PUBLIC_KEY=.tmp/p0-ed25519.pub node scripts/acceptance/app-web-smoke.mjs "$STUDIO" "$STUDIO/.tmp/fixtures" "$DISCOVER" release
+node --import tsx scripts/acceptance/discover-desktop.mjs "$DISCOVER" apps/electron/dist/mac-arm64/Dory.app rc-v2 "$STUDIO"
+node --import tsx scripts/acceptance/app-web-smoke.mjs "$STUDIO" "$STUDIO/fixtures/data" "$DISCOVER" rc-v2
 ```
 
 The database test defaults to an in-memory PGlite instance. To exercise PostgreSQL instead, set `DORY_TEST_EXTENSION_DATABASE` to a fresh disposable database. The test runs migrations and inserts fixture rows.
@@ -51,12 +50,25 @@ For manual runs of the App platform contracts workflow, set `DORY_DISCOVER_TEST_
 
 ### Verify signed backend packages in a disposable Linux host
 
-For a narrower check before building a production Web image, prepare a local Node 24 Linux image, Playwright Chromium, OpenSSL, the Dory workspace dependencies, and release candidates from both app repositories. Set `NODE_IMAGE` to an existing image for the architecture under test, and `STUDIO_ARTIFACT` to the matching Linux directory containing `entry.json` and its archive. Discover's `dist` should contain `catalog-entry.json` and its Linux archives. Use only the generated A and B sample databases.
+For a narrower check before building a production Web image, prepare a local Node 24 Linux image, Playwright Chromium, OpenSSL, the Dory workspace dependencies, and release candidates from both app repositories. Set `NODE_IMAGE` to an existing image for the architecture under test, and `STUDIO_ARTIFACT` to the matching Linux directory containing `catalog-entry.json` and its archive. Discover's `dist/rc-v2` should contain `catalog-entry.json` and its Linux archives. Use only generated sample databases. Point `SECOND_FIXTURE` at a separate copy created by the Studio fixture builder with offset 1,000. Studio's platform packages belong under `dist/rc-v2/<platform>-<arch>/`.
 
 ```sh
 yarn workspace @dory/app-host build
 node --import tsx scripts/acceptance/backend-host-linux.mjs \
-    "$NODE_IMAGE" "$DISCOVER/dist" "$STUDIO_ARTIFACT" "$STUDIO/.tmp/fixtures"
+    "$NODE_IMAGE" "$DISCOVER/dist/rc-v2" "$STUDIO_ARTIFACT" "$STUDIO/fixtures/data" "$SECOND_FIXTURE"
 ```
 
 The runner creates a temporary HTTPS catalog with an ephemeral Ed25519 key. It installs the actual packages inside an offline container, checks each staged page's SDK handshake in a sandboxed Chromium frame, and calls the packaged backend worker through the private App Host socket. Discover runs against 10,000 local DuckDB events through the Dory query compiler. Studio uses its bundled native driver against two read-only sample copies. Repeat for arm64 and x64. Run the full Web smoke test above for authentication, App Center and organization administration.
+
+## Retire pre-release App data
+
+Run this maintenance command from the Dory checkout before installing schema 2 packages. Close Desktop, the Web App Host, the local runtime and paired development CLIs to end their sessions. Use canonical absolute directories, take a backup and choose the environment explicitly. Start with a preview on a disposable workspace.
+
+```sh
+node --import tsx scripts/reset-apps.mjs --environment test --offline \
+    --root "$APPS_DIRECTORY" --pglite "$PGLITE_DB_PATH"
+```
+
+For PostgreSQL, set `DORY_RESET_POSTGRES_URL` privately and replace the PGlite argument and its value with `--postgres`. Omitting the database selects filesystem cleanup alone. Repeat `--project /absolute/path` to include a retired project's cache. Use `--environment real` only for an explicitly approved live workspace. The preview returns counts and a scope-specific confirmation hash. Review them, then repeat the same offline command with `--apply "$CONFIRMATION"` to execute. Rerun the preview after cleanup or interruption. A changed plan requires fresh confirmation.
+
+The tool disables retired installations before removing managed files and private configuration for `dory.discover` and `dory.lancedb-studio`. It rejects installed schema 2 versions. Raw databases, built-in connections, SQL tabs and audit records stay in place. A new installation needs fresh connections and log views.
