@@ -45,4 +45,4 @@ Edit `dory.manifest.json` and run `npm run check`. Keep schema and API at 1. Inc
 
 Set `defaultView` to a local page. A connection app uses `composed` navigation. A data source can also choose `full` and render its own navigation.
 
-See also · [permissions](permissions.md) · [i18n](i18n.md)
+See also · [permissions](permissions.md) · [i18n](i18n.md) · [backend.permissions](backend.permissions.md) · [backend.contracts](backend.contracts.md)

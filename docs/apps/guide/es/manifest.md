@@ -45,4 +45,4 @@ Edita `dory.manifest.json` y ejecuta `npm run check`. Mantén el esquema y la AP
 
 Apunta `defaultView` a una página local. Las extensiones usan `composed`. Una fuente también puede usar `full` para dibujar su propia navegación.
 
-Más información · [permissions](permissions.md) · [i18n](i18n.md)
+Más información · [permissions](permissions.md) · [i18n](i18n.md) · [backend.permissions](backend.permissions.md) · [backend.contracts](backend.contracts.md)

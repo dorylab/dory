@@ -45,4 +45,4 @@
 
 `defaultView` はアプリ内のページです。接続アプリは `composed` を使います。データソースは `full` で自前のナビゲーションも描画できます。
 
-関連ガイド · [permissions](permissions.md) · [i18n](i18n.md)
+関連ガイド · [permissions](permissions.md) · [i18n](i18n.md) · [backend.permissions](backend.permissions.md) · [backend.contracts](backend.contracts.md)
