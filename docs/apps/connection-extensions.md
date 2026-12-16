@@ -1,6 +1,6 @@
 # Connection extensions and Discover
 
-Discover is a [Dory App API](api.md) connection app. It adds a signed static page to existing SQL connections. The host preserves the connection's driver, default page and existing tools.
+Discover is a [Dory App API](api.md) connection app. It adds a React page and an isolated backend to existing SQL connections. The host preserves the connection's driver, default page and existing tools.
 
 ## Install and use Discover
 
@@ -14,7 +14,7 @@ For named views shared across devices, members must use the same self-hosted Dor
 
 ## Configuration and access
 
-The [example manifest](../../tests/fixtures/apps/extension/dory.manifest.json) uses `type: "connection"` and `apiVersion: 1`. Discover targets `clickhouse`, `doris`, `duckdb` and `starrocks`. Include the same target and permissions in the signed catalog so users can review them before installation. The host serves the static page in an isolated frame.
+The [example manifest](../../tests/fixtures/apps/extension/dory.manifest.json) uses `type: "connection"` and `apiVersion: 1`. Discover targets `clickhouse`, `doris`, `duckdb` and `starrocks`. Include the same target and permissions in the signed catalog so users can review them before installation. The host serves the Vite build in an isolated frame. The [backend](guide/en/backend.queries.md) reads configured views through the host for search, histograms, field statistics, surrounding logs, same-trace events and the latest event. The page continues to manage views, personal state and SQL Console handoff.
 
 Discover requests `schema.read`, `data.read` and `data.aggregate` for exploration. Creating, editing and deleting shared views also require `views.manage` and connection edit rights. The SQL Console action requires `workspace.openSqlConsole` and SQL read access. The UI uses the capabilities granted to the current session. The server checks every operation independently.
 
@@ -28,9 +28,10 @@ Use a disposable workspace and a local test key. Never publish a catalog signed 
 
 ```sh
 npm ci --ignore-scripts
-npm --prefix frontend ci --ignore-scripts
-npm run pack:app -- --version 0.2.0 --revision 1 --key "$DORY/.tmp/p0-ed25519.pem" --output dist/release
-npm run pack:app -- --version 0.2.1 --revision 2 --key "$DORY/.tmp/p0-ed25519.pem" --output dist/release-v2
+npm run typecheck
+npm test
+npm run pack:app -- --version 0.3.0 --revision 1 --key "$DORY/.tmp/p0-ed25519.pem" --output dist/release
+npm run pack:app -- --version 0.3.1 --revision 2 --key "$DORY/.tmp/p0-ed25519.pem" --output dist/release-v2
 ```
 
 From the Dory root with `DISCOVER` and `STUDIO` set to their respective checkouts and `DORY_WEB_TEST_IMAGE` set to a Linux image built from this tree, run the matching commands.
@@ -47,3 +48,15 @@ DORY_DISCOVER_TEST_PUBLIC_KEY=.tmp/p0-ed25519.pub node scripts/acceptance/app-we
 The database test defaults to an in-memory PGlite instance. To exercise PostgreSQL instead, set `DORY_TEST_EXTENSION_DATABASE` to a fresh disposable database. The test runs migrations and inserts fixture rows.
 
 For manual runs of the App platform contracts workflow, set `DORY_DISCOVER_TEST_REVISION` and `DORY_STUDIO_TEST_REVISION` to reviewed 40-character commits from the two independent repositories. Both checkouts must be accessible to the runner. The Linux and signed Desktop jobs exercise both apps against the same host builds.
+
+### Verify signed backend packages in a disposable Linux host
+
+For a narrower check before building a production Web image, prepare a local Node 24 Linux image, Playwright Chromium, OpenSSL, the Dory workspace dependencies, and release candidates from both app repositories. Set `NODE_IMAGE` to an existing image for the architecture under test, and `STUDIO_ARTIFACT` to the matching Linux directory containing `entry.json` and its archive. Discover's `dist` should contain `catalog-entry.json` and its Linux archives. Use only the generated A and B sample databases.
+
+```sh
+yarn workspace @dory/app-host build
+node --import tsx scripts/acceptance/backend-host-linux.mjs \
+    "$NODE_IMAGE" "$DISCOVER/dist" "$STUDIO_ARTIFACT" "$STUDIO/.tmp/fixtures"
+```
+
+The runner creates a temporary HTTPS catalog with an ephemeral Ed25519 key. It installs the actual packages inside an offline container, checks each staged page's SDK handshake in a sandboxed Chromium frame, and calls the packaged backend worker through the private App Host socket. Discover runs against 10,000 local DuckDB events through the Dory query compiler. Studio uses its bundled native driver against two read-only sample copies. Repeat for arm64 and x64. Run the full Web smoke test above for authentication, App Center and organization administration.

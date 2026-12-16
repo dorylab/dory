@@ -23,8 +23,23 @@ const groups = [
         ['connection', 'datasource', 'development', 'i18n', 'theme'],
     ],
     [
+        ['Backend', '应用后端', 'バックエンド', 'Backend'],
+        [
+            'backend',
+            'backend.contracts',
+            'backend.queries',
+            'backend.storage',
+            'backend.services',
+            'backend.streaming',
+            'backend.permissions',
+            'backend.runtime',
+            'backend.testing',
+            'backend.packaging',
+        ],
+    ],
+    [
         ['API reference', 'API 参考', 'API リファレンス', 'Referencia de la API'],
-        ['api.app', 'api.catalog', 'api.data', 'api.driver', 'api.workspace', 'api.views', 'api.storage'],
+        ['api.app', 'api.catalog', 'api.data', 'api.driver', 'api.backend', 'api.workspace', 'api.views', 'api.storage'],
     ],
     [
         ['Distribution', '分发', '配布', 'Distribución'],
@@ -73,6 +88,7 @@ function index(stamp) {
         ...source,
         sdkVersion: version('app-sdk'),
         kitVersion: version('app-kit'),
+        backendVersion: version('app-backend'),
         apiVersion: 1,
         topics: ids.map(id => ({ id, titles: Object.fromEntries(locales.map(locale => [locale, md(locale, id).split('\n')[0].slice(2)])) })),
     };
@@ -159,7 +175,14 @@ export function syncDocs({ website, skills, portable, check, stamp, kitOnly } = 
         emit(join(website, 'content/app-guide-actions.json'), stringify(actions));
     }
     emit(join(root, 'apps/web/components/app-development/guide.json'), JSON.stringify(snippets, null, 4) + '\n');
-    for (const [name, id] of Object.entries({ 'app-kit': 'cli', 'create-app': 'quickstart', 'app-protocol': 'manifest', 'app-sdk': 'api.app', 'app-ui': 'theme' })) {
+    for (const [name, id] of Object.entries({
+        'app-backend': 'backend',
+        'app-kit': 'cli',
+        'create-app': 'quickstart',
+        'app-protocol': 'manifest',
+        'app-sdk': 'api.app',
+        'app-ui': 'theme',
+    })) {
         const file = join(root, 'packages', name, 'README.md');
         const [header, ...lines] = read(file)
             .replace(/<!-- app-docs -->[\s\S]*?<!-- \/app-docs -->\n\n/, '')

@@ -16,12 +16,31 @@ test('localized reference snapshots match API, SDK, menus, tasks and typed examp
     const index = json(join(docs, 'index.json'));
     assert.equal(index.apiVersion, APP_API_VERSION);
     assert.equal(index.sdkVersion, json('packages/app-sdk/package.json').version);
+    assert.equal(index.backendVersion, json('packages/app-backend/package.json').version);
+    for (const id of [
+        'backend',
+        'backend.contracts',
+        'backend.queries',
+        'backend.storage',
+        'backend.services',
+        'backend.streaming',
+        'backend.permissions',
+        'backend.runtime',
+        'backend.testing',
+        'backend.packaging',
+        'api.backend',
+    ])
+        assert.ok(
+            index.topics.some(topic => topic.id === id),
+            id,
+        );
     const labels = json('apps/web/components/app-development/guide.json');
     const en = Object.keys(json('packages/i18n/src/locales/en.json').AppDevelopment).sort();
     mkdirSync('.tmp', { recursive: true });
     const dir = mkdtempSync('.tmp/app-documentation-');
     t.after(() => rmSync(dir, { force: true, recursive: true }));
     const examples = new Set();
+    mkdirSync(join(dir, 'shared'));
     for (const locale of ['en', 'zh', 'ja', 'es']) {
         assert.deepEqual(Object.keys(json('packages/i18n/src/locales/' + locale + '.json').AppDevelopment).sort(), en);
         assert.match(labels[locale].task, /dory-app-dev/);
@@ -34,12 +53,27 @@ test('localized reference snapshots match API, SDK, menus, tasks and typed examp
                     manifestSchema.parse(JSON.parse(source));
                 } else if (!examples.has(source)) {
                     examples.add(source);
-                    writeFileSync(join(dir, locale + '-' + topic.id + '.' + kind), source);
+                    const file = topic.id === 'backend.contracts' ? 'shared/contract.ts' : locale + '-' + topic.id + '.' + kind;
+                    writeFileSync(join(dir, file), source);
                 }
             }
         }
     }
-    assert.ok(examples.size >= 9);
+    assert.ok(examples.size >= 14);
+    writeFileSync(
+        join(dir, 'typed.ts'),
+        `import type { contract } from './shared/contract';
+import type { DoryApp } from '@getdory/app-sdk';
+declare const app:DoryApp<typeof contract>;
+const result: string=await app.backend.invoke('greet',{greeting:'Hello'});
+// @ts-expect-error Unknown method
+await app.backend.invoke('deleteAll',{});
+// @ts-expect-error Wrong input
+await app.backend.invoke('greet',{greeting:123});
+// @ts-expect-error Unary contracts cannot stream
+app.backend.stream('greet',{greeting:'Hello'});
+`,
+    );
     assert.ok(import.meta.resolve('@getdory/app-ui/styles.css').endsWith('/styles.css'));
     writeFileSync(
         join(dir, 'tsconfig.json'),
