@@ -30,6 +30,10 @@ on:
             - 'packages/create-app/**'
             - 'packages/database/src/desktop-apps.ts'
             - 'scripts/acceptance/app-*'
+            - 'scripts/acceptance/backend-*'
+            - 'scripts/acceptance/install-app-review.mjs'
+            - 'packages/database/src/postgres/schemas/app-backend.ts'
+            - 'packages/database/src/*/migrations/*backend*.sql'
             - 'scripts/pack-app-kit.mjs'
             - 'scripts/sync-app-docs.mjs'
             - 'docs/apps/**'
@@ -55,6 +59,7 @@ jobs:
               run: |
                   test "$(uname -m)" = arm64
                   yarn workspace @getdory/app-protocol test
+                  yarn workspace @getdory/app-backend test
                   yarn workspace @getdory/app-sdk test
                   yarn workspace @getdory/app-ui test
                   yarn apps:docs --check
@@ -63,10 +68,11 @@ jobs:
                   yarn workspace @getdory/app-kit test
                   node --import tsx --test scripts/acceptance/app-development.test.mjs apps/electron/scripts/tests/deep-link.test.ts
                   node --import tsx scripts/acceptance/app-kit-smoke.mjs
+                  KIT_BACKEND=1 node --import tsx scripts/acceptance/app-kit-smoke.mjs
                   yarn workspace @dory/app-host typecheck
                   yarn workspace @dory/app-host test
                   yarn electron:compile
-                  node --import tsx --test scripts/acceptance/app-{storage,manager}.test.mjs
+                  node --import tsx --test scripts/acceptance/app-{storage,manager}.test.mjs scripts/acceptance/backend-services.test.mjs
                   (cd apps/web && yarn tsx --test scripts/tests/{app-development,app-catalog,app-navigation,desktop-auth-proxy-signout}.test.ts)
                   node_modules/.bin/electron scripts/acceptance/app-runtime-smoke.mjs
                   node_modules/.bin/electron scripts/acceptance/app-health-smoke.mjs
@@ -91,8 +97,45 @@ jobs:
             - run: yarn workspace @dory/drivers test:connection-app
             - run: yarn playwright install --with-deps chromium firefox webkit
             - run: node --import tsx --test scripts/acceptance/app-frame.test.mjs
+            - run: node --test scripts/acceptance/backend-gateway.test.mjs
             - run: yarn workspace @getdory/app-ui build && node --test packages/app-kit/tests/hmr.mjs
             - run: cd apps/web && yarn tsx --test scripts/tests/{app-server,app-http,app-navigation,app-catalog,connection-app,sql-console-table-handoff,role-source-access}.test.ts
+
+    backend-databases:
+        needs: web
+        if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch
+        strategy:
+            fail-fast: false
+            matrix:
+                database: [clickhouse, doris, starrocks]
+        runs-on: ubuntu-24.04-arm
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v6
+              with:
+                  node-version-file: .nvmrc
+            - run: corepack enable && yarn install --immutable
+            - name: Require a reviewed Discover revision
+              env:
+                  REVISION: ${{ vars.DORY_DISCOVER_TEST_REVISION }}
+              run: '[[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]'
+            - uses: actions/checkout@v6
+              with:
+                  repository: dorylab/discover
+                  ref: ${{ vars.DORY_DISCOVER_TEST_REVISION }}
+                  path: .tmp/discover
+                  persist-credentials: false
+            - name: Test the packaged handlers and the underlying query service
+              run: |
+                  node scripts/pack-app-kit.mjs
+                  node scripts/acceptance/install-app-review.mjs .tmp/discover
+                  (cd .tmp/discover && npm run package -- --target web)
+                  export DORY_DISCOVER_ARCHIVE="$(find .tmp/discover/dist -name '*-linux-arm64.doryapp' -print -quit)"
+                  test -f "$DORY_DISCOVER_ARCHIVE"
+                  node scripts/acceptance/backend-drivers.mjs "${{ matrix.database }}"
 
     linux:
         needs: web
@@ -119,14 +162,17 @@ jobs:
                   ref: ${{ vars.DORY_STUDIO_TEST_REVISION }}
                   path: .tmp/studio
                   persist-credentials: false
+            - name: Verify the local Developer Kit against the reviewed Studio lockfile
+              run: |
+                  corepack enable && yarn install --immutable
+                  node scripts/pack-app-kit.mjs
+                  node scripts/acceptance/install-app-review.mjs .tmp/studio
             - name: Build the current platform package
               working-directory: .tmp/studio
               run: |
-                  npm ci --ignore-scripts
                   npm run setup:driver
-                  npm --prefix frontend ci --ignore-scripts
                   npm run fixtures
-                  npm run build
+                  STUDIO_VERSION=0.3.2 npm run build
                   npm run pack:app -- --version 0.3.2
                   mkdir -p dist/artifacts
                   mv dist/0.3.2/composed "dist/artifacts/studio-linux-$(node -p process.arch)"
@@ -134,7 +180,6 @@ jobs:
               run: |
                   docker pull postgres:17-alpine
                   docker build -t dory-app-center:local-check .
-                  corepack enable && yarn install --immutable
                   browsers=(chromium)
                   if [[ "$(uname -m)" == x86_64 ]]; then browsers+=(firefox webkit); fi
                   yarn playwright install --with-deps "${browsers[@]}"
@@ -187,12 +232,14 @@ jobs:
                   ref: ${{ vars.DORY_STUDIO_TEST_REVISION }}
                   path: .tmp/studio
                   persist-credentials: false
+            - name: Verify the local Developer Kit against the reviewed Studio lockfile
+              run: |
+                  node scripts/pack-app-kit.mjs
+                  node scripts/acceptance/install-app-review.mjs .tmp/studio
             - name: Package the same static export in both modes
               working-directory: .tmp/studio
               run: |
-                  npm ci --ignore-scripts
                   npm run setup:driver
-                  npm --prefix frontend ci --ignore-scripts
                   npm test
                   npm run typecheck
                   npm run fixtures
@@ -203,12 +250,14 @@ jobs:
                   npm run pack:app -- --version 0.3.3
             - name: Run signed desktop acceptance
               run: |
+                  node scripts/acceptance/backend-desktop.mjs
                   export DORY_CONTRACT_APP="$PWD/.tmp/studio"
                   node --test packages/app-protocol/tests/*.test.mjs
                   node_modules/.bin/electron scripts/acceptance/app-runtime-smoke.mjs "$DORY_CONTRACT_APP"
                   node scripts/acceptance/app-workspace-smoke.mjs "$DORY_CONTRACT_APP" apps/electron/dist/mac-arm64/Dory.app
                   node scripts/acceptance/app-composed-sql.mjs apps/electron/dist/mac-arm64/Dory.app
                   node --import tsx scripts/acceptance/app-kit-desktop.mjs apps/electron/dist/mac-arm64/Dory.app
+                  KIT_BACKEND=1 node --import tsx scripts/acceptance/app-kit-desktop.mjs apps/electron/dist/mac-arm64/Dory.app .tmp/studio
             - uses: ./.github/actions/check-discover
               with:
                   revision: ${{ vars.DORY_DISCOVER_TEST_REVISION }}
