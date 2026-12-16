@@ -4,6 +4,7 @@ import test from 'node:test';
 import { JsonToSseTransformStream } from 'ai';
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { safeModelStream } from '../../lib/ai/agents/model-stream';
+import { createGuestModel } from '../../lib/ai/guest-model';
 import { cloudflareWorkError, modelErrorDetails, modelErrorResponse } from '../../lib/ai/model-errors';
 import { createCloudflareGatewayProvider } from '../../lib/ai/model/providers/cloudflare';
 
@@ -109,6 +110,33 @@ test('Desktop o-series compatibility carries the token budget across Unified and
         assert.equal(request.seed, 2);
     }
     assert.deepEqual(args.providerOptions, { Unified: { seed: 2 } });
+});
+
+test('GPT-5 guest generation and streaming forward the reserved completion budget through Unified', async t => {
+    const gateway = createCloudflareGatewayProvider({ accountId: 'fixture', gateway: 'fixture', apiKey: 'fixture' });
+    const guest = createGuestModel(
+        {
+            subject: 'fixture',
+            kind: 'credential',
+            reserve: async () => ({ maxOutputTokens: 128, settle: async () => {} }),
+        },
+        gateway.chatModel('openai/gpt-5.4-mini'),
+    );
+    const requests: Record<string, unknown>[] = [];
+    t.mock.method(globalThis, 'fetch', async (_input: string, init: RequestInit) => {
+        requests.push(JSON.parse(String(init.body))[0].query);
+        return Response.json({ errors: [{ code: 900, message: 'fixture' }] }, { status: 400 });
+    });
+    const args = { prompt: [], maxOutputTokens: 1024, temperature: 0.2, topP: 1 };
+    await assert.rejects(async () => guest.doGenerate(args), { statusCode: 400 });
+    await assert.rejects(async () => guest.doStream(args), { statusCode: 400 });
+    assert.equal(requests.length, 2);
+    for (const request of requests) {
+        assert.equal(request.max_completion_tokens, 128);
+        assert.equal('max_tokens' in request, false);
+        assert.equal(request.temperature, 0.2);
+        assert.equal(request.top_p, 1);
+    }
 });
 
 test('legacy cloud 500 messages get actionable categories without fabricating HTTP status', async () => {
