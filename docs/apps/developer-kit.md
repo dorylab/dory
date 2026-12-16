@@ -24,17 +24,24 @@ If you do not have Dory installed, run `npm run preview`. Use the printed localh
 
 The setup wizard runs interactively if you omit `--template` and `--yes`. Choose `event-explorer` for an existing connection or `local-notes` to build a data source with a Node driver. Use `blank` or `blank-datasource` for a minimal page. Each project contains a manifest, TypeScript, React, Vite, tests, build workflow and local documentation. Start with `src/App.tsx` and `dory.manifest.json`.
 
-## What the five npm packages do
+## What the six npm packages do
 
 | Package                 | Use                                                                                                     |
 | ----------------------- | ------------------------------------------------------------------------------------------------------- |
 | `@getdory/create-app`   | Create a project with npm.                                                                              |
 | `@getdory/app-kit`      | Run the project-local `dory-app` commands.                                                              |
 | `@getdory/app-ui`       | Use [DoryProvider, hooks, tables and controls](../../packages/app-ui/README.md) with Dory theme tokens. |
-| `@getdory/app-sdk`      | Call `app`, `catalog`, `data`, `driver`, `workspace`, `views` and `storage`.                            |
+| `@getdory/app-sdk`      | Call `app`, `catalog`, `data`, `driver`, `workspace`, `views`, `storage` and `backend`.                 |
+| `@getdory/app-backend`  | Define shared contracts and typed handlers that run on demand.                                          |
 | `@getdory/app-protocol` | Validate manifests and type your driver and query requests.                                             |
 
 All templates use [Dory App API v1](api.md). Package versions change independently. A connection app declares target engines and permissions. A data source declares its driver, capabilities and methods. Check the effective capabilities in `dory.app.getContext()` before showing optional actions.
+
+## Add a backend
+
+Use `--backend` with any template or run `npx dory-app add backend` inside a project. Share the procedure types in `shared/contract.ts`, implement handlers in `backend/index.ts` and declare per-method access in `dory.manifest.json`. Import the contract into the page with `import type`. Run `npm run preview` to test with sample data and mock services or `npm run dev` to pair with Desktop. Dory executes the compiled JavaScript in isolated QuickJS runtimes and mediates access to host capabilities.
+
+Read the walkthrough in [English](guide/en/backend.md), [简体中文](guide/zh/backend.md), [日本語](guide/ja/backend.md) or [Español](guide/es/backend.md). Run `npx dory-app docs backend.contracts --locale en` for the version shipped with the project.
 
 ## Work with a real table
 
@@ -75,14 +82,16 @@ Use a unique publisher and app ID before submission. A connection app can packag
 
 The CLI creates **unsigned review artifacts**. App Center installs approved packages from the signed catalog. Local pairing grants no installation rights. Self-hosted Web and Docker consume signed releases when App Center is enabled. Headless remains disabled.
 
-## Existing Next.js apps
+## Existing projects
 
-Discover and LanceDB Studio keep their static export projects. Install dependencies at the project root and inside `frontend`. Run `npm run dev` from the root. The CLI watches `frontend` and serves each successful `frontend/out` build. It swaps the iframe after a rebuild. The previous successful snapshot remains visible on compilation failure. For your own project, provide `frontend` build and typecheck scripts, directory URLs with trailing slashes, and support `DORY_APP_BASE_PATH` for Web. See the [command reference](../../packages/app-kit/README.md).
+Discover and LanceDB Studio use React, Vite, TypeScript and a Dory backend. Install dependencies at the project root. Run `npm run dev` from there. LanceDB Studio keeps its native dependencies in `driver`.
+
+For a third-party Next.js static export, install dependencies at the project root and inside `frontend`. The CLI watches `frontend` and serves each successful `frontend/out` build. It swaps the iframe after a rebuild. The previous successful snapshot remains visible on compilation failure. For your own project, provide `frontend` build and typecheck scripts, directory URLs with trailing slashes, and support `DORY_APP_BASE_PATH` for Web. See the [command reference](../../packages/app-kit/README.md).
 
 ## Maintainer verification before publication
 
-Download the `dory-app-kit` workflow artifact or run `node scripts/pack-app-kit.mjs` in a checkout with dependencies installed to assemble a portable candidate in `.tmp/dory-app-kit/`. For a clean install test, run `node --import tsx scripts/acceptance/app-kit-smoke.mjs`. It packs all five npm packages, starts a loopback registry scoped to `@getdory`, runs npx in a fresh temporary directory and checks the four templates with the host archive verifier. No npm credentials or public release are required. For hot refresh stress testing run `DORY_HOT_UPDATES=100 node --test packages/app-kit/tests/hmr.mjs` after building the SDK and UI packages and installing Playwright Chromium.
+Download the `dory-app-kit` workflow artifact or run `node scripts/pack-app-kit.mjs` in a checkout with dependencies installed to assemble a portable candidate in `.tmp/dory-app-kit/`. For a clean install test, run `node --import tsx scripts/acceptance/app-kit-smoke.mjs`. It packs all six npm packages, starts a loopback registry scoped to `@getdory`, runs npx in a fresh temporary directory and checks the four templates with the host archive verifier. No npm credentials or public release are required. For hot refresh stress testing run `DORY_HOT_UPDATES=100 node --test packages/app-kit/tests/hmr.mjs` after building the SDK and UI packages and installing Playwright Chromium.
 
 For a signed Apple Silicon build run `node --import tsx scripts/acceptance/app-kit-desktop.mjs apps/electron/dist/mac-arm64/Dory.app`. Optional final arguments are the paths of independent Discover and LanceDB Studio projects with dependencies installed. The test uses a new guest profile and a disposable DuckDB file.
 
-Publish reviewed npm tarballs in dependency order, starting with protocol, then SDK, UI, kit and finally the scaffolder. Verify the integrity of the exact tarballs against the independent app lockfiles. Coordinate the npm release with a Developer Kit enabled Desktop build.
+Publish reviewed npm tarballs in dependency order, starting with protocol, then backend, SDK, UI, kit and finally the scaffolder. Verify the integrity of the exact tarballs against the independent app lockfiles. Coordinate the npm release with a Developer Kit enabled Desktop build.

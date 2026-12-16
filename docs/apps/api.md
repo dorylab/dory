@@ -9,12 +9,14 @@ Use one browser SDK for both kinds of app. The manifest describes what the app a
 | `type`             | `datasource` provides a driver, `connection` extends existing connections |
 | `version`          | Independent release number of the app, for example `0.3.2`                |
 
-Start with the [Dory App Developer Kit](developer-kit.md). The public packages for this release are `@getdory/app-sdk@0.5.0` and `@getdory/app-protocol@0.4.0`. Independent apps pin npm versions and integrity hashes in their lockfiles. Keep host source and credentials outside the app bundle.
+Start with the [Dory App Developer Kit](developer-kit.md). The public packages for this release are `@getdory/app-sdk@0.6.0`, `@getdory/app-protocol@0.5.0` and `@getdory/app-backend@0.1.0`. Independent apps pin npm versions and integrity hashes in their lockfiles. Keep host source and credentials outside the app bundle.
 
 ## Choose a type
 
 - **Data source** — [full example](../../tests/fixtures/apps/memory/dory.manifest.json) and [composed example](../../tests/fixtures/apps/memory/dory.composed.manifest.json). Declare one driver, its fields, standard `driver.capabilities` and custom `driver.methods`. The CommonJS driver exports [AppDriver](../../packages/app-protocol/src/index.ts). Its `hello()` returns `protocolVersion: 1`, capabilities and methods. This version is specific to the native driver transport. Dory intersects the manifest, handshake, connection capabilities and user access.
-- **Connection** — [example](../../tests/fixtures/apps/extension/dory.manifest.json). Declare `target.drivers` and `permissions`. Package only static code and assets. Use composed navigation with unique page IDs and paths. Dory adds pages to compatible connections and keeps the default page and built-in tools.
+- **Connection** — [example](../../tests/fixtures/apps/extension/dory.manifest.json). Declare `target.drivers` and `permissions`. Use composed navigation with unique page IDs and paths. Dory adds pages to compatible connections and keeps the default page and built-in tools.
+
+Both types support an optional [backend](guide/en/backend.md). The host validates the [shared contract](guide/en/backend.contracts.md) and grants each method access to the services it needs. Use `createDoryApp<typeof contract>()` and check `context.backend?.methods` and `context.backend?.services` before exposing optional actions. See [calling a backend from a page](guide/en/api.backend.md).
 
 Full mode gives the app control of its own view navigation. Composed mode shows the permitted pages in manifest order in Dory. A data source can request the built-in Explorer when it supports listing, schema and scans. A connection app can request a handoff to SQL Console.
 
@@ -38,6 +40,7 @@ Call `ready()` before reading context or data. The install probe only acknowledg
 | `catalog`   | `listTables`, `describeTable` and, for connection editors, `listDatabases` and `preview`        |
 | `data`      | `scan` for data sources. Structured `query`, `aggregate` and `explainQuery` for connection apps |
 | `driver`    | `invoke` for a negotiated custom method of a data source                                        |
+| `backend`   | `invoke` for a single result and `stream` for progressive calls with cancellation               |
 | `workspace` | `openView` for a data source or `openSqlConsole` for a connection app                           |
 | `views`     | `list`, `create`, `update`, `remove` for shared named views on a connection                     |
 | `storage`   | `get` and `set` for private JSON state, up to 64 KiB per document                               |
