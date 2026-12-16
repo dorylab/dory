@@ -1,4 +1,4 @@
-// PR 00. Use the signed worktree build and the independently built PR 00 Studio fixture.
+// PR 00. Use the signed worktree build and the independently built Studio release and its generated sample.
 // node scripts/acceptance/app-native-smoke.mjs path/to/Dory.app path/to/lancedb-studio
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -15,8 +15,10 @@ const bundle = await realpath(bundleArg);
 assert.ok(!bundle.includes('/Applications/'), 'Use a disposable build, never an installed Dory');
 const hostPackage = JSON.parse(await readFile(new URL('../../apps/electron/package.json', import.meta.url), 'utf8'));
 const executablePath = path.join(bundle, 'Contents/MacOS/Dory');
-const studio = await realpath(studioArg);
-const db = path.join(studio, '.tmp/fixtures/A');
+const project = await realpath(studioArg);
+const studio = path.join(project, '.dory/build');
+const db = path.join(project, 'fixtures/data');
+assert.equal(JSON.parse(await readFile(path.join(studio, 'dory.manifest.json'), 'utf8')).schemaVersion, 2);
 await access(path.join(db, 'products.lance'));
 await access(path.join(studio, 'frontend/out/versions/index.html'));
 
@@ -129,20 +131,69 @@ async function probe(electron, root) {
     return result.rows;
 }
 
+// A disposable loopback-origin shell exercises the real SDK handshake and both
+// built Vite pages. It presents only the projection read by the utility process.
+function renderProbeShell(rows) {
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+    const origin = 'dory-app://studio';
+    let viewId = 'datasets';
+    window.addEventListener('message', event => {
+        if (event.origin !== origin || event.source !== iframe.contentWindow || event.data?.type !== 'dory:hello' || event.data.apiVersion !== 1) return;
+        const channel = new MessageChannel();
+        channel.port1.onmessage = ({ data: { id, method, params } }) => {
+            let result;
+            if (method === 'getContext')
+                result = {
+                    locale: 'en',
+                    theme: 'light',
+                    methods: ['listVersions'],
+                    backend: { methods: ['listDatasets', 'getDatasetPage', 'getVersions'] },
+                    workspaceMode: 'full',
+                    viewId,
+                };
+            else if (method === 'getViewState') result = { table: 'products' };
+            else if (method === 'backend') {
+                if (params.method === 'listDatasets') result = ['products'];
+                else if (params.method === 'getDatasetPage')
+                    result = {
+                        rows,
+                        fields: [
+                            { name: 'id', type: 'Int32' },
+                            { name: 'name', type: 'Utf8' },
+                        ],
+                        total: rows.length,
+                        nextOffset: rows.length,
+                        hasMore: false,
+                    };
+                else if (params.method === 'getVersions') result = [];
+            } else if (method === 'openView' && ['datasets', 'versions'].includes(params.view)) {
+                viewId = params.view;
+                iframe.src = origin + '/' + viewId + '/';
+            }
+            channel.port1.postMessage({ id, result });
+        };
+        iframe.contentWindow.postMessage({ type: 'dory:connect', apiVersion: 1 }, origin, [channel.port2]);
+    });
+    iframe.src = origin + '/datasets/';
+    iframe.width = '1200';
+    iframe.height = '750';
+    document.body.append(iframe);
+}
+
 async function pages(electron, root, rows) {
     const newWindow = electron.waitForEvent('window', { timeout: 15000 });
     await electron.evaluate(
-        async ({ BrowserWindow, session }, root) => {
+        async ({ BrowserWindow, session }, { root, html }) => {
             const fs = process.getBuiltinModule('node:fs');
             const path = process.getBuiltinModule('node:path');
             const isolated = session.fromPartition('dory-pr00');
+            const shell = 'http://127.0.0.1:49150/';
+            isolated.protocol.handle('http', request =>
+                request.url === shell ? new Response(html, { headers: { 'Content-Type': 'text/html' } }) : new Response(null, { status: 403 }),
+            );
             isolated.protocol.handle('dory-app', request => {
                 const url = new URL(request.url);
-                if (url.hostname === 'shell') {
-                    return new Response('<iframe sandbox="allow-scripts allow-same-origin" src="dory-app://studio/datasets/"></iframe>', {
-                        headers: { 'Content-Type': 'text/html' },
-                    });
-                }
                 const file = path.resolve(root, '.' + decodeURIComponent(url.pathname), url.pathname.endsWith('/') ? 'index.html' : '');
                 if (url.hostname !== 'studio' || !fs.existsSync(file) || !fs.realpathSync(file).startsWith(root + path.sep)) return new Response(null, { status: 404 });
                 const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.txt': 'text/plain' };
@@ -152,22 +203,24 @@ async function pages(electron, root, rows) {
                 show: false,
                 webPreferences: { session: isolated, nodeIntegration: false, contextIsolation: true, sandbox: true },
             });
-            await win.loadURL('dory-app://shell/');
+            await win.loadURL(shell);
         },
-        path.join(root, 'frontend/out'),
+        {
+            root: path.join(root, 'frontend/out'),
+            html: '<!doctype html><body><script>(' + renderProbeShell.toString() + ')(' + JSON.stringify(rows).replaceAll('<', '\\u003c') + ')</script>',
+        },
     );
     const page = await newWindow;
     page.setDefaultTimeout(10000);
     const frame = page.frameLocator('iframe');
     await frame.locator('[data-studio-ready=true]').waitFor();
     await frame.getByRole('heading', { name: 'Datasets' }).waitFor();
-    await page.evaluate(rows => document.querySelector('iframe').contentWindow.postMessage({ type: 'probe', rows }, 'dory-app://studio'), rows);
-    await frame.locator('[data-studio-row]').nth(49).waitFor();
+    await frame.locator('tbody tr').nth(49).waitFor();
     assert.deepEqual(
-        await frame.locator('[data-studio-row]').allTextContents(),
+        await frame.locator('tbody tr td:last-child').allTextContents(),
         rows.map(row => row.name),
     );
-    await frame.getByRole('link', { name: 'Versions' }).click();
+    await frame.getByRole('button', { name: 'Versions' }).click();
     await frame.getByRole('heading', { name: 'Versions' }).waitFor();
     const plugin = page.frames().find(item => item.url() === 'dory-app://studio/versions/');
     assert.ok(plugin, 'Expected a stable app URL after navigation');
@@ -175,7 +228,7 @@ async function pages(electron, root, rows) {
     await Promise.all([plugin.waitForNavigation(), plugin.evaluate(() => location.reload())]);
     await frame.locator('[data-studio-ready=true]').waitFor();
     await frame.getByRole('heading', { name: 'Versions' }).waitFor();
-    await frame.getByRole('link', { name: 'Datasets' }).click();
+    await frame.getByRole('button', { name: 'Datasets' }).click();
     await frame.getByRole('heading', { name: 'Datasets' }).waitFor();
     console.log('Rendered 50 rows, navigated, refreshed and returned');
     await page.close();

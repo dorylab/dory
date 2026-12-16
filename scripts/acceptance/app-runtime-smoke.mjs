@@ -122,9 +122,12 @@ async function testFaults() {
     console.log('Passed handshake, environment, payload limits, cancellation, timeout and crash recovery');
 }
 
-async function testExternal(root) {
+async function testExternal(project) {
+    const root = join(project, '.dory/build');
     const external = await read(root);
-    const database = join(root, '.tmp/fixtures/A');
+    assert.equal(external.schemaVersion, 2);
+    assert.equal(external.backend.abiVersion, 1);
+    const database = join(project, 'fixtures/data');
     await runtime.health(root, external);
     await runtime.test(root, external, database);
     await runtime.open(root, external, database, 'external');
@@ -133,6 +136,20 @@ async function testExternal(root) {
     const page = await scan('external', { table: 'products' });
     assert.equal(page.rows.length, 50);
     assert.equal(page.rows[0].name, 'Product 001');
+    const ids = page.rows.map(row => row.id);
+    for (const offset of [50, 100]) {
+        const part = await scan('external', { table: 'products', offset, columns: ['id'] });
+        ids.push(...part.rows.map(row => row.id));
+    }
+    assert.deepEqual(
+        ids,
+        Array.from({ length: 123 }, (_, index) => index + 1),
+    );
+    const neighbors = await invoke('external', 'searchSimilar', { table: 'products', recordId: 1 });
+    assert.deepEqual(
+        neighbors.map(hit => hit.row.id),
+        Array.from({ length: 10 }, (_, index) => index + 2),
+    );
     assert.equal((await invoke('external', 'listVersions', { table: 'products' })).length, 2);
     await runtime.close('external');
     console.log('Passed external native driver');
