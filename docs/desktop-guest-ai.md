@@ -21,4 +21,6 @@ A cloud guest uses the anonymous session already bound to the desktop profile. A
 
 Each model call in a Work task consumes a separate reservation. The server estimates input including tools, bounds the output by the remaining budget, then replaces estimates with provider usage when available. The final call can cross the daily limit if input was underestimated. Cancellation without provider usage uses the reserved input and estimates streamed output. An abandoned request holds a concurrency slot for up to 10 minutes and its token reservation until the UTC reset.
 
+Desktop samples large schema, SQL and attachment query results before sending them to guest AI. The model sees a truncation notice and up to 16 KiB per result, with a 96 KiB sample budget across the prompt. Recent results take priority. The cloud applies the same limits before estimating usage. Local Work results and saved artifacts stay intact.
+
 The trial tables store keyed hashes, token counts and timestamps. They exclude prompts, raw model results and plaintext credentials. Rotating the authentication secret invalidates the trial identifiers and can restart counters.

@@ -2,6 +2,7 @@ import type { GuestAuthorization } from '../desktop-guest-store';
 import 'server-only';
 
 import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4GenerateResult, LanguageModelV4StreamPart, LanguageModelV4StreamResult } from '@ai-sdk/provider';
+import { guestToolPreview } from '../guest-tool-preview';
 import { modelErrorDetails } from '../model-errors';
 import { cloudflareProxyOptions } from '../model/cloudflare-compat';
 import type { ModelRole } from '@/lib/ai/model/types';
@@ -98,7 +99,8 @@ export function createDoryCloudProxyLanguageModel(options: DoryCloudProxyLanguag
     async function post(path: string, callOptions: LanguageModelV4CallOptions, signal?: AbortSignal) {
         if (options.guestAuth) {
             const { headers: _headers, providerOptions: _provider, includeRawChunks: _raw, ...safe } = withoutAbortSignal(callOptions);
-            return options.guestAuth.post(new URL(path), JSON.stringify({ role: options.role, callOptions: safe }), signal);
+            const input = { ...safe, prompt: guestToolPreview(safe.prompt) };
+            return options.guestAuth.post(new URL(path), JSON.stringify({ role: options.role, callOptions: input }), signal);
         }
         const headers = new Headers(options.headers);
         headers.set('content-type', 'application/json');
