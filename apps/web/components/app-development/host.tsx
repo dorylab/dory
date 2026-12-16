@@ -1,10 +1,11 @@
 'use client';
 
+import type { DesktopDevBridge } from '@dory/app-host/dev-services';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocale } from 'next-intl';
 import { useParams, useRouter } from 'next/navigation';
-import { canOpenView, type AppSession, type DesktopDevBridge, type DevProject } from '@getdory/app-protocol';
+import { canOpenView, type AppSession, type DevProject } from '@getdory/app-protocol';
 import { isDesktopRuntime } from '@dory/shared/runtime';
 
 import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
@@ -68,6 +69,7 @@ export function DevelopmentHost({ children }: { children: ReactNode }) {
     useEffect(
         () =>
             bridge?.onEvent(event => {
+                if (event.type === 'backend') return;
                 if (event.type === 'hot') {
                     const filter = { queryKey: ['app-development'] };
                     if (client.isFetching(filter)) {

@@ -60,6 +60,7 @@ export function PluginSessionProvider({ children }: { children: ReactNode }) {
     const extensionAppId = extensionViewId ? parent : undefined;
     const extension = !!extensionViewId && !!parent && !!connectionId && !isPluginConnection(connectionId);
     const installed = extension ? apps.data?.installed.find(app => app.enabled && app.manifest.id === parent && app.manifest.type === 'connection') : undefined;
+    const backendPage = !extension && isPluginConnection(connectionId) ? parent : undefined;
     const scope =
         user &&
         permissions?.workspace.read &&
@@ -76,6 +77,7 @@ export function PluginSessionProvider({ children }: { children: ReactNode }) {
                   installed?.manifest.version,
                   installed?.activationId,
                   extensionViewId,
+                  backendPage,
               ])
             : undefined;
 
@@ -92,7 +94,7 @@ export function PluginSessionProvider({ children }: { children: ReactNode }) {
             disposed = true;
             fail('DRIVER_TIMEOUT');
         }, 35000);
-        const opening = extensionViewId && extensionAppId ? bridge.openExtension(connectionId, extensionAppId, extensionViewId) : bridge.open(connectionId);
+        const opening = extensionViewId && extensionAppId ? bridge.openExtension(connectionId, extensionAppId, extensionViewId) : bridge.open(connectionId, backendPage);
         void opening
             .then(session => {
                 clearTimeout(timeout);
@@ -121,7 +123,7 @@ export function PluginSessionProvider({ children }: { children: ReactNode }) {
             if (id) void bridge.close(id).catch(() => {});
             setState(previous => (previous?.scope === scope ? undefined : previous));
         };
-    }, [connectionId, scope, bridge, extensionAppId, extensionViewId, installed?.manifest.version]);
+    }, [connectionId, scope, bridge, backendPage, extensionAppId, extensionViewId, installed?.manifest.version]);
 
     const current = state?.scope === scope ? state : undefined;
     const snapshot = apps.data;

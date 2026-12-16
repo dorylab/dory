@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { connectionCall, MAX_MESSAGE, authorizeCall, type AppSession } from '@getdory/app-protocol';
+import { backendContext, backendCallSchema, connectionCall, MAX_MESSAGE, authorizeCall, type AppSession } from '@getdory/app-protocol';
 import { LoaderCircle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useLocale } from 'next-intl';
@@ -10,7 +10,8 @@ import { z } from 'zod';
 
 import { writeSqlConsoleTableHandoff } from '@/lib/client/sql-console-handoff';
 import { useFrameBridge, useFrameUpdates } from '@/components/app-development/frame';
-import { useServerApps } from '@/lib/apps/transport';
+import { BackendAccess } from '@/components/app-center/backend-access';
+import { useAppsClient, useServerApps } from '@/lib/apps/transport';
 import { mountFrame, requestToken } from '@/lib/apps/frame';
 import { readAppTheme, syncAppTheme } from '@/lib/apps/theme';
 import { restoreViewState, viewTarget, workspaceTable } from '@/lib/apps/workspace';
@@ -32,6 +33,7 @@ export function PluginPage({ session, organization, viewId }: Params & { session
     const record = dev?.record;
     const locale = dev?.locale ?? hostLocale;
     const server = useServerApps();
+    const apps = useAppsClient();
     const router = useRouter();
     const [ready, setReady] = useState(false);
     const [failed, setFailed] = useState(false);
@@ -67,6 +69,7 @@ export function PluginPage({ session, organization, viewId }: Params & { session
         const sid = session.sessionId;
         const deadline = setTimeout(() => setFailed(true), 15000);
         const requests = new Map<string, string>();
+        const pending = new Map<string, { seq: number; done: (error?: string) => void }>();
         let writes = Promise.resolve();
         let stopThemeSync: (() => void) | undefined;
         function release() {
@@ -75,6 +78,7 @@ export function PluginPage({ session, organization, viewId }: Params & { session
             active.current?.close();
             active.current = null;
             for (const id of requests.values()) void bridge.cancel(sid, id).catch(() => {});
+            for (const item of pending.values()) item.done('CANCELLED');
             requests.clear();
         }
         const off = mountFrame(
@@ -88,10 +92,17 @@ export function PluginPage({ session, organization, viewId }: Params & { session
                 const current = () => active.current === port1;
                 async function handle(input: unknown) {
                     if (!current()) return;
+                    const ack = z.strictObject({ type: z.literal('ack'), id: z.string(), seq: z.number().int() }).safeParse(input);
+                    if (ack.success) {
+                        const item = pending.get(ack.data.id);
+                        if (item && item.seq === ack.data.seq) item.done();
+                        return;
+                    }
                     const cancel = z.object({ type: z.literal('cancel'), id: z.string() }).safeParse(input);
                     if (cancel.success) {
                         const id = requests.get(cancel.data.id);
                         if (id) {
+                            pending.get(cancel.data.id)?.done('CANCELLED');
                             requests.delete(cancel.data.id);
                             await bridge.cancel(sid, id).catch(() => {});
                         }
@@ -120,7 +131,34 @@ export function PluginPage({ session, organization, viewId }: Params & { session
                             clearTimeout(deadline);
                             setReady(true);
                         } else if (method === 'getContext') {
+                            const services: Record<string, boolean> = {};
+                            let allowed: string[] | undefined;
+                            let canEdit = true;
+                            const definition = session.manifest.backend;
+                            if (definition) {
+                                if (devId) {
+                                    for (const alias of Object.keys(definition.services ?? {})) services[alias] = true;
+                                } else {
+                                    const status = await apps?.backendManage?.(session.manifest.id, session.connection.id, { action: 'status' }).catch(() => null);
+                                    const list = z
+                                        .object({
+                                            policy: z.object({ methods: z.array(z.string()) }).nullable(),
+                                            canEdit: z.boolean(),
+                                            services: z.array(z.object({ service: z.string(), approved: z.boolean(), configured: z.boolean(), granted: z.boolean() })),
+                                        })
+                                        .safeParse(status);
+                                    allowed = list.success ? list.data.policy?.methods : [];
+                                    canEdit = list.success && list.data.canEdit;
+                                    if (list.success) for (const entry of list.data.services) services[entry.service] = entry.approved && entry.configured && entry.granted;
+                                }
+                            }
+                            const available = backendContext(session.manifest, viewId, session, services);
+                            if (available && definition)
+                                available.methods = available.methods.filter(
+                                    name => (!allowed || allowed.includes(name)) && (canEdit || !definition.methods[name].permissions.includes('config.write')),
+                                );
                             result = {
+                                backend: available,
                                 appId: session.manifest.id,
                                 appType: session.manifest.type,
                                 connectionId: session.connection.id,
@@ -133,6 +171,27 @@ export function PluginPage({ session, organization, viewId }: Params & { session
                                 capabilities: session.capabilities,
                                 methods: session.methods,
                             };
+                        } else if (method === 'backend') {
+                            const call = backendCallSchema.parse({ ...params, viewId, locale });
+                            if (!bridge.backendCall || !session.manifest.backend) throw Error('FORBIDDEN');
+                            result = await bridge.backendCall(
+                                sid,
+                                token,
+                                call,
+                                event =>
+                                    new Promise<void>((resolve, reject) => {
+                                        if (!valid() || pending.has(id)) return reject(Error('CANCELLED'));
+                                        function done(error?: string) {
+                                            clearTimeout(timer);
+                                            pending.delete(id);
+                                            if (error) reject(Error(error));
+                                            else resolve();
+                                        }
+                                        const timer = setTimeout(() => done('BACKEND_TIMEOUT'), 30000);
+                                        pending.set(id, { seq: event.seq, done });
+                                        port1.postMessage({ id, event });
+                                    }),
+                            );
                         } else if (method === 'openView') {
                             const dest = openView.parse(params);
                             const target = viewTarget(organization, session, dest.view, dest.params?.table ?? currentTable.current ?? undefined, devId);
@@ -194,6 +253,7 @@ export function PluginPage({ session, organization, viewId }: Params & { session
                         if (local) record({ id: token, method: operation, status: 'error', duration: Math.round(performance.now() - started), code });
                         if (valid()) port1.postMessage({ id, error: code });
                     } finally {
+                        if (valid()) pending.get(id)?.done('CANCELLED');
                         if (valid()) requests.delete(id);
                     }
                 }
@@ -206,7 +266,7 @@ export function PluginPage({ session, organization, viewId }: Params & { session
             off();
             release();
         };
-    }, [session, attempt, locale, organization, viewId, router, failed, transport, server, devId, record]);
+    }, [session, attempt, locale, organization, viewId, router, failed, transport, server, devId, record, apps]);
     if (failed)
         return (
             <AppFailure
@@ -227,6 +287,15 @@ export function PluginPage({ session, organization, viewId }: Params & { session
                 sandbox={server ? 'allow-scripts' : 'allow-scripts allow-same-origin'}
                 referrerPolicy="no-referrer"
             />
+            {!devId && apps && session.manifest.backend?.services && (
+                <BackendAccess
+                    connectionName={session.connection.name}
+                    appId={session.manifest.id}
+                    connectionId={session.connection.id}
+                    client={apps}
+                    onGranted={() => setAttempt(n => n + 1)}
+                />
+            )}
             {!ready && (
                 <div className="absolute inset-0 grid place-items-center bg-background">
                     <LoaderCircle role="status" className="size-5 animate-spin text-muted-foreground" />
