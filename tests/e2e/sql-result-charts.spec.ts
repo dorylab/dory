@@ -11,8 +11,13 @@ test('10,000 log rows open as an average-duration trend and chart controls stay 
         return result.data;
     }
     const { connections } = await action('connection.list', {});
-    const connectionId = connections.find((entry: { connection: { type: string } }) => entry.connection.type === 'sqlite').connection.id;
-    const { tabId } = await action('tab.create', { connectionId, content: 'SELECT * FROM logs LIMIT 10000' });
+    const connectionId = connections.find((entry: { connection: { type: string } }) => entry.connection.type === 'duckdb').connection.id;
+    const { tabId } = await action('tab.create', {
+        connectionId,
+        content: `SELECT TIMESTAMP '2026-01-01' + (i % 25) * INTERVAL '1 hour' AS "timestamp",
+            (i % 500)::INTEGER AS duration_ms, ['info','warn','error','debug'][1 + i % 4] AS level,
+            ['api','web','jobs'][1 + i % 3] AS service FROM range(10000) AS logs(i) LIMIT 10000`,
+    });
     const reads: string[] = [];
     let release!: () => void;
     const held = new Promise<void>(resolve => {
@@ -44,7 +49,7 @@ test('10,000 log rows open as an average-duration trend and chart controls stay 
         await types.click();
         await page.getByRole('option', { name: 'Area', exact: true }).click();
         await expect.poll(() => reads.includes('area')).toBe(true);
-        await expect(results.getByRole('status').filter({ hasText: /loading/i })).toBeVisible();
+        await expect(results.getByRole('status', { name: /loading/i })).toBeVisible();
         await table.click();
         await expect(table).toHaveAttribute('aria-selected', 'true');
         await charts.click();

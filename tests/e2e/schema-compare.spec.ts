@@ -352,8 +352,8 @@ test('saved Comparisons support create, AI recovery, immutable Run history, Diff
 
     await page.getByRole('link', { name: 'Production vs Staging' }).click();
     await page.getByRole('button', { name: 'Run now' }).click();
-    await expect(page.getByRole('link', { name: /Configuration v1 .*No changes/ })).toBeVisible();
-    await expect(page.getByText(/Configuration v1/)).toHaveCount(2);
+    await expect(page.getByRole('link', { name: /Configuration v1 · 0 changes No changes/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Configuration v1/ })).toHaveCount(2);
 
     await page.getByRole('link', { name: 'Edit' }).click();
     await page.getByLabel('Name').fill('Production vs Pre-production');
