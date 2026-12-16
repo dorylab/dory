@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useSetAtom } from 'jotai';
-import { CircleCheck, Download, LoaderCircle, MoreHorizontal, ShieldAlert } from 'lucide-react';
+import { CircleCheck, Download, History, Info, LoaderCircle, MoreHorizontal, Settings2, ShieldAlert, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
@@ -11,8 +11,11 @@ import { connectionOpenAtom } from '@/app/(app)/[organization]/connections/state
 import { BackendSettings, BackendPermissions } from './backend-settings';
 import { OpenConnectionApp } from './open-connection';
 import { AppScreenshots } from './app-screenshots';
+import { LocalInstall, NativeApproval } from './local-install';
 import { appScreenshots, installStatus, isUpdateAvailable, type AppListing } from '@/lib/apps/catalog';
 import { useAppError } from '@/lib/apps/client';
+import { useAppsClient } from '@/lib/apps/transport';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/registry/new-york-v4/ui/accordion';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -35,6 +38,8 @@ import { capabilityLabels } from '@/lib/apps/permissions';
 
 type ConfirmAction = 'install' | 'update' | 'rollback' | 'disable' | 'uninstall';
 
+const iconActionClass = 'size-7 text-muted-foreground hover:text-primary focus-visible:text-primary';
+
 type AppProps = {
     item: AppListing;
     apps: AppSnapshot;
@@ -42,8 +47,22 @@ type AppProps = {
     showDetails?: () => void;
     pending?: AppAction;
     error: unknown;
-    run: (action: AppAction) => void;
+    run: (action: AppAction, nativeApproved?: boolean) => void;
 };
+
+function DetailSection({ id, icon: Icon, title, children }: { id: string; icon: LucideIcon; title: ReactNode; children: ReactNode }) {
+    return (
+        <AccordionItem value={id}>
+            <AccordionTrigger className="py-3.5 hover:no-underline hover:text-primary">
+                <span className="flex min-w-0 items-center gap-2.5">
+                    <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                    {title}
+                </span>
+            </AccordionTrigger>
+            <AccordionContent className="min-w-0 space-y-4 sm:pl-6.5">{children}</AccordionContent>
+        </AccordionItem>
+    );
+}
 
 function InstallButton({ compact, retry, onInstall }: { compact: boolean; retry: boolean; onInstall: () => void }) {
     const t = useTranslations('AppCenter');
@@ -60,14 +79,7 @@ function InstallButton({ compact, retry, onInstall }: { compact: boolean; retry:
     return (
         <Tooltip>
             <TooltipTrigger asChild>
-                <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    className="size-7 text-muted-foreground hover:text-primary focus-visible:text-primary"
-                    aria-label={label}
-                    onClick={onInstall}
-                >
+                <Button type="button" variant="ghost" size="icon-xs" className={iconActionClass} aria-label={label} onClick={onInstall}>
                     <Download className="size-4" strokeWidth={1.75} />
                 </Button>
             </TooltipTrigger>
@@ -117,12 +129,15 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
     const version = manifest?.version ?? release?.version;
     const t = useTranslations('AppCenter');
     const tc = useTranslations('Connections');
+    const backend = useTranslations('AppBackend');
+    const client = useAppsClient();
     const locale = useLocale();
     const access = useOrganizationPermissions();
     const errorLabel = useAppError();
     const openDialog = useSetAtom(connectionOpenAtom);
     const createConnection = () => (onPick ? onPick(id) : openDialog({ appId: id }));
     const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
+    const [nativeApproved, setNativeApproved] = useState(false);
     const update = compatible && manifest && release && isUpdateAvailable(manifest.version, release.version);
     const connections = apps.connections.filter(connection => connection.appId === id);
     const canManage = apps.capabilities?.canManageApps ?? access?.workspace.write;
@@ -132,8 +147,11 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
     const canConnect = installed?.enabled && manifest?.type === 'datasource' && canCreate;
     const details = update ? release : (manifest ?? release);
     const native = details?.type === 'datasource';
+    const local = installed?.source === 'local';
+    const nativeBlocked = canManage && local && native && !apps.nativeTrust;
+    const approveRollback = local && native && confirm === 'rollback';
+    const localBadge = local && <Badge variant="outline">{t('localSource')}</Badge>;
     const features = details?.type === 'datasource' ? ('driver' in details ? details.driver : details) : undefined;
-    const capabilities = details?.type === 'connection' ? details.permissions : features?.capabilities;
     const activeJob = apps.jobs?.find(current => current.appId === id);
     const job: AppJob | undefined =
         activeJob ??
@@ -148,11 +166,11 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
             : undefined);
     const retry = Boolean(error) && !String(error).endsWith('CANCELLED');
     const logo = (
-        <span className={showDetails ? 'grid size-12 shrink-0 place-items-center' : 'grid size-20 shrink-0 place-items-center'}>
+        <span className={showDetails ? 'grid size-12 shrink-0 place-items-center' : 'grid size-16 shrink-0 place-items-center'}>
             <DatabaseTypeIcon
                 type={driver ?? name}
                 icon={installed?.icon ?? media?.icon}
-                className={showDetails ? 'max-h-12 max-w-12 rounded-lg' : 'max-h-20 max-w-20 rounded-xl'}
+                className={showDetails ? 'max-h-12 max-w-12 rounded-lg' : 'max-h-16 max-w-16 rounded-xl'}
                 fallbackLabel={name}
                 fallbackClassName={showDetails ? 'text-lg' : 'text-2xl'}
             />
@@ -160,7 +178,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
     );
     const state = installed && <Badge variant="secondary">{t(installed.enabled ? 'installed' : 'inactive')}</Badge>;
     const actions = (
-        <div className={job ? 'relative w-full' : 'relative flex min-w-0 flex-wrap items-center gap-2 empty:hidden'}>
+        <div className={job ? 'relative w-full' : 'relative flex min-w-0 flex-wrap items-center gap-1 empty:hidden'}>
             {job ? (
                 <Installation job={job} cancel={canManage && pending !== 'cancel' ? () => run('cancel') : undefined} />
             ) : pending ? (
@@ -181,25 +199,26 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                     )}
                     {(!showDetails || !update || !canManage) &&
                         (!installed.enabled && canManage ? (
-                            <Button type="button" size="sm" onClick={() => run('enable')}>
+                            <Button type="button" disabled={nativeBlocked} size="sm" onClick={() => run('enable')}>
                                 {t('enable')}
                             </Button>
-                        ) : installed.enabled && manifest?.type === 'connection' ? (
-                            <OpenConnectionApp manifest={manifest} />
                         ) : showDetails && installed.enabled ? (
                             <span role="img" aria-label={t('installed')} title={t('installed')} className="grid size-7 place-items-center text-primary">
                                 <CircleCheck aria-hidden className="size-4" />
                             </span>
+                        ) : installed.enabled && manifest?.type === 'connection' ? (
+                            <OpenConnectionApp manifest={manifest} />
                         ) : canConnect ? (
                             <Button type="button" size="sm" onClick={createConnection}>
                                 {t('newConnection')}
                             </Button>
                         ) : null)}
+                    {local && canManage && !onPick && !showDetails && <LocalInstall apps={apps} appId={id} />}
                     {canManage && (
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                                <Button type="button" variant="outline" size="icon-sm" aria-label={tc('More actions')}>
-                                    <MoreHorizontal />
+                                <Button type="button" variant="ghost" size="icon-xs" className={iconActionClass} aria-label={tc('More actions')}>
+                                    <MoreHorizontal className="size-4" strokeWidth={1.75} />
                                 </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
@@ -210,7 +229,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                                     showDetails && update && <DropdownMenuItem onSelect={() => run('enable')}>{t('enable')}</DropdownMenuItem>
                                 )}
                                 {installed.lastGoodVersion && (
-                                    <DropdownMenuItem onSelect={() => setConfirm('rollback')}>
+                                    <DropdownMenuItem disabled={nativeBlocked} onSelect={() => setConfirm('rollback')}>
                                         {t('rollback')} · v{installed.lastGoodVersion}
                                     </DropdownMenuItem>
                                 )}
@@ -228,6 +247,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
     const feedback = (
         <>
             {!compatible && release && <p className="text-sm text-muted-foreground">{t('noBuild', { platform: apps.platform, arch: apps.arch })}</p>}
+            {nativeBlocked && <p className="text-sm text-muted-foreground">{t('nativeTrustRequired')}</p>}
             {error && !pending && !job ? (
                 <p className="text-sm text-destructive" role="alert">
                     {errorLabel(error)}
@@ -239,7 +259,10 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
         <AlertDialog
             open={Boolean(confirm)}
             onOpenChange={open => {
-                if (!open) setConfirm(null);
+                if (!open) {
+                    setConfirm(null);
+                    setNativeApproved(false);
+                }
             }}
         >
             <AlertDialogContent>
@@ -252,6 +275,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                     </AlertDialogDescription>
                 </AlertDialogHeader>
                 {(confirm === 'install' || confirm === 'update') && release?.backend && <BackendPermissions backend={release.backend} previous={manifest?.backend} />}
+                {approveRollback && <NativeApproval checked={nativeApproved} onChange={setNativeApproved} />}
                 {impact && <p className="text-sm">{t('serverImpact', impact)}</p>}
                 {!server && connections.length > 0 && (
                     <ul className="max-h-48 list-inside list-disc overflow-auto text-sm">
@@ -265,8 +289,9 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                 <AlertDialogFooter>
                     <AlertDialogCancel>{tc('Cancel')}</AlertDialogCancel>
                     <AlertDialogAction
+                        disabled={approveRollback && (nativeBlocked || !nativeApproved)}
                         onClick={() => {
-                            if (confirm) run(confirm);
+                            if (confirm) run(confirm, approveRollback ? nativeApproved : undefined);
                         }}
                     >
                         {confirm && t(confirm)}
@@ -294,14 +319,15 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                             </button>
                         </h2>
                         <div className="mt-0.5 flex items-center gap-2">
-                            <p className="truncate text-sm text-muted-foreground">
-                                {publisher} · {t(details?.type === 'datasource' ? 'dataSourceApp' : 'connectionApp')}
-                            </p>
+                            <p className="truncate text-sm text-muted-foreground">{publisher}</p>
+                            {localBadge}
                             {!installed?.enabled && state}
                         </div>
                     </div>
                 </div>
-                <p className="line-clamp-2 min-h-10 text-sm leading-5 text-muted-foreground">{release?.description ?? driver}</p>
+                <p className="line-clamp-2 min-h-10 text-sm leading-5 text-muted-foreground">
+                    {release?.description ?? driver ?? (manifest?.type === 'connection' && manifest.target.drivers.map(id => getDatabaseTypeMeta(id).label).join(' · '))}
+                </p>
                 {feedback}
                 <div className="mt-auto flex min-h-8 flex-wrap items-center justify-between gap-2">
                     {!job && (
@@ -322,28 +348,33 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
         );
     }
 
+    const capabilities = details?.type === 'connection' ? details.permissions : features?.capabilities;
+    const capabilityItems = [
+        ...(capabilities ?? []).map(id => ({ id, label: t(capabilityLabels[id]) })),
+        ...(features?.methods ?? []).map(id => ({ id, label: id.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()) })),
+    ];
     const size = release && new Intl.NumberFormat(locale, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 1 }).format(release.size / 1_000_000);
     const platform = release?.platform ?? apps.platform;
     const arch = release?.arch ?? apps.arch;
     const device = platform === 'linux' ? 'Linux · ' + arch : platform === 'darwin' && arch === 'arm64' ? 'macOS · Apple Silicon' : `${platform} · ${arch}`;
     return (
-        <article data-testid="app-detail" className="min-w-0 space-y-7">
-            <header className="flex flex-wrap items-center gap-5">
+        <article data-testid="app-detail" className="min-w-0 space-y-5">
+            <header className="flex flex-wrap items-center gap-4">
                 {logo}
-                <div className="min-w-0 flex-1 basis-56 space-y-1">
+                <div className="min-w-0 flex-1 basis-44 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                         <h1 className="text-2xl font-semibold tracking-tight wrap-anywhere">{name}</h1>
                         {state}
+                        {localBadge}
                     </div>
-                    <p className="text-sm text-muted-foreground">{publisher}</p>
-                    <p className="text-sm text-muted-foreground">
-                        {t(details?.type === 'datasource' ? 'dataSourceApp' : 'connectionApp')} · {driver && driver + ' · '}v{version}
+                    <p className="text-sm wrap-anywhere text-muted-foreground">
+                        {publisher} · v{version}
                     </p>
                 </div>
                 <div className={job ? 'w-full max-w-xs' : 'max-w-full'}>{actions}</div>
             </header>
-            <div className="space-y-3">
-                {release?.description && <p className="max-w-prose text-sm leading-relaxed">{release.description}</p>}
+            <div className="space-y-2.5">
+                {release?.description && <p className="max-w-3xl text-sm leading-relaxed">{release.description}</p>}
                 {details?.type === 'connection' && (
                     <div className="flex flex-wrap items-center gap-2 text-sm">
                         <span className="font-medium">{t('supportedDatabases')}</span>
@@ -354,54 +385,78 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                         ))}
                     </div>
                 )}
-                {capabilities && (
-                    <div className="space-y-1 text-sm">
-                        <p className="font-medium">{t(native ? 'driverCapabilities' : 'connectionPermissions')}</p>
-                        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
-                            {capabilities.map(id => (
-                                <li key={id}>{t(capabilityLabels[id])}</li>
-                            ))}
-                            {features?.methods.map(method => (
-                                <li key={method}>{method.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase())}</li>
-                            ))}
-                        </ul>
-                    </div>
-                )}
                 {native && (
-                    <p className="flex items-start gap-2 text-sm text-muted-foreground">
-                        <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+                    <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
+                        <ShieldAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
                         {t(server ? 'serverNativeWarning' : 'nativeWarning')}
                     </p>
                 )}
-                {details?.backend && <BackendPermissions backend={details.backend} previous={update ? manifest?.backend : undefined} />}
                 {feedback}
             </div>
-            {installed?.enabled && manifest?.backend && <BackendSettings manifest={manifest} apps={apps} />}
             <AppScreenshots name={name} images={appScreenshots(item)} />
-            {release?.changelog && (
-                <section className="space-y-2 border-t pt-5">
-                    <div className="flex items-baseline justify-between gap-2">
-                        <h2 className="text-lg font-semibold">{t('whatsNew')}</h2>
-                        <span className="text-sm text-muted-foreground">v{release.version}</span>
-                    </div>
-                    <p className="text-sm leading-relaxed whitespace-pre-wrap">{release.changelog}</p>
-                </section>
-            )}
-            <section className="space-y-3 border-t pt-5">
-                <h2 className="text-lg font-semibold">{t('information')}</h2>
-                <dl className="grid grid-cols-[auto_1fr] gap-x-10 gap-y-3 text-sm">
-                    <dt className="text-muted-foreground">{t('publisher')}</dt>
-                    <dd>{publisher}</dd>
-                    <dt className="text-muted-foreground">{t('compatibility')}</dt>
-                    <dd>{device}</dd>
-                    {size && (
-                        <>
-                            <dt className="text-muted-foreground">{t('downloadSize')}</dt>
-                            <dd>{size}</dd>
-                        </>
-                    )}
-                </dl>
-            </section>
+            <Accordion type="multiple" className="border-y">
+                {(capabilityItems.length > 0 || details?.backend) && (
+                    <DetailSection id="permissions" icon={ShieldCheck} title={t('permissionsAndCapabilities')}>
+                        {capabilityItems.length > 0 && (
+                            <div className="space-y-2">
+                                <p className="font-medium">{t(native ? 'driverCapabilities' : 'connectionPermissions')}</p>
+                                <ul className="flex flex-wrap gap-1.5">
+                                    {capabilityItems.map(({ id, label }) => (
+                                        <li key={id} className="min-w-0">
+                                            <Badge variant="secondary" className="max-w-full wrap-anywhere whitespace-normal">
+                                                {label}
+                                            </Badge>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        )}
+                        {details?.backend && <BackendPermissions backend={details.backend} previous={update ? manifest?.backend : undefined} />}
+                    </DetailSection>
+                )}
+                {installed?.enabled && manifest?.backend && client?.backendManage && access && (
+                    <DetailSection id="settings" icon={Settings2} title={backend('settings')}>
+                        <BackendSettings manifest={manifest} apps={apps} client={client} />
+                    </DetailSection>
+                )}
+                {release?.changelog && (
+                    <DetailSection
+                        id="changes"
+                        icon={History}
+                        title={
+                            <>
+                                {t('whatsNew')}
+                                <span className="font-normal text-muted-foreground">v{release.version}</span>
+                            </>
+                        }
+                    >
+                        <p className="max-w-3xl leading-relaxed wrap-anywhere whitespace-pre-wrap">{release.changelog}</p>
+                    </DetailSection>
+                )}
+                <DetailSection id="information" icon={Info} title={t('information')}>
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 wrap-anywhere">
+                        <dt className="text-muted-foreground">{tc('ConnectionContent.Type')}</dt>
+                        <dd>
+                            {t(native ? 'dataSourceApp' : 'connectionApp')}
+                            {driver && ' · ' + driver}
+                        </dd>
+                        <dt className="text-muted-foreground">{t('compatibility')}</dt>
+                        <dd>{device}</dd>
+                        {local && (
+                            <>
+                                <dt className="text-muted-foreground">ID</dt>
+                                <dd>{id}</dd>
+                            </>
+                        )}
+                        {size && (
+                            <>
+                                <dt className="text-muted-foreground">{t('downloadSize')}</dt>
+                                <dd>{size}</dd>
+                            </>
+                        )}
+                    </dl>
+                </DetailSection>
+            </Accordion>
             {confirmation}
         </article>
     );

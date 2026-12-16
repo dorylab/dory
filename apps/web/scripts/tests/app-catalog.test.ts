@@ -40,6 +40,15 @@ test('offline catalog keeps local apps manageable, including disabled apps', () 
     assert.deepEqual(catalogListings(apps, [], true), [{ id: manifest.id, installed: local, compatible: false }]);
 });
 
+test('private builds never merge with remote catalog entries or artwork', () => {
+    const id = 'local.example';
+    const local = { ...installed, source: 'local' as const, manifest: { ...manifest, id } };
+    const remote = { ...release, id, version: '2.0.0' };
+    const media = { id, sha256: release.sha256, icon: 'https://example.org/remote.png', screenshots: [] };
+    assert.deepEqual(catalogListings({ ...snapshot, installed: [local] }, [remote], false, [media]), [{ id, installed: local, compatible: false }]);
+    assert.deepEqual(catalogListings({ ...snapshot, installed: [] }, [remote], false), []);
+});
+
 test('only a build matching the OS, CPU and Dory App API can be installed', () => {
     const unsupported = [
         { ...release, platform: 'linux' },

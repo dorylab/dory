@@ -9,6 +9,7 @@ import { isAnonymousUser } from '@/lib/auth/anonymous-user';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { resolveOrganizationAccess } from '@/lib/server/authz';
 import { getAppHost } from './host';
+import { handleAppUpload } from './imports';
 import { isSameOrigin, requests } from './requests';
 import { handleAppRequest } from './service';
 
@@ -33,6 +34,12 @@ export const publicErrors = new Set([
     'APP_HOST_UNAVAILABLE',
     'APP_HEALTH_FAILED',
     'APP_INSTALL_TIMEOUT',
+    'APP_INSTALL_FAILED',
+    'LOCAL_BUILD_REQUIRED',
+    'LOCAL_ID_REQUIRED',
+    'NATIVE_TRUST_REQUIRED',
+    'NEWER_VERSION_REQUIRED',
+    'IMPORT_EXPIRED',
     'CATALOG_UNAVAILABLE',
     'INCOMPATIBLE',
     'VERIFICATION_FAILED',
@@ -57,7 +64,7 @@ export function error(code: string, status: number) {
     return Response.json({ error: code }, { status, headers: { 'cache-control': 'no-store' } });
 }
 
-export async function readRequest(req: NextRequest) {
+async function readBytes(req: NextRequest) {
     const reader = req.body?.getReader();
     if (!reader || Number(req.headers.get('content-length')) > MAX_MESSAGE) throw new Error('INVALID_REQUEST');
     const buffers: Uint8Array[] = [];
@@ -72,8 +79,13 @@ export async function readRequest(req: NextRequest) {
         }
         buffers.push(next.value);
     }
+    return Buffer.concat(buffers);
+}
+
+export async function readRequest(req: NextRequest) {
+    const bytes = await readBytes(req);
     try {
-        return JSON.parse(Buffer.concat(buffers).toString('utf8')) as unknown;
+        return JSON.parse(bytes.toString('utf8')) as unknown;
     } catch {
         throw new Error('INVALID_REQUEST');
     }
@@ -83,7 +95,9 @@ export function appsPost(resource: keyof typeof requests) {
     return async function POST(req: NextRequest) {
         if (!isServerAppsEnabled()) return error('APP_DISABLED', 404);
         if (!isSameOrigin(req)) return error('FORBIDDEN', 403);
-        if (req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') return error('INVALID_REQUEST', 415);
+        const contentType = req.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+        const upload = resource === 'imports' && contentType === 'application/octet-stream';
+        if (!upload && contentType !== 'application/json') return error('INVALID_REQUEST', 415);
         try {
             const session = await getSessionFromRequest(req);
             const userId = session?.user?.id;
@@ -94,19 +108,23 @@ export function appsPost(resource: keyof typeof requests) {
             if (userId !== req.headers.get('x-dory-user-id') || !organizationId || organizationId !== req.headers.get('x-dory-organization-id')) {
                 return error('FORBIDDEN', 403);
             }
+            const admin = isPlatformAdmin(session);
+            if (resource === 'imports' && !admin) return error('FORBIDDEN', 403);
+            const context = async () => ({
+                db: (await getDBService()).apps,
+                host: await getAppHost(),
+                scope: { userId, organizationId },
+                admin,
+                loginId,
+                resolveAccess: resolveOrganizationAccess,
+            });
+            if (upload) {
+                await handleAppUpload(await context(), await readBytes(req));
+                return Response.json({ result: null }, { headers: { 'cache-control': 'no-store' } });
+            }
             const parsed = requests[resource].safeParse(await readRequest(req));
             if (!parsed.success) return error('INVALID_REQUEST', 400);
-            const result = await handleAppRequest(
-                {
-                    db: (await getDBService()).apps,
-                    host: await getAppHost(),
-                    scope: { userId, organizationId },
-                    admin: isPlatformAdmin(session),
-                    loginId,
-                    resolveAccess: resolveOrganizationAccess,
-                },
-                parsed.data,
-            );
+            const result = await handleAppRequest(await context(), parsed.data);
             const payload = JSON.stringify({ result: result ?? null }, (_, value) => {
                 if (typeof value === 'bigint') return value.toString();
                 if (value instanceof Uint8Array) return Array.from(value);

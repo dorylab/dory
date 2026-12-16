@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
-import { supportsBackend, type CatalogEntry, type AppSnapshot, type BackendManifest, type BackendPermission, type Manifest } from '@getdory/app-protocol';
+import { supportsBackend, type AppsClient, type CatalogEntry, type AppSnapshot, type BackendManifest, type BackendPermission, type Manifest } from '@getdory/app-protocol';
 import { Database, Globe, ShieldCheck, Trash2 } from 'lucide-react';
 
 import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
@@ -10,7 +10,6 @@ import { useConnections } from '@/app/(app)/[organization]/connections/hooks/use
 import { useAppError } from '@/lib/apps/client';
 import { canUseConnectionApp } from '@/lib/apps/navigation';
 import { capabilityLabels } from '@/lib/apps/permissions';
-import { useAppsClient } from '@/lib/apps/transport';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -46,21 +45,23 @@ export function BackendPermissions({ backend, previous }: { backend: NonNullable
     const methods = Object.entries(backend.methods);
     return (
         <div className="space-y-2 text-sm">
-            <div className="flex items-center gap-2 font-medium">
+            <div className="flex flex-wrap items-center gap-2 font-medium">
                 <ShieldCheck className="size-4" />
                 {supportsBackend(backend) ? t('runtime') : backend.runtime}
                 <Badge variant="outline">
                     {supportsBackend(backend) ? 'QuickJS · ' : ''}ABI {backend.abiVersion}
                 </Badge>
             </div>
-            <ul className="max-h-56 space-y-2 overflow-auto">
+            <ul className="@container max-h-56 divide-y overflow-auto rounded-lg border px-3">
                 {methods.map(([method, spec]) => {
                     const old = previous?.methods[method];
                     const changed = previous && JSON.stringify(old) !== JSON.stringify(spec);
                     return (
-                        <li key={method} className="flex flex-wrap items-center gap-2">
-                            <code className="text-xs">{method}</code>
-                            {changed && <Badge variant="outline">{t('changed')}</Badge>}
+                        <li key={method} className="grid gap-1 py-2 wrap-anywhere @md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] @md:items-baseline @md:gap-4">
+                            <span className="flex flex-wrap items-center gap-1.5">
+                                <code className="text-xs">{method}</code>
+                                {changed && <Badge variant="outline">{t('changed')}</Badge>}
+                            </span>
                             <span className="text-muted-foreground">
                                 {[
                                     ...spec.permissions.map(perm => (perm in capabilityLabels ? app(accessLabels[perm]) : t(accessLabels[perm]))),
@@ -72,7 +73,7 @@ export function BackendPermissions({ backend, previous }: { backend: NonNullable
                     );
                 })}
                 {Object.entries(backend.services ?? {}).map(([alias, spec]) => (
-                    <li key={'service-' + alias} className="space-y-1">
+                    <li key={'service-' + alias} className="space-y-1 py-2 wrap-anywhere">
                         <span className="font-medium">
                             {spec.title} · {alias}
                         </span>{' '}
@@ -326,26 +327,24 @@ function Controls({ target, backend }: { target: BackendTarget; backend: Backend
     );
 }
 
-export function BackendSettings({ manifest, apps }: { manifest: Manifest; apps: AppSnapshot }) {
-    const client = useAppsClient();
-    const t = useTranslations('AppBackend');
+export function BackendSettings({ manifest, apps, client }: { manifest: Manifest; apps: AppSnapshot; client: AppsClient }) {
     const app = useTranslations('AppCenter');
     const { data: access } = useCurrentOrganizationAccess();
     const sources = useConnections(access?.organizationId, manifest.type === 'connection' && !!access?.permissions.data.read && !!access.permissions.connection.read);
     const [selected, setSelected] = useState('');
-    if (!client?.backendManage || !manifest.backend || !access) return null;
+    if (!manifest.backend || !access) return null;
     const options =
         manifest.type === 'connection'
             ? (sources.data ?? []).map(x => x.connection).filter(item => canUseConnectionApp(manifest, item, access))
             : apps.connections.filter(item => item.appId === manifest.id && item.available !== false);
     const current = options.find(item => item.id === selected) ?? options[0];
     return (
-        <section className="space-y-3 border-t pt-5 text-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-lg font-semibold">{t('settings')}</h2>
-                {current && (
+        <div className="space-y-3">
+            {current && (
+                <div className="flex flex-wrap items-center gap-3">
+                    <span className="text-muted-foreground">{app('connection')}</span>
                     <Select value={current.id} onValueChange={setSelected}>
-                        <SelectTrigger aria-label={app('connection')} className="min-w-44">
+                        <SelectTrigger aria-label={app('connection')} className="max-w-full min-w-44">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -356,8 +355,8 @@ export function BackendSettings({ manifest, apps }: { manifest: Manifest; apps: 
                             ))}
                         </SelectContent>
                     </Select>
-                )}
-            </div>
+                </div>
+            )}
             {current ? (
                 <Controls key={current.id} target={{ appId: manifest.id, connectionId: current.id, client }} backend={manifest.backend} />
             ) : sources.isLoading ? (
@@ -365,6 +364,6 @@ export function BackendSettings({ manifest, apps }: { manifest: Manifest; apps: 
             ) : (
                 <p className="text-muted-foreground">{app('noConnections')}</p>
             )}
-        </section>
+        </div>
     );
 }

@@ -46,6 +46,12 @@ Use `--backend typescript` when creating a project, or run `npx dory-app add bac
 
 Connection apps can package Desktop and Web/Docker artifacts in one run. Package data source apps on each target OS and architecture with matching dependencies. Publishing requires review and the official signing process.
 
+## Private installation
+
+Use an ID such as `local.events` and run `npm run build -- --target desktop` or `npm run build -- --target web`. In **App Center → Install from local files**, select the project root, its `.dory/build` directory, or a matching `.doryapp` from `npm run package`. Web and Docker require a platform administrator. Dory copies the files. To update, increase the version, rebuild and select the new files.
+
+Only import apps from a trusted source. Dory has not verified their publishers. Native drivers run with host permissions. Allow local native drivers separately and confirm each installation, update and rollback.
+
 ## Languages and automation
 
 Use `--locale en|zh|ja|es`, `DORY_APP_LOCALE` or the system language. Explicit flags take priority. The browser preview also lets you switch languages.

@@ -50,6 +50,11 @@ type Host = {
 };
 type Selection = { directory: string; expires: number };
 const publicErrors = new Set([
+    'NATIVE_TRUST_REQUIRED',
+    'IMPORT_EXPIRED',
+    'LOCAL_BUILD_REQUIRED',
+    'LOCAL_ID_REQUIRED',
+    'NEWER_VERSION_REQUIRED',
     'INVALID_INPUT',
     'INVALID_OUTPUT',
     'BACKEND_OPERATION_LIMIT',
@@ -147,12 +152,14 @@ export function registerApps(host: Host) {
                     if (activeKey && JSON.parse(activeKey)[0] === user) notify(event);
                 },
                 stop: id => {
-                    for (const [sid, binding] of sessions) if (binding.session.manifest.id === id && binding.session.manifest.type === 'connection') revoke(sid, 'SESSION_CLOSED');
+                    for (const [sid, binding] of sessions) if (binding.session.manifest.id === id) revoke(sid, 'SESSION_CLOSED');
                     return drivers.stop(id);
                 },
-                health: async (root, manifest) => {
+                health: async (root, manifest, check) => {
                     await backendHealth(root, manifest);
+                    check();
                     await drivers.health(root, manifest);
+                    check();
                     await resources.health(root, manifest);
                 },
             });
@@ -317,6 +324,7 @@ export function registerApps(host: Host) {
                 return result;
             },
             list: async () => ({
+                nativeTrust: manager.nativeTrust,
                 installed: manager.list(),
                 jobs: manager.activeJobs(),
                 connections: store.list(),
@@ -334,11 +342,36 @@ export function registerApps(host: Host) {
             }),
             catalog: async () => manager.catalog(),
             catalogMedia: async () => manager.catalogMedia(),
-            manage: async (action, id) => {
+            pickImport: async kind => {
+                ensure(user.manage);
+                ensure(kind === 'folder' || kind === 'archive', 'INVALID_REQUEST');
+                const result = await dialog.showOpenDialog(
+                    host.window()!,
+                    kind === 'folder' ? { properties: ['openDirectory'] } : { properties: ['openFile'], filters: [{ name: 'Dory App', extensions: ['doryapp'] }] },
+                );
+                check();
+                if (result.canceled || !result.filePaths.length) return null;
+                const candidate = await manager.review(manager.imports.pick(kind, result.filePaths[0], user), user);
+                check();
+                return candidate;
+            },
+            cancelImport: async token => {
+                ensure(user.manage);
+                await manager.imports.cancel(token, user);
+            },
+            approveImport: async (token, nativeApproved) => {
+                ensure(user.manage);
+                await manager.approveImport(token, nativeApproved, user, check);
+            },
+            setNativeTrust: async enabled => {
+                ensure(user.manage);
+                await manager.setNativeTrust(enabled);
+            },
+            manage: async (action, id, nativeApproved) => {
                 ensure(user.manage);
                 appId.parse(id);
                 if (action === 'uninstall' && manager.list().some(item => item.manifest.id === id)) await proxy(undefined, '', { action: 'uninstall', appId: id });
-                await manager.manage(action, id);
+                await manager.manage(action, id, nativeApproved, check);
             },
             chooseDirectory: async () => {
                 ensure(user.create || user.edit);

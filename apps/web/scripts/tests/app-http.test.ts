@@ -2,6 +2,101 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { serverAppsClient } from '../../lib/apps/http';
+import { importFiles, MAX_BATCH_BYTES, uploadBatches } from '../../lib/apps/import-upload';
+
+function selected(path: string, content = 'secret') {
+    return Object.defineProperty(new File([content], path.split('/').at(-1)!), 'webkitRelativePath', { value: path });
+}
+
+test('the browser only uploads build output and never discloses the project tree, absolute paths or hidden files', async t => {
+    const files = [
+        selected('confidential/.env'),
+        selected('confidential/dory.config.json'),
+        selected('confidential/dory.manifest.json'),
+        selected('confidential/frontend/src/index.tsx'),
+        selected('confidential/.dory/cache/state'),
+        selected('confidential/.dory/build/.DS_Store'),
+        selected('confidential/.dory/build/dory.manifest.json', '{}'),
+        selected('confidential/.dory/build/frontend/out/index.html', 'app'),
+        selected('confidential/.dory/build/assets/icon.png', ''),
+    ];
+    const calls: string[] = [];
+    const app = serverAppsClient('org', 'alice', true);
+    t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+        assert.equal(url, '/api/apps/imports');
+        const headers = new Headers(options.headers);
+        assert.equal(headers.get('x-dory-user-id'), 'alice');
+        assert.equal(headers.get('x-dory-organization-id'), 'org');
+        if (options.body instanceof Blob) {
+            assert.equal(headers.get('content-type'), 'application/octet-stream');
+            const [header, content] = (await options.body.text()).split('\n');
+            assert.equal(content, '{}app');
+            assert.deepEqual(JSON.parse(header), {
+                token: 'token',
+                parts: [
+                    { path: 'dory.manifest.json', offset: 0, bytes: 2 },
+                    { path: 'frontend/out/index.html', offset: 0, bytes: 3 },
+                    { path: 'assets/icon.png', offset: 0, bytes: 0 },
+                ],
+            });
+            calls.push('chunk');
+            return Response.json({ result: null });
+        }
+        const body = JSON.parse(String(options.body));
+        calls.push(body.action);
+        if (body.action === 'startImport') {
+            assert.deepEqual(body, { action: 'startImport', kind: 'folder' });
+            return Response.json({ result: 'token' });
+        }
+        assert.deepEqual(body, { action: 'prepareImport', token: 'token' });
+        return Response.json({ result: { token: 'token' } });
+    });
+    const progress: number[] = [];
+    const signal = new AbortController().signal;
+    await assert.rejects(
+        serverAppsClient('org', 'alice', false).uploadImport('folder', files, signal, () => {}),
+        /FORBIDDEN/,
+    );
+    await assert.rejects(
+        app.uploadImport('folder', files.slice(0, 5), signal, () => {}),
+        /LOCAL_BUILD_REQUIRED/,
+    );
+    assert.deepEqual(calls, []);
+    assert.equal((await app.uploadImport('folder', files, signal, n => progress.push(n))).token, 'token');
+    assert.deepEqual(calls, ['startImport', 'chunk', 'prepareImport']);
+    assert.deepEqual(progress, [100]);
+});
+
+test('directory selection rejects duplicate names, traversal and private keys before upload', () => {
+    const build = [selected('build/dory.manifest.json'), selected('build/frontend/out/index.html')];
+    assert.equal(importFiles('folder', build).length, 2);
+    for (const name of ['index.HTML', '../index.html', '/app.js', 'priv.pem', 'id.key', 'server.asar/package.json']) {
+        assert.throws(() => importFiles('folder', [...build, selected('build/frontend/out/' + name)]), /VERIFICATION_FAILED/);
+    }
+    assert.throws(() => importFiles('archive', [selected('project/archive.zip')]), /VERIFICATION_FAILED/);
+});
+
+test('large packages upload in bounded, ordered chunks and cancellation discards the pending import', async t => {
+    const file = new File([new Uint8Array(MAX_BATCH_BYTES + 1)], 'private.doryapp');
+    const batches = [...uploadBatches('token', importFiles('archive', [file]))];
+    assert.deepEqual(
+        batches.map(batch => batch.size),
+        [MAX_BATCH_BYTES, 1],
+    );
+    const last = (await batches[1].body.text()).split('\n')[0];
+    assert.deepEqual(JSON.parse(last).parts, [{ path: 'package.doryapp', offset: MAX_BATCH_BYTES, bytes: 1 }]);
+    const requests: string[] = [];
+    const controller = new AbortController();
+    t.mock.method(globalThis, 'fetch', async (_: string, options: RequestInit) => {
+        requests.push(options.body instanceof Blob ? 'chunk' : JSON.parse(String(options.body)).action);
+        return Response.json({ result: 'token' });
+    });
+    await assert.rejects(
+        serverAppsClient('org', 'alice', true).uploadImport('archive', [file], controller.signal, () => controller.abort()),
+        { name: 'AbortError' },
+    );
+    assert.deepEqual(requests, ['startImport', 'chunk', 'cancelImport']);
+});
 
 test('HTTP sessions bind requests to the rendered account and discard denied sessions', async t => {
     const apps = serverAppsClient('org-a', 'alice', false);

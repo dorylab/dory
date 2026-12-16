@@ -176,8 +176,9 @@ async function stage(root, app, dest, web, backend, identity) {
     }
     if (app.type === 'datasource') await stageDriver(root, app.driver, dest, identity);
     await writeFile(join(dest, 'dory.manifest.json'), json(app));
+    await mkdir(join(dest, 'assets'));
+    await writeFile(join(dest, 'assets/dory-target.json'), json({ platform: web ? 'linux' : 'darwin', arch: app.type === 'datasource' ? process.arch : 'any' }));
     if (existsSync(join(root, 'assets/icon.png'))) {
-        await mkdir(join(dest, 'assets'));
         await copyFile(join(root, 'assets/icon.png'), join(dest, 'assets/icon.png'));
     }
 }

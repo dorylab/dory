@@ -13,7 +13,7 @@ export function catalogListings({ installed, platform, arch }: AppSnapshot, cata
     for (const local of installed) entries.set(local.manifest.id, { id: local.manifest.id, installed: local, compatible: false });
     for (const release of catalog) {
         const entry = entries.get(release.id);
-        if ((installedOnly && !entry) || entry?.compatible) continue;
+        if (release.id.startsWith('local.') || entry?.installed?.source === 'local' || (installedOnly && !entry) || entry?.compatible) continue;
         const compatible = release.platform === platform && release.arch === arch && supportsApiVersion(release.apiVersion) && supportsBackend(release.backend);
         entries.set(release.id, { id: release.id, installed: entry?.installed, release, compatible });
     }

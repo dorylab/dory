@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { appId, version, type AppAction, type AppJob, type Manifest, type InstalledApp, type AppEvent } from '@getdory/app-protocol';
-import { extractArchive, verifyManifest } from './archive.js';
+import { appId, version, type AppAction, type AppJob, type Manifest, type InstalledApp, type AppEvent, type LocalCandidate } from '@getdory/app-protocol';
+import type { ImportActor } from '../client.js';
+import { extractArchive, verifyManifest, verifyLocal } from './archive.js';
+import { LocalImports } from './imports.js';
 import {
     compareVersions,
     compatible,
@@ -18,17 +20,20 @@ import {
     type Target,
 } from './catalog.js';
 
-type Release = { version: string; manifestDigest: string; proof: CatalogProof };
+type Release = { version: string; manifestDigest: string } & (
+    | { source?: 'catalog'; proof: CatalogProof }
+    | { source: 'local'; contentSha256: string; approvedAt: string; nativeApproved: boolean }
+);
 type RecordEntry = { id: string; enabled: boolean; active: Release; previous?: Release };
 type RuntimeApp = InstalledApp & { root: string; entry: RecordEntry };
-type Task = { controller: AbortController; state?: AppJob };
-const installErrors = new Set(['VERIFICATION_FAILED', 'INCOMPATIBLE', 'CATALOG_UNAVAILABLE', 'APP_HEALTH_FAILED']);
+type Task = { controller: AbortController; state?: AppJob; native?: boolean };
+const installErrors = new Set(['VERIFICATION_FAILED', 'INCOMPATIBLE', 'CATALOG_UNAVAILABLE', 'APP_HEALTH_FAILED', 'NATIVE_TRUST_REQUIRED', 'SESSION_CLOSED']);
 type Dependencies = {
     trust: Trust;
     target?: Target;
     fetchAsset: FetchAsset;
     notify: (event: AppEvent) => void;
-    health: (root: string, manifest: Manifest) => Promise<void>;
+    health: (root: string, manifest: Manifest, check: () => void) => Promise<void>;
     stop: (id: string) => Promise<void>;
 };
 function checkIdentity(current: Manifest, next: Manifest) {
@@ -49,24 +54,109 @@ export class AppManager {
     private listing?: Awaited<ReturnType<typeof readCatalog>>;
     private readonly registry: string;
     private readonly stage: string;
+    readonly imports: LocalImports;
+    private trusted = false;
+    private trustRevision = 0;
+    get nativeTrust() {
+        return this.trusted;
+    }
     constructor(
         private readonly dir: string,
         private readonly deps: Dependencies,
     ) {
         this.registry = path.join(dir, 'registry.json');
         this.stage = path.join(dir, 'staging');
+        this.imports = new LocalImports(this.stage, deps.target);
     }
     private root(id: string, v: string) {
         return path.join(this.dir, 'installed', appId.parse(id), version.parse(v));
     }
     private persist() {
         const tmp = this.registry + '.' + randomUUID() + '.tmp';
-        writeFileSync(tmp, JSON.stringify({ revision: this.revision, apps: Array.from(this.installed.values(), a => a.entry) }), { mode: 0o600, flag: 'wx' });
+        writeFileSync(tmp, JSON.stringify({ revision: this.revision, nativeTrust: this.trusted, apps: Array.from(this.installed.values(), a => a.entry) }), {
+            mode: 0o600,
+            flag: 'wx',
+        });
         renameSync(tmp, this.registry);
+    }
+    async setNativeTrust(enabled: boolean) {
+        if (typeof enabled !== 'boolean') throw new Error('INVALID_REQUEST');
+        if (enabled) {
+            this.trusted = true;
+            try {
+                this.persist();
+            } catch {
+                this.trusted = false;
+                throw new Error('APP_INSTALL_FAILED');
+            }
+        } else {
+            this.trusted = false;
+            this.trustRevision++;
+            const stop = new Set<string>();
+            for (const [id, app] of this.installed) {
+                if (app.source !== 'local' || app.manifest.type !== 'datasource') continue;
+                app.enabled = app.entry.enabled = false;
+                stop.add(id);
+            }
+            for (const [id, task] of this.jobs) if (task.native) stop.add(id);
+            // Revoke live sessions even when the registry cannot be written.
+            try {
+                this.persist();
+            } finally {
+                await Promise.all([...stop].map(id => this.deps.stop(id)));
+            }
+        }
+        this.deps.notify({ type: 'changed' });
+    }
+    private checkDriver(manifest: Manifest) {
+        if (manifest.type !== 'datasource') return;
+        for (const { manifest: other } of this.installed.values()) {
+            if (other.id !== manifest.id && other.type === 'datasource' && other.driver.id.toLowerCase() === manifest.driver.id.toLowerCase()) throw new Error('INCOMPATIBLE');
+        }
+    }
+    private checkImport({ manifest }: LocalCandidate) {
+        this.checkDriver(manifest);
+        const old = this.installed.get(manifest.id);
+        if (!old) return;
+        if (old.source !== 'local') throw new Error('INCOMPATIBLE');
+        checkIdentity(old.manifest, manifest);
+        // Also protect the cached version after a rollback.
+        if ([old.entry.active, old.entry.previous].some(release => release && compareVersions(manifest.version, release.version) <= 0)) throw new Error('NEWER_VERSION_REQUIRED');
+    }
+    async review(preparation: Promise<LocalCandidate>, actor: ImportActor) {
+        const candidate = await preparation;
+        try {
+            this.checkImport(candidate);
+            return candidate;
+        } catch (error) {
+            await this.imports.cancel(candidate.token, actor);
+            throw error;
+        }
+    }
+    approveImport(token: string, nativeApproved: boolean, actor: ImportActor, check?: () => void) {
+        const candidate = this.imports.candidate(token, actor);
+        const { id, type } = candidate.manifest;
+        if (this.jobs.has(id)) throw new Error('APP_BUSY');
+        this.checkImport(candidate);
+        if (type === 'datasource' && (!this.trusted || nativeApproved !== true)) throw new Error('NATIVE_TRUST_REQUIRED');
+        const stage = this.imports.claim(token, actor);
+        return this.run(this.installed.has(id) ? 'update' : 'install', id, nativeApproved, check, stage);
     }
     private async load(entry: RecordEntry): Promise<RuntimeApp> {
         const root = this.root(entry.id, entry.active.version);
         const release = entry.active;
+        if (entry.id.startsWith('local.') !== (release.source === 'local')) throw new Error('VERIFICATION_FAILED');
+        if (release.source === 'local') {
+            const { manifest, icon, contentSha256, manifestDigest } = await verifyLocal(root, this.deps.target);
+            if (manifest.id !== entry.id || manifest.version !== release.version || manifestDigest !== release.manifestDigest || contentSha256 !== release.contentSha256)
+                throw new Error('VERIFICATION_FAILED');
+            if (manifest.type === 'datasource') {
+                if (release.nativeApproved !== true) throw new Error('VERIFICATION_FAILED');
+                if (!this.trusted) entry.enabled = false;
+            }
+            this.checkDriver(manifest);
+            return { root, manifest, icon, entry, source: 'local', enabled: entry.enabled === true };
+        }
         const rows = decodeCatalog(release.proof, this.deps.trust).apps.filter(item => item.id === entry.id && item.version === release.version);
         const row = pickEntries(rows, this.deps.target).find(item => compatible(item, this.deps.target));
         if (!row) throw new Error('INCOMPATIBLE');
@@ -79,7 +169,8 @@ export class AppManager {
         await rm(this.stage, { recursive: true, force: true });
         await mkdir(this.stage, { mode: 0o700 });
         if (!existsSync(this.registry)) return;
-        const registry = JSON.parse(readFileSync(this.registry, 'utf8')) as { revision: number; apps: RecordEntry[] };
+        const registry = JSON.parse(readFileSync(this.registry, 'utf8')) as { revision: number; apps: RecordEntry[]; nativeTrust?: boolean };
+        this.trusted = registry.nativeTrust === true;
         this.revision = registry.revision;
         for (const entry of registry.apps) {
             try {
@@ -87,7 +178,10 @@ export class AppManager {
             } catch {
                 if (entry.previous) {
                     try {
-                        this.installed.set(entry.id, await this.load({ ...entry, active: entry.previous, previous: undefined }));
+                        const restored = await this.load({ ...entry, active: entry.previous, previous: undefined });
+                        // A damaged install must not silently switch native code to another version.
+                        if (restored.source === 'local' && restored.manifest.type === 'datasource') restored.enabled = restored.entry.enabled = false;
+                        this.installed.set(entry.id, restored);
                     } catch {
                         /* Existing connections offer reinstallation. */
                     }
@@ -96,7 +190,13 @@ export class AppManager {
         }
     }
     list(): InstalledApp[] {
-        return Array.from(this.installed.values(), a => ({ manifest: a.manifest, icon: a.icon, enabled: a.enabled, lastGoodVersion: a.entry.previous?.version }));
+        return Array.from(this.installed.values(), a => ({
+            manifest: a.manifest,
+            icon: a.icon,
+            enabled: a.enabled,
+            lastGoodVersion: a.entry.previous?.version,
+            source: a.source ?? 'catalog',
+        }));
     }
     activeJobs(): AppJob[] {
         return Array.from(this.jobs.values()).flatMap(task => (task.state ? [task.state] : []));
@@ -105,7 +205,7 @@ export class AppManager {
         if (this.switching.has(id)) throw new Error('APP_BUSY');
         const app = this.installed.get(id);
         if (!app) throw new Error('APP_MISSING');
-        if (!app.enabled) throw new Error('APP_DISABLED');
+        if (!app.enabled || (app.source === 'local' && app.manifest.type === 'datasource' && !this.trusted)) throw new Error('APP_DISABLED');
         return app;
     }
     async catalog(signal?: AbortSignal) {
@@ -114,20 +214,25 @@ export class AppManager {
         this.revision = listing.catalog.revision;
         this.listing = listing;
         this.persist();
-        return pickEntries(listing.catalog.apps, this.deps.target);
+        return pickEntries(
+            listing.catalog.apps.filter(row => !row.id.startsWith('local.')),
+            this.deps.target,
+        );
     }
     async catalogMedia() {
         const listing = this.listing;
         if (!listing) return [];
         // Missing, stale or corrupt media is equivalent to a legacy single-image catalog.
         const media = await readCatalogMedia(this.deps.fetchAsset, this.deps.trust, listing.catalog, this.deps.target).catch(() => []);
-        return this.listing === listing ? media : [];
+        return this.listing === listing ? media.filter(row => !row.id.startsWith('local.')) : [];
     }
-    private async activate(id: string, next: RuntimeApp | undefined) {
+    private async activate(id: string, next: RuntimeApp | undefined, check?: () => void) {
         const old = this.installed.get(id);
         this.switching.add(id);
         try {
             if (old) await this.deps.stop(id);
+            check?.();
+            if (next) this.checkDriver(next.manifest);
             if (next) this.installed.set(id, next);
             else this.installed.delete(id);
             try {
@@ -142,7 +247,10 @@ export class AppManager {
             this.switching.delete(id);
         }
     }
-    async manage(action: AppAction, id: string) {
+    async manage(action: AppAction, id: string, nativeApproved = false, check?: () => void) {
+        return this.run(action, id, nativeApproved, check);
+    }
+    private async run(action: AppAction, id: string, nativeApproved: boolean, scope?: () => void, local?: ReturnType<LocalImports['claim']>) {
         appId.parse(id);
         if (action === 'cancel') {
             const task = this.jobs.get(id);
@@ -155,7 +263,15 @@ export class AppManager {
         let failure: string | undefined;
         let signal: AbortSignal | undefined;
         const old = this.installed.get(id);
+        const approval = this.trustRevision;
+        const native = local ? local.candidate.manifest.type === 'datasource' : old?.source === 'local' && old.manifest.type === 'datasource';
+        task.native = native && (action === 'install' || action === 'update' || action === 'rollback' || action === 'enable');
+        const check = () => {
+            scope?.();
+            if (task.native && (!this.trusted || this.trustRevision !== approval || (action !== 'enable' && nativeApproved !== true))) throw new Error('NATIVE_TRUST_REQUIRED');
+        };
         try {
+            check();
             if (action === 'uninstall') {
                 if (old) await this.activate(id, undefined);
                 await rm(path.dirname(this.root(id, '0.0.0')), { recursive: true, force: true });
@@ -164,7 +280,7 @@ export class AppManager {
             if (action === 'disable' || action === 'enable') {
                 if (!old) throw new Error('APP_MISSING');
                 const enabled = action === 'enable';
-                if (old.enabled !== enabled) await this.activate(id, await this.load({ ...old.entry, enabled }));
+                if (old.enabled !== enabled) await this.activate(id, await this.load({ ...old.entry, enabled }), check);
                 return;
             }
             if (action !== 'install' && action !== 'update' && action !== 'rollback') throw new Error('INVALID_REQUEST');
@@ -177,11 +293,43 @@ export class AppManager {
                 progress('installing');
                 const next = await this.load({ ...old.entry, active: old.entry.previous, previous: old.entry.active });
                 checkIdentity(old.manifest, next.manifest);
-                await this.deps.health(next.root, next.manifest);
+                check();
+                await this.deps.health(next.root, next.manifest, check);
+                if (native) await this.load(next.entry);
                 progress('finishing');
-                await this.activate(id, next);
+                await this.activate(id, next, check);
                 return;
             }
+            if (local) {
+                progress('verifying');
+                const { incoming, candidate } = local;
+                const verified = await verifyLocal(incoming, this.deps.target);
+                if (verified.contentSha256 !== candidate.contentSha256) throw new Error('VERIFICATION_FAILED');
+                const { manifest, manifestDigest, contentSha256 } = verified;
+                check();
+                progress('installing');
+                await this.deps.health(incoming, manifest, check).catch(() => {
+                    check();
+                    throw new Error('APP_HEALTH_FAILED');
+                });
+                check();
+                if (native && (await verifyLocal(incoming, this.deps.target)).contentSha256 !== contentSha256) throw new Error('VERIFICATION_FAILED');
+                progress('finishing');
+                return await this.commit(
+                    incoming,
+                    verified,
+                    {
+                        source: 'local',
+                        version: manifest.version,
+                        manifestDigest,
+                        contentSha256,
+                        approvedAt: new Date().toISOString(),
+                        nativeApproved: !!native,
+                    },
+                    check,
+                );
+            }
+            if (id.startsWith('local.')) throw new Error('INVALID_REQUEST');
             signal = AbortSignal.any([task.controller.signal, AbortSignal.timeout(300000)]);
             progress('preparing');
             if (!this.listing) await this.catalog(signal);
@@ -191,7 +339,6 @@ export class AppManager {
             if (!listing || !row) throw new Error('INCOMPATIBLE');
             if (old?.manifest.version === row.version) return;
             if (old && (old.manifest.publisher !== row.publisher || compareVersions(row.version, old.manifest.version) < 0)) throw new Error('VERIFICATION_FAILED');
-            const root = this.root(id, row.version);
             const tmp = await mkdtemp(path.join(this.stage, 'install-'));
             const incoming = path.join(tmp, 'app');
             const file = path.join(tmp, 'package.doryapp');
@@ -214,27 +361,13 @@ export class AppManager {
                 })();
                 if (old) checkIdentity(old.manifest, verified.manifest);
                 signal.throwIfAborted();
-                await this.deps.health(incoming, verified.manifest).catch(() => {
+                this.checkDriver(verified.manifest);
+                await this.deps.health(incoming, verified.manifest, check).catch(() => {
                     throw new Error('APP_HEALTH_FAILED');
                 });
                 signal.throwIfAborted();
                 progress('finishing', row.size, row.size);
-                await mkdir(path.dirname(root), { recursive: true, mode: 0o700 });
-                // A pending installation may have been interrupted after the directory rename.
-                if (existsSync(root)) await rm(root, { recursive: true, force: true });
-                await rename(incoming, root);
-                const entry: RecordEntry = {
-                    id,
-                    enabled: old?.enabled ?? true,
-                    active: { version: row.version, manifestDigest: verified.manifestDigest, proof: listing.proof },
-                    previous: old?.entry.active,
-                };
-                await this.activate(id, { root, manifest: verified.manifest, icon: verified.icon, enabled: entry.enabled, entry });
-                const keep = [row.version, entry.previous?.version];
-                // Activation is committed. Cleanup failures must not turn it into a failed installation.
-                for (const child of await readdir(path.dirname(root)).catch(() => [])) {
-                    if (!keep.includes(child) && version.safeParse(child).success) await rm(this.root(id, child), { recursive: true, force: true }).catch(() => {});
-                }
+                await this.commit(incoming, verified, { version: row.version, manifestDigest: verified.manifestDigest, proof: listing.proof }, check);
             } finally {
                 await rm(tmp, { recursive: true, force: true }).catch(() => {});
             }
@@ -246,8 +379,26 @@ export class AppManager {
             else failure = error instanceof Error && installErrors.has(error.message) ? error.message : 'APP_INSTALL_FAILED';
             throw new Error(failure);
         } finally {
+            if (local) await local.cleanup();
             this.jobs.delete(id);
             if (task.state) this.deps.notify({ type: 'settled', appId: id, error: failure });
+        }
+    }
+    private async commit(incoming: string, { manifest, icon }: Pick<InstalledApp, 'manifest' | 'icon'>, active: Release, check: () => void) {
+        const { id } = manifest;
+        const old = this.installed.get(id);
+        const root = this.root(id, active.version);
+        await mkdir(path.dirname(root), { recursive: true, mode: 0o700 });
+        check();
+        // A pending installation may have been interrupted after the directory rename.
+        if (existsSync(root)) await rm(root, { recursive: true, force: true });
+        await rename(incoming, root);
+        const entry: RecordEntry = { id, enabled: old?.enabled ?? true, active, previous: old?.entry.active };
+        await this.activate(id, { root, manifest, icon, enabled: entry.enabled, entry, source: active.source }, check);
+        const keep = [active.version, entry.previous?.version];
+        // Activation is committed. Cleanup failures must not turn it into a failed installation.
+        for (const child of await readdir(path.dirname(root)).catch(() => [])) {
+            if (!keep.includes(child) && version.safeParse(child).success) await rm(this.root(id, child), { recursive: true, force: true }).catch(() => {});
         }
     }
 }
