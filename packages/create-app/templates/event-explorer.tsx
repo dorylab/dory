@@ -1,6 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppPage, Button, DataTable, Input, Select, Toolbar, useAppLocale, useDory, useDoryContext, useMessages, useViewQuery, type DataColumn } from '@getdory/app-ui';
+import {
+    AppPage,
+    Button,
+    DataTable,
+    Input,
+    Select,
+    Toolbar,
+    useAppLocale,
+    useDory,
+    useDoryContext,
+    useMessages,
+    useViewQuery,
+    type DataColumn,
+} from '@getdory/app-ui';
 import type { AppFilter, AppQuery } from '@getdory/app-sdk';
+
+import styles from './Activity.module.css';
 
 const messages = {
     en: {
@@ -80,7 +95,7 @@ function Histogram({ query }: { query: AppQuery }) {
         setCounts([]);
         void dory.data
             .aggregate({ ...query, kind: 'histogram', intervalMs }, { signal: controller.signal })
-            .then(result => {
+            .then((result) => {
                 if (controller.signal.aborted || !('buckets' in result)) return;
                 const bins = Array<number>(48).fill(0);
                 for (const bucket of result.buckets) {
@@ -98,13 +113,17 @@ function Histogram({ query }: { query: AppQuery }) {
     if (!counts) return <small role="alert">{text.unavailable}</small>;
     const total = counts.reduce((sum, n) => sum + n, 0);
     return (
-        <section className="activity" aria-label={text.chart}>
+        <section className={styles.activity} aria-label={text.chart}>
             <div>
                 <strong>{counts.length ? total.toLocaleString(locale) : '—'}</strong> {text.events}
             </div>
-            <div className="chart">
+            <div className={styles.chart}>
                 {counts.map((count, i) => (
-                    <span key={i} title={count.toLocaleString(locale) + ' ' + text.events} style={{ height: (count * 100) / Math.max(1, ...counts) + '%' }} />
+                    <span
+                        key={i}
+                        title={count.toLocaleString(locale) + ' ' + text.events}
+                        style={{ height: (count * 100) / Math.max(1, ...counts) + '%' }}
+                    />
                 ))}
             </div>
         </section>
@@ -130,7 +149,7 @@ export default function App({ Activity = Histogram }: { Activity?: typeof Histog
         const controller = new AbortController();
         void dory.storage
             .get({ signal: controller.signal })
-            .then(saved => {
+            .then((saved) => {
                 if (controller.signal.aborted || restored.current) return;
                 restored.current = true;
                 if (typeof saved.keyword === 'string') {
@@ -163,8 +182,8 @@ export default function App({ Activity = Histogram }: { Activity?: typeof Histog
             columns.push({
                 key: severity,
                 title: text.level,
-                render: value => (
-                    <span className="level" data-level={String(value)}>
+                render: (value) => (
+                    <span className={styles.level} data-level={String(value)}>
                         {String(value ?? '—')}
                     </span>
                 ),
@@ -187,10 +206,10 @@ export default function App({ Activity = Histogram }: { Activity?: typeof Histog
                     placeholder={text.searchEvents + '…'}
                     aria-label={text.searchEvents}
                     value={draft}
-                    onKeyDown={event => {
+                    onKeyDown={(event) => {
                         if (event.key === 'Enter' && !event.nativeEvent.isComposing) search();
                     }}
-                    onChange={event => {
+                    onChange={(event) => {
                         restored.current = true;
                         setDraft(event.target.value);
                     }}
@@ -199,7 +218,7 @@ export default function App({ Activity = Histogram }: { Activity?: typeof Histog
                     <Select
                         aria-label={text.level}
                         value={String(filter?.value ?? '')}
-                        onChange={event => {
+                        onChange={(event) => {
                             const value = event.target.value;
                             setFilter(value ? { field: [severity], op: 'eq', value } : undefined);
                         }}

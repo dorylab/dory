@@ -1,0 +1,6 @@
+.dory/
+dist/
+frontend/out/
+playwright-report/
+test-results/
+**/package-lock.json

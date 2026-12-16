@@ -1,0 +1,4 @@
+{
+    "extends": "../../frontend/tsconfig.json",
+    "include": ["*.test.tsx", "**/*.test.tsx"]
+}

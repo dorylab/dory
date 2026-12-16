@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from 'vitest';
 import { resolve } from 'node:path';
-import { hello, open, test as probe } from '../driver/index.ts';
+import { hello, open, test as probe } from '../../driver/src/index';
 
 test('read-only directory, projection, pagination and cancellation', async () => {
-    const options = { directory: resolve('fixtures') };
+    const options = { directory: resolve('fixtures/data') };
     const { signal } = new AbortController();
     assert.equal((await hello()).protocolVersion, 1);
     await probe(options, signal);

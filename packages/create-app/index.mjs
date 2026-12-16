@@ -16,7 +16,7 @@ const t = key => text(locale, key);
 function help() {
     return [
         t('usage'),
-        'npx @getdory/create-app@latest <name> [--template ' + choices.join('|') + '] [--backend] [--yes] [--no-install] [--locale en|zh|ja|es] [--json]',
+        'npx @getdory/create-app@latest <name> [--template ' + choices.join('|') + '] [--backend typescript] [--yes] [--no-install] [--locale en|zh|ja|es] [--json]',
         t('options'),
     ].join('\n');
 }
@@ -48,6 +48,7 @@ async function prompt(values, directory) {
                 const blank = (await io.question(t('starter') + ' [1] ')).trim() === '2';
                 template = datasource ? (blank ? 'blank-datasource' : 'local-notes') : blank ? 'blank' : 'event-explorer';
             }
+            if (!values.backend && /^(y(es)?|是|はい|s[ií])$/i.test((await io.question(t('backend') + '? [y/N] ')).trim())) values.backend = 'typescript';
             if (!values['no-install']) values['no-install'] = /^(n(o)?|否|不|いいえ)$/i.test((await io.question(t('install') + ' [Y/n] ')).trim());
         } finally {
             io.close();
@@ -57,12 +58,10 @@ async function prompt(values, directory) {
 }
 
 function backendDefinition(template, page) {
-    const backend = { runtime: 'javascript', entry: 'backend/index.js', contract: 'backend/contract.json' };
     const method = (...permissions) => ({ views: [page], permissions });
     if (template === 'event-explorer') {
         const metrics = ['schema.read', 'data.aggregate'];
         return {
-            ...backend,
             methods: {
                 countEvents: method(...metrics),
                 summarizeEvents: { ...method(...metrics, 'http.request', 'data.export'), services: ['model'] },
@@ -74,14 +73,13 @@ function backendDefinition(template, page) {
     }
     if (template === 'local-notes') {
         return {
-            ...backend,
             methods: {
                 searchNotes: { ...method('data.scan', 'kv.read'), driverMethods: ['countPinned'] },
                 favorite: method('kv.read', 'kv.write'),
             },
         };
     }
-    return { ...backend, methods: template === 'blank-datasource' ? { tables: method('catalog.list') } : { greet: method() } };
+    return { methods: template === 'blank-datasource' ? { tables: method('catalog.list') } : { greet: method() } };
 }
 
 function manifest(slug, template, datasource, backend) {
@@ -108,7 +106,7 @@ function manifest(slug, template, datasource, backend) {
           };
     const id = template === 'local-notes' ? 'notes' : template === 'event-explorer' ? 'events' : 'home';
     return {
-        schemaVersion: 1,
+        schemaVersion: 2,
         apiVersion: 1,
         id: 'local.' + slug,
         name,
@@ -140,19 +138,37 @@ function pkg(name, backend) {
             package: 'dory-app package',
             doctor: 'dory-app doctor',
             docs: 'dory-app docs',
-            typecheck: 'tsc --noEmit',
-            test: 'node --test tests/*.test.ts',
+            generate: 'dory-app generate',
+            typecheck: 'dory-app typecheck',
+            lint: 'eslint . --max-warnings 0',
+            format: 'prettier --write "**/*.{ts,tsx,mjs,css,html,md}"',
+            'format:check': 'prettier --check "**/*.{ts,tsx,mjs,css,html,md}"',
+            pretest: 'npm run generate',
+            test: 'vitest run',
+            'pretest:ui': 'npm run generate',
+            'test:ui': 'vitest run --project frontend',
+            'test:e2e': 'playwright test',
         },
         dependencies: {
-            ...(backend ? { '@getdory/app-backend': '0.1.0', zod: '^4.6.7' } : {}),
-            '@getdory/app-sdk': '0.6.0',
-            '@getdory/app-protocol': '0.5.0',
-            '@getdory/app-ui': '0.3.0',
+            ...(backend ? { '@getdory/app-backend': '1.0.0', zod: '^4.6.7' } : {}),
+            '@getdory/app-sdk': '1.0.0',
+            '@getdory/app-protocol': '1.0.0',
+            '@getdory/app-ui': '1.0.0',
+            '@tanstack/react-query': '^5.108.4',
             react: '19.3.1',
             'react-dom': '19.3.1',
         },
         devDependencies: {
-            '@getdory/app-kit': '0.3.0',
+            '@getdory/app-kit': '1.0.0',
+            '@playwright/test': '1.59.1',
+            '@testing-library/dom': '^10.4.1',
+            '@testing-library/react': '^16.3.0',
+            '@testing-library/user-event': '^14.6.1',
+            eslint: '^10.0.0',
+            'typescript-eslint': '^8.76.0',
+            prettier: '3.8.1',
+            vitest: '^4.1.0',
+            jsdom: '^29.0.0',
             '@types/node': '^24',
             '@types/react': '19.3.3',
             '@types/react-dom': '19.3.0',
@@ -165,7 +181,7 @@ function pkg(name, backend) {
 
 async function create() {
     const options = {
-        backend: { type: 'boolean' },
+        backend: { type: 'string' },
         template: { type: 'string', short: 't' },
         locale: { type: 'string' },
         json: { type: 'boolean' },
@@ -179,6 +195,7 @@ async function create() {
         if (!selected) fail('INVALID_LOCALE');
         locale = selected;
     }
+    if (values.backend !== undefined && values.backend !== 'typescript') fail('UNSUPPORTED_BACKEND_LANGUAGE');
     if (Object.entries(values).some(([key, value]) => typeof value !== options[key]?.type)) fail('INVALID_ARGUMENTS');
     if (values.help) {
         log(help());
@@ -198,24 +215,47 @@ async function create() {
     await mkdir(root);
     const write = (name, value) => writeFile(join(root, name), JSON.stringify(value, null, 4) + '\n');
     await cp(join(templates, 'common'), root, { recursive: true });
+    const copy = async (from, to) => {
+        const file = join(root, to);
+        await mkdir(resolve(file, '..'), { recursive: true });
+        await copyFile(join(templates, from), file);
+    };
+    const development = { data: 'fixtures/data', services: 'fixtures/services' };
+    const config = { frontend: { toolchain: 'vite', root: 'frontend' }, development };
+    const targets = ['frontend', 'tsconfig.tooling.json', 'tests/frontend', 'tests/tsconfig.json'];
+    const starter = template.startsWith('blank') ? 'blank' : template;
+    await copy('ui/' + starter + '.test.tsx', 'tests/frontend/App.test.tsx');
     if (values.backend) {
+        config.backend = { language: values.backend, entry: 'backend/src/index.ts', contract: 'shared/contract.ts' };
+        targets.push('backend', 'shared');
         await cp(join(templates, 'backend', template), root, { recursive: true });
-        if (template === 'event-explorer') await copyFile(join(templates, 'event-explorer.tsx'), join(root, 'src/Explorer.tsx'));
-        await copyFile(join(templates, 'backend.test.ts'), join(root, 'tests/backend.test.ts'));
+        if (template === 'event-explorer') await copy('event-explorer.tsx', 'frontend/src/Explorer.tsx');
+        await copy('backend.test.ts', 'tests/backend/runtime.test.ts');
+        await copy('backend.tsconfig.json', 'backend/tsconfig.json');
+        await copy('shared.tsconfig.json', 'shared/tsconfig.json');
         log('✓ ' + t('backend'));
-    } else await copyFile(join(templates, template.startsWith('blank') ? 'blank.tsx' : template + '.tsx'), join(root, 'src/App.tsx'));
-    await copyFile(join(templates, 'ignore'), join(root, '.gitignore'));
+    } else await copy(starter + '.tsx', 'frontend/src/App.tsx');
+    await copy('ignore', '.gitignore');
+    await copy('ci.yml', '.github/workflows/ci.yml');
     await write('package.json', pkg(slug, values.backend));
     await write('dory.manifest.json', manifest(slug, template, datasource, values.backend));
+    await write('dory.config.json', config);
+    for (const dir of Object.values(development)) await mkdir(join(root, dir), { recursive: true });
     if (datasource) {
+        targets.push('driver');
         await cp(join(templates, 'driver'), join(root, 'driver'), { recursive: true });
-        await write('driver/package.json', { name: slug + '-driver', private: true, type: 'module' });
-        await mkdir(join(root, '.github/workflows'), { recursive: true });
-        await copyFile(join(templates, 'build.yml'), join(root, '.github/workflows/build.yml'));
-        await copyFile(join(templates, 'driver.test.ts'), join(root, 'tests/driver.test.ts'));
-        await mkdir(join(root, 'fixtures'));
+        const driver = { name: slug + '-driver', version: '0.1.0', private: true, type: 'module' };
+        await write('driver/package.json', driver);
+        await write('driver/package-lock.json', {
+            name: driver.name,
+            version: driver.version,
+            lockfileVersion: 3,
+            requires: true,
+            packages: { '': { name: driver.name, version: driver.version } },
+        });
+        await copy('driver.test.ts', 'tests/driver/driver.test.ts');
         await write(
-            'fixtures/notes.json',
+            'fixtures/data/notes.json',
             Array.from({ length: 123 }, (_, i) => ({
                 id: i + 1,
                 title: ['Triage overnight alerts', 'Review daily report', 'Compare request latency', 'Update runbook'][i % 4] + ' · ' + (i + 1),
@@ -224,19 +264,22 @@ async function create() {
             })),
         );
     }
+    await write('tsconfig.json', { files: [], references: targets.map(path => ({ path })) });
     log('✓ ' + t('created') + ' · ' + template + ' · ' + root);
     const installed = !values['no-install'];
     if (installed) {
         try {
-            execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund'], { cwd: root, stdio: machine ? 'ignore' : 'inherit' });
+            const npm = (...args) => execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', args, { cwd: root, stdio: machine ? 'ignore' : 'inherit' });
+            npm('install', '--no-audit', '--no-fund');
+            npm('run', 'generate', '--', '--locale', locale);
         } catch (error) {
             fail('INSTALL_FAILED', error);
         }
     }
     const next = relative(process.cwd(), root) || '.';
-    const steps = [...(installed ? [] : ['npm install']), 'npm run dev -- --locale ' + locale];
+    const steps = [...(installed ? [] : ['npm install', 'npm run generate']), 'npm run dev -- --locale ' + locale];
     log('\n' + t('next') + '\n  cd ' + JSON.stringify(next) + '\n  ' + steps.join('\n  ') + '\n');
-    result({ root, template, backend: Boolean(values.backend), installed, steps });
+    result({ root, template, backend: Boolean(values.backend), toolchain: values.backend, installed, steps });
 }
 
 create().catch(error => {
@@ -245,7 +288,7 @@ create().catch(error => {
             ? 'DIRECTORY_EXISTS'
             : error.code?.startsWith('ERR_PARSE_ARGS')
               ? 'INVALID_ARGUMENTS'
-              : ['INVALID_LOCALE', 'INVALID_TEMPLATE', 'INVALID_ARGUMENTS', 'INVALID_NAME', 'INSTALL_FAILED'].includes(error.code)
+              : ['UNSUPPORTED_BACKEND_LANGUAGE', 'INVALID_LOCALE', 'INVALID_TEMPLATE', 'INVALID_ARGUMENTS', 'INVALID_NAME', 'INSTALL_FAILED'].includes(error.code)
                 ? error.code
                 : 'CREATE_FAILED';
     const message = t(code);

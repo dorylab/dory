@@ -1,0 +1,17 @@
+body {
+    margin: 0;
+    background: var(--background, Canvas);
+    color: var(--foreground, CanvasText);
+}
+small {
+    color: var(--muted-foreground, GrayText);
+    font-size: 0.9em;
+}
+input[type='search'] {
+    flex: 1;
+    min-width: 9rem;
+}
+summary {
+    color: var(--muted-foreground, GrayText);
+    cursor: pointer;
+}

@@ -1,0 +1,35 @@
+.activity {
+    display: flex;
+    align-items: center;
+    gap: 2rem;
+    color: var(--muted-foreground, GrayText);
+}
+.activity strong {
+    font-size: 1.3em;
+    letter-spacing: -0.03em;
+    color: var(--foreground, CanvasText);
+}
+.chart {
+    display: flex;
+    flex: 1;
+    gap: 2px;
+    align-items: end;
+    height: 2.5rem;
+}
+.chart span {
+    flex: 1;
+    min-height: 1px;
+    background: var(--primary, Highlight);
+    border-radius: 2px 2px 0 0;
+}
+.level {
+    font-size: 0.85em;
+    font-weight: 600;
+    color: var(--muted-foreground, GrayText);
+}
+.level[data-level='ERROR'] {
+    color: var(--destructive, CanvasText);
+}
+.level[data-level='WARN'] {
+    color: var(--chart-4, CanvasText);
+}
