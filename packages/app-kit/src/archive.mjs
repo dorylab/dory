@@ -60,7 +60,8 @@ export async function archive(root, file) {
             parts.length > 48 ||
             /[\\:\x00-\x1f]/.test(name) ||
             parts.some(part => part.endsWith('.asar')) ||
-            !['frontend', 'driver', 'assets', 'dory.manifest.json'].includes(parts[0]) ||
+            !['frontend', 'driver', 'backend', 'assets', 'dory.manifest.json'].includes(parts[0]) ||
+            (parts[0] === 'backend' && !['backend', 'backend/index.js', 'backend/contract.json'].includes(name)) ||
             /\.(?:pem|pfx|p12|key)$/i.test(name)
         ) {
             throw issue('INVALID_ENTRY', name);

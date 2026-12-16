@@ -14,6 +14,13 @@ Read the matching project guide before editing. Use [English](README.md), [ç®€ä½
 - For `connection` apps, check actual grants in `useDoryContext()`, use scoped storage, structured queries and AbortSignal. No raw SQL, direct credentials or Node APIs in UI code. Only use an approved temporary read-only view for real data.
 - For `datasource` apps, keep runtime dependencies and the driver in `driver/`. Inspect untrusted code before running it. The local driver runs with the user's operating system permissions. Only read from the CLI-selected directory. Respect cancellation and never expose local paths to the UI.
 
+## When the app needs a backend
+
+- Keep simple apps frontend-only. For multi-step queries, private business storage or an approved external service, read `npm run --silent docs -- backend --locale en --json` and `backend.permissions` in the user's locale. Run `npx dory-app add backend` once if the manifest has no backend.
+- Define serializable Zod input, output and optional chunk schemas in `shared/contract.ts`. Implement matching handlers in `backend/index.ts` and scope each method to the necessary views, permissions, driver methods and services in the manifest. Import only the contract type in React and use `useDory<typeof contract>()`.
+- Use pure JavaScript dependencies and the request's `ctx` in handlers. Use the current connection, check `ctx.signal` during long work, and keep Node.js, native dependencies and directory access in the datasource driver. Never import handlers, drivers, service mocks or secrets in the UI.
+- Mock each named operation in `fixtures/services/<service>/<operation>.json`. Real service access and sending connection data each require separate approval. Test rejection of bad input and unauthorized operations, cancellation during streaming and a backend edit during preview. Verify a rejected edit preserves the last working version.
+
 ## Verify and deliver
 
 1. Run `npm run --silent preview -- --json` with sample data. Read the URL from the ready event and verify the rendered app and changed interaction. Keep the preview running for local handoff. If requested, start `npm run dev -- --desktop` and let the user approve the session.

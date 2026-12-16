@@ -82,3 +82,18 @@ test('four-language scaffolding and machine output need no interactive input', a
         error => JSON.parse(error.stdout).error.code === 'INVALID_LOCALE',
     );
 });
+
+test('every backend template ships contract tests and scopes method permissions to its own page', async t => {
+    const cwd = await mkdtemp(join(tmpdir(), 'dory-create-'));
+    t.after(() => rm(cwd, { recursive: true, force: true }));
+    for (const template of ['blank', 'blank-datasource', 'event-explorer', 'local-notes']) {
+        generate(cwd, template, '--template', template, '--backend');
+        const root = join(cwd, template);
+        const manifest = manifestSchema.parse(await json(join(root, 'dory.manifest.json')));
+        for (const method of Object.values(manifest.backend.methods)) assert.deepEqual(method.views, [manifest.workspace.defaultView]);
+        const pkg = await json(join(root, 'package.json'));
+        assert.ok(pkg.dependencies['@getdory/app-backend']);
+        const files = await readdir(root, { recursive: true });
+        for (const file of ['shared/contract.ts', 'backend/index.ts', 'tests/backend.test.ts', 'src/App.tsx']) assert.ok(files.includes(file));
+    }
+});

@@ -69,7 +69,7 @@ const messages = {
     },
 };
 
-function Activity({ query }: { query: AppQuery }) {
+function Histogram({ query }: { query: AppQuery }) {
     const dory = useDory();
     const locale = useAppLocale();
     const text = useMessages(messages);
@@ -111,7 +111,7 @@ function Activity({ query }: { query: AppQuery }) {
     );
 }
 
-export default function App() {
+export default function App({ Activity = Histogram }: { Activity?: typeof Histogram }) {
     const dory = useDory();
     const context = useDoryContext();
     const text = useMessages(messages);

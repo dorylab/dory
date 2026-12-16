@@ -134,7 +134,7 @@ async function stop() {
 }
 const frameUrl = () => page.locator('[data-testid=dev-workspace] iframe').getAttribute('src');
 async function testHot(frame, root) {
-    const file = path.join(root, 'src/App.tsx');
+    const file = path.join(root, process.env.KIT_BACKEND ? 'src/Explorer.tsx' : 'src/App.tsx');
     const css = path.join(root, 'src/styles.css');
     const initial = await readFile(file, 'utf8');
     const style = await readFile(css, 'utf8');
@@ -217,8 +217,12 @@ try {
     page.on('pageerror', error => console.warn(error.message.slice(0, 160)));
     await page.waitForURL(url => url.hostname === '127.0.0.1', { timeout: 90000 });
     await page.addLocatorHandler(page.getByTestId('release-album'), () => page.keyboard.press('Escape'));
-    await page.getByTestId('guest-sign-in').click({ timeout: 60000 });
-    await page.waitForURL(/\/[^/]+\/(connections|work)$/, { timeout: 60000 });
+    await page.getByTestId('guest-sign-in').waitFor({ timeout: 90000 });
+    // A cold dev bundle may still be hydrating when the sign-in form first paints.
+    const login = page.waitForRequest(request => request.method() === 'POST' && request.url().includes('/api/auth/sign-in/anonymous'), { timeout: 10000 });
+    await page.getByTestId('guest-sign-in').click();
+    if (!(await login.catch(() => null)) && new URL(page.url()).pathname === '/sign-in') await page.getByTestId('guest-sign-in').click();
+    await page.waitForURL(/\/[^/]+\/(connections|work)$/, { timeout: 150000 });
     await page.evaluate(
         async ({ filename }) => {
             const response = await fetch('/api/actions/execute', {
@@ -261,6 +265,27 @@ try {
     await page.locator('button[data-testid=dev-inspector]').click();
     await testLocales(frame, events);
     await testHot(frame, events);
+    if (process.env.KIT_BACKEND) {
+        const file = path.join(events, 'backend/index.ts');
+        const source = await readFile(file, 'utf8');
+        // The cleanup of testHot restores both files. Wait for React Refresh to
+        // finish before starting a stream, because effect cleanup cancels it.
+        await frame.getByRole('heading', { name: 'Event Explorer', exact: true }).waitFor();
+        await expect(frame.locator('.activity strong')).toHaveText('10,000', { timeout: 15000 });
+        const summary = frame.getByRole('button', { name: 'Stream summary' });
+        await summary.click();
+        await expect(frame.locator('[aria-live="polite"]').last()).toContainText('▂▃▅▇', { timeout: 15000 });
+        const before = await frameUrl();
+        const revision = () => page.evaluate(async () => (await window.doryAppDev.list())[0].revision);
+        const previous = await revision();
+        await writeFile(file, source.replace('yield text;', "yield 'Updated';"));
+        await expect.poll(revision, { timeout: 25000 }).toBeGreaterThan(previous);
+        await expect(frame.locator('.activity strong')).toHaveText('10,000', { timeout: 15000 });
+        await summary.click();
+        await expect(frame.locator('[aria-live="polite"]').last()).toContainText('Updated', { timeout: 15000 });
+        assert.equal(await frameUrl(), before);
+        console.log('Isolated backend, progress streaming and replacement passed');
+    }
     await frame.getByLabel('Search events').fill('timeout');
     await frame.getByLabel('Search events').press('Enter');
     await expect(frame.locator('tbody tr').first()).toContainText('timeout');
@@ -281,19 +306,25 @@ try {
     await stop();
     console.log('Single table switch and data separation passed');
     const notes = await start(path.join(base, 'local-notes'));
-    await expect(notes.locator('tbody tr')).toHaveCount(50, { timeout: 15000 });
+    await expect(notes.locator('tbody tr')).toHaveCount(process.env.KIT_BACKEND ? 123 : 50, { timeout: 15000 });
     await testLocales(notes, path.join(base, 'local-notes'));
     const prev = await frameUrl();
     await page.getByTestId('dev-restart-driver').click();
     await expect.poll(frameUrl).not.toBe(prev);
-    await expect(notes.locator('tbody tr')).toHaveCount(50, { timeout: 15000 });
-    await notes.getByRole('button', { name: 'Open Explorer' }).click();
-    await page.waitForURL(url => url.pathname.endsWith('/explorer') && url.searchParams.get('table') === 'notes');
-    await expect(page.getByText('1–50 of 123').first()).toBeVisible({ timeout: 15000 });
-    await page.goBack();
-    await expect(notes.locator('tbody tr')).toHaveCount(50, { timeout: 15000 });
+    await expect(notes.locator('tbody tr')).toHaveCount(process.env.KIT_BACKEND ? 123 : 50, { timeout: 15000 });
+    if (process.env.KIT_BACKEND) {
+        const favorite = notes.locator('button[aria-pressed]').first();
+        await favorite.click();
+        await expect(favorite).toHaveAttribute('aria-pressed', 'true');
+    } else {
+        await notes.getByRole('button', { name: 'Open Explorer' }).click();
+        await page.waitForURL(url => url.pathname.endsWith('/explorer') && url.searchParams.get('table') === 'notes');
+        await expect(page.getByText('1–50 of 123').first()).toBeVisible({ timeout: 15000 });
+        await page.goBack();
+        await expect(notes.locator('tbody tr')).toHaveCount(50, { timeout: 15000 });
+    }
     await stop();
-    console.log('CLI driver, restart and Explorer passed');
+    console.log('CLI driver and restart passed');
     for (const name of ['blank', 'blank-datasource']) {
         const project = path.join(base, name);
         await testLocales(await start(project), project);
@@ -307,6 +338,24 @@ try {
         const next = await start(await realpath(project));
         await expect(next.locator('body')).toContainText(/events|products/i, { timeout: 25000 });
         const beforeReload = await frameUrl();
+        const manifest = JSON.parse(await readFile(path.join(project, 'dory.manifest.json'), 'utf8'));
+        if (manifest.backend) {
+            const entry = path.join(project, 'backend/index.ts');
+            const before = await readFile(entry, 'utf8');
+            const revision = () => page.evaluate(async () => (await window.doryAppDev.list())[0].revision);
+            const previous = await revision();
+            try {
+                await writeFile(entry, before + '\n');
+                await expect.poll(revision, { timeout: 30000 }).toBeGreaterThan(previous);
+                assert.equal(await frameUrl(), beforeReload);
+                await expect(next.locator('body')).toContainText(/events|products/i);
+            } finally {
+                await writeFile(entry, before);
+            }
+            console.log('Backend reload and stable Vite frame', manifest.id);
+            await stop();
+            continue;
+        }
         const marker = path.join(project, 'frontend', 'dory-test-' + randomUUID() + '.css');
         await writeFile(marker, '/* Trigger a static export */', { flag: 'wx' });
         try {

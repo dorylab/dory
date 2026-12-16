@@ -15,14 +15,14 @@ import { createPreview } from '../src/preview.mjs';
 
 const kit = fileURLToPath(new URL('../', import.meta.url));
 const runs = Number(process.env.DORY_HOT_UPDATES ?? 3);
-async function project(t, template) {
+async function project(t, template, backend = false) {
     const dir = await mkdtemp(join(kit, '.hmr-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const cwd = join(dir, template);
-    execFileSync(process.execPath, [join(kit, '../create-app/index.mjs'), cwd, '--template', template, '--yes', '--no-install']);
+    execFileSync(process.execPath, [join(kit, '../create-app/index.mjs'), cwd, '--template', template, '--yes', '--no-install', ...(backend ? ['--backend'] : [])]);
     // Copy the npm package layout. Relative imports into workspace source
     // would let Vite treat the SDK and the provider as app components.
-    for (const name of ['app-sdk', 'app-ui']) {
+    for (const name of ['app-sdk', 'app-ui', ...(backend ? ['app-protocol', 'app-backend'] : [])]) {
         const dest = join(cwd, 'node_modules/@getdory', name);
         await mkdir(dest, { recursive: true });
         for (const file of ['package.json', 'dist', ...(name === 'app-ui' ? ['styles.css'] : [])]) {
@@ -140,6 +140,82 @@ for (const template of ['event-explorer', 'local-notes', 'blank', 'blank-datasou
                 await frame.getByRole('button', { name: 'Abrir el explorador' }).click();
                 await page.getByText('Abre la aplicación en Dory Desktop para usar las vistas integradas.').waitFor();
             }
+        }
+    });
+}
+
+for (const template of ['blank', 'blank-datasource', 'event-explorer', 'local-notes']) {
+    test(template + ' full stack preview uses QuickJS and fresh contracts in four locales', { timeout: 90000 }, async t => {
+        const root = await project(t, template, true);
+        const cli = spawn(process.execPath, [join(kit, 'src/cli.mjs'), 'preview', '--json', '--locale', 'en'], {
+            cwd: root,
+            env: { ...process.env, DORY_DEV_NO_OPEN: '1' },
+            stdio: ['ignore', 'pipe', 'inherit'],
+        });
+        const exited = once(cli, 'exit');
+        t.after(async () => {
+            if (cli.exitCode === null) cli.kill('SIGINT');
+            await exited;
+        });
+        const initial = Promise.withResolvers();
+        const calls = [];
+        const output = [];
+        createInterface({ input: cli.stdout }).on('line', line => {
+            const event = JSON.parse(line);
+            output.push(event);
+            if (event.event === 'ready') initial.resolve(event.data.url);
+            if (event.event === 'error' && !event.data.recoverable) initial.reject(new Error(line));
+            if (event.event === 'backend-call') calls.push(event.data);
+        });
+        const browser = await chromium.launch();
+        t.after(() => browser.close());
+        const page = await browser.newPage();
+        page.setDefaultTimeout(10000);
+        await page.goto(await initial.promise);
+        const frame = page.frameLocator('iframe');
+        try {
+            for (const locale of ['en', 'ja', 'es', 'zh']) {
+                if (locale !== 'en') await page.locator('#locale').selectOption(locale);
+                await frame.locator('.dory-root[lang="' + locale + '"]').waitFor();
+                if (template === 'blank') await frame.locator('strong').filter({ hasText: ' · ' }).waitFor();
+                if (template === 'blank-datasource') await frame.getByText('notes · pinned').waitFor();
+                if (template === 'event-explorer')
+                    await frame
+                        .locator('.activity strong')
+                        .filter({ hasText: /10[,. ]?000/ })
+                        .waitFor();
+                if (template === 'local-notes') await frame.locator('td').first().waitFor();
+                if (locale !== 'en') continue;
+                if (template === 'local-notes') {
+                    await frame.getByRole('button', { name: 'Add to favorites' }).first().click();
+                    await frame.getByRole('button', { name: 'Remove from favorites' }).first().waitFor();
+                    await frame.getByRole('combobox').selectOption('favorites');
+                    await frame.getByRole('button', { name: 'Remove from favorites' }).first().waitFor();
+                    assert.ok(calls.find(call => call.operations.includes('driver.invoke')));
+                }
+                if (template === 'event-explorer') {
+                    await frame.getByRole('button', { name: 'Stream summary' }).click();
+                    await frame.getByText('▂▃▅▇▆▅▃▅▇▆▄▂▁▃▄▅').waitFor();
+                    await frame.getByRole('button', { name: 'Stream summary' }).waitFor();
+                    await frame.getByRole('searchbox').fill('draft');
+                    const file = join(root, 'backend/index.ts');
+                    const before = await readFile(file, 'utf8');
+                    await writeFile(file, before + '\nconst invalid = ;');
+                    await page.waitForFunction(() => document.querySelector('output').textContent.length > 0);
+                    await writeFile(file, before.replace('return bins;', 'return bins.map(value => value * 2);'));
+                    await frame.locator('.activity strong').filter({ hasText: '20,000' }).waitFor();
+                    assert.equal(await frame.getByRole('searchbox').inputValue(), 'draft');
+                    await writeFile(file, before);
+                    await frame.locator('.activity strong').filter({ hasText: '10,000' }).waitFor();
+                }
+            }
+            assert.ok(calls.length >= 4);
+            assert.ok(calls.every(call => !call.error || call.error === 'CANCELLED'));
+            assert.doesNotMatch(JSON.stringify(calls), /sample events|Triage overnight|Upstream timeout/i);
+        } catch (error) {
+            t.diagnostic(JSON.stringify(output.slice(-10)));
+            t.diagnostic((await frame.locator('body').innerText()).slice(0, 500));
+            throw error;
         }
     });
 }

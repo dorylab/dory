@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { extname } from 'node:path';
 import { MAX_MESSAGE, viewStateSchema, connectionCall, localizedViewTitle } from '@getdory/app-protocol';
 import { sampleDirectory, launchDriver } from './driver.mjs';
+import { previewBackend } from './preview-backend.mjs';
 import { sampleSource } from './sample.mjs';
 
 const sampleNames = { en: 'Sample Events', zh: '示例事件', ja: 'サンプルイベント', es: 'Eventos de ejemplo' };
@@ -45,7 +46,7 @@ const mime = {
     '.woff2': 'font/woff2',
 };
 
-export async function createPreview({ root, snapshot, locale = 'en' }) {
+export async function createPreview({ root, snapshot, locale = 'en', emit }) {
     const token = randomUUID();
     const path = '/_kit/' + randomUUID();
     const initialLocale = locales.includes(locale) ? locale : 'en';
@@ -67,11 +68,14 @@ export async function createPreview({ root, snapshot, locale = 'en' }) {
     const send = payload => {
         for (const client of clients) client.write('data: ' + JSON.stringify(payload) + '\n\n');
     };
+    const backend = previewBackend(snapshot, handle, emit);
+    let bundle = snapshot().backend;
     const restart = () => {
+        backend.cancel();
         driver?.close();
         driver = opened = undefined;
     };
-    async function handle({ viewId, method, params, locale: requested }, res) {
+    async function handle({ viewId, method, params, locale: requested }, res, signal) {
         const { manifest } = snapshot();
         if (!manifest.workspace.views.some(view => view.path && view.id === viewId)) throw Error('INVALID_VIEW');
         if (method === 'ready') return;
@@ -100,7 +104,7 @@ export async function createPreview({ root, snapshot, locale = 'en' }) {
                       capabilities: manifest.permissions.filter(key => key !== 'workspace.openSqlConsole'),
                       methods: [],
                   };
-            return {
+            return backend.context({
                 appId: manifest.id,
                 appType: manifest.type,
                 connectionId: 'sample',
@@ -111,19 +115,22 @@ export async function createPreview({ root, snapshot, locale = 'en' }) {
                 theme: 'light',
                 locale: language,
                 ...features,
-            };
+            });
         }
         if (source) {
             const worker = driver;
             await opened;
+            signal?.throwIfAborted();
             if (res.destroyed) throw Error('CANCELLED');
             const requestId = randomUUID();
             const abort = () => void worker.request('cancel', { requestId }).catch(() => {});
-            res.once('close', abort);
+            if (signal) signal.addEventListener('abort', abort, { once: true });
+            else res.once('close', abort);
             try {
                 return await worker.request(method, params, requestId);
             } finally {
-                res.off('close', abort);
+                if (signal) signal.removeEventListener('abort', abort);
+                else res.off('close', abort);
             }
         }
         adapter ??= sampleSource(manifest.permissions);
@@ -145,6 +152,14 @@ export async function createPreview({ root, snapshot, locale = 'en' }) {
                     if (Buffer.byteLength(raw) > MAX_MESSAGE) return deny();
                 }
                 const call = JSON.parse(raw);
+                if (call.method === 'backend') {
+                    await backend.execute(call, res);
+                    return;
+                }
+                if (call.method === 'ack') {
+                    backend.ack(call);
+                    return void res.end('{}');
+                }
                 let reply;
                 if (call.method === 'openView') {
                     const target = snapshot().manifest.workspace.views.find(v => (v.builtin || v.id) === call.params.view);
@@ -202,10 +217,13 @@ export async function createPreview({ root, snapshot, locale = 'en' }) {
     let identity = JSON.stringify(snapshot().manifest);
     return {
         url: origin + path,
-        publish({ manifest, update }) {
+        publish({ manifest, update, backend: nextBackend }) {
+            if (bundle !== nextBackend) backend.cancel();
+            bundle = nextBackend;
             const next = JSON.stringify(manifest);
             if (identity !== next) {
                 restart();
+                backend.cancel(true);
                 states.clear();
                 adapter = undefined;
                 identity = next;

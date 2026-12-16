@@ -14,6 +14,7 @@ const strings = {
         'データソース型 App    ドライバーとワークスペースを提供',
         'App de fuente de datos    Proporciona un controlador y un espacio de trabajo',
     ],
+    backend: ['TypeScript backend', 'TypeScript 后端', 'TypeScript バックエンド', 'Backend en TypeScript'],
     type: ['App type', 'App 类型', 'App の種類', 'Tipo de aplicación'],
     events: ['Event Explorer', '事件浏览器', 'イベントエクスプローラー', 'Explorador de eventos'],
     notes: ['Local Notes', '本地笔记', 'ローカルノート', 'Notas locales'],

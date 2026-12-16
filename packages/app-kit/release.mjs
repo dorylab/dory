@@ -9,6 +9,8 @@ import { build as viteBuild } from 'vite';
 import { canOpenView, catalogSchema, manifestSchema } from '@getdory/app-protocol';
 
 import { archive, validateIcon } from './src/archive.mjs';
+import { checkFrontend, compileBackend, frontendBoundary } from './src/backend.mjs';
+export { compileBackend };
 import { isNext } from './src/compile.mjs';
 import { launchDriver } from './src/driver.mjs';
 import { issue } from './src/i18n.mjs';
@@ -53,7 +55,7 @@ async function verifyDriver(root, driver) {
     }
 }
 
-export async function check({ root, manifest, version }) {
+async function checkedProject({ root, manifest, version }) {
     const app = manifestSchema.parse({ ...manifest, version: version ?? manifest.version });
     if (Buffer.byteLength(json(app)) > 65536) throw issue('MANIFEST_SIZE');
     if (existsSync(join(root, 'assets/icon.png'))) {
@@ -71,6 +73,7 @@ export async function check({ root, manifest, version }) {
         await regularFile(existsSync(ts) ? ts : join(root, driver.entry));
         await verifyDriver(root, driver);
     }
+    await checkFrontend(root, isNext(root));
     if (!isNext(root)) for (const page of paths(app)) await regularFile(join(root, page, 'index.html'));
     try {
         if (isNext(root)) {
@@ -81,7 +84,12 @@ export async function check({ root, manifest, version }) {
     } catch (error) {
         throw issue('TYPECHECK_FAILED', undefined, error);
     }
-    return app;
+    const backend = await compileBackend(root, app);
+    return { app, backend };
+}
+
+export async function check(options) {
+    return (await checkedProject(options)).app;
 }
 
 async function stageFrontend(root, manifest, dest, web) {
@@ -109,6 +117,7 @@ async function stageFrontend(root, manifest, dest, web) {
             root,
             base: prefix + '/',
             publicDir: false,
+            plugins: [frontendBoundary(root)],
             logLevel: 'warn',
             build: {
                 write: false,
@@ -162,8 +171,13 @@ async function stageDriver(root, driver, dest) {
     await verifyDriver(dest, driver);
 }
 
-async function stage(root, app, dest, web) {
+async function stage(root, app, dest, web, backend) {
     await stageFrontend(root, app, dest, web);
+    if (backend) {
+        await mkdir(join(dest, 'backend'));
+        await writeFile(join(dest, app.backend.entry), backend.code);
+        await writeFile(join(dest, app.backend.contract), json(backend.contract));
+    }
     if (app.type === 'datasource') await stageDriver(root, app.driver, dest);
     await writeFile(join(dest, 'dory.manifest.json'), json(app));
     if (existsSync(join(root, 'assets/icon.png'))) {
@@ -212,11 +226,15 @@ async function outputFile(directory, name, data) {
 
 export async function build(options) {
     const { root, target } = options;
-    const app = await check(options);
+    const { app, backend } = await checkedProject(options);
     const [platform] = targets(app, target, false);
     await staging(async dest => {
-        await stage(root, app, dest, platform === 'linux');
-        for (const [source, targetDir] of [[app.ui.root, app.ui.root], ...(app.type === 'datasource' ? [['driver', 'dist/build/driver']] : [])]) {
+        await stage(root, app, dest, platform === 'linux', backend);
+        for (const [source, targetDir] of [
+            [app.ui.root, app.ui.root],
+            ...(backend ? [['backend', 'dist/build/backend']] : []),
+            ...(app.type === 'datasource' ? [['driver', 'dist/build/driver']] : []),
+        ]) {
             if (isNext(root) && source === app.ui.root) continue;
             const dir = join(root, targetDir);
             await mkdir(dir, { recursive: true });
@@ -231,12 +249,24 @@ export async function build(options) {
             });
         }
     });
-    return { outputs: [app.ui.root, ...(app.type === 'datasource' ? ['dist/build/driver'] : [])] };
+    return { outputs: [app.ui.root, ...(backend ? ['dist/build/backend'] : []), ...(app.type === 'datasource' ? ['dist/build/driver'] : [])] };
 }
 
 export async function pack(options) {
     const { root, output = 'dist', target } = options;
-    const app = await check(options);
+    const { app, backend } = await checkedProject(options);
+    if (backend) {
+        const lock = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock'].find(name => existsSync(join(root, name)));
+        if (!lock) throw issue('LOCKFILE_MISSING');
+        await regularFile(join(root, lock));
+        if (lock === 'package-lock.json') {
+            const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+            const pinned = JSON.parse(await readFile(join(root, lock), 'utf8')).packages?.[''];
+            for (const group of ['dependencies', 'devDependencies']) {
+                if (Object.entries(pkg[group] ?? {}).some(([name, version]) => pinned?.[group]?.[name] !== version)) throw issue('LOCKFILE_MISSING');
+            }
+        }
+    }
     const stages = targets(app, target, true);
     const out = resolve(root, output);
     const entries = [];
@@ -245,7 +275,7 @@ export async function pack(options) {
         const artifacts = [];
         for (const platform of stages) {
             const src = join(temp, platform);
-            await stage(root, app, src, platform === 'linux');
+            await stage(root, app, src, platform === 'linux', backend);
             const file = src + '.doryapp';
             const digests = await archive(src, file);
             const { type, name, id, version, publisher, apiVersion } = app;
@@ -265,6 +295,7 @@ export async function pack(options) {
                     changelog: '',
                     url: 'https://example.invalid/' + filename,
                     ...digests,
+                    ...(backend ? { backend: app.backend } : {}),
                     ...(type === 'connection'
                         ? { permissions: app.permissions, target: app.target }
                         : {

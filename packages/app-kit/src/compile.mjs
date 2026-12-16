@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { build as bundle } from 'esbuild';
 import { build, transformWithOxc } from 'vite';
+import { frontendBoundary } from './backend.mjs';
 import { issue } from './i18n.mjs';
 
 let runtime;
@@ -78,7 +79,7 @@ async function viteAssets(root, pages) {
         publicDir: false,
         // Keep locally linked providers in the stable vendor chunk too.
         resolve: { preserveSymlinks: true, dedupe: ['react', 'react-dom'] },
-        plugins: [plugin],
+        plugins: [frontendBoundary(root), plugin],
         logLevel: 'silent',
         define: { 'process.env.NODE_ENV': '"development"' },
         build: {

@@ -1,5 +1,5 @@
 import { Component, createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { createDoryApp, type AppContext, type AppQuery, type DoryApp } from '@getdory/app-sdk';
+import { createDoryApp, type AppContext, type AppContract, type AppQuery, type DoryApp } from '@getdory/app-sdk';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 
 import { ErrorState, Loading } from './components.js';
@@ -14,8 +14,8 @@ function useSession() {
     return session;
 }
 
-export function useDory() {
-    return useSession().client;
+export function useDory<C extends AppContract = AppContract>() {
+    return useSession().client as DoryApp<C>;
 }
 
 export function useDoryContext() {
