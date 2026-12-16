@@ -21,6 +21,8 @@
     "dependencies": {
         "@dory/drivers": "0.1.0",
         "@getdory/app-protocol": "0.4.0",
+        "@jitl/quickjs-singlefile-cjs-release-sync": "0.32.0",
+        "quickjs-emscripten-core": "0.32.0",
         "tar": "^7.5.21"
     },
     "devDependencies": {

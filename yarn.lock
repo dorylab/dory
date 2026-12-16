@@ -3238,8 +3238,10 @@ __metadata:
   dependencies:
     "@dory/drivers": "npm:0.1.0"
     "@getdory/app-protocol": "npm:0.4.0"
+    "@jitl/quickjs-singlefile-cjs-release-sync": "npm:0.32.0"
     "@types/node": "npm:^25.5.2"
     esbuild: "npm:0.28.1"
+    quickjs-emscripten-core: "npm:0.32.0"
     tar: "npm:^7.5.21"
     tsx: "npm:^4.23.1"
     typescript: "npm:^6.0.2"
@@ -5344,6 +5346,22 @@ __metadata:
   version: 1.1.0
   resolution: "@isaacs/string-locale-compare@npm:1.1.0"
   checksum: 10c0/d67226ff7ac544a495c77df38187e69e0e3a0783724777f86caadafb306e2155dc3b5787d5927916ddd7fb4a53561ac8f705448ac3235d18ea60da5854829fdf
+  languageName: node
+  linkType: hard
+
+"@jitl/quickjs-ffi-types@npm:0.32.0":
+  version: 0.32.0
+  resolution: "@jitl/quickjs-ffi-types@npm:0.32.0"
+  checksum: 10c0/80a35558d1d466115366999cebde2aa5aa3f78297d69db1d3c662f021e39ec3b2d89b6b8b85d4defa41a4ea24b94a6fd528ddc227cd2e67fb16edb3b43a9e84f
+  languageName: node
+  linkType: hard
+
+"@jitl/quickjs-singlefile-cjs-release-sync@npm:0.32.0":
+  version: 0.32.0
+  resolution: "@jitl/quickjs-singlefile-cjs-release-sync@npm:0.32.0"
+  dependencies:
+    "@jitl/quickjs-ffi-types": "npm:0.32.0"
+  checksum: 10c0/433d506e92947076772b9a3651de9f668c43a0b80b1327541e0d3610052a70be30a804315bb307797caa0483400bc4682287d6d59376bd034ea3f4ec336d2835
   languageName: node
   linkType: hard
 
@@ -22481,6 +22499,15 @@ __metadata:
   version: 5.1.1
   resolution: "quick-lru@npm:5.1.1"
   checksum: 10c0/a24cba5da8cec30d70d2484be37622580f64765fb6390a928b17f60cd69e8dbd32a954b3ff9176fa1b86d86ff2ba05252fae55dc4d40d0291c60412b0ad096da
+  languageName: node
+  linkType: hard
+
+"quickjs-emscripten-core@npm:0.32.0":
+  version: 0.32.0
+  resolution: "quickjs-emscripten-core@npm:0.32.0"
+  dependencies:
+    "@jitl/quickjs-ffi-types": "npm:0.32.0"
+  checksum: 10c0/3d38df2cc6408b4bd343a955b5f435f0b26b5ed2692f0f878d5dbe1fa5bcc7e9ae0e914ea2cea04e4abd3a03691d3e4ee0e6244b9ce761374c73bf132b2c3958
   languageName: node
   linkType: hard
 
