@@ -123,6 +123,20 @@ test('local guest needs active same-origin consent before any hosted model call;
     assert.ok(log.every(item => !item.headers.has('cookie') && !item.headers.has('authorization') && !item.headers.has('x-connection-id') && !item.body.includes('private-key')));
     assert.ok(log.slice(1).every(item => item.path === '/api/ai/model/generate' && item.headers.get('x-dory-guest-token') === secret + '1'));
     assert.equal(log[0].body, '');
+    const results = [{ table: 'stories', description: 'x'.repeat(1024 * 1024) + 'never-upload-this-tail' }];
+    await model.doGenerate({
+        prompt: [
+            {
+                role: 'tool',
+                content: [{ type: 'tool-result', toolName: 'exploreSchema', toolCallId: 'schema-search', output: { type: 'json', value: { results } } }],
+            },
+        ],
+    });
+    const payload = log.at(-1)!.body;
+    assert.ok(Buffer.byteLength(payload) < 16 * 1024);
+    assert.ok(!payload.includes('never-upload-this-tail'));
+    assert.partialDeepStrictEqual(JSON.parse(payload).callOptions.prompt[0].content[0].output.value, { truncated: true, results: [{ table: 'stories' }] });
+    assert.ok(results[0].description.endsWith('never-upload-this-tail'));
     assert.ok(!(await readFile(stateFile, 'utf8')).includes(secret));
     assert.equal((await stat(stateFile)).mode & 0o777, 0o600);
     assert.deepEqual((await desktopSession(req))?.session.id, before?.session.id);

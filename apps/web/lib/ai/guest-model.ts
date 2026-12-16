@@ -1,5 +1,6 @@
 import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4Content, LanguageModelV4StreamPart, LanguageModelV4Usage } from '@ai-sdk/provider';
 import type { GuestTrial } from './guest-trial';
+import { guestToolPreview } from './guest-tool-preview';
 
 // Do not let the SDK fetch an attachment URL on behalf of a trial user.
 export const guestCallOptions = {
@@ -54,8 +55,9 @@ function restrict(options: LanguageModelV4CallOptions) {
     const { prompt, tools, temperature, stopSequences, topP, topK, presencePenalty, frequencyPenalty, responseFormat, seed, toolChoice } = options;
     if (!Array.isArray(prompt) || (tools && (!Array.isArray(tools) || tools.some(t => t.type !== 'function')))) throw new Error('Invalid guest request');
     return JSON.parse(
-        JSON.stringify({ prompt, tools, temperature, stopSequences, topP, topK, presencePenalty, frequencyPenalty, responseFormat, seed, toolChoice }, (key, value) =>
-            key === 'providerOptions' ? undefined : value,
+        JSON.stringify(
+            { prompt: guestToolPreview(prompt), tools, temperature, stopSequences, topP, topK, presencePenalty, frequencyPenalty, responseFormat, seed, toolChoice },
+            (key, value) => (key === 'providerOptions' ? undefined : value),
         ),
     ) as LanguageModelV4CallOptions;
 }
