@@ -1,3 +1,7 @@
+import { isAnonymousUser } from '@/lib/auth/anonymous-user';
+import { boundDesktopSnapshot } from '@/lib/auth/desktop-auth-snapshot';
+import { desktopWorkspaceAccess } from '@/lib/server/authz/desktop-workspace';
+import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
 import 'server-only';
 
 import type { DBService } from '@dory/database';
@@ -27,7 +31,13 @@ export async function documentGenerationExecutionContext(db: DBService, organiza
 
 async function taskAccess(organizationId: string, userId: string, req?: NextRequest): Promise<OrganizationAccess | null> {
     if (!shouldProxyAuthRequest()) return resolveLocalOrganizationAccess(organizationId, userId);
-    if (!req || (await getSessionFromRequest(req))?.user?.id !== userId) throw new Error('AUTH_REQUIRED');
+    const session = req && (await getSessionFromRequest(req));
+    if (!req || session?.user?.id !== userId) throw new Error('AUTH_REQUIRED');
+    if (isAnonymousUser(session.user)) {
+        if (resolveCurrentOrganizationId(session) !== organizationId) throw new Error('ACCESS_DENIED');
+        const snapshot = boundDesktopSnapshot(req.headers);
+        return snapshot ? desktopWorkspaceAccess(snapshot, organizationId, userId) : resolveLocalOrganizationAccess(organizationId, userId);
+    }
     const base = getCloudApiBaseUrl();
     if (!base) throw new Error('AUTH_REQUIRED');
     const response = await fetch(new URL(`/api/organization/access?organizationId=${encodeURIComponent(organizationId)}`, base), {
@@ -74,7 +84,14 @@ class DocumentGenerationRunner {
                 try {
                     const req = await restoreDocumentGenerationRequest(task.executionContext);
                     const access = await taskAccess(task.organizationId, task.createdBy, req);
-                    if (!access?.isMember || !access.permissions.knowledge?.write || !access.permissions.data?.read || access.userId !== task.createdBy || access.organizationId !== task.organizationId) throw new Error('ACCESS_DENIED');
+                    if (
+                        !access?.isMember ||
+                        !access.permissions.knowledge?.write ||
+                        !access.permissions.data?.read ||
+                        access.userId !== task.createdBy ||
+                        access.organizationId !== task.organizationId
+                    )
+                        throw new Error('ACCESS_DENIED');
                     const draft = await generateDocumentDraft(
                         {
                             db: this.db,

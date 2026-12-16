@@ -1,3 +1,4 @@
+import { isAnonymousUser } from '@/lib/auth/anonymous-user';
 import type { NextRequest } from 'next/server';
 
 import type { ActionContext, ActionId } from '@dory/actions';
@@ -11,7 +12,7 @@ import { createMcpActionContextFromAuth, createUserActionContext, parseActionReq
 export async function resolveActionRequest(
     req: NextRequest,
     routeActionId?: ActionId,
-    resolveAccessForAction?: (action: string | undefined, organizationId: string, userId: string) => ReturnType<typeof resolveOrganizationAccess>,
+    resolveAccessForAction?: (action: string | undefined, organizationId: string, userId: string, guest: boolean) => ReturnType<typeof resolveOrganizationAccess>,
 ): Promise<ResolvedActionRequest> {
     const body = await parseActionRequestBody(req);
     const session = await getSessionFromRequest(req);
@@ -27,7 +28,7 @@ export async function resolveActionRequest(
     }
 
     const access = resolveAccessForAction
-        ? await resolveAccessForAction(routeActionId ?? body.actionId, organizationId, userId)
+        ? await resolveAccessForAction(routeActionId ?? body.actionId, organizationId, userId, isAnonymousUser(session?.user))
         : await resolveOrganizationAccess(organizationId, userId);
     if (!access?.isMember) {
         throw Object.assign(new Error('Forbidden'), { status: 403, code: 'FORBIDDEN' });

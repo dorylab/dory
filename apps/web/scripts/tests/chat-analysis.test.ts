@@ -12,12 +12,14 @@ import { PostgresArtifactsRepository } from '@dory/database/postgres/impl/artifa
 import { PostgresResultSetsRepository } from '@dory/database/postgres/impl/result-sets';
 import { PostgresSqlNamingRepository } from '@dory/database/postgres/impl/sql-naming';
 import { PostgresOrganizationAiProvidersRepository } from '@dory/database/postgres/impl/organization-ai-providers';
+import { PostgresOrganizationsRepository } from '@dory/database/postgres/impl/organization';
 import { PostgresChatRepository } from '@dory/database/postgres/impl/chat';
 import { PostgresTabStateRepository } from '@dory/database/postgres/impl/sql-console/tabs/tab-states';
 import { PostgresKnowledgeRepository } from '@dory/database/postgres/impl/knowledge';
 import { PostgresWorksRepository } from '@dory/database/postgres/impl/works';
 import * as schema from '@dory/database/postgres/schemas';
 import type { PostgresDBClient } from '@dory/shared';
+import { isDesktopRuntime } from '@dory/shared/runtime';
 import { PGlite } from '@electric-sql/pglite';
 import { createAgentUIStream, type ToolExecutionOptions } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
@@ -83,8 +85,13 @@ async function fixture(progressCheckpoints = false) {
     Object.defineProperty(sqlNaming, 'db', { value: database });
     const knowledge = new PostgresKnowledgeRepository();
     await knowledge.init(database as unknown as PostgresDBClient);
-    const db = { knowledge, works, chat, tabState, artifacts, resultSets, sqlNaming } as DBService;
+    const organizations = new PostgresOrganizationsRepository();
+    await organizations.init(database as unknown as PostgresDBClient);
+    const db = { organizations, knowledge, works, chat, tabState, artifacts, resultSets, sqlNaming } as DBService;
     await database.insert(schema.user).values({ id: 'user', name: 'User', email: 'user@example.test' });
+    // Work history visibility checks the active membership even in an isolated Web test.
+    await database.insert(schema.organizations).values({ id: scope.organizationId, ownerUserId: scope.userId, name: 'Test' });
+    await database.insert(schema.organizationMembers).values({ ...scope, role: 'owner', status: 'active' });
     await chat.createGlobalSession({ ...scope, id: 'chat', connectionId: 'connection' });
     const start = (requestId: string, connectionIds?: string[], databasesByConnection?: Record<string, string | string[]>) =>
         works.startChatTurn({
@@ -239,7 +246,12 @@ test('Work persists a scoped config and uses its endpoint even when another conf
         assert.equal(JSON.parse(String(call.arguments[1]?.body))[0].query.model, id);
     }
     await configureWorkModels(db, scope.organizationId, cloudId, 'cloudflare', null);
-    const automatic = await resolveAiExecutionTargetForOrganization('chat', { db, organizationId: scope.organizationId, workModelConfigId: cloudId, workModelId: 'moonshotai/kimi-k3.1-pro' });
+    const automatic = await resolveAiExecutionTargetForOrganization('chat', {
+        db,
+        organizationId: scope.organizationId,
+        workModelConfigId: cloudId,
+        workModelId: 'moonshotai/kimi-k3.1-pro',
+    });
     await automatic.model!.doGenerate({ prompt: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }], temperature: 0.7 });
     const wire = fetch.mock.calls.at(-1)!;
     assert.equal(String(wire.arguments[0]), 'https://gateway.ai.cloudflare.com/v1/fixture-account/fixture-gateway/compat/chat/completions');
@@ -870,7 +882,12 @@ test('follow-up charts read real saved rows and reject unavailable or out-of-sco
                     sessionId: 'chart-source-sql',
                     setIndex: 0,
                     sqlText: 'SELECT month, revenue, orders FROM monthly',
-                    columns: [{ name: 'month' }, { name: 'revenue' }, { name: 'orders' }],
+                    // The Arrow transport serializes 64-bit integers as strings. Exercise numeric chart values explicitly.
+                    columns: [
+                        { name: 'month', type: 'text' },
+                        { name: 'revenue', type: 'double' },
+                        { name: 'orders', type: 'double' },
+                    ],
                     rowCount: 2,
                     status: 'success',
                 },
@@ -966,7 +983,10 @@ test('external Artifact evidence is explicitly read, scoped, retained and revali
         await f.start('db-mismatch', ['connection'], { connection: ['other-db', 'third-db'] });
         await assert.rejects(read.execute(ctx, { artifactId: artifact.artifactId, workId: work.workId, requestId: 'db-mismatch' }), /selected database/);
         await f.start('source-mismatch', ['other']);
-        await assert.rejects(read.execute(ctx, { artifactId: artifact.artifactId, workId: work.workId, requestId: 'source-mismatch' }), /scope/);
+        // Web hides the artifact during lookup. The evidence layer also enforces the turn scope independently.
+        const mismatch = { artifactId: artifact.artifactId, workId: work.workId, requestId: 'source-mismatch' };
+        await assert.rejects(f.works.inspectChatEvidence({ ...scope, ...mismatch }), /outside the selected analysis scope/);
+        await assert.rejects(read.execute(ctx, mismatch), { message: isDesktopRuntime() ? 'Evidence is outside the selected analysis scope.' : 'Artifact not found' });
         await f.start('expired', ['connection']);
         await read.execute(ctx, { artifactId: artifact.artifactId, workId: work.workId, requestId: 'expired' });
         await f.database.update(schema.resultSets).set({ dataAvailability: 'none' }).where(eq(schema.resultSets.id, artifact.resultSetId));
@@ -1324,7 +1344,7 @@ test('MCP automatically admits stages and progress mistakes do not stop real too
             asset,
             content: { definition: 'One order per order_id' },
             relatedRefs: [],
-            citation: { ref: asset.ref, title: asset.title, revision: 'v1', deepLink: asset.deepLink },
+            citation: { markdown: `[${asset.title}](${asset.deepLink})`, ref: asset.ref, title: asset.title, revision: 'v1', deepLink: asset.deepLink },
         };
     });
     try {
@@ -1437,7 +1457,10 @@ test('Chat and external MCP use the same Knowledge scope independently of the SQ
         const assetsOnly = { ...ctx.actor, scopes: ['assets:read'] };
         assert.deepEqual((await invoke('dory_search_assets', { kinds: ['knowledge_source'] }, assetsOnly)).assets, []);
         await assert.rejects(invoke('dory_read_asset', { ref }, assetsOnly));
-        assert.equal((await invoke('dory_create_work', { connectionId: 'ads', userQuestion: 'Show the rules' }, assetsOnly)).semanticContext, null);
+        const question = { connectionId: 'ads', userQuestion: 'Show the rules' };
+        await assert.rejects(invoke('dory_create_work', question, assetsOnly), { code: 'FORBIDDEN' });
+        const withoutKnowledge = { ...ctx.actor, scopes: ['assets:read', 'analysis:run'] };
+        assert.equal((await invoke('dory_create_work', question, withoutKnowledge)).semanticContext, null);
         const stored = await f.works.getById({ ...scope, workId: external.workId as string });
         assert.equal(stored?.connectionId, 'orders');
     } finally {

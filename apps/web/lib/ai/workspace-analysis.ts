@@ -1,3 +1,6 @@
+import type { GuestAuthorization } from './desktop-guest-store';
+import { createGuestModel } from './guest-model';
+import type { GuestTrial } from './guest-trial';
 import 'server-only';
 
 import { ActionError } from '@dory/actions';
@@ -63,28 +66,51 @@ export async function generateHostedWorkspaceAnalysis(input: Analysis, identity:
     return text;
 }
 
-async function requestHostedAnalysis(options: Options, base: string | null) {
+export async function generateGuestWorkspaceAnalysis(input: Analysis, trial: GuestTrial, abortSignal: AbortSignal) {
+    const role = roleFor(input.feature);
+    const result = await generateProviderText({
+        ...generationOptions(input, getProviderModelPresets()[role]),
+        model: createGuestModel(trial, getChatModel(resolveModelName(role))),
+        abortSignal,
+        maxRetries: 0,
+    });
+    return result.text;
+}
+
+async function requestHostedAnalysis(options: Options, base: string | null, guestAuth?: GuestAuthorization) {
     const { req, userId } = options;
     const session = req && (await getSessionFromRequest(req));
-    if (!req || !userId || session?.user.id !== userId || isAnonymousUser(session.user)) {
+    if (!req || !userId || session?.user.id !== userId || (isAnonymousUser(session.user) && !guestAuth)) {
         throw new ActionError('ACTION_FORBIDDEN', 'Sign in to use Dory hosted AI.', { status: 401 });
     }
     if (!base) throw new ActionError('ACTION_EXECUTION_FAILED', 'Dory hosted AI is unavailable.', { status: 503 });
     const headers = buildCloudForwardHeaders(req, base);
     headers.delete('x-connection-id');
     headers.set('content-type', 'application/json');
-    const response = await fetch(new URL('/api/ai/workspace-analysis', base), {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ feature: options.feature, prompt: options.prompt }),
-        signal: req.signal,
-        cache: 'no-store',
-        redirect: 'error',
-    }).catch((cause: unknown) => {
+    const url = new URL('/api/ai/workspace-analysis', base);
+    const body = JSON.stringify({ feature: options.feature, prompt: options.prompt });
+    const response = await (
+        guestAuth
+            ? guestAuth.post(url, body, req.signal)
+            : fetch(url, {
+                  method: 'POST',
+                  headers,
+                  body,
+                  signal: req.signal,
+                  cache: 'no-store',
+                  redirect: 'error',
+              })
+    ).catch((cause: unknown) => {
         if (req.signal.aborted) throw cause;
-        throw new ActionError('ACTION_EXECUTION_FAILED', 'Unable to reach Dory hosted AI.', { status: 503, cause });
+        throw new ActionError(
+            'ACTION_EXECUTION_FAILED',
+            guestAuth && cause instanceof Error && cause.message.startsWith('AI_GUEST_') ? cause.message : 'Unable to reach Dory hosted AI.',
+            { status: 503, cause },
+        );
     });
     if (!response.ok) {
+        const code = response.headers.get('x-dory-model-error-code');
+        if (guestAuth && code?.startsWith('AI_GUEST_')) throw new ActionError('ACTION_EXECUTION_FAILED', code, { status: response.status });
         if (response.status === 401 || response.status === 403) {
             throw new ActionError('ACTION_FORBIDDEN', 'Your account cannot use Dory hosted AI.', { status: response.status });
         }
@@ -98,7 +124,7 @@ async function requestHostedAnalysis(options: Options, base: string | null) {
 export async function generateWorkspaceAnalysisText(options: Options) {
     const { organizationId, userId, req, feature, requestedModel, defaultModelName, promptVersion, algoVersion } = options;
     const execution = await resolveAiExecution({ purpose: 'workspace-analysis', role: roleFor(feature), req, organizationId, requestedModel, defaultModelName });
-    if (execution.transport === 'cloud') return requestHostedAnalysis(options, execution.cloudApiBaseUrl);
+    if (execution.transport === 'cloud') return requestHostedAnalysis(options, execution.cloudApiBaseUrl, execution.guestAuth);
 
     const call = { ...generationOptions(options, execution.preset), model: requireLocalAiModel(execution), abortSignal: req?.signal };
     if (getRuntimeForServer() === 'desktop') return (await generateProviderText(call)).text;

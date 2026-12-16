@@ -1,5 +1,6 @@
 'use client';
 
+import { useGuestAi } from '@/components/guest-ai';
 import { useQuery } from '@tanstack/react-query';
 import { useLocale } from 'next-intl';
 import { useColumns } from '@/hooks/use-columns';
@@ -161,11 +162,13 @@ function applySemanticColumns(columns: ColumnInfo[], insights: ColumnInsights) {
 }
 
 export function useTableColumnsQuery({ databaseName, tableName, connectionId, dbType }: { databaseName?: string; tableName?: string; connectionId?: string; dbType?: string }) {
+    const { enabled } = useGuestAi();
     const { refresh: fetchColumns } = useColumns();
     const locale = useLocale();
+    const key = tableQueryKeys.columns(connectionId, databaseName, tableName, locale);
 
     return useQuery({
-        queryKey: tableQueryKeys.columns(connectionId, databaseName, tableName, locale),
+        queryKey: enabled ? key : [...key, 'rules-only'],
         enabled: Boolean(connectionId && databaseName && tableName),
         staleTime: STALE_TIME,
         gcTime: GC_TIME,
@@ -178,6 +181,7 @@ export function useTableColumnsQuery({ databaseName, tableName, connectionId, db
             });
             if (!normalized.length) return { columns: [] as ColumnInfo[] };
 
+            if (!enabled) return { columns: applySemanticColumns(normalized, getRuleTagsOnlyColumnInsights({ columns: normalized, locale })) };
             const insights = await fetchColumnInsights({
                 columns: normalized,
                 databaseName: databaseName as string,
@@ -228,10 +232,10 @@ export function useTableColumnInsightsQuery({
     columns: ColumnInfo[];
 }) {
     const locale = useLocale();
-
+    const { enabled } = useGuestAi();
     return useQuery({
         queryKey: tableQueryKeys.columnInsights(connectionId, databaseName, tableName, locale),
-        enabled: Boolean(connectionId && databaseName && tableName && columns.length),
+        enabled: Boolean(enabled && connectionId && databaseName && tableName && columns.length),
         staleTime: STALE_TIME,
         gcTime: GC_TIME,
         refetchOnWindowFocus: false,

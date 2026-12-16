@@ -1,5 +1,6 @@
 'use client';
 
+import { useGuestAi } from '@/components/guest-ai';
 import { useCallback } from 'react';
 
 import { authFetch } from '@/lib/client/auth-fetch';
@@ -23,46 +24,51 @@ type GenerateSqlFromPromptInput = {
 };
 
 export function useSqlInlineAskAI() {
-    return useCallback(async (input: GenerateSqlFromPromptInput) => {
-        const { prompt, connectionId, connectionType, database, activeSchema, candidateTables, copilotEnvelope, errorMessage } = input;
+    const { confirm: confirmAi, message: aiMessage } = useGuestAi();
+    return useCallback(
+        async (input: GenerateSqlFromPromptInput) => {
+            const { prompt, connectionId, connectionType, database, activeSchema, candidateTables, copilotEnvelope, errorMessage } = input;
 
-        const trimmedPrompt = prompt.trim();
-        if (!trimmedPrompt) {
-            throw new Error(errorMessage);
-        }
+            const trimmedPrompt = prompt.trim();
+            if (!trimmedPrompt) {
+                throw new Error(errorMessage);
+            }
 
-        const res = await authFetch('/api/copilot/action/inline-ask', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                prompt: trimmedPrompt,
-                editorSql: copilotEnvelope.surface === 'sql' ? copilotEnvelope.context.draft.editorText : '',
-                database,
-                activeSchema,
-                candidateTables,
-                connectionId,
-                connectionType,
-            }),
-        });
+            if (!(await confirmAi())) throw new DOMException('Cancelled', 'AbortError');
+            const res = await authFetch('/api/copilot/action/inline-ask', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    prompt: trimmedPrompt,
+                    editorSql: copilotEnvelope.surface === 'sql' ? copilotEnvelope.context.draft.editorText : '',
+                    database,
+                    activeSchema,
+                    candidateTables,
+                    connectionId,
+                    connectionType,
+                }),
+            });
 
-        if (!res.ok) {
-            const text = await res.text().catch(() => '');
-            throw new Error(text || errorMessage);
-        }
+            if (!res.ok) {
+                const text = await res.text().catch(() => '');
+                throw new Error(aiMessage(text || errorMessage));
+            }
 
-        const data = (await res.json().catch(() => null)) as {
-            sql?: string | null;
-            explanation?: string;
-            needsClarification?: boolean;
-        } | null;
-        const sql = data?.sql;
+            const data = (await res.json().catch(() => null)) as {
+                sql?: string | null;
+                explanation?: string;
+                needsClarification?: boolean;
+            } | null;
+            const sql = data?.sql;
 
-        if (!data || (!sql?.trim() && !data.needsClarification)) {
-            throw new Error(errorMessage);
-        }
+            if (!data || (!sql?.trim() && !data.needsClarification)) {
+                throw new Error(errorMessage);
+            }
 
-        return { ...data, sql: sql?.trim() ?? '' };
-    }, []);
+            return { ...data, sql: sql?.trim() ?? '' };
+        },
+        [confirmAi, aiMessage],
+    );
 }

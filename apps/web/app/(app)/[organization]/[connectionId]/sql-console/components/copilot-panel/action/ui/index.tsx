@@ -1,5 +1,6 @@
 'use client';
 
+import { useGuestAi } from '@/components/guest-ai';
 import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 
 import type { ActionIntent, ActionResult, ActionContext } from '@/lib/copilot/action/types';
@@ -83,9 +84,10 @@ export function ActionTab({ input, onApplySql, onExecuted, autoRun, onAutoRunHan
 
     const autoRunHandledRef = useRef<string | null>(null);
 
+    const { confirm: confirmAi, message: aiMessage } = useGuestAi();
     const handleSelect = useCallback(
         async (action: QuickActionListItem) => {
-            if (!action?.available) return;
+            if (!action?.available || !(await confirmAi())) return;
 
             setShowResultPanel(true);
             setLastIntent(action.intent);
@@ -108,13 +110,13 @@ export function ActionTab({ input, onApplySql, onExecuted, autoRun, onAutoRunHan
                 if (isMissingAiEnvError(e) || e?.code === 'MISSING_AI_ENV') {
                     setRunError(suppressMissingAiEnv ? t('Copilot.Actions.RunFailed') : t('Copilot.Actions.MissingAiEnv'));
                 } else {
-                    setRunError(e?.message ?? t('Copilot.Actions.RunFailed'));
+                    setRunError(aiMessage(e?.message ?? t('Copilot.Actions.RunFailed')));
                 }
             } finally {
                 setRunning(false);
             }
         },
-        [input, instruction, onExecuted, suppressMissingAiEnv, t],
+        [confirmAi, aiMessage, input, instruction, onExecuted, suppressMissingAiEnv, t],
     );
 
     useEffect(() => {

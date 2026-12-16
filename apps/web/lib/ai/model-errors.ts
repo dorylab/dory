@@ -56,7 +56,7 @@ export function modelErrorDetails(error: unknown) {
     const fallback = call.message === call.responseBody && !plainText ? undefined : call.message;
     const message = [detail.message, payload.message, payload.error, plainText, fallback, error].find((value): value is string => typeof value === 'string' && !!value.trim());
     return {
-        message: (message && !/^\s*</.test(message) && safeMessage(message)) || 'Cloud model request failed',
+        message: /^AI_GUEST_[A-Z_]+$/.test(code) ? code : (message && !/^\s*</.test(message) && safeMessage(message)) || 'Cloud model request failed',
         statusCode,
         code: /^[\w.-]{1,80}$/.test(code) ? code : undefined,
         retryAfter,

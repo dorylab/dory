@@ -1,5 +1,6 @@
 'use client';
 
+import { useGuestAi } from '@/components/guest-ai';
 import { useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { newTokenId } from '@dory/shared/id';
@@ -101,6 +102,7 @@ export function GenerateDocumentsDialog({ task, model, organization, sources, cu
         queryFn: ({ signal }) =>
             executeActionClient<{ entries: { id: string; title: string }[] }>('knowledge.queryEntries', { knowledgeModelId: model.id }, { organizationId: organization, signal }),
     });
+    const { confirm: confirmAi } = useGuestAi();
     const generate = useMutation({
         mutationFn: () => {
             const input = { ...scope, database, tables: chosen, prompt: goal, documentIds: docIds, queryIds, locale, folderId: storedFolderId(parent) };
@@ -502,7 +504,12 @@ export function GenerateDocumentsDialog({ task, model, organization, sources, cu
                             </Button>
                         </>
                     ) : (
-                        <Button disabled={busy || !validParent || !database || !chosen.length} onClick={() => generate.mutate()}>
+                        <Button
+                            disabled={busy || !validParent || !database || !chosen.length}
+                            onClick={async () => {
+                                if (await confirmAi()) generate.mutate();
+                            }}
+                        >
                             {generate.isPending ? tasks('Submitting') : t(task?.status === 'failed' ? 'Retry' : 'Generate')}
                         </Button>
                     )}

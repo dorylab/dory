@@ -1,3 +1,5 @@
+import { isAnonymousUser } from '@/lib/auth/anonymous-user';
+import { getSessionFromRequest } from '@/lib/auth/session';
 import 'server-only';
 
 import type { DBService } from '@dory/database';
@@ -111,6 +113,16 @@ export async function resolveGlobalAiProviderForRequest(): Promise<AiProviderSum
         return null;
     }
 
+    if (isAnonymousUser((await getSessionFromRequest())?.user))
+        return {
+            ...getGlobalAiProviderStatusFromEnv(),
+            provider: 'dory-guest',
+            providerLabel: 'Dory AI',
+            model: 'default',
+            modelLabel: 'Dory AI',
+            displayName: 'Dory AI',
+            configured: true,
+        };
     const cloudProvider = await resolveDesktopCloudGlobalAiProvider();
     return (
         cloudProvider ?? {

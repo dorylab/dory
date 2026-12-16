@@ -1,6 +1,7 @@
 // chat/core/thread-controller.ts
 'use client';
 
+import { useGuestAi } from '@/components/guest-ai';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { UIMessage } from 'ai';
 import { toast } from 'sonner';
@@ -9,7 +10,6 @@ import { useTranslations } from 'next-intl';
 
 import type { ChatMode } from './types';
 import type { CopilotEnvelopeV1 } from '../copilot/types/copilot-envelope';
-
 
 import { normalizeMessage } from '@/app/api/chat/utils';
 
@@ -21,23 +21,21 @@ type SendOptions = {
 type UseChatThreadParams = {
     mode: ChatMode;
 
-    
     sessionId: string | null;
     initialMessages: UIMessage[];
 
     // copilot
     copilotEnvelope?: CopilotEnvelopeV1 | null;
 
-    
     onConversationActivity?: () => void;
 
-    
     onReloadSessionDetail?: (sessionId: string) => Promise<void> | void;
 };
 
 export function useChatThread(params: UseChatThreadParams) {
     const { mode, sessionId, initialMessages, copilotEnvelope, onConversationActivity, onReloadSessionDetail } = params;
     const t = useTranslations('Chatbot');
+    const { confirm: confirmAi } = useGuestAi();
 
     const [messages, setMessages] = useState<UIMessage[]>([]);
     const [input, setInput] = useState('');
@@ -46,7 +44,6 @@ export function useChatThread(params: UseChatThreadParams) {
     const abortRef = useRef<AbortController | null>(null);
     const lastSessionIdRef = useRef<string | null>(null);
 
-    
     useEffect(() => {
         if (lastSessionIdRef.current !== sessionId) {
             lastSessionIdRef.current = sessionId;
@@ -59,7 +56,6 @@ export function useChatThread(params: UseChatThreadParams) {
             return;
         }
 
-        
         const normalized = Array.isArray(initialMessages) ? initialMessages.map(m => (typeof normalizeMessage === 'function' ? normalizeMessage(m) : m)) : [];
         setMessages(normalized);
     }, [sessionId, initialMessages]);
@@ -82,9 +78,8 @@ export function useChatThread(params: UseChatThreadParams) {
             }
             const text = input.trim();
             if (!text) return;
-            if (isStreaming) return;
+            if (isStreaming || !(await confirmAi())) return;
 
-            
             const userMsg: UIMessage = {
                 id: `msg_${Math.random().toString(16).slice(2)}`,
                 role: 'user',
@@ -97,26 +92,17 @@ export function useChatThread(params: UseChatThreadParams) {
             setInput('');
             setIsStreaming(true);
 
-            
             const tabId = mode === 'copilot' ? (copilotEnvelope?.meta?.tabId ?? null) : null;
 
             const connectionId = copilotEnvelope?.meta?.connectionId ?? null;
 
-            const database =
-                copilotEnvelope?.surface === 'sql'
-                    ? copilotEnvelope.context.baseline.database ?? null
-                    : copilotEnvelope?.context?.database ?? null;
+            const database = copilotEnvelope?.surface === 'sql' ? (copilotEnvelope.context.baseline.database ?? null) : (copilotEnvelope?.context?.database ?? null);
 
-            const table =
-                copilotEnvelope?.surface === 'table'
-                    ? copilotEnvelope.context.table.name ?? null
-                    : null;
+            const table = copilotEnvelope?.surface === 'table' ? (copilotEnvelope.context.table.name ?? null) : null;
 
             const controller = new AbortController();
             abortRef.current = controller;
 
-            
-            
             try {
                 const res = await authFetch('/api/chat', {
                     method: 'POST',
@@ -125,8 +111,8 @@ export function useChatThread(params: UseChatThreadParams) {
                     signal: controller.signal,
                     body: JSON.stringify({
                         id: `req_${Date.now()}`,
-                        chatId: sessionId, 
-                        tabId, 
+                        chatId: sessionId,
+                        tabId,
                         connectionId,
                         database,
                         table,
@@ -141,37 +127,22 @@ export function useChatThread(params: UseChatThreadParams) {
                     throw new Error(text || t('Errors.RequestFailed'));
                 }
 
-                
                 const returnedChatId = res.headers.get('x-chat-id');
-                
 
-                
-                
-                
-                
-                
-                
                 //
-                
-                
 
-                
                 const reader = res.body?.getReader();
                 if (reader) {
-                    
-                    
                     while (true) {
                         const { done } = await reader.read();
                         if (done) break;
                     }
                 }
 
-                
                 if (typeof onReloadSessionDetail === 'function') {
                     await onReloadSessionDetail(sessionId);
                 }
 
-                
                 onConversationActivity?.();
             } catch (e: any) {
                 if (e?.name === 'AbortError') return;
@@ -179,14 +150,13 @@ export function useChatThread(params: UseChatThreadParams) {
                 console.error('[chat] send failed', e);
                 toast.error(e?.message || t('Errors.SendFailed'));
 
-                
                 setMessages(prev => prev.slice(0, -1));
             } finally {
                 setIsStreaming(false);
                 abortRef.current = null;
             }
         },
-        [mode, sessionId, messages, input, isStreaming, copilotEnvelope, onConversationActivity, onReloadSessionDetail, t],
+        [confirmAi, mode, sessionId, messages, input, isStreaming, copilotEnvelope, onConversationActivity, onReloadSessionDetail, t],
     );
 
     const reloadSession = useCallback(async () => {

@@ -1,3 +1,6 @@
+import type { NextRequest } from 'next/server';
+import { isAnonymousUser } from '@/lib/auth/anonymous-user';
+import { getSessionFromRequest } from '@/lib/auth/session';
 import { cloudflareWorkModels, describeCloudflareWorkModel, isCloudflareProvider } from '@/lib/ai/model/cloudflare-work-catalog';
 import { z } from 'zod';
 import type { DBService } from '@dory/database';
@@ -88,8 +91,10 @@ export function desktopWorkCatalog(source: WorkProviderCatalog, baseUrl: string)
     };
 }
 
-export async function deployedWorkProvider(db: DBService, organizationId: string): Promise<WorkProviderCatalog | null> {
+export async function deployedWorkProvider(db: DBService, organizationId: string, req?: NextRequest): Promise<WorkProviderCatalog | null> {
     if (USE_CLOUD_AI) {
+        if (isAnonymousUser((await getSessionFromRequest(req))?.user))
+            return { configId: 'system/dory-guest', provider: 'dory-guest', label: 'Dory AI', baseModel: 'default', models: [{ id: 'default', label: 'Dory AI' }] };
         const cloud = await fetchDesktopCloud('/api/data-agent?view=deployed-work-models');
         if (!cloud.response?.ok) return null;
         const payload = await cloud.response.json().catch(() => null);

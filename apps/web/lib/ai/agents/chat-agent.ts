@@ -5,6 +5,7 @@ import 'server-only';
 import { chartGrainDiagnostic, isChartTimeAxis } from '@dory/shared/utils/chat-chart';
 import { isStepCount, ToolLoopAgent, type LanguageModel, type StopCondition, type ToolSet } from 'ai';
 
+import { guestCallOptions, isGuestModel } from '../guest-model';
 import { getSqlResultFromPart } from '@/lib/agent-runs/sql-result';
 import { recordAiUsage, type AiDebugInput, type AiGatewayContext } from '@/lib/ai/gateway';
 
@@ -57,6 +58,7 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
 
     return new ToolLoopAgent({
         model: options.model,
+        ...(isGuestModel(options.model) ? guestCallOptions : {}),
         tools: options.tools,
         toolsContext: {} as never,
         repairToolCall: async ({ toolCall, error }) => {

@@ -1,5 +1,6 @@
 'use client';
 
+import { useGuestAi } from '@/components/guest-ai';
 import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -23,6 +24,7 @@ export function ComparisonRunClientPage({ organization, comparisonId, runId }: {
     const t = useTranslations('SchemaCompare');
     const queryClient = useQueryClient();
     const organizationId = useOrganizationId();
+    const { enabled: aiEnabled } = useGuestAi();
     const autoReviewStarted = useRef(false);
     const runKey = ['comparison-run', organizationId, comparisonId, runId] as const;
     const comparisonQuery = useQuery({
@@ -45,10 +47,10 @@ export function ComparisonRunClientPage({ organization, comparisonId, runId }: {
 
     useEffect(() => {
         const run = runQuery.data;
-        if (!run || run.status !== 'success' || run.aiReviewStatus !== 'pending' || autoReviewStarted.current) return;
+        if (!aiEnabled || !run || run.status !== 'success' || run.aiReviewStatus !== 'pending' || autoReviewStarted.current) return;
         autoReviewStarted.current = true;
         reviewMutation.mutate();
-    }, [reviewMutation, runQuery.data]);
+    }, [aiEnabled, reviewMutation, runQuery.data]);
 
     if (comparisonQuery.isLoading || runQuery.isLoading || !comparisonQuery.data || !runQuery.data) {
         return <DelayedLoader variant="skeleton" className="p-4" label={t('Loading')} />;
@@ -145,7 +147,16 @@ export function ComparisonRunClientPage({ organization, comparisonId, runId }: {
                                 </div>
                             </div>
                             {run.status === 'success' && run.summary ? <ComparisonSummary summary={run.summary} coverage={run.coverage} /> : null}
-                            {run.status === 'success' ? <AiReviewCard run={run} retrying={reviewMutation.isPending} onRetry={() => reviewMutation.mutate()} /> : null}
+                            {run.status === 'success' ? (
+                                <AiReviewCard
+                                    run={run}
+                                    retrying={reviewMutation.isPending}
+                                    onRetry={() => {
+                                        autoReviewStarted.current = true;
+                                        reviewMutation.mutate();
+                                    }}
+                                />
+                            ) : null}
                         </div>
                     </CollapsibleContent>
                 </Collapsible>

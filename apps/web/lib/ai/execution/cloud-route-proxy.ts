@@ -1,3 +1,4 @@
+import type { GuestAuthorization } from '../desktop-guest-store';
 import 'server-only';
 
 import type { NextRequest } from 'next/server';
@@ -62,6 +63,7 @@ export async function proxyCloudAiRoute(
     pathname: string,
     options?: {
         body?: unknown;
+        guestAuth?: GuestAuthorization;
     },
 ): Promise<Response | null> {
     if (!baseUrl) {
@@ -90,13 +92,18 @@ export async function proxyCloudAiRoute(
     const shouldSendBody = method !== 'GET' && method !== 'HEAD';
     const body = !shouldSendBody ? undefined : options && 'body' in options ? JSON.stringify(options.body) : await req.text();
 
-    const upstream = await fetch(target.toString(), {
-        method,
-        headers: buildCloudForwardHeaders(req, baseUrl),
-        body,
-    });
+    const upstream = options?.guestAuth
+        ? await options.guestAuth.post(target, body ?? '{}', req.signal)
+        : await fetch(target.toString(), {
+              method,
+              headers: buildCloudForwardHeaders(req, baseUrl),
+              redirect: 'error',
+              signal: req.signal,
+              body,
+          });
 
     const responseHeaders = new Headers(upstream.headers);
+    responseHeaders.delete('set-cookie');
     responseHeaders.delete('content-encoding');
     responseHeaders.delete('content-length');
 

@@ -5,9 +5,10 @@ import { isAnonymousUser } from '@/lib/auth/anonymous-user';
 import { isAiQuotaExceededError, toAiQuotaExceededResponse } from '@/lib/ai/usage-quota';
 import { generateHostedWorkspaceAnalysis, resolveAnalysisBillingOrganization, workspaceAnalysisRequest } from '@/lib/ai/workspace-analysis';
 
+import { hostedAiRoute } from '@/lib/ai/guest-hosted';
 export const runtime = 'nodejs';
 
-export const POST = withUserHandler(async ({ req, session, db, userId }) => {
+const regular = withUserHandler(async ({ req, session, db, userId }) => {
     if (getRuntimeForServer() === 'desktop') return new Response(null, { status: 404 });
     if (isAnonymousUser(session?.user)) return new Response('Sign in to use Dory hosted AI.', { status: 401 });
     const input = workspaceAnalysisRequest.safeParse(await req.json().catch(() => null));
@@ -22,3 +23,5 @@ export const POST = withUserHandler(async ({ req, session, db, userId }) => {
         throw error;
     }
 });
+
+export const POST = hostedAiRoute('analysis', regular);

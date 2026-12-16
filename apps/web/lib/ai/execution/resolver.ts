@@ -1,3 +1,7 @@
+import { desktopGuestAuthorization } from '../desktop-guest';
+import type { GuestAuthorization } from '../desktop-guest-store';
+import { createGuestModel, markGuestModel } from '../guest-model';
+import { resolveGuestTrial, guestTrialEnabled, GuestTrialError } from '../guest-trial';
 import 'server-only';
 
 import type { LanguageModel } from 'ai';
@@ -40,6 +44,8 @@ export type AiExecution<R extends ModelRole = ModelRole> = AiExecutionTarget<R> 
     transport: 'cloud' | 'local';
     forwardedModel: string | null;
     cloudApiBaseUrl: string | null;
+    guest?: boolean;
+    guestAuth?: GuestAuthorization;
 };
 
 export type AiLanguageModelExecution<R extends ModelRole = ModelRole> = Omit<AiExecution<R>, 'model'> & {
@@ -78,24 +84,35 @@ function resolveRequestOrigin(req: NextRequest): string {
 
 export async function resolveAiExecution<R extends ModelRole>(options: ResolveAiExecutionOptions<R>): Promise<AiExecution<R>> {
     const cloudApiBaseUrl = getCloudApiBaseUrl();
+    // Trial credentials are only accepted at the four hosted generation routes.
+    if (options.req?.headers.has('x-dory-guest-token')) throw new GuestTrialError('AI_GUEST_AUTH_REQUIRED');
+    const trial = options.req && guestTrialEnabled() ? await resolveGuestTrial(options.req) : null;
     const personalAnalysis = USE_CLOUD_AI && options.purpose === 'workspace-analysis';
     const target = await resolveAiExecutionTargetForOrganization(options.role, {
         personalAnalysis,
-        db: options.db,
-        organizationId: options.organizationId ?? null,
-        modelName: options.requestedModel ?? null,
-        workModelConfigId: options.workModelConfigId,
-        workModelId: options.workModelId,
-        defaultModelName: options.defaultModelName,
+        req: options.req ?? undefined,
+        // Trial calls use the deployment preset only. No account model, BYOK or Work override.
+        ...(!trial && {
+            db: options.db,
+            organizationId: options.organizationId ?? null,
+            modelName: options.requestedModel ?? null,
+            workModelConfigId: options.workModelConfigId,
+            workModelId: options.workModelId,
+            defaultModelName: options.defaultModelName,
+        }),
         useCloudAi: USE_CLOUD_AI,
         cloudApiBaseUrl,
         allowCloudProxy: personalAnalysis || (options.allowCloudProxy ?? Boolean(options.req)),
         includeModel: options.includeModel,
     });
     const dispatch = resolveAiRouteDispatchPolicy(target);
+    if (trial && target.model) target.model = createGuestModel(trial, target.model);
+    const guestAuth = dispatch.transport === 'cloud' && options.req && cloudApiBaseUrl ? await desktopGuestAuthorization(options.req, cloudApiBaseUrl) : undefined;
 
     return {
         ...target,
+        guest: !!(guestAuth || trial),
+        guestAuth,
         transport: dispatch.transport,
         forwardedModel: dispatch.forwardedModel,
         cloudApiBaseUrl,
@@ -103,6 +120,7 @@ export async function resolveAiExecution<R extends ModelRole>(options: ResolveAi
 }
 
 export function buildAiForwardRequest<R extends ModelRole>(execution: AiExecution<R>, req: NextRequest, pathname: string): AiForwardRequest {
+    if (execution.guestAuth) throw new Error('Guest AI requires a scoped generation endpoint.');
     const baseUrl = execution.transport === 'cloud' && execution.cloudApiBaseUrl ? execution.cloudApiBaseUrl : resolveRequestOrigin(req);
 
     return {
@@ -130,13 +148,15 @@ export function resolveAiLanguageModelFromExecution<R extends ModelRole>(
             throw new Error('Cloud AI proxy is not available for this action context.');
         }
 
-        return createDoryCloudProxyLanguageModel({
+        const proxy = createDoryCloudProxyLanguageModel({
             baseUrl: execution.cloudApiBaseUrl,
-            headers: buildCloudForwardHeaders(options.req, execution.cloudApiBaseUrl),
+            guestAuth: execution.guestAuth,
+            headers: execution.guestAuth ? undefined : buildCloudForwardHeaders(options.req, execution.cloudApiBaseUrl),
             model: execution.forwardedModel,
             workModelConfigId: execution.cloudWorkConfigId,
             role: options.role,
-        }) as LanguageModel;
+        });
+        return execution.guestAuth ? markGuestModel(proxy) : proxy;
     }
 
     return requireLocalAiModel(execution);
@@ -174,7 +194,10 @@ export async function resolveAiRouteProxy<R extends ModelRole>(
             });
         } else {
             const body = await resolveProxyBody(options.proxy, execution);
-            proxiedResponse = await proxyCloudAiRoute(options.req, execution.cloudApiBaseUrl, options.proxy.pathname, body === undefined ? undefined : { body });
+            proxiedResponse = await proxyCloudAiRoute(options.req, execution.cloudApiBaseUrl, options.proxy.pathname, {
+                ...(body === undefined ? {} : { body }),
+                guestAuth: execution.guestAuth,
+            });
         }
     }
 

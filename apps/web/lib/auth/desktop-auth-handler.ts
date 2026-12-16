@@ -1,6 +1,7 @@
+import { revokeGuestConsent } from '../ai/desktop-guest-store';
 import { proxyAuthRequest, shouldProxyAuthRequest } from './auth-proxy.desktop';
 import { isLocalAnonymousDeleteRequest } from './anonymous-delete';
-import { boundDesktopSnapshot, buildDesktopAuthSnapshotSession, clearDesktopAuthSnapshot, desktopSessionBinding } from './desktop-auth-snapshot';
+import { boundDesktopSnapshot, buildDesktopAuthSnapshotSession, clearDesktopAuthSnapshot, getDesktopAuthSnapshotPath, desktopSessionBinding } from './desktop-auth-snapshot';
 import { getDesktopGuestSession } from './desktop-guest-session';
 import { appendClearSessionCookieHeaders } from './session-cookie-cleanup';
 
@@ -12,6 +13,14 @@ export async function handleDesktopAuthRequest(req: Request): Promise<Response |
         const snapshot = boundDesktopSnapshot(req.headers);
         const session = snapshot ? buildDesktopAuthSnapshotSession(snapshot) : await getDesktopGuestSession(req.headers);
         if (session || !desktopSessionBinding(req.headers)) return Response.json(session, { headers: { 'Cache-Control': 'no-store' } });
+    }
+    if (
+        req.method === 'POST' &&
+        (pathname === '/api/auth/sign-out' || isLocalAnonymousDeleteRequest(pathname)) &&
+        (boundDesktopSnapshot(req.headers) || (await getDesktopGuestSession(req.headers)))
+    ) {
+        const snapshot = getDesktopAuthSnapshotPath();
+        if (snapshot) revokeGuestConsent(snapshot);
     }
     if (!shouldProxyAuthRequest()) return null;
     if (req.method !== 'POST') return proxyAuthRequest(req);

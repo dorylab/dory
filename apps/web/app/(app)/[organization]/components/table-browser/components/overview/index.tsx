@@ -1,5 +1,6 @@
 'use client';
 
+import { useGuestAi } from '@/components/guest-ai';
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAtomValue } from 'jotai';
@@ -196,9 +197,10 @@ export function TableOverview({ databaseName, tableName }: TableOverviewProps) {
         [columns, databaseName, properties, t, tableName],
     );
 
+    const guestAi = useGuestAi();
     const aiOverviewQuery = useQuery({
         queryKey: tableQueryKeys.aiOverview(connectionId, databaseName, tableName),
-        enabled: Boolean(connectionId && databaseName && tableName && !aiBlocked && columns.length),
+        enabled: Boolean(guestAi.enabled && connectionId && databaseName && tableName && !aiBlocked && columns.length),
         staleTime: 1000 * 60 * 10,
         gcTime: 1000 * 60 * 30,
         refetchOnWindowFocus: false,
@@ -217,7 +219,6 @@ export function TableOverview({ databaseName, tableName }: TableOverviewProps) {
                     currentConnectionId: currentConnection?.connection?.id,
                 },
             );
-            console.log('AI Overview response:', data);
 
             return {
                 summary: (data.summary || fallbackOverview.summary).trim(),
@@ -229,7 +230,7 @@ export function TableOverview({ databaseName, tableName }: TableOverviewProps) {
     });
 
     const aiOverview = aiOverviewQuery.data ?? (!aiBlocked ? fallbackOverview : null);
-    const aiError = aiOverviewQuery.error ? (aiOverviewQuery.error as Error).message : null;
+    const aiError = aiOverviewQuery.error ? guestAi.message((aiOverviewQuery.error as Error).message) : null;
     const aiLoading = aiOverviewQuery.isFetching;
     const aiUpdatedAt = aiOverviewQuery.dataUpdatedAt ? new Date(aiOverviewQuery.dataUpdatedAt) : null;
 
@@ -250,8 +251,8 @@ export function TableOverview({ databaseName, tableName }: TableOverviewProps) {
                     loading={aiLoading}
                     blocked={aiBlocked}
                     updatedAt={aiUpdatedAt}
-                    onRefresh={() => {
-                        if (!aiBlocked) {
+                    onRefresh={async () => {
+                        if (!aiBlocked && (await guestAi.confirm())) {
                             void aiOverviewQuery.refetch();
                         }
                     }}

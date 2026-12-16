@@ -1,5 +1,6 @@
 'use client';
 
+import { useGuestAi } from '@/components/guest-ai';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import { useParams } from 'next/navigation';
@@ -553,9 +554,13 @@ function AgentConversation({
     useEffect(() => {
         onBusy(busy);
     }, [busy, onBusy]);
+    const { confirm: confirmAi, message: aiMessage } = useGuestAi();
     const submit = useCallback(
         async (message: ChatSubmission, resumeMessageId?: string) => {
             if (busy || blocked || !ready || sendLock.current) return false;
+            const config = workSelectionFields(effectiveModel ?? null).workModelConfigId;
+            if ((!config || config.startsWith('system/')) && !(await confirmAi())) return false;
+            if (sendLock.current) return false;
             sendLock.current = true;
             onBusy(true);
             try {
@@ -610,7 +615,28 @@ function AgentConversation({
                 throw error;
             }
         },
-        [busy, blocked, ready, scope, sendMessage, chatId, documentId, reportRevision, reports, onBusy, onStarted, messages, modelId, chats, client, organization, organizationId, setMessages],
+        [
+            confirmAi,
+            effectiveModel,
+            busy,
+            blocked,
+            ready,
+            scope,
+            sendMessage,
+            chatId,
+            documentId,
+            reportRevision,
+            reports,
+            onBusy,
+            onStarted,
+            messages,
+            modelId,
+            chats,
+            client,
+            organization,
+            organizationId,
+            setMessages,
+        ],
     );
     useEffect(() => {
         if (prompt && prompt.id !== lastPrompt.current && !busy && !blocked && ready) {
@@ -691,7 +717,7 @@ function AgentConversation({
             <div key="composer" className={`mx-auto w-full shrink-0 ${empty ? 'max-w-2xl' : 'mt-4 max-w-5xl'}`}>
                 {displayError ? (
                     <p role="alert" className="mb-3 text-sm text-destructive">
-                        {displayError.message.includes(WORK_MODEL_UNAVAILABLE) ? t('ModelUnavailable') : displayError.message}
+                        {displayError.message.includes(WORK_MODEL_UNAVAILABLE) ? t('ModelUnavailable') : aiMessage(displayError.message)}
                     </p>
                 ) : null}
                 <div className="mb-2 flex flex-wrap items-center gap-1">{scopePicker}</div>

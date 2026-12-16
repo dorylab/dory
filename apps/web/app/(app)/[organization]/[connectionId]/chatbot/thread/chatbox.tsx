@@ -1,5 +1,6 @@
 'use client';
 
+import { useGuestAi } from '@/components/guest-ai';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Sheet, SheetContent, SheetTitle } from '@/registry/new-york-v4/ui/sheet';
@@ -326,12 +327,14 @@ const ChatBotComp = ({
     const resolvedActiveDatabase = activeDatabase || currentConnection?.connection?.database || null;
     const resolvedActiveSchema = sidebarConfig.supportsSchemas ? activeSchema || (resolvedActiveDatabase ? (sidebarConfig.defaultSchemaName ?? null) : null) : null;
 
+    const { confirm: confirmAi, message: aiMessage } = useGuestAi();
     const submitPrompt = useCallback(
         async (message: ChatSubmission) => {
             const hasText = Boolean(message.text);
             const hasAttachments = Boolean(message.files?.length);
             if (!(hasText || hasAttachments) || editingReport) return false;
             if (submitInFlightRef.current || status === 'submitted' || status === 'streaming') return false;
+            if (!(await confirmAi()) || submitInFlightRef.current) return false;
             submitInFlightRef.current = true;
             let didSend = false;
             sendFailed.current = false;
@@ -432,6 +435,7 @@ const ChatBotComp = ({
             onSessionCreated,
             t,
             webSearch,
+            confirmAi,
             sendMessage,
             messages,
         ],
@@ -512,8 +516,8 @@ const ChatBotComp = ({
                                     void setReportRevision(revision ?? null);
                                     void setReportId(id);
                                 }}
-                                onContinue={messageId => {
-                                    if (busy || submitInFlightRef.current) return;
+                                onContinue={async messageId => {
+                                    if (busy || !(await confirmAi()) || submitInFlightRef.current) return;
                                     submitInFlightRef.current = true;
                                     void sendMessage(
                                         { text: reportT('ContinueUnfinished') },
@@ -538,7 +542,7 @@ const ChatBotComp = ({
                         </div>
                     ))}
 
-                    {error && <AssistantFallbackCard key="global-error" reason={error.message} />}
+                    {error && <AssistantFallbackCard key="global-error" reason={aiMessage(error.message)} />}
                     {showGlobalLoader && <DelayedLoader variant="inline" />}
                 </ConversationContent>
 
@@ -560,7 +564,8 @@ const ChatBotComp = ({
                             documentId={reportId}
                             busy={busy}
                             onEditingChange={setEditingReport}
-                            onContinue={text =>
+                            onContinue={async text =>
+                                (await confirmAi()) &&
                                 void sendMessage({ text }, { body: { chatId: sessionId, connectionId: scopeConnection, database: resolvedActiveDatabase, documentId: reportId } })
                             }
                         />
