@@ -5890,7 +5890,7 @@
                 "CatalogTitle": "Modelos disponibles al iniciar sesión",
                 "ShowAll": "Ver los {count} modelos",
                 "ShowLess": "Mostrar menos",
-                "GuestModel": "Modelo predeterminado de Dory",
+                "GuestModel": "Modelo gestionado por Dory",
                 "LocalUserDescription": "Prueba Dory AI sin clave de API o inicia sesión con tu cuenta."
             },
             "AdminAi": {

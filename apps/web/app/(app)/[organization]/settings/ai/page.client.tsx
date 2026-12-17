@@ -8,7 +8,7 @@ import { Switch } from '@/registry/new-york-v4/ui/switch';
 import { useGuestAi } from '@/components/guest-ai';
 import { GUEST_WORK_CONFIG_ID } from '@/lib/work-documents/model-selection';
 import { WorkModelSettings, useWorkProviders } from './work-model-settings';
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import Image from 'next/image';
 import { useParams, useRouter } from 'next/navigation';
@@ -288,10 +288,21 @@ function createDefaultForm(): ProviderFormInput {
     };
 }
 
+function CurrentDefaultBadge({ provider }: { provider?: string }) {
+    const t = useTranslations('OrganizationSettings.Ai.Providers');
+    return (
+        <Badge>
+            <CircleCheck />
+            {t('CurrentDefault')}
+            {provider && ` · ${provider}`}
+        </Badge>
+    );
+}
+
 function ProviderStatusBadges({ row, t }: { row: AiProviderRow; t: ReturnType<typeof useTranslations> }) {
     return (
         <>
-            {row.isDefault && row.status !== 'unconfigured' ? <Badge>{t('Badges.Default')}</Badge> : null}
+            {row.isDefault && row.configured ? <CurrentDefaultBadge /> : null}
             {row.status === 'unconfigured' ? (
                 <Badge variant="outline" className="text-muted-foreground">
                     {t('Badges.MissingConfig')}
@@ -302,6 +313,49 @@ function ProviderStatusBadges({ row, t }: { row: AiProviderRow; t: ReturnType<ty
             ) : null}
             {row.status === 'disabled' ? <Badge variant="outline">{t('Badges.Disabled')}</Badge> : null}
         </>
+    );
+}
+
+function RetrievalModelBadges({ row }: { row: AiProviderRow }) {
+    const t = useTranslations('OrganizationSettings.Ai');
+    const models = row.retrievalModels;
+    if (!models?.length) return null;
+    const available = row.configured && row.status !== 'disabled';
+
+    return (
+        <dl className="mt-2 grid gap-x-3 gap-y-1.5 text-xs sm:grid-cols-[auto_minmax(0,1fr)]">
+            {(['embedding', 'rerank'] as const).map(purpose => {
+                const group = models.filter(model => model.purpose === purpose);
+                if (!group.length) return null;
+                return (
+                    <Fragment key={purpose}>
+                        <dt className="pt-0.5 text-muted-foreground">{t(purpose === 'embedding' ? 'Retrieval.Embedding' : 'Retrieval.Rerank')}</dt>
+                        <dd className="flex min-w-0 flex-wrap gap-1.5">
+                            {group.map(model => {
+                                const isDefault = available && model.enabled && model.isDefault;
+                                return (
+                                    <Badge
+                                        key={model.model}
+                                        variant="outline"
+                                        title={model.model}
+                                        className={cn('max-w-full gap-1.5', isDefault && 'border-primary/25 bg-primary/10 text-primary', !model.enabled && 'text-muted-foreground')}
+                                    >
+                                        <span className="truncate">{model.model}</span>
+                                        {isDefault && (
+                                            <span className="inline-flex shrink-0 items-center gap-1">
+                                                <Check className="size-3" />
+                                                {t('Badges.Default')}
+                                            </span>
+                                        )}
+                                        {!model.enabled && <span className="shrink-0">{t('Badges.Disabled')}</span>}
+                                    </Badge>
+                                );
+                            })}
+                        </dd>
+                    </Fragment>
+                );
+            })}
+        </dl>
     );
 }
 
@@ -317,7 +371,7 @@ function DefaultAiProviderBadges({ row, ownerLabel, t }: { row: AiProviderRow; o
     return (
         <>
             <Badge variant="outline">{ownerLabel}</Badge>
-            {row.isDefault && row.status !== 'unconfigured' ? <Badge>{t('Badges.Default')}</Badge> : null}
+            {row.isDefault && row.configured ? <CurrentDefaultBadge /> : null}
             {row.configured ? (
                 <Badge variant="secondary">{t('Badges.Enabled')}</Badge>
             ) : (
@@ -504,6 +558,7 @@ function DoryAiProviderSection({
                         <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
                             <Cpu className="size-4 text-muted-foreground" />
                             {t('DoryAi.GuestModel')}
+                            {ai.enabled && providers.some(row => row.configured && row.isDefault) && <CurrentDefaultBadge />}
                             {ai.enabled && <Badge variant="secondary">{t('Badges.Enabled')}</Badge>}
                         </div>
                         <p className="text-xs leading-5 text-muted-foreground">{cloud('trial')}</p>
@@ -521,7 +576,7 @@ function DoryAiProviderSection({
                         <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium [overflow-wrap:anywhere]">
                             <ProviderIcon provider={row.provider} label={row.providerLabel} className="size-5" />
                             {row.configured ? row.displayName : t('DoryAi.UnavailableDescription')}
-                            {row.configured && row.isDefault && <Badge variant="secondary">{t('Badges.Default')}</Badge>}
+                            {row.configured && row.isDefault && <CurrentDefaultBadge />}
                         </div>
                         {row.configured && !row.isDefault && canManageProviders && (
                             <Button variant="outline" size="sm" disabled={isSaving} onClick={() => onSetDefault(row)}>
@@ -653,7 +708,7 @@ function LocalAgentCard({
                     <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                             <h3 className="min-w-0 text-sm font-medium">{title}</h3>
-                            {active ? <Badge>{t('Badges.Default')}</Badge> : null}
+                            {active ? <CurrentDefaultBadge /> : null}
                             {configured ? <Badge variant="secondary">{t('Badges.Enabled')}</Badge> : null}
                             {!detected ? (
                                 <Badge variant="outline" className="text-muted-foreground">
@@ -785,10 +840,10 @@ function LocalAiProviderSection({
     const bridges = status?.bridges ?? [];
     const codexAgent = agents.find(agent => agent.id === 'codex-agent') ?? agents[0];
     const codexBridge = bridges.find(bridge => bridge.provider === 'codex-agent' && bridge.online) ?? bridges.find(bridge => bridge.provider === 'codex-agent') ?? null;
-    const hasLocalAgentDefault = localAgentProviders.some(provider => provider.isDefault);
+    const defaultAgent = localAgentProviders.find(provider => provider.isDefault);
     const hasLocalAgentEnabled = localAgentProviders.some(provider => provider.configured);
     const codexBridgeNeedsUpdate = !isDesktopRuntime && Boolean(codexBridge?.online) && codexBridge?.supportsDoryMcpTools !== true;
-    const usageHint = hasLocalAgentDefault
+    const usageHint = defaultAgent
         ? t('LocalAi.UsageDefaultHint')
         : hasLocalAgentEnabled
           ? t('LocalAi.UsageEnabledHint')
@@ -810,7 +865,14 @@ function LocalAiProviderSection({
                             <Bot className="size-4" />
                         </span>
                         <span className="min-w-0 flex-1">
-                            <span className="block font-semibold">{t('LocalAi.Title')}</span>
+                            <span className="flex flex-wrap items-center gap-2 font-semibold">
+                                {t('LocalAi.Title')}
+                                {defaultAgent && (
+                                    <span className="inline-flex group-data-[state=open]:hidden">
+                                        <CurrentDefaultBadge provider={defaultAgent.providerLabel} />
+                                    </span>
+                                )}
+                            </span>
                             <span className="mt-1 block text-sm font-normal text-muted-foreground">
                                 {status?.available ? t('LocalAi.Description') : t('LocalAi.DesktopOnlyDescription')}
                             </span>
@@ -1256,52 +1318,39 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
                 key={row.id}
                 className={cn('relative overflow-hidden rounded-lg border transition-colors', row.isDefault ? 'border-primary/25 bg-primary/[0.03]' : 'bg-background')}
             >
-                <div className="flex flex-col gap-4 p-4 lg:flex-row lg:items-start lg:justify-between">
-                    <div className="min-w-0">
-                        <div className="flex items-start gap-3">
-                            <span
-                                className={cn(
-                                    'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border',
-                                    row.isDefault ? 'border-primary/30 bg-background text-primary' : 'bg-background',
-                                )}
-                            >
-                                <ProviderIcon provider={row.provider} label={row.providerLabel} className="size-5" />
-                            </span>
-                            <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <h3 className="min-w-0 font-semibold">{row.displayName}</h3>
-                                    <ProviderStatusBadges row={row} t={t} />
-                                </div>
-                                {row.model ? <p className="mt-2 text-sm text-muted-foreground">{providerDescription}</p> : null}
-                                {row.retrievalModels?.length ? (
-                                    <div className="mt-2 flex flex-wrap gap-1">
-                                        {row.retrievalModels.map(model => (
-                                            <Badge key={model.purpose + '/' + model.model} variant="outline" className="max-w-full">
-                                                <span className="truncate">
-                                                    {t(model.purpose === 'embedding' ? 'Retrieval.Embedding' : 'Retrieval.Rerank')} · {model.model}
-                                                    {model.isDefault ? ' · ' + t('Badges.Default') : !model.enabled ? ' · ' + t('Badges.Disabled') : ''}
-                                                </span>
-                                            </Badge>
-                                        ))}
-                                    </div>
-                                ) : null}
-                                <ProviderStateMessage row={row} t={t} />
-                                {row.keyHint ? <div className="mt-2 text-xs text-muted-foreground">{t('Fields.ApiKeyConfigured', { hint: row.keyHint })}</div> : null}
+                <div className="flex flex-wrap items-start gap-4 p-4">
+                    <div className="flex min-w-0 flex-auto basis-72 items-start gap-3">
+                        <span
+                            className={cn(
+                                'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border',
+                                row.isDefault ? 'border-primary/30 bg-background text-primary' : 'bg-background',
+                            )}
+                        >
+                            <ProviderIcon provider={row.provider} label={row.providerLabel} className="size-5" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <h3 className="min-w-0 font-semibold [overflow-wrap:anywhere]">{row.model ? row.displayName : row.providerLabel}</h3>
+                                <ProviderStatusBadges row={row} t={t} />
                             </div>
+                            {row.model ? <p className="mt-2 text-sm text-muted-foreground">{providerDescription}</p> : null}
+                            <RetrievalModelBadges row={row} />
+                            <ProviderStateMessage row={row} t={t} />
+                            {row.keyHint ? <div className="mt-2 text-xs text-muted-foreground">{t('Fields.ApiKeyConfigured', { hint: row.keyHint })}</div> : null}
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-2 lg:justify-end">
+                    <div className="ml-auto flex shrink-0 items-center gap-1">
                         {row.model && !row.isDefault && row.configured ? (
                             <Button variant="outline" size="sm" onClick={() => setDefault(row)} disabled={!canManageProviders || isSaving}>
                                 <CircleCheck className="size-4" />
                                 {t('Actions.SetAsDefault')}
                             </Button>
                         ) : null}
-                        <Button variant="ghost" size="icon" onClick={() => openEditForm(row)} disabled={!canManageProviders || isSaving} aria-label={t('Actions.Edit')}>
+                        <Button variant="ghost" size="icon-sm" onClick={() => openEditForm(row)} disabled={!canManageProviders || isSaving} aria-label={t('Actions.Edit')}>
                             <Pencil className="size-4" />
                         </Button>
-                        <Button variant="ghost" size="icon" onClick={() => setProviderToDelete(row)} disabled={!canManageProviders || isSaving} aria-label={t('Actions.Delete')}>
+                        <Button variant="ghost" size="icon-sm" onClick={() => setProviderToDelete(row)} disabled={!canManageProviders || isSaving} aria-label={t('Actions.Delete')}>
                             <Trash2 className="size-4" />
                         </Button>
                     </div>
