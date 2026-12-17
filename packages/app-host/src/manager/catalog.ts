@@ -95,7 +95,9 @@ export async function readCatalog(fetchAsset: FetchAsset, trust: Trust, signal?:
 
 // Optional, independently signed display assets. Never include them in the install proof.
 export async function readCatalogMedia(fetchAsset: FetchAsset, trust: Trust, catalog: ReturnType<typeof decodeCatalog>, target?: Target): Promise<CatalogMedia[]> {
-    const url = new URL('catalog-media.json', trust.url).href;
+    const catalogUrl = new URL(trust.url);
+    const mediaFile = catalogUrl.pathname.endsWith('/catalog-v2.json') ? 'catalog-media-v2.json' : 'catalog-media.json';
+    const url = new URL(mediaFile, catalogUrl).href;
     const proof = await readProof(fetchAsset, url, MAX_MESSAGE);
     const media = catalogMediaSchema.parse(verifiedDocument(proof, trust));
     if (media.revision !== catalog.revision) return [];

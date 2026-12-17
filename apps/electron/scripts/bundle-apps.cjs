@@ -5,7 +5,7 @@ const { join } = require('node:path');
 
 const outdir = join(__dirname, '../dist-electron/main/apps');
 const publicKey = process.env.DORY_APP_CATALOG_PUBLIC_KEY?.replace(/\\n/g, '\n').trim() || '';
-const url = process.env.DORY_APP_CATALOG_URL || 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog.json';
+const url = process.env.DORY_APP_CATALOG_URL || 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v2.json';
 if (new URL(url).protocol !== 'https:') throw new Error('App catalogs require HTTPS');
 if (publicKey && (!publicKey.startsWith('-----BEGIN PUBLIC KEY-----') || createPublicKey(publicKey).asymmetricKeyType !== 'ed25519')) {
     throw new Error('Expected an Ed25519 public key (SPKI PEM)');
