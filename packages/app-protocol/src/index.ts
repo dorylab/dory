@@ -1,7 +1,11 @@
 import { z } from 'zod';
+import type { DriverConfig, StorageChoice, ObjectLocation } from './object-storage.ts';
+export * from './object-storage.ts';
 
 import { catalogBackendSchema, javascriptArtifact, backendManifestSchema, validBackend, type BackendCall, type BackendEvent, type BackendAvailability } from './backend.ts';
 export * from './backend.ts';
+export * from './ai.ts';
+export { saveTextDownload } from './download.ts';
 export * from './contract.ts';
 import { connectionPermission, connectionTarget, connectionCall, type ConnectionPermission, type ConnectionCall, type AppViewConfig } from './connection.ts';
 export * from './connection.ts';
@@ -21,6 +25,18 @@ export const version = z
     .string()
     .max(50)
     .regex(/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/);
+// Highest host release understood by this SDK. Keep in sync with the
+// matching Desktop/Web release. Future catalog entries remain readable.
+export const APP_HOST_VERSION = '0.40.1';
+export function supportsHostVersion(minimum?: string) {
+    if (minimum === undefined) return true;
+    if (!version.safeParse(minimum).success) return false;
+    const parts = minimum.split('.').map(Number);
+    for (const [i, current] of APP_HOST_VERSION.split('.').map(Number).entries()) {
+        if (current !== parts[i]) return current > parts[i];
+    }
+    return true;
+}
 const key = z
     .string()
     .max(80)
@@ -32,7 +48,8 @@ const pagePath = z
     .regex(/^\/(?:[a-zA-Z0-9_-]+\/)*$/);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const unique = <T>(items: T[]) => new Set(items).size === items.length;
-const builtin = z.enum(['dory.explorer', 'dory.sql-console']);
+export const BUILTIN_VIEW_ORDER = ['dory.sql-console', 'dory.explorer'] as const;
+const builtin = z.enum(BUILTIN_VIEW_ORDER);
 export const capability = z.enum(['catalog.list', 'schema.read', 'data.scan', 'sql.query']);
 export const featureSet = z.strictObject({
     capabilities: z.array(capability).refine(unique),
@@ -59,6 +76,7 @@ const common = {
     name: title,
     publisher: key,
     version,
+    minHostVersion: version.optional(),
 };
 const application = {
     ...common,
@@ -103,7 +121,8 @@ export const manifestSchema = z
             views.some(view => view.id === defaultView && 'path' in view),
         'Invalid workspace navigation',
     )
-    .refine(validBackend, 'Invalid backend scope');
+    .refine(validBackend, 'Invalid backend scope')
+    .refine(app => supportsHostVersion(app.minHostVersion), 'Unsupported Dory host version');
 
 const sourceFields = {
     $schema: z.literal('./.dory/generated/manifest.schema.json').optional(),
@@ -223,6 +242,26 @@ export function grantedDriverFeatures(features: Features, sqlRead: boolean): Fea
 export function commonFeatures(declared: Features, actual: Features): Features {
     return { capabilities: declared.capabilities.filter(c => actual.capabilities.includes(c)), methods: declared.methods.filter(m => actual.methods.includes(m)) };
 }
+// The host grants querySnapshotSql after permission and DuckDB checks. The
+// native workspace also needs to list tables and describe each pinned version.
+export function hasSnapshotConsole(session: AppSession) {
+    return (
+        session.manifest.type === 'datasource' &&
+        session.capabilities.includes('catalog.list') &&
+        session.capabilities.includes('data.scan') &&
+        session.capabilities.includes('sql.query') &&
+        session.methods.includes('describeSnapshot') &&
+        session.methods.includes('querySnapshotSql') &&
+        session.methods.includes('snapshotSqlPage') &&
+        session.manifest.workspace.views.some(view => 'builtin' in view && view.builtin === 'dory.sql-console')
+    );
+}
+export function getAvailableBuiltinViews(session: AppSession) {
+    return BUILTIN_VIEW_ORDER.filter(id => session.manifest.workspace.views.some(view => 'builtin' in view && view.builtin === id && canOpenSessionView(view, session)));
+}
+export function canOpenSessionView(view: AppView, session: AppSession) {
+    return canOpenView(view, session, hasSnapshotConsole(session));
+}
 export function canOpenView(view: AppView, features: AppFeatures, sqlAuthorized = false) {
     if ('path' in view) return true;
     if (view.builtin === 'dory.sql-console') return sqlAuthorized && features.capabilities.includes('sql.query');
@@ -242,8 +281,8 @@ export interface DriverConnection {
 }
 export interface AppDriver {
     hello(): MaybeAsync<Features & { protocolVersion: typeof DRIVER_PROTOCOL_VERSION }>;
-    test(config: { directory: string }, signal: AbortSignal): MaybeAsync<void>;
-    open(config: { directory: string }, signal: AbortSignal): MaybeAsync<DriverConnection>;
+    test(config: DriverConfig, signal: AbortSignal): MaybeAsync<void>;
+    open(config: DriverConfig, signal: AbortSignal): MaybeAsync<DriverConnection>;
 }
 
 export type AppInstallSource = 'catalog' | 'local';
@@ -294,6 +333,7 @@ export type AppCenterCapabilities = {
 };
 export type AppProbe = { apiVersion: typeof APP_API_VERSION; token: string; appId: string; version: string; paths: string[] };
 export type AppSnapshot = {
+    storageProfiles?: StorageChoice[];
     nativeTrust?: boolean;
     capabilities?: AppCenterCapabilities;
     probe?: AppProbe;
@@ -321,7 +361,7 @@ export type AppEvent =
     | { type: 'job'; job: AppJob }
     | { type: 'settled'; appId: string; error?: string }
     | { type: 'closed'; sessionId: string; reason: string };
-export type DirectorySelection = { handle: string; label: string };
+export type DirectorySelection = { handle: string; label: string; location?: ObjectLocation };
 export type ManagedDirectory = DirectorySelection & {
     appId: string | null;
     organizationId: string | null;
@@ -366,7 +406,9 @@ export interface AppsClient {
     setState(sessionId: string, viewId: string, state: ViewState): Promise<void>;
     onEvent(callback: (event: AppEvent) => void): () => void;
 }
-export type DesktopAppsBridge = AppsClient;
+export type DesktopAppsBridge = AppsClient & {
+    attestSnapshotSource(sessionId: string): Promise<string>;
+};
 export function isPluginConnection(id?: string | null): boolean {
     return Boolean(id?.startsWith('app_'));
 }
@@ -401,7 +443,7 @@ export type DevEvent =
     | { type: 'backend'; id: string; sessionId: string; trace: BackendTrace }
     | { type: 'changed' | 'reload' | 'stopped' | 'error'; id: string }
     | { type: 'hot'; diagnostics?: DevelopmentRevision; id: string; update: Record<string, unknown>; revision: number };
-export interface DesktopDevBridge extends Pick<AppsClient, 'backendCall' | 'getState' | 'setState' | 'call' | 'connectionCall' | 'cancel' | 'close'> {
+export interface DesktopDevBridge extends Pick<AppsClient, 'backendManage' | 'backendCall' | 'getState' | 'setState' | 'call' | 'connectionCall' | 'cancel' | 'close'> {
     list(): Promise<DevProject[]>;
     approve(id: string, revision: number, live?: DevLive): Promise<void>;
     open(id: string, viewId: string): Promise<AppSession>;

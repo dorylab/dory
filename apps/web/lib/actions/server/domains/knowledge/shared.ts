@@ -38,7 +38,14 @@ export const knowledgeModelOutputSchema = z.object({
 });
 
 export const knowledgeSourceRelationTypeSchema = z.enum(['provided', 'generated']);
+export const snapshotQueryContextSchema = z.object({
+    snapshotSources: z
+        .array(z.object({ table: z.string().min(1).max(512), version: z.int().positive() }))
+        .min(1)
+        .max(4),
+});
 export const knowledgeVerifiedQuerySchema = z.object({
+    context: snapshotQueryContextSchema.nullish(),
     savedQueryId: z.string(),
     revision: z.number(),
     id: z.string(),

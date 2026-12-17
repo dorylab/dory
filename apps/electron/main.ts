@@ -24,6 +24,7 @@ import {
   setMainWindowQuitting,
 } from './main/window.js';
 import { applyTheme, getStoredTheme, registerThemeIpc } from './main/theme.js';
+import { appRouteScope } from './main/apps/route-scope.js';
 import { registerApps } from './main/apps/index.js';
 import { getUserDataPath } from './paths.js';
 
@@ -279,11 +280,10 @@ async function launch(workspacePath?: string | null) {
         });
         const contents = getMainWindow()?.webContents;
         let routeScope = '';
-        const scopeFor = (url: string) => new URL(url).pathname.split('/').slice(0, 3).join('/');
-        contents?.on('did-navigate', (_event, url) => { routeScope = scopeFor(url); });
+        contents?.on('did-navigate', (_event, url) => { routeScope = appRouteScope(url); });
         contents?.on('did-navigate-in-page', (_event, url, mainFrame) => {
           if (!mainFrame) return;
-          const next = scopeFor(url);
+          const next = appRouteScope(url, routeScope);
           if (next !== routeScope) resetApps?.();
           routeScope = next;
         });
@@ -381,6 +381,7 @@ if (!gotLock) {
       runtimeSecret: serverManager.getRuntimeSecret,
     });
     resetApps = apps.reset;
+    serverManager.setLanceAgent(apps.readLanceAgent);
     attachProject = apps.attach;
     for (const session of pendingProjects) attachProject(session);
     pendingProjects.clear();

@@ -12,10 +12,9 @@ import {
     DropdownMenuSubTrigger,
     DropdownMenuTrigger,
 } from '@/registry/new-york-v4/ui/dropdown-menu';
-import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/registry/new-york-v4/ui/hover-card';
+import { HoverCard, HoverCardTrigger } from '@/registry/new-york-v4/ui/hover-card';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { ScrollArea } from '@/registry/new-york-v4/ui/scroll-area';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
 import { currentConnectionAtom } from '@/shared/stores/app.store';
 import {
@@ -47,13 +46,13 @@ import { executeActionClient } from '@/lib/actions/client';
 import { authClient } from '@/lib/auth-client';
 import { requiresAccountForSavedQueries } from '@/lib/auth/local-user';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
-import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { AccountRequiredSheet } from '@/components/auth/account-required-sheet';
 
 import { useRouteConnectionId } from '../../hooks/useRouteConnectionId';
 import { isQueryHistoryResultRestorable } from '../../query-history-result-restore';
 import { QUERY_HISTORY_UPDATED_EVENT, savedQueriesViewByConnectionAtom, type SavedQueriesView } from '../../sql-console.store';
 import { CreateFolderDialog } from './create-folder-dialog';
+import { QueryPreview, QuerySearch, QuerySidebar, QuerySummary, summarizeSql } from './query-sidebar';
 import { EditSavedQueryDialog, type EditableQuery } from '@/components/knowledge/edit-saved-query-dialog';
 import { DeleteConfirmationDialog } from './delete-confirmation-dialog';
 import { FolderItem, type FolderData } from './folder-item';
@@ -95,6 +94,11 @@ function formatTime(value: string | Date | null | undefined, locale: string) {
 type SavedQueriesSidebarProps = {
     connectionId?: string | null;
     onSelect?: (item: SavedQueryItem) => void;
+    history?: QueryHistoryItem[];
+    additionalQueries?: (search: string) => React.ReactNode;
+    includeKnowledge?: boolean;
+    localOnly?: boolean;
+    snapshotSessionId?: string;
 };
 
 type SortableDragProps = {
@@ -106,11 +110,11 @@ type SortableRenderProps = SortableDragProps & {
     isDragging: boolean;
 };
 
-type QueryHistoryItem = Pick<AuditItem, 'id' | 'created_at' | 'query_id' | 'sql_text' | 'status' | 'duration_ms' | 'error_message' | 'result_set'>;
-
-function summarizeSql(sqlText: string) {
-    return sqlText.replace(/\s+/g, ' ').trim();
-}
+type QueryHistoryItem = Pick<AuditItem, 'id' | 'query_id' | 'sql_text' | 'status' | 'duration_ms' | 'error_message' | 'result_set'> & {
+    created_at?: string;
+    subtitle?: string;
+    context?: SavedQueryItem['context'];
+};
 
 function buildHistoryQueryTitle(item: QueryHistoryItem, fallback: string) {
     const summary = summarizeSql(item.sql_text);
@@ -206,13 +210,22 @@ function saveExpandedFolders(set: Set<string>) {
     }
 }
 
-export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectionId }: SavedQueriesSidebarProps) {
+export function SavedQueriesSidebar({
+    onSelect,
+    connectionId: requestedConnectionId,
+    history,
+    additionalQueries,
+    includeKnowledge = true,
+    localOnly = false,
+    snapshotSessionId,
+}: SavedQueriesSidebarProps) {
     const t = useTranslations('SqlConsole');
     const locale = useLocale();
     const { data: session } = authClient.useSession();
     const currentConnection = useAtomValue(currentConnectionAtom);
     const routeConnectionId = useRouteConnectionId();
     const connectionId = requestedConnectionId !== undefined ? requestedConnectionId : (routeConnectionId ?? currentConnection?.connection?.id ?? null);
+    const actionContext = useMemo(() => ({ currentConnectionId: connectionId, snapshotSessionId }), [connectionId, snapshotSessionId]);
     const sessionUserId = session?.user?.id ?? null;
     const requiresSignIn = requiresAccountForSavedQueries(session?.user);
     const scrollRootRef = useRef<HTMLDivElement | null>(null);
@@ -222,7 +235,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
     const [items, setItems] = useState<SavedQueryItem[]>([]);
     const [folders, setFolders] = useState<FolderData[]>([]);
     const [limit, setLimit] = useState(50);
-    const [hasMore, setHasMore] = useState(true);
+    const [hasMore, setHasMore] = useState(!localOnly);
     const [loadingMore, setLoadingMore] = useState(false);
     const [renameOpen, setRenameOpen] = useState(false);
     const [renameValue, setRenameValue] = useState('');
@@ -233,26 +246,29 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
     const [searchValue, setSearchValue] = useState('');
     const [hoverBlockOnceId, setHoverBlockOnceId] = useState<string | null>(null);
     const [queryViewByConnection, setQueryViewByConnection] = useAtom(savedQueriesViewByConnectionAtom);
-    const queryView = connectionId ? (queryViewByConnection[connectionId] ?? 'my-queries') : 'my-queries';
+    const selectedView = connectionId ? (queryViewByConnection[connectionId] ?? 'my-queries') : 'my-queries';
+    const queryView = !includeKnowledge && selectedView === 'knowledge-queries' ? 'my-queries' : selectedView;
     const [editingQuery, setEditingQuery] = useState<EditableQuery | null>(null);
     const collect = useMutation({
-        mutationFn: (id: string) => executeActionClient('knowledge.collectQuery', { id, connectionId }, { currentConnectionId: connectionId }),
+        mutationFn: (id: string) => executeActionClient('knowledge.collectQuery', { id, connectionId }, actionContext),
         onSuccess: () => {
             window.dispatchEvent(new CustomEvent('saved-queries-updated'));
         },
     });
     const shared = useQuery({
-        queryKey: ['knowledge-connection-queries', connectionId],
-        enabled: Boolean(connectionId) && queryView === 'knowledge-queries',
+        queryKey: ['knowledge-connection-queries', connectionId, sessionUserId, snapshotSessionId],
+        enabled: Boolean(connectionId) && !requiresSignIn && queryView === 'knowledge-queries',
         queryFn: () =>
             executeActionClient<{ queries: (SavedQueryItem & { knowledgeModelId: string; queryId: string })[] }>(
                 'knowledge.listConnectionQueries',
                 { connectionId },
-                { currentConnectionId: connectionId },
+                actionContext,
             ),
     });
     const isMyQueriesView = queryView === 'my-queries';
-    const [historyItems, setHistoryItems] = useState<QueryHistoryItem[]>([]);
+    const [auditItems, setHistoryItems] = useState<QueryHistoryItem[]>([]);
+    const historyItems = history ?? auditItems;
+    const hasCustomHistory = history !== undefined;
     const [historyLoading, setHistoryLoading] = useState(false);
     const [historyError, setHistoryError] = useState<string | null>(null);
 
@@ -311,11 +327,11 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
             return;
         }
         try {
-            setFolders(await executeActionClient<FolderData[]>('savedQuery.listFolders', { connectionId }, { currentConnectionId: connectionId }));
+            setFolders(await executeActionClient<FolderData[]>('savedQuery.listFolders', { connectionId }, actionContext));
         } catch {
             /* ignore */
         }
-    }, [connectionId, requiresSignIn]);
+    }, [actionContext, connectionId, requiresSignIn]);
 
     const fetchList = useCallback(
         async (nextLimit: number, options?: { silent?: boolean }) => {
@@ -336,11 +352,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
                 return;
             }
             try {
-                const data = await executeActionClient<{ savedQueries: SavedQueryItem[] }>(
-                    'savedQuery.list',
-                    { connectionId, limit: nextLimit },
-                    { currentConnectionId: connectionId },
-                );
+                const data = await executeActionClient<{ savedQueries: SavedQueryItem[] }>('savedQuery.list', { connectionId, limit: nextLimit }, actionContext);
                 const nextItems = data.savedQueries ?? [];
                 setItems(nextItems);
                 setHasMore(nextItems.length >= nextLimit);
@@ -353,7 +365,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
                 if (!options?.silent) setLoading(false);
             }
         },
-        [t, connectionId, requiresSignIn],
+        [actionContext, t, connectionId, requiresSignIn],
     );
 
     const pendingNameIds = items
@@ -361,9 +373,9 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
         .map(item => item.namingRequestId)
         .sort();
     const autoNames = useQuery({
-        queryKey: ['saved-query-auto-names', connectionId, pendingNameIds],
+        queryKey: ['saved-query-auto-names', connectionId, sessionUserId, snapshotSessionId, pendingNameIds],
         enabled: Boolean(connectionId) && !requiresSignIn && isMyQueriesView && pendingNameIds.length > 0,
-        queryFn: ({ signal }) => executeActionClient<{ savedQueries: SavedQueryItem[] }>('savedQuery.list', { connectionId, limit }, { currentConnectionId: connectionId, signal }),
+        queryFn: ({ signal }) => executeActionClient<{ savedQueries: SavedQueryItem[] }>('savedQuery.list', { connectionId, limit }, { ...actionContext, signal }),
         refetchInterval: query => (query.state.dataUpdateCount < 21 && query.state.data?.savedQueries.some(item => item.namingSource === 'pending') ? 1000 : false),
         retry: false,
         refetchOnWindowFocus: false,
@@ -389,6 +401,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
     );
 
     const fetchQueryHistory = useCallback(async () => {
+        if (hasCustomHistory) return;
         setHistoryError(null);
 
         if (requiresSignIn) {
@@ -413,7 +426,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
                     userId: sessionUserId,
                     connectionId,
                 },
-                { currentConnectionId: connectionId },
+                actionContext,
             );
 
             setHistoryItems(payload.items ?? []);
@@ -424,12 +437,12 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
         } finally {
             setHistoryLoading(false);
         }
-    }, [connectionId, requiresSignIn, sessionUserId, t]);
+    }, [actionContext, connectionId, hasCustomHistory, requiresSignIn, sessionUserId, t]);
 
     useEffect(() => {
-        if (!isMyQueriesView) return;
+        if (!isMyQueriesView || localOnly) return;
         fetchAll();
-    }, [fetchAll, isMyQueriesView]);
+    }, [fetchAll, isMyQueriesView, localOnly]);
 
     useEffect(() => {
         if (queryView !== 'query-history') return;
@@ -438,7 +451,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
 
     useEffect(() => {
         const handler = () => {
-            if (!isMyQueriesView) return;
+            if (!isMyQueriesView || localOnly) return;
             setLimit(50);
             setHasMore(true);
             fetchAll();
@@ -447,7 +460,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
         return () => {
             window.removeEventListener('saved-queries-updated', handler);
         };
-    }, [fetchAll, isMyQueriesView]);
+    }, [fetchAll, isMyQueriesView, localOnly]);
 
     useEffect(() => {
         const handler = (event: Event) => {
@@ -510,7 +523,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
     }, [loading, error, t, isSearching]);
 
     const handleLoadMore = useCallback(() => {
-        if (loading || loadingMore || !hasMore) return;
+        if (localOnly || loading || loadingMore || !hasMore) return;
         const viewport = scrollRootRef.current?.querySelector('[data-slot="scroll-area-viewport"]') as HTMLDivElement | null;
         if (viewport) {
             scrollRestoreRef.current = { top: viewport.scrollTop };
@@ -519,7 +532,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
         setLoadingMore(true);
         setLimit(nextLimit);
         fetchList(nextLimit, { silent: true }).finally(() => setLoadingMore(false));
-    }, [fetchList, hasMore, limit, loading, loadingMore]);
+    }, [fetchList, hasMore, limit, loading, loadingMore, localOnly]);
 
     useLayoutEffect(() => {
         if (!scrollRestoreRef.current) return;
@@ -557,11 +570,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
                 return;
             }
             try {
-                const updated = await executeActionClient<SavedQueryItem>(
-                    'savedQuery.update',
-                    { connectionId, id: itemId, patch: patch ?? {} },
-                    { currentConnectionId: connectionId },
-                );
+                const updated = await executeActionClient<SavedQueryItem>('savedQuery.update', { connectionId, id: itemId, patch: patch ?? {} }, actionContext);
                 setItems(prev => prev.map(item => (item.id === itemId ? { ...item, ...updated } : item)));
                 notifySavedQueriesUpdated();
             } catch (err) {
@@ -569,7 +578,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
                 setError(message);
             }
         },
-        [t, connectionId, notifySavedQueriesUpdated],
+        [actionContext, t, connectionId, notifySavedQueriesUpdated],
     );
 
     const deleteSavedQuery = async (item: SavedQueryItem) => {
@@ -579,7 +588,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
             return false;
         }
         try {
-            await executeActionClient('savedQuery.delete', { connectionId, id: item.id }, { currentConnectionId: connectionId });
+            await executeActionClient('savedQuery.delete', { connectionId, id: item.id }, actionContext);
             setItems(prev => prev.filter(entry => entry.id !== item.id));
             posthog.capture('saved_query_deleted', { query_id: item.id, connection_id: connectionId });
             notifySavedQueriesUpdated();
@@ -641,7 +650,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
     // Folder actions
     const handleCreateFolder = async (name: string) => {
         if (!connectionId) throw new Error(t('Tabs.MissingConnectionContext'));
-        await executeActionClient('savedQuery.createFolder', { connectionId, name }, { currentConnectionId: connectionId });
+        await executeActionClient('savedQuery.createFolder', { connectionId, name }, actionContext);
         await fetchFolders();
     };
 
@@ -661,7 +670,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
         setRenameFolderSaving(true);
         try {
             if (!connectionId) throw new Error(t('Tabs.MissingConnectionContext'));
-            await executeActionClient('savedQuery.updateFolder', { connectionId, id: renameFolderTarget.id, patch: { name: next } }, { currentConnectionId: connectionId });
+            await executeActionClient('savedQuery.updateFolder', { connectionId, id: renameFolderTarget.id, patch: { name: next } }, actionContext);
             await fetchFolders();
             setRenameFolderOpen(false);
         } finally {
@@ -672,7 +681,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
     const deleteFolder = async (folder: FolderData) => {
         try {
             if (!connectionId) throw new Error(t('Tabs.MissingConnectionContext'));
-            await executeActionClient('savedQuery.deleteFolder', { connectionId, id: folder.id }, { currentConnectionId: connectionId });
+            await executeActionClient('savedQuery.deleteFolder', { connectionId, id: folder.id }, actionContext);
             await fetchFolders();
             // Refresh queries since folderId was reset to null
             await fetchList(limit);
@@ -772,14 +781,14 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
                             position: nextPosition,
                         },
                     },
-                    { currentConnectionId: connectionId },
+                    actionContext,
                 );
             }
 
             if (!connectionId) throw new Error(t('Tabs.MissingConnectionContext'));
-            await executeActionClient('savedQuery.reorder', { connectionId, folderId: destinationFolderId, orderedIds }, { currentConnectionId: connectionId });
+            await executeActionClient('savedQuery.reorder', { connectionId, folderId: destinationFolderId, orderedIds }, actionContext);
         },
-        [connectionId, getScopeItems, t],
+        [actionContext, connectionId, getScopeItems, t],
     );
 
     const handleDragStart = useCallback((event: DragStartEvent) => {
@@ -843,7 +852,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
                 setFolders(reordered);
                 try {
                     if (connectionId) {
-                        await executeActionClient('savedQuery.reorderFolders', { connectionId, orderedIds: reordered.map(f => f.id) }, { currentConnectionId: connectionId });
+                        await executeActionClient('savedQuery.reorderFolders', { connectionId, orderedIds: reordered.map(f => f.id) }, actionContext);
                     }
                 } catch {
                     /* optimistic update */
@@ -899,7 +908,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
                 void fetchList(limit, { silent: true });
             }
         },
-        [applyQueryOrder, connectionId, fetchList, folders, getScopeItems, items, limit, notifySavedQueriesUpdated, persistQueryMove, t],
+        [actionContext, applyQueryOrder, connectionId, fetchList, folders, getScopeItems, items, limit, notifySavedQueriesUpdated, persistQueryMove, t],
     );
 
     const handleDragCancel = useCallback(() => {
@@ -917,9 +926,9 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
     if (requiresSignIn) {
         return <AccountRequiredSheet compact title={t('SavedQueries.AccountRequiredTitle')} />;
     }
+    const extra = isMyQueriesView ? additionalQueries?.(searchValue) : null;
 
     const renderQueryItem = (item: SavedQueryItem, dragProps?: SortableDragProps) => {
-        const summary = summarizeSql(item.sqlText ?? '');
         const displaySql = item.sqlText ?? '';
         const isMenuOpen = menuOpenId === item.id;
         const hoverOpen = hoverOpenId === item.id && !isMenuOpen && !renameOpen && !renameFolderOpen && hoverBlockOnceId !== item.id;
@@ -955,17 +964,14 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
                                 <GripVertical className="h-3.5 w-3.5 text-muted-foreground" />
                             </button>
                         )}
-                        <button
-                            type="button"
-                            className="flex-1 min-w-0 text-left"
-                            onClick={() => {
+                        <QuerySummary
+                            title={item.title}
+                            sql={displaySql}
+                            onSelect={() => {
                                 posthog.capture('saved_query_opened', { query_id: item.id, connection_id: connectionId });
                                 onSelect?.(item);
                             }}
-                        >
-                            <div className="text-sm font-medium truncate max-w-full">{item.title}</div>
-                            <div className="text-[11px] text-muted-foreground truncate max-w-full">{summary || '—'}</div>
-                        </button>
+                        />
                         <DropdownMenu
                             open={menuOpenId === item.id}
                             onOpenChange={open => {
@@ -1042,33 +1048,13 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
                         </DropdownMenu>
                     </div>
                 </HoverCardTrigger>
-                <HoverCardContent side="right" align="start" sideOffset={12} className="w-[420px] p-0 z-40">
-                    <div className="space-y-4 p-4">
-                        <div className="space-y-1">
-                            <div className="text-lg font-semibold text-foreground">{item.title}</div>
-                            <div className="text-xs text-muted-foreground">{formatTime(item.updatedAt || item.createdAt, locale)}</div>
-                        </div>
-                        <SmartCodeBlock value={displaySql || ' '} type="sql" maxHeightClassName="max-h-64" />
-                    </div>
-                </HoverCardContent>
+                <QueryPreview title={item.title} subtitle={formatTime(item.updatedAt || item.createdAt, locale)} sql={displaySql} />
             </HoverCard>
         );
     };
 
     return (
-        <div className="flex h-full min-h-0 w-full min-w-0 max-w-full flex-col gap-2 overflow-hidden px-2 pb-3 pt-1">
-            <div className="w-full min-w-0 max-w-full px-1">
-                <Select value={queryView} onValueChange={value => setQueryView(value as SavedQueriesView)}>
-                    <SelectTrigger size="sm" className="w-full min-w-0 max-w-full justify-between bg-background">
-                        <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent align="start" className="w-[var(--radix-select-trigger-width)]">
-                        <SelectItem value="my-queries">{t('SavedQueries.MyQueries')}</SelectItem>
-                        <SelectItem value="knowledge-queries">{t('SavedQueries.KnowledgeQueries')}</SelectItem>
-                        <SelectItem value="query-history">{t('SavedQueries.QueryHistory')}</SelectItem>
-                    </SelectContent>
-                </Select>
-            </div>
+        <QuerySidebar view={queryView} onChange={setQueryView} includeKnowledge={includeKnowledge}>
             {queryView === 'knowledge-queries' ? (
                 <div className="overflow-y-auto">
                     {shared.isError ? (
@@ -1107,32 +1093,29 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
             ) : isMyQueriesView ? (
                 <>
                     <div className="flex w-full min-w-0 max-w-full items-center gap-1.5 px-1">
-                        <Input
-                            value={searchValue}
-                            onChange={event => setSearchValue(event.target.value)}
-                            placeholder={t('SavedQueries.SearchPlaceholder')}
-                            className="h-8 min-w-0 flex-1"
-                        />
-                        <div className="flex shrink-0 items-center gap-0.5">
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-8 w-8"
-                                        onClick={() => setCreateFolderOpen(true)}
-                                        aria-label={t('SavedQueries.Folders.CreateFolder')}
-                                    >
-                                        <FolderPlus className="h-4 w-4" />
-                                    </Button>
-                                </TooltipTrigger>
-                                <TooltipContent side="bottom">{t('SavedQueries.Folders.CreateFolder')}</TooltipContent>
-                            </Tooltip>
-                        </div>
+                        <QuerySearch value={searchValue} onChange={setSearchValue} />
+                        {!localOnly && (
+                            <div className="flex shrink-0 items-center gap-0.5">
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            className="h-8 w-8"
+                                            onClick={() => setCreateFolderOpen(true)}
+                                            aria-label={t('SavedQueries.Folders.CreateFolder')}
+                                        >
+                                            <FolderPlus className="h-4 w-4" />
+                                        </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="bottom">{t('SavedQueries.Folders.CreateFolder')}</TooltipContent>
+                                </Tooltip>
+                            </div>
+                        )}
                     </div>
                     <div ref={scrollRootRef} className="flex-1 min-h-0">
                         <ScrollArea className="h-full pr-2">
-                            {!hasContent ? (
+                            {!hasContent && extra && !loading && !error ? null : !hasContent ? (
                                 <div className="text-xs text-muted-foreground py-6 text-center">{emptyHint}</div>
                             ) : isSearching ? (
                                 <div className="space-y-1">{rootItems.map(item => renderQueryItem(item))}</div>
@@ -1231,6 +1214,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
                                     </DndContext>
                                 </div>
                             )}
+                            {extra}
                         </ScrollArea>
                     </div>
                 </>
@@ -1255,6 +1239,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
                                         id: `history:${item.id}`,
                                         title: buildHistoryQueryTitle(item, t('SavedQueries.QueryHistoryUntitled')),
                                         sqlText: item.sql_text,
+                                        context: item.context,
                                         connectionId,
                                         createdAt: item.created_at,
                                         updatedAt: item.created_at,
@@ -1286,7 +1271,7 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
                                                         <span className="shrink-0 text-[10px] uppercase text-muted-foreground">{item.status}</span>
                                                     </div>
                                                     <div className="mt-0.5 flex w-full items-center gap-2 text-[11px] text-muted-foreground">
-                                                        <span className="truncate">{formatTime(item.created_at, locale)}</span>
+                                                        <span className="truncate">{item.subtitle ?? formatTime(item.created_at, locale)}</span>
                                                         {item.duration_ms === null || item.duration_ms === undefined ? null : (
                                                             <span className="shrink-0">{t('SavedQueries.QueryHistoryDuration', { value: String(item.duration_ms) })}</span>
                                                         )}
@@ -1302,22 +1287,15 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
                                                     {item.error_message ? <div className="mt-0.5 line-clamp-1 text-[11px] text-destructive">{item.error_message}</div> : null}
                                                 </button>
                                             </HoverCardTrigger>
-                                            <HoverCardContent side="right" align="start" sideOffset={12} className="w-[420px] p-0 z-40">
-                                                <div className="space-y-4 p-4">
-                                                    <div className="space-y-1">
-                                                        <div className="text-lg font-semibold text-foreground">{t('SavedQueries.QueryHistory')}</div>
-                                                        <div className="text-xs text-muted-foreground">{formatTime(item.created_at, locale)}</div>
-                                                    </div>
-                                                    <div className="grid gap-1 text-xs text-muted-foreground">
-                                                        <div>{canRestoreResult ? t('SavedQueries.QueryHistoryRestoreHint') : t('SavedQueries.QueryHistorySqlOnlyHint')}</div>
-                                                        <div>{t('SavedQueries.QueryHistoryStatus', { value: String(item.status) })}</div>
-                                                        {item.duration_ms === null || item.duration_ms === undefined ? null : (
-                                                            <div>{t('SavedQueries.QueryHistoryDuration', { value: String(item.duration_ms) })}</div>
-                                                        )}
-                                                    </div>
-                                                    <SmartCodeBlock value={displaySql || ' '} type="sql" maxHeightClassName="max-h-64" />
+                                            <QueryPreview title={t('SavedQueries.QueryHistory')} subtitle={item.subtitle ?? formatTime(item.created_at, locale)} sql={displaySql}>
+                                                <div className="grid gap-1 text-xs text-muted-foreground">
+                                                    <div>{canRestoreResult ? t('SavedQueries.QueryHistoryRestoreHint') : t('SavedQueries.QueryHistorySqlOnlyHint')}</div>
+                                                    <div>{t('SavedQueries.QueryHistoryStatus', { value: String(item.status) })}</div>
+                                                    {item.duration_ms === null || item.duration_ms === undefined ? null : (
+                                                        <div>{t('SavedQueries.QueryHistoryDuration', { value: String(item.duration_ms) })}</div>
+                                                    )}
                                                 </div>
-                                            </HoverCardContent>
+                                            </QueryPreview>
                                         </HoverCard>
                                     );
                                 })}
@@ -1357,7 +1335,9 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
                 </DialogContent>
             </Dialog>
 
-            {editingQuery && connectionId && <EditSavedQueryDialog query={editingQuery} connectionId={connectionId} onClose={() => setEditingQuery(null)} />}
+            {editingQuery && connectionId && (
+                <EditSavedQueryDialog query={editingQuery} connectionId={connectionId} snapshotSessionId={snapshotSessionId} onClose={() => setEditingQuery(null)} />
+            )}
             {/* Rename folder dialog */}
             <Dialog open={renameFolderOpen} onOpenChange={setRenameFolderOpen}>
                 <DialogContent>
@@ -1436,6 +1416,6 @@ export function SavedQueriesSidebar({ onSelect, connectionId: requestedConnectio
                 onSubmit={handleMoveToFolder}
                 t={t}
             />
-        </div>
+        </QuerySidebar>
     );
 }

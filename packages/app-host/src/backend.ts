@@ -2,7 +2,7 @@ import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Manifest } from '@getdory/app-protocol';
 import { createArtifact, maxBundle, maxContract, probeBackend, type BackendArtifact } from '@dory/app-runtime';
-export { dataOperation } from './backend-data.js';
+export { dataOperation, readRerankDocuments } from './backend-data.js';
 export { configureWorker, contractDigest, createDevelopmentStore, deserializeArtifact, runBackend, probeBackend, type BackendArtifact, type Operation } from '@dory/app-runtime';
 
 export async function loadBundle(root: string, manifest: Manifest): Promise<BackendArtifact> {

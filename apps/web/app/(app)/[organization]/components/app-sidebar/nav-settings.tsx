@@ -4,13 +4,14 @@ import Link from 'next/link';
 import { useParams, usePathname } from 'next/navigation';
 import { Settings } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { isAppCenterPath } from '@/lib/apps/navigation';
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/registry/new-york-v4/ui/sidebar';
 
 export function SidebarAppCenterEntry({ href }: { href: string }) {
     const t = useTranslations('AppCenter');
     const pathname = usePathname();
     const { setOpenMobile } = useSidebar();
-    const active = pathname === href || pathname.startsWith(`${href}/`);
+    const active = isAppCenterPath(pathname, href);
 
     return (
         <SidebarMenuItem>

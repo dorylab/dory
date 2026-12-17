@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { isAbsolute } from 'node:path';
 import {
     DRIVER_PROTOCOL_VERSION,
+    objectStorage,
     commonFeatures,
     featureSet,
     type AppDriver,
@@ -44,14 +45,18 @@ async function dispatch({ sessionId, method, params }: DriverRequest, signal: Ab
     if (method === 'hello') return hello(params);
     if (method === 'open' || method === 'test') {
         const { directory } = params;
-        if (typeof directory !== 'string' || !isAbsolute(directory) || !(await stat(directory)).isDirectory()) throw new Error('INVALID_DIRECTORY');
-        await access(directory, constants.R_OK | constants.X_OK);
+        if (typeof directory !== 'string') throw new Error('INVALID_DIRECTORY');
+        const config = params.storage === undefined ? { directory } : { directory, storage: objectStorage.parse(params.storage) };
+        if (!config.storage) {
+            if (!isAbsolute(directory) || !(await stat(directory)).isDirectory()) throw new Error('INVALID_DIRECTORY');
+            await access(directory, constants.R_OK | constants.X_OK);
+        } else if (directory !== '' || !supported.methods.includes('objectStorage')) throw new Error('INVALID_DIRECTORY');
         signal.throwIfAborted();
         if (method === 'test') {
-            await driver.test({ directory }, signal);
+            await driver.test(config, signal);
             return;
         }
-        const connection = await driver.open({ directory }, signal);
+        const connection = await driver.open(config, signal);
         try {
             const features = commonFeatures(supported, parseFeatures(await connection.capabilities()));
             if (

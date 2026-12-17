@@ -2,7 +2,8 @@ import { Component, createContext, useContext, useEffect, useState, type ReactNo
 import { createDoryApp, type AppContext, type AppContract, type AppQuery, type DoryApp } from '@getdory/app-sdk';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 
-import { ErrorState, Loading } from './components.js';
+import { ErrorState } from './components.js';
+import { Loading } from './controls.js';
 import { appLocale, LocaleContext, useUiMessages } from './i18n.js';
 
 type Session = { client: DoryApp; context: AppContext };
@@ -43,6 +44,18 @@ export function DoryProvider({ children }: { children: ReactNode }) {
     const [session, setSession] = useState<Session>();
     const [error, setError] = useState<Error>();
     const [cache] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } }));
+
+    const theme = session?.context.theme;
+    useEffect(() => {
+        if (!theme) return;
+        const root = document.documentElement;
+        const previous = root.dataset.theme;
+        root.dataset.theme = theme;
+        return () => {
+            if (previous === undefined) delete root.dataset.theme;
+            else root.dataset.theme = previous;
+        };
+    }, [theme]);
 
     useEffect(() => {
         const controller = new AbortController();

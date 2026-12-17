@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useAtom } from 'jotai';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { parseAsString, useQueryState } from 'nuqs';
@@ -23,6 +24,7 @@ import { useFrameBridge } from '@/components/app-development/frame';
 import { viewTarget } from '@/lib/apps/workspace';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
+import { useWorkspaceMemory } from './workspace-memory';
 import { AppFailure, PluginSessionBoundary } from './session';
 
 const pageSizes = [DEFAULT_ROWS, 100, MAX_ROWS];
@@ -66,8 +68,9 @@ export function Explorer({ session, organization }: { session: AppSession; organ
     const t = useTranslations('AppExplorer');
     const sidebar = useTranslations('CatalogSchemaSidebar');
     const center = useTranslations('AppCenter');
-    const [expanded, setExpanded] = useState(true);
-    const [filter, setFilter] = useState('');
+    const memory = useWorkspaceMemory();
+    const [expanded, setExpanded] = useAtom(memory.expanded);
+    const [filter, setFilter] = useAtom(memory.filter);
     const [urlTable, setTable] = useQueryState('table', parseAsString.withOptions({ history: 'push' }));
     const catalog = useExplorerRead(sessionId, { method: 'listTables', params: {} });
     const saved = useQuery({
@@ -84,10 +87,10 @@ export function Explorer({ session, organization }: { session: AppSession; organ
     useEffect(() => {
         if (!urlTable && selected && saved.isSuccess) void setTable(selected, { history: 'replace' });
     }, [selected, saved.isSuccess, urlTable, setTable]);
-    const back = viewTarget(organization, session, manifest.workspace.defaultView, selected, dev?.id).url;
+    const back = manifest.workspace.mode === 'full' ? viewTarget(organization, session, manifest.workspace.defaultView, selected, dev?.id).url : undefined;
     const error = catalog.error ?? (!urlTable ? saved.error : null);
     const refresh = () => void queryClient.invalidateQueries({ queryKey: ['plugin-explorer', sessionId] });
-    const breadcrumbs = [{ label: connection.name, href: back }];
+    const breadcrumbs = [{ label: connection.name, href: back ?? viewTarget(organization, session, 'dory.explorer', undefined, dev?.id).url }];
     if (selected && tables.includes(selected)) breadcrumbs.push({ label: selected, href: viewTarget(organization, session, 'dory.explorer', selected, dev?.id).url });
 
     return (
@@ -95,23 +98,25 @@ export function Explorer({ session, organization }: { session: AppSession; organ
             <Group orientation="horizontal" id="plugin-explorer-horizontal" defaultLayout={{ sidebar: 22, content: 78 }}>
                 <Panel id="sidebar" minSize="15%" maxSize="40%">
                     <div className="flex h-full min-h-0 flex-col gap-2 bg-background p-2">
-                        <div className="flex items-center justify-between">
-                            <Button asChild variant="ghost" size="sm" className="min-w-0">
+                        {back && (
+                            <Button asChild variant="ghost" size="sm" className="min-w-0 justify-start">
                                 <Link href={back}>
                                     <ArrowLeft />
                                     <span className="truncate">{t('backTo', { name: manifest.name })}</span>
                                 </Link>
                             </Button>
+                        )}
+                        <div className="flex items-center gap-1">
+                            <Input
+                                value={filter}
+                                onChange={event => setFilter(event.target.value)}
+                                placeholder={sidebar('Filter tables or views')}
+                                aria-label={sidebar('Filter tables or views')}
+                            />
                             <Button variant="ghost" size="icon-sm" aria-label={center('refresh')} onClick={refresh} disabled={catalog.isFetching}>
                                 <RefreshCw />
                             </Button>
                         </div>
-                        <Input
-                            value={filter}
-                            onChange={event => setFilter(event.target.value)}
-                            placeholder={sidebar('Filter tables or views')}
-                            aria-label={sidebar('Filter tables or views')}
-                        />
                         <div className="min-h-0 flex-1 overflow-auto">
                             <ObjectGroup
                                 scopeKey={sessionId}
@@ -157,12 +162,18 @@ export function Explorer({ session, organization }: { session: AppSession; organ
 
 function TableView({ sessionId, table }: { sessionId: string; table: string }) {
     const t = useTranslations('TableBrowser');
+    const [savedTab, rememberTab] = useAtom(useWorkspaceMemory().tab);
+    const [initialTab] = useState(savedTab);
+    const [urlTab] = useQueryState('tab', parseAsString);
+    useEffect(() => {
+        rememberTab(urlTab === 'data' || urlTab === 'structure' ? urlTab : initialTab);
+    }, [urlTab, initialTab, rememberTab]);
     const schema = useExplorerRead(sessionId, { method: 'describeTable', params: { table } });
     if (schema.error) return <AppFailure error={schema.error} retry={() => void schema.refetch()} />;
     if (!schema.data) return <DelayedLoader className="h-full" />;
     return (
         <ExplorerTabsShell
-            initialTab="data"
+            initialTab={initialTab}
             resetKey={table}
             tabs={[
                 { value: 'data', label: t('Data'), content: <TableRows sessionId={sessionId} table={table} columns={schema.data} /> },
@@ -185,9 +196,10 @@ function Cell({ value }: { value: unknown }) {
 
 function TableRows({ sessionId, table, columns }: { sessionId: string; table: string; columns: Column[] }) {
     const t = useTranslations('TableBrowser');
-    const [limit, setLimit] = useState<number>(DEFAULT_ROWS);
-    // The byte limit may end a page early. Keep the actual cursors for backward navigation.
-    const [offsets, setOffsets] = useState([0]);
+    const [position, setPosition] = useAtom(useWorkspaceMemory().page);
+    // Byte limits can end a page early. Only restore cursors for the same table.
+    const { limit, offsets } = position?.table === table ? position : { limit: DEFAULT_ROWS, offsets: [0] };
+    const setOffsets = (next: number[]) => setPosition({ table, limit, offsets: next });
     const offset = offsets[offsets.length - 1];
     const page = useExplorerRead(sessionId, { method: 'scan', params: { table, limit, offset } });
     const defs = useMemo<ColumnDef<Record<string, unknown>>[]>(
@@ -238,10 +250,7 @@ function TableRows({ sessionId, table, columns }: { sessionId: string; table: st
                     if (index < offsets.length) setOffsets(offsets.slice(0, index + 1));
                     else if (canAdvance) setOffsets([...offsets, nextOffset]);
                 }}
-                onPageSizeChange={size => {
-                    setOffsets([0]);
-                    setLimit(size);
-                }}
+                onPageSizeChange={limit => setPosition({ table, limit, offsets: [0] })}
             />
         </div>
     );

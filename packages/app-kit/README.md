@@ -64,3 +64,7 @@ npm run --silent preview -- --locale zh --json
 ```
 
 `dory-app docs` works from any directory without a network connection. Read one JSON result for a finite command and one event per line for dev and preview. Inspect `schemaVersion`, `command`, `event`, `data` and `error.code`. Keep browser preview URLs local. Read the project's AGENTS.md before changing permissions or running a driver.
+
+## AI retrieval in preview
+
+Projects using Dory's retrieval APIs can set `"minHostVersion": "0.40.1"` in `dory.manifest.json`. Browser preview supplies two local fixtures through `ctx.ai.listModels()`. The 64-dimensional `crc32-words-64` model hashes lowercase whitespace-separated tokens and normalizes their counts. The `term-overlap` model ranks the text projected by the driver's `readRerankFields` method. Preview accepts matching `dory.ai.authorize` requests in memory, never reads Dory credentials and makes no AI network requests. Use Desktop or Web to exercise real provider settings and consent.

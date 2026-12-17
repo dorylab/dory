@@ -279,6 +279,7 @@ export async function pack(options) {
                     version,
                     publisher,
                     apiVersion,
+                    ...(app.minHostVersion ? { minHostVersion: app.minHostVersion } : {}),
                     platform,
                     arch,
                     description: '',

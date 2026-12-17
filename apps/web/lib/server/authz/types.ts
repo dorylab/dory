@@ -6,6 +6,7 @@ export type OrganizationAccessSource = 'desktop_cloud' | 'local';
 export type OrganizationAccess = {
     sourceScope?: import('@dory/shared/types/source-scope').SourceScope | null;
     source: OrganizationAccessSource;
+    isDeviceWorkspace?: boolean;
     organizationId: string;
     userId: string;
     isMember: boolean;

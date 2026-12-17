@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { ColumnTree, type FieldScope } from './column-tree';
 import { ScrollArea } from '@/registry/new-york-v4/ui/scroll-area';
 import { cn } from '@dory/web-utils';
@@ -21,6 +22,8 @@ type TableListProps = {
     expandedTableKeys: Set<string>;
     loadingTableKeys: Set<string>;
     columnsByTableKey: Record<string, TableColumn[]>;
+    renderTableActions?: (table: SidebarTableItem) => ReactNode;
+    onInsertColumn?: (table: SidebarTableItem, column: TableColumn) => void;
     onToggleTable: (table: SidebarTableItem) => void | Promise<void>;
     onSelectTable?: (payload: TableActionPayload) => void;
     onOpenTableTab?: (payload: TableActionPayload) => void;
@@ -42,6 +45,8 @@ export function TableList({
     expandedTableKeys,
     loadingTableKeys,
     columnsByTableKey,
+    renderTableActions,
+    onInsertColumn,
     onToggleTable,
     onSelectTable,
     onOpenTableTab,
@@ -83,7 +88,7 @@ export function TableList({
                 ) : (
                     tables.map(table => {
                         const isExpanded = expandedTableKeys.has(table.key);
-                        const columns = columnsByTableKey[table.key] || [];
+                        const columns = Object.hasOwn(columnsByTableKey, table.key) ? columnsByTableKey[table.key] : [];
                         const isLoading = loadingTableKeys.has(table.key);
                         const isSelected = Boolean(selectedTable) && table.value === selectedTable && (!selectedDatabase || activeDatabase === selectedDatabase);
 
@@ -135,6 +140,7 @@ export function TableList({
                                                     {table.label}
                                                 </button>
                                             </div>
+                                            {renderTableActions?.(table)}
                                         </div>
 
                                         {isExpanded && !isLoading && columns.length > 0 ? (
@@ -142,6 +148,7 @@ export function TableList({
                                                 {columns.map(column => (
                                                     <ColumnTree
                                                         key={column.columnName}
+                                                        onInsert={onInsertColumn ? () => onInsertColumn(table, column) : undefined}
                                                         field={{ name: column.columnName, type: column.columnType || '—' }}
                                                         scope={fieldScope ? { ...fieldScope, table: table.value } : undefined}
                                                     />

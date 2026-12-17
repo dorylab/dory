@@ -1,7 +1,15 @@
 import type { OrganizationAiProviderPublic } from '@dory/database/postgres/impl/organization-ai-providers';
 import type { DBService } from '@dory/database';
 import { getLicenseForServer, isBillingEnabledForServer, isDesktopBillingHandoffAvailableForServer, type DoryLicense } from '@dory/shared/runtime';
-import { AI_PROVIDER_OPTIONS, getRuntimeAiProviderModel, isAiProviderAvailable, isAiProviderApiKeyRequired, isAiProviderBaseUrlRequired, isLocalAiAgentProvider } from './provider-options';
+import {
+    AI_PROVIDER_OPTIONS,
+    getRuntimeAiProviderModel,
+    isAiProviderAvailable,
+    isAiProviderApiKeyRequired,
+    isAiProviderBaseUrlRequired,
+    isLocalAiAgentProvider,
+    isRetrievalOnlyProvider,
+} from './provider-options';
 
 export type OrganizationPlan = 'hobby' | 'pro';
 export type OrganizationAiProviderEntitlementMode = 'cloud-plan' | 'self-hosted-license';
@@ -108,7 +116,7 @@ export function isGlobalAiProviderConfiguredFromEnv(env: GlobalAiProviderEnv = p
         return hasEnv(env, 'DORY_AI_API_KEY') && hasEnv(env, 'DORY_AI_URL');
     }
 
-    if (isAiProviderAvailable(provider) && !isLocalAiAgentProvider(provider)) {
+    if (isAiProviderAvailable(provider) && !isLocalAiAgentProvider(provider) && !isRetrievalOnlyProvider(provider)) {
         return hasEnv(env, 'DORY_AI_API_KEY');
     }
 
@@ -162,6 +170,7 @@ export type AiProviderResolution = {
 };
 
 export type AiProviderListRow = {
+    retrievalModels?: OrganizationAiProviderPublic['retrievalModels'];
     id: string;
     source: 'system' | 'organization';
     displayName: string;
@@ -194,7 +203,7 @@ function buildProviderDisplayName(providerLabel: string, modelLabel: string) {
 }
 
 export function isOrganizationAiProviderConfigured(provider: Pick<OrganizationAiProviderPublic, 'provider' | 'model' | 'baseUrl' | 'hasKey'>): boolean {
-    if (!provider.model.trim()) return false;
+    if (!provider.model.trim() || isRetrievalOnlyProvider(provider.provider)) return false;
     if (isAiProviderBaseUrlRequired(provider.provider) && !provider.baseUrl?.trim()) return false;
     if (isAiProviderApiKeyRequired(provider.provider) && !provider.hasKey) return false;
     return true;
@@ -267,11 +276,12 @@ function buildSystemProviderRow(globalProvider: AiProviderSummary, isDefault: bo
 function buildOrganizationProviderRow(provider: OrganizationAiProviderPublic): AiProviderListRow {
     const providerLabel = GLOBAL_AI_PROVIDER_LABELS[provider.provider] ?? formatGlobalAiProviderLabel(provider.provider);
     const modelLabel = formatGlobalAiModelLabel(provider.model);
-    const configured = isOrganizationAiProviderConfigured(provider);
+    const configured = isOrganizationAiProviderConfigured(provider) || Boolean(!provider.model && provider.retrievalModels?.length);
     return {
         id: provider.id,
+        retrievalModels: provider.retrievalModels,
         source: 'organization',
-        displayName: buildProviderDisplayName(providerLabel, modelLabel),
+        displayName: buildProviderDisplayName(providerLabel, modelLabel || provider.retrievalModels?.[0]?.model || ''),
         provider: provider.provider,
         providerLabel,
         model: provider.model,

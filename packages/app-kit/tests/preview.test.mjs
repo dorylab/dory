@@ -98,6 +98,7 @@ test('browser preview requires the session and exact origin for every SDK call a
     assert.equal((await request('listViews', {}, { 'x-dory-session': 'invalid' })).status, 403);
     const { result: context } = await call('getContext');
     assert.equal(context.connectionId, 'sample');
+    assert.deepEqual(context.availableBuiltinViews, []);
     assert.deepEqual(context.capabilities, permissions);
     assert.equal(context.locale, 'zh');
     assert.equal((await call('getContext', {}, {}, 'ja')).result.locale, 'ja');

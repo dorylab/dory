@@ -27,10 +27,14 @@ import { Input } from '@/registry/new-york-v4/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
+import { RevokeAi } from './ai-access';
 import { useBackendSettings, type BackendTarget } from './backend-access';
 
 const accessLabels = {
     ...capabilityLabels,
+    'ai.models.read': 'aiModels',
+    'ai.embed': 'aiEmbed',
+    'ai.rerank': 'aiRerank',
     'kv.read': 'kvRead',
     'kv.write': 'kvWrite',
     'config.read': 'configRead',
@@ -218,6 +222,7 @@ function Controls({ target, backend }: { target: BackendTarget; backend: Backend
     const bytes = (value: number) => new Intl.NumberFormat(locale, { style: 'unit', unit: 'byte' }).format(value);
     return (
         <Tabs defaultValue={data.services.length ? 'services' : 'storage'}>
+            {Object.values(backend.methods).some(m => m.permissions.includes('ai.embed') || m.permissions.includes('ai.rerank')) && <RevokeAi {...target} />}
             {data.policy && (
                 <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
                     <p className="flex-1 text-sm">{t(!data.policy.enabled ? 'orgDisabled' : data.policy.needsApproval ? 'orgPending' : 'orgEnabled')}</p>

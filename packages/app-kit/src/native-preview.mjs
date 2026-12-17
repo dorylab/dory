@@ -47,7 +47,7 @@ export async function nativePreview(root, parentOrigin) {
             'sandbox allow-scripts; frame-ancestors ' +
                 parentOrigin +
                 "; default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
-                "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws://" +
+                "img-src 'self' data: blob:; media-src data: blob:; font-src 'self' data:; connect-src 'self' ws://" +
                 serverHost,
         );
         active.vite.middlewares(req, res);

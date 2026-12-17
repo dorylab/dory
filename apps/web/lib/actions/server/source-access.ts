@@ -1,4 +1,5 @@
 import { ActionError, type ActionContext } from '@dory/actions';
+import { isPluginConnection } from '@getdory/app-protocol';
 import type { WebActionServices } from './types';
 
 function forbidden(): never {
@@ -12,7 +13,38 @@ export function allowedSources(ctx: ActionContext<WebActionServices>, level: 're
     return token.filter((id): id is string => typeof id === 'string' && (!role || role.includes(id)));
 }
 
+// A shared query already belongs to a knowledge base. Its model-scoped
+// readers/editors use the same policy as other verified queries. Operations
+// addressed to an installed data source must prove access to its live session.
+const snapshotRegistration = new Set([
+    'knowledge.create',
+    'knowledge.addDataSource',
+    'knowledge.replaceDataSources',
+    'knowledge.saveQuery',
+    'knowledge.editSavedQuery',
+    'knowledge.createVerifiedQuery',
+]);
+const snapshotLibrary = new Set(['knowledge.listConnectionQueries', 'knowledge.collectQuery', 'knowledge.listQueryMembershipOptions', 'knowledge.queryOptions']);
+
 export async function authorizeSourceAction(ctx: ActionContext<WebActionServices>, action: string, raw: unknown) {
+    await authorizeScopedAction(ctx, action, raw);
+    const personal = action.startsWith('savedQuery.');
+    const register = snapshotRegistration.has(action);
+    if (!personal && !register && !snapshotLibrary.has(action)) return;
+    const input = (raw ?? {}) as { connectionId?: string; sourceConnectionId?: string; connectionIds?: string[] };
+    const id = personal ? input.connectionId?.trim() || ctx.currentConnectionId?.trim() : input.sourceConnectionId ?? input.connectionId;
+    const ids = new Set((input.connectionIds ?? []).filter(isPluginConnection));
+    if (id && isPluginConnection(id)) ids.add(id);
+    if (!ids.size) return;
+    const { resolveSnapshotSource } = await import('@/lib/server/apps/snapshot-source');
+    for (const id of ids) {
+        const source = await resolveSnapshotSource(ctx, id);
+        if (source.id !== id) forbidden();
+        if (register) await ctx.services.db.knowledge.registerSnapshotSource(ctx.organizationId, source);
+    }
+}
+
+async function authorizeScopedAction(ctx: ActionContext<WebActionServices>, action: string, raw: unknown) {
     const allowed = allowedSources(ctx);
     if (!allowed) return;
     if (

@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
+import { storageProfiles } from '@dory/app-host/storage';
+import type { StorageChoice } from '@getdory/app-protocol';
 
-type Candidate = { handle: string; label: string; directory: string };
+type Candidate = { handle: string; label: string; directory: string; profile?: StorageChoice };
 
 function overlaps(a: string, b: string) {
     return a === b || a.startsWith(b + path.sep) || b.startsWith(a + path.sep);
@@ -15,6 +17,7 @@ export async function discoverDirectories(
     storage = process.env.DORY_APPS_STORAGE_DIR?.trim() || 'localdata/apps',
 ): Promise<Map<string, Candidate>> {
     const found = new Map<string, Candidate>();
+    for (const profile of storageProfiles()) found.set(profile.handle, { handle: profile.handle, label: profile.label, directory: 'store:' + profile.handle, profile });
     if (!base || !path.isAbsolute(base)) return found;
     const root = path.resolve(base);
     const managed = path.resolve(/* turbopackIgnore: true */ storage);
@@ -43,7 +46,7 @@ export async function discoverDirectories(
         }
     } catch {
         // A missing mount must not break installation management.
-        return new Map();
+        return new Map([...found].filter(([, v]) => v.profile));
     }
     return found;
 }
@@ -65,7 +68,7 @@ async function checkTree(directory: string) {
 export async function resolveDirectory(handle: string, inspect: boolean, candidates?: Map<string, Candidate>) {
     const selected = (candidates ?? (await discoverDirectories())).get(handle);
     if (!selected) throw new Error('INVALID_DIRECTORY');
-    if (inspect) {
+    if (inspect && !selected.profile) {
         try {
             await checkTree(selected.directory);
         } catch {

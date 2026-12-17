@@ -108,6 +108,16 @@
         "missingTable": "This table is unavailable. Select a table in the sidebar."
     },
     "AppBackend": {
+        "aiModels": "List available AI models",
+        "aiEmbed": "Embed query text",
+        "aiRerank": "Rerank candidate text",
+        "aiDestination": "Send this query to {model} by {provider}.",
+        "aiVector": "Only the query text is sent for vector column {column}.",
+        "aiFields": "Up to {count} candidates with fields {fields}.",
+        "aiQuery": "Query text",
+        "aiLimit": "Up to {bytes, number} bytes of text. Future queries on this connection with the same model, table and fields are also allowed until you revoke access.",
+        "aiRevoke": "Revoke AI access for this connection",
+        "aiRevoked": "Access revoked. Future requests require consent.",
         "orgDisabled": "Backend disabled for this organization.",
         "orgPending": "An organization admin must approve the requested storage permissions.",
         "orgEnabled": "Backend enabled for this organization.",
@@ -1651,6 +1661,24 @@
             "FetchUsers": "Failed to fetch users",
             "FetchDatabases": "Failed to fetch databases"
         }
+    },
+    "SnapshotConsole": {
+        "run": "Run query",
+        "stop": "Stop",
+        "save": "Save",
+        "saved": "Saved queries",
+        "history": "History",
+        "version": "Version",
+        "remove": "Remove",
+        "latest": "Load latest",
+        "join": "Add table (up to 4)",
+        "limits": "Read-only · Scalar columns · 200,000 rows / 64 MiB",
+        "rows": "rows",
+        "empty": "Run a SELECT query against the selected snapshots.",
+        "error": "Only a single read-only SELECT or WITH query is supported. Check the selected tables, columns and input limits.",
+        "unavailable": "Snapshot unavailable. Choose a different version or load the latest snapshot.",
+        "saveError": "Unable to save. Check permissions and storage limits.",
+        "downloadError": "Unable to export these results."
     },
     "SqlConsole": {
         "Layout": {
@@ -5731,6 +5759,22 @@
             "Description": "SQL query audit records for this team."
         },
         "Ai": {
+            "Retrieval": {
+                "Title": "Retrieval models",
+                "Hint": "Use the same endpoint and API key for all models here. Leave dimensions blank to use the model’s default size.",
+                "Add": "Add model",
+                "Embedding": "Embedding",
+                "Rerank": "Reranker",
+                "Dimensions": "Dimensions",
+                "Enabled": "Enabled",
+                "Default": "Default for this task",
+                "Chat": "Chat model",
+                "TestChat": "Test chat",
+                "Only": "Retrieval only",
+                "Protocol": "Model protocol",
+                "Duplicate": "Each model can appear only once per task.",
+                "KeyChanged": "The endpoint changed. Enter the API key again if required."
+            },
             "Title": "AI Configuration",
             "Description": "Configure the models available to this team.",
             "Loading": "Loading AI configuration...",
@@ -5748,7 +5792,7 @@
                 "SystemTitle": "Dory AI",
                 "SystemDescription": "Default AI service configured for this Dory deployment. No team setup required.",
                 "OrganizationTitle": "Custom AI",
-                "OrganizationDescription": "Connect your own AI service, such as OpenAI, Claude, or an OpenAI-compatible model.",
+                "OrganizationDescription": "Use your API key for OpenAI, Claude, or an OpenAI-compatible service.",
                 "OrganizationLockedProTitle": "Upgrade to Pro to add custom AI",
                 "OrganizationLockedEnterpriseTitle": "Use Enterprise Edition to add custom AI",
                 "OrganizationLockedDescription": "Use your own API key to configure dedicated models for this team.",
@@ -5851,7 +5895,11 @@
                 "ModelDescription": "Default model provided by Dory.",
                 "ActiveModelDescription": "Default model currently used by this team.",
                 "UnavailableDescription": "Dory AI is temporarily unavailable.",
-                "LocalUserDescription": "Sign in to use Dory’s hosted AI, or configure your own model below."
+                "CatalogTitle": "Models available after sign-in",
+                "ShowAll": "View all {count}",
+                "ShowLess": "Show less",
+                "GuestModel": "Dory managed model",
+                "LocalUserDescription": "Try Dory AI without an API key, or sign in to use your account."
             },
             "AdminAi": {
                 "Title": "System admin AI",
@@ -5894,7 +5942,7 @@
                 "UsageBridgeReadyHint": "The Dory Codex Agent is connected. Enable Codex Agent next, then make it the default model.",
                 "UsageEnabledHint": "Local AI is enabled. Make it the default model to run Work requests through the agent on this device.",
                 "UsageDefaultHint": "Local AI is the default model. The Dory Codex Agent service runs Work requests on this device.",
-                "UsageDesktopHint": "On Desktop, Dory detects Codex or Claude Code CLI on this device. Once detected, enable it and make it the default model.",
+                "UsageDesktopHint": "Dory detects Codex and Claude Code on this device. Enable either one to set it as your default.",
                 "ModelServiceDescription": "Use the local OpenAI-compatible endpoint at {endpoint}."
             }
         },

@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, Fragment, type ReactNode, useContext, useEffect, useState } from 'react';
-import { canOpenView, isPluginConnection, type AppSession } from '@getdory/app-protocol';
+import { canOpenSessionView, isPluginConnection, type AppSession } from '@getdory/app-protocol';
 import { useAppsClient, useAppsEnabled } from '@/lib/apps/transport';
 import { LoaderCircle, Unplug } from 'lucide-react';
 import Link from 'next/link';
@@ -150,6 +150,6 @@ export function PluginSessionBoundary({ connectionId, viewId, children }: Props)
     if (error) return <AppFailure retry={retry} error={error} />;
     if (!session || session.connection.id !== connectionId) return <LoaderCircle role="status" className="m-auto size-5 animate-spin text-muted-foreground" />;
     const view = session.manifest.workspace.views.find(v => ('builtin' in v ? v.builtin === viewId : v.id === viewId));
-    if (!view || !canOpenView(view, session)) return <AppFailure retry={retry} error="FORBIDDEN" />;
+    if (!view || !canOpenSessionView(view, session)) return <AppFailure retry={retry} error="FORBIDDEN" />;
     return <Fragment key={session.sessionId + ':' + viewId}>{children(session)}</Fragment>;
 }

@@ -6,6 +6,7 @@ import { useQuery, useMutation } from '@tanstack/react-query';
 import { RefreshCw, Trash2, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { BackendTrace, AppSession, DevProject } from '@getdory/app-protocol';
+import { RevokeAi } from '@/components/app-center/ai-access';
 import { useAppError } from '@/lib/apps/client';
 import { declaredFeatures, type DevRequest } from '@/lib/apps/development';
 import { Button } from '@/registry/new-york-v4/ui/button';
@@ -136,6 +137,11 @@ export function Inspector({ session, project, bridge, requests, traces, error, a
                         )}
                     </>
                 )}
+                {active === 'permissions' &&
+                    session &&
+                    Object.values(manifest.backend?.methods ?? {}).some(m => m.permissions.includes('ai.embed') || m.permissions.includes('ai.rerank')) && (
+                        <RevokeAi key={session.sessionId} client={bridge} appId={manifest.id} connectionId={session.connection.id} />
+                    )}
                 {active === 'permissions' && (
                     <div className="space-y-2 p-3">
                         <div className="flex flex-wrap gap-x-3 text-muted-foreground">

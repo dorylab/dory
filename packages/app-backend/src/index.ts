@@ -1,5 +1,7 @@
 import type { z } from 'zod';
 import type { AppAggregate, AppBuckets, AppPage, AppQuery, AppTop, AppType, Column, ConnectionAppView, ScanPage, TableRef, ScanInput } from '@getdory/app-protocol/core';
+import type { AiEmbed, AiRerank, RetrievalModel } from '@getdory/app-protocol/core';
+export type { AiEmbed, AiRerank, RetrievalModel } from '@getdory/app-protocol/core';
 import type { Contract, Procedure } from './contract.js';
 
 export { defineContract, procedure, type Contract, type Procedure } from './contract.js';
@@ -34,6 +36,11 @@ export interface BackendContext<Progress = number> {
     readonly config: {
         get<T = unknown>(key: string): Promise<{ value: T | null; version: number }>;
         set(key: string, value: unknown, options: { expectedVersion: number }): Promise<{ version: number }>;
+    };
+    readonly ai: {
+        listModels(input?: Record<string, never>): Promise<RetrievalModel[]>;
+        embed(input: AiEmbed): Promise<number[]>;
+        rerank(input: AiRerank): Promise<{ index: number; score: number }[]>;
     };
     readonly http: {
         request(service: string, operation: string, options?: { body?: unknown }): Promise<unknown>;

@@ -1,3 +1,4 @@
+import { previewAi } from './preview-ai.mjs';
 import { authorizeBackend, backendCallSchema, backendContext } from '@getdory/app-protocol';
 
 function available(manifest, bundle, context) {
@@ -11,9 +12,11 @@ const codeFor = error => (/^[A-Z_]{2,64}$/.test(error?.message) ? error.message 
 // sample connections, native driver and signing credentials out of the guest.
 export function previewBackend(snapshot, handle, emit) {
     const active = new Map();
+    const ai = previewAi();
     let store;
     function cancel(reset = false) {
         for (const request of active.values()) request.controller.abort(Error('CANCELLED'));
+        ai.clear();
         if (reset) store = undefined;
     }
 
@@ -48,6 +51,14 @@ export function previewBackend(snapshot, handle, emit) {
             const operation = async (method, args, operationSignal) => {
                 check();
                 diagnostic.operations.push(method);
+                if (method.startsWith('ai.')) {
+                    return ai.run(viewId, method, args[0], async projection => {
+                        const params = { method: 'readRerankFields', args: projection };
+                        const result = await handle({ method: 'invoke', params, viewId, locale }, res, operationSignal);
+                        check();
+                        return result;
+                    });
+                }
                 if (method.startsWith('kv.') || method.startsWith('config.')) return store(method, args);
                 if (method.startsWith('http.')) {
                     const [alias, op] = args;
@@ -120,6 +131,7 @@ export function previewBackend(snapshot, handle, emit) {
 
     return {
         execute,
+        authorizeAi: ai.authorize,
         cancel,
         abort(requestId) {
             active.get(requestId)?.controller.abort(Error('CANCELLED'));

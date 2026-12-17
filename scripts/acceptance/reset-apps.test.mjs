@@ -54,9 +54,9 @@ test('offline reset deletes only retired apps, retains audit, builtin, third-par
     const query = async table => (await client.query('SELECT * FROM ' + table)).rows.length;
     options.db = url ? postgres(client) : drizzle(client);
     await exec(
-        'CREATE TABLE organizations(id text PRIMARY KEY); CREATE TABLE connections(id text PRIMARY KEY); CREATE TABLE source_access_tags(id text PRIMARY KEY); CREATE TABLE "user"(id text PRIMARY KEY); INSERT INTO connections VALUES (\'keep\');',
+        'CREATE TABLE organization_ai_providers(id text PRIMARY KEY); CREATE TABLE organizations(id text PRIMARY KEY); CREATE TABLE connections(id text PRIMARY KEY); CREATE TABLE source_access_tags(id text PRIMARY KEY); CREATE TABLE "user"(id text PRIMARY KEY); INSERT INTO connections VALUES (\'keep\');',
     );
-    for (const tag of ['0064_app_connections', '0065_connection_app_views', '0066_app_backend', '0067_backend_consent_id', '0068_backend_policy']) {
+    for (const tag of ['0064_app_connections', '0065_connection_app_views', '0066_app_backend', '0067_backend_consent_id', '0068_backend_policy', '0071_retrieval_models']) {
         await exec(await readFile(new URL('../../packages/database/src/' + (url ? 'postgres' : 'pglite') + '/migrations/' + tag + '.sql', import.meta.url), 'utf8'));
     }
     await exec(

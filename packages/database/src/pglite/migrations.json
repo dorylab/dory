@@ -1022,5 +1022,27 @@
     "bps": true,
     "folderMillis": 1797465600000,
     "hash": "0f7c7cc7d314b5048be40afb7174c18694c3c2e19d7a420e2238c2fbed29756e"
+  },
+  {
+    "sql": [
+      "-- References to installed app connections never contain driver credentials,\n-- local paths or an executable connection. The host reauthorizes each action.\nCREATE TABLE knowledge_app_sources (\n    id text PRIMARY KEY CHECK (left(id, 4) = 'app_'),\n    organization_id text NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,\n    name text NOT NULL,\n    driver_id text NOT NULL\n);\n",
+      "\n-- Keep cascading foreign keys for both kinds of source, including preexisting\n-- database connections, without creating placeholder rows in connections.\nALTER TABLE knowledge_model_sources\n    DROP CONSTRAINT knowledge_model_sources_connection_id_fkey,\n    ADD COLUMN native_connection_id text GENERATED ALWAYS AS (CASE WHEN left(connection_id, 4) <> 'app_' THEN connection_id END) STORED REFERENCES connections(id) ON DELETE CASCADE,\n    ADD COLUMN app_connection_id text GENERATED ALWAYS AS (CASE WHEN left(connection_id, 4) = 'app_' THEN connection_id END) STORED REFERENCES knowledge_app_sources(id) ON DELETE CASCADE;\n",
+      "\nALTER TABLE knowledge_query_memberships\n    DROP CONSTRAINT knowledge_query_memberships_source_connection_id_fkey,\n    ADD COLUMN native_connection_id text GENERATED ALWAYS AS (CASE WHEN left(source_connection_id, 4) <> 'app_' THEN source_connection_id END) STORED REFERENCES connections(id) ON DELETE CASCADE,\n    ADD COLUMN app_connection_id text GENERATED ALWAYS AS (CASE WHEN left(source_connection_id, 4) = 'app_' THEN source_connection_id END) STORED REFERENCES knowledge_app_sources(id) ON DELETE CASCADE;\n",
+      "\n-- Only the pinned table names and versions belong to the shared SQL body.\n-- Folder, tags and other collection context remain private to the owner.\nALTER TABLE saved_queries ADD COLUMN snapshot_context jsonb;\n",
+      "\nCREATE OR REPLACE VIEW knowledge_verified_query_details AS\nSELECT m.id, m.saved_query_id, m.knowledge_model_id, m.source_connection_id, q.title, m.question, q.sql_text AS sql,\n    q.description, q.revision, m.source_type, m.source_id, m.created_by, m.updated_by, m.created_at,\n    greatest(q.updated_at, m.updated_at) AS updated_at, q.snapshot_context AS context\nFROM knowledge_query_memberships m JOIN saved_queries q ON q.id = m.saved_query_id;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1797552000000,
+    "hash": "dc557cdac86d5a38bf5fcb2c00f5c7cb32a44555b324a78462279d4750be77c8"
+  },
+  {
+    "sql": [
+      "-- Model-specific configuration only. Credentials stay on the provider.\nCREATE TABLE retrieval_provider_models (\n    organization_id text NOT NULL,\n    config_id text NOT NULL REFERENCES organization_ai_providers(id) ON DELETE CASCADE,\n    purpose text NOT NULL CHECK (purpose IN ('embedding', 'rerank')),\n    protocol text NOT NULL CHECK (protocol IN ('openai', 'cohere', 'jina')),\n    model text NOT NULL,\n    dimensions integer CHECK (dimensions BETWEEN 1 AND 65536),\n    enabled boolean NOT NULL DEFAULT true,\n    is_default boolean NOT NULL DEFAULT false,\n    PRIMARY KEY (organization_id, config_id, purpose, model),\n    CHECK (NOT is_default OR enabled),\n    CHECK ((purpose = 'embedding' AND protocol = 'openai') OR (purpose = 'rerank' AND protocol <> 'openai' AND dimensions IS NULL))\n);\n",
+      "\nCREATE UNIQUE INDEX uniq_retrieval_provider_default ON retrieval_provider_models(organization_id, purpose) WHERE is_default;\n",
+      "\nCREATE TABLE app_backend_ai_grants (\n    organization_id text NOT NULL,\n    app_id text NOT NULL,\n    connection_id text NOT NULL,\n    user_id text NOT NULL,\n    policy text NOT NULL,\n    max_candidates integer NOT NULL DEFAULT 0,\n    id uuid NOT NULL DEFAULT gen_random_uuid(),\n    PRIMARY KEY (organization_id, app_id, connection_id, user_id, policy)\n);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1797552001000,
+    "hash": "cd4aba45413f211fa2cfe7265452b7e0229b86febfe06a5980392c070ab44263"
   }
 ]

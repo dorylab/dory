@@ -19,12 +19,14 @@ export function EditSavedQueryDialog({
     query,
     connectionId,
     organizationId,
+    snapshotSessionId,
     onSaved,
     onClose,
 }: {
     query: EditableQuery;
     connectionId: string;
     organizationId?: string;
+    snapshotSessionId?: string;
     onSaved?: (removedModelIds: string[]) => void | Promise<void>;
     onClose: () => void;
 }) {
@@ -32,11 +34,11 @@ export function EditSavedQueryDialog({
     const sqlOverview = useTranslations('SqlConsole.Overview');
     const [sqlText, setSqlText] = useState(query.sqlText);
     const client = useQueryClient();
-    const actionContext = { currentConnectionId: connectionId, organizationId };
+    const actionContext = { currentConnectionId: connectionId, organizationId, snapshotSessionId };
     const [changes, setChanges] = useState<Record<string, boolean>>({});
     const [newModelName, setNewModelName] = useState('');
     const options = useQuery({
-        queryKey: ['saved-query-memberships', organizationId, connectionId, query.id],
+        queryKey: ['saved-query-memberships', organizationId, connectionId, query.id, snapshotSessionId],
         queryFn: ({ signal }) =>
             executeActionClient<{ collected: boolean; models: { id: string; name: string; included: boolean }[] }>(
                 'knowledge.listQueryMembershipOptions',

@@ -22,9 +22,9 @@ const icons = {
     unknown: CircleHelp,
 };
 export type FieldScope = { organizationId: string; connectionId: string; identityId?: string; database: string; table: string };
-type Props = { field: ColumnField; scope?: FieldScope; inferred?: boolean };
+type Props = { field: ColumnField; scope?: FieldScope; inferred?: boolean; onInsert?: () => void };
 
-export function ColumnTree({ field, scope, inferred = false }: Props) {
+export function ColumnTree({ field, scope, onInsert, inferred = false }: Props) {
     const t = useTranslations('SQLConsoleSidebar');
     const types = useTranslations('SqlConsole.VTable.Display.Types');
     const label = inferred && types.has(field.type) ? types(field.type) : field.type;
@@ -34,13 +34,17 @@ export function ColumnTree({ field, scope, inferred = false }: Props) {
     const sampled = !!scope && isSampledColumn(field.type);
     const declared = kind === 'struct';
     const expandable = sampled || declared || !!field.children?.length;
-    const Row = expandable ? 'button' : 'div';
+    const Row = expandable || onInsert ? 'button' : 'div';
     return (
         <div className="min-w-0 text-xs text-muted-foreground" data-column-field={field.name}>
             <Row
                 className="flex h-6 w-full min-w-0 items-center gap-1.5 rounded pr-2 text-left hover:bg-muted/40 hover:text-foreground"
                 title={sampled ? t('Sample hint', { limit: sampleLimit }) : undefined}
-                {...(expandable ? { type: 'button' as const, 'aria-expanded': open, onClick: () => setOpen(!open) } : {})}
+                {...(expandable
+                    ? { type: 'button' as const, 'aria-expanded': open, onClick: () => setOpen(!open) }
+                    : onInsert
+                      ? { type: 'button' as const, onClick: onInsert }
+                      : {})}
             >
                 {expandable ? <ChevronRight aria-hidden size={13} className={open ? 'shrink-0 rotate-90' : 'shrink-0'} /> : <span className="w-[13px] shrink-0" />}
                 <Icon aria-hidden size={14} className="shrink-0" />

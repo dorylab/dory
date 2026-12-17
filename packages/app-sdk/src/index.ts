@@ -1,8 +1,10 @@
 import type {
     APP_API_VERSION,
+    AiAuthorization,
     BackendAvailability,
     AppType,
     AppCapability,
+    AppView,
     ConnectionCall,
     AppQuery,
     AppAggregate,
@@ -16,6 +18,11 @@ import type {
     TableRef,
 } from '@getdory/app-protocol';
 export type {
+    AiAuthorization,
+    AiEmbed,
+    AiRerank,
+    RetrievalModel,
+    AiPermission,
     AppType,
     AppCapability,
     AppQuery,
@@ -40,6 +47,7 @@ const apiVersion: typeof APP_API_VERSION = 1;
 
 type ThemeListener = (theme: Theme, themeTokens?: ThemeTokens) => void;
 export type ViewState = Record<string, unknown>;
+export type BuiltinViewId = Extract<AppView, { builtin: string }>['builtin'];
 export interface AppContext {
     appId: string;
     appType: AppType;
@@ -48,6 +56,8 @@ export interface AppContext {
     driverId: string;
     viewId: string;
     workspaceMode: 'full' | 'composed';
+    /** Authorized workspace.openView targets in host order. Empty in standalone preview, omitted by older hosts. */
+    availableBuiltinViews?: BuiltinViewId[];
     theme: Theme;
     themeTokens?: ThemeTokens;
     locale: string;
@@ -86,6 +96,10 @@ export interface StorageOptions extends RequestOptions {
 }
 export interface DoryApp<C extends AppContract = AppContract> {
     backend: BackendClient<C>;
+    ai: {
+        openSettings(options?: RequestOptions): Promise<void>;
+        authorize(input: AiAuthorization, options?: RequestOptions): Promise<boolean>;
+    };
     app: {
         ready(options?: RequestOptions): Promise<void>;
         getContext(options?: RequestOptions): Promise<AppContext>;
@@ -126,7 +140,18 @@ export interface DoryApp<C extends AppContract = AppContract> {
     };
 }
 
-type Method = ConnectionCall['method'] | 'ready' | 'getContext' | 'listTables' | 'describeTable' | 'scan' | 'invoke' | 'openView' | 'saveViewState';
+type Method =
+    | ConnectionCall['method']
+    | 'ai.openSettings'
+    | 'ai.authorize'
+    | 'ready'
+    | 'getContext'
+    | 'listTables'
+    | 'describeTable'
+    | 'scan'
+    | 'invoke'
+    | 'openView'
+    | 'saveViewState';
 
 function isDesktopOrigin(origin: string) {
     const match = /^http:\/\/(?:localhost|127\.0\.0\.1):([1-9]\d{0,4})$/.exec(origin);
@@ -292,6 +317,10 @@ export async function createDoryApp<C extends AppContract = AppContract>(options
                 return () => listeners.delete(listener);
             },
             dispose,
+        },
+        ai: {
+            openSettings: options => request('ai.openSettings', {}, options),
+            authorize: (input, options) => request('ai.authorize', input, { timeoutMs: 120000, ...options }),
         },
         backend: backendClient<C>(port, pending, () => {
             if (closed) throw new Error('Dory app connection closed.');

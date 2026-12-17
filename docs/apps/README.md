@@ -4,6 +4,8 @@
 
 **Install a private app** · [English](local-install/en.md) · [简体中文](local-install/zh.md) · [日本語](local-install/ja.md) · [Español](local-install/es.md)
 
+[Configure LanceDB Studio, S3 and MinIO](object-storage.md) · [Use Dory retrieval models](retrieval-ai.md)
+
 ## Maintaining public developer guides
 
 Edit all four Markdown files under `guide/<locale>` together. The file stem is also the offline CLI topic ID. Keep the first paragraph as the page description. The first prompt and installation code blocks in `agent.md` and the first shell block in `quickstart.md` supply the App Center copy buttons.

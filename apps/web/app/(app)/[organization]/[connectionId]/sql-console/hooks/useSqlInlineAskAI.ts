@@ -15,6 +15,7 @@ type GenerateSqlFromPromptInput = {
     connectionType: ConnectionType | null;
     database: string | null;
     activeSchema: string | null;
+    schemaContext?: string;
     candidateTables?: Array<{
         database?: string | null;
         schema?: string | null;
@@ -49,6 +50,7 @@ export function useSqlInlineAskAI() {
                     database,
                     activeSchema,
                     candidateTables,
+                    schemaContext: input.schemaContext,
                     connectionId,
                     connectionType,
                 }),

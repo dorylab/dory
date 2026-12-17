@@ -218,7 +218,8 @@ const galleryGrid = 'main div:has(> button[aria-pressed] > div)';
 const studioFrame = () => page.frameLocator('iframe[title="LanceDB Studio"]');
 const sourceButton = title => page.locator(`button[data-sidebar="menu-button"][title="${title}"]`);
 const sidebarLink = name => page.getByRole('link', { name, exact: true }).and(page.locator('a[data-sidebar="menu-button"]'));
-const menu = ['Datasets', 'Versions', 'Explorer'];
+const fullMenu = ['Datasets', 'Versions', 'Explorer'];
+const composedMenu = ['Explorer', 'Datasets', 'Versions'];
 const connectionForm = () => page.getByTestId('connection-dialog');
 const connectionName = () => connectionForm().getByPlaceholder('Give your data source a friendly name');
 const driverType = () => connectionForm().getByLabel('Type');
@@ -524,21 +525,25 @@ async function checkSidebar(active) {
     await checkSecondarySidebar();
     assert.equal(await page.getByRole('link', { name: /^(Data Sources|SQL Console)$/ }).count(), 0);
     if (mode === 'full') {
-        for (const name of menu) await expect(sidebarLink(name)).toHaveCount(0);
+        for (const name of fullMenu) await expect(sidebarLink(name)).toHaveCount(0);
         if (active === 'Explorer') {
             await expect(page.getByTestId('plugin-explorer').getByRole('link', { name: 'Back to LanceDB Studio' })).toBeVisible();
         } else {
             const nav = studioFrame().getByRole('navigation');
-            await expect(nav.getByRole('button')).toHaveText(menu);
+            await expect(nav.getByRole('button')).toHaveText(fullMenu);
             await expect(nav.locator('button[aria-current=page]')).toHaveText(active);
         }
         return;
     }
     const group = page.locator('ul[data-sidebar="menu"]').filter({ has: sidebarLink('Datasets') });
-    await expect(group.locator('[data-sidebar="menu-button"]')).toHaveText(menu);
+    await expect(group.locator('[data-sidebar="menu-button"]')).toHaveText(composedMenu);
     await expect(group.locator('[data-active=true]')).toHaveText(active);
-    if (active !== 'Explorer') await expect(studioFrame().getByRole('navigation')).toHaveCount(0);
-    for (const name of menu) assert.equal(await page.getByRole('link', { name, exact: true }).count(), 1);
+    if (active === 'Explorer') {
+        const explorer = page.getByTestId('plugin-explorer');
+        await expect(explorer.getByRole('link', { name: 'Back to LanceDB Studio' })).toHaveCount(0);
+        await expect(explorer.getByRole('link', { name: '商品图库', exact: true })).toHaveAttribute('href', /\/explorer$/);
+    } else await expect(studioFrame().getByRole('navigation')).toHaveCount(0);
+    for (const name of composedMenu) assert.equal(await page.getByRole('link', { name, exact: true }).count(), 1);
 }
 async function openView(name, table = 'products') {
     if (mode === 'full') {

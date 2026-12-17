@@ -18,6 +18,7 @@ import {
 } from '../../lib/auth/desktop-auth-snapshot';
 import { resolveDesktopBillingTarget } from '../../lib/billing/desktop-target';
 import { getDeviceWorkspace } from '../../lib/auth/desktop-workspace-directory';
+import { canManageResultSetStorage } from '../../lib/server/authz/result-set-storage';
 import { desktopWorkspaceAccess } from '../../lib/server/authz/desktop-workspace';
 import { PERMANENT_SESSION_EXPIRES_AT } from '../../lib/auth/session-lifetime';
 import type { OrganizationAccess } from '../../lib/server/authz/types';
@@ -219,7 +220,14 @@ test('offline access requires the credential enrolled on this device and its pri
     assert.equal(access.permissions.invitation.create, false);
     assert.equal(access.permissions.billing.manage, false);
     const guest = { ...snapshot, user: { ...snapshot.user, isAnonymous: true } };
-    assert.equal(desktopWorkspaceAccess(guest, 'org_1', 'user_1')?.role, null);
+    const guestAccess = desktopWorkspaceAccess(guest, 'org_1', 'user_1');
+    assert.ok(guestAccess);
+    assert.equal(guestAccess.role, null);
+    for (const local of [access, guestAccess]) {
+        assert.equal(local.permissions.organization.update, false);
+        assert.equal(canManageResultSetStorage(local), true);
+        assert.equal(canManageResultSetStorage({ ...local, isMember: false }), false);
+    }
     assert.equal(desktopWorkspaceAccess({ ...snapshot, sessionBinding: undefined }, 'org_1', 'user_1'), null);
     assert.equal(desktopWorkspaceAccess(snapshot, 'org_2', 'user_1'), null);
     assert.equal(desktopWorkspaceAccess(snapshot, 'org_1', 'user_2'), null);
@@ -227,6 +235,14 @@ test('offline access requires the credential enrolled on this device and its pri
         assert.equal(boundDesktopSnapshot(new Headers({ cookie }), snapshot), null);
     }
     assert.equal(boundDesktopSnapshot(headers, writeDesktopAuthSnapshot(input, { env })), null);
+});
+
+test('shared workspaces still require organization update permission to manage result storage', () => {
+    for (const source of ['local', 'desktop_cloud'] as const) {
+        const member = organizationAccess({ source, role: 'member', permissions: getOrganizationPermissionMap('member') });
+        assert.equal(canManageResultSetStorage(member), false);
+        assert.equal(canManageResultSetStorage(organizationAccess({ source })), true);
+    }
 });
 
 test('device ownership is independent of cloud membership and does not grant billing access', () => {

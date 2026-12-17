@@ -108,6 +108,16 @@
         "missingTable": "このテーブルは利用できません。サイドバーからテーブルを選択してください。"
     },
     "AppBackend": {
+        "aiModels": "利用可能な AI モデルを表示",
+        "aiEmbed": "クエリをベクトル化",
+        "aiRerank": "候補を再ランキング",
+        "aiDestination": "{provider} の {model} にクエリを送信します。",
+        "aiVector": "ベクトル列 {column} に対してクエリのみ送信します。",
+        "aiFields": "最大 {count} 件の候補から {fields} を送信します。",
+        "aiQuery": "クエリ",
+        "aiLimit": "最大 {bytes, number} バイト。取り消すまで、この接続で同じモデル、テーブル、列を使用する次回以降のクエリも許可されます。",
+        "aiRevoke": "この接続の AI アクセスを取り消す",
+        "aiRevoked": "取り消しました。次回は再度確認します。",
         "orgDisabled": "この組織ではバックエンドが無効です。",
         "orgPending": "ストレージ権限には組織管理者の承認が必要です。",
         "orgEnabled": "この組織ではバックエンドが有効です。",
@@ -1651,6 +1661,24 @@
             "FetchUsers": "ユーザーの取得に失敗しました",
             "FetchDatabases": "データベースの取得に失敗しました"
         }
+    },
+    "SnapshotConsole": {
+        "run": "実行",
+        "stop": "停止",
+        "save": "保存",
+        "saved": "保存済みクエリ",
+        "history": "履歴",
+        "version": "バージョン",
+        "remove": "削除",
+        "latest": "最新版を読み込む",
+        "join": "テーブルを追加（最大 4 件）",
+        "limits": "読み取り専用 · スカラー列 · 20 万行 / 64 MiB まで",
+        "rows": "行",
+        "empty": "選択したスナップショットで SELECT を実行します。",
+        "error": "単一の SELECT または WITH のみ対応します。テーブル名、列、入力制限を確認してください。",
+        "unavailable": "スナップショットを利用できません。別のバージョンを選択するか最新版を読み込んでください。",
+        "saveError": "保存できません。権限と容量を確認してください。",
+        "downloadError": "結果をエクスポートできません。"
     },
     "SqlConsole": {
         "Layout": {
@@ -5729,6 +5757,22 @@
             "Description": "このチームの SQL クエリ監査レコード。"
         },
         "Ai": {
+            "Retrieval": {
+                "Title": "検索モデル",
+                "Hint": "ここに追加するモデルは同じエンドポイントと API キーを使用します。次元数を空欄にすると、モデルの既定値が使用されます。",
+                "Add": "モデルを追加",
+                "Embedding": "埋め込み",
+                "Rerank": "再ランキング",
+                "Dimensions": "次元数",
+                "Enabled": "有効",
+                "Default": "この用途の既定にする",
+                "Chat": "チャットモデル",
+                "TestChat": "チャットをテスト",
+                "Only": "検索専用",
+                "Protocol": "モデルのプロトコル",
+                "Duplicate": "同じ用途に同じモデルを複数回追加できません。",
+                "KeyChanged": "エンドポイントが変更されました。必要な場合は API キーを再入力してください。"
+            },
             "Title": "AI 設定",
             "Description": "このチームで利用できる AI モデルとプロバイダーを設定します。",
             "Loading": "AI 設定を読み込んでいます...",
@@ -5849,7 +5893,11 @@
                 "ModelDescription": "Dory が提供するデフォルトの AI モデルです。",
                 "ActiveModelDescription": "このチームが現在使用しているデフォルトモデルです。",
                 "UnavailableDescription": "Dory AI は一時的に利用できません。",
-                "LocalUserDescription": "Dory が提供する AI を使うにはログインしてください。下でご自身のモデルを設定することもできます。"
+                "CatalogTitle": "ログイン後に利用できるモデル",
+                "ShowAll": "全 {count} 件を表示",
+                "ShowLess": "折りたたむ",
+                "GuestModel": "Dory 管理のデフォルトモデル",
+                "LocalUserDescription": "API キーなしで試すか、アカウントにログインして利用できます。"
             },
             "AdminAi": {
                 "Title": "システム管理者提供",

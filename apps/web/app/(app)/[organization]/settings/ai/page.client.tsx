@@ -2,7 +2,12 @@
 
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { useSettingsModal } from '../settings-viewport';
-import { WorkModelSettings } from './work-model-settings';
+import type { RetrievalProviderModel } from '@dory/database/postgres/schemas/organization-ai-providers';
+import { RetrievalModelSettings, newRetrievalModel, type RetrievalTestResult } from './retrieval-model-settings';
+import { Switch } from '@/registry/new-york-v4/ui/switch';
+import { useGuestAi } from '@/components/guest-ai';
+import { GUEST_WORK_CONFIG_ID } from '@/lib/work-documents/model-selection';
+import { WorkModelSettings, useWorkProviders } from './work-model-settings';
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import Image from 'next/image';
@@ -10,12 +15,13 @@ import { useParams, useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { Bot, Check, CircleCheck, CircleHelp, Copy, Cpu, ExternalLink, FlaskConical, KeyRound, LockKeyhole, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { Bot, Check, ChevronDown, CircleCheck, CircleHelp, Copy, Cpu, ExternalLink, FlaskConical, KeyRound, LockKeyhole, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { authClient } from '@/lib/auth-client';
 import { isLocalUser } from '@/lib/auth/local-user';
 import { invalidateAiAvailability } from '@/lib/client/ai-availability';
 import { AuthLinkSheet } from '@/components/auth/auth-link-sheet';
 import { CopyButton } from '@/components/@dory/ui/copy-button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/registry/new-york-v4/ui/collapsible';
 import { Alert, AlertDescription } from '@/registry/new-york-v4/ui/alert';
 import {
     AlertDialog,
@@ -46,6 +52,8 @@ import {
     isLocalAiAgentProvider,
     isAiProviderModelAllowed,
     isAiProviderModelManual,
+    isRetrievalOnlyProvider,
+    retrievalProtocols,
 } from '@dory/ee/ai/provider-options';
 import { cn } from '@dory/web-utils';
 import type { OrganizationAiProviderType } from '@dory/database/postgres/impl/organization-ai-providers';
@@ -55,6 +63,7 @@ type AiProviderRowSource = 'system' | 'organization';
 type AiProviderRowStatus = 'active' | 'enabled' | 'disabled' | 'unconfigured';
 
 type AiProviderRow = {
+    retrievalModels?: RetrievalProviderModel[];
     id: string;
     source: AiProviderRowSource;
     displayName: string;
@@ -128,6 +137,8 @@ type LocalAiStatus = {
 type ProviderFormMode = { type: 'add' } | { type: 'edit'; providerId: string };
 
 type ProviderFormInput = {
+    retrievalModels?: RetrievalProviderModel[];
+    chatDisabled?: boolean;
     provider: AiProvider;
     model: string;
     baseUrl: string;
@@ -161,6 +172,7 @@ async function createOrganizationProvider(input: ProviderFormInput): Promise<AiP
         body: JSON.stringify({
             provider: input.provider,
             model: input.model,
+            retrievalModels: input.retrievalModels,
             baseUrl: input.baseUrl || null,
             apiKey: input.apiKey,
         }),
@@ -168,20 +180,21 @@ async function createOrganizationProvider(input: ProviderFormInput): Promise<AiP
     return parseAppResponse<AiProvidersPayload>(response);
 }
 
-async function testOrganizationProvider(input: ProviderFormInput & { providerId?: string }): Promise<{ ok: true }> {
+async function testOrganizationProvider(input: ProviderFormInput & { providerId?: string; retrieval?: RetrievalProviderModel }): Promise<RetrievalTestResult & { ok: true }> {
     const response = await fetch('/api/organization/ai-providers/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({
             providerId: input.providerId,
+            retrieval: input.retrieval,
             provider: input.provider,
             model: input.model,
             baseUrl: input.baseUrl || null,
             apiKey: input.apiKey || null,
         }),
     });
-    return parseAppResponse<{ ok: true }>(response);
+    return parseAppResponse<RetrievalTestResult & { ok: true }>(response);
 }
 
 async function patchProvider(providerId: string, body: Record<string, unknown>): Promise<AiProvidersPayload> {
@@ -284,7 +297,7 @@ function ProviderStatusBadges({ row, t }: { row: AiProviderRow; t: ReturnType<ty
                     {t('Badges.MissingConfig')}
                 </Badge>
             ) : null}
-            {row.source === 'organization' && isAiProviderAvailable(row.provider) && !isAiProviderModelAllowed(row.provider, row.model) ? (
+            {row.source === 'organization' && row.model && isAiProviderAvailable(row.provider) && !isAiProviderModelAllowed(row.provider, row.model) ? (
                 <Badge variant="outline">{t('Fields.LegacyModel')}</Badge>
             ) : null}
             {row.status === 'disabled' ? <Badge variant="outline">{t('Badges.Disabled')}</Badge> : null}
@@ -399,7 +412,49 @@ function DefaultAiProviderSkeleton() {
     );
 }
 
+function GuestModelCatalog() {
+    const t = useTranslations('OrganizationSettings.Ai.DoryAi');
+    const [expanded, setExpanded] = useState(false);
+    const { data: models } = useQuery({
+        queryKey: ['desktop', 'public-ai-models'],
+        queryFn: async ({ signal }): Promise<string[]> => {
+            if (!navigator.onLine) return [];
+            const response = await fetch('/api/desktop/ai-models', { signal });
+            if (!response.ok) return [];
+            return (await response.json()).models;
+        },
+        staleTime: 5 * 60_000,
+        refetchOnReconnect: 'always',
+        retry: false,
+        meta: { silentError: true },
+    });
+    if (!models?.length) return null;
+
+    const previewCount = 6;
+    return (
+        <div className="space-y-2 border-t px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-muted-foreground">{t('CatalogTitle')}</span>
+                {models.length > previewCount && (
+                    <Button variant="ghost" size="xs" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+                        {expanded ? t('ShowLess') : t('ShowAll', { count: models.length })}
+                        <ChevronDown className={cn('size-3', expanded && 'rotate-180')} />
+                    </Button>
+                )}
+            </div>
+            <ul className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto">
+                {(expanded ? models : models.slice(0, previewCount)).map(name => (
+                    <li key={name} className="max-w-full rounded-md bg-muted px-2 py-1 text-xs [overflow-wrap:anywhere]">
+                        {name}
+                    </li>
+                ))}
+            </ul>
+        </div>
+    );
+}
+
 function DoryAiProviderSection({
+    children,
     providers,
     canManageProviders,
     isSaving,
@@ -407,6 +462,7 @@ function DoryAiProviderSection({
     onSetDefault,
     t,
 }: {
+    children: ReactNode;
     providers: AiProviderRow[];
     canManageProviders: boolean;
     isSaving: boolean;
@@ -419,16 +475,19 @@ function DoryAiProviderSection({
     const welcome = useTranslations('Welcome');
     const [signInOpen, setSignInOpen] = useState(false);
 
+    const ai = useGuestAi();
+    const cloud = useTranslations('GuestAi');
+
     return (
-        <section className="space-y-3">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                <div className="flex items-start gap-3">
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+        <section className="overflow-hidden rounded-xl border bg-background">
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-primary/[0.04] px-4 py-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                         <Sparkles className="size-4" />
                     </span>
                     <div>
                         <h3 className="font-semibold">{t('DoryAi.Title')}</h3>
-                        <p className="mt-1 text-sm text-muted-foreground">{t(local ? 'DoryAi.LocalUserDescription' : 'DoryAi.Description')}</p>
+                        <p className="text-sm text-muted-foreground">{t(local ? 'DoryAi.LocalUserDescription' : 'DoryAi.Description')}</p>
                     </div>
                 </div>
                 {local && (
@@ -437,33 +496,49 @@ function DoryAiProviderSection({
                     </Button>
                 )}
             </div>
-
-            <div className="space-y-3">
-                {local ? (
+            {isLoading || isPending ? (
+                <Skeleton className="m-4 h-12" />
+            ) : local ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3">
+                    <div className="min-w-0 flex-auto basis-64 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                            <Cpu className="size-4 text-muted-foreground" />
+                            {t('DoryAi.GuestModel')}
+                            {ai.enabled && <Badge variant="secondary">{t('Badges.Enabled')}</Badge>}
+                        </div>
+                        <p className="text-xs leading-5 text-muted-foreground">{cloud('trial')}</p>
+                    </div>
+                    {!ai.enabled && (
+                        <Button size="sm" disabled={ai.busy} onClick={ai.enable}>
+                            {cloud('enable')}
+                        </Button>
+                    )}
                     <AuthLinkSheet open={signInOpen} onOpenChange={setSignInOpen} callbackURL="/" />
-                ) : isLoading || isPending ? (
-                    <DefaultAiProviderSkeleton />
-                ) : (
-                    providers.map(row => (
-                        <DefaultAiProviderCard
-                            key={row.id}
-                            row={row}
-                            ownerLabel={t('Badges.DoryProvided')}
-                            description={row.isDefault ? t('DoryAi.ActiveModelDescription') : t('DoryAi.ModelDescription')}
-                            unavailableDescription={t('DoryAi.UnavailableDescription')}
-                            canManageProviders={canManageProviders}
-                            isSaving={isSaving}
-                            onSetDefault={onSetDefault}
-                            t={t}
-                        />
-                    ))
-                )}
-            </div>
+                </div>
+            ) : (
+                providers.map(row => (
+                    <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium [overflow-wrap:anywhere]">
+                            <ProviderIcon provider={row.provider} label={row.providerLabel} className="size-5" />
+                            {row.configured ? row.displayName : t('DoryAi.UnavailableDescription')}
+                            {row.configured && row.isDefault && <Badge variant="secondary">{t('Badges.Default')}</Badge>}
+                        </div>
+                        {row.configured && !row.isDefault && canManageProviders && (
+                            <Button variant="outline" size="sm" disabled={isSaving} onClick={() => onSetDefault(row)}>
+                                {t('Actions.SetAsDefault')}
+                            </Button>
+                        )}
+                    </div>
+                ))
+            )}
+            {local && <GuestModelCatalog />}
+            {children}
         </section>
     );
 }
 
 function AdminProvidedAiProviderSection({
+    children,
     providers,
     canManageProviders,
     isSaving,
@@ -471,6 +546,7 @@ function AdminProvidedAiProviderSection({
     onSetDefault,
     t,
 }: {
+    children: ReactNode;
     providers: AiProviderRow[];
     canManageProviders: boolean;
     isSaving: boolean;
@@ -511,6 +587,7 @@ function AdminProvidedAiProviderSection({
                     ))
                 )}
             </div>
+            {children}
         </section>
     );
 }
@@ -559,12 +636,12 @@ function LocalAgentCard({
     return (
         <div
             className={cn(
-                grouped ? 'px-4 py-4 transition-colors' : 'rounded-lg border px-4 py-4 transition-colors',
+                grouped ? 'px-4 py-3 transition-colors' : 'rounded-lg border px-4 py-3 transition-colors',
                 active ? (grouped ? 'bg-primary/[0.03]' : 'border-primary/25 bg-primary/[0.03]') : 'bg-background',
             )}
         >
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                <div className="flex min-w-0 items-start gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex min-w-0 flex-auto basis-64 items-start gap-3">
                     <span
                         className={cn(
                             'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border',
@@ -575,7 +652,7 @@ function LocalAgentCard({
                     </span>
                     <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="min-w-0 font-semibold">{title}</h3>
+                            <h3 className="min-w-0 text-sm font-medium">{title}</h3>
                             {active ? <Badge>{t('Badges.Default')}</Badge> : null}
                             {configured ? <Badge variant="secondary">{t('Badges.Enabled')}</Badge> : null}
                             {!detected ? (
@@ -585,7 +662,7 @@ function LocalAgentCard({
                             ) : null}
                             {bridgeNeedsUpdate ? <Badge variant="outline">{t('LocalAi.BridgeNeedsUpdate')}</Badge> : null}
                         </div>
-                        <p className="mt-2 text-sm text-muted-foreground">
+                        <p className="mt-1 text-xs leading-5 [overflow-wrap:anywhere] text-muted-foreground">
                             {isDesktopRuntime
                                 ? agent.available
                                     ? t('LocalAi.AgentDetectedDescription', { command: agent.command })
@@ -596,9 +673,9 @@ function LocalAgentCard({
                                     ? t('LocalAi.BridgeDetectedDescription', { name: bridge.name })
                                     : t('LocalAi.BridgeMissingDescription')}
                         </p>
-                        {agent.version ? <div className="mt-2 text-xs text-muted-foreground">{agent.version}</div> : null}
+                        {agent.version ? <div className="mt-1 text-xs text-muted-foreground">{agent.version}</div> : null}
                         {!isDesktopRuntime && bridge?.lastSeenAt ? (
-                            <div className="mt-2 text-xs text-muted-foreground">{t('LocalAi.LastSeen', { time: bridge.lastSeenAt })}</div>
+                            <div className="mt-1 text-xs text-muted-foreground">{t('LocalAi.LastSeen', { time: bridge.lastSeenAt })}</div>
                         ) : null}
                     </div>
                 </div>
@@ -644,18 +721,20 @@ function LocalModelServiceCard({
     t: ReturnType<typeof useTranslations>;
 }) {
     return (
-        <div className={cn(grouped ? 'bg-background px-4 py-4' : 'rounded-lg border bg-background px-4 py-4')}>
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                <div className="flex min-w-0 items-start gap-3">
+        <div className={cn(grouped ? 'bg-background px-4 py-3' : 'rounded-lg border bg-background px-4 py-3')}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex min-w-0 flex-auto basis-64 items-start gap-3">
                     <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border bg-background">
                         <Cpu className="size-4" />
                     </span>
                     <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="min-w-0 font-semibold">{service.label}</h3>
+                            <h3 className="min-w-0 text-sm font-medium">{service.label}</h3>
                             {service.available ? <Badge variant="secondary">{t('LocalAi.Running')}</Badge> : <Badge variant="outline">{t('LocalAi.NotRunning')}</Badge>}
                         </div>
-                        <p className="mt-2 text-sm text-muted-foreground">{t('LocalAi.ModelServiceDescription', { endpoint: service.baseUrl })}</p>
+                        <p className="mt-1 text-xs leading-5 [overflow-wrap:anywhere] text-muted-foreground">
+                            {t('LocalAi.ModelServiceDescription', { endpoint: service.baseUrl })}
+                        </p>
                     </div>
                 </div>
                 <Button variant="outline" size="sm" onClick={() => onConnect(service)} disabled={!canManageProviders || isSaving || !service.available}>
@@ -668,6 +747,7 @@ function LocalModelServiceCard({
 }
 
 function LocalAiProviderSection({
+    renderWorkModels,
     localAiStatus,
     localAgentProviders,
     isDesktopRuntime,
@@ -680,6 +760,7 @@ function LocalAiProviderSection({
     onConnectModelService,
     t,
 }: {
+    renderWorkModels: (configId: string) => ReactNode;
     localAiStatus: LocalAiStatus | null | undefined;
     localAgentProviders: AiProviderRow[];
     isDesktopRuntime: boolean;
@@ -718,61 +799,77 @@ function LocalAiProviderSection({
               : t('LocalAi.UsageSetupHint');
 
     return (
-        <section className="space-y-3">
-            <div className="flex items-start gap-3">
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                    <Bot className="size-4" />
-                </span>
-                <div>
-                    <h3 className="font-semibold">{t('LocalAi.Title')}</h3>
-                    <p className="mt-1 text-sm text-muted-foreground">{status?.available ? t('LocalAi.Description') : t('LocalAi.DesktopOnlyDescription')}</p>
-                </div>
-            </div>
+        <Collapsible asChild defaultOpen={false}>
+            <section>
+                <h3>
+                    <CollapsibleTrigger
+                        aria-label={t('LocalAi.Title')}
+                        className="group flex w-full cursor-pointer items-center gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground group-hover:text-foreground">
+                            <Bot className="size-4" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                            <span className="block font-semibold">{t('LocalAi.Title')}</span>
+                            <span className="mt-1 block text-sm font-normal text-muted-foreground">
+                                {status?.available ? t('LocalAi.Description') : t('LocalAi.DesktopOnlyDescription')}
+                            </span>
+                        </span>
+                        <ChevronDown className="mr-2 size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none" />
+                    </CollapsibleTrigger>
+                </h3>
+                <CollapsibleContent className="mt-3 overflow-hidden rounded-lg border bg-background">
+                    <Alert className="items-center rounded-none border-0 border-b bg-muted/30 py-2 [&>svg]:translate-y-0">
+                        <CircleHelp className="size-4 self-center" />
+                        <AlertDescription className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                            <span className="text-xs leading-5">{usageHint}</span>
+                            {!isDesktopRuntime && codexAgent ? (
+                                <Button variant="outline" size="sm" onClick={() => onOpenSetup(codexAgent)} className="w-full shrink-0 sm:w-auto">
+                                    {t('LocalAi.ViewSetup')}
+                                </Button>
+                            ) : null}
+                        </AlertDescription>
+                    </Alert>
 
-            <div className="overflow-hidden rounded-lg border bg-background">
-                <Alert className="items-center rounded-none border-0 bg-muted/30 [&>svg]:translate-y-0">
-                    <CircleHelp className="size-4 self-center" />
-                    <AlertDescription className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <span>{usageHint}</span>
-                        {!isDesktopRuntime && codexAgent ? (
-                            <Button variant="outline" size="sm" onClick={() => onOpenSetup(codexAgent)} className="w-full shrink-0 sm:w-auto">
-                                {t('LocalAi.ViewSetup')}
-                            </Button>
-                        ) : null}
-                    </AlertDescription>
-                </Alert>
-
-                <div className="divide-y">
-                    {agents.map(agent => (
-                        <LocalAgentCard
-                            key={agent.id}
-                            agent={agent}
-                            row={localAgentProviders.find(provider => provider.provider === agent.id)}
-                            bridge={bridges.find(bridge => bridge.provider === agent.id && bridge.online) ?? bridges.find(bridge => bridge.provider === agent.id) ?? null}
-                            grouped
-                            isDesktopRuntime={isDesktopRuntime}
-                            canManageProviders={canManageProviders && (isDesktopRuntime ? Boolean(status?.available) : true)}
-                            isSaving={isSaving}
-                            onEnable={onEnableAgent}
-                            onOpenSetup={onOpenSetup}
-                            onSetDefault={onSetDefault}
-                            t={t}
-                        />
-                    ))}
-                    {modelServices.map(service => (
-                        <LocalModelServiceCard
-                            key={service.id}
-                            service={service}
-                            grouped
-                            canManageProviders={canManageModelServices && Boolean(status?.available)}
-                            isSaving={isSaving}
-                            onConnect={onConnectModelService}
-                            t={t}
-                        />
-                    ))}
-                </div>
-            </div>
-        </section>
+                    <div className="divide-y">
+                        {agents.map(agent => {
+                            const row = localAgentProviders.find(provider => provider.provider === agent.id);
+                            return (
+                                <div key={agent.id}>
+                                    <LocalAgentCard
+                                        agent={agent}
+                                        row={row}
+                                        bridge={
+                                            bridges.find(bridge => bridge.provider === agent.id && bridge.online) ?? bridges.find(bridge => bridge.provider === agent.id) ?? null
+                                        }
+                                        grouped
+                                        isDesktopRuntime={isDesktopRuntime}
+                                        canManageProviders={canManageProviders && (isDesktopRuntime ? Boolean(status?.available) : true)}
+                                        isSaving={isSaving}
+                                        onEnable={onEnableAgent}
+                                        onOpenSetup={onOpenSetup}
+                                        onSetDefault={onSetDefault}
+                                        t={t}
+                                    />
+                                    {row && renderWorkModels(row.id)}
+                                </div>
+                            );
+                        })}
+                        {modelServices.map(service => (
+                            <LocalModelServiceCard
+                                key={service.id}
+                                service={service}
+                                grouped
+                                canManageProviders={canManageModelServices && Boolean(status?.available)}
+                                isSaving={isSaving}
+                                onConnect={onConnectModelService}
+                                t={t}
+                            />
+                        ))}
+                    </div>
+                </CollapsibleContent>
+            </section>
+        </Collapsible>
     );
 }
 
@@ -807,6 +904,9 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
     const upgradeTarget = providersQuery.data?.upgradeTarget ?? 'enterprise';
     const resolvedRuntime = providersQuery.data?.runtime ?? initialRuntime;
     const isDesktopRuntime = resolvedRuntime === 'desktop';
+    const workQuery = useWorkProviders(organizationSlug, canManageAiSettings);
+    const workProviders = canManageAiSettings ? (workQuery.data?.providers ?? []).filter(row => row.configId !== GUEST_WORK_CONFIG_ID) : [];
+    const hostedWork = workProviders.find(row => row.configId.startsWith('system/'));
     const systemProviders = providers.filter(provider => provider.source === 'system');
     const organizationProviders = providers.filter(provider => provider.source === 'organization');
     const localAgentProviders = organizationProviders.filter(provider => isLocalAiAgentProvider(provider.provider));
@@ -817,12 +917,25 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
         return providers.find(provider => provider.id === formMode.providerId) ?? null;
     }, [formMode, providers]);
     const formProvider = form.provider;
+    const retrievalOnly = isRetrievalOnlyProvider(formProvider);
+    const supportsRetrieval = retrievalProtocols(formProvider).length > 0;
+    const retrievalModels = form.retrievalModels ?? [];
+    const invalidModel =
+        (!form.chatDisabled && !form.model.trim()) ||
+        (form.chatDisabled && !retrievalModels.length) ||
+        retrievalModels.some(
+            (entry, i) =>
+                !entry.model.trim() ||
+                (entry.dimensions !== null && (!Number.isInteger(entry.dimensions) || entry.dimensions < 1 || entry.dimensions > 65536)) ||
+                retrievalModels.some((other, j) => j !== i && other.purpose === entry.purpose && other.model.trim() === entry.model.trim()),
+        );
     const modelIsManual = isAiProviderModelManual(formProvider);
     const recommendedModels = getAiProviderModelOptions(formProvider);
     const savedModel = editingProvider?.provider === formProvider ? editingProvider.model : undefined;
-    const modelOptions = savedModel && !isAiProviderModelAllowed(formProvider, savedModel)
-        ? [...recommendedModels, { value: savedModel, label: `${savedModel} · ${t('Fields.LegacyModel')}` }]
-        : recommendedModels;
+    const modelOptions =
+        savedModel && !isAiProviderModelAllowed(formProvider, savedModel)
+            ? [...recommendedModels, { value: savedModel, label: `${savedModel} · ${t('Fields.LegacyModel')}` }]
+            : recommendedModels;
     const formProviderLabel = AI_PROVIDER_OPTIONS.find(option => option.value === formProvider)?.label ?? formProvider;
     const baseUrlPlaceholder = getDefaultAiProviderBaseUrl(formProvider) || 'https://api.example.com/v1';
     const formIsSaving = false;
@@ -933,6 +1046,8 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
         setForm({
             provider: value,
             model: getDefaultAiProviderModel(value),
+            chatDisabled: isRetrievalOnlyProvider(value),
+            retrievalModels: value === 'cohere' || value === 'jina' ? [newRetrievalModel(value)] : [],
             baseUrl: getDefaultAiProviderBaseUrl(value),
             apiKey: '',
         });
@@ -1005,6 +1120,8 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
         setForm({
             provider,
             model: row.model,
+            chatDisabled: !row.model,
+            retrievalModels: row.retrievalModels,
             baseUrl: row.baseUrl ?? '',
             apiKey: '',
         });
@@ -1018,6 +1135,7 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
                     action: 'update',
                     provider: form.provider,
                     model: form.model.trim(),
+                    retrievalModels,
                     baseUrl: form.baseUrl.trim() || null,
                     apiKey: form.apiKey.trim() || null,
                 },
@@ -1027,6 +1145,7 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
 
         createMutation.mutate({
             provider: form.provider,
+            retrievalModels,
             model: form.model.trim(),
             baseUrl: form.baseUrl.trim(),
             apiKey: form.apiKey.trim(),
@@ -1112,8 +1231,9 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
     const formTitle = formMode?.type === 'edit' ? t('Form.EditTitle') : t('Form.AddTitle');
     const formDescription = formMode?.type === 'edit' ? t('Form.EditDescription') : t('Form.AddDescription');
     const apiKeyStorageDescription = isDesktopRuntime ? t('Form.ApiKeyStorageDesktop') : t('Form.ApiKeyStorageInstance');
+    const changedEndpoint = editingProvider?.keyHint && (editingProvider.provider !== form.provider || (editingProvider.baseUrl ?? '') !== form.baseUrl.trim());
     const apiKeyPlaceholder =
-        formMode?.type === 'edit' && editingProvider?.keyHint
+        formMode?.type === 'edit' && !changedEndpoint && editingProvider?.keyHint
             ? t('Fields.ApiKeyConfigured', { hint: editingProvider.keyHint })
             : isAiProviderApiKeyRequired(formProvider)
               ? t('Fields.ApiKeyPlaceholder')
@@ -1123,15 +1243,20 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
     const localAiBridgeCommand = doryOrigin ? `npx -y @getdory/cli runtime install --codex-agent --url ${doryOrigin}` : '';
     const localAiSetupCommand = localAiSetupAgent?.command ?? 'codex';
 
+    function renderWorkModels(configId: string) {
+        const provider = workProviders.find(row => row.configId === configId);
+        return provider ? <WorkModelSettings provider={provider} organization={organizationSlug} /> : null;
+    }
+
     function renderProviderRow(row: AiProviderRow) {
         const providerDescription = row.source === 'organization' && row.isDefault ? t('OrganizationProvider.ActiveDescription') : t('OrganizationProvider.Description');
 
         return (
             <div
                 key={row.id}
-                className={cn('relative overflow-hidden rounded-lg border px-4 py-4 transition-colors', row.isDefault ? 'border-primary/25 bg-primary/[0.03]' : 'bg-background')}
+                className={cn('relative overflow-hidden rounded-lg border transition-colors', row.isDefault ? 'border-primary/25 bg-primary/[0.03]' : 'bg-background')}
             >
-                <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                <div className="flex flex-col gap-4 p-4 lg:flex-row lg:items-start lg:justify-between">
                     <div className="min-w-0">
                         <div className="flex items-start gap-3">
                             <span
@@ -1147,7 +1272,19 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
                                     <h3 className="min-w-0 font-semibold">{row.displayName}</h3>
                                     <ProviderStatusBadges row={row} t={t} />
                                 </div>
-                                <p className="mt-2 text-sm text-muted-foreground">{providerDescription}</p>
+                                {row.model ? <p className="mt-2 text-sm text-muted-foreground">{providerDescription}</p> : null}
+                                {row.retrievalModels?.length ? (
+                                    <div className="mt-2 flex flex-wrap gap-1">
+                                        {row.retrievalModels.map(model => (
+                                            <Badge key={model.purpose + '/' + model.model} variant="outline" className="max-w-full">
+                                                <span className="truncate">
+                                                    {t(model.purpose === 'embedding' ? 'Retrieval.Embedding' : 'Retrieval.Rerank')} · {model.model}
+                                                    {model.isDefault ? ' · ' + t('Badges.Default') : !model.enabled ? ' · ' + t('Badges.Disabled') : ''}
+                                                </span>
+                                            </Badge>
+                                        ))}
+                                    </div>
+                                ) : null}
                                 <ProviderStateMessage row={row} t={t} />
                                 {row.keyHint ? <div className="mt-2 text-xs text-muted-foreground">{t('Fields.ApiKeyConfigured', { hint: row.keyHint })}</div> : null}
                             </div>
@@ -1155,7 +1292,7 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
                     </div>
 
                     <div className="flex flex-wrap gap-2 lg:justify-end">
-                        {!row.isDefault && row.configured ? (
+                        {row.model && !row.isDefault && row.configured ? (
                             <Button variant="outline" size="sm" onClick={() => setDefault(row)} disabled={!canManageProviders || isSaving}>
                                 <CircleCheck className="size-4" />
                                 {t('Actions.SetAsDefault')}
@@ -1169,13 +1306,14 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
                         </Button>
                     </div>
                 </div>
+                {renderWorkModels(row.id)}
             </div>
         );
     }
 
     return (
         <>
-            <div className="space-y-5">
+            <div className="space-y-6">
                 {providersQuery.isError ? (
                     <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
                         {providersQuery.error instanceof Error ? providersQuery.error.message : t('LoadFailed')}
@@ -1190,7 +1328,9 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
                         isLoading={providersQuery.isLoading}
                         onSetDefault={setDefault}
                         t={t}
-                    />
+                    >
+                        {hostedWork && <WorkModelSettings organization={organizationSlug} provider={hostedWork} />}
+                    </DoryAiProviderSection>
                 ) : (
                     <AdminProvidedAiProviderSection
                         providers={systemProviders}
@@ -1199,28 +1339,18 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
                         isLoading={providersQuery.isLoading}
                         onSetDefault={setDefault}
                         t={t}
-                    />
+                    >
+                        {hostedWork && (
+                            <div className="overflow-hidden rounded-lg border">
+                                <WorkModelSettings organization={organizationSlug} provider={hostedWork} />
+                            </div>
+                        )}
+                    </AdminProvidedAiProviderSection>
                 )}
 
-                {canManageAiSettings && <WorkModelSettings organization={organizationSlug} />}
-
-                <LocalAiProviderSection
-                    localAiStatus={localAiStatus}
-                    localAgentProviders={localAgentProviders}
-                    isDesktopRuntime={isDesktopRuntime}
-                    canManageProviders={canManageAiSettings}
-                    canManageModelServices={canManageProviders}
-                    isSaving={isSaving}
-                    onEnableAgent={agent => void enableLocalAgent(agent)}
-                    onOpenSetup={setLocalAiSetupAgent}
-                    onSetDefault={setDefault}
-                    onConnectModelService={openLocalModelForm}
-                    t={t}
-                />
-
-                <section className="space-y-3">
-                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="flex items-start gap-3">
+                <section aria-label={t('Groups.OrganizationTitle')} className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex min-w-0 flex-auto basis-64 items-start gap-3">
                             <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
                                 <KeyRound className="size-4" />
                             </span>
@@ -1230,7 +1360,7 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
                             </div>
                         </div>
                         {canManageProviders ? (
-                            <Button size="sm" onClick={() => openAddForm()} disabled={isSaving || Boolean(formMode)}>
+                            <Button variant="outline" size="sm" onClick={() => openAddForm()} disabled={isSaving || Boolean(formMode)}>
                                 <Plus className="size-4" />
                                 {t('Actions.AddProvider')}
                             </Button>
@@ -1265,17 +1395,33 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
                         </div>
                     ) : customOrganizationProviders.length > 0 ? (
                         <div className="space-y-3">{customOrganizationProviders.map(renderProviderRow)}</div>
-                    ) : (
-                        <div className="rounded-lg border border-dashed bg-muted/20 px-4 py-5">
-                            <div className="text-sm font-medium">{t('Groups.OrganizationEmptyTitle')}</div>
-                            <p className="mt-1 text-sm text-muted-foreground">{t('Groups.OrganizationEmptyDescription')}</p>
-                        </div>
-                    )}
+                    ) : null}
                 </section>
+
+                {canManageAiSettings && workQuery.error && (
+                    <p role="alert" className="text-sm text-destructive">
+                        {workQuery.error.message}
+                    </p>
+                )}
+
+                <LocalAiProviderSection
+                    renderWorkModels={renderWorkModels}
+                    localAiStatus={localAiStatus}
+                    localAgentProviders={localAgentProviders}
+                    isDesktopRuntime={isDesktopRuntime}
+                    canManageProviders={canManageAiSettings}
+                    canManageModelServices={canManageProviders}
+                    isSaving={isSaving}
+                    onEnableAgent={agent => void enableLocalAgent(agent)}
+                    onOpenSetup={setLocalAiSetupAgent}
+                    onSetDefault={setDefault}
+                    onConnectModelService={openLocalModelForm}
+                    t={t}
+                />
             </div>
 
             <Dialog open={Boolean(formMode)} onOpenChange={open => !open && !isFormBusy && setFormMode(null)}>
-                <DialogContent className="sm:max-w-2xl" onPointerDownOutside={event => isFormBusy && event.preventDefault()}>
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl" onPointerDownOutside={event => isFormBusy && event.preventDefault()}>
                     <DialogHeader>
                         <DialogTitle>{formTitle}</DialogTitle>
                         <DialogDescription>{formDescription}</DialogDescription>
@@ -1301,33 +1447,64 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
                                 </SelectContent>
                             </Select>
                         </Field>
-                        <Field label={<DefaultModelFieldLabel label={t('Fields.DefaultModel')} hint={t('Fields.DefaultModelHint')} />}>
-                            {modelIsManual ? (
-                                <div className="relative">
-                                    <ProviderIcon provider={form.provider} label={formProviderLabel} className="absolute top-1/2 left-3 size-4 -translate-y-1/2" />
-                                    <Input
-                                        value={form.model}
-                                        onChange={event => setForm(current => ({ ...current, model: event.target.value }))}
-                                        placeholder={form.provider === 'openai-compatible' ? recommendedModels.map(option => option.value).join(' / ') : t('Fields.ModelIdPlaceholder')}
+                        <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                                <DefaultModelFieldLabel label={supportsRetrieval ? t('Retrieval.Chat') : t('Fields.DefaultModel')} hint={t('Fields.DefaultModelHint')} />
+                                {supportsRetrieval && !retrievalOnly ? (
+                                    <Switch
+                                        aria-label={t('Retrieval.Chat')}
+                                        checked={!form.chatDisabled}
                                         disabled={!canManageProviders || isFormBusy}
-                                        className="pl-9"
+                                        onCheckedChange={enabled =>
+                                            setForm(current => ({
+                                                ...current,
+                                                chatDisabled: !enabled,
+                                                model: enabled ? savedModel || getDefaultAiProviderModel(formProvider) : '',
+                                                retrievalModels: !enabled && !retrievalModels.length ? [{ ...newRetrievalModel('openai'), model: '' }] : retrievalModels,
+                                            }))
+                                        }
                                     />
-                                </div>
+                                ) : null}
+                            </div>
+                            {form.chatDisabled ? (
+                                <p className="flex h-9 items-center text-sm text-muted-foreground">{t('Retrieval.Only')}</p>
                             ) : (
-                                <Select value={form.model} onValueChange={updateModel} disabled={!canManageProviders || isFormBusy}>
-                                    <SelectTrigger className="w-full">
-                                        <ProviderOptionLabel provider={form.provider} label={modelOptions.find(option => option.value === form.model)?.label ?? form.model} />
-                                    </SelectTrigger>
-                                    <SelectContent className="z-[70]" position="popper">
-                                        {modelOptions.map(option => (
-                                            <SelectItem key={option.value} value={option.value} textValue={option.label}>
-                                                <ProviderOptionLabel provider={form.provider} label={option.label} />
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+                                <>
+                                    {modelIsManual ? (
+                                        <div className="relative">
+                                            <ProviderIcon provider={form.provider} label={formProviderLabel} className="absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+                                            <Input
+                                                value={form.model}
+                                                onChange={event => setForm(current => ({ ...current, model: event.target.value }))}
+                                                placeholder={
+                                                    form.provider === 'openai-compatible'
+                                                        ? recommendedModels.map(option => option.value).join(' / ')
+                                                        : t('Fields.ModelIdPlaceholder')
+                                                }
+                                                disabled={!canManageProviders || isFormBusy}
+                                                className="pl-9"
+                                            />
+                                        </div>
+                                    ) : (
+                                        <Select value={form.model} onValueChange={updateModel} disabled={!canManageProviders || isFormBusy}>
+                                            <SelectTrigger className="w-full">
+                                                <ProviderOptionLabel
+                                                    provider={form.provider}
+                                                    label={modelOptions.find(option => option.value === form.model)?.label ?? form.model}
+                                                />
+                                            </SelectTrigger>
+                                            <SelectContent className="z-[70]" position="popper">
+                                                {modelOptions.map(option => (
+                                                    <SelectItem key={option.value} value={option.value} textValue={option.label}>
+                                                        <ProviderOptionLabel provider={form.provider} label={option.label} />
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    )}
+                                </>
                             )}
-                        </Field>
+                        </div>
                         <Field label={t('Fields.BaseUrl')}>
                             <Input
                                 value={form.baseUrl}
@@ -1347,16 +1524,31 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
                         </Field>
                     </div>
 
+                    {changedEndpoint ? <p className="text-xs text-muted-foreground">{t('Retrieval.KeyChanged')}</p> : null}
+                    {supportsRetrieval ? (
+                        <RetrievalModelSettings
+                            key={formProvider + '/' + form.baseUrl}
+                            provider={formProvider}
+                            disabled={!canManageProviders || isFormBusy}
+                            models={retrievalModels}
+                            onChange={models => setForm(current => ({ ...current, retrievalModels: models }))}
+                            onTest={retrieval => testOrganizationProvider({ ...form, providerId: editingProvider?.id, retrieval })}
+                        />
+                    ) : null}
                     <DialogFooter className="sm:justify-between">
-                        <Button variant="outline" onClick={testForm} disabled={!canManageProviders || isFormBusy}>
-                            {isTestingProvider ? <DelayedLoader variant="inline" /> : <FlaskConical className="size-4" />}
-                            {isTestingProvider ? t('Testing') : t('Actions.TestProvider')}
-                        </Button>
+                        {form.chatDisabled ? (
+                            <span />
+                        ) : (
+                            <Button variant="outline" onClick={testForm} disabled={!canManageProviders || isFormBusy || !form.model.trim()}>
+                                {isTestingProvider ? <DelayedLoader variant="inline" /> : <FlaskConical className="size-4" />}
+                                {isTestingProvider ? t('Testing') : supportsRetrieval ? t('Retrieval.TestChat') : t('Actions.TestProvider')}
+                            </Button>
+                        )}
                         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                             <Button variant="outline" onClick={() => setFormMode(null)} disabled={isFormBusy}>
                                 {t('Actions.Cancel')}
                             </Button>
-                            <Button onClick={saveForm} disabled={!canManageProviders || isFormBusy}>
+                            <Button onClick={saveForm} disabled={!canManageProviders || isFormBusy || invalidModel}>
                                 {isSaving ? <DelayedLoader variant="inline" /> : <KeyRound className="size-4" />}
                                 {isSaving ? t('Saving') : formMode?.type === 'edit' ? t('Actions.SaveChanges') : t('Actions.AddProvider')}
                             </Button>

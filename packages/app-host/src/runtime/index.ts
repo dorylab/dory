@@ -1,5 +1,8 @@
+import { driverConfig } from '../storage.js';
 import { randomUUID } from 'node:crypto';
-import { commonFeatures, featureSet, manifestSchema, type DriverCall, type Features, type Manifest } from '@getdory/app-protocol';
+import { commonFeatures, featureSet, grantedDriverFeatures, manifestSchema, type DriverCall, type Features, type Manifest } from '@getdory/app-protocol';
+import { snapshotFeatures, querySnapshotSql } from './snapshot-sql.js';
+export { snapshotFeatures, querySnapshotSql } from './snapshot-sql.js';
 
 import { DriverHost, type LaunchDriver } from './host.js';
 import { checkedCall } from './wire.js';
@@ -57,24 +60,24 @@ export class DriverRuntime {
         const shared = this.acquire(root, manifest, scope);
         try {
             await shared.host.ready;
-            await shared.host.send(randomUUID(), 'test', { directory });
+            await shared.host.send(randomUUID(), 'test', driverConfig(manifest, directory));
         } finally {
             await this.release(shared);
         }
     }
 
-    async open(root: string, manifest: Manifest, directory: string, sessionId: string, scope = ''): Promise<Features> {
+    async open(root: string, manifest: Manifest, directory: string, sessionId: string, scope = '', sqlRead = false): Promise<Features> {
         if (!sessionId || this.sessions.has(sessionId)) throw new Error('INVALID_REQUEST');
         const shared = this.acquire(root, manifest, scope);
         const session: Session = { shared, lifetime: new AbortController(), requests: new Map() };
         this.sessions.set(sessionId, session);
         try {
             const offered = await shared.host.ready;
-            await shared.host.send(sessionId, 'open', { directory }, session.lifetime.signal);
+            await shared.host.send(sessionId, 'open', driverConfig(manifest, directory), session.lifetime.signal);
             const actual = featureSet.safeParse(await shared.host.send(sessionId, 'capabilities', {}, session.lifetime.signal));
             if (!actual.success) throw new Error('DRIVER_INCOMPATIBLE');
             if (this.sessions.get(sessionId) !== session) throw new Error('SESSION_CLOSED');
-            session.features = commonFeatures(offered, actual.data);
+            session.features = snapshotFeatures(grantedDriverFeatures(commonFeatures(offered, actual.data), sqlRead));
             return session.features;
         } catch (error) {
             if (this.sessions.get(sessionId) === session) {
@@ -93,7 +96,15 @@ export class DriverRuntime {
         const controller = new AbortController();
         session.requests.set(requestId, controller);
         try {
-            const result = await session.shared.host.send(sessionId, call.method, call.params, controller.signal);
+            const result =
+                call.method === 'invoke' && call.params.method === 'querySnapshotSql'
+                    ? await querySnapshotSql(
+                          session.features,
+                          call.params.args,
+                          (args, signal) => session.shared.host.send(sessionId, 'invoke', { method: 'snapshotSqlPage', args }, signal),
+                          controller.signal,
+                      )
+                    : await session.shared.host.send(sessionId, call.method, call.params, controller.signal);
             if (this.sessions.get(sessionId) !== session) throw new Error('SESSION_CLOSED');
             return result;
         } finally {

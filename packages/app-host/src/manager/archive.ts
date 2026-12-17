@@ -118,6 +118,7 @@ export async function verifyManifest(root: string, entry: CatalogEntry) {
         manifest.publisher !== entry.publisher ||
         manifest.name !== entry.name ||
         manifest.version !== entry.version ||
+        manifest.minHostVersion !== entry.minHostVersion ||
         manifest.apiVersion !== entry.apiVersion
     )
         throw new Error('VERIFICATION_FAILED');
