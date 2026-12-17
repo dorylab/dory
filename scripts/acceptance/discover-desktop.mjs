@@ -374,7 +374,7 @@ async function exercise() {
         console.log('Verified baseline', logs.entry.name, initial, 'including permissions, selected column, sort order and literal dotted key');
         if (baselineOnly) return;
 
-        assert.equal(upgrade.entry.name, 'log-viewer');
+        assert.equal(upgrade.entry.name, 'Log Viewer');
         assert.deepEqual(upgrade.entry.permissions.toSorted(), logs.entry.permissions.toSorted());
         assert.deepEqual(upgrade.entry.target, logs.entry.target);
         const change = async (entry, action) => {
