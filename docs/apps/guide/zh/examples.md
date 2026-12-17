@@ -7,7 +7,7 @@
 - `local-notes` — 分页浏览笔记，调用 `countPinned`。
 - `blank-datasource` — 自定义本地驱动和页面。
 
-[Discover](https://github.com/dorylab/discover) · [LanceDB Studio](https://github.com/dorylab/lancedb-studio)
+[log-viewer](https://github.com/dorylab/dory-apps/releases/latest) 可在已有连接上搜索日志。[LanceDB Studio](https://github.com/dorylab/lancedb-studio) 可添加新的数据源。
 
 ```bash
 npx @getdory/create-app@latest my-notes --template local-notes --yes
