@@ -78,6 +78,10 @@ Send 1 to 10,000 rows with up to 512 unique columns and keep the whole request u
 
 A scan defaults to 50 rows and stops at 200 rows or 4 MiB. Use `hasMore` and `nextOffset` because a page can end early. Request large values on demand. Save `table` when the selection changes. A link to a different table starts with only that table to avoid restoring another table's selection. To show the current table in a declared Explorer view, call `dory.workspace.openView({ view: 'dory.explorer', params: { table } })`.
 
+### Desktop collection sessions
+
+On macOS, Dory Desktop handles the negotiated `browserSession` and `collectWithBrowser` methods for OpenCLI Studio (`local.opencli-studio`) in its workspace. The host selects a site from a fixed list and isolates browser storage by user, organization, application, connection and site. Login is interactive and runs in a separate window. The native driver receives a single-use local endpoint in the optional third argument of `invoke` for one collection. The workspace cannot supply this context or select a URL. Check availability with `browserSession` and `{ action: 'status' }` before offering login controls. External Chrome is an explicit choice.
+
 ## Query a configured connection
 
 ```ts

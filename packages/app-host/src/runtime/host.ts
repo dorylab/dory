@@ -70,13 +70,13 @@ export class DriverHost {
         });
     }
 
-    send(sessionId: string, method: DriverMethod, params: Record<string, unknown> = {}, signal?: AbortSignal): Promise<unknown> {
+    send(sessionId: string, method: DriverMethod, params: Record<string, unknown> = {}, signal?: AbortSignal, context?: DriverRequest['context']): Promise<unknown> {
         return new Promise((resolve, reject) => {
             if (this.closed) throw new Error('DRIVER_STOPPED');
             if (signal?.aborted) throw new Error('CANCELLED');
             // External client IDs can be reused across connections and after cancellation.
             const requestId = randomUUID();
-            const message: DriverRequest = { protocolVersion: DRIVER_PROTOCOL_VERSION, sessionId, requestId, method, params };
+            const message: DriverRequest = { protocolVersion: DRIVER_PROTOCOL_VERSION, sessionId, requestId, method, params, ...(context && { context }) };
             checkSize(message);
             const timer = setTimeout(() => this.end('DRIVER_TIMEOUT'), method === 'close' ? 3000 : 25000);
             const finish = (error?: string, result?: unknown) => {

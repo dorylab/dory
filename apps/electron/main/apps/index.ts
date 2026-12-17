@@ -5,6 +5,7 @@ import { storageProfiles } from '@dory/app-host/storage';
 import { DesktopAppStore, profileKey } from '@dory/database/desktop-apps';
 import {
     appId,
+    authorizeCall,
     canOpenSessionView,
     resultFileSchema,
     checkedRemote,
@@ -33,6 +34,7 @@ import type { Trust } from './manager/catalog.js';
 import { DriverRuntime } from './runtime/index.js';
 import { lanceInput, readLance, studioId } from '@dory/app-host/lance-agent';
 import { errorCode } from '@dory/app-host/runtime/wire';
+import { CollectionBrowser } from './collection-browser.js';
 import { DevelopmentHost, type Grant } from './development.js';
 import { AppResources } from './protocol.js';
 
@@ -118,6 +120,7 @@ export function registerApps(host: Host) {
     const development = new DevelopmentHost(resources, event => host.window()?.webContents.send('apps:dev-event', event));
     const managers = new Map<string, Promise<AppManager>>();
     const sessions = new Map<string, Binding>();
+    const browser = new CollectionBrowser();
     const selections = new Map<string, Selection>();
     let activeKey = '';
     let generation = 0;
@@ -126,6 +129,7 @@ export function registerApps(host: Host) {
         const target = sessions.get(id);
         if (!target) return;
         sessions.delete(id);
+        browser.revoke(id);
         for (const controller of target.controllers.values()) controller.abort();
         target.release();
         if (reason) notify({ type: 'closed', sessionId: id, reason });
@@ -542,7 +546,39 @@ export function registerApps(host: Host) {
                 }
             },
             call: async (id, request, call) => {
-                active(id);
+                const current = active(id);
+                if (
+                    current.manifest.id === 'local.opencli-studio' &&
+                    current.connection.driverId === 'local-opencli-studio' &&
+                    call.method === 'invoke' &&
+                    (call.params.method === 'collectWithBrowser' || call.params.method === 'browserSession')
+                ) {
+                    const binding = sessions.get(id)!;
+                    const authorized = authorizeCall(current, call);
+                    if (
+                        authorized.method !== 'invoke' ||
+                        !current.capabilities.includes('data.scan') ||
+                        !current.manifest.workspace.views.some(view => 'path' in view && view.id === binding.page) ||
+                        !request ||
+                        binding.controllers.has(request)
+                    )
+                        throw Error('FORBIDDEN');
+                    const control = new AbortController();
+                    binding.controllers.set(request, control);
+                    try {
+                        const identity = { userId: user.userId, organizationId: user.organizationId, appId: current.manifest.id, connectionId: current.connection.id };
+                        const result = await browser.run(identity, id, authorized.params.method, authorized.params.args, control.signal, context => {
+                            check();
+                            active(id);
+                            return drivers.call(id, request, authorized, context);
+                        });
+                        check();
+                        active(id);
+                        return result;
+                    } finally {
+                        binding.controllers.delete(request);
+                    }
+                }
                 const result = await drivers.call(id, request, call);
                 check();
                 active(id);
