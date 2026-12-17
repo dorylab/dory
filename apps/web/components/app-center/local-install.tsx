@@ -254,6 +254,7 @@ export function LocalInstall({ apps, appId }: { apps: AppSnapshot; appId?: strin
                     {!changingTrust && !install.isSuccess && !install.isPending && candidate && (
                         <>
                             <Review candidate={candidate} previous={previous} />
+                            {candidate?.manifest.apiVersion === 2 && <p className="text-sm">{t('remoteWarning')}</p>}
                             {checkTrust ? <p className="text-sm">{t('nativeTrustRequired')}</p> : native && <NativeApproval checked={approved} onChange={setApproved} />}
                         </>
                     )}

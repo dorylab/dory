@@ -124,6 +124,8 @@ if (process.isMainFrame) {
         approveImport: (...args) => request('approveImport', ...args),
         cancelImport: (...args) => request('cancelImport', ...args),
         setNativeTrust: (...args) => request('setNativeTrust', ...args),
+        saveResultFile: (...args) => request('saveResultFile', ...args),
+        revealResultFile: (...args) => request('revealResultFile', ...args),
         chooseDirectory: () => request('chooseDirectory'),
         testConnection: (...args) => request('testConnection', ...args),
         saveConnection: input => request('saveConnection', input),

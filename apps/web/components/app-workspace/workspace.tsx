@@ -3,6 +3,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useStore } from 'jotai';
 import {
+    resultSetSchema,
+    type ResultSet,
     aiAuthorizeSchema,
     getAvailableBuiltinViews,
     backendContext,
@@ -29,6 +31,7 @@ import { readAppTheme, syncAppTheme } from '@/lib/apps/theme';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { initialWorkspaceTarget, restoreViewState, viewTarget, workspaceTable } from '@/lib/apps/workspace';
 
+import { SaveResultsDialog } from './save-results-dialog';
 import { AppFailure, PluginSessionBoundary } from './session';
 
 type Params = { organization: string; connectionId: string; viewId: string };
@@ -69,6 +72,9 @@ function PluginFrame({ session, organization, viewId }: Params & { session: AppS
     const aiClient = dev?.events ?? apps;
     const [prompt, setPrompt] = useState<AiPrompt | null>(null);
     const router = useRouter();
+    const canSaveResults = !devId && !server && !!apps?.saveResultFile && session.manifest.type === 'datasource' && session.capabilities.includes('data.scan');
+    const [results, setResults] = useState<{ sid: string; data: ResultSet } | null>(null);
+    const saving = useRef<string | null>(null);
     const [ready, setReady] = useState(false);
     const [failed, setFailed] = useState(false);
     const [attempt, setAttempt] = useState(0);
@@ -215,6 +221,7 @@ function PluginFrame({ session, organization, viewId }: Params & { session: AppS
                                 );
                             }
                             result = {
+                                canSaveResults,
                                 backend: available,
                                 appId: session.manifest.id,
                                 appType: session.manifest.type,
@@ -290,6 +297,12 @@ function PluginFrame({ session, organization, viewId }: Params & { session: AppS
                                 );
                                 result = await response;
                             }
+                        } else if (method === 'saveResults') {
+                            if (!canSaveResults) throw new Error('FORBIDDEN');
+                            if (saving.current === sid) throw new Error('APP_BUSY');
+                            const data = resultSetSchema.parse(params);
+                            saving.current = sid;
+                            setResults({ sid, data });
                         } else if (method === 'openView') {
                             const dest = openView.parse(params);
                             const target = viewTarget(organization, session, dest.view, dest.params?.table ?? currentTable.current ?? undefined, devId, dest.params?.version);
@@ -369,7 +382,7 @@ function PluginFrame({ session, organization, viewId }: Params & { session: AppS
             off();
             release();
         };
-    }, [session, attempt, locale, organization, viewId, router, failed, transport, server, devId, record, apps, aiClient, replayId, store]);
+    }, [session, attempt, locale, organization, viewId, router, failed, transport, server, devId, record, apps, aiClient, replayId, store, canSaveResults]);
     if (failed)
         return (
             <AppFailure
@@ -383,6 +396,18 @@ function PluginFrame({ session, organization, viewId }: Params & { session: AppS
         );
     return (
         <div className="relative h-full min-h-0 flex-1 overflow-hidden">
+            {canSaveResults && apps && results?.sid === session.sessionId && (
+                <SaveResultsDialog
+                    result={results.data}
+                    apps={apps}
+                    organization={organization}
+                    sessionId={session.sessionId}
+                    onClose={() => {
+                        saving.current = null;
+                        setResults(null);
+                    }}
+                />
+            )}
             <iframe
                 ref={frame}
                 title={session.manifest.name}

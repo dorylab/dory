@@ -385,6 +385,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                         ))}
                     </div>
                 )}
+                {details?.apiVersion === 2 && <p className="text-sm text-muted-foreground">{t('remoteWarning')}</p>}
                 {native && (
                     <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
                         <ShieldAlert aria-hidden className="mt-0.5 size-4 shrink-0" />

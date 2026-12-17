@@ -26,6 +26,8 @@ import { useQueryStates } from 'nuqs';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 
+import type { ResultSet } from '@getdory/app-protocol';
+import { resultSourceFile, resultSourceName } from '@/lib/apps/result-import';
 import { cn } from '@dory/web-utils';
 import type { ConnectionType } from '@dory/shared/types/connections';
 import { useConnections } from '@/app/(app)/[organization]/connections/hooks/use-connections';
@@ -663,6 +665,7 @@ export function ImportWizard({ runId, maxFileBytes, mode = 'page', fixedTarget, 
                         ) : null}
                         {step === 'options' ? (
                             <OptionsStep
+                                appendOnly={!!run && run.sourceName === resultSourceName(run.id)}
                                 t={t}
                                 stepNumber={getStepNumber('options')}
                                 target={target}
@@ -1662,6 +1665,7 @@ function CleanDataStep({
 }
 
 function OptionsStep({
+    appendOnly,
     t,
     stepNumber,
     target,
@@ -1680,6 +1684,7 @@ function OptionsStep({
     t: WizardTranslator;
     stepNumber: number;
     target: Target;
+    appendOnly: boolean;
     writeMode: 'append' | 'replace';
     onWriteMode: (mode: 'append' | 'replace') => void;
     batchSize: number;
@@ -1704,8 +1709,8 @@ function OptionsStep({
                 }
             />
             {target.mode === 'existing' ? (
-                <div className="grid gap-3 sm:grid-cols-2">
-                    {(['append', 'replace'] as const).map(mode => (
+                <div className={cn('grid gap-3', !appendOnly && 'sm:grid-cols-2')}>
+                    {(appendOnly ? (['append'] as const) : (['append', 'replace'] as const)).map(mode => (
                         <button
                             key={mode}
                             type="button"
@@ -1728,7 +1733,7 @@ function OptionsStep({
                     <AlertDescription>{t('Options.CreateModeDescription')}</AlertDescription>
                 </Alert>
             )}
-            {replaceCapability?.supported === false ? (
+            {!appendOnly && replaceCapability?.supported === false ? (
                 <Alert className="mt-5">
                     <XCircle />
                     <AlertTitle>{t('Options.ReplaceUnavailable')}</AlertTitle>
@@ -2021,6 +2026,13 @@ function importPath(organization: string, connectionId: string) {
 
 function importNewPath(organization: string, connectionId: string) {
     return `${importPath(organization, connectionId)}/new`;
+}
+
+export async function prepareResultImport(organization: string, connectionId: string, result: ResultSet) {
+    const run = await api<ImportRun>('/api/import-runs', { method: 'POST', headers: connectionHeaders(connectionId) });
+    await uploadFile(run.id, resultSourceFile(run.id, result), () => {});
+    await api<ImportRun>(`/api/import-runs/${encodeURIComponent(run.id)}/analyze`, { method: 'POST', body: '{}' });
+    return importRunPath(organization, connectionId, run.id);
 }
 
 function importRunPath(organization: string, connectionId: string, runId: string) {

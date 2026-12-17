@@ -1,11 +1,13 @@
 import { getExternalRequestOrigin } from '../request-origin';
 import { z } from 'zod';
-import { appId, callSchema, viewStateSchema } from '@getdory/app-protocol';
+import { remoteValues, appId, callSchema, viewStateSchema } from '@getdory/app-protocol';
 import { sourceEnvironments } from '@dory/shared/types/source-scope';
 
 const token = z.string().min(1).max(160);
 const id = token.startsWith('app_');
 const handle = z.string().regex(/^[a-f0-9]{64}$/);
+const remoteHandle = z.string().regex(/^remote:[a-f0-9-]{36}$/);
+const resource = z.union([handle, remoteHandle]);
 const name = z.string().trim().min(1).max(120);
 const sessionId = token;
 const requestId = token;
@@ -29,10 +31,10 @@ export const requests = {
         z.strictObject({ action: z.literal('setNativeTrust'), enabled: z.boolean() }),
     ]),
     connections: z.discriminatedUnion('action', [
-        z.strictObject({ action: z.literal('testConnection'), appId, handle }),
+        z.strictObject({ action: z.literal('testConnection'), appId, handle: resource }),
         z.strictObject({
             action: z.literal('saveConnection'),
-            input: z.strictObject({ appId, name, handle, id: id.optional(), environment: z.enum(sourceEnvironments).nullable().optional() }),
+            input: z.strictObject({ appId, name, handle: resource, id: id.optional(), environment: z.enum(sourceEnvironments).nullable().optional() }),
         }),
         z.strictObject({ action: z.literal('removeConnection'), id }),
         z.strictObject({ action: z.literal('preview'), organizationId }),
@@ -55,6 +57,16 @@ export const requests = {
     directories: z.discriminatedUnion('action', [
         z.strictObject({ action: z.literal('list'), appId }),
         z.strictObject({ action: z.literal('admin') }),
+        z.strictObject({ action: z.literal('testRemote'), appId, remote: remoteValues }),
+        z.strictObject({
+            action: z.literal('assignRemote'),
+            appId,
+            organizationId: organizationId.nullable(),
+            label: name,
+            version: z.int().nonnegative(),
+            handle: remoteHandle.optional(),
+            remote: remoteValues.optional(),
+        }),
         z.strictObject({ action: z.literal('assign'), handle, label: name.regex(/^[^/\\]+$/), appId, organizationId: organizationId.nullable(), version: z.int().nonnegative() }),
     ]),
 };

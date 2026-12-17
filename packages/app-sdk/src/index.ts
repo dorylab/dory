@@ -1,6 +1,7 @@
 import type {
     APP_API_VERSION,
     AiAuthorization,
+    ResultSet,
     BackendAvailability,
     AppType,
     AppCapability,
@@ -23,6 +24,7 @@ export type {
     AiRerank,
     RetrievalModel,
     AiPermission,
+    ResultSet,
     AppType,
     AppCapability,
     AppQuery,
@@ -43,7 +45,7 @@ import { createThemeBinding, parseThemeTokens, type Theme, type ThemeTokens } fr
 export { THEME_TOKEN_NAMES, parseThemeTokens, type Theme, type ThemeTokens } from './theme.js';
 
 // Keep the browser bundle free of protocol validators and pin its supported wire version.
-const apiVersion: typeof APP_API_VERSION = 1;
+type ConnectOptions = RequestOptions & { apiVersion?: typeof APP_API_VERSION | 2 };
 
 type ThemeListener = (theme: Theme, themeTokens?: ThemeTokens) => void;
 export type ViewState = Record<string, unknown>;
@@ -64,6 +66,7 @@ export interface AppContext {
     capabilities: AppCapability[];
     methods: string[];
     backend?: BackendAvailability;
+    canSaveResults?: boolean;
 }
 export interface Column {
     name: string;
@@ -131,6 +134,8 @@ export interface DoryApp<C extends AppContract = AppContract> {
         invoke<T = unknown>(method: string, args: Record<string, unknown>, options?: RequestOptions): Promise<T>;
     };
     workspace: {
+        /** Open the host's save dialog. Resolves on handoff, without exposing the chosen destination. */
+        saveResults(input: ResultSet, options?: RequestOptions): Promise<void>;
         openView(input: ViewRequest, options?: RequestOptions): Promise<void>;
         openSqlConsole(input: AppQuery, options?: RequestOptions): Promise<void>;
     };
@@ -151,6 +156,7 @@ type Method =
     | 'scan'
     | 'invoke'
     | 'openView'
+    | 'saveResults'
     | 'saveViewState';
 
 function isDesktopOrigin(origin: string) {
@@ -162,7 +168,7 @@ function timeoutError() {
     return new DOMException('The Dory host did not respond in time.', 'TimeoutError');
 }
 
-function connect({ signal, timeoutMs = 10000 }: RequestOptions): Promise<MessagePort> {
+function connect({ signal, timeoutMs = 10000, apiVersion = 1 }: ConnectOptions): Promise<MessagePort> {
     return new Promise((resolve, reject) => {
         if (typeof window === 'undefined' || window.parent === window) throw new Error('Dory apps must run inside a workspace frame.');
         signal?.throwIfAborted();
@@ -210,7 +216,7 @@ function connect({ signal, timeoutMs = 10000 }: RequestOptions): Promise<Message
     });
 }
 
-export async function createDoryApp<C extends AppContract = AppContract>(options: RequestOptions = {}): Promise<DoryApp<C>> {
+export async function createDoryApp<C extends AppContract = AppContract>(options: ConnectOptions = {}): Promise<DoryApp<C>> {
     const port = await connect(options);
     const pending = new Map<string, (reply: Reply) => void>();
     const listeners = new Set<ThemeListener>();
@@ -350,6 +356,7 @@ export async function createDoryApp<C extends AppContract = AppContract>(options
             invoke: (method, args, options) => request('invoke', { method, args }, options),
         },
         workspace: {
+            saveResults: (input, options) => request('saveResults', input, options),
             openView: (input, options) => request('openView', input, options),
             openSqlConsole: (input, options) => request('openSqlConsole', input, options),
         },

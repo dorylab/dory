@@ -162,3 +162,15 @@ test('removal drops only its own configuration and never deletes shared user dat
     assert.deepEqual(read(), { connections: [], directories: {} });
     assert.equal(readFileSync(path.join(directory, 'notes.db'), 'utf8'), 'original contents');
 });
+
+test('sealed remote credentials stay out of connections and are deleted with the profile entry', t => {
+    const { store, open, read } = fixture(t);
+    const sealed = 'opaque-ciphertext';
+    const connection = store.save(app, { sealed });
+    assert.deepEqual(open().resolve(connection.id), { connection, sealed });
+    assert.ok(!JSON.stringify(store.list()).includes(sealed));
+    assert.deepEqual(read().directories, {});
+    assert.throws(() => store.save(app, { sealed: '' }, connection.id), /INVALID_DIRECTORY/);
+    store.remove(connection.id);
+    assert.deepEqual(read().remotes, {});
+});

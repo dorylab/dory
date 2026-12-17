@@ -20,12 +20,12 @@ import { DataDirectories } from './directories';
 import { AppCard } from './app-card';
 import { LocalInstall } from './local-install';
 
-type Filter = 'all' | 'installed' | 'directories' | 'development';
+type Filter = 'all' | 'installed' | 'remote' | 'directories' | 'development';
 type Selection = { selected: string | null; select: (id: string | null) => void; onPick?: (appId: string) => void };
 type Request = { id: string; action: AppAction; nativeApproved?: boolean };
 
 export function AppCenter() {
-    const [filter, setFilter] = useQueryState('tab', parseAsStringLiteral(['all', 'installed', 'directories', 'development'] as const).withDefault('all'));
+    const [filter, setFilter] = useQueryState('tab', parseAsStringLiteral(['all', 'installed', 'remote', 'directories', 'development'] as const).withDefault('all'));
     const [selected, setSelected] = useQueryState('app', parseAsString);
     return <Catalog filter={filter} setFilter={setFilter} selected={selected} select={id => void setSelected(id, { history: id ? 'push' : 'replace' })} />;
 }
@@ -48,7 +48,7 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
     const devTab = useAppsEnabled() && !onPick;
     const development = devTab && filter === 'development' && !selected;
     const adminTab = Boolean(!onPick && apps.data?.capabilities?.canManageDirectories);
-    const directories = filter === 'directories' && adminTab && !selected;
+    const directories = (filter === 'directories' || filter === 'remote') && adminTab && !selected;
     const [pickAfterInstall, setPickAfterInstall] = useState<string>();
     useEffect(() => {
         if (
@@ -177,13 +177,16 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
                         )}
                         <div className="flex flex-wrap items-center justify-between gap-3">
                             <Tabs
-                                value={(filter === 'directories' && !adminTab) || (filter === 'development' && !devTab) ? 'all' : filter}
-                                onValueChange={value => setFilter(value === 'development' || value === 'directories' || value === 'installed' ? value : 'all')}
+                                value={((filter === 'directories' || filter === 'remote') && !adminTab) || (filter === 'development' && !devTab) ? 'all' : filter}
+                                onValueChange={value =>
+                                    setFilter(value === 'development' || value === 'remote' || value === 'directories' || value === 'installed' ? value : 'all')
+                                }
                             >
                                 <TabsList>
                                     <TabsTrigger value="all">{t('all')}</TabsTrigger>
                                     <TabsTrigger value="installed">{t('installed')}</TabsTrigger>
                                     {devTab && <TabsTrigger value="development">{devLabels('development')}</TabsTrigger>}
+                                    {adminTab && <TabsTrigger value="remote">{t('remoteSources')}</TabsTrigger>}
                                     {adminTab && <TabsTrigger value="directories">{t('directories')}</TabsTrigger>}
                                 </TabsList>
                             </Tabs>
@@ -215,7 +218,7 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
                         <DevelopmentProjects />
                     </>
                 ) : directories && snapshot && access.data ? (
-                    <DataDirectories installed={snapshot.installed} userId={access.data.userId} />
+                    <DataDirectories key={filter} remote={filter === 'remote'} installed={snapshot.installed} userId={access.data.userId} />
                 ) : selected && detail ? (
                     renderApp(detail)
                 ) : !selected && items.length > 0 ? (

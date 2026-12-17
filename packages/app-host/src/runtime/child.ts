@@ -9,6 +9,9 @@ import {
     commonFeatures,
     featureSet,
     type AppDriver,
+    type DriverConfig,
+    type RemoteConfig,
+    remoteValues,
     type DriverConnection,
     type DriverRequest,
     type DriverResponse,
@@ -19,7 +22,7 @@ import { checkedCall, checkSize, errorCode } from './wire.js';
 
 const sessions = new Map<string, { connection: DriverConnection; features: Features }>();
 const active = new Map<string, { sessionId: string; controller: AbortController }>();
-let driver: AppDriver;
+let driver: AppDriver<RemoteConfig | DriverConfig>;
 let supported: Features;
 
 function parseFeatures(input: unknown) {
@@ -41,16 +44,24 @@ async function hello(declared: unknown) {
     return supported;
 }
 
+async function connectionConfig(params: Record<string, unknown>) {
+    if ('remote' in params) {
+        if ('directory' in params || 'storage' in params) throw Error('INVALID_DIRECTORY');
+        return { remote: remoteValues.parse(params.remote) };
+    }
+    if (params.storage !== undefined) {
+        if (params.directory !== '' || !supported.methods.includes('objectStorage')) throw Error('INVALID_DIRECTORY');
+        return { directory: '', storage: objectStorage.parse(params.storage) };
+    }
+    const { directory } = params;
+    if (typeof directory !== 'string' || !isAbsolute(directory) || !(await stat(directory)).isDirectory()) throw new Error('INVALID_DIRECTORY');
+    await access(directory, constants.R_OK | constants.X_OK);
+    return { directory };
+}
 async function dispatch({ sessionId, method, params }: DriverRequest, signal: AbortSignal) {
     if (method === 'hello') return hello(params);
     if (method === 'open' || method === 'test') {
-        const { directory } = params;
-        if (typeof directory !== 'string') throw new Error('INVALID_DIRECTORY');
-        const config = params.storage === undefined ? { directory } : { directory, storage: objectStorage.parse(params.storage) };
-        if (!config.storage) {
-            if (!isAbsolute(directory) || !(await stat(directory)).isDirectory()) throw new Error('INVALID_DIRECTORY');
-            await access(directory, constants.R_OK | constants.X_OK);
-        } else if (directory !== '' || !supported.methods.includes('objectStorage')) throw new Error('INVALID_DIRECTORY');
+        const config = await connectionConfig(params);
         signal.throwIfAborted();
         if (method === 'test') {
             await driver.test(config, signal);
@@ -139,7 +150,7 @@ export async function receive(request: DriverRequest, send: (reply: DriverRespon
         checkSize(response);
         send(response);
     } catch (error) {
-        const fallback = method === 'test' || method === 'open' ? 'INVALID_DIRECTORY' : 'DRIVER_ERROR';
+        const fallback = !('remote' in request.params) && (method === 'test' || method === 'open') ? 'INVALID_DIRECTORY' : 'DRIVER_ERROR';
         send({ ...envelope, error: controller.signal.aborted ? 'CANCELLED' : errorCode(error, fallback) });
     } finally {
         active.delete(requestId);
