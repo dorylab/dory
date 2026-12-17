@@ -1,5 +1,7 @@
 // Usage: node --import tsx scripts/acceptance/discover-desktop.mjs /path/to/discover apps/electron/dist/mac-arm64/Dory.app rc-v2 /path/to/lancedb-studio
 // Both apps load from a single signed catalog. Only HTTPS transport and directory selection are fixtures.
+// For a real upgrade append the previous and next signed asset directories. Use --baseline instead of rc-v2 for the previous release alone.
+// --development accepts just the previous directory and signs the staged candidate with a temporary key.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
@@ -17,9 +19,14 @@ const build = process.argv[4];
 const studio = await realpath(process.argv[5]);
 const fixture = await realpath(path.join(studio, 'fixtures/data'));
 const dev = process.argv[3] === '--development';
+const [previous, release] = process.argv.slice(6);
+const baselineOnly = build === '--baseline';
+assert(!baselineOnly || previous, 'Pass the signed baseline assets');
+assert(!previous || baselineOnly || dev || release, 'A packaged release requires both signed catalogs');
 const keys = dev ? generateKeyPairSync('ed25519') : undefined;
-const signingKey = keys?.privateKey ?? (await readFile('.tmp/p0-ed25519.pem'));
+const signingKey = keys?.privateKey ?? (previous ? undefined : await readFile('.tmp/p0-ed25519.pem'));
 const studioId = 'dory.lancedb-studio';
+const logId = 'dory.discover';
 const bundle = dev ? path.resolve('apps/electron/dist-electron') : await realpath(process.argv[3]);
 assert(!bundle.includes('/Applications/'));
 const fingerprint = async () =>
@@ -38,6 +45,51 @@ if (!dev) {
     assert.match(signature.stderr, /^Authority=Developer ID Application:/m);
     assert.match(signature.stderr, /flags=.*\(runtime\)/);
 }
+
+// Keep the original catalog bytes and signatures intact. A packaged host must
+// authenticate both releases using its own embedded public key.
+async function published(root) {
+    const indexes = {};
+    for (const name of ['catalog.json', 'catalog-media.json']) {
+        indexes[name] = await readFile(path.join(root, name), 'utf8');
+        indexes[name + '.sig'] = dev ? sign(null, Buffer.from(indexes[name]), signingKey).toString('base64') : await readFile(path.join(root, name + '.sig'), 'utf8');
+    }
+    const catalog = JSON.parse(indexes['catalog.json']);
+    const media = JSON.parse(indexes['catalog-media.json']);
+    assert.equal(catalog.revision, media.revision);
+    const files = {};
+    const desktop = app => app.platform === 'darwin' && app.arch === 'arm64';
+    const assets = catalog.apps.filter(desktop);
+    const entry = assets.find(item => item.id === logId);
+    assert.ok(entry);
+    for (const item of assets) {
+        const images = media.apps.find(row => row.id === item.id && row.sha256 === item.sha256);
+        for (const url of [item.url, item.screenshot, ...(images?.screenshots ?? [])].filter(Boolean)) {
+            files[url] = path.resolve(root, path.basename(new URL(url).pathname));
+        }
+    }
+    assert.equal(
+        createHash('sha256')
+            .update(await readFile(files[entry.url]))
+            .digest('hex'),
+        entry.sha256,
+    );
+    return { entry, files, indexes, revision: catalog.revision, studio: assets.find(item => item.id === studioId) };
+}
+
+const logs = previous ? await published(previous) : await candidate(discover, logId, path.join(discover, 'dist', build), 'arm64', 'darwin');
+const gallery = previous
+    ? { entry: logs.studio, project: studio, file: logs.files[logs.studio.url], screenshot: logs.files[logs.studio.screenshot] }
+    : await candidate(studio, studioId, path.join(studio, 'dist', build, 'darwin-arm64'), 'arm64', 'darwin');
+const upgrade = previous && !baselineOnly ? await candidate(discover, logId, path.join(discover, 'dist', build), 'arm64', 'darwin') : undefined;
+const signedUpgrade = release && (await published(release));
+if (signedUpgrade) {
+    assert.equal(signedUpgrade.entry.sha256, upgrade.entry.sha256);
+    assert.ok(signedUpgrade.revision > logs.revision);
+    assert.deepEqual(signedUpgrade.studio, gallery.entry);
+    // Unchanged Studio assets remain on the original release.
+    for (const url of Object.keys(signedUpgrade.files)) if (logs.files[url]) signedUpgrade.files[url] = logs.files[url];
+}
 const id = 'com.dory.test.discover.' + randomUUID(),
     scheme = 'dory-discover-' + randomUUID();
 const directory = path.resolve('.tmp', id);
@@ -55,9 +107,11 @@ const before = createHash('sha256')
     .update(await readFile(filename))
     .digest('hex');
 let app, page, profile, web;
-const logs = await candidate(discover, 'dory.discover', path.join(discover, 'dist', build), 'arm64', 'darwin');
-const gallery = await candidate(studio, studioId, path.join(studio, 'dist', build, 'darwin-arm64'), 'arm64', 'darwin');
 async function serve(first, second, revision) {
+    if (first.indexes) {
+        await routeCatalog(first.indexes, first.files);
+        return first.entry.version;
+    }
     const apps = [first.entry, second.entry];
     const files = {},
         media = [];
@@ -76,6 +130,10 @@ async function serve(first, second, revision) {
         indexes[name] = body;
         indexes[name + '.sig'] = sign(null, Buffer.from(body), signingKey).toString('base64');
     }
+    await routeCatalog(indexes, files);
+    return first.entry.version;
+}
+async function routeCatalog(indexes, files) {
     await app.evaluate(
         ({ protocol, dialog }, { indexes, files, fixture }) => {
             if (protocol.isProtocolHandled('https')) protocol.unhandle('https');
@@ -90,9 +148,8 @@ async function serve(first, second, revision) {
         },
         { indexes, files, fixture },
     );
-    return first.entry.version;
 }
-try {
+async function exercise() {
     if (dev) {
         await cp(bundle, path.join(directory, 'dist-electron'), { recursive: true });
         await cp('apps/electron/package.json', path.join(directory, 'package.json'));
@@ -118,14 +175,27 @@ try {
     profile = await app.evaluate(({ app }) => app.getPath('userData'));
     assert.equal(path.basename(profile), id);
     assert.equal(await app.evaluate(({ app }) => app.isPackaged), !dev);
+    const hostVersion = dev ? JSON.parse(await readFile('apps/electron/package.json', 'utf8')).version : await app.evaluate(({ app }) => app.getVersion());
+    console.log('Isolated Desktop host', hostVersion, dev ? 'development' : 'signed');
+    await app.evaluate(({ app, BrowserWindow }) => {
+        function hide(window) {
+            window.webContents.setBackgroundThrottling(false);
+            window.on('show', () => window.hide());
+            window.hide();
+        }
+        app.setActivationPolicy('prohibited');
+        app.on('browser-window-created', (_event, window) => hide(window));
+        BrowserWindow.getAllWindows().forEach(hide);
+    });
     page = await app.firstWindow({ timeout: 60000 });
     page.setDefaultTimeout(25000);
     page.on('pageerror', error => console.warn(error.message.slice(0, 160)));
     await page.waitForURL(url => url.hostname === '127.0.0.1', { timeout: 90000 });
     await page.addLocatorHandler(page.getByTestId('release-album'), () => page.keyboard.press('Escape'));
     const initial = await serve(logs, gallery, 1);
-    await page.getByTestId('guest-sign-in').click({ timeout: 60000 });
-    await page.waitForURL(/\/[^/]+\/(connections|work)$/, { timeout: 60000 });
+    const signIn = page.getByTestId('start-local-workspace').or(page.getByTestId('guest-sign-in')).first();
+    await signIn.click({ timeout: 60000 });
+    await page.waitForURL(/\/[^/]+\/(connections|work)$/, { timeout: dev ? 150000 : 60000 });
     const org = new URL(page.url()).pathname.split('/')[1];
     const root = new URL('/' + org + '/', page.url());
     const connectionId = await page.evaluate(
@@ -190,21 +260,25 @@ try {
     await page.goto(new URL(studioConnection.id + '/apps/datasets', root).href);
     await expect(page.frameLocator('iframe[title="LanceDB Studio"]').getByRole('button', { name: 'products', exact: true })).toBeVisible({ timeout: 30000 });
     await expect(link).toHaveCount(0);
-    console.log('Installed and opened Studio alongside Discover from one signed catalog');
+    console.log('Installed and opened Studio alongside', logs.entry.name, 'from one signed catalog');
     await store();
-    await expect(card.getByRole('img', { name: 'Installed', exact: true })).toBeVisible();
-    await expect(card).not.toContainText('Connection App');
-    await expect(card.getByRole('button', { name: 'Open', exact: true })).toHaveCount(0);
+    if (hostVersion === '0.40.0') {
+        await expect(card.getByRole('button', { name: 'Open', exact: true })).toBeVisible();
+    } else {
+        await expect(card.getByRole('img', { name: 'Installed', exact: true })).toBeVisible();
+        await expect(card).not.toContainText('Connection App');
+        await expect(card.getByRole('button', { name: 'Open', exact: true })).toHaveCount(0);
+    }
     await card.getByTestId('app-details-dory.discover').click();
     await page.getByTestId('app-detail').getByRole('button', { name: 'Open', exact: true }).click();
-    const selector = page.getByRole('dialog', { name: 'Open Discover' });
+    const selector = page.getByRole('dialog', { name: 'Open ' + logs.entry.name });
     await selector.getByRole('combobox', { name: 'Connection' }).click();
     await expect(page.getByRole('option', { name: /Gallery/ })).toHaveCount(0);
     await page.getByRole('option', { name: /OTel/ }).click();
     await selector.getByRole('button', { name: 'Open', exact: true }).click();
     await page.waitForURL(url.href);
     await expect(link.first()).toBeVisible();
-    const frame = page.frameLocator('iframe[title="Discover"]');
+    const frame = page.frameLocator('iframe[title="' + logs.entry.name + '"]');
     const button = (name, scope = frame) => scope.getByRole('button', { name, exact: true });
     const select = async (name, value) => {
         await frame.getByRole('combobox', { name }).click();
@@ -258,6 +332,103 @@ try {
     await expect(search).toHaveValue('timeout', { timeout: 15000 });
     await expect(frame.locator('.chip').first()).toContainText('["http.route"]');
     console.log('Inspected surrounding logs and trace, restored filters after SQL handoff');
+    if (previous) {
+        await button('Newest first').click();
+        await button('Add column', frame.locator('.field').filter({ has: frame.getByText('message', { exact: true }) })).click();
+        const open = () => page.evaluate(id => window.doryApps.openExtension(id, 'dory.discover', 'discover'), connectionId);
+        const call = (sessionId, method, params = {}) =>
+            page.evaluate(({ sessionId, method, params }) => window.doryApps.connectionCall(sessionId, crypto.randomUUID(), { method, params }), { sessionId, method, params });
+        const current = await open();
+        const [view] = await call(current.sessionId, 'listViews');
+        assert.equal(view.name, 'Gateway');
+        const state = session => call(session.sessionId, 'getViewState', { viewId: view.id });
+        await expect.poll(async () => (await state(current)).columns).toEqual([['message']]);
+        const saved = await state(current);
+        assert.equal(saved.order, 'asc');
+        assert.equal(saved.keyword, 'timeout');
+        assert.deepEqual(saved.filters, [{ field: ['attributes', 'http.route'], op: 'eq', value: '/api/orders' }]);
+        const verify = async (session, entry) => {
+            assert.equal(session.manifest.name, entry.name);
+            assert.equal(session.manifest.version, entry.version);
+            assert.equal(session.manifest.workspace.defaultView, 'discover');
+            assert.deepEqual(session.capabilities.toSorted(), logs.entry.permissions.toSorted());
+            assert.deepEqual(session.methods, []);
+            assert.deepEqual(await call(session.sessionId, 'listViews'), [view]);
+            assert.equal((await call(session.sessionId, 'getViewState')).lastViewId, view.id);
+            await assert.rejects(call(session.sessionId, 'query', { viewId: randomUUID(), from: 0, to: 100 }), /CONFLICT/);
+            const restored = await state(session);
+            for (const key of ['keyword', 'filters', 'columns', 'range', 'order', 'widths', 'version']) assert.deepEqual(restored[key], saved[key]);
+            await expect(link.first()).toHaveText(entry.name, { timeout: 30000 });
+            const content = page.frameLocator('iframe[title="' + entry.name + '"]');
+            await expect(content.getByPlaceholder('Search log messages…')).toHaveValue(saved.keyword, { timeout: 30000 });
+            assert(await content.locator('body').evaluate(() => !window.doryApps && !window.doryAppDev && !window.electron));
+            await expect(content.locator('.chip').first()).toContainText('["http.route"]');
+            await expect(content.locator('.histogram strong').first()).toHaveText('1,000 events', { timeout: 30000 });
+            await expect(content.locator('.records-table tbody tr')).toHaveCount(100, { timeout: 30000 });
+            await expect(content.locator('.records-table th')).toContainText('message');
+            await expect(content.locator('.records-table mark').first()).toHaveText('timeout');
+            await expect(button('Oldest first', content)).toBeVisible();
+            return content;
+        };
+        await verify(current, logs.entry);
+        console.log('Verified baseline', logs.entry.name, initial, 'including permissions, selected column, sort order and literal dotted key');
+        if (baselineOnly) return;
+
+        assert.equal(upgrade.entry.name, 'log-viewer');
+        assert.deepEqual(upgrade.entry.permissions.toSorted(), logs.entry.permissions.toSorted());
+        assert.deepEqual(upgrade.entry.target, logs.entry.target);
+        const change = async (entry, action) => {
+            await store();
+            // A page navigation also ends sessions. Open this one on the
+            // management page so only the update or rollback can revoke it.
+            const old = await open();
+            assert.equal((await call(old.sessionId, 'listViews'))[0].id, view.id);
+            if (action === 'Update') {
+                await button('Update · v' + entry.version, card).click();
+            } else {
+                await button('More actions', card).click();
+                await page.getByRole('menuitem', { name: action + ' · v' + entry.version }).click();
+            }
+            await button(action, page.getByRole('alertdialog')).click();
+            await expect.poll(() => status(), { timeout: 40000 }).toBe(entry.version);
+            await expect(card.getByTestId('app-details-dory.discover')).toHaveText(entry.name);
+            await assert.rejects(call(old.sessionId, 'listViews'), /SESSION_CLOSED/);
+            assert.equal(await status(studioId), gallery.entry.version);
+            await page.goto(url.href);
+            const session = await open();
+            const content = await verify(session, entry);
+            console.log(action, entry.name, entry.version, 'preserved view and private state and revoked the old session');
+            return { session, content };
+        };
+        await serve(signedUpgrade ?? upgrade, gallery, logs.revision + 1);
+        await page.evaluate(() => window.doryApps.catalog());
+        const media = await page.evaluate(async id => (await window.doryApps.catalogMedia()).find(item => item.id === id), logId);
+        assert.equal(media?.sha256, upgrade.entry.sha256);
+        assert.ok(media.screenshots.length > 0);
+        const { session, content } = await change(upgrade.entry, 'Update');
+        const query = content.getByPlaceholder('Search log messages…');
+        const total = content.locator('.histogram strong').first();
+        for (const [keyword, expected] of [
+            ['request', '9,000 events'],
+            ['timeout', '1,000 events'],
+        ]) {
+            await query.fill(keyword);
+            await query.press('Enter');
+            await expect(total).toHaveText(expected, { timeout: 30000 });
+        }
+        await button('Filter by level · ERROR', content).click();
+        await expect(content.locator('.chip')).toHaveCount(2);
+        await button('Clear level filter · ERROR', content).click();
+        await button('Wrap lines', content).click();
+        await expect.poll(async () => (await state(session)).wrapLines).toBe(true);
+        await page.reload();
+        await verify(await open(), upgrade.entry);
+        await expect(button('Wrap lines', content)).toHaveAttribute('aria-pressed', 'true');
+        await page.screenshot({ path: '.tmp/log-viewer-desktop-' + hostVersion + '.png' });
+        await change(logs.entry, 'Restore previous version');
+        assert(!executed);
+        return;
+    }
     await store();
     const newLogs = await patchRelease(directory, logs);
     const newGallery = await patchRelease(directory, gallery);
@@ -295,7 +466,7 @@ try {
     await page.goto(url.href);
     await expect(page.getByRole('alert').getByRole('button', { name: 'Retry' })).toBeVisible({ timeout: 15000 });
     await expect(link).toHaveCount(0);
-    await expect(page.locator('iframe[title="Discover"]')).toHaveCount(0);
+    await expect(page.locator('iframe[title="' + logs.entry.name + '"]')).toHaveCount(0);
     await store();
     await manage('uninstall', 'missing');
     await manage('install', next);
@@ -304,10 +475,13 @@ try {
     await expect(search).toHaveValue('timeout', { timeout: 20000 });
     await expect(frame.locator('.log').first()).toBeVisible();
     await expect(count).toHaveText('1,000 events', { timeout: 15000 });
+    console.log('Upgraded, rolled back, disabled, reinstalled and restored the view without a host update');
+}
+try {
+    await exercise();
     await page.screenshot({ path: '.tmp/discover-desktop.png' });
     assert.equal(await fingerprint(), original);
     if (!dev) execFileSync('codesign', ['--verify', '--strict', '--deep', bundle]);
-    console.log('Upgraded, rolled back, disabled, reinstalled and restored the view without a host update');
 } catch (error) {
     if (page) {
         console.error(

@@ -1,6 +1,8 @@
 // Usage: node --import tsx scripts/acceptance/app-web-smoke.mjs /path/to/lancedb-studio [/path/to/sample-root]
 // Set DORY_WEB_TEST_RETRIEVAL=1 after running npm run retrieval in Studio for a dedicated AI round trip.
 // To exercise a two-app catalog, also pass /path/to/discover and optionally the build folder under dist/.
+// Set DORY_DISCOVER_TEST_UPDATE_PACKAGE to a packaged update directory to exercise an actual version upgrade.
+// DORY_WEB_TEST_LEGACY_CARD=1 selects the connection-app card layout in Dory 0.40.0.
 // Uses platform packages from the local kit and a disposable signed catalog.
 // Requires local DORY_WEB_TEST_IMAGE and postgres:17-alpine images, Chromium, openssl and Docker Compose.
 // Set DORY_WEB_TEST_BROWSER to chromium (default), firefox or webkit.
@@ -13,6 +15,8 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { extractArchive, verifyManifest } from '@dory/app-host/manager/archive';
+import { compareVersions } from '@dory/app-host/manager/catalog';
 import { chromium, expect, firefox, webkit } from '@playwright/test';
 import { candidate } from './discover-release.mjs';
 
@@ -92,8 +96,12 @@ async function prepare() {
         if (item) {
             const file = 'discover-' + revision + '.doryapp';
             await cp(join(directory, new URL(item.url).pathname.split('/').at(-1)), join(catalog, file));
+            const unpacked = await mkdtemp(join(scratch, 'discover-'));
+            await extractArchive(join(catalog, file), unpacked, new AbortController().signal);
+            const { icon } = await verifyManifest(unpacked, item);
+            assert.ok(icon, 'Expected a packaged PNG icon');
             apps.push({ ...item, url: url + file, screenshot: undefined });
-            media.push({ id: item.id, sha256: item.sha256, icon: await readFile(join(process.argv[4], 'assets/icon.png'), 'base64'), screenshots: [] });
+            media.push({ id: item.id, sha256: item.sha256, icon: icon.split(',')[1], screenshots: [] });
         }
         await signed('catalog.json', apps, revision);
         await signed('catalog-media.json', media, revision);
@@ -101,19 +109,22 @@ async function prepare() {
     await publish(discoverBuild, extension, 1);
     if (discover) {
         publishUpdate = async () => {
-            // The version is in the Web CSP and Vite asset base. Rebuild the
-            // test update using the reviewed project and its public CLI.
+            // Only rebuild when no real candidate is supplied. The version is
+            // embedded in both the Web CSP and Vite asset base.
+            const packaged = process.env.DORY_DISCOVER_TEST_UPDATE_PACKAGE;
+            const directory = packaged || join(scratch, 'update');
             const version = extension.version.replace(/\d+$/, part => String(Number(part) + 1));
-            const directory = join(scratch, 'update');
-            execFileSync('npm', ['run', 'package', '--', '--target', 'web', '--version', version, '--output', directory], {
-                cwd: logs.project,
-                timeout: 180000,
-            });
+            if (!packaged) {
+                execFileSync('npm', ['run', 'package', '--', '--target', 'web', '--version', version, '--output', directory], {
+                    cwd: logs.project,
+                    timeout: 180000,
+                });
+            }
             const { entry: update } = await candidate(logs.project, extension.id, directory, arch, 'linux');
-            assert.equal(update.version, version);
-            assert.notEqual(update.version, extension.version);
+            if (!packaged) assert.equal(update.version, version);
+            assert.ok(compareVersions(update.version, extension.version) > 0, 'Expected a newer connection app');
             await publish(directory, update, 2);
-            return update.version;
+            return update;
         };
     }
     execFileSync(
