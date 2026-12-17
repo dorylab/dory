@@ -141,37 +141,65 @@ export async function exercise({ appId, page, owner, member, request, apps, auth
 
     const path = '/' + org.slug + '/' + id + '/apps/' + appId + '/discover';
     await page.reload();
-    await expect(card.getByRole('img', { name: 'Installed', exact: true })).toBeVisible();
-    await expect(card).not.toContainText('Connection App');
-    await expect(card.getByRole('button', { name: 'Open', exact: true })).toHaveCount(0);
-    await card.getByTestId('app-details-' + appId).click();
-    await page.getByTestId('app-detail').getByRole('button', { name: 'Open', exact: true }).click();
-    const selector = page.getByRole('dialog', { name: 'Open Discover' });
+    const heading = card.getByTestId('app-details-' + appId);
+    await expect(heading).toHaveText(session.manifest.name);
+    const openButton = card.getByRole('button', { name: 'Open', exact: true });
+    if (process.env.DORY_WEB_TEST_LEGACY_CARD === '1') {
+        await openButton.click();
+    } else {
+        await expect(card.getByRole('img', { name: 'Installed', exact: true })).toBeVisible();
+        await expect(card).not.toContainText('Connection App');
+        await expect(openButton).toHaveCount(0);
+        await heading.click();
+        await page.getByTestId('app-detail').getByRole('button', { name: 'Open', exact: true }).click();
+    }
+    const selector = page.getByRole('dialog', { name: 'Open ' + session.manifest.name, exact: true });
     await selector.getByRole('combobox', { name: 'Connection' }).click();
     await expect(page.getByRole('option', { name: /Plain MySQL|Product gallery/ })).toHaveCount(0);
     await page.getByRole('option', { name: /Observability/ }).click();
     await selector.getByRole('button', { name: 'Open', exact: true }).click();
     await page.waitForURL(url => url.pathname === path);
-    await expect(page.locator('a[href="' + path + '"]').first()).toBeVisible();
-    const frame = page.frameLocator('iframe[title="Discover"]');
+    const connectionLink = page.locator('a[href="' + path + '"]').first();
+    await expect(connectionLink).toBeVisible();
+    await expect(connectionLink).toHaveText(session.manifest.name);
+    const workspace = name => page.frameLocator('iframe[title=' + JSON.stringify(name) + ']');
+    const frame = workspace(session.manifest.name);
     await expect(frame.locator('.log')).toHaveCount(100, { timeout: 30000 });
     const search = frame.getByPlaceholder('Search log messages…');
     await search.fill('timeout');
     await search.press('Enter');
     await expect(frame.locator('.log')).toHaveCount(60, { timeout: 30000 });
-    await frame.locator('.log').first().click();
+    await frame.getByRole('button', { name: 'Add filter', exact: true }).click();
+    await frame.getByRole('combobox', { name: 'Field', exact: true }).click();
+    await frame.getByRole('option', { name: 'severity_text', exact: true }).click();
+    await frame.getByLabel('Value', { exact: true }).fill('ERROR');
+    await frame.getByRole('button', { name: 'Apply', exact: true }).click();
+    await expect(frame.locator('.chip')).toContainText('ERROR');
+    await frame.getByRole('button', { name: 'Newest first', exact: true }).click();
+    await expect(frame.locator('.log').first()).toContainText('timeout 236');
+    await frame.locator('.log .line').first().click();
     await expect(frame.getByRole('button', { name: 'Same trace' })).toBeVisible();
+    const body = frame.locator('.property').filter({ has: frame.getByText('body', { exact: true }) });
+    await body.getByRole('button', { name: 'Add column', exact: true }).click();
     // Merely opening Explorer and pinging the connection must not revoke another live tab.
-    await expect.poll(async () => (await rpc('getViewState', { viewId: view.id })).keyword, { timeout: 30000 }).toBe('timeout');
+    const preferences = {
+        keyword: 'timeout',
+        history: ['timeout'],
+        filters: [{ field: ['severity_text'], op: 'eq', value: 'ERROR' }],
+        columns: [['body']],
+        order: 'asc',
+    };
+    await expect.poll(() => rpc('getViewState', { viewId: view.id }), { timeout: 30000 }).toMatchObject(preferences);
     await page.reload();
     await expect(search).toHaveValue('timeout', { timeout: 20000 });
+    await expect(frame.locator('.records-table tbody tr')).toHaveCount(60, { timeout: 30000 });
     console.log('Discover sandbox rendered and restored a real DuckDB search');
 
     await page.goto('/' + org.slug + '/apps');
     const previous = await open(reader, id);
     assert.equal((await call(reader, previous.sessionId, 'listViews'))[0].id, view.id);
-    const version = await publishUpdate();
-    assert.ok((await request('/catalog', 'catalog')).some(app => app.id === appId && app.version === version));
+    const { version, name } = await publishUpdate();
+    assert.ok((await request('/catalog', 'catalog')).some(app => app.id === appId && app.version === version && app.name === name));
     await page.reload();
     await card.getByRole('button', { name: 'Update · v' + version }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Update', exact: true }).click();
@@ -184,13 +212,27 @@ export async function exercise({ appId, page, owner, member, request, apps, auth
     await call(reader, previous.sessionId, 'listViews', {}, 409);
     const fresh = await open(request, id);
     assert.equal((await call(request, fresh.sessionId, 'listViews'))[0].id, view.id);
-    const restored = async () => {
+    const restored = async (active, expected, state) => {
+        assert.equal(active.manifest.name, expected.name);
+        assert.equal(active.manifest.version, expected.version);
+        await expect(heading).toHaveText(expected.name, { timeout: 30000 });
+        const current = workspace(expected.name);
         await page.goto(path);
-        await expect(search).toHaveValue('timeout', { timeout: 30000 });
-        await expect(frame.locator('.log')).toHaveCount(60, { timeout: 30000 });
+        await expect(connectionLink).toHaveText(expected.name, { timeout: 30000 });
+        await expect(current.getByPlaceholder('Search log messages…')).toHaveValue('timeout', { timeout: 30000 });
+        await expect(current.locator('h1')).toHaveText(expected.name);
+        await expect(current.locator('.records-table tbody tr')).toHaveCount(60, { timeout: 30000 });
+        await expect(current.locator('.chip')).toContainText('ERROR');
+        await expect(current.locator('.records-table td').first()).toContainText(state.order === 'asc' ? 'timeout 236' : 'timeout 0');
+        expect(await call(request, active.sessionId, 'getViewState', { viewId: view.id })).toMatchObject(state);
     };
-    await restored();
-    console.log('Discover update revoked old sessions and preserved view IDs and search state');
+    await restored(fresh, { name, version }, preferences);
+    console.log(name, version, 'update revoked old sessions and preserved view IDs, filters, columns, order and search history');
+
+    // Make the new app write its preferences before checking the old version can still read them.
+    await workspace(name).getByRole('button', { name: 'Oldest first', exact: true }).click();
+    const changed = { ...preferences, order: 'desc' };
+    await expect.poll(() => call(request, fresh.sessionId, 'getViewState', { viewId: view.id }), { timeout: 30000 }).toMatchObject(changed);
 
     await page.goto('/' + org.slug + '/apps');
     await card.getByRole('button', { name: 'More actions' }).click();
@@ -198,6 +240,6 @@ export async function exercise({ appId, page, owner, member, request, apps, auth
     await page.getByRole('alertdialog').getByRole('button', { name: 'Restore previous version', exact: true }).click();
     await expect.poll(installedVersion, { timeout: 90000 }).toBe(session.manifest.version);
     await call(request, fresh.sessionId, 'listViews', {}, 409);
-    await restored();
-    console.log('Discover rollback restored the previous sandbox with the same filters and records');
+    await restored(await open(request, id), session.manifest, changed);
+    console.log(session.manifest.name, session.manifest.version, 'rollback restored the previous sandbox with the same filters and records');
 }
