@@ -484,6 +484,20 @@
             "when": 1797465600000,
             "tag": "0069_guest_ai",
             "breakpoints": true
+        },
+        {
+            "idx": 69,
+            "version": "7",
+            "when": 1797552000000,
+            "tag": "0070_snapshot_queries",
+            "breakpoints": true
+        },
+        {
+            "idx": 70,
+            "version": "7",
+            "when": 1797552001000,
+            "tag": "0071_retrieval_models",
+            "breakpoints": true
         }
     ]
 }

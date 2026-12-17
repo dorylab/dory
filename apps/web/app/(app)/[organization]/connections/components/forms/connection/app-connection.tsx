@@ -83,7 +83,7 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
     return {
         appId,
         managed: Boolean(server),
-        directories: directories.data ?? [],
+        directories: directories.data ?? (apps.data?.storageProfiles ?? []).filter(s => s.appId === appId && driver?.methods.includes('objectStorage')),
         loadingDirectories: directories.isLoading,
         pick,
         select,
@@ -146,6 +146,30 @@ export function AppConnectionFields({ app }: { app: AppConnectionForm }) {
                             {t(app.managed ? 'databaseName' : field.kind)}
                             {field.required && <RequiredMark />}
                         </Label>
+                        {!app.managed && app.directories.length > 0 && (
+                            <Select
+                                value={app.directories.find(d => d.handle === app.selection?.handle)?.handle ?? ''}
+                                disabled={app.busy}
+                                onValueChange={handle => app.pick(app.directories.find(d => d.handle === handle))}
+                            >
+                                <SelectTrigger aria-label="Amazon S3 / MinIO">
+                                    <SelectValue placeholder="Amazon S3 / MinIO" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {app.directories.map(d => (
+                                        <SelectItem key={d.handle} value={d.handle}>
+                                            {d.label}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        )}
+                        {app.selection?.location && (
+                            <div className="text-xs text-muted-foreground break-all">
+                                s3://{app.selection.location.bucket}/{app.selection.location.prefix} · {app.selection.location.region} ·{' '}
+                                {app.selection.location.endpoint ?? 'Amazon S3'} {app.selection.location.pathStyle ? '(path-style)' : ''}
+                            </div>
+                        )}
                         {app.managed ? (
                             <Select
                                 value={app.selection?.handle ?? ''}

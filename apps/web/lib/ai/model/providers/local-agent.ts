@@ -71,6 +71,7 @@ export const DORY_CODEX_MCP_ENABLED_TOOLS = [
     'dory_read_attachment',
     'dory_search_attachment',
     'dory_list_connections',
+    'dory_lancedb',
     'dory_explore_schema',
     'dory_get_schema_graph',
     'dory_run_readonly_sql',

@@ -9,7 +9,10 @@
         "./backend-data": "./src/backend-data.ts",
         "./backend-wire": "./src/backend-wire.ts",
         "./backend": "./src/backend.ts",
+        "./snapshot-source": "./src/snapshot-source.ts",
+        "./storage": "./src/storage.ts",
         "./client": "./src/client.ts",
+        "./lance-agent": "./src/lance-agent.ts",
         "./manager": "./src/manager/index.ts",
         "./manager/catalog": "./src/manager/catalog.ts",
         "./manager/archive": "./src/manager/archive.ts",
@@ -26,8 +29,10 @@
     "dependencies": {
         "@dory/app-runtime": "0.1.0",
         "@dory/drivers": "0.1.0",
+        "@duckdb/node-api": "^1.5.2-r.1",
         "@getdory/app-protocol": "1.0.0",
-        "tar": "^7.5.21"
+        "tar": "^7.5.21",
+        "zod": "^4.6.7"
     },
     "devDependencies": {
         "@types/node": "^25.5.2",

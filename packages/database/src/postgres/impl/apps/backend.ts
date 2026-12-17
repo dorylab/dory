@@ -3,6 +3,7 @@ import { and, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { PostgresDBClient } from '@dory/shared';
 
 import {
+    appBackendAiGrants as aiGrants,
     appBackendPolicy as policies,
     appBackendAudit as audit,
     appBackendBindings as bindings,
@@ -15,7 +16,7 @@ type Service = Pick<Scope, 'organizationId' | 'appId'> & { owner: string; servic
 type Binding = typeof bindings.$inferSelect;
 type Operation = Omit<typeof audit.$inferInsert, keyof Scope | 'id' | 'createdAt'>;
 const MiB = 1024 * 1024;
-const personal = (table: typeof docs | typeof audit, scope: Scope) =>
+const personal = (table: typeof docs | typeof audit | typeof aiGrants, scope: Scope) =>
     and(eq(table.organizationId, scope.organizationId), eq(table.appId, scope.appId), eq(table.connectionId, scope.connectionId), eq(table.userId, scope.userId));
 const scopedService = (scope: Service) =>
     and(eq(bindings.organizationId, scope.organizationId), eq(bindings.appId, scope.appId), eq(bindings.owner, scope.owner), eq(bindings.service, scope.service));
@@ -174,6 +175,28 @@ export class AppBackendRepository {
         });
     }
 
+    async aiGrant(scope: Scope, policy: string) {
+        const [row] = await this.db
+            .select({ id: aiGrants.id, maxCandidates: aiGrants.maxCandidates })
+            .from(aiGrants)
+            .where(and(personal(aiGrants, bucket(scope, false)), eq(aiGrants.policy, policy)));
+        return row;
+    }
+
+    async approveAi(scope: Scope, policy: string, maxCandidates: number) {
+        await this.db
+            .insert(aiGrants)
+            .values({ ...bucket(scope, false), policy, maxCandidates })
+            .onConflictDoUpdate({
+                target: [aiGrants.organizationId, aiGrants.appId, aiGrants.connectionId, aiGrants.userId, aiGrants.policy],
+                set: { maxCandidates: sql`greatest(${aiGrants.maxCandidates}, ${maxCandidates})` },
+            });
+    }
+
+    async revokeAi(scope: Scope) {
+        await this.db.delete(aiGrants).where(personal(aiGrants, bucket(scope, false)));
+    }
+
     async policy({ organizationId, appId }: Pick<Scope, 'organizationId' | 'appId'>) {
         const [row] = await this.db
             .select()
@@ -200,6 +223,15 @@ export class AppBackendRepository {
 
     async uninstall(appId: string, filter: { organizationId?: string; userId?: string } = {}) {
         await this.db.transaction(async tx => {
+            await tx
+                .delete(aiGrants)
+                .where(
+                    and(
+                        eq(aiGrants.appId, appId),
+                        filter.organizationId === undefined ? undefined : eq(aiGrants.organizationId, filter.organizationId),
+                        filter.userId === undefined ? undefined : eq(aiGrants.userId, filter.userId),
+                    ),
+                );
             if (!filter.userId)
                 await tx
                     .delete(policies)

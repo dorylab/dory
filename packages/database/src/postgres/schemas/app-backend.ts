@@ -79,3 +79,16 @@ export const appBackendAudit = pgTable(
     },
     t => [index('app_backend_activity').on(t.organizationId, t.appId, t.connectionId, t.userId, t.createdAt)],
 );
+
+// Stored outside plugin KV. The policy digest includes the model revision,
+// publisher, declared permissions, table and the authorized field projection.
+export const appBackendAiGrants = pgTable(
+    'app_backend_ai_grants',
+    {
+        ...principal(),
+        policy: text('policy').notNull(),
+        maxCandidates: integer('max_candidates').default(0).notNull(),
+        id: uuid('id').defaultRandom().notNull(),
+    },
+    t => [primaryKey({ columns: [t.organizationId, t.appId, t.connectionId, t.userId, t.policy] })],
+);

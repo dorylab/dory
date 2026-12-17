@@ -16,6 +16,7 @@ const codes = new Set([
     'FORBIDDEN',
     'CANCELLED',
     'MESSAGE_TOO_LARGE',
+    'RERANK_TEXT_MISSING',
 ]);
 
 // Native errors often include the database path, loader paths or query arguments.

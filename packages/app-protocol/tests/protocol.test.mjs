@@ -4,7 +4,17 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { localizedViewTitle, authorizeCall, canOpenView, commonFeatures, grantedDriverFeatures, manifestSchema } from '../dist/index.js';
+import {
+    localizedViewTitle,
+    authorizeCall,
+    canOpenSessionView,
+    canOpenView,
+    commonFeatures,
+    getAvailableBuiltinViews,
+    grantedDriverFeatures,
+    hasSnapshotConsole,
+    manifestSchema,
+} from '../dist/index.js';
 
 const root = fileURLToPath(new URL('../../../tests/fixtures/apps/memory', import.meta.url));
 const read = (dir, name = 'dory.manifest.json') => JSON.parse(readFileSync(path.join(dir, name), 'utf8'));
@@ -45,6 +55,31 @@ test('intersect driver and session, reject unknown calls, cap rows', () => {
         { method: 'open', params: {} },
     ])
         assert.throws(() => authorizeCall(allowed, bad));
+});
+
+test('native views follow host order and require both a binding and all negotiated features', () => {
+    const sql = { id: 'customName', builtin: 'dory.sql-console' };
+    const capabilities = ['catalog.list', 'schema.read', 'data.scan', 'sql.query'];
+    const methods = ['querySnapshotSql', 'snapshotSqlPage', 'describeSnapshot'];
+    const manifest = manifestSchema.parse({
+        ...base,
+        driver: { ...base.driver, capabilities, methods: ['snapshotSqlPage', 'describeSnapshot'] },
+        workspace: { ...base.workspace, mode: 'composed', views: [...base.workspace.views, sql] },
+    });
+    const session = { manifest, capabilities, methods };
+    assert.deepEqual(getAvailableBuiltinViews(session), ['dory.sql-console', 'dory.explorer']);
+    assert.ok(canOpenSessionView(sql, session));
+    assert.deepEqual(getAvailableBuiltinViews({ ...session, capabilities: capabilities.filter(c => c !== 'schema.read') }), ['dory.sql-console']);
+    for (const restricted of [
+        { ...session, manifest: base },
+        ...methods.map(removed => ({ ...session, methods: methods.filter(m => m !== removed) })),
+        ...['catalog.list', 'data.scan', 'sql.query'].map(removed => ({ ...session, capabilities: capabilities.filter(c => c !== removed) })),
+    ]) {
+        assert.equal(hasSnapshotConsole(restricted), false);
+        assert.equal(canOpenSessionView(sql, restricted), false);
+        assert.ok(!getAvailableBuiltinViews(restricted).includes(sql.builtin));
+    }
+    assert.deepEqual(getAvailableBuiltinViews({ ...session, capabilities: ['sql.query'] }), []);
 });
 
 const packages = [[root, '/a', '/b']];

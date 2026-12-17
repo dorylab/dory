@@ -1,10 +1,10 @@
 import { DevelopmentServices, type DesktopDevBridge } from '@dory/app-host/dev-services';
 import { createDevelopmentStore } from '@dory/app-host/backend';
-import { backendInvoker } from './backend.js';
+import { backendInvoker, type serviceProxy } from './backend.js';
 import { randomUUID } from 'node:crypto';
 import {
     authorizeCall,
-    canOpenView,
+    canOpenSessionView,
     commonFeatures,
     connectionCall,
     DRIVER_PROTOCOL_VERSION,
@@ -22,6 +22,7 @@ import {
     type ViewState,
 } from '@getdory/app-protocol';
 import { checkSize } from '@dory/app-host/runtime/wire';
+import { snapshotFeatures, querySnapshotSql } from '@dory/app-host/runtime';
 import { connectDevelopment, type DevelopmentBuild, type DevelopmentChannel } from './development-wire.js';
 import type { AppResources } from './protocol.js';
 
@@ -186,7 +187,14 @@ export class DevelopmentHost {
         for (const [id, project] of this.projects) if (project.expires <= Date.now()) this.stop(id);
     }
 
-    api(forward: Forward, check: () => void, edit: boolean, event?: Electron.IpcMainInvokeEvent): Omit<DesktopDevBridge, 'onEvent'> {
+    api(
+        forward: Forward,
+        check: () => void,
+        edit: boolean,
+        event?: Electron.IpcMainInvokeEvent,
+        sqlRead = false,
+        proxy?: ReturnType<typeof serviceProxy>,
+    ): Omit<DesktopDevBridge, 'onEvent'> {
         const get = (id: string, status: DevProject['status'] = 'ready') => {
             check();
             const project = this.projects.get(id);
@@ -202,10 +210,29 @@ export class DevelopmentHost {
         };
         const driverState = (id: string, view: string, value?: ViewState) => {
             const { project, session } = active(id, 'datasource');
-            requireAccess(session.manifest.workspace.views.some(v => v.id === view && canOpenView(v, session)));
+            requireAccess(session.manifest.workspace.views.some(v => v.id === view && canOpenSessionView(v, session)));
             return state(project, 'menu:' + view, value);
         };
         const api: Omit<DesktopDevBridge, 'onEvent'> = {
+            // Only AI consent can cross the local runtime boundary during
+            // development. KV, configuration and HTTP mocks remain isolated.
+            backendManage: async (appId, connectionId, input) => {
+                const item = Array.from(this.pages.entries()).find(([, p]) => p.session.manifest.id === appId && p.session.connection.id === connectionId);
+                requireAccess(
+                    item &&
+                        proxy &&
+                        input &&
+                        typeof input === 'object' &&
+                        'action' in input &&
+                        typeof input.action === 'string' &&
+                        ['ai.status', 'ai.approve', 'ai.revoke'].includes(input.action),
+                );
+                const page = active(item[0], 'datasource');
+                const response = await proxy(page.session.manifest, connectionId, input as { action: string });
+                requireAccess(active(item[0]) === page);
+                if (input.action === 'ai.revoke') for (const control of page.backendCalls.values()) control.abort();
+                return response;
+            },
             list: async () => [...this.projects.values()].map(p => p.info),
             approve: async (id, revision, live) => {
                 const project = get(id, 'pending');
@@ -264,7 +291,7 @@ export class DevelopmentHost {
                             sessionId,
                             origin: '',
                             manifest,
-                            ...grantedDriverFeatures(commonFeatures(declared, actual), false),
+                            ...snapshotFeatures(grantedDriverFeatures(commonFeatures(declared, actual), sqlRead)),
                             connection: { id: 'app_' + id, appId: manifest.id, appName: manifest.name, driverId: manifest.driver.id, name: manifest.driver.name, configVersion: 1 },
                         };
                     } catch (error) {
@@ -274,7 +301,7 @@ export class DevelopmentHost {
                 }
                 try {
                     requireAccess(get(id) === project && epoch === project.epoch, 'SESSION_CLOSED');
-                    requireAccess(canOpenView(view, session));
+                    requireAccess(canOpenSessionView(view, session));
                     const asset = this.resources.mountDevelopment(() => project.build.assets);
                     session.origin = asset.origin;
                     this.pages.set(session.sessionId, {
@@ -303,7 +330,15 @@ export class DevelopmentHost {
                 const controller = new AbortController();
                 page.running.set(requestId, controller);
                 try {
-                    const result = await page.project.channel.request(sessionId, call.method, call.params, controller.signal);
+                    const result =
+                        call.method === 'invoke' && call.params.method === 'querySnapshotSql'
+                            ? await querySnapshotSql(
+                                  page.session,
+                                  call.params.args,
+                                  (args, signal) => page.project.channel.request(sessionId, 'invoke', { method: 'snapshotSqlPage', args }, signal),
+                                  controller.signal,
+                              )
+                            : await page.project.channel.request(sessionId, call.method, call.params, controller.signal);
                     checkSize(result);
                     active(sessionId);
                     return result;
@@ -364,7 +399,7 @@ export class DevelopmentHost {
             },
         };
         if (event)
-            api.backendCall = backendInvoker(event, api, async (id, view) => {
+            api.backendCall = backendInvoker(event, api, async (id, view, requestId, procedure) => {
                 const page = active(id);
                 const project = page.project;
                 const bundle = project.build.backend;
@@ -383,6 +418,13 @@ export class DevelopmentHost {
                     },
                     check: async () => requireAccess(active(id) === page && project.build.backend?.digest === bundle.digest, 'SESSION_CLOSED'),
                     service: async (method, args, signal) => {
+                        if (method.startsWith('ai.')) {
+                            requireAccess(proxy && active(id, 'datasource') === page);
+                            const { manifest, connection } = page.session;
+                            const stamp = await proxy(manifest, connection.id, { action: 'authorize', procedure }, signal);
+                            requireAccess(typeof stamp === 'string' && active(id) === page);
+                            return proxy(manifest, connection.id, { action: 'operation', requestId, method, args, procedure, stamp }, signal);
+                        }
                         if (method.startsWith('http.')) {
                             const fixture = bundle.mocks?.[String(args[0])]?.[String(args[1])];
                             return page.services.request(

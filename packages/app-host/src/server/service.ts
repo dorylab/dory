@@ -214,7 +214,7 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
             };
             sessions.set(sessionId, binding);
             try {
-                const features = await drivers.open(root, manifest, directory, sessionId, organizationId);
+                const features = await drivers.open(root, manifest, directory, sessionId, organizationId, sqlRead);
                 if (sessions.get(sessionId) !== binding || manager.get(connection.appId) !== target) throw new Error('SESSION_CLOSED');
                 binding.session = {
                     sessionId,

@@ -4,6 +4,7 @@ import type { ActionExecutionEnvelope, ActionId } from '@dory/actions';
 export type ExecuteActionClientOptions = {
     organizationId?: string;
     currentConnectionId?: string | null;
+    snapshotSessionId?: string;
     confirmationToken?: string | null;
     reason?: string | null;
     signal?: AbortSignal;
@@ -19,10 +20,14 @@ export async function executeActionClientEnvelope<TOutput = unknown>(
     input: unknown,
     options: ExecuteActionClientOptions = {},
 ): Promise<ActionExecutionEnvelope<TOutput>> {
+    const sid = options.snapshotSessionId;
+    const proof = sid && typeof window !== 'undefined' ? await window.doryApps?.attestSnapshotSource(sid) : undefined;
     const response = await authFetch('/api/actions/execute', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
+            ...(sid ? { 'x-dory-snapshot-session': sid } : {}),
+            ...(proof ? { 'x-dory-snapshot-proof': proof } : {}),
         },
         body: JSON.stringify({
             actionId,

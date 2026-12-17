@@ -15,6 +15,13 @@ import { handleAppRequest } from './service';
 
 // Never put driver exceptions, directory paths or database errors into the envelope.
 export const publicErrors = new Set([
+    'AI_MODEL_UNAVAILABLE',
+    'AI_TIMEOUT',
+    'AI_SERVICE_UNAVAILABLE',
+    'AI_DIMENSION_MISMATCH',
+    'INVALID_AI_RESPONSE',
+    'RERANK_TEXT_MISSING',
+    'AI_CONSENT_REQUIRED',
     'INVALID_INPUT',
     'INVALID_OUTPUT',
     'BACKEND_OPERATION_LIMIT',

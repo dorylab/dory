@@ -15,7 +15,7 @@ export function columnKind(native: string) {
     if (/^bool/i.test(type)) return 'boolean';
     if (/^(date|time|interval|year)/i.test(type)) return 'time';
     if (/^(?:\w*blob|bytea|varbinary|binary|raw|bytes)\b/i.test(type)) return 'binary';
-    if (/^(?:n?(?:var)?char\d*|string|text|uuid|fixedstring)\b/i.test(type)) return 'text';
+    if (/^(?:n?(?:var)?char\d*|string|text|uuid|fixedstring|(?:large)?utf8)\b/i.test(type)) return 'text';
     return 'unknown';
 }
 

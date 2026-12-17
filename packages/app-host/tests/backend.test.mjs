@@ -106,3 +106,51 @@ test('worker termination on cancellation and permission revocation during comput
     );
     assert.equal(await runBackend(options('()=>2')), 2);
 });
+
+test('QuickJS forwards only a host-managed AI operation for declared handlers', async () => {
+    const config = options('async ctx => (await ctx.ai.listModels()).length');
+    const list = { ...manifest.backend.methods.report, permissions: ['ai.models.read'] };
+    config.manifest = { ...manifest, backend: { ...manifest.backend, methods: { report: list } } };
+    config.operation = async (method, args) => {
+        assert.equal(method, 'ai.listModels');
+        assert.deepEqual(args, [{}]);
+        return [{ id: 'model', revision: '1', provider: 'foo', name: 'test', model: 'test', purpose: 'embedding', isDefault: true }];
+    };
+    assert.equal(await runBackend(config), 1);
+    await assert.rejects(runBackend({ ...config, manifest }), /FORBIDDEN/);
+});
+
+test('reranker reprojects approved fields in snapshot order with internal IDs only', async () => {
+    const { readRerankDocuments } = await import('../src/backend-data.ts');
+    const driver = { ...manifest.driver, methods: ['readRerankFields'] };
+    const session = { ...driver, manifest: { ...manifest, driver } };
+    const projection = { table: 'notes', version: 3, rowIds: ['11', '5'], fields: ['caption', 'title'] };
+    const input = { ...projection, modelId: 'model', revision: '1', text: 'query' };
+    const documents = ['caption1\ntitle1', 'caption2\ntitle2'];
+    assert.deepEqual(
+        await readRerankDocuments(session, input, async call => {
+            assert.deepEqual(call, { method: 'invoke', params: { method: 'readRerankFields', args: projection } });
+            return documents;
+        }),
+        documents,
+    );
+    await assert.rejects(readRerankDocuments({ ...session, methods: [] }, input, assert.fail), /FORBIDDEN/);
+    await assert.rejects(readRerankDocuments(session, { ...input, documents }, assert.fail), /INVALID_REQUEST/);
+    await assert.rejects(
+        readRerankDocuments(session, input, async () => ['text']),
+        /INVALID_OUTPUT/,
+    );
+    await assert.rejects(
+        readRerankDocuments(session, input, async () => [' ', 'text']),
+        /RERANK_TEXT_MISSING/,
+    );
+    await assert.rejects(
+        readRerankDocuments(session, input, async () => ['字'.repeat(2048), 'text']),
+        /MESSAGE_TOO_LARGE/,
+    );
+    const rowIds = Array.from({ length: 129 }, (_, i) => String(i));
+    await assert.rejects(
+        readRerankDocuments(session, { ...input, rowIds }, async () => rowIds.map(() => 'x'.repeat(4096))),
+        /MESSAGE_TOO_LARGE/,
+    );
+});

@@ -57,6 +57,7 @@ test('0051 preserves legacy IDs and private folders, then saves, shares, edits a
             INSERT INTO knowledge_query_sources(knowledge_source_id,query_id,relation_type) VALUES('doc','kvq_explicit','provided');
         `);
         await f.exec('BEGIN;\n' + migrations[index]!.sql.join('\n') + '\nCOMMIT;');
+        for (const m of migrations.slice(index + 1)) await f.exec(m.sql.join('\n'));
         const kb = new PostgresKnowledgeRepository();
         await kb.init(f.db);
         const saved = new PostgresSavedQueriesRepository();
@@ -248,6 +249,75 @@ test('Desktop startup upgrades a local workspace and reopens the same query afte
         if (previous === undefined) delete process.env.PGLITE_DB_PATH;
         else process.env.PGLITE_DB_PATH = previous;
         await rm(directory, { recursive: true, force: true });
+    }
+});
+
+test('installed app queries share only their version pins and never create executable connections', async () => {
+    const f = await fixture();
+    try {
+        for (const m of readMigrationFiles({ migrationsFolder: new URL('../../src/' + f.provider + '/migrations', import.meta.url).pathname })) await f.exec(m.sql.join('\n'));
+        await f.exec(`
+            INSERT INTO "user"(id,name,email,email_verified) VALUES('alice','Alice','alice@example.com',true);
+            INSERT INTO organizations(id,name,owner_user_id) VALUES('org','Team','alice'), ('other','Outside','alice');
+        `);
+        const kb = new PostgresKnowledgeRepository();
+        await kb.init(f.db);
+        const saved = new PostgresSavedQueriesRepository();
+        await saved.init(f.db);
+        const source = { id: 'app_' + randomUUID(), name: 'LanceDB', driverId: 'lancedb' };
+        const alice = { userId: 'alice', organizationId: 'org', connectionId: source.id };
+        const bob = { ...alice, userId: 'bob' };
+        const context = {
+            snapshotSources: [
+                { table: 'images', version: 1 },
+                { table: 'categories', version: 2 },
+            ],
+        };
+        const query = { ...alice, title: 'Pinned SQL', sqlText: 'SELECT count(*) FROM images' };
+        await assert.rejects(saved.create(query), /snapshot/);
+        await assert.rejects(saved.create({ ...query, context: { snapshotSources: [{ table: 'images', version: 0 }] } }), /snapshot/);
+        const own = await saved.create({ ...query, context: { ...context, private: 'hidden' } });
+        assert.equal((await saved.create({ ...query, context, id: own.id })).id, own.id);
+        await assert.rejects(saved.create({ ...query, id: own.id, context: { snapshotSources: [{ table: 'images', version: 2 }] } }), /already in use/);
+        assert.equal(await saved.getById({ ...bob, id: own.id }), null);
+        const share = { userId: 'alice', organizationId: 'org', sourceConnectionId: source.id, newModelName: 'Analytics', existingQueryId: own.id };
+        await assert.rejects(kb.saveQuery(share), /unavailable/);
+        await kb.registerSnapshotSource('org', source);
+        await assert.rejects(kb.registerSnapshotSource('other', source), /unavailable/);
+        const result = await kb.saveQuery(share);
+        assert.deepEqual(result.context, context);
+        assert.deepEqual((await kb.listConnectionQueries(bob))[0]?.context, context);
+        assert.deepEqual((await kb.listModels(bob))[0]?.dataSources, [{ connectionId: source.id, name: source.name, type: 'lancedb', engine: 'lancedb' }]);
+        assert.deepEqual(await kb.listConnectionQueries({ ...bob, organizationId: 'other' }), []);
+        await saved.collectShared({ ...bob, id: own.id });
+        assert.deepEqual((await saved.getById({ ...bob, id: own.id }))?.context, context);
+        const next = { snapshotSources: [{ table: 'images', version: 4 }] };
+        await assert.rejects(saved.update({ ...bob, id: own.id, patch: { context: next } }), /Knowledge write access/);
+        await saved.update({ ...alice, id: own.id, patch: { context: next }, allowSharedEdit: true });
+        await saved.update({ ...bob, id: own.id, patch: { tags: ['keep'] } });
+        await saved.delete({ ...alice, id: own.id });
+        assert.deepEqual((await saved.getById({ ...bob, id: own.id }))?.context, next);
+        assert.deepEqual((await kb.listVerifiedQueries({ organizationId: 'org', knowledgeModelId: result.knowledgeModelId }))[0]?.context, next);
+        const sharedOnly = await kb.saveQuery({ ...share, existingQueryId: undefined, title: 'Team', sql: query.sqlText, newModelName: 'Shared only', context });
+        assert.deepEqual(sharedOnly.context, context);
+        assert.equal(await saved.getById({ ...alice, id: sharedOnly.savedQueryId }), null);
+        const published = await kb.saveQuery({ ...share, existingQueryId: undefined, title: 'Also mine', sql: query.sqlText, newModelName: 'Both', context, collect: true });
+        assert.deepEqual((await saved.getById({ ...alice, id: published.savedQueryId }))?.context, context);
+        await kb.editSavedQuery({
+            ...alice,
+            id: published.savedQueryId,
+            revision: published.revision,
+            title: 'Renamed',
+            sqlText: query.sqlText,
+            description: null,
+            addModelIds: [],
+            removeModelIds: [],
+            newModelName: 'Edited',
+        });
+        assert.deepEqual((await saved.getById({ ...alice, id: published.savedQueryId }))?.context, context);
+        await f.exec("DO $$ BEGIN IF EXISTS (SELECT FROM connections) THEN RAISE EXCEPTION 'unexpected executable connection'; END IF; END $$;");
+    } finally {
+        await f.close();
     }
 });
 

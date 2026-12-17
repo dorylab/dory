@@ -1,4 +1,5 @@
 // Usage: node --import tsx scripts/acceptance/app-web-smoke.mjs /path/to/lancedb-studio [/path/to/sample-root]
+// Set DORY_WEB_TEST_RETRIEVAL=1 after running npm run retrieval in Studio for a dedicated AI round trip.
 // To exercise a two-app catalog, also pass /path/to/discover and optionally the build folder under dist/.
 // Uses platform packages from the local kit and a disposable signed catalog.
 // Requires local DORY_WEB_TEST_IMAGE and postgres:17-alpine images, Chromium, openssl and Docker Compose.
@@ -15,6 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium, expect, firefox, webkit } from '@playwright/test';
 import { candidate } from './discover-release.mjs';
 
+const retrieval = process.env.DORY_WEB_TEST_RETRIEVAL === '1';
 const browserName = process.env.DORY_WEB_TEST_BROWSER || 'chromium';
 assert.ok(['chromium', 'firefox', 'webkit'].includes(browserName), 'Expected chromium, firefox or webkit');
 
@@ -68,7 +70,11 @@ const compose = (...args) => {
 async function prepare() {
     await mkdir(catalog);
     const { createFixture } = await import(pathToFileURL(join(studio, 'fixtures/create.mjs')).href);
-    if (process.argv[3]) await cp(resolve(process.argv[3]), join(datasets, 'A'), { recursive: true });
+    if (retrieval) {
+        await cp(join(studio, 'fixtures/retrieval/data'), join(datasets, 'A'), { recursive: true });
+        await mkdir(join(scratch, 'ai'));
+        for (const file of ['retrieval-server.mjs', 'retrieval-models.mjs', 'retrieval-embeddings.json']) await cp(join(studio, 'fixtures', file), join(scratch, 'ai', file));
+    } else if (process.argv[3]) await cp(resolve(process.argv[3]), join(datasets, 'A'), { recursive: true });
     else await createFixture(datasets, 'A', 0);
     await createFixture(datasets, 'B', 1000);
     if (discover) await discover.createLogs(datasets);
@@ -163,7 +169,7 @@ async function prepare() {
                         NODE_EXTRA_CA_CERTS: '/tmp/test-ca.pem',
                         DORY_PLATFORM_ADMIN_IDS: '${DORY_TEST_ADMIN:-}',
                     },
-                    volumes: [join(catalog, 'cert.pem') + ':/tmp/test-ca.pem:ro'],
+                    volumes: [join(catalog, 'cert.pem') + ':/tmp/test-ca.pem:ro', ...(retrieval ? [join(scratch, 'ai') + ':/tmp/test-ai:ro'] : [])],
                 },
                 postgres: { restart: 'no' },
                 catalog: {
@@ -271,6 +277,23 @@ async function exercise() {
     await start();
     assert.equal((await request('', 'list')).capabilities.canManageApps, true);
     console.log('Platform admin ID enabled, organization ownership alone denied');
+    if (retrieval) {
+        compose('exec', '-d', 'dory', 'node', '/tmp/test-ai/retrieval-server.mjs');
+        const response = await context.request.post('/api/organization/ai-providers', {
+            headers: { origin },
+            data: {
+                provider: 'openai-compatible',
+                model: '',
+                baseUrl: 'http://127.0.0.1:8787/v1',
+                retrievalModels: [
+                    { purpose: 'embedding', protocol: 'openai', model: 'crc32-words-64', dimensions: 64, enabled: true, isDefault: true },
+                    { purpose: 'embedding', protocol: 'openai', model: 'apple-sentence-en-v1', dimensions: 512, enabled: true, isDefault: false },
+                    { purpose: 'rerank', protocol: 'jina', model: 'term-overlap', enabled: true, isDefault: true },
+                ],
+            },
+        });
+        assert.equal(response.status(), 200, 'Registering a self-hosted retrieval provider');
+    }
     const page = await context.newPage();
     page.setDefaultTimeout(25000);
     await page.addLocatorHandler(page.getByTestId('release-album'), locator => locator.getByRole('button', { name: 'Close', exact: true }).click());
@@ -345,10 +368,55 @@ async function exercise() {
     await form.getByTestId('test-connection').click();
     await expect(form.getByText(/Data source test succeeded/)).toBeVisible({ timeout: 30000 });
     await form.getByTestId('save-connection').click();
-    await page.waitForURL(/\/app_[^/]+\/apps\/datasets/);
+    await page.waitForURL(/\/app_[^/]+\/apps\/(datasets|sql)/);
     const { id } = (await request('', 'list')).connections.find(c => c.name === 'Product gallery');
     assert.ok(id.startsWith('app_'));
     console.log('Managed directory editor, database selector and shared connection form passed');
+    if (retrieval) {
+        await page.goto('/' + org.slug + '/' + id + '/apps/datasets');
+        const frame = page.frameLocator('iframe[title="LanceDB Studio"]');
+        const button = name => frame.getByRole('button', { name, exact: true });
+        const prompt = page.getByRole('alertdialog');
+        const search = async (table, text, model) => {
+            await button(table).click();
+            await button('Search').click();
+            await frame.getByRole('searchbox', { name: 'Query text' }).fill(text);
+            await expect(frame.getByRole('combobox', { name: 'Embedding model' })).toContainText(model, { timeout: 30000 });
+        };
+        const approve = async (model, text) => {
+            await expect(prompt).toContainText(model, { timeout: 30000 });
+            await expect(prompt).toContainText(text);
+            await prompt.getByRole('button').last().click();
+        };
+        const run = button('Run search');
+        const first = frame.getByRole('listitem').first();
+        await search('words', 'Red triangle', 'crc32-words-64');
+        await frame.getByRole('checkbox', { name: 'Reranker' }).check();
+        await run.click();
+        await approve('crc32-words-64', 'Red triangle');
+        await approve('term-overlap', 'Red triangle');
+        await expect(first).toContainText(/red triangle/i, { timeout: 30000 });
+        await expect(button('Reranked')).toBeVisible();
+        await run.click();
+        await expect(run).toBeEnabled({ timeout: 30000 });
+        await expect(prompt).toHaveCount(0);
+        if (process.env.DORY_PLAYGROUND_SCREENSHOTS) await page.screenshot({ path: join(process.env.DORY_PLAYGROUND_SCREENSHOTS, 'web-results.png') });
+        const revoke = await context.request.post('/api/apps/backend/manage', {
+            headers: { origin, 'x-dory-organization-id': org.id, 'x-dory-user-id': owner.user.id },
+            data: { appId, connectionId: id, input: { action: 'ai.revoke' } },
+        });
+        assert.equal(revoke.status(), 200);
+        await run.click();
+        await expect(prompt).toContainText('crc32-words-64', { timeout: 30000 });
+        await prompt.getByRole('button').first().click();
+        await search('sentences', 'Fresh bread from the oven', 'apple-sentence-en-v1');
+        await run.click();
+        await approve('apple-sentence-en-v1', 'Fresh bread from the oven');
+        await expect(first).toContainText('Baking a loaf', { timeout: 30000 });
+        if (process.env.DORY_PLAYGROUND_SCREENSHOTS) await page.screenshot({ path: join(process.env.DORY_PLAYGROUND_SCREENSHOTS, 'web-semantic.png') });
+        console.log('Desktop-compatible embedding, reranking, revocation and precomputed semantic retrieval passed in Web');
+        return;
+    }
     if (discover) {
         const { sessionId } = await request('/sessions', 'open', { id });
         const observer = await signup('observer');

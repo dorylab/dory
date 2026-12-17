@@ -8,6 +8,7 @@ Use one browser SDK for both kinds of app. The manifest describes what the app a
 | `apiVersion: 1`    | Dory App API understood by the page and host                              |
 | `type`             | `datasource` provides a driver, `connection` extends existing connections |
 | `version`          | Independent release number of the app, for example `0.3.2`                |
+| `minHostVersion`   | Optional minimum Dory release required by the app                         |
 
 Start with the [Dory App Developer Kit](developer-kit.md). The public packages for this release are `@getdory/app-sdk@1.0.0`, `@getdory/app-protocol@1.0.0` and `@getdory/app-backend@1.0.0`. Independent apps pin npm versions and integrity hashes in their lockfiles. Keep host source and credentials outside the app bundle.
 
@@ -18,7 +19,9 @@ Start with the [Dory App Developer Kit](developer-kit.md). The public packages f
 
 Both types support an optional [backend](guide/en/backend.md). The host validates the [shared contract](guide/en/backend.contracts.md) and grants each method access to the services it needs. Import `BackendMethods` as a type from `@dory/generated`. Use `createDoryApp<BackendMethods>()` and check `context.backend?.methods` and `context.backend?.services` before exposing optional actions. See [calling a backend from a page](guide/en/api.backend.md).
 
-Full mode gives the app control of its own view navigation. Composed mode shows the permitted pages in manifest order in Dory. A data source can request the built-in Explorer when it supports listing, schema and scans. A connection app can request a handoff to SQL Console.
+For [embedding and reranking](retrieval-ai.md), check `context.backend?.ai` before enabling controls. Use `dory.ai.openSettings()` to configure providers and `dory.ai.authorize()` to request consent. Call `ctx.ai.listModels()`, `ctx.ai.embed()` and `ctx.ai.rerank()` from dedicated backend handlers. The host keeps the credentials and enforces the approved field projection.
+
+Full mode gives the app control of its own view navigation. In composed mode Dory puts available built-in views first, followed by local pages in manifest order. Declare the built-in views in the manifest and use `context.availableBuiltinViews` to check which ones this connection allows. Use `dory.workspace.openView()` to open the corresponding view. A data source can expose its snapshots in the native SQL Console and its tables in Explorer when it supports the required operations.
 
 ## Connect a page
 

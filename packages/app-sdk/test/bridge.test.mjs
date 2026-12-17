@@ -37,21 +37,29 @@ test('the parent and the protocol version are checked before accepting exactly o
     send();
     const app = await opening;
     assert.equal(getEventListeners(window, 'message').length, 0);
-    assert.deepEqual(Object.keys(app).sort(), ['app', 'backend', 'catalog', 'data', 'driver', 'storage', 'views', 'workspace']);
+    assert.deepEqual(Object.keys(app).sort(), ['ai', 'app', 'backend', 'catalog', 'data', 'driver', 'storage', 'views', 'workspace']);
     assert.deepEqual(Object.keys(app.workspace).sort(), ['openSqlConsole', 'openView']);
+    const scope = { purpose: 'embedding', modelId: 'model-id', revision: '1', table: 'products', version: 3, column: 'vector', text: 'apple' };
     const replies = [
+        ['ai.openSettings', {}, undefined],
+        ['ai.authorize', scope, false],
         ['ready', {}, undefined],
         ['getContext', {}, { connectionName: 'A', appType: 'datasource', capabilities: ['data.scan'] }],
+        ['getContext', {}, { availableBuiltinViews: ['dory.sql-console', 'dory.explorer'] }],
         ['getViewState', {}, { offset: 12 }],
         ['listTables', {}, ['products']],
         ['describeTable', { table: 'products' }, [{ name: 'id', type: 'int' }]],
         ['scan', { table: 'products', limit: 50 }, { rows: [{ id: 1 }], nextOffset: 1, hasMore: false }],
         ['invoke', { method: 'distance', args: { id: 1 } }, [2]],
         ['openView', { view: 'dory.explorer' }, undefined],
+        ['openView', { view: 'dory.sql-console', params: { table: 'products', version: 3 } }, undefined],
         ['saveViewState', { state: { offset: 1 } }, undefined],
     ];
     const calls = Promise.all([
+        app.ai.openSettings(),
+        app.ai.authorize(scope),
         app.app.ready(),
+        app.app.getContext(),
         app.app.getContext(),
         app.storage.get(),
         app.catalog.listTables(),
@@ -59,6 +67,7 @@ test('the parent and the protocol version are checked before accepting exactly o
         app.data.scan({ table: 'products', limit: 50 }),
         app.driver.invoke('distance', { id: 1 }),
         app.workspace.openView({ view: 'dory.explorer' }),
+        app.workspace.openView({ view: 'dory.sql-console', params: { table: 'products', version: 3 } }),
         app.storage.set({ offset: 1 }),
     ]);
     const ids = [];
@@ -129,7 +138,7 @@ test('theme events, host failures and page teardown', async t => {
     await assert.rejects(app.app.ready(), /closed/);
 });
 
-test('only public theme variables with resolved colors or sizes cross the bridge', () => {
+test('only public theme variables with resolved values cross the bridge', () => {
     const valid = {
         '--primary': 'oklch(62.7% 0.194 149.214)',
         '--accent': 'oklch(.627 .194 149.214)',
@@ -138,6 +147,16 @@ test('only public theme variables with resolved colors or sizes cross the bridge
         '--foreground': 'rgb(20, 20, 20)',
         '--radius': '0.625rem',
         '--app-font-size': '16px',
+        '--font-sans': 'fontSans, "fontSans Fallback"',
+        '--font-mono': '"fontMono", monospace',
+        '--editor-font-family': "'JetBrains Mono', Monaco, Menlo, Consolas, monospace",
+        '--editor-line-height': '18px',
+        '--font-weight-medium': '500',
+        '--font-synthesis-weight': 'none',
+        '--text-sm': '.8rem',
+        '--text-sm--line-height': '1.428571',
+        '--spacing': '.222222rem',
+        '--app-shadow': 'none',
     };
     assert.deepEqual(
         parseThemeTokens({
@@ -155,6 +174,22 @@ test('only public theme variables with resolved colors or sizes cross the bridge
     );
     assert.deepEqual(parseThemeTokens({ '--radius': '0', '--app-font-size': 'white' }), { '--radius': '0' });
     for (const input of [null, false, 'red', []]) assert.equal(parseThemeTokens(input), undefined);
+});
+
+test('font and layout tokens never contain CSS references, URLs, declarations or expressions', () => {
+    for (const value of ['url(https://example.org)', 'x; background: red', 'var(--private)', 'Arial !important', 'calc(12px + 1em)', '"Sans"{}', 'a'.repeat(129)]) {
+        assert.deepEqual(
+            parseThemeTokens({
+                '--font-sans': value,
+                '--editor-font-family': value,
+                '--text-sm': value,
+                '--font-weight-medium': value,
+                '--app-line-height': value,
+                '--app-shadow': value,
+            }),
+            {},
+        );
+    }
 });
 
 test('initial context and same-mode theme events update the document and restore prior inline values on disposal', async t => {
@@ -175,11 +210,12 @@ test('initial context and same-mode theme events update the document and restore
     const app = await opening;
     const context = app.app.getContext();
     const [{ id }] = await once(port, 'message');
-    const palette = { '--primary': '#65a30d', '--radius': '0.6rem' };
+    const palette = { '--primary': '#65a30d', '--radius': '0.6rem', '--font-sans': 'fontSans', '--text-sm': '0.8rem' };
     port.postMessage({ id, result: { theme: 'light', themeTokens: { ...palette, '--private': '#eee' } } });
     assert.deepEqual((await context).themeTokens, palette);
     assert.equal(style.getPropertyValue('--primary'), '#65a30d');
     assert.equal(style.getPropertyValue('--radius'), '0.6rem');
+    assert.equal(style.getPropertyValue('--font-sans'), 'fontSans');
     assert.equal(style.getPropertyValue('--private'), '');
 
     const changed = new Promise(resolve => {
@@ -188,6 +224,8 @@ test('initial context and same-mode theme events update the document and restore
     port.postMessage({ type: 'theme', theme: 'light', themeTokens: { '--primary': '#b85a00', '--input': 'var(--private)', '--card': '#fafafa' } });
     assert.deepEqual(await changed, { theme: 'light', themeTokens: { '--primary': '#b85a00', '--card': '#fafafa' }, primary: '#b85a00' });
     assert.equal(style.getPropertyValue('--radius'), '');
+    assert.equal(style.getPropertyValue('--font-sans'), '');
+    assert.equal(style.getPropertyValue('--text-sm'), '');
     app.app.dispose();
     assert.deepEqual([...values], [['--primary', ['#000', 'important']]]);
 });

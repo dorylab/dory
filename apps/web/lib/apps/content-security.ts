@@ -11,6 +11,7 @@ export function appContentSecurity(origin: string, appId: string, version: strin
         "script-src 'unsafe-inline' " + root,
         "style-src 'unsafe-inline' " + root,
         'img-src data: blob: ' + root,
+        'media-src data: blob:',
         'font-src data: ' + root,
     ].join('; ');
 }

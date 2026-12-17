@@ -7,7 +7,7 @@ import { expect } from '@playwright/test';
 
 // An isolated, unsigned host exercises the current checkout before a signed
 // release exists. Never connect a test project to an existing Dory database.
-export async function developmentHost(base, registerChild) {
+export async function developmentHost(base, registerChild, { cwd = path.resolve('apps/web'), timeout = 90000 } = {}) {
     const server = createServer();
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
@@ -15,7 +15,6 @@ export async function developmentHost(base, registerChild) {
     const origin = 'http://127.0.0.1:' + port;
     server.close();
     const secret = randomBytes(32).toString('base64url');
-    const cwd = path.resolve('apps/web');
     const env = {
         ...process.env,
         DB_TYPE: 'pglite',
@@ -48,7 +47,7 @@ export async function developmentHost(base, registerChild) {
                     res => res.ok,
                     () => false,
                 ),
-            { timeout: 90000 },
+            { timeout },
         )
         .toBe(true);
     return { DORY_LOCAL_RUNTIME_SECRET: secret, ELECTRON_START_URL: origin };

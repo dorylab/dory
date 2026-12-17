@@ -3,6 +3,8 @@ import { catalogEntry, type CloudflareWorkModel } from './cloudflare-catalog-ent
 import snapshot from './cloudflare-work-models.json';
 import { resolveCloudflareConfig, type CloudflareGatewayOptions } from './providers/cloudflare';
 
+export const unavailableCloudRoutes = new Set(['openai/o3', 'openai/o3-mini', 'openai/o4-mini', 'deepseek/deepseek-v4-pro', 'alibaba/qwen3-max']);
+
 export function isCloudflareProvider(provider: string) {
     return provider === 'cloudflare' || provider === 'cloudflare-gateway';
 }
@@ -45,7 +47,7 @@ async function readAccountModels(account: string, token: string, workers: boolea
     throw new Error('Incomplete Cloudflare catalog');
 }
 
-export async function cloudflareWorkModels(baseModel: string, options?: CloudflareGatewayOptions): Promise<CloudflareWorkModel[]> {
+export async function cloudflareWorkModels(baseModel: string | null, options?: CloudflareGatewayOptions): Promise<CloudflareWorkModel[]> {
     const { accountId, gateway, token } = resolveCloudflareConfig(options);
     const key = createHash('sha256')
         .update(JSON.stringify([accountId, gateway, token]))
@@ -62,7 +64,7 @@ export async function cloudflareWorkModels(baseModel: string, options?: Cloudfla
     const models = await entry.models;
     const base = models.find(row => row.id === baseModel);
     // An explicitly configured deployment default can also be a private gateway route.
-    const customDefault = !base && !known.has(baseModel) ? { id: baseModel, label: baseModel, family: '' } : null;
+    const customDefault = baseModel && !base && !known.has(baseModel) ? { id: baseModel, label: baseModel, family: '' } : null;
     const first = base ?? customDefault;
     const sorted = models
         .filter(row => row !== first)

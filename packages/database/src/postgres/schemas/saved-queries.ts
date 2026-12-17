@@ -3,6 +3,8 @@ import { newEntityId } from '@dory/shared/id';
 import { sql } from 'drizzle-orm';
 import { index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
+export type SnapshotQueryContext = { snapshotSources: { table: string; version: number }[] };
+
 export const savedQueries = pgTable(
     'saved_queries',
     {
@@ -14,6 +16,7 @@ export const savedQueries = pgTable(
         title: text('title').notNull(),
         description: text('description'),
         sqlText: text('sql_text').notNull(),
+        snapshotContext: jsonb('snapshot_context').$type<SnapshotQueryContext>(),
         namingSource: text('naming_source').$type<NamingSource>().notNull().default('manual'),
         namingRequestId: text('naming_request_id'),
         revision: integer('revision').notNull().default(1),

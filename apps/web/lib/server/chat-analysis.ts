@@ -173,12 +173,18 @@ export function createChatAnalysis(options: {
         ['getSchemaGraph', 'dory_get_schema_graph', 'Read tables, columns, primary keys and declared foreign-key relationships for the current connection.'],
         ['listConnections', 'dory_list_connections', 'List available connections. Only use the selected analysis scope. Ask the user to change the scope for other connections.'],
         [
+            'lanceDB',
+            'dory_lancedb',
+            'Explore LanceDB Studio. Start with list_connections, list_tables and describe for indexes and versions. Use query for scalar rows. To search by example supply rowId, vectorColumn, metric. For fts or hybrid add text and textColumn. Use compare_search for vector recall vs exact matches. Explain reported operators only. Keep the version and replayUrl with the results.',
+        ],
+        [
             'readArtifact',
             'dory_artifacts',
             'Read a saved Artifact and a bounded preview of its result rows. Preserve source provenance. Never calculate full totals from a partial preview.',
         ],
     ]) {
-        const definition = definitions.find(item => item.name === publicName)!;
+        const definition = definitions.find(item => item.name === publicName);
+        if (!definition) continue;
         let inputSchema = definition.inputSchema;
         if (inputSchema instanceof z.ZodObject) {
             const shape = inputSchema.shape;

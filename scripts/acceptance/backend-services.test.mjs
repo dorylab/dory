@@ -24,7 +24,8 @@ const schema = async provider =>
                 readFile(new URL('../../packages/database/src/' + provider + '/migrations/' + tag + '.sql', import.meta.url), 'utf8'),
             ),
         )
-    ).join('\n');
+    ).join('\n') + '\nCREATE TABLE organization_ai_providers(id text PRIMARY KEY);\n' +
+    await readFile(new URL('../../packages/database/src/' + provider + '/migrations/0071_retrieval_models.sql', import.meta.url), 'utf8');
 const signal = new AbortController().signal;
 async function database(t) {
     const migration = await schema('pglite');

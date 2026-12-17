@@ -1,6 +1,7 @@
 // Run after building @dory/app-host and producing local, unsigned release candidates.
 // node --import tsx scripts/acceptance/backend-host-linux.mjs IMAGE DISCOVER_DIST STUDIO_DIST FIXTURE_A FIXTURE_B
 // Pass the Studio fixtures/data sample and a separate generated sample with a 1,000 ID offset.
+// Optional final argument: the Studio fixtures directory after running npm run retrieval.
 // The original fixtures stay on the host. Only the disposable copies are mounted, read-only.
 // IMAGE must contain Node 24 for the desired Linux architecture. No container networking, published ports,
 // host database credentials, external catalog, global trust or persistent Docker volumes are used.
@@ -22,7 +23,7 @@ import { compileAppQuery, executeAppQuery } from '@dory/drivers/connection-app';
 
 import { fixture, start } from '../../packages/drivers/scripts/tests/connection-app-fixture.ts';
 
-const [image, discover, studio, fixtureA, fixtureB] = process.argv.slice(2);
+const [image, discover, studio, fixtureA, fixtureB, retrieval] = process.argv.slice(2);
 assert.ok(image && discover && studio && fixtureA && fixtureB, 'Expected IMAGE DISCOVER_DIST STUDIO_DIST FIXTURE_A FIXTURE_B');
 const architecture = execFileSync('docker', ['image', 'inspect', image, '-f', '{{.Architecture}}'], { encoding: 'utf8' }).trim();
 assert.ok(['arm64', 'amd64'].includes(architecture));
@@ -113,6 +114,10 @@ test('signed official apps through the packaged Linux App Host on ' + arch, { ti
     const mounts = packages.flatMap(({ archive }, i) => ['-v', archive + ':/archive-' + i + ':ro']);
     await cp(resolve(fixtureA), join(folder, 'A'), { recursive: true });
     await cp(resolve(fixtureB), join(folder, 'B'), { recursive: true });
+    if (retrieval) {
+        await cp(resolve(retrieval, 'retrieval/data'), join(folder, 'search'), { recursive: true });
+        for (const file of ['retrieval-server.mjs', 'retrieval-models.mjs', 'retrieval-embeddings.json']) await copyFile(resolve(retrieval, file), join(folder, file));
+    }
     for (const file of ['host.mjs', 'worker.mjs', 'driver.mjs']) await copyFile(resolve('apps/web/dist-scripts/app-host', file), join(folder, file));
     await build({
         entryPoints: [resolve('scripts/acceptance/backend-host-guest.mjs')],
@@ -146,7 +151,7 @@ test('signed official apps through the packaged Linux App Host on ' + arch, { ti
     );
     const { connection, config, columns } = await fixture(t, 'duckdb');
     const range = { viewId, from: start, to: start + 2_500_000 };
-    await writeFile(join(folder, 'input.json'), JSON.stringify({ entries, range, config }));
+    await writeFile(join(folder, 'input.json'), JSON.stringify({ entries, range, config, retrieval: !!retrieval }));
     const browser = await chromium.launch();
     t.after(() => browser.close());
     const child = spawn(

@@ -22,7 +22,7 @@ function guest({ code, call, metadata, methods }) {
         const ctx = {...metadata,signal:{aborted:false,throwIfAborted(){}}};
         for (const [group, names] of Object.entries({
             catalog:['listTables','describeTable'],data:['query','aggregate','scan'],views:['list'],driver:['invoke'],
-            config:['get','set'],kv:['get','set','delete','list'],http:['request']
+            ai:['listModels','embed','rerank'],config:['get','set'],kv:['get','set','delete','list'],http:['request']
         })) {
             ctx[group] = Object.fromEntries(names.map(name=>[name,(...values)=>send(group+'.'+name,values)]));
         }

@@ -14,6 +14,8 @@ export type AiProviderOption = {
 
 export const AI_PROVIDER_DEFAULT_BASE_URLS: Partial<Record<OrganizationAiProviderType, string>> = {
     openai: 'https://api.openai.com/v1',
+    cohere: 'https://api.cohere.com/v2',
+    jina: 'https://api.jina.ai/v1',
     anthropic: 'https://api.anthropic.com/v1',
     google: 'https://generativelanguage.googleapis.com/v1beta',
     qwen: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
@@ -50,6 +52,8 @@ export const AI_PROVIDER_ICON_SRCS: Partial<Record<OrganizationAiProviderType, s
 
 export const AI_PROVIDER_OPTIONS: AiProviderOption[] = [
     { value: 'openai', label: 'OpenAI', iconSrc: AI_PROVIDER_ICON_SRCS.openai! },
+    { value: 'cohere', label: 'Cohere', iconSrc: AI_PROVIDER_ICON_SRCS['openai-compatible']! },
+    { value: 'jina', label: 'Jina AI', iconSrc: AI_PROVIDER_ICON_SRCS['openai-compatible']! },
     { value: 'anthropic', label: 'Anthropic', iconSrc: AI_PROVIDER_ICON_SRCS.anthropic! },
     { value: 'azure-openai', label: 'Azure OpenAI', iconSrc: AI_PROVIDER_ICON_SRCS['azure-openai']! },
     { value: 'openrouter', label: 'OpenRouter', iconSrc: AI_PROVIDER_ICON_SRCS.openrouter! },
@@ -178,4 +182,15 @@ export function isAiProviderBaseUrlRequired(provider: OrganizationAiProviderType
 
 export function isLocalAiAgentProvider(provider: OrganizationAiProviderType | string | null | undefined): provider is LocalAiAgentProvider {
     return LOCAL_AI_AGENT_PROVIDERS.includes(provider as LocalAiAgentProvider);
+}
+
+export function isRetrievalOnlyProvider(provider: string) {
+    return provider === 'cohere' || provider === 'jina';
+}
+
+export function retrievalProtocols(provider: string): Array<'openai' | 'cohere' | 'jina'> {
+    if (provider === 'cohere' || provider === 'jina') return [provider];
+    if (provider === 'openai-compatible') return ['openai', 'cohere', 'jina'];
+    if (['openai', 'openrouter', 'qwen'].includes(provider)) return ['openai'];
+    return [];
 }

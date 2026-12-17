@@ -609,6 +609,27 @@ test('web registry enforces role and actor permission matrix', async () => {
     await assertAllowed('tab.create', roleContext('member', 'mcp', ['tabs:write']), { connectionId: 'conn', tabType: 'sql' });
 });
 
+test('query libraries require a live app session while model-scoped sharing keeps the knowledge access policy', async () => {
+    const ctx = roleContext('owner', 'user', ['write']);
+    const app = { connectionId: 'app_private' };
+    await assertAllowed('savedQuery.list', ctx, { connectionId: 'ordinary' });
+    for (const action of [
+        'savedQuery.list',
+        'savedQuery.create',
+        'savedQuery.update',
+        'savedQuery.delete',
+        'savedQuery.listFolders',
+        'knowledge.listConnectionQueries',
+        'knowledge.editSavedQuery',
+    ] as const) {
+        await assertDenied(action, ctx, /Snapshot source unavailable/, app);
+    }
+    await assertDenied('knowledge.saveQuery', ctx, /Snapshot source unavailable/, { sourceConnectionId: app.connectionId });
+    await assertDenied('savedQuery.list', { ...ctx, currentConnectionId: app.connectionId }, /Snapshot source unavailable/);
+    await assertAllowed('knowledge.getVerifiedQuery', ctx, { knowledgeModelId: 'kb', id: 'asset' });
+    await assertDenied('knowledge.getVerifiedQuery', roleContext('owner', 'user', ['saved_queries:read']), /Missing action scope/);
+});
+
 test('web action manifest exposes tab.create as a single action contract across adapters', () => {
     const manifest = buildActionManifest(webActionRegistry, new Date('2026-06-01T00:00:00.000Z'));
     const tabCreate = manifest.actions.find(action => action.id === 'tab.create');

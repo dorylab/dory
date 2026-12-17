@@ -7,6 +7,7 @@ import { sampleDirectory, launchDriver } from './driver.mjs';
 import { nativePreview } from './native-preview.mjs';
 import { previewBackend } from './preview-backend.mjs';
 import { sampleSource } from './sample.mjs';
+import { snapshotFeatures, querySnapshotSql } from '../dist/snapshot-sql.mjs';
 
 const sampleNames = { en: 'Sample Events', zh: '示例事件', ja: 'サンプルイベント', es: 'Eventos de ejemplo' };
 const locales = Object.keys(sampleNames);
@@ -53,7 +54,7 @@ export async function createPreview({ root, snapshot, locale = 'en', emit }) {
     const token = randomUUID();
     const path = '/_kit/' + randomUUID();
     const initialLocale = locales.includes(locale) ? locale : 'en';
-    const script = await readFile(new URL('browser.mjs', import.meta.url));
+    const script = await readFile(new URL('../dist/browser.mjs', import.meta.url));
     const clients = new Set();
     const states = new Map();
     let adapter, driver, opened;
@@ -98,7 +99,11 @@ export async function createPreview({ root, snapshot, locale = 'en', emit }) {
     async function handle({ viewId, method, params, locale: requested, theme }, res, signal) {
         const { manifest } = snapshot();
         if (!manifest.workspace.views.some(view => view.path && view.id === viewId)) throw Error('INVALID_VIEW');
-        if (method === 'ready') return;
+        if (method === 'ready' || method === 'ai.openSettings') return;
+        if (method === 'ai.authorize') {
+            const context = await handle({ viewId, method: 'getContext' }, res);
+            return backend.authorizeAi(viewId, context.backend?.ai, params);
+        }
         const source = manifest.type === 'datasource';
         if (method === 'getViewState' || method === 'saveViewState') {
             const stateId = connectionCall.parse({ method, params }).params.viewId ?? viewId;
@@ -119,7 +124,7 @@ export async function createPreview({ root, snapshot, locale = 'en', emit }) {
         if (method === 'getContext') {
             const language = locales.includes(requested) ? requested : initialLocale;
             const features = source
-                ? await opened
+                ? snapshotFeatures(await opened)
                 : {
                       capabilities: manifest.permissions.filter(key => key !== 'workspace.openSqlConsole'),
                       methods: [],
@@ -130,6 +135,7 @@ export async function createPreview({ root, snapshot, locale = 'en', emit }) {
                 connectionId: 'sample',
                 viewId,
                 workspaceMode: manifest.workspace.mode,
+                availableBuiltinViews: [],
                 connectionName: source ? manifest.name : sampleNames[language],
                 driverId: source ? manifest.driver.id : manifest.target.drivers.includes('duckdb') ? 'duckdb' : manifest.target.drivers[0],
                 theme: theme === 'dark' ? 'dark' : 'light',
@@ -142,6 +148,21 @@ export async function createPreview({ root, snapshot, locale = 'en', emit }) {
             await opened;
             signal?.throwIfAborted();
             if (res.destroyed) throw Error('CANCELLED');
+            if (method === 'invoke' && params.method === 'querySnapshotSql') {
+                const controller = new AbortController();
+                const cancel = () => controller.abort();
+                res.once('close', cancel);
+                try {
+                    return await querySnapshotSql(
+                        snapshotFeatures(await opened),
+                        params.args,
+                        (args, pageSignal) => handle({ viewId, method: 'invoke', params: { method: 'snapshotSqlPage', args } }, res, pageSignal),
+                        signal ?? controller.signal,
+                    );
+                } finally {
+                    res.off('close', cancel);
+                }
+            }
             const requestId = randomUUID();
             const abort = () => void worker.request('cancel', { requestId }).catch(() => {});
             if (signal) signal.addEventListener('abort', abort, { once: true });

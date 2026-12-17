@@ -7,7 +7,7 @@ import { type Manifest } from '@getdory/app-protocol';
 import { resolveAsset, assetType } from '@dory/app-host/assets';
 
 const policy =
-    "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; worker-src 'none'";
+    "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src data: blob:; font-src 'self'; connect-src 'self'; frame-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; worker-src 'none'";
 // Executed in the isolated parent page. No preload, driver or user context is available here.
 async function probeView(origin: string, page: string, apiVersion: number) {
     const frame = document.createElement('iframe');

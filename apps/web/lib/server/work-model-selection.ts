@@ -1,7 +1,7 @@
 import type { NextRequest } from 'next/server';
 import { isAnonymousUser } from '@/lib/auth/anonymous-user';
 import { getSessionFromRequest } from '@/lib/auth/session';
-import { cloudflareWorkModels, describeCloudflareWorkModel, isCloudflareProvider } from '@/lib/ai/model/cloudflare-work-catalog';
+import { cloudflareWorkModels, describeCloudflareWorkModel, isCloudflareProvider, unavailableCloudRoutes } from '@/lib/ai/model/cloudflare-work-catalog';
 import { z } from 'zod';
 import type { DBService } from '@dory/database';
 import type { OrganizationAiProviderPublic } from '@dory/database/postgres/impl/organization-ai-providers';
@@ -84,8 +84,6 @@ export async function organizationWorkProvider(db: DBService, organizationId: st
 
 // The Dory deployment can still list retired routes in older catalogs. Keep
 // saved IDs visible and do not silently switch the user's default or custom gateway.
-const unavailableCloudRoutes = new Set(['openai/o3', 'openai/o3-mini', 'openai/o4-mini', 'deepseek/deepseek-v4-pro', 'alibaba/qwen3-max']);
-
 export function desktopWorkCatalog(source: WorkProviderCatalog, baseUrl: string): WorkProviderCatalog {
     if (!isCloudflareProvider(source.provider)) return source;
     const hosted = new URL(baseUrl).origin === 'https://app.getdory.dev';

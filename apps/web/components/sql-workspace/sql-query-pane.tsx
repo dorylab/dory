@@ -3,11 +3,78 @@
 import type { ComponentProps, ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import { Group, Panel, Separator } from 'react-resizable-panels';
-import { Play, Square } from 'lucide-react';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/registry/new-york-v4/ui/dropdown-menu';
+import { useTranslations } from 'next-intl';
+import { SQL_EDITOR_QUERY_LIMIT_OPTIONS, SQL_EDITOR_QUERY_LIMIT_NO_LIMIT_VALUE } from '@/shared/stores/sql-editor-settings.store';
+import { Check, ChevronDown, Save, Play, Square } from 'lucide-react';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 const SQLEditor = dynamic(() => import('@/app/(app)/[organization]/[connectionId]/sql-console/components/sql-editor'), { ssr: false });
+
+export function SqlRunOptions({
+    disabled,
+    onRun,
+    runLabel,
+    queryLimit,
+    onLimitChange,
+    maxRows,
+}: {
+    disabled: boolean;
+    onRun: () => void;
+    runLabel: string;
+    queryLimit: number | null;
+    onLimitChange: (value: string) => void;
+    maxRows?: number;
+}) {
+    return (
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <Button size="sm" variant="default" className="rounded-l-none px-2 cursor-pointer" aria-label="Run options">
+                    <ChevronDown className="h-4 w-4" />
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+                <DropdownMenuItem disabled={disabled} onSelect={onRun}>
+                    <Play className="h-4 w-4" />
+                    {runLabel}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuRadioGroup value={queryLimit === null ? SQL_EDITOR_QUERY_LIMIT_NO_LIMIT_VALUE : String(queryLimit)} onValueChange={onLimitChange}>
+                    {maxRows === undefined && <DropdownMenuRadioItem value={SQL_EDITOR_QUERY_LIMIT_NO_LIMIT_VALUE}>No limit</DropdownMenuRadioItem>}
+                    {SQL_EDITOR_QUERY_LIMIT_OPTIONS.filter(option => maxRows === undefined || option <= maxRows).map(option => (
+                        <DropdownMenuRadioItem key={option} value={String(option)}>
+                            Limit {option}
+                        </DropdownMenuRadioItem>
+                    ))}
+                </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
+}
+
+export function SqlSaveAction({ saved, disabled, onSave }: { saved: boolean; disabled: boolean; onSave: () => void }) {
+    const t = useTranslations('SqlConsole');
+    return saved ? (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Check className="h-4 w-4" />
+            {t('Toolbar.Saved')}
+        </div>
+    ) : (
+        <Button variant="outline" size="sm" className="gap-2" onClick={onSave} disabled={disabled}>
+            <Save className="h-4 w-4" />
+            {t('Toolbar.SaveQuery')}
+        </Button>
+    );
+}
 
 export function SqlQueryToolbar({
     runLabel,

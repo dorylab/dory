@@ -72,6 +72,7 @@ async function initSchema() {
             "created_at" timestamp with time zone NOT NULL,
             "updated_at" timestamp with time zone NOT NULL,
             "image" text,
+            "locale" text,
             "stripe_customer_id" text,
             "last_active_at" timestamp with time zone
         )

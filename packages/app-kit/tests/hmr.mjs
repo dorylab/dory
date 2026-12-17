@@ -36,7 +36,7 @@ async function project(t, template, backend = false) {
     for (const name of ['app-sdk', 'app-ui', 'app-protocol', 'app-kit', ...(backend ? ['app-backend'] : [])]) {
         const dest = join(modules, '@getdory', name);
         await mkdir(dest, { recursive: true });
-        for (const file of ['package.json', 'dist', ...(name === 'app-ui' ? ['styles.css'] : []), ...(name === 'app-kit' ? ['testing.mjs', 'testing.d.mts'] : [])]) {
+        for (const file of ['package.json', 'dist', ...(name === 'app-ui' ? ['styles.css', 'fonts'] : []), ...(name === 'app-kit' ? ['testing.mjs', 'testing.d.mts'] : [])]) {
             await cp(join(kit, '..', name, file), join(dest, file), { recursive: true });
         }
     }

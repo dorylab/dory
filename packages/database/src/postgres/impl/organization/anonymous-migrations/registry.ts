@@ -68,7 +68,7 @@ const sourceScopedResources = [
         reason: 'Data source policies and tags grant access only within the organization that defined them.',
     },
     {
-        tables: ['appDirectories', 'appConnections', 'appViewStates'],
+        tables: ['appDirectories', 'appConnections', 'appViewStates', 'knowledgeAppSources'],
         reason: 'App connections and their view state depend on directory grants issued to the original workspace.',
     },
     {
@@ -76,7 +76,7 @@ const sourceScopedResources = [
         reason: 'Shared view mappings and personal filters remain scoped to the original workspace even when a connection moves.',
     },
     {
-        tables: ['appBackendDocuments', 'appBackendPolicy', 'appBackendBindings', 'appBackendGrants'],
+        tables: ['appBackendDocuments', 'appBackendPolicy', 'appBackendBindings', 'appBackendGrants', 'appBackendAiGrants'],
         reason: 'App storage, service credentials and consent are bound to the original workspace and its principals.',
     },
     {
@@ -84,7 +84,7 @@ const sourceScopedResources = [
         reason: 'Agent identities, credentials, authorization requests and leased jobs belong to the issuing workspace.',
     },
     {
-        tables: ['organizationAiProviders', 'workProviderModels', 'knowledgeDriveAuthorizations', 'knowledgeDriveGrants', 'knowledgeGitHubGrants', 'knowledgeLinearCredentials'],
+        tables: ['organizationAiProviders', 'workProviderModels', 'retrievalProviderModels', 'knowledgeDriveAuthorizations', 'knowledgeDriveGrants', 'knowledgeGitHubGrants', 'knowledgeLinearCredentials'],
         reason: 'Provider configuration and external grants retain their original authorization scope.',
     },
     {

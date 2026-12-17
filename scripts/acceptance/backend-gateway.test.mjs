@@ -22,7 +22,7 @@ const call = { method: 'events', input: {}, viewId: 'events', stream: true };
 const manifest = JSON.parse(await readFile(join(root, 'tests/fixtures/apps/extension/dory.manifest.json')));
 manifest.backend = {
     runtime: 'javascript',
-    abiVersion:1,
+    abiVersion: 1,
     entry: 'backend/index.js',
     contract: 'backend/contract.json',
     methods: {
@@ -33,6 +33,13 @@ manifest.backend = {
 
 async function loadGateway() {
     const providers = new Map([
+        [
+            '../ai/retrieval',
+            `export const listRetrievalModels=async()=>state.models;
+            export const embedQuery=(...args)=>state.embed(...args);
+            export const rerankDocuments=(...args)=>state.rerank(...args);`,
+        ],
+        ['../platform-admin', 'export const isPlatformAdmin=()=>false;'],
         ['@dory/database', 'export const getDBService=async()=>state.db;'],
         ['@dory/drivers/connection-app/sample', 'export function createAppSample(){throw Error()}'],
         ['@/lib/auth/session', 'export const getSessionFromRequest=async()=>state.login;'],
@@ -48,9 +55,11 @@ async function loadGateway() {
         stdin: {
             contents: `
             export { POST as backendPost } from './apps/web/app/api/apps/backend/route.ts';
+            export { manageBackendPost } from './apps/web/lib/server/apps/backend-manage.ts';
             export { extensionsPost } from './apps/web/lib/server/apps/extension-api.ts';
             export { abortCalls } from './apps/web/lib/server/apps/backend-activity.ts';
             export { serverAppsClient } from './apps/web/lib/apps/http.ts';
+            export { manageAi, callAi } from './apps/web/lib/server/apps/backend-ai.ts';
             export { state } from 'fixtures';
         `,
             resolveDir: root,
@@ -91,7 +100,7 @@ async function loadGateway() {
         await rm(directory, { recursive: true, force: true });
     }
 }
-const { backendPost, extensionsPost, abortCalls, serverAppsClient, state } = await loadGateway();
+const { backendPost, manageBackendPost, extensionsPost, abortCalls, serverAppsClient, state, manageAi, callAi } = await loadGateway();
 
 function setup(t, fragment = false) {
     const audits = [];
@@ -115,6 +124,7 @@ function setup(t, fragment = false) {
         assert.equal(init.credentials, 'same-origin');
         assert.equal(init.redirect, 'error');
         const req = new NextRequest(origin + path, { ...init, headers: { ...init.headers, origin } });
+        if (path === '/api/apps/backend/manage') return manageBackendPost(req);
         if (path === '/api/apps/extensions') return extensionsPost(req);
         assert.equal(path, endpoint);
         const response = await backendPost(req);
@@ -263,3 +273,98 @@ for (const action of ['cancel', 'revoke']) {
         await client.close(sid);
     });
 }
+
+test('Web AI operations use native models, scoped approval and a host-only projection with no sensitive audit content', async t => {
+    const { client, open, audits } = setup(t);
+    const model = { model: 'fixture', provider: 'Local', purpose: 'embedding', id: 'a'.repeat(64), revision: 'r1' };
+    const query = { table: 'notes', version: 1, text: 'sample-only query', modelId: model.id, revision: model.revision };
+    const request = { ...query, column: 'vector', purpose: 'embedding' };
+    state.models = [model, { ...model, purpose: 'rerank', id: 'b'.repeat(64) }];
+    const grants = new Map();
+    const key = (scope, policy) => JSON.stringify([scope, policy]);
+    Object.assign(state.db.apps.backend, {
+        aiGrant: async (scope, policy) => grants.get(key(scope, policy)),
+        approveAi: async (scope, policy, maxCandidates) => grants.set(key(scope, policy), { id: 'consent', maxCandidates }),
+        revokeAi: async () => grants.clear(),
+    });
+    state.access.permissions.exports = { run: true };
+    const ctx = { db: state.db, canExport: true, ...identity, connectionId: 'source', manifest, check: async () => {}, signal: new AbortController().signal };
+    const methods = manifest.backend.methods;
+    methods.models = { views: ['events'], permissions: ['ai.models.read'] };
+    methods.embed = { views: ['events'], permissions: ['ai.embed', 'data.export'] };
+    t.after(() => {
+        delete methods.models;
+        delete methods.embed;
+    });
+    const sid = await open();
+    state.host.backend = async (msg, api) => api.operation(msg.call.method === 'models' ? 'ai.listModels' : 'ai.embed', [msg.call.input]);
+    state.embed = t.mock.fn(async (db, org, id, revision, text, signal, verify) => {
+        await verify();
+        assert.equal(org, 'org');
+        assert.equal(id, model.id);
+        assert.equal(text, query.text);
+        return [0.42, 0.13];
+    });
+    const run = input => client.backendCall(sid, 'test', { ...call, method: 'embed', stream: false, input });
+    const payload = { ...query, column: 'vector' };
+    assert.deepEqual(await client.backendCall(sid, 'models', { ...call, method: 'models', stream: false }), state.models);
+    await assert.rejects(run(payload), /AI_CONSENT_REQUIRED/);
+    assert.equal(state.embed.mock.callCount(), 0);
+    const manage = action => client.backendManage(manifest.id, 'source', { action, request });
+    assert.equal((await manage('ai.status')).approved, false);
+    assert.equal((await manage('ai.approve')).approved, true);
+    assert.equal((await manage('ai.status')).approved, true);
+    assert.deepEqual(await run(payload), [0.42, 0.13]);
+    for (const change of [{ organizationId: 'other' }, { connectionId: 'other' }, { userId: 'bob' }, { manifest: { ...manifest, version: '9.0.0' } }]) {
+        assert.equal((await manageAi({ ...ctx, ...change }, { action: 'ai.status', request })).approved, false);
+    }
+    for (const change of [{ column: 'other' }, { table: 'other' }, { revision: 'r2' }]) {
+        await assert.rejects(run({ ...payload, ...change }), /AI_CONSENT_REQUIRED/);
+    }
+    assert.equal(state.embed.mock.callCount(), 1);
+    await client.backendManage(manifest.id, 'source', { action: 'ai.revoke' });
+    assert.equal((await manage('ai.status')).approved, false);
+    await assert.rejects(run(payload), /AI_CONSENT_REQUIRED/);
+    assert.equal(state.embed.mock.callCount(), 1);
+    const rerank = { ...query, fields: ['body'], modelId: state.models[1].id };
+    const rerankCtx = {
+        ...ctx,
+        manifest: {
+            ...manifest,
+            type: 'datasource',
+            driver: { id: 'fixture' },
+            backend: {
+                methods: {
+                    rerank: { permissions: ['ai.rerank', 'data.export'], driverMethods: ['readRerankFields'] },
+                },
+            },
+        },
+    };
+    const candidate = { ...rerank, rowIds: ['18'] };
+    const runRank = (input, read) => callAi(rerankCtx, 'rerank', 'rank', 'ai.rerank', [input], read);
+    const preview = t.mock.fn(async () => ['sample-only document']);
+    state.rerank = t.mock.fn(async (db, org, id, revision, text, documents) => {
+        assert.deepEqual(documents, ['sample-only document']);
+        return [{ index: 0, score: 1 }];
+    });
+    await manageAi(rerankCtx, { action: 'ai.approve', request: { ...rerank, purpose: 'rerank', candidateK: 1 } });
+    await assert.rejects(callAi({ ...rerankCtx, canExport: false }, 'rerank', 'rank', 'ai.rerank', [candidate], preview), /FORBIDDEN/);
+    await assert.rejects(runRank({ ...candidate, fields: ['secret'] }, preview), /AI_CONSENT_REQUIRED/);
+    await assert.rejects(runRank({ ...candidate, rowIds: ['18', '19'] }, preview), /AI_CONSENT_REQUIRED/);
+    await assert.rejects(runRank({ ...candidate, documents: ['forged'] }, preview));
+    assert.equal(preview.mock.callCount(), 0);
+    assert.deepEqual(await runRank(candidate, preview), [{ index: 0, score: 1 }]);
+    await assert.rejects(
+        runRank(candidate, async () => ['']),
+        /RERANK_TEXT_MISSING/,
+    );
+    await assert.rejects(
+        runRank(candidate, async () => {
+            await manageAi(rerankCtx, { action: 'ai.revoke' });
+            return ['sample-only document'];
+        }),
+        /AI_CONSENT_REQUIRED/,
+    );
+    assert.equal(state.rerank.mock.callCount(), 1);
+    assert.doesNotMatch(JSON.stringify(audits), /sample-only|0\.42|0\.13/);
+});

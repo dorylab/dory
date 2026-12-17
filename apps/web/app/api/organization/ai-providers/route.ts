@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
+import { retrievalConfigsSchema, validRetrievalModels } from '@/lib/server/ai/retrieval';
 import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
 import { isAiProviderApiKeyRequired, isAiProviderAvailable, isAiProviderBaseUrlRequired, isAiProviderModelAllowed, isLocalAiAgentProvider } from '@dory/ee/ai/provider-options';
@@ -16,7 +17,8 @@ export const runtime = 'nodejs';
 
 const createSchema = z.object({
     provider: z.enum(ORGANIZATION_AI_PROVIDERS).default('openai'),
-    model: z.string().trim().min(1).max(120),
+    model: z.string().trim().max(120),
+    retrievalModels: retrievalConfigsSchema.optional(),
     baseUrl: z.string().trim().max(500).optional().nullable(),
     apiKey: z.string().trim().max(2000).optional().nullable(),
 });
@@ -72,7 +74,8 @@ export const POST = withOrganizationPermission('aiSettings.manage', async ({ req
         );
     }
 
-    if (!isAiProviderModelAllowed(parsed.data.provider, parsed.data.model)) {
+    const hasModel = parsed.data.model ? isAiProviderModelAllowed(parsed.data.provider, parsed.data.model) : Boolean(parsed.data.retrievalModels?.length);
+    if (!hasModel || !validRetrievalModels(parsed.data, parsed.data.retrievalModels)) {
         return NextResponse.json(
             ResponseUtil.error({
                 code: ErrorCodes.VALIDATION_ERROR,
@@ -126,6 +129,7 @@ export const POST = withOrganizationPermission('aiSettings.manage', async ({ req
         updatedByUserId: userId,
         provider: parsed.data.provider,
         model: parsed.data.model,
+        retrievalModels: parsed.data.retrievalModels,
         baseUrl: parsed.data.baseUrl,
         apiKey: parsed.data.apiKey,
         enabled: true,

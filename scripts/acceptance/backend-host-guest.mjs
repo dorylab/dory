@@ -10,7 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { connectHost, dataOperation } from '@dory/app-host/client';
 
 const read = file => readFileSync('/verify/' + file);
-const { entries, range, config } = JSON.parse(read('input.json'));
+const { entries, range, config, retrieval } = JSON.parse(read('input.json'));
 const [discover, studio] = entries;
 for (const entry of entries) {
     assert.equal(entry.arch, process.arch);
@@ -81,7 +81,7 @@ try {
         }
         throw Error('App installation timed out');
     }
-    function invoke(active, session, viewId, method, input) {
+    function invoke(active, session, viewId, method, input, ai) {
         const check = async () => {
             if (session.manifest.type === 'datasource') await host.session(scope, session.sessionId);
         };
@@ -96,7 +96,11 @@ try {
                 check,
                 signal: AbortSignal.timeout(30000),
                 event: async () => assert.fail('Unexpected stream event'),
-                operation: (name, args) => dataOperation(session, name, args, query, call => host.call(scope, session.sessionId, randomUUID(), call)),
+                operation(name, args) {
+                    const driver = call => host.call(scope, session.sessionId, randomUUID(), call);
+                    if (ai && name.startsWith('ai.')) return ai(method, name, args, driver);
+                    return dataOperation(session, name, args, query, driver);
+                },
             },
         );
     }
@@ -149,6 +153,11 @@ try {
                 configVersion: 1,
             },
         });
+    }
+    if (retrieval) {
+        const { verifyRetrieval } = await import('./backend-host-retrieval.mjs');
+        const search = await open('search');
+        await verifyRetrieval(host, scope, search, (method, input, ai) => invoke(native, search, 'datasets', method, input, ai));
     }
     const a = await open('A');
     const b = await open('B');

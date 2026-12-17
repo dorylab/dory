@@ -1,6 +1,15 @@
+import { isDeepStrictEqual } from 'node:util';
 import { and, asc, desc, eq, getTableColumns, inArray, isNull, max, sql } from 'drizzle-orm';
 
-import { savedQueries, savedQueryCollections as favorites, knowledgeQueryMemberships, savedQueryFolders, type SavedQuery } from '@dory/database/postgres/schemas';
+import {
+    savedQueries,
+    savedQueryCollections as favorites,
+    knowledgeQueryMemberships,
+    savedQueryFolders,
+    type SavedQuery,
+    type SnapshotQueryContext,
+} from '@dory/database/postgres/schemas';
+import { isPluginConnection } from '@getdory/app-protocol';
 import { getClient } from '@dory/database/postgres/client';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { newEntityId } from '@dory/shared/id';
@@ -13,7 +22,29 @@ import { translateDatabase } from '@dory/database/i18n';
 const POSITION_GAP = 1000;
 export type QueryDatabase = Pick<PostgresDBClient, 'select' | 'insert' | 'update' | 'delete' | 'execute' | 'transaction'>;
 const { queryId: collectionId, ...collectionFields } = getTableColumns(favorites);
-const fields = { ...getTableColumns(savedQueries), ...collectionFields };
+const fields = {
+    ...getTableColumns(savedQueries),
+    ...collectionFields,
+    context: sql`CASE WHEN ${savedQueries.snapshotContext} IS NULL THEN ${favorites.context} ELSE ${favorites.context} || ${savedQueries.snapshotContext} END`,
+};
+
+// Collection metadata belongs to the individual user. Only a validated list of
+// pinned sources may be shared or replayed by another collector.
+export function snapshotContext(connectionId: string, context?: Record<string, unknown> | null): SnapshotQueryContext | undefined {
+    if (!isPluginConnection(connectionId)) return;
+    const invalid = () => new DatabaseError('Choose one to four tables with valid snapshot versions.', 400);
+    const sources = context?.snapshotSources;
+    if (!Array.isArray(sources) || sources.length < 1 || sources.length > 4) throw invalid();
+    const seen = new Set<string>();
+    const snapshotSources = sources.map(source => {
+        const { table, version } = source ?? {};
+        if (typeof table !== 'string' || !table.length || table.length > 512 || table.includes('\0') || !Number.isSafeInteger(version) || version < 1) throw invalid();
+        if (seen.has(table.toLowerCase())) throw invalid();
+        seen.add(table.toLowerCase());
+        return { table, version };
+    });
+    return { snapshotSources };
+}
 export type PersonalScope = { organizationId: string; userId: string; connectionId: string };
 function scope(input: PersonalScope) {
     return and(eq(savedQueries.organizationId, input.organizationId), eq(savedQueries.connectionId, input.connectionId), eq(favorites.userId, input.userId));
@@ -59,7 +90,15 @@ export type SavedQueryListParams = {
 
 export async function updateQueryBody(
     db: QueryDatabase,
-    input: { organizationId: string; id: string; title?: string | null; description?: string | null; sqlText?: string | null; revision?: number },
+    input: {
+        organizationId: string;
+        id: string;
+        title?: string | null;
+        description?: string | null;
+        sqlText?: string | null;
+        revision?: number;
+        snapshotContext?: SnapshotQueryContext;
+    },
 ) {
     const [row] = await db
         .update(savedQueries)
@@ -67,6 +106,7 @@ export async function updateQueryBody(
             title: input.title ?? undefined,
             description: input.description,
             sqlText: input.sqlText ?? undefined,
+            snapshotContext: input.snapshotContext,
             ...(input.title !== undefined || input.sqlText !== undefined ? { namingSource: 'manual' as const, namingRequestId: null } : {}),
             updatedAt: new Date(),
             revision: sql`${savedQueries.revision}+1`,
@@ -110,6 +150,7 @@ export class PostgresSavedQueriesRepository {
 
     async create(input: SavedQueryCreateInput) {
         const id = input.id ?? newEntityId();
+        const pins = snapshotContext(input.connectionId, input.context);
         return this.db.transaction(async tx => {
             if (input.folderId) await this.assertFolder(tx, input, input.folderId);
             const [inserted] = await tx
@@ -121,6 +162,7 @@ export class PostgresSavedQueriesRepository {
                     title: input.title,
                     description: input.description,
                     sqlText: input.sqlText,
+                    snapshotContext: pins,
                     namingSource: input.autoName ? 'rule' : 'manual',
                 })
                 .onConflictDoNothing()
@@ -146,7 +188,8 @@ export class PostgresSavedQueriesRepository {
                 .from(favorites)
                 .innerJoin(savedQueries, eq(savedQueries.id, collectionId))
                 .where(and(scope(input), eq(collectionId, id)));
-            if (!row || (!inserted && (row.sqlText !== input.sqlText || row.archivedAt))) throw new DatabaseError('Query ID is already in use.', 409);
+            if (!row || (!inserted && (row.sqlText !== input.sqlText || row.archivedAt || (pins && !isDeepStrictEqual(pins, row.snapshotContext)))))
+                throw new DatabaseError('Query ID is already in use.', 409);
             return row;
         });
     }
@@ -209,14 +252,15 @@ export class PostgresSavedQueriesRepository {
             const condition = and(scope(input), eq(savedQueries.id, input.id));
             const [current] = await tx.select(fields).from(savedQueries).innerJoin(favorites, eq(collectionId, savedQueries.id)).where(condition).for('update');
             if (!current) throw new DatabaseError(translateDatabase('Database.Errors.SavedQueryNotFound'), 404);
-            if (patch.title !== undefined || patch.description !== undefined || patch.sqlText !== undefined) {
+            const pins = patch.context?.snapshotSources === undefined ? undefined : snapshotContext(input.connectionId, patch.context);
+            if (patch.title !== undefined || patch.description !== undefined || patch.sqlText !== undefined || pins) {
                 const [membership] = await tx
                     .select({ id: knowledgeQueryMemberships.id })
                     .from(knowledgeQueryMemberships)
                     .where(eq(knowledgeQueryMemberships.savedQueryId, input.id))
                     .limit(1);
                 if (membership && !input.allowSharedEdit) throw new DatabaseError('Knowledge write access is required to edit a shared query.', 403);
-                await updateQueryBody(tx, { ...patch, id: input.id, organizationId: input.organizationId });
+                await updateQueryBody(tx, { ...patch, id: input.id, organizationId: input.organizationId, snapshotContext: pins });
             }
             const { context, tags, workId, folderId, position, archivedAt } = patch;
             if ([context, tags, workId, folderId, position, archivedAt].some(value => value !== undefined)) {

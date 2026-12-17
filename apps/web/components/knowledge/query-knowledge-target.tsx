@@ -30,14 +30,15 @@ export function KnowledgeBaseCheckboxes({
     );
 }
 
-export function useQueryKnowledgeTarget(connectionId: string | null, open: boolean) {
+export function useQueryKnowledgeTarget(connectionId: string | null, open: boolean, snapshotSessionId?: string) {
     const [enabled, setEnabled] = useState(false);
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [newName, setNewName] = useState('');
     const models = useQuery({
-        queryKey: ['knowledge-model-options', connectionId],
+        queryKey: snapshotSessionId ? ['knowledge-model-options', connectionId, snapshotSessionId] : ['knowledge-model-options', connectionId],
         enabled: open && enabled && Boolean(connectionId),
-        queryFn: ({ signal }) => executeActionClient<{ models: { id: string; name: string }[] }>('knowledge.list', { connectionId }, { currentConnectionId: connectionId, signal }),
+        queryFn: ({ signal }) =>
+            executeActionClient<{ models: { id: string; name: string }[] }>('knowledge.list', { connectionId }, { currentConnectionId: connectionId, snapshotSessionId, signal }),
     });
     const available = models.data?.models ?? [];
     const knowledgeModelIds = available.filter(model => selectedIds.includes(model.id)).map(model => model.id);

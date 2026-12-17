@@ -55,3 +55,8 @@ test('sample inference merges heterogeneous paths, bounds work and never include
     assert.ok(deep.truncated);
     assert.equal(JSON.stringify(deep).includes('"f"'), false);
 });
+
+test('Arrow string fields use the native text column icon', () => {
+    assert.equal(columnKind('Utf8'), 'text');
+    assert.equal(columnKind('LargeUtf8'), 'text');
+});
