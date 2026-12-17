@@ -118,22 +118,24 @@ export function RetrievalModelSettings({ provider, disabled, models, onChange, o
                             ) : null}
                         </div>
                         {conflict ? <p className="text-xs text-destructive">{t('Retrieval.Duplicate')}</p> : null}
-                        <div className="flex flex-wrap items-center gap-4">
-                            <Label className="text-xs">
-                                <Switch size="sm" checked={model.enabled} disabled={busy} onCheckedChange={enabled => update(i, { enabled })} />
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                            <Label className="inline-flex cursor-pointer items-center gap-2 has-disabled:cursor-not-allowed has-disabled:text-muted-foreground">
+                                <Switch checked={model.enabled} disabled={busy} onCheckedChange={enabled => update(i, { enabled })} />
                                 {t('Retrieval.Enabled')}
                             </Label>
-                            <Label className="text-xs">
+                            <Label className="inline-flex cursor-pointer items-center gap-2 has-disabled:cursor-not-allowed has-disabled:text-muted-foreground">
                                 <Checkbox checked={model.isDefault} disabled={busy || !model.enabled} onCheckedChange={value => update(i, { isDefault: value === true })} />
                                 {t('Retrieval.Default')}
                             </Label>
-                            <Button className="ml-auto" size="sm" variant="ghost" onClick={() => test.mutate(model)} disabled={busy || !model.model.trim()}>
-                                {current && test.isPending ? <DelayedLoader variant="inline" /> : <FlaskConical className="size-4" />}
-                                {t('Actions.TestProvider')}
-                            </Button>
-                            <Button aria-label={t('Actions.Delete')} size="icon" variant="ghost" disabled={busy} onClick={() => onChange(models.filter((_, j) => i !== j))}>
-                                <Trash2 className="size-4" />
-                            </Button>
+                            <div className="ml-auto flex shrink-0 items-center gap-1">
+                                <Button size="sm" variant="ghost" onClick={() => test.mutate(model)} disabled={busy || !model.model.trim()}>
+                                    {current && test.isPending ? <DelayedLoader variant="inline" /> : <FlaskConical className="size-4" />}
+                                    {t('Actions.TestProvider')}
+                                </Button>
+                                <Button aria-label={t('Actions.Delete')} size="icon-sm" variant="ghost" disabled={busy} onClick={() => onChange(models.filter((_, j) => i !== j))}>
+                                    <Trash2 className="size-4" />
+                                </Button>
+                            </div>
                         </div>
                         {current && test.error ? (
                             <p role="alert" className="text-xs text-destructive">

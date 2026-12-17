@@ -5896,7 +5896,7 @@
                 "CatalogTitle": "ログイン後に利用できるモデル",
                 "ShowAll": "全 {count} 件を表示",
                 "ShowLess": "折りたたむ",
-                "GuestModel": "Dory 管理のデフォルトモデル",
+                "GuestModel": "Dory が管理するモデル",
                 "LocalUserDescription": "API キーなしで試すか、アカウントにログインして利用できます。"
             },
             "AdminAi": {

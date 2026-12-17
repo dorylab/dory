@@ -5902,7 +5902,7 @@
                 "CatalogTitle": "登录后可用的模型",
                 "ShowAll": "查看全部 {count} 个",
                 "ShowLess": "收起",
-                "GuestModel": "Dory 托管默认模型",
+                "GuestModel": "Dory 托管模型",
                 "LocalUserDescription": "无需 API 密钥即可试用，也可以登录使用你的账号。"
             },
             "AdminAi": {
