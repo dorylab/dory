@@ -84,7 +84,7 @@ The CLI creates **unsigned artifacts**. For private use, keep the `local.*` ID a
 
 ## Existing projects
 
-log-viewer and LanceDB Studio use React, Vite, TypeScript and a Dory backend. Install dependencies at the project root. Run `npm run dev` from there. LanceDB Studio keeps its native dependencies in `driver`.
+Log Viewer and LanceDB Studio use React, Vite, TypeScript and a Dory backend. Install dependencies at the project root. Run `npm run dev` from there. LanceDB Studio keeps its native dependencies in `driver`.
 
 Use a fresh [standard project](guide/en/project.structure.md) with `schemaVersion: 2` and `apiVersion: 1`. Earlier project layouts and packages are rejected. Keep `dory.config.json` local to the toolchain. The [browser preview](guide/en/frontend.hmr.md) uses native Vite HMR on a separate loopback origin. Desktop pairs with the CLI and receives isolated snapshots. Both use `vite.config.ts`. See the [command reference](../../packages/app-kit/README.md).
 
@@ -94,6 +94,6 @@ Download the `dory-app-kit` workflow artifact or run `node scripts/pack-app-kit.
 
 Run the smoke test a second time with `KIT_BACKEND=1` for the four full-stack combinations. Set `KIT_E2E=1` after installing Chromium to include each generated project's own Playwright test. Set `KIT_CANDIDATE` to the absolute directory of the reviewed tarballs to reuse a specific build.
 
-For a signed Apple Silicon build run `node --import tsx scripts/acceptance/app-kit-desktop.mjs apps/electron/dist/mac-arm64/Dory.app`. Optional final arguments are the paths of independent log-viewer and LanceDB Studio projects with dependencies installed. The test uses a new guest profile and a disposable DuckDB file. For the full benchmark, set `KIT_BACKEND=1 KIT_EDITS=30 KIT_BACKEND_EDITS=30`. The harness reports first-edit latency separately, warms each path with three edits, then measures file write to visible heading for React and file write to verified host activation for Backend. CLI compilation time excludes transport and the host probe. Compare the 95th percentiles on an otherwise idle machine.
+For a signed Apple Silicon build run `node --import tsx scripts/acceptance/app-kit-desktop.mjs apps/electron/dist/mac-arm64/Dory.app`. Optional final arguments are the paths of independent Log Viewer and LanceDB Studio projects with dependencies installed. The test uses a new guest profile and a disposable DuckDB file. For the full benchmark, set `KIT_BACKEND=1 KIT_EDITS=30 KIT_BACKEND_EDITS=30`. The harness reports first-edit latency separately, warms each path with three edits, then measures file write to visible heading for React and file write to verified host activation for Backend. CLI compilation time excludes transport and the host probe. Compare the 95th percentiles on an otherwise idle machine.
 
 Publish reviewed npm tarballs in dependency order, starting with protocol, then backend, SDK, UI, kit and finally the scaffolder. Verify the integrity of the exact tarballs against the independent app lockfiles. Coordinate the npm release with a Developer Kit enabled Desktop build.
