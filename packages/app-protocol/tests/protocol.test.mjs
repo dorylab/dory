@@ -5,6 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import {
+    checkedRemote,
+    remoteFieldsOf,
     localizedViewTitle,
     authorizeCall,
     canOpenSessionView,
@@ -148,4 +150,19 @@ test('local page titles follow the requested language and never override built-i
     delete page.titleI18n;
     fixture.workspace.views.push({ id: 'extra', builtin: 'dory.sql-console', titleI18n: { zh: '测试' } });
     assert.throws(() => manifestSchema.parse(fixture));
+});
+
+test('v2 remote driver fields are conditional, bounded and mutually exclusive with directory access', () => {
+    const fields = [
+        { key: 'mode', label: 'Mode', kind: 'select', required: true, options: ['Basic', 'None'] },
+        { key: 'secret', label: 'Password', kind: 'password', required: true, when: { key: 'mode', value: 'Basic' } },
+    ];
+    const app = { ...base, apiVersion: 2, driver: { ...base.driver, fields } };
+    const parsed = remoteFieldsOf(manifestSchema.parse(app));
+    assert.throws(() => manifestSchema.parse({ ...app, apiVersion: 1 }));
+    assert.throws(() => manifestSchema.parse({ ...app, driver: { ...app.driver, fields: fields.concat(fields) } }));
+    assert.throws(() => checkedRemote(parsed, { mode: 'Other' }));
+    assert.throws(() => checkedRemote(parsed, { mode: 'Basic' }));
+    assert.deepEqual(checkedRemote(parsed, { mode: 'None', secret: 'old', directory: '/tmp' }), { remote: { mode: 'None' } });
+    assert.deepEqual(checkedRemote(parsed, { mode: 'Basic', secret: 'kept' }), { remote: { mode: 'Basic', secret: 'kept' } });
 });

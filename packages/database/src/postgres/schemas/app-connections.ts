@@ -17,6 +17,14 @@ export const appDirectories = pgTable('app_directories', {
     version: integer('version').notNull(),
 });
 
+// Remote sources share the resource grant and its immutable opaque handle.
+export const appRemoteSources = pgTable('app_remote_sources', {
+    handle: text('handle')
+        .primaryKey()
+        .references(() => appDirectories.handle, { onDelete: 'cascade' }),
+    credential: text('credential').notNull(),
+});
+
 export const appConnections = pgTable(
     'app_connections',
     {

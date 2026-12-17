@@ -1,3 +1,4 @@
+import { resultSourceName } from '@/lib/apps/result-import';
 import { requireBackgroundSource } from '../authz/background';
 import 'server-only';
 
@@ -347,6 +348,9 @@ export async function saveImportPlan(db: DBService, connection: BaseConnection, 
     const run = await getImportRun(db, input.organizationId, input.runId);
     if (run.status !== 'ready') throw new ImportServiceError('Analyze the source before configuring the import', 409, 'IMPORT_RUN_STATE');
     const plan = parseImportPlan(input.plan);
+    if (run.sourceName === resultSourceName(run.id) && plan.mode === 'replace') {
+        throw new ImportServiceError('Results can only create a table or append rows', 422, 'IMPORT_WRITE_MODE_UNSUPPORTED');
+    }
     const schemaHash = importRunSchemaHash(run);
     if (!schemaHash || plan.sourceSchemaHash !== schemaHash) {
         throw new ImportServiceError('The analyzed source schema changed. Review the mapping and save it again.', 409, 'IMPORT_SCHEMA_CHANGED');

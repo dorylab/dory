@@ -5,8 +5,9 @@ Use one browser SDK for both kinds of app. The manifest describes what the app a
 | Manifest field     | Meaning                                                                   |
 | ------------------ | ------------------------------------------------------------------------- |
 | `schemaVersion: 2` | Format of the manifest document                                           |
-| `apiVersion: 1`    | Dory App API understood by the page and host                              |
+| `apiVersion: 1`    | Directory drivers and connection pages                              |
 | `type`             | `datasource` provides a driver, `connection` extends existing connections |
+| `apiVersion: 2`    | [Remote drivers](remote-datasources.md) and their workspace pages |
 | `version`          | Independent release number of the app, for example `0.3.2`                |
 | `minHostVersion`   | Optional minimum Dory release required by the app                         |
 
@@ -44,7 +45,7 @@ Call `ready()` before reading context or data. The install probe only acknowledg
 | `data`      | `scan` for data sources. Structured `query`, `aggregate` and `explainQuery` for connection apps |
 | `driver`    | `invoke` for a negotiated custom method of a data source                                        |
 | `backend`   | `invoke` for a single result and `stream` for progressive calls with cancellation               |
-| `workspace` | `openView` for a data source or `openSqlConsole` for a connection app                           |
+| `workspace` | `openView` and `saveResults` for data sources, or `openSqlConsole` for a connection app |
 | `views`     | `list`, `create`, `update`, `remove` for shared named views on a connection                     |
 | `storage`   | `get` and `set` for private JSON state, up to 64 KiB per document                               |
 
@@ -60,6 +61,20 @@ if (table) {
     await dory.storage.set({ table, nextOffset: page.nextOffset });
 }
 ```
+
+For an installed Desktop data source with `data.scan`, check `context.canSaveResults` before showing a save action. On a user click, hand the selected rows to Dory.
+
+```ts
+await dory.workspace.saveResults({
+    name: 'stories',
+    columns: ['title', 'score'],
+    rows: [{ title: 'Example', score: 42 }],
+});
+```
+
+The promise resolves when the dialog opens. Dory keeps the destination, paths, credentials and outcome private. The user can save a new CSV, JSON, SQLite or DuckDB file, or continue in the import wizard to create a table or append rows. File export requires export permission. Registering a new database connection is optional and requires connection creation permission. Existing destinations use import permissions. Unsupported hosts can omit the context flag.
+
+Send 1 to 10,000 rows with up to 512 unique columns and keep the whole request under 4 MiB. Values may be strings, finite numbers, booleans or null. Include all selected rows across pages.
 
 A scan defaults to 50 rows and stops at 200 rows or 4 MiB. Use `hasMore` and `nextOffset` because a page can end early. Request large values on demand. Save `table` when the selection changes. A link to a different table starts with only that table to avoid restoring another table's selection. To show the current table in a declared Explorer view, call `dory.workspace.openView({ view: 'dory.explorer', params: { table } })`.
 

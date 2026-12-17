@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { remoteFieldsOf, type RemoteValues, type DirectorySelection, type SaveConnection } from '@getdory/app-protocol';
 import { useTranslations } from 'next-intl';
 import { useWatch, type FieldValues, type UseFormReturn } from 'react-hook-form';
 
 import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
+import { RemoteFields } from '@/components/app-center/remote-fields';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { useAppsClient, useServerApps } from '@/lib/apps/transport';
 import { appsKey, useAppError, useApps, useOpenAppConnection } from '@/lib/apps/client';
@@ -11,7 +13,6 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Select, SelectContent, SelectItem, SelectValue, SelectTrigger } from '@/registry/new-york-v4/ui/select';
 import { Label } from '@/registry/new-york-v4/ui/label';
-import type { DirectorySelection, SaveConnection } from '@getdory/app-protocol';
 import type { AppConnectionRequest } from '../../../states';
 import RequiredMark from '../../require-mark';
 
@@ -32,6 +33,9 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
     const apps = useApps();
     const installed = apps.data?.installed.find(app => app.manifest.id === appId);
     const driver = installed?.manifest.type === 'datasource' ? installed.manifest.driver : undefined;
+    const fields = remoteFieldsOf(installed?.manifest);
+    const [values, setValues] = useState<RemoteValues>({});
+    const localRemote = !!fields && !server;
     const allowed =
         permissions?.data.read &&
         (connection ? permissions.connection.update && connection.canUpdate !== false : permissions.connection.create) &&
@@ -44,11 +48,13 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
     });
     const openConnection = useOpenAppConnection();
     const test = useMutation({
-        mutationFn: ({ appId, handle }: Pick<SaveConnection, 'appId' | 'handle'>) => bridge!.testConnection(appId, handle),
+        mutationFn: ({ appId, handle }: Pick<SaveConnection, 'appId' | 'handle'>) => bridge!.testConnection(appId, handle, localRemote ? values : undefined),
+        gcTime: 0,
         networkMode: 'always',
     });
     const save = useMutation({
-        mutationFn: (input: SaveConnection) => bridge!.saveConnection(input),
+        mutationFn: (input: SaveConnection) => bridge!.saveConnection(localRemote ? { ...input, remote: values } : input),
+        gcTime: 0,
         networkMode: 'always',
         onSuccess: () => client.invalidateQueries({ queryKey: appsKey }),
     });
@@ -59,7 +65,7 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
     const busy = choose.isPending || test.isPending || save.isPending;
     const error = directories.error ?? choose.error ?? test.error ?? save.error;
     const available = allowed && apps.isSuccess && installed?.enabled && driver;
-    const ready = Boolean(available && !busy && selection && (!server || directories.data?.some(item => item.handle === selection.handle)));
+    const ready = Boolean(available && !busy && (localRemote || selection) && (!server || directories.data?.some(item => item.handle === selection?.handle)));
     const validName = name.trim().length > 0 && name.trim().length <= 120;
 
     function select(id?: string) {
@@ -69,6 +75,7 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
         choose.reset();
         setSelection(undefined);
         form.clearErrors();
+        setValues({});
         setAppId(id);
     }
 
@@ -83,6 +90,13 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
     return {
         appId,
         managed: Boolean(server),
+        fields,
+        values,
+        change(v: RemoteValues) {
+            setValues(v);
+            test.reset();
+            save.reset();
+        },
         directories: directories.data ?? (apps.data?.storageProfiles ?? []).filter(s => s.appId === appId && driver?.methods.includes('objectStorage')),
         loadingDirectories: directories.isLoading,
         pick,
@@ -105,14 +119,20 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
             choose.mutate(undefined, { onSuccess: directory => pick(directory ?? undefined) });
         },
         test() {
-            if (!ready || !appId || !selection) return;
+            if (!ready || !appId || (!selection && !localRemote)) return;
             save.reset();
-            test.mutate({ appId, handle: selection.handle });
+            test.mutate({ appId, handle: selection?.handle ?? '' });
         },
         save(onSaved: () => void) {
-            if (!ready || !appId || !selection || !validName) return;
+            if (!ready || !appId || (!selection && !localRemote) || !validName) return;
             save.mutate(
-                { appId, id: connection?.id, handle: selection.handle, name: name.trim(), ...(server ? { environment: form.getValues('connection.environment') || null } : {}) },
+                {
+                    appId,
+                    id: connection?.id,
+                    handle: selection?.handle ?? '',
+                    name: name.trim(),
+                    ...(server ? { environment: form.getValues('connection.environment') || null } : {}),
+                },
                 {
                     onSuccess: record => {
                         onSaved();
@@ -139,12 +159,14 @@ export function AppConnectionFields({ app }: { app: AppConnectionForm }) {
         );
     return (
         <>
-            {manifest?.type === 'datasource' &&
-                manifest.driver.fields.map(field => (
-                    <div key={field.key} className="space-y-2">
+            {app.fields && !app.managed ? (
+                <RemoteFields fields={app.fields} values={app.values} change={app.change} disabled={app.busy} />
+            ) : (
+                manifest?.type === 'datasource' && (
+                    <div className="space-y-2">
                         <Label htmlFor="app-directory-label">
-                            {t(app.managed ? 'databaseName' : field.kind)}
-                            {field.required && <RequiredMark />}
+                            {t(app.managed ? 'databaseName' : 'directory')}
+                            <RequiredMark />
                         </Label>
                         {!app.managed && app.directories.length > 0 && (
                             <Select
@@ -205,10 +227,11 @@ export function AppConnectionFields({ app }: { app: AppConnectionForm }) {
                             </div>
                         )}
                         <p id="app-directory-hint" className="text-xs text-muted-foreground">
-                            {t(app.managed ? 'managedHint' : 'existingOnly')}
+                            {t(app.fields ? 'remoteSelect' : app.managed ? 'managedHint' : 'existingOnly')}
                         </p>
                     </div>
-                ))}
+                )
+            )}
             {app.error ? (
                 <p role="alert" className="text-sm text-destructive">
                     {app.error}

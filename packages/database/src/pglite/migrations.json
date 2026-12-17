@@ -1044,5 +1044,13 @@
     "bps": true,
     "folderMillis": 1797552001000,
     "hash": "cd4aba45413f211fa2cfe7265452b7e0229b86febfe06a5980392c070ab44263"
+  },
+  {
+    "sql": [
+      "-- app_directories holds resource grants. Remote handles have a disjoint namespace.\nCREATE TABLE app_remote_sources (\n    handle text PRIMARY KEY REFERENCES app_directories(handle) ON DELETE CASCADE,\n    credential text NOT NULL,\n    CHECK (handle LIKE 'remote:%')\n);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1797552002000,
+    "hash": "3c7094251324562a4fe5f864ff0ef06f8912f7a02e12a80875b270bf742f90a2"
   }
 ]

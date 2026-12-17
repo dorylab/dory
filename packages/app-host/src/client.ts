@@ -4,12 +4,24 @@ export { dataOperation, readRerankDocuments } from '@dory/app-host/backend-data'
 import { tunnel, type BackendTunnel } from '@dory/app-host/backend-wire';
 import { connect, type Socket } from 'node:net';
 import { deserialize, serialize } from 'node:v8';
-import type { AppAction, AppSession, AppSnapshot, CatalogEntry, CatalogMedia, DriverCall, LocalCandidate, LocalImportKind, PluginConnection } from '@getdory/app-protocol';
+import type {
+    RemoteValues,
+    AppAction,
+    AppSession,
+    AppSnapshot,
+    CatalogEntry,
+    CatalogMedia,
+    DriverCall,
+    LocalCandidate,
+    LocalImportKind,
+    PluginConnection,
+} from '@getdory/app-protocol';
 
 export type Scope = { userId: string; organizationId: string };
 export type ImportActor = Scope & { loginId: string };
 export type SessionFilter = Partial<Scope> & { connectionId?: string; appId?: string };
-export type OpenRequest = Scope & { connection: PluginConnection; directory: string; fingerprint: string; sqlRead: boolean; page?: string };
+export type DriverTarget = { directory: string; remote?: never } | { remote: RemoteValues; directory?: never };
+export type OpenRequest = Scope & DriverTarget & { connection: PluginConnection; fingerprint: string; sqlRead: boolean; page?: string };
 export type ServerSession = AppSession & { fingerprint: string; page?: string };
 export interface AppHost {
     backend?: BackendTunnel;
@@ -25,7 +37,7 @@ export interface AppHost {
     setNativeTrust(enabled: boolean): Promise<void>;
     probe(actorId: string, token: string, success: boolean): Promise<void>;
     asset(appId: string, version: string, path: string, actorId?: string): Promise<{ path: string; type: string; staged: boolean } | null>;
-    test(input: { organizationId: string; appId: string; directory: string }): Promise<void>;
+    test(input: DriverTarget & { organizationId: string; appId: string }): Promise<void>;
     open(input: OpenRequest): Promise<AppSession>;
     session(scope: Scope, sessionId: string): Promise<ServerSession>;
     call(scope: Scope, sessionId: string, requestId: string, call: DriverCall): Promise<unknown>;

@@ -279,7 +279,7 @@ window.addEventListener('message', event => {
         alert.textContent = data.message;
         return;
     }
-    if (!nonce || data?.type !== 'dory:hello' || data.apiVersion !== 1 || data.nonce !== nonce || ports.length !== 1) return;
+    if (!nonce || data?.type !== 'dory:hello' || ![1, 2].includes(data.apiVersion) || data.nonce !== nonce || ports.length !== 1) return;
     nonce = undefined;
     const channel = (port = ports[0]);
     channel.onmessage = async ({ data }) => {

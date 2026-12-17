@@ -1,7 +1,6 @@
 import { realpath } from 'node:fs/promises';
 import { readProject, checkProject, generateProject } from './project.mjs';
 import { parseArgs } from 'node:util';
-import { APP_API_VERSION } from '@getdory/app-protocol';
 import { KitError, issue, language, systemLanguage, text } from './i18n.mjs';
 
 const options = {
@@ -118,13 +117,13 @@ export async function run(write) {
         const identity = {
             appId: manifest.id,
             type: manifest.type,
-            apiVersion: APP_API_VERSION,
+            apiVersion: manifest.apiVersion,
             toolchain: toolchain?.language,
             runtime: manifest.backend?.runtime,
             abiVersion: manifest.backend?.abiVersion,
             contract: toolchain ? 1 : undefined,
         };
-        log('✓ ' + manifest.name + ' · ' + manifest.type + ' · Dory App API v' + APP_API_VERSION);
+        log('✓ ' + manifest.name + ' · ' + manifest.type + ' · Dory App API v' + manifest.apiVersion);
         if (command === 'generate' || command === 'typecheck') {
             let generated;
             if (command === 'generate') generated = await generateProject(project);

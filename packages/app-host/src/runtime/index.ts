@@ -1,6 +1,6 @@
 import { driverConfig } from '../storage.js';
 import { randomUUID } from 'node:crypto';
-import { commonFeatures, featureSet, grantedDriverFeatures, manifestSchema, type DriverCall, type Features, type Manifest } from '@getdory/app-protocol';
+import { checkedRemote, remoteFieldsOf, type RemoteConfig, commonFeatures, featureSet, grantedDriverFeatures, manifestSchema, type DriverCall, type Features, type Manifest } from '@getdory/app-protocol';
 import { snapshotFeatures, querySnapshotSql } from './snapshot-sql.js';
 export { snapshotFeatures, querySnapshotSql } from './snapshot-sql.js';
 
@@ -9,6 +9,13 @@ import { checkedCall } from './wire.js';
 
 type Shared = { appId: string; host: DriverHost; refs: number };
 type Session = { shared: Shared; lifetime: AbortController; features?: Features; requests: Map<string, AbortController> };
+
+function config(manifest: Manifest, source: string | RemoteConfig) {
+    const fields = remoteFieldsOf(manifest);
+    if (fields && typeof source !== 'string') return checkedRemote(fields, source.remote);
+    if (!fields && typeof source === 'string') return driverConfig(manifest, source);
+    throw Error('DRIVER_INCOMPATIBLE');
+}
 
 export class DriverRuntime {
     private readonly hosts = new Map<string, Shared>();
@@ -56,24 +63,24 @@ export class DriverRuntime {
         }
     }
 
-    async test(root: string, manifest: Manifest, directory: string, scope = ''): Promise<void> {
+    async test(root: string, manifest: Manifest, source: string | RemoteConfig, scope = ''): Promise<void> {
         const shared = this.acquire(root, manifest, scope);
         try {
             await shared.host.ready;
-            await shared.host.send(randomUUID(), 'test', driverConfig(manifest, directory));
+            await shared.host.send(randomUUID(), 'test', config(manifest, source));
         } finally {
             await this.release(shared);
         }
     }
 
-    async open(root: string, manifest: Manifest, directory: string, sessionId: string, scope = '', sqlRead = false): Promise<Features> {
+    async open(root: string, manifest: Manifest, source: string | RemoteConfig, sessionId: string, scope = '', sqlRead = false): Promise<Features> {
         if (!sessionId || this.sessions.has(sessionId)) throw new Error('INVALID_REQUEST');
         const shared = this.acquire(root, manifest, scope);
         const session: Session = { shared, lifetime: new AbortController(), requests: new Map() };
         this.sessions.set(sessionId, session);
         try {
             const offered = await shared.host.ready;
-            await shared.host.send(sessionId, 'open', driverConfig(manifest, directory), session.lifetime.signal);
+            await shared.host.send(sessionId, 'open', config(manifest, source), session.lifetime.signal);
             const actual = featureSet.safeParse(await shared.host.send(sessionId, 'capabilities', {}, session.lifetime.signal));
             if (!actual.success) throw new Error('DRIVER_INCOMPATIBLE');
             if (this.sessions.get(sessionId) !== session) throw new Error('SESSION_CLOSED');

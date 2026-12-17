@@ -591,7 +591,8 @@ export class PostgresConnectionsRepository {
 
         await this.db
             .update(connections)
-            .set(payload)
+            // A health check must not invalidate the live pool while Explorer loads metadata.
+            .set({ ...payload, updatedAt: sql`${connections.updatedAt}` })
             .where(and(...conditions));
     }
 
