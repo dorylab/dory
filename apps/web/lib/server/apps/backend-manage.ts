@@ -10,6 +10,7 @@ import { getSessionFromRequest } from '@/lib/auth/session';
 import { resolveOrganizationAccess } from '../authz';
 import { isPlatformAdmin } from '../platform-admin';
 import { readRequest, error, publicErrors } from './api';
+import { callAi, manageAi } from './backend-ai';
 import { abortCalls } from './backend-activity';
 import { backendSecrets, backendServices, manageBackend } from './backend-services';
 import { getAppHost } from './host';
@@ -130,6 +131,7 @@ export async function manageBackendPost(req: NextRequest) {
                           ? !!access.permissions.connection.update
                           : rights.canUpdate(connectionId),
                 admin: desktop || access.role === 'owner' || access.role === 'admin',
+                canExport: !!access.permissions.exports?.run,
                 platformAdmin: desktop || isPlatformAdmin(auth),
             };
         };
@@ -146,7 +148,10 @@ export async function manageBackendPost(req: NextRequest) {
                 'SESSION_CLOSED',
             );
             const updated = await permissions();
-            requireAccess(updated.canEdit === rights.canEdit && updated.admin === rights.admin && updated.platformAdmin === rights.platformAdmin, 'SESSION_CLOSED');
+            requireAccess(
+                updated.canEdit === rights.canEdit && updated.canExport === rights.canExport && updated.admin === rights.admin && updated.platformAdmin === rights.platformAdmin,
+                'SESSION_CLOSED',
+            );
             await revalidate?.();
         };
         const key = desktop ? req.headers.get('x-dory-backend-key') : null;
@@ -174,6 +179,13 @@ export async function manageBackendPost(req: NextRequest) {
             const spec = manifest.backend.methods[procedure];
             requireAccess(Object.hasOwn(manifest.backend.methods, procedure) && (!spec.services?.length || stamp));
             revalidate = () => services.authorize(procedure, stamp);
+            if (method.startsWith('ai.')) {
+                requireAccess(stamp);
+                // Only the authenticated Desktop Main process can attach the
+                // materialized projection. Never accept it in a guest request.
+                const [parameters, documents] = args;
+                return success(await callAi(ctx, procedure, requestId, method, [parameters], async () => z.array(z.string().min(1).max(4096)).min(1).max(200).parse(documents)));
+            }
             if (!method.startsWith('http.')) return success(await services.call(method, args));
             const start = Date.now();
             const auditHttp = (code: string, bytes: number) =>
@@ -205,6 +217,11 @@ export async function manageBackendPost(req: NextRequest) {
                 await auditHttp(reason(e), 0);
                 throw e;
             }
+        }
+        if (input.action.startsWith('ai.')) {
+            const result = await manageAi(ctx, input);
+            if (input.action === 'ai.revoke') abortCalls(appId, { organizationId, connectionId, userId });
+            return success(result);
         }
         const result = await manageBackend(ctx, input);
         if (!desktop) {

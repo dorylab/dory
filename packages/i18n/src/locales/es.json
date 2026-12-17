@@ -108,6 +108,16 @@
         "missingTable": "Esta tabla no está disponible. Selecciona una tabla en la barra lateral."
     },
     "AppBackend": {
+        "aiModels": "Ver modelos de IA",
+        "aiEmbed": "Vectorizar consulta",
+        "aiRerank": "Reordenar textos",
+        "aiDestination": "Enviar la consulta a {model} de {provider}.",
+        "aiVector": "Solo se envía la consulta para la columna vectorial {column}.",
+        "aiFields": "Hasta {count} candidatos con los campos {fields}.",
+        "aiQuery": "Texto de consulta",
+        "aiLimit": "Hasta {bytes, number} bytes de texto. El permiso también cubre futuras consultas con la misma conexión, modelo, tabla y campos hasta su revocación.",
+        "aiRevoke": "Revocar el acceso de IA en esta conexión",
+        "aiRevoked": "Acceso revocado. Se solicitará autorización de nuevo.",
         "orgDisabled": "Backend desactivado para esta organización.",
         "orgPending": "Un administrador debe aprobar los permisos de almacenamiento solicitados.",
         "orgEnabled": "Backend activado para esta organización.",
@@ -1651,6 +1661,24 @@
             "FetchUsers": "No se pudieron obtener los usuarios",
             "FetchDatabases": "No se pudieron obtener las bases de datos"
         }
+    },
+    "SnapshotConsole": {
+        "run": "Ejecutar consulta",
+        "stop": "Detener",
+        "save": "Guardar",
+        "saved": "Consultas guardadas",
+        "history": "Historial",
+        "version": "Versión",
+        "remove": "Quitar",
+        "latest": "Cargar la última versión",
+        "join": "Añadir tabla (máximo 4)",
+        "limits": "Solo lectura · Columnas escalares · 200 000 filas / 64 MiB",
+        "rows": "filas",
+        "empty": "Ejecuta una consulta SELECT en las versiones seleccionadas.",
+        "error": "Se permite una sola consulta SELECT o WITH de solo lectura. Revisa las tablas, columnas y límites de entrada.",
+        "unavailable": "Versión no disponible. Elige otra o carga la última versión.",
+        "saveError": "No se pudo guardar. Revisa los permisos y la cuota.",
+        "downloadError": "No se pudieron exportar los resultados."
     },
     "SqlConsole": {
         "Layout": {
@@ -5723,6 +5751,22 @@
             "Description": "Registros de auditoría de consultas SQL de este equipo."
         },
         "Ai": {
+            "Retrieval": {
+                "Title": "Modelos de búsqueda",
+                "Hint": "Estos modelos comparten el endpoint y la clave de API. Deja las dimensiones en blanco para usar el valor predeterminado del modelo.",
+                "Add": "Añadir modelo",
+                "Embedding": "Embedding",
+                "Rerank": "Reordenación",
+                "Dimensions": "Dimensiones",
+                "Enabled": "Activado",
+                "Default": "Predeterminado para esta tarea",
+                "Chat": "Modelo de chat",
+                "TestChat": "Probar chat",
+                "Only": "Solo búsqueda",
+                "Protocol": "Protocolo del modelo",
+                "Duplicate": "Cada modelo se puede añadir una sola vez por tarea.",
+                "KeyChanged": "El endpoint ha cambiado. Vuelve a introducir la clave de API si es necesario."
+            },
             "Title": "Configuración de IA",
             "Description": "Configura los modelos y proveedores de IA disponibles para este equipo.",
             "Loading": "Cargando configuración de IA...",
@@ -5843,7 +5887,11 @@
                 "ModelDescription": "Modelo de IA predeterminado proporcionado por Dory.",
                 "ActiveModelDescription": "Modelo predeterminado que usa actualmente este equipo.",
                 "UnavailableDescription": "Dory AI no está disponible temporalmente.",
-                "LocalUserDescription": "Inicia sesión para usar la IA alojada por Dory o configura tu propio modelo a continuación."
+                "CatalogTitle": "Modelos disponibles al iniciar sesión",
+                "ShowAll": "Ver los {count} modelos",
+                "ShowLess": "Mostrar menos",
+                "GuestModel": "Modelo gestionado por Dory",
+                "LocalUserDescription": "Prueba Dory AI sin clave de API o inicia sesión con tu cuenta."
             },
             "AdminAi": {
                 "Title": "Proporcionado por el administrador del sistema",

@@ -57,6 +57,7 @@ test('linking a guest never transfers app state, grants or data source policies 
         'appConnections',
         'appDirectories',
         'appViewStates',
+        'knowledgeAppSources',
         'connectionAppViews',
         'connectionAppViewStates',
         'roleSourcePolicies',

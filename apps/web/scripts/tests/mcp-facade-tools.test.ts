@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import type { ActionContext } from '@dory/actions';
+import { isAppCenterEnabledForServer } from '@dory/shared/runtime';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -315,6 +316,46 @@ function assertDesktopWorkspaceUrl(value: string, protocol: string, expectedPath
     assert.equal(url.searchParams.get('path'), expectedPath);
 }
 
+test('LanceDB facade requires an owned work, filters discovery by source and records the granted read', async t => {
+    const runtime = process.env.DORY_RUNTIME;
+    const descriptors = ['connected', 'send'].map(key => [key, Object.getOwnPropertyDescriptor(process, key)] as const);
+    t.after(() => {
+        if (runtime === undefined) delete process.env.DORY_RUNTIME;
+        else process.env.DORY_RUNTIME = runtime;
+        for (const [key, descriptor] of descriptors) {
+            if (descriptor) Object.defineProperty(process, key, descriptor);
+            else Reflect.deleteProperty(process, key);
+        }
+    });
+    process.env.DORY_RUNTIME = 'desktop';
+    const works = createWorksMock();
+    const ctx = createContext({ db: { works } } as unknown as WebActionServices, undefined, { runtime: 'desktop' });
+    ctx.access = { ...ctx.access, sourceScope: { read: ['app_one'], write: [] } };
+    const work = await works.create({ organizationId: ctx.organizationId, userId: ctx.userId });
+    const tool = getTool('dory_lancedb');
+    let dispatched = 0;
+    Object.defineProperty(process, 'connected', { configurable: true, value: true });
+    Object.defineProperty(process, 'send', {
+        configurable: true,
+        value: ({ id }: { id: string }) => {
+            dispatched++;
+            const connections = [
+                { connectionId: 'app_one', name: 'Allowed' },
+                { connectionId: 'app_two', name: 'Other' },
+            ];
+            queueMicrotask(() => process.emit('message', { type: 'dory:lance-result', id, result: { data: { connections } } }, undefined));
+        },
+    });
+    await assertRejectsCode(() => tool.execute(ctx, { workId: 'unknown', operation: 'list_connections' }), 'WORK_NOT_FOUND');
+    await assertRejectsCode(() => tool.execute(ctx, { workId: work.workId, operation: 'list_tables', connectionId: 'app_two' }), 'ACTION_FORBIDDEN');
+    assert.equal(dispatched, 0);
+    const result = (await tool.execute(ctx, { workId: work.workId, operation: 'list_connections' })) as { connections: unknown[] };
+    assert.deepEqual(result.connections, [{ connectionId: 'app_one', name: 'Allowed' }]);
+    assert.equal(dispatched, 1);
+    assert.equal(works.events[0].toolName, 'dory_lancedb');
+    assert.equal(works.events[0].status, 'success');
+});
+
 test('public Dory MCP catalog is limited to high-level facade tools', () => {
     assert.deepEqual(
         getPublicDoryMcpTools()
@@ -330,6 +371,7 @@ test('public Dory MCP catalog is limited to high-level facade tools', () => {
             'dory_finish_work',
             'dory_get_report',
             'dory_get_schema_graph',
+            ...(isAppCenterEnabledForServer() ? ['dory_lancedb'] : []),
             'dory_list_connections',
             'dory_publish_progress',
             'dory_query_attachment',

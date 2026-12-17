@@ -22,7 +22,8 @@ test('add backend preserves frontend code, checks the isolated contract and pack
     for (const name of ['app-sdk', 'app-ui', 'app-backend', 'app-protocol']) {
         const dest = join(root, 'node_modules/@getdory', name);
         await mkdir(dest, { recursive: true });
-        for (const file of ['package.json', 'dist', ...(name === 'app-ui' ? ['styles.css'] : [])]) await cp(join(kit, '..', name, file), join(dest, file), { recursive: true });
+        for (const file of ['package.json', 'dist', ...(name === 'app-ui' ? ['styles.css', 'fonts'] : [])])
+            await cp(join(kit, '..', name, file), join(dest, file), { recursive: true });
     }
     // The repository does not install frontend test runners. This fixture
     // uses minimal test targets; clean npm installations run the UI matrix.

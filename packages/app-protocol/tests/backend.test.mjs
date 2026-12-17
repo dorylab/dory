@@ -67,3 +67,48 @@ test('contract validation rejects undeclared methods, schema code, references, u
     for (const input of [{ $ref: 'http://example.org' }, { pattern: '.*' }, { type: 'javascript' }, 'x']) assert.throws(() => parse({ search: { ...procedure, input } }));
     for (const invalid of [{}, { search: procedure, test: procedure }, { wrong: procedure }]) assert.throws(() => parse(invalid));
 });
+
+test('retrieval privileges are per view and require data export and a declared projection driver', () => {
+    const driver = { ...source.driver, methods: [...source.driver.methods, 'readRerankFields'] };
+    const views = ['notes'];
+    const methods = {
+        list: { views, permissions: ['ai.models.read'] },
+        embed: { views, permissions: ['ai.embed', 'data.export'] },
+        rank: { views, permissions: ['ai.rerank', 'data.export'], driverMethods: ['readRerankFields'] },
+    };
+    const app = { ...source, minHostVersion: '0.40.1', driver, backend: { ...backend, methods } };
+    const manifest = manifestSchema.parse(app);
+    assert.deepEqual(backendContext(manifest, 'notes', driver).ai, ['ai.models.read', 'ai.embed', 'ai.rerank']);
+    assert.equal(backendContext(manifest, 'other', driver).ai, undefined);
+    assert.deepEqual(backendContext(manifest, 'notes', source.driver).ai, ['ai.models.read', 'ai.embed']);
+    for (const permissions of [['ai.embed'], ['ai.rerank'], ['ai.rerank', 'data.export'], ['ai.models.read', 'data.export']]) {
+        assert.throws(() => manifestSchema.parse({ ...app, backend: { ...backend, methods: { sample: { views, permissions } } } }));
+    }
+    assert.throws(() => manifestSchema.parse({ ...app, minHostVersion: '0.41.0' }));
+    assert.throws(() => manifestSchema.parse({ ...app, minHostVersion: '0.40' }));
+    assert.ok(manifestSchema.parse({ ...app, minHostVersion: '0.4.20' }));
+});
+
+test('retrieval input cannot inject transport, credentials, or arbitrary document text', async () => {
+    const { aiAuthorizeSchema, aiEmbedSchema, aiRerankSchema } = await import('../dist/index.js');
+    const common = { table: 'x', version: 1, modelId: 'abc', revision: 'rev', text: 'foo' };
+    assert.ok(aiEmbedSchema.parse({ ...common, column: 'vec' }));
+    assert.throws(() => aiEmbedSchema.parse({ ...common, column: 'vec', baseUrl: 'extra' }));
+    const scoped = { ...common, fields: ['caption'] };
+    assert.ok(aiAuthorizeSchema.parse({ ...scoped, purpose: 'rerank', candidateK: 200 }));
+    assert.throws(() => aiAuthorizeSchema.parse({ ...scoped, purpose: 'rerank', candidateK: 201 }));
+    const candidate = { ...scoped, rowIds: ['0', '1'] };
+    assert.ok(aiRerankSchema.parse(candidate));
+    for (const patch of [
+        { fields: [] },
+        { fields: ['caption', 'caption'] },
+        { rowIds: ['1', '1'] },
+        { rowIds: ['1.000'] },
+        { headers: {} },
+        { documents: ['text'] },
+        { apiKey: 'test' },
+        { text: '   ' },
+    ]) {
+        assert.throws(() => aiRerankSchema.parse({ ...candidate, ...patch }));
+    }
+});

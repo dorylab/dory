@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
+import { retrievalConfigSchema, testRetrievalModel, validRetrievalModels } from '@/lib/server/ai/retrieval';
 import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
 import { testOrganizationAiProviderConfig, getOrganizationAiProviderTestErrorMessage } from '@/lib/server/organization-ai-providers/test-provider';
@@ -16,7 +17,8 @@ export const runtime = 'nodejs';
 const testSchema = z.object({
     providerId: z.string().trim().min(1).optional(),
     provider: z.enum(ORGANIZATION_AI_PROVIDERS).default('openai'),
-    model: z.string().trim().min(1).max(120),
+    model: z.string().trim().max(120),
+    retrieval: retrievalConfigSchema.optional(),
     baseUrl: z.string().trim().max(500).optional().nullable(),
     apiKey: z.string().trim().max(2000).optional().nullable(),
 });
@@ -58,13 +60,12 @@ export const POST = withOrganizationPermission('aiSettings.manage', async ({ req
 
     const saved = parsed.data.providerId ? await db.organizationAiProviders.getResolved(organizationId, parsed.data.providerId) : null;
     if (parsed.data.providerId && !saved) {
-        return NextResponse.json(
-            ResponseUtil.error({ code: ErrorCodes.NOT_FOUND, message: translateApi('Api.OrganizationAiProviders.ProviderNotFound', undefined, locale) }),
-            { status: 404 },
-        );
+        return NextResponse.json(ResponseUtil.error({ code: ErrorCodes.NOT_FOUND, message: translateApi('Api.OrganizationAiProviders.ProviderNotFound', undefined, locale) }), {
+            status: 404,
+        });
     }
 
-    if (!isAiProviderModelAllowed(parsed.data.provider, parsed.data.model, saved)) {
+    if (parsed.data.retrieval ? !validRetrievalModels(parsed.data, [parsed.data.retrieval]) : !isAiProviderModelAllowed(parsed.data.provider, parsed.data.model, saved)) {
         return NextResponse.json(
             ResponseUtil.error({
                 code: ErrorCodes.VALIDATION_ERROR,
@@ -115,6 +116,10 @@ export const POST = withOrganizationPermission('aiSettings.manage', async ({ req
     }
 
     try {
+        if (parsed.data.retrieval) {
+            const test = await testRetrievalModel({ provider: parsed.data.provider, baseUrl: parsed.data.baseUrl, apiKey }, parsed.data.retrieval, req.signal);
+            return NextResponse.json(ResponseUtil.success({ ok: true, ...test }));
+        }
         await testOrganizationAiProviderConfig({
             provider: parsed.data.provider,
             model: parsed.data.model,

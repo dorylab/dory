@@ -31,8 +31,51 @@ for (const runtime of ['web', 'desktop']) {
         };
         await page.route('**/api/organization/ai-providers', route => route.fulfill({ json: payload }));
         await page.route('**/api/organization/ai-providers/legacy-meta', route => route.fulfill({ json: payload }));
+        await page.route('**/api/organization/ai-providers/work-models', route =>
+            route.fulfill({
+                json: {
+                    providers: [
+                        { configId: row.id, provider: row.provider, label: row.providerLabel, baseModel: row.model, models: [{ id: row.model, label: 'Custom default' }] },
+                        {
+                            configId: 'system/openai',
+                            provider: 'openai',
+                            label: 'OpenAI',
+                            baseModel: 'first',
+                            models: [
+                                { id: 'first', label: 'Hosted first' },
+                                { id: 'second', label: 'Hosted second' },
+                            ],
+                        },
+                    ],
+                },
+            }),
+        );
         await page.goto(`/${organization}/settings/ai`);
+        const catalog = runtime === 'desktop' ? page.locator('section').filter({ has: page.getByRole('heading', { name: 'Dory AI', exact: true }) }) : page;
+        await expect(catalog.getByText('Hosted second', { exact: true })).toBeVisible();
+        const local = page.getByRole('button', { name: 'Local AI', exact: true });
+        await expect(local).toHaveAttribute('aria-expanded', 'false');
+        await expect(page.getByText('Ollama', { exact: true })).toBeHidden();
+        await local.click();
+        await expect(page.getByText('Ollama', { exact: true })).toBeVisible();
+        await local.click();
+        await expect(page.getByText('Ollama', { exact: true })).toBeHidden();
         const dialog = page.getByRole('dialog');
+        const custom = page.getByRole('region', { name: 'Custom AI', exact: true });
+        await expect(custom.getByText('Custom default')).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath('ai-settings.png') });
+        await custom.getByRole('button', { name: 'Manage models · Meta' }).click();
+        await expect(dialog.getByRole('radio')).toBeChecked();
+        await dialog.getByRole('button', { name: 'Add model' }).click();
+        await expect(dialog.getByRole('radio')).toHaveCount(2);
+        await dialog.getByLabel('Display name').last().fill('Another model');
+        await dialog.getByLabel('Model ID').last().fill('another');
+        await dialog.getByRole('radio').last().click();
+        await dialog.screenshot({ path: test.info().outputPath('work-models.png') });
+        const saveModels = page.waitForRequest(request => request.method() === 'PATCH' && request.url().endsWith('/work-models'));
+        await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+        expect((await saveModels).postDataJSON()).toMatchObject({ configId: row.id, models: [{ id: 'another' }, { id: row.model }] });
+        await expect(dialog).toBeHidden();
         await page.getByRole('button', { name: 'Edit', exact: true }).click();
         await expect(dialog.getByRole('combobox').nth(1)).toContainText(row.model);
         await expect(dialog.getByRole('combobox').nth(1)).toContainText('No longer recommended');

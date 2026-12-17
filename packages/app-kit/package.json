@@ -30,11 +30,12 @@
         "build": "node build.mjs"
     },
     "dependencies": {
+        "@duckdb/node-api": "^1.5.2-r.1",
         "@getdory/app-protocol": "1.0.0",
         "@vitejs/plugin-react": "6.3.1",
         "esbuild": "0.28.1",
         "react-refresh": "0.19.0",
-        "tar": "7.5.24",
+        "tar": "8.0.2",
         "typescript": "6.0.2",
         "vite": "8.4.4"
     },

@@ -1,6 +1,6 @@
 // The Next server imports only this module. Native driver packages and the
 // registry are owned exclusively by the local App Host.
-export { dataOperation } from '@dory/app-host/backend-data';
+export { dataOperation, readRerankDocuments } from '@dory/app-host/backend-data';
 import { tunnel, type BackendTunnel } from '@dory/app-host/backend-wire';
 import { connect, type Socket } from 'node:net';
 import { deserialize, serialize } from 'node:v8';

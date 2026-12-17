@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 
+import { retrievalConfigsSchema, validRetrievalModels } from '@/lib/server/ai/retrieval';
 import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
 import { isGlobalAiProviderConfiguredFromEnv, isOrganizationAiProviderConfigured } from '@dory/ee/ai/organization-ai-providers';
@@ -25,7 +26,8 @@ const patchSchema = z.discriminatedUnion('action', [
     z.object({
         action: z.literal('update'),
         provider: z.enum(ORGANIZATION_AI_PROVIDERS).default('openai'),
-        model: z.string().trim().min(1).max(120),
+        model: z.string().trim().max(120),
+        retrievalModels: retrievalConfigsSchema.optional(),
         baseUrl: z.string().trim().max(500).optional().nullable(),
         apiKey: z.string().trim().max(2000).optional().nullable(),
     }),
@@ -168,7 +170,9 @@ export function PATCH(req: NextRequest, context: RouteContext) {
                     );
                 }
 
-                if (!isAiProviderModelAllowed(parsed.data.provider, parsed.data.model, provider)) {
+                const baseUrl = parsed.data.baseUrl === undefined ? provider.baseUrl : parsed.data.baseUrl;
+                const hasModel = parsed.data.model ? isAiProviderModelAllowed(parsed.data.provider, parsed.data.model, provider) : Boolean(parsed.data.retrievalModels?.length);
+                if (!hasModel || !validRetrievalModels({ provider: parsed.data.provider, baseUrl }, parsed.data.retrievalModels)) {
                     return NextResponse.json(
                         ResponseUtil.error({
                             code: ErrorCodes.VALIDATION_ERROR,
@@ -178,9 +182,10 @@ export function PATCH(req: NextRequest, context: RouteContext) {
                     );
                 }
 
-                const keepsExistingKey = !parsed.data.apiKey && provider.hasKey;
-                const nextHasKey = Boolean(parsed.data.apiKey) || provider.hasKey;
-                if (isAiProviderBaseUrlRequired(parsed.data.provider) && !parsed.data.baseUrl) {
+                const sameEndpoint = provider.provider === parsed.data.provider && provider.baseUrl === (baseUrl || null);
+                const keepsExistingKey = sameEndpoint && !parsed.data.apiKey && provider.hasKey;
+                const nextHasKey = Boolean(parsed.data.apiKey) || keepsExistingKey;
+                if (isAiProviderBaseUrlRequired(parsed.data.provider) && !baseUrl) {
                     return NextResponse.json(
                         ResponseUtil.error({
                             code: ErrorCodes.VALIDATION_ERROR,
@@ -205,7 +210,7 @@ export function PATCH(req: NextRequest, context: RouteContext) {
                         await assertLocalAiAgentAvailable(parsed.data.provider, {
                             db,
                             organizationId,
-                            target: parsed.data.baseUrl,
+                            target: baseUrl,
                         });
                     } catch (error) {
                         return NextResponse.json(
@@ -224,8 +229,9 @@ export function PATCH(req: NextRequest, context: RouteContext) {
                     updatedByUserId: userId,
                     provider: parsed.data.provider,
                     model: parsed.data.model,
-                    baseUrl: parsed.data.baseUrl,
-                    apiKey: keepsExistingKey ? undefined : parsed.data.apiKey,
+                    retrievalModels: parsed.data.retrievalModels,
+                    baseUrl,
+                    apiKey: keepsExistingKey ? undefined : parsed.data.apiKey || null,
                 });
             }
         }

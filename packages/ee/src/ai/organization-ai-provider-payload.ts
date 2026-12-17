@@ -26,7 +26,7 @@ export async function buildOrganizationAiProvidersPayload(options: {
             : entitlementMode === 'cloud-plan'
               ? await resolveOrganizationAiProviderBillingPlan(options.db, options.organizationId)
               : null;
-    const organizationProviders = await options.db.organizationAiProviders.list(options.organizationId);
+    const organizationProviders = await options.db.organizationAiProviders.list(options.organizationId, options.canManage);
     const viewModel = buildAiProvidersViewModel({
         organizationProviders,
         entitlementMode,

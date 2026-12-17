@@ -10,6 +10,10 @@ dist-scripts
 *.tsbuildinfo
 **/node_modules
 **/.next
+**/.next-*
+**/.tmp-*
+**/playwright-report
+**/test-results
 **/out
 **/dist
 **/.cache

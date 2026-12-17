@@ -325,6 +325,7 @@ const RECOVERY_TABLES: RecoveryTableSpec[] = [
         targetTable: savedQueries,
         columns: [
             { target: 'id', required: true },
+            { target: 'snapshotContext' },
             { target: 'organizationId', sources: ['organization_id', 'team_id'], required: true },
             { target: 'title', required: true },
             { target: 'description' },

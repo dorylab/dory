@@ -7,7 +7,7 @@ Use `--template` when creating a project. Each Vite template ships with React, T
 - `local-notes` — scan sample notes and call `countPinned`.
 - `blank-datasource` — customize a local driver and its page.
 
-[Discover](https://github.com/dorylab/discover) · [LanceDB Studio](https://github.com/dorylab/lancedb-studio)
+Use [Log Viewer](https://github.com/dorylab/dory-apps/releases/latest) to search logs on an existing connection. [LanceDB Studio](https://github.com/dorylab/lancedb-studio) adds a data source.
 
 ```bash
 npx @getdory/create-app@latest my-notes --template local-notes --yes

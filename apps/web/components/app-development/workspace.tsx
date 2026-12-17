@@ -10,6 +10,7 @@ import { AlertCircle, ChevronDown, CodeXml, Database, ExternalLink, FlaskConical
 import type { BackendTrace, DevProject } from '@getdory/app-protocol';
 
 import { DelayedLoader } from '@/components/ui/delayed-loader';
+import { SnapshotConsole } from '@/components/app-workspace/snapshot-console';
 import { PluginPage } from '@/components/app-workspace/workspace';
 import { Explorer } from '@/components/app-workspace/plugin-explorer';
 import { AppFailure } from '@/components/app-workspace/session';
@@ -183,6 +184,8 @@ function Preview({ organization, id, viewId, project, dev }: Props & { project: 
                                 <DelayedLoader />
                             ) : 'path' in view ? (
                                 <PluginPage key={session.sessionId + locale} session={session} organization={organization} connectionId={session.connection.id} viewId={viewId} />
+                            ) : view.builtin === 'dory.sql-console' ? (
+                                <SnapshotConsole key={session.sessionId} session={session} organization={organization} />
                             ) : (
                                 <Explorer key={session.sessionId} session={session} organization={organization} />
                             )}

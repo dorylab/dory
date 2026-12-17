@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { aiPermission, type AiPermission } from './ai.ts';
 import type { AppFeatures, Manifest } from './index.ts';
 
 const name = z
@@ -10,7 +11,7 @@ const name = z
 const unique = <T>(items: T[]) => new Set(items).size === items.length;
 const names = z.array(name).max(64).refine(unique);
 const resources = ['catalog.list', 'schema.read', 'data.read', 'data.aggregate', 'data.scan'] as const;
-export const backendPermission = z.enum([...resources, 'kv.read', 'kv.write', 'config.read', 'config.write', 'http.request', 'data.export']);
+export const backendPermission = z.enum([...resources, ...aiPermission.options, 'kv.read', 'kv.write', 'config.read', 'config.write', 'http.request', 'data.export']);
 export type BackendPermission = z.infer<typeof backendPermission>;
 const operation = z.strictObject({
     method: z.enum(['GET', 'POST']),
@@ -48,9 +49,13 @@ export const catalogBackendSchema = z
         backend =>
             Object.values(backend.methods).every(method => {
                 const network = method.permissions.includes('http.request');
+                const inference = method.permissions.includes('ai.embed') || method.permissions.includes('ai.rerank');
+                const exportsData = method.permissions.includes('data.export');
                 return (
                     network === Boolean(method.services?.length) &&
-                    (!method.permissions.includes('data.export') || network) &&
+                    (!exportsData || network || inference) &&
+                    (!inference || exportsData) &&
+                    (!method.permissions.includes('ai.rerank') || method.driverMethods?.includes('readRerankFields')) &&
                     (method.services ?? []).every(alias => Object.hasOwn(backend.services ?? {}, alias))
                 );
             }),
@@ -78,7 +83,7 @@ export const backendCallSchema = z.strictObject({
 });
 export type BackendCall = z.infer<typeof backendCallSchema>;
 export type BackendEvent = { type: 'progress' | 'chunk'; seq: number; value: unknown };
-export type BackendAvailability = { methods: string[]; services: Record<string, boolean> };
+export type BackendAvailability = { methods: string[]; services: Record<string, boolean>; ai?: AiPermission[] };
 
 type Declaration = {
     backend?: Pick<BackendManifest, 'methods'>;
@@ -123,5 +128,6 @@ export function backendContext(manifest: Manifest, viewId: string, features: App
             return false;
         }
     });
-    return { methods, services: states };
+    const ai = aiPermission.options.filter(permission => methods.some(method => manifest.backend?.methods[method].permissions.includes(permission)));
+    return { methods, services: states, ...(ai.length ? { ai } : {}) };
 }

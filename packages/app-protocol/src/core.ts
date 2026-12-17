@@ -1,5 +1,6 @@
 // Only value shapes. This entry has no browser, transport or driver globals.
 export type * from './connection.ts';
+export type * from './ai.ts';
 export type AppType = 'datasource' | 'connection';
 export type ScanInput = { table: string; columns?: string[]; offset?: number; limit?: number };
 export type Column = { name: string; type: string; nullable?: boolean };

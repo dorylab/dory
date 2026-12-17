@@ -16,6 +16,7 @@ import {
     knowledgeGitHubGrants,
     knowledgeLinearCredentials,
     knowledgeModels,
+    knowledgeAppSources,
     knowledgeModelSources,
     knowledgeSources,
     knowledgeVerifiedQueries,
@@ -25,8 +26,10 @@ import {
     querySaveRequests,
     user,
     type KnowledgeSourceFormat,
+    type SnapshotQueryContext,
 } from '@dory/database/postgres/schemas';
-import { PostgresSavedQueriesRepository, updateQueryBody, type QueryDatabase } from '../sql-console/save-queries';
+import { PostgresSavedQueriesRepository, snapshotContext, updateQueryBody, type QueryDatabase } from '../sql-console/save-queries';
+import { isPluginConnection } from '@getdory/app-protocol';
 import type { PostgresDBClient } from '@dory/shared';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { newEntityId } from '@dory/shared/id';
@@ -107,6 +110,16 @@ async function recordDocumentUse(db: Pick<PostgresDBClient, 'select' | 'update'>
 
 type KnowledgeDatabase = QueryDatabase & Pick<PostgresDBClient, 'selectDistinct' | 'selectDistinctOn'>;
 
+async function lockQuerySource(tx: QueryDatabase, organizationId: string, connectionId: string, requireActive = false) {
+    const table = isPluginConnection(connectionId) ? knowledgeAppSources : connections;
+    const [connection] = await tx
+        .select({ id: table.id })
+        .from(table)
+        .where(and(eq(table.id, connectionId), eq(table.organizationId, organizationId), requireActive && table === connections ? isNull(connections.deletedAt) : undefined))
+        .for('share');
+    if (!connection) throw new DatabaseError('Data source unavailable.', 404);
+}
+
 export class PostgresKnowledgeRepository {
     private db!: KnowledgeDatabase;
 
@@ -136,6 +149,22 @@ export class PostgresKnowledgeRepository {
         if (!this.db) throw new DatabaseError('Database connection failed', 500);
     }
 
+    // Called only with metadata from the authenticated host. The reference
+    // satisfies knowledge-base FKs and can never be used as an SQL driver.
+    async registerSnapshotSource(organizationId: string, source: { id: string; name: string; driverId: string }) {
+        const { id, name, driverId } = source;
+        const [registered] = await this.db
+            .insert(knowledgeAppSources)
+            .values({ id, organizationId, name, driverId })
+            .onConflictDoUpdate({
+                target: knowledgeAppSources.id,
+                set: { name },
+                setWhere: and(eq(knowledgeAppSources.organizationId, organizationId), eq(knowledgeAppSources.driverId, driverId)),
+            })
+            .returning({ id: knowledgeAppSources.id });
+        if (!registered) throw new DatabaseError('Data source unavailable.', 404);
+    }
+
     private async assertConnections(organizationId: string, connectionIds: string[]) {
         const uniqueIds = [...new Set(connectionIds)];
         if (!uniqueIds.length) throw new Error('Select at least one data source.');
@@ -143,6 +172,13 @@ export class PostgresKnowledgeRepository {
             .select({ id: connections.id })
             .from(connections)
             .where(and(eq(connections.organizationId, organizationId), inArray(connections.id, uniqueIds)));
+        if (uniqueIds.some(isPluginConnection)) {
+            const apps = await this.db
+                .select({ id: knowledgeAppSources.id })
+                .from(knowledgeAppSources)
+                .where(and(eq(knowledgeAppSources.organizationId, organizationId), inArray(knowledgeAppSources.id, uniqueIds)));
+            rows.push(...apps);
+        }
         if (rows.length !== uniqueIds.length) throw new Error('One or more data sources are unavailable.');
         return uniqueIds;
     }
@@ -152,13 +188,14 @@ export class PostgresKnowledgeRepository {
         const rows = await this.db
             .select({
                 knowledgeModelId: knowledgeModelSources.knowledgeModelId,
-                connectionId: connections.id,
-                name: connections.name,
-                type: connections.type,
-                engine: connections.engine,
+                connectionId: knowledgeModelSources.connectionId,
+                name: sql<string>`coalesce(${connections.name}, ${knowledgeAppSources.name})`,
+                type: sql<string>`coalesce(${connections.type}, ${knowledgeAppSources.driverId})`,
+                engine: sql<string>`coalesce(${connections.engine}, ${knowledgeAppSources.driverId})`,
             })
             .from(knowledgeModelSources)
-            .innerJoin(connections, eq(connections.id, knowledgeModelSources.connectionId))
+            .leftJoin(connections, eq(connections.id, knowledgeModelSources.nativeConnectionId))
+            .leftJoin(knowledgeAppSources, eq(knowledgeAppSources.id, knowledgeModelSources.appConnectionId))
             .where(inArray(knowledgeModelSources.knowledgeModelId, modelIds));
         return rows;
     }
@@ -1488,6 +1525,7 @@ export class PostgresKnowledgeRepository {
 
     async createVerifiedQuery(input: {
         organizationId: string;
+        context?: SnapshotQueryContext;
         knowledgeModelId: string;
         sourceConnectionId: string;
         title: string;
@@ -1504,6 +1542,7 @@ export class PostgresKnowledgeRepository {
 
     async updateSharedBody(input: {
         organizationId: string;
+        context?: SnapshotQueryContext;
         knowledgeModelId: string;
         id: string;
         revision: number;
@@ -1519,7 +1558,8 @@ export class PostgresKnowledgeRepository {
                 .from(knowledgeQueryMemberships)
                 .where(and(eq(knowledgeQueryMemberships.knowledgeModelId, input.knowledgeModelId), eq(knowledgeQueryMemberships.id, input.id)));
             if (!membership) throw new Error('Verified query not found.');
-            const row = await updateQueryBody(tx, { ...input, id: membership.savedQueryId });
+            const pins = input.context && snapshotContext(membership.sourceConnectionId, input.context);
+            const row = await updateQueryBody(tx, { ...input, id: membership.savedQueryId, snapshotContext: pins });
             await tx
                 .update(knowledgeQueryMemberships)
                 .set({ updatedBy: input.userId })
@@ -1594,6 +1634,7 @@ export class PostgresKnowledgeRepository {
 
     async editSavedQuery(input: {
         organizationId: string;
+        context?: SnapshotQueryContext;
         connectionId: string;
         userId: string;
         id: string;
@@ -1609,14 +1650,7 @@ export class PostgresKnowledgeRepository {
         const removed = [...new Set(input.removeModelIds)];
         if (added.some(id => removed.includes(id))) throw new DatabaseError('A knowledge base cannot be both added and removed.', 400);
         return this.db.transaction(async tx => {
-            if (input.newModelName) {
-                const [connection] = await tx
-                    .select({ id: connections.id })
-                    .from(connections)
-                    .where(and(eq(connections.id, input.connectionId), eq(connections.organizationId, input.organizationId), isNull(connections.deletedAt)))
-                    .for('share');
-                if (!connection) throw new DatabaseError('Data source unavailable.', 404);
-            }
+            if (input.newModelName) await lockQuerySource(tx, input.organizationId, input.connectionId, true);
             // Other knowledge writes lock the knowledge base before the shared query.
             const changed = [...added, ...removed].sort();
             for (const knowledgeModelId of changed) {
@@ -1642,7 +1676,7 @@ export class PostgresKnowledgeRepository {
                 .for('update');
             if (!locked) throw new DatabaseError('Saved query unavailable.', 404);
             const query = await this.editableSavedQuery(tx, input);
-            const row = await updateQueryBody(tx, input);
+            const row = await updateQueryBody(tx, { ...input, snapshotContext: input.context && snapshotContext(input.connectionId, input.context) });
             if (added.length) {
                 await tx
                     .insert(knowledgeQueryMemberships)
@@ -1688,6 +1722,7 @@ export class PostgresKnowledgeRepository {
                 id: savedQueries.id,
                 title: savedQueries.title,
                 sqlText: savedQueries.sqlText,
+                context: savedQueries.snapshotContext,
                 description: savedQueries.description,
                 revision: savedQueries.revision,
                 knowledgeModelId: knowledgeQueryMemberships.knowledgeModelId,
@@ -1701,6 +1736,7 @@ export class PostgresKnowledgeRepository {
 
     async saveQuery(input: {
         organizationId: string;
+        context?: SnapshotQueryContext;
         userId: string | null;
         sourceConnectionId: string;
         knowledgeModelId?: string;
@@ -1763,12 +1799,7 @@ export class PostgresKnowledgeRepository {
                     return { id: previous.queryId, knowledgeModelId: previous.knowledgeModelId };
                 }
             }
-            const [connection] = await tx
-                .select({ id: connections.id })
-                .from(connections)
-                .where(and(eq(connections.id, connectionId), eq(connections.organizationId, organizationId)))
-                .for('share');
-            if (!connection) throw new Error('Data source unavailable.');
+            await lockQuerySource(tx, organizationId, connectionId);
             const modelIds = newModelName ? [await this.insertModel(tx, { organizationId, name: newModelName }, [connectionId])] : selectedModelIds;
             for (const knowledgeModelId of modelIds) {
                 await lockDirectory(tx, { organizationId, knowledgeModelId });
@@ -1800,7 +1831,7 @@ export class PostgresKnowledgeRepository {
                     .limit(1);
                 if (!query || (!personal && !shared)) throw new Error('Saved query unavailable.');
                 if (input.edit) {
-                    await updateQueryBody(tx, { ...input.edit, organizationId, id });
+                    await updateQueryBody(tx, { ...input.edit, organizationId, id, snapshotContext: input.context && snapshotContext(connectionId, input.context) });
                 } else if (query.namingSource === 'pending' || query.namingSource === 'rule')
                     await tx.update(savedQueries).set({ namingSource: 'manual', namingRequestId: null }).where(eq(savedQueries.id, id));
             } else {
@@ -1816,13 +1847,22 @@ export class PostgresKnowledgeRepository {
                         connectionId,
                         title: input.title.trim(),
                         sqlText: input.sql.trim(),
+                        context: input.context,
                         description: input.description,
                         folderId: input.folderId,
                     });
                 } else {
                     await tx
                         .insert(savedQueries)
-                        .values({ id, organizationId, connectionId, title: input.title.trim(), sqlText: input.sql.trim(), description: input.description?.trim() || null });
+                        .values({
+                            id,
+                            organizationId,
+                            connectionId,
+                            title: input.title.trim(),
+                            sqlText: input.sql.trim(),
+                            description: input.description?.trim() || null,
+                            snapshotContext: snapshotContext(connectionId, input.context),
+                        });
                 }
             }
             const savedQueryId = id;

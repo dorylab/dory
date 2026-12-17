@@ -49,3 +49,43 @@ test('blocked consumer receives no extra frames after cancellation', async () =>
     await assert.rejects(running, /CANCELLED/);
     assert.equal(count, 1);
 });
+
+test('broker validates AI scope before dispatch and bounds public replies', async () => {
+    const { createBroker } = await import('../src/capabilities/broker.mjs');
+    const granted = { permissions: ['ai.models.read', 'ai.embed', 'ai.rerank', 'data.export'], driverMethods: ['readRerankFields'] };
+    const scope = { table: 'test', version: 1, modelId: 'public-model', revision: 'rev', text: 'query' };
+    const embed = { ...scope, column: 'vector' };
+    const rerank = { ...scope, fields: ['title'], rowIds: ['0', '1'] };
+    const signal = new AbortController().signal;
+    const call = (method, input, result, spec = granted) =>
+        createBroker(
+            {
+                manifest: { backend: {} },
+                operation: async (name, args, cancellation) => {
+                    assert.equal(name, method);
+                    assert.equal(cancellation, signal);
+                    assert.deepEqual(args, [input]);
+                    return result;
+                },
+            },
+            spec,
+            signal,
+            () => {},
+        ).call(method, [input]);
+    const model = { id: 'public-model', name: 'words', provider: 'preview', model: 'words', purpose: 'embedding', revision: 'rev', isDefault: true };
+    assert.deepEqual(await call('ai.listModels', {}, [model]), [model]);
+    await assert.rejects(call('ai.listModels', {}, [{ ...model, apiKey: 'forbidden' }]), /INVALID_OUTPUT/);
+    assert.deepEqual(await call('ai.embed', embed, [1, 0]), [1, 0]);
+    await assert.rejects(call('ai.embed', embed, [Infinity]), /INVALID_OUTPUT/);
+    await assert.rejects(call('ai.embed', embed, [], { permissions: ['ai.embed'] }), /FORBIDDEN/);
+    await assert.rejects(call('ai.embed', { ...embed, headers: {} }, [1]), /INVALID_REQUEST/);
+    const ranked = [
+        { index: 1, score: 1 },
+        { index: 0, score: 0 },
+    ];
+    assert.deepEqual(await call('ai.rerank', rerank, ranked), ranked);
+    await assert.rejects(call('ai.rerank', rerank, ranked, { ...granted, driverMethods: [] }), /FORBIDDEN/);
+    await assert.rejects(call('ai.rerank', { ...rerank, documents: ['x'] }, ranked), /INVALID_REQUEST/);
+    await assert.rejects(call('ai.rerank', rerank, [ranked[0], ranked[0]]), /INVALID_OUTPUT/);
+    await assert.rejects(call('ai.rerank', rerank, [ranked[0], { index: 2, score: 1 }]), /INVALID_OUTPUT/);
+});

@@ -1,4 +1,4 @@
-import { appId, canOpenView, isPluginConnection, type AppFeatures, type Manifest, type ConnectionAppManifest } from '@getdory/app-protocol';
+import { appId, BUILTIN_VIEW_ORDER, canOpenView, isPluginConnection, type AppFeatures, type AppView, type Manifest, type ConnectionAppManifest } from '@getdory/app-protocol';
 
 import { includesSources } from '@dory/shared/types/source-scope';
 import type { Connection } from '@dory/shared/types/connections';
@@ -32,9 +32,19 @@ export function allowsConnectionPath(path: string, connectionId: string | undefi
             (enabled && id === connectionId && appId.safeParse(view).success && !!extra && /^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(extra) && path.split('/').length === 6)
         );
     if (!enabled || id !== connectionId) return false;
-    return page === 'apps' ? Boolean(view && /^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(view) && !extra) : page === 'explorer' && !view;
+    return page === 'apps'
+        ? Boolean(view && /^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(view) && !extra)
+        : (page === 'explorer' || page === 'sql-console') && !view && !extra && path.split('/').length === 4;
 }
 
 export function appMenuViews(workspace: Manifest['workspace'], features: AppFeatures, sqlAuthorized = false) {
-    return workspace.views.filter(view => canOpenView(view, features, sqlAuthorized));
+    const visible = workspace.views.filter(view => canOpenView(view, features, sqlAuthorized));
+    if (workspace.mode === 'full') return visible;
+    // The host owns the order of built-ins. Equal ranks keep local pages in manifest order.
+    const rank = (view: AppView) => ('builtin' in view ? BUILTIN_VIEW_ORDER.indexOf(view.builtin) : BUILTIN_VIEW_ORDER.length);
+    return visible.sort((a, b) => rank(a) - rank(b));
+}
+
+export function isAppCenterPath(pathname: string, href: string) {
+    return pathname === href || (pathname.startsWith(`${href}/`) && !pathname.startsWith(`${href}/dev/`));
 }

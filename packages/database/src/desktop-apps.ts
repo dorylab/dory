@@ -51,12 +51,13 @@ export class DesktopAppStore {
         const data = this.read();
         const item = this.find(data, id);
         const directory = data.directories[item.configRef];
-        if (typeof directory !== 'string' || !path.isAbsolute(directory)) throw new Error('INVALID_DIRECTORY');
+        if (typeof directory !== 'string' || (!path.isAbsolute(directory) && !/^store:[a-f0-9]{64}$/.test(directory))) throw new Error('INVALID_DIRECTORY');
         return { connection: item.connection, directory };
     }
     save(input: Omit<PluginConnection, 'id' | 'configVersion'>, directory: string, id?: string) {
         const data = this.read();
-        if (typeof directory !== 'string' || !path.isAbsolute(directory) || directory.includes('\0')) throw new Error('INVALID_DIRECTORY');
+        if (typeof directory !== 'string' || (!path.isAbsolute(directory) && !/^store:[a-f0-9]{64}$/.test(directory)) || directory.includes('\0'))
+            throw new Error('INVALID_DIRECTORY');
         const item = id ? this.find(data, id) : undefined;
         if (item && (item.connection.appId !== input.appId || item.connection.driverId !== input.driverId)) throw new Error('FORBIDDEN');
         const { appId, appName, driverId, name } = input;

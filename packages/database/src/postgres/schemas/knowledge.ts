@@ -11,8 +11,9 @@ import { sql } from 'drizzle-orm';
 import type { SyncRule } from '@dory/shared/utils/knowledge-sync-selection';
 import { type AnyPgColumn, check, index, integer, jsonb, pgTable, pgView, foreignKey, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 
-import { savedQueries } from './saved-queries';
+import { savedQueries, type SnapshotQueryContext } from './saved-queries';
 import { connections } from './connections';
+import { organizations } from './organizations/organizations';
 
 export type KnowledgeSourceRelationType = 'provided' | 'generated';
 
@@ -38,15 +39,39 @@ export const knowledgeModels = pgTable(
     ],
 );
 
+export const knowledgeAppSources = pgTable(
+    'knowledge_app_sources',
+    {
+        id: text('id').primaryKey(),
+        organizationId: text('organization_id')
+            .notNull()
+            .references(() => organizations.id, { onDelete: 'cascade' }),
+        name: text('name').notNull(),
+        driverId: text('driver_id').notNull(),
+    },
+    t => [check('knowledge_app_sources_id_check', sql`left(${t.id}, 4) = 'app_'`)],
+);
+
+function knowledgeSourceKeys(key: 'connection_id' | 'source_connection_id') {
+    const column = sql.identifier(key);
+    return {
+        nativeConnectionId: text('native_connection_id')
+            .generatedAlwaysAs(sql`CASE WHEN left(${column}, 4) <> 'app_' THEN ${column} END`)
+            .references(() => connections.id, { onDelete: 'cascade' }),
+        appConnectionId: text('app_connection_id')
+            .generatedAlwaysAs(sql`CASE WHEN left(${column}, 4) = 'app_' THEN ${column} END`)
+            .references(() => knowledgeAppSources.id, { onDelete: 'cascade' }),
+    };
+}
+
 export const knowledgeModelSources = pgTable(
     'knowledge_model_sources',
     {
         knowledgeModelId: text('knowledge_model_id')
             .notNull()
             .references(() => knowledgeModels.id, { onDelete: 'cascade' }),
-        connectionId: text('connection_id')
-            .notNull()
-            .references(() => connections.id, { onDelete: 'cascade' }),
+        connectionId: text('connection_id').notNull(),
+        ...knowledgeSourceKeys('connection_id'),
         createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     },
     table => [
@@ -329,9 +354,8 @@ export const knowledgeQueryMemberships = pgTable(
         knowledgeModelId: text('knowledge_model_id')
             .notNull()
             .references(() => knowledgeModels.id, { onDelete: 'cascade' }),
-        sourceConnectionId: text('source_connection_id')
-            .notNull()
-            .references(() => connections.id, { onDelete: 'cascade' }),
+        sourceConnectionId: text('source_connection_id').notNull(),
+        ...knowledgeSourceKeys('source_connection_id'),
         savedQueryId: text('saved_query_id')
             .notNull()
             .references(() => savedQueries.id, { onDelete: 'cascade' }),
@@ -354,6 +378,7 @@ export const knowledgeQueryMemberships = pgTable(
 );
 
 export const knowledgeVerifiedQueries = pgView('knowledge_verified_query_details', {
+    context: jsonb('context').$type<SnapshotQueryContext>(),
     id: text('id').notNull(),
     savedQueryId: text('saved_query_id').notNull(),
     knowledgeModelId: text('knowledge_model_id').notNull(),

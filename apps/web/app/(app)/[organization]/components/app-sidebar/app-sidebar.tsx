@@ -7,7 +7,7 @@ import React from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenuButton } from '@/registry/new-york-v4/ui/sidebar';
 import { useAppsEnabled, useServerApps } from '@/lib/apps/transport';
-import { isPluginConnection, localizedViewTitle } from '@getdory/app-protocol';
+import { hasSnapshotConsole, isPluginConnection, localizedViewTitle } from '@getdory/app-protocol';
 import { appMenuViews, canUseConnectionApp, connectionAppPath } from '@/lib/apps/navigation';
 import { useAppEvents, useApps } from '@/lib/apps/client';
 import { viewTarget } from '@/lib/apps/workspace';
@@ -100,11 +100,12 @@ function PluginNavMain({ organization, devId }: { organization: string; devId?: 
     if (!session || session.manifest.workspace.mode === 'full') return null;
 
     const { workspace } = session.manifest;
-    const items = appMenuViews(workspace, session).map(view => {
+    const items = appMenuViews(workspace, session, hasSnapshotConsole(session)).map(view => {
+        const sql = 'builtin' in view && view.builtin === 'dory.sql-console';
         const { url, pathname } = viewTarget(organization, session, view.id, table ?? undefined, devId);
         return {
-            title: 'path' in view ? localizedViewTitle(view, devId && development ? development.locale : locale) : t('Explorer'),
-            icon: 'builtin' in view ? Compass : view.id === workspace.defaultView ? Layers : PanelsTopLeft,
+            title: 'path' in view ? localizedViewTitle(view, devId && development ? development.locale : locale) : sql ? t('SQLConsole') : t('Explorer'),
+            icon: sql ? SquareCode : 'builtin' in view ? Compass : view.id === workspace.defaultView ? Layers : PanelsTopLeft,
             url,
             matchPrefix: pathname,
             requiresConnection: true,
