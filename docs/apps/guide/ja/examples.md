@@ -7,7 +7,7 @@
 - `local-notes` — ノートのページ表示と `countPinned`。
 - `blank-datasource` — ローカルドライバーと画面の編集。
 
-[Discover](https://github.com/dorylab/discover) · [LanceDB Studio](https://github.com/dorylab/lancedb-studio)
+[log-viewer](https://github.com/dorylab/dory-apps/releases/latest) では既存の接続でログを検索できます。[LanceDB Studio](https://github.com/dorylab/lancedb-studio) は新しいデータソースを追加します。
 
 ```bash
 npx @getdory/create-app@latest my-notes --template local-notes --yes

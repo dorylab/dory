@@ -82,4 +82,4 @@ Use `data.read` for structured queries and SQL previews, and `data.aggregate` fo
 
 `dory.storage.get({ viewId: view.id })` restores the user's state for that named view. Omitting `viewId` addresses the current page. Dory scopes storage to the user, organization, connection and app. Shared views survive application removal. Deleting a shared view also deletes the associated personal states.
 
-See [query semantics](connection-app-queries.md), [Discover acceptance](connection-extensions.md) and [packaging and signing](README.md#publish-a-reviewed-catalog).
+See [query semantics](connection-app-queries.md), [log-viewer acceptance](connection-extensions.md#acceptance) and [packaging and signing](README.md#publish-a-reviewed-catalog).
