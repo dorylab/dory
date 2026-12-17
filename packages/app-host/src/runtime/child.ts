@@ -58,7 +58,7 @@ async function connectionConfig(params: Record<string, unknown>) {
     await access(directory, constants.R_OK | constants.X_OK);
     return { directory };
 }
-async function dispatch({ sessionId, method, params }: DriverRequest, signal: AbortSignal) {
+async function dispatch({ sessionId, method, params, context }: DriverRequest, signal: AbortSignal) {
     if (method === 'hello') return hello(params);
     if (method === 'open' || method === 'test') {
         const config = await connectionConfig(params);
@@ -128,7 +128,7 @@ async function dispatch({ sessionId, method, params }: DriverRequest, signal: Ab
             return page;
         }
         case 'invoke':
-            return connection.invoke?.(call.params, signal);
+            return connection.invoke?.(call.params, signal, context);
     }
 }
 

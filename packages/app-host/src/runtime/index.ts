@@ -1,6 +1,18 @@
 import { driverConfig } from '../storage.js';
 import { randomUUID } from 'node:crypto';
-import { checkedRemote, remoteFieldsOf, type RemoteConfig, commonFeatures, featureSet, grantedDriverFeatures, manifestSchema, type DriverCall, type Features, type Manifest } from '@getdory/app-protocol';
+import {
+    checkedRemote,
+    remoteFieldsOf,
+    type RemoteConfig,
+    commonFeatures,
+    featureSet,
+    grantedDriverFeatures,
+    manifestSchema,
+    type DriverInvocationContext,
+    type DriverCall,
+    type Features,
+    type Manifest,
+} from '@getdory/app-protocol';
 import { snapshotFeatures, querySnapshotSql } from './snapshot-sql.js';
 export { snapshotFeatures, querySnapshotSql } from './snapshot-sql.js';
 
@@ -95,7 +107,7 @@ export class DriverRuntime {
         }
     }
 
-    async call(sessionId: string, requestId: string, input: DriverCall): Promise<unknown> {
+    async call(sessionId: string, requestId: string, input: DriverCall, context?: DriverInvocationContext): Promise<unknown> {
         const session = this.sessions.get(sessionId);
         if (!session?.features) throw new Error('SESSION_CLOSED');
         if (!requestId || session.requests.has(requestId)) throw new Error('INVALID_REQUEST');
@@ -111,7 +123,7 @@ export class DriverRuntime {
                           (args, signal) => session.shared.host.send(sessionId, 'invoke', { method: 'snapshotSqlPage', args }, signal),
                           controller.signal,
                       )
-                    : await session.shared.host.send(sessionId, call.method, call.params, controller.signal);
+                    : await session.shared.host.send(sessionId, call.method, call.params, controller.signal, context);
             if (this.sessions.get(sessionId) !== session) throw new Error('SESSION_CLOSED');
             return result;
         } finally {

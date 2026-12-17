@@ -319,7 +319,16 @@ export function canOpenView(view: AppView, features: AppFeatures, sqlAuthorized 
     return (['catalog.list', 'schema.read', 'data.scan'] as const).every(c => features.capabilities.includes(c));
 }
 export type DriverMethod = DriverCall['method'] | 'hello' | 'test' | 'open' | 'capabilities' | 'cancel' | 'close';
-export type DriverRequest = { protocolVersion: typeof DRIVER_PROTOCOL_VERSION; requestId: string; sessionId: string; method: DriverMethod; params: Record<string, unknown> };
+// Only a trusted host may supply this transient context. It is deliberately absent from DriverCall.
+export type DriverInvocationContext = { browser: { site: string; endpoint: string } };
+export type DriverRequest = {
+    context?: DriverInvocationContext;
+    protocolVersion: typeof DRIVER_PROTOCOL_VERSION;
+    requestId: string;
+    sessionId: string;
+    method: DriverMethod;
+    params: Record<string, unknown>;
+};
 export type DriverResponse = { protocolVersion: typeof DRIVER_PROTOCOL_VERSION; requestId: string; sessionId: string } & ({ result: unknown } | { error: string });
 type MaybeAsync<T> = Promise<T> | T;
 export interface DriverConnection {
@@ -327,7 +336,7 @@ export interface DriverConnection {
     listTables?(params: Record<string, never>, signal: AbortSignal): MaybeAsync<string[]>;
     describeTable?(params: { table: string }, signal: AbortSignal): MaybeAsync<Column[]>;
     scan?(params: z.output<typeof scanParams>, signal: AbortSignal): MaybeAsync<ScanPage>;
-    invoke?(params: { method: string; args: Record<string, unknown> }, signal: AbortSignal): MaybeAsync<unknown>;
+    invoke?(params: { method: string; args: Record<string, unknown> }, signal: AbortSignal, context?: DriverInvocationContext): MaybeAsync<unknown>;
     close(): MaybeAsync<void>;
 }
 export interface AppDriver<Config extends DriverConfig | RemoteConfig = DriverConfig> {
