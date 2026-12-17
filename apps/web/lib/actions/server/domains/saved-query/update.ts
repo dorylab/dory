@@ -26,7 +26,7 @@ export const savedQueryUpdateAction = defineWebAction({
             userId: ctx.userId,
             id: input.id,
             connectionId: resolveConnectionId(ctx, input),
-            allowSharedEdit: ctx.actor.type === 'user' && hasActionScope(ctx.actor.scopes, 'knowledge:write'),
+            allowSharedEdit: ctx.actor.type === 'user' && ctx.access.permissions.knowledge?.write && hasActionScope(ctx.actor.scopes, 'knowledge:write'),
             patch: input.patch as any,
         }),
 });

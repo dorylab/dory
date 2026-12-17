@@ -28,6 +28,7 @@ import {
     knowledgeSourceSchema,
     knowledgeSourceSummarySchema,
     knowledgeVerifiedQuerySchema,
+    snapshotQueryContextSchema,
 } from './shared';
 
 const modelIdInput = z.object({ knowledgeModelId: z.string().min(1) });
@@ -425,6 +426,7 @@ export const knowledgeCreateVerifiedQueryAction = defineWebAction({
     requiresConfirmation: false,
     inputSchema: modelIdInput.extend({
         sourceConnectionId: z.string().min(1),
+        context: snapshotQueryContextSchema.optional(),
         title: z.string().min(1).max(240),
         question: z.string().min(1).max(4000),
         sql: z.string().min(1).max(100_000),

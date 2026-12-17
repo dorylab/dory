@@ -17,6 +17,7 @@ async function start(): Promise<AppHost> {
     const child = fork(modulePath, [storage], {
         env: {
             NODE_ENV: process.env.NODE_ENV,
+            DORY_APP_OBJECT_STORES_FILE: process.env.DORY_APP_OBJECT_STORES_FILE,
             DORY_APP_CATALOG_URL: process.env.DORY_APP_CATALOG_URL,
             DORY_APP_CATALOG_PUBLIC_KEY: process.env.DORY_APP_CATALOG_PUBLIC_KEY,
             NODE_EXTRA_CA_CERTS: process.env.NODE_EXTRA_CA_CERTS,

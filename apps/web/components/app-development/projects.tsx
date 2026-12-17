@@ -2,6 +2,7 @@
 
 import { useMutation } from '@tanstack/react-query';
 import { FlaskConical, Square } from 'lucide-react';
+import { workspaceEntry } from '@/lib/apps/workspace';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
@@ -59,7 +60,7 @@ export function DevelopmentProjects() {
                         {t('stop')}
                     </Button>
                     <Button size="sm" asChild>
-                        <Link href={devPath(organization, id, manifest.workspace.defaultView)}>{center('open')}</Link>
+                        <Link href={workspaceEntry(devPath(organization, id, manifest.workspace.defaultView), manifest)}>{center('open')}</Link>
                     </Button>
                 </div>
             ))}

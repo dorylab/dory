@@ -32,9 +32,25 @@ type SaveSqlDialogProps = {
     defaultTitle?: string | null;
     getSqlText: () => string;
     onSaved?: () => void | Promise<void>;
+    connectionId?: string;
+    snapshotSessionId?: string;
+    context?: Record<string, unknown>;
+    allowKnowledge?: boolean;
+    onLocalSave?: (query: { sql: string; title: string; description: string }) => Promise<void>;
 };
 
-export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, onSaved }: SaveSqlDialogProps) {
+export function SaveSqlDialog({
+    open,
+    onOpenChange,
+    defaultTitle,
+    getSqlText,
+    onSaved,
+    connectionId: requestedConnectionId,
+    snapshotSessionId,
+    context,
+    allowKnowledge = true,
+    onLocalSave,
+}: SaveSqlDialogProps) {
     const t = useTranslations('SqlConsole');
     const locale = useLocale();
     const queryClient = useQueryClient();
@@ -43,13 +59,17 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
     const currentConnection = useAtomValue(currentConnectionAtom);
     const { data: session } = authClient.useSession();
     const routeConnectionId = useRouteConnectionId();
-    const connectionId = routeConnectionId ?? currentConnection?.connection?.id ?? null;
+    const connectionId = requestedConnectionId ?? routeConnectionId ?? currentConnection?.connection?.id ?? null;
+    const actionContext = useMemo(() => ({ currentConnectionId: connectionId, snapshotSessionId }), [connectionId, snapshotSessionId]);
     const [title, setTitle] = useState('');
     const [description, setDescription] = useState('');
     const [folderId, setFolderId] = useState('');
     const [folderOptions, setFolderOptions] = useState<SelectOption[]>([]);
-    const target = useQueryKnowledgeTarget(connectionId, open);
-    const { enabled: addToBusinessKnowledge, setEnabled, setSelectedIds, setNewName } = target;
+    const localOnly = Boolean(onLocalSave);
+    const showKnowledge = !localOnly && allowKnowledge;
+    const target = useQueryKnowledgeTarget(connectionId, open && showKnowledge, snapshotSessionId);
+    const { setEnabled, setSelectedIds, setNewName } = target;
+    const addToBusinessKnowledge = showKnowledge && target.enabled;
     const requestId = useRef('');
     const [loadingFolders, setLoadingFolders] = useState(false);
     const [saving, setSaving] = useState(false);
@@ -90,9 +110,10 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
 
     const automaticAi = useAutomaticAi();
     const savedQueryMetadata = useQuery({
-        queryKey: ['saved-query-metadata', connectionId, resolvedDefaultTitle, sqlTextForMetadata, locale],
+        queryKey: ['saved-query-metadata', connectionId, resolvedDefaultTitle, sqlTextForMetadata, locale, snapshotSessionId],
         meta: { silentError: true },
-        enabled: automaticAi && open && addToBusinessKnowledge && !requiresSignIn && Boolean(connectionId) && Boolean(sqlTextForMetadata),
+        // Metadata generation resolves a regular database connection. Snapshot sources only exist in the app host.
+        enabled: !context?.snapshotSources && automaticAi && open && addToBusinessKnowledge && !requiresSignIn && Boolean(connectionId) && Boolean(sqlTextForMetadata),
         queryFn: async ({ signal }) => {
             const controller = new AbortController();
             const abort = () => controller.abort();
@@ -108,7 +129,7 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
                         sql: sqlTextForMetadata,
                         database: currentConnection?.connection?.database ?? null,
                     },
-                    { currentConnectionId: connectionId, signal: controller.signal },
+                    { ...actionContext, signal: controller.signal },
                 );
             } finally {
                 window.clearTimeout(timeout);
@@ -125,7 +146,7 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
     }, [savedQueryMetadata.data, addToBusinessKnowledge, open]);
 
     useEffect(() => {
-        if (!open || !connectionId || requiresSignIn) {
+        if (!open || !connectionId || requiresSignIn || localOnly) {
             setFolderOptions([]);
             setLoadingFolders(false);
             return;
@@ -136,7 +157,7 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
         const loadFolders = async () => {
             setLoadingFolders(true);
             try {
-                const data = await executeActionClient<Array<{ id: string; name: string }>>('savedQuery.listFolders', { connectionId }, { currentConnectionId: connectionId });
+                const data = await executeActionClient<Array<{ id: string; name: string }>>('savedQuery.listFolders', { connectionId }, actionContext);
 
                 if (cancelled) return;
 
@@ -165,7 +186,7 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
         return () => {
             cancelled = true;
         };
-    }, [connectionId, requiresSignIn, open, t]);
+    }, [actionContext, connectionId, requiresSignIn, open, t, localOnly]);
 
     const handleSave = async () => {
         if (saving) return;
@@ -193,7 +214,9 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
         setError(null);
 
         try {
-            if (addToBusinessKnowledge) {
+            if (onLocalSave) {
+                await onLocalSave({ sql: sqlText, title: title.trim() || buildSqlFallbackName(sqlText, locale), description: description.trim() });
+            } else if (addToBusinessKnowledge) {
                 await executeActionClient(
                     'knowledge.saveQuery',
                     {
@@ -206,19 +229,28 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
                         title: title.trim() || buildSqlFallbackName(sqlText, locale),
                         description: description.trim() || null,
                         sql: sqlText,
+                        context,
                         sourceType: 'workspace',
                     },
-                    { currentConnectionId: connectionId },
+                    actionContext,
                 );
                 await refreshQueryLibraries(queryClient);
             } else {
                 await executeActionClient(
                     'savedQuery.create',
-                    { id: requestId.current, connectionId, title: title.trim() || undefined, description: description.trim() || null, folderId: folderId || null, sqlText },
-                    { currentConnectionId: connectionId },
+                    {
+                        id: requestId.current,
+                        connectionId,
+                        title: title.trim() || undefined,
+                        description: description.trim() || null,
+                        folderId: folderId || null,
+                        sqlText,
+                        context,
+                    },
+                    actionContext,
                 );
             }
-            if (!addToBusinessKnowledge) window.dispatchEvent(new CustomEvent('saved-queries-updated'));
+            if (!addToBusinessKnowledge && !localOnly) window.dispatchEvent(new CustomEvent('saved-queries-updated'));
             await onSaved?.();
             toast.success(addToBusinessKnowledge ? t('SaveSql.SuccessWithKnowledge') : t('SaveSql.Success'));
             onOpenChange(false);
@@ -241,7 +273,7 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
                     <div className="grid gap-3">
                         <div className="grid gap-2">
                             <label className="text-sm font-medium">{t('SaveSql.NameLabel')}</label>
-                            <Input value={title} onChange={event => setTitle(event.target.value)} placeholder={t('SaveSql.AutoNamePlaceholder')} />
+                            <Input value={title} onChange={event => setTitle(event.target.value)} maxLength={240} placeholder={t('SaveSql.AutoNamePlaceholder')} />
                         </div>
                         <div className="grid gap-2">
                             <label htmlFor="save-sql-description" className="text-sm font-medium">
@@ -263,26 +295,33 @@ export function SaveSqlDialog({ open, onOpenChange, defaultTitle, getSqlText, on
                                 <p className="text-xs text-muted-foreground">{t('SaveSql.MetadataGenerationFailed')}</p>
                             )}
                         </div>
-                        <div className="grid gap-2">
-                            <label className="text-sm font-medium">{t('SaveSql.FolderLabel')}</label>
-                            <div className={saving ? 'pointer-events-none opacity-70' : undefined}>
-                                <SearchableSelect
-                                    value={folderId}
-                                    options={folderOptions}
-                                    onChange={setFolderId}
-                                    icon={Folder}
-                                    enableAll
-                                    allLabel={t('SaveSql.RootFolderLabel')}
-                                    allValue=""
-                                    placeholder={t('SaveSql.FolderPlaceholder')}
-                                    emptyText={folderEmptyText}
-                                    groupLabel={t('SaveSql.FolderGroupLabel')}
-                                    popoverClassName="w-[var(--radix-popover-trigger-width)]"
-                                    triggerSize="default"
-                                />
+                        {!localOnly && (
+                            <div className="grid gap-2">
+                                <label className="text-sm font-medium">{t('SaveSql.FolderLabel')}</label>
+                                <div className={saving ? 'pointer-events-none opacity-70' : undefined}>
+                                    <SearchableSelect
+                                        value={folderId}
+                                        options={folderOptions}
+                                        onChange={setFolderId}
+                                        icon={Folder}
+                                        enableAll
+                                        allLabel={t('SaveSql.RootFolderLabel')}
+                                        allValue=""
+                                        placeholder={t('SaveSql.FolderPlaceholder')}
+                                        emptyText={folderEmptyText}
+                                        groupLabel={t('SaveSql.FolderGroupLabel')}
+                                        popoverClassName="w-[var(--radix-popover-trigger-width)]"
+                                        triggerSize="default"
+                                    />
+                                </div>
                             </div>
-                        </div>
-                        <QueryKnowledgeTarget target={target} disabled={saving} />
+                        )}
+                        {showKnowledge && <QueryKnowledgeTarget target={target} disabled={saving} />}
+                        {error && (
+                            <p role="alert" className="text-sm text-destructive">
+                                {error}
+                            </p>
+                        )}
                     </div>
                     <DialogFooter className="gap-2 sm:gap-0">
                         <Button className="mr-2" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>

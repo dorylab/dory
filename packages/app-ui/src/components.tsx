@@ -1,4 +1,5 @@
-import type { ComponentProps, ReactNode } from 'react';
+import { Button, Loading } from './controls.js';
+import type { ReactNode } from 'react';
 
 import { useAppLocale, useUiMessages } from './i18n.js';
 
@@ -16,27 +17,6 @@ export function AppPage({ title, children, actions }: { title: ReactNode; childr
 
 export function Toolbar({ children }: { children: ReactNode }) {
     return <div className="dory-toolbar">{children}</div>;
-}
-
-export function Button({ variant = 'primary', className = '', ...props }: ComponentProps<'button'> & { variant?: 'primary' | 'outline' }) {
-    return <button type="button" className={`dory-button ${className}`} data-variant={variant} {...props} />;
-}
-
-export function Input({ className = '', ...props }: ComponentProps<'input'>) {
-    return <input className={`dory-input ${className}`} {...props} />;
-}
-
-export function Select({ className = '', ...props }: ComponentProps<'select'>) {
-    return <select className={`dory-input ${className}`} {...props} />;
-}
-
-export function Loading({ children }: { children?: ReactNode }) {
-    const text = useUiMessages();
-    return (
-        <div className="dory-status" role="status">
-            {children ?? text.loading}
-        </div>
-    );
 }
 
 export function EmptyState({ children }: { children?: ReactNode }) {

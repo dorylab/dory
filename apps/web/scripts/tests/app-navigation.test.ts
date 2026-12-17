@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { appEntry, manifestSchema, type AppSession, type Features, type Manifest } from '@getdory/app-protocol';
-import { restoreViewState, viewTarget, workspaceTable } from '../../lib/apps/workspace';
-import { allowsConnectionPath, appMenuViews, canUseConnectionApp, connectionAppPath } from '../../lib/apps/navigation';
+import { appEntry, getAvailableBuiltinViews, hasSnapshotConsole, manifestSchema, type AppSession, type Features, type Manifest } from '@getdory/app-protocol';
+import { initialWorkspaceTarget, restoreViewState, viewTarget, workspaceEntry, workspaceTable } from '../../lib/apps/workspace';
+import { allowsConnectionPath, appMenuViews, canUseConnectionApp, connectionAppPath, isAppCenterPath } from '../../lib/apps/navigation';
 import { pageCapability } from '../../lib/organization/feature-navigation';
 import extension from '../../../../tests/fixtures/apps/extension/dory.manifest.json';
 import full from '../../../../tests/fixtures/apps/memory/dory.manifest.json';
@@ -26,10 +26,10 @@ test('open the installed default page without assuming a SQL route', () => {
 });
 
 test('plugin URLs cannot mount server-backed or management pages', () => {
-    for (const route of ['sql-console', 'privileges', 'import', 'chatbot', 'apps', 'apps/notes/extra', 'apps/dory.explorer', 'explorer/database/example']) {
+    for (const route of ['sql-console/extra', 'privileges', 'import', 'chatbot', 'apps', 'apps/notes/extra', 'apps/dory.explorer', 'explorer/database/example']) {
         assert.ok(!allowsConnectionPath('/team/app_123/' + route, 'app_123', true));
     }
-    for (const route of ['apps/notes', 'explorer']) {
+    for (const route of ['apps/notes', 'explorer', 'sql-console']) {
         assert.ok(allowsConnectionPath('/team/app_123/' + route, 'app_123', true));
         assert.ok(!allowsConnectionPath('/team/app_123/' + route, 'app_123', false));
     }
@@ -37,14 +37,14 @@ test('plugin URLs cannot mount server-backed or management pages', () => {
     assert.ok(allowsConnectionPath('/team/db/sql-console', 'db', false));
 });
 
-test('full and composed menus honor manifest order and negotiated capabilities', () => {
+test('full menus keep manifest order while composed menus promote available built-ins', () => {
     assert.deepEqual(
         appMenuViews(manifest.workspace, features).map(v => v.id),
         ['notes', 'history', 'explorer'],
     );
     assert.deepEqual(
         appMenuViews(workspace, features).map(v => v.id),
-        ['notes', 'history', 'explorer'],
+        ['explorer', 'notes', 'history'],
     );
     assert.deepEqual(
         appMenuViews(workspace, { ...features, capabilities: ['catalog.list'] }).map(v => v.id),
@@ -58,17 +58,69 @@ test('SQL menu requires an explicit binding, a negotiated capability and permiss
     assert.ok(!appMenuViews(sql, features, true).some(v => v.id === 'query'));
     assert.ok(!appMenuViews(sql, capable, false).some(v => v.id === 'query'));
     assert.ok(!appMenuViews(workspace, capable, true).some(v => v.id === 'query'));
-    assert.ok(appMenuViews(sql, capable, true).some(v => v.id === 'query'));
+    const linked: AppSession = { ...session, ...capable, manifest: manifestSchema.parse({ ...session.manifest, workspace: sql }) };
+    assert.throws(() => viewTarget('org', linked, 'query'), /FORBIDDEN/);
+    const live = { ...linked, methods: ['describeSnapshot', 'snapshotSqlPage', 'querySnapshotSql'] };
+    const menu = (current: AppSession) => {
+        const items = appMenuViews(current.manifest.workspace, current, hasSnapshotConsole(current));
+        assert.deepEqual(
+            items.flatMap(v => ('builtin' in v ? [v.builtin] : [])),
+            getAvailableBuiltinViews(current),
+        );
+        return items.map(view => view.id);
+    };
+    assert.deepEqual(menu(live), ['query', 'explorer', 'notes', 'history']);
+    assert.deepEqual(
+        sql.views.map(view => view.id),
+        ['notes', 'history', 'explorer', 'query'],
+    );
+    assert.equal(appEntry('org', connection, { manifest: live.manifest, enabled: true }), '/org/app_123/apps/notes');
+    assert.equal(workspaceEntry('/org/app_123/apps/notes', live.manifest), '/org/app_123/apps/notes?launch=true');
+    assert.equal(workspaceEntry('/org/app_123/apps/notes', manifest), '/org/app_123/apps/notes');
+    assert.equal(initialWorkspaceTarget('org', live, 'notes'), '/org/app_123/sql-console');
+    assert.equal(initialWorkspaceTarget('org', live, 'notes', 'sample'), '/org/apps/dev/sample/query');
+    assert.equal(initialWorkspaceTarget('org', live, 'history'), null);
+    assert.equal(initialWorkspaceTarget('org', { ...live, capabilities: features.capabilities }, 'notes'), null);
+    assert.equal(initialWorkspaceTarget('org', linked, 'notes'), null);
+    assert.equal(initialWorkspaceTarget('org', { ...live, manifest: manifestSchema.parse({ ...live.manifest, workspace: { ...sql, mode: 'full' } }) }, 'notes'), null);
+    for (const method of live.methods) {
+        const partial = { ...live, methods: live.methods.filter(m => m !== method) };
+        assert.deepEqual(menu(partial), ['explorer', 'notes', 'history']);
+        assert.throws(() => viewTarget('org', partial, 'query'), /FORBIDDEN/);
+    }
+    assert.deepEqual(menu({ ...live, capabilities: features.capabilities }), ['explorer', 'notes', 'history']);
+    assert.deepEqual(menu({ ...live, capabilities: ['catalog.list', 'sql.query'] }), ['notes', 'history']);
+    assert.deepEqual(menu({ ...live, capabilities: ['data.scan', 'sql.query'] }), ['notes', 'history']);
+    assert.deepEqual(menu({ ...live, capabilities: ['catalog.list', 'data.scan', 'sql.query'] }), ['query', 'notes', 'history']);
+    assert.equal(viewTarget('org', live, 'dory.sql-console', 'a & b', undefined, 3).url, '/org/app_123/sql-console?table=a+%26+b&version=3');
+    assert.equal(viewTarget('org', live, 'query', 'images', 'local', 4).url, '/org/apps/dev/local/query?table=images&version=4');
+    assert.throws(() => viewTarget('org', { ...live, capabilities: ['data.scan'] }, 'query'), /FORBIDDEN/);
 });
 
-test('full and composed modes remain distinct and menus honor the supplied order', () => {
+test('composition preserves the order of app pages without changing the manifest', () => {
     assert.equal(manifest.workspace.mode, 'full');
     assert.equal(workspace.mode, 'composed');
-    const reordered = { ...workspace, views: [...workspace.views].reverse() };
+    const [notes, history, explorer] = workspace.views;
+    const reordered = { ...workspace, views: [history, explorer, notes] };
     assert.deepEqual(
         appMenuViews(reordered, features).map(view => view.id),
         ['explorer', 'history', 'notes'],
     );
+    assert.deepEqual(
+        reordered.views.map(view => view.id),
+        ['history', 'explorer', 'notes'],
+    );
+});
+
+test('App Center does not also highlight while using a development or installed workspace', () => {
+    const center = '/org/apps';
+    assert.ok(isAppCenterPath(center, center));
+    assert.ok(isAppCenterPath(center + '/', center));
+    for (const id of ['notes', 'dory.explorer']) {
+        assert.ok(!isAppCenterPath(viewTarget('org', session, id, 'images', 'project').pathname, center));
+        assert.ok(!isAppCenterPath(viewTarget('org', session, id).pathname, center));
+    }
+    assert.ok(!isAppCenterPath('/org/apps/dev/project/query', center));
 });
 
 test('sidebar, SDK and Explorer share the table and retain a path-only active item', () => {

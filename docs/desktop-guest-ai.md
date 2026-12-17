@@ -6,6 +6,10 @@ Closing the prompt keeps Dory AI off and cancels the action. You can choose **Se
 
 Desktop remembers each decision by user ID and cloud origin, including after you sign out. A new account or cloud origin starts with no decision. Signing out or switching users cancels active requests and clears the current trial credential. The desktop profile keeps earlier guest approvals when you upgrade.
 
+## Model preview
+
+When a guest opens **Settings → AI Providers** online, Desktop requests the public list of model names from `GET /api/ai/guest/models` without sending cookies, identifiers or workspace data. The cloud serves this endpoint only when guest AI is enabled. The preview shows models offered after sign-in. The trial still uses the deployment preset. Offline or older servers leave the trial controls available without a preview.
+
 ## Guest credentials
 
 A cloud guest uses the anonymous session already bound to the desktop profile. A guest created offline keeps the local workspace, account and cookies. On the first approved generation after reconnecting, Desktop requests a separate 24-hour credential and saves it encrypted on the device. The hosted service accepts this credential only for model generation, streaming and workspace analysis. It grants no access to account settings, organizations, connections or billing.

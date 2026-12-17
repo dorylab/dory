@@ -1,10 +1,13 @@
 import { backendHealth, loadBundle } from '@dory/app-host/backend';
 import { backendInvoker, initBackend, serviceProxy } from './backend.js';
+import { attestSource } from '@dory/app-host/snapshot-source';
+import { storageProfiles } from '@dory/app-host/storage';
 import { DesktopAppStore, profileKey } from '@dory/database/desktop-apps';
 import {
     appId,
-    canOpenView,
+    canOpenSessionView,
     grantedDriverFeatures,
+    hasSnapshotConsole,
     viewStateSchema,
     extensionRequest,
     type ExtensionRequest,
@@ -24,6 +27,7 @@ import { readFileSync } from 'node:fs';
 import { AppManager } from './manager/index.js';
 import type { Trust } from './manager/catalog.js';
 import { DriverRuntime } from './runtime/index.js';
+import { lanceInput, readLance, studioId } from '@dory/app-host/lance-agent';
 import { errorCode } from '@dory/app-host/runtime/wire';
 import { DevelopmentHost, type Grant } from './development.js';
 import { AppResources } from './protocol.js';
@@ -50,6 +54,13 @@ type Host = {
 };
 type Selection = { directory: string; expires: number };
 const publicErrors = new Set([
+    'AI_MODEL_UNAVAILABLE',
+    'AI_TIMEOUT',
+    'AI_SERVICE_UNAVAILABLE',
+    'AI_DIMENSION_MISMATCH',
+    'INVALID_AI_RESPONSE',
+    'RERANK_TEXT_MISSING',
+    'AI_CONSENT_REQUIRED',
     'NATIVE_TRUST_REQUIRED',
     'IMPORT_EXPIRED',
     'LOCAL_BUILD_REQUIRED',
@@ -175,7 +186,7 @@ export function registerApps(host: Host) {
         return manager;
     };
 
-    async function authorize(event: IpcMainInvokeEvent, debug = false) {
+    async function authorize(event: Pick<IpcMainInvokeEvent, 'senderFrame' | 'sender'>, debug = false) {
         const frame = event.senderFrame;
         ensure(frame && frame === event.sender.mainFrame && event.sender === host.window()?.webContents);
         const epoch = generation;
@@ -222,6 +233,7 @@ export function registerApps(host: Host) {
         return access;
     }
     function selection(handle: string) {
+        if (storageProfiles().some(s => s.handle === handle)) return 'store:' + handle;
         const item = selections.get(handle);
         if (!item || item.expires < Date.now()) throw new Error('INVALID_DIRECTORY');
         return item.directory;
@@ -286,7 +298,7 @@ export function registerApps(host: Host) {
         };
         const state = (id: string, viewId: string, next?: Record<string, unknown>) => {
             const target = active(id);
-            ensure(target.manifest.workspace.views.some(v => v.id === viewId && canOpenView(v, target)));
+            ensure(target.manifest.workspace.views.some(v => v.id === viewId && canOpenSessionView(v, target)));
             if (next !== undefined) ensure(viewStateSchema.safeParse(next).success, 'INVALID_REQUEST');
             return store.state(target.connection.id, viewId, next);
         };
@@ -316,7 +328,7 @@ export function registerApps(host: Host) {
                 )
                     throw Error('FORBIDDEN');
                 const result = await proxy(manifest, connectionId, input as { action: string });
-                if (['allow', 'deny', 'bind', 'unbind', 'revoke', 'withdraw', 'grant'].includes(input.action)) {
+                if (['allow', 'deny', 'bind', 'unbind', 'revoke', 'withdraw', 'grant', 'ai.revoke'].includes(input.action)) {
                     for (const { session, controllers } of sessions.values()) {
                         if (session.manifest.id === id) for (const controller of controllers.values()) controller.abort();
                     }
@@ -328,6 +340,7 @@ export function registerApps(host: Host) {
                 installed: manager.list(),
                 jobs: manager.activeJobs(),
                 connections: store.list(),
+                storageProfiles: user.read && (user.create || user.edit) ? storageProfiles() : [],
                 platform: process.platform,
                 arch: process.arch,
                 capabilities: {
@@ -445,7 +458,7 @@ export function registerApps(host: Host) {
                 const { manifest, root } = target;
                 ensure(manifest.type === 'datasource' && manifest.driver.id === connection.driverId, 'DRIVER_INCOMPATIBLE');
                 const sessionId = randomUUID();
-                const features = await drivers.open(root, manifest, directory, sessionId);
+                const features = await drivers.open(root, manifest, directory, sessionId, '', user.sqlRead);
                 try {
                     check();
                     ensure(manager.get(connection.appId) === target && store.resolve(id).connection.configVersion === connection.configVersion, 'SESSION_CLOSED');
@@ -475,6 +488,12 @@ export function registerApps(host: Host) {
                 drivers.cancel(id, request);
             },
             close: async id => close(id),
+            attestSnapshotSource: async id => {
+                const session = active(id);
+                const secret = host.runtimeSecret();
+                if (!secret || !user.sqlRead || !hasSnapshotConsole(session)) throw new Error('FORBIDDEN');
+                return attestSource(secret, user, session.sessionId, session.connection);
+            },
             getState: async (id, viewId) => state(id, viewId),
             setState: async (id, viewId, next) => {
                 state(id, viewId, next);
@@ -498,7 +517,7 @@ export function registerApps(host: Host) {
                 ensure(path[path.length - 1] === page && path.includes(connection.id), 'FORBIDDEN');
                 await authorize(event);
                 if (manifest.type === 'connection') await forward({ action: 'validate', sessionId: sid, viewId: page });
-                if (spec.services?.length || spec.permissions.includes('config.write')) {
+                if (spec.services?.length || spec.permissions.some(p => p.startsWith('ai.')) || spec.permissions.includes('config.write')) {
                     const confirmed = await proxy(manifest, connection.id, { action: 'authorize', procedure, stamp });
                     if (typeof confirmed !== 'string') throw Error('FORBIDDEN');
                     stamp = confirmed;
@@ -522,7 +541,7 @@ export function registerApps(host: Host) {
         ensure(user.read);
         const current = generation;
         const check = () => ensure(current === generation && activeKey === contextKey(user), 'SESSION_CLOSED');
-        return development.api(extensionForwarder(event, user, check), check, user.edit, event);
+        return development.api(extensionForwarder(event, user, check), check, user.edit, event, user.sqlRead, serviceProxy(event, user, host, check));
     }
     type DevMethod = Exclude<keyof DesktopDevBridge, 'onEvent'>;
     async function invoke(event: IpcMainInvokeEvent, dev: boolean, method: Method | DevMethod, args: unknown[]) {
@@ -539,5 +558,55 @@ export function registerApps(host: Host) {
     }
     ipcMain.handle('apps:request', (event, method: Method, ...args: unknown[]) => invoke(event, false, method, args));
     ipcMain.handle('apps:dev', (event, method: DevMethod, ...args: unknown[]) => invoke(event, true, method, args));
-    return { reset, attach: (id: string) => development.attach(id) };
+    async function readLanceAgent(userId: string, organizationId: string, value: unknown, signal: AbortSignal) {
+        const sender = host.window()?.webContents;
+        if (!sender || sender.isDestroyed()) throw Error('SESSION_CLOSED');
+        const actor = { sender, senderFrame: sender.mainFrame };
+        const input = lanceInput.parse(value);
+        const user = await authorize(actor);
+        ensure(user.read && user.userId === userId && user.organizationId === organizationId);
+        const manager = await getManager(userId);
+        const store = new DesktopAppStore(host.root, userId, organizationId);
+        const connections = store.list().filter(c => c.appId === studioId && c.driverId === 'lancedb');
+        if (input.operation === 'list_connections') {
+            const available = connections.length && manager.get(studioId);
+            return { data: { connections: available ? connections.map(c => ({ connectionId: c.id, name: c.name })) : [] } };
+        }
+        const id = input.connectionId;
+        if (!id || !connections.some(c => c.id === id)) throw Error('FORBIDDEN');
+        const { connection, directory } = store.resolve(id);
+        const installed = manager.get(studioId);
+        ensure(installed.manifest.type === 'datasource' && installed.manifest.driver.id === 'lancedb');
+        const check = async () => {
+            signal.throwIfAborted();
+            ensure(
+                contextKey(await authorize(actor)) === contextKey(user) &&
+                    manager.get(studioId) === installed &&
+                    store.resolve(id).connection.configVersion === connection.configVersion,
+                'SESSION_CLOSED',
+            );
+            signal.throwIfAborted();
+        };
+        await check();
+        const session = randomUUID();
+        try {
+            await drivers.open(installed.root, installed.manifest, directory, session, organizationId, false);
+            const result = await readLance(input, async call => {
+                await check();
+                const request = randomUUID();
+                const cancel = () => drivers.cancel(session, request);
+                signal.addEventListener('abort', cancel, { once: true });
+                try {
+                    return await drivers.call(session, request, call);
+                } finally {
+                    signal.removeEventListener('abort', cancel);
+                }
+            });
+            await check();
+            return result;
+        } finally {
+            await drivers.close(session).catch(() => {});
+        }
+    }
+    return { reset, attach: (id: string) => development.attach(id), readLanceAgent };
 }

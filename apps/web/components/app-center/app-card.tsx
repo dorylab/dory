@@ -178,7 +178,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
     );
     const state = installed && <Badge variant="secondary">{t(installed.enabled ? 'installed' : 'inactive')}</Badge>;
     const actions = (
-        <div className={job ? 'relative w-full' : 'relative flex min-w-0 flex-wrap items-center gap-1 empty:hidden'}>
+        <div className={job ? 'relative w-full' : `relative flex min-w-0 flex-wrap items-center gap-1 empty:hidden ${showDetails ? 'w-full' : ''}`}>
             {job ? (
                 <Installation job={job} cancel={canManage && pending !== 'cancel' ? () => run('cancel') : undefined} />
             ) : pending ? (
@@ -194,7 +194,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                 <>
                     {update && canManage && (
                         <Button type="button" size="sm" variant={showDetails ? 'default' : 'outline'} onClick={() => setConfirm('update')}>
-                            {t(retry ? 'retry' : 'update')} · v{release.version}
+                            {t(retry ? 'retry' : 'update')}
                         </Button>
                     )}
                     {(!showDetails || !update || !canManage) &&
@@ -217,7 +217,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                     {canManage && (
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                                <Button type="button" variant="ghost" size="icon-xs" className={iconActionClass} aria-label={tc('More actions')}>
+                                <Button type="button" variant="ghost" size="icon-xs" className={`${iconActionClass} ${showDetails ? 'ml-auto' : ''}`} aria-label={tc('More actions')}>
                                     <MoreHorizontal className="size-4" strokeWidth={1.75} />
                                 </Button>
                             </DropdownMenuTrigger>
@@ -230,7 +230,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                                 )}
                                 {installed.lastGoodVersion && (
                                     <DropdownMenuItem disabled={nativeBlocked} onSelect={() => setConfirm('rollback')}>
-                                        {t('rollback')} · v{installed.lastGoodVersion}
+                                        {t('rollback')}
                                     </DropdownMenuItem>
                                 )}
                                 <DropdownMenuItem variant="destructive" onSelect={() => setConfirm('uninstall')}>
@@ -329,9 +329,9 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                     {release?.description ?? driver ?? (manifest?.type === 'connection' && manifest.target.drivers.map(id => getDatabaseTypeMeta(id).label).join(' · '))}
                 </p>
                 {feedback}
-                <div className="mt-auto flex min-h-8 flex-wrap items-center justify-between gap-2">
+                <div className="mt-auto flex min-w-0 flex-col gap-2">
                     {!job && (
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <div className="flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                             <span>v{version}</span>
                             {native && (
                                 <span className="relative inline-flex items-center gap-1" title={t(server ? 'serverNativeWarning' : 'nativeWarning')}>

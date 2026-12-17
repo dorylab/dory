@@ -1,7 +1,13 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 
 import { getClient } from '@dory/database/postgres/client';
-import { organizationAiProviders, workProviderModels, type WorkProviderModel } from '@dory/database/postgres/schemas/organization-ai-providers';
+import {
+    organizationAiProviders,
+    retrievalProviderModels,
+    workProviderModels,
+    type RetrievalProviderModel,
+    type WorkProviderModel,
+} from '@dory/database/postgres/schemas/organization-ai-providers';
 import { translateDatabase } from '@dory/database/i18n';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { decrypt, encrypt } from '@dory/shared';
@@ -9,6 +15,8 @@ import type { PostgresDBClient } from '@dory/shared';
 
 export const ORGANIZATION_AI_PROVIDERS = [
     'openai',
+    'cohere',
+    'jina',
     'anthropic',
     'google',
     'qwen',
@@ -34,6 +42,7 @@ export type OrganizationAiProviderPublic = {
     organizationId: string;
     provider: OrganizationAiProviderType;
     model: string;
+    retrievalModels?: RetrievalProviderModel[];
     baseUrl: string | null;
     enabled: boolean;
     isDefault: boolean;
@@ -51,6 +60,7 @@ export type OrganizationAiProviderCreateInput = {
     organizationId: string;
     provider: OrganizationAiProviderType;
     model: string;
+    retrievalModels?: RetrievalProviderModel[];
     baseUrl?: string | null;
     apiKey?: string | null;
     enabled?: boolean;
@@ -64,6 +74,7 @@ export type OrganizationAiProviderUpdateInput = {
     id: string;
     provider?: OrganizationAiProviderType;
     model?: string;
+    retrievalModels?: RetrievalProviderModel[];
     baseUrl?: string | null;
     apiKey?: string | null;
     enabled?: boolean;
@@ -121,12 +132,30 @@ async function resolveOrganizationAiProvider(record: OrganizationAiProviderRecor
     };
 }
 
+type ProviderTransaction = Parameters<Parameters<PostgresDBClient['transaction']>[0]>[0];
+
+// Update the catalog atomically with the credential record. An organization may
+// choose one default per purpose, independently from its default chat provider.
+async function replaceRetrievalModels(tx: ProviderTransaction, organizationId: string, configId: string, models: RetrievalProviderModel[]) {
+    const scoped = eq(retrievalProviderModels.organizationId, organizationId);
+    await tx.delete(retrievalProviderModels).where(and(scoped, eq(retrievalProviderModels.configId, configId)));
+    if (!models.length) return;
+    const defaults = models.filter(model => model.isDefault).map(model => model.purpose);
+    if (defaults.length) {
+        await tx
+            .update(retrievalProviderModels)
+            .set({ isDefault: false })
+            .where(and(scoped, eq(retrievalProviderModels.isDefault, true), inArray(retrievalProviderModels.purpose, defaults)));
+    }
+    await tx.insert(retrievalProviderModels).values(models.map(model => ({ ...model, organizationId, configId })));
+}
+
 export class PostgresOrganizationAiProvidersRepository {
     private db!: PostgresDBClient;
 
-    async init() {
+    async init(db?: PostgresDBClient) {
         try {
-            this.db = (await getClient()) as PostgresDBClient;
+            this.db = db ?? ((await getClient()) as PostgresDBClient);
             if (!this.db) {
                 throw new DatabaseError(translateDatabase('Database.Errors.ConnectionFailed'), 500);
             }
@@ -136,14 +165,21 @@ export class PostgresOrganizationAiProvidersRepository {
         }
     }
 
-    async list(organizationId: string): Promise<OrganizationAiProviderPublic[]> {
+    async list(organizationId: string, includeRetrieval = false): Promise<OrganizationAiProviderPublic[]> {
         const rows = await this.db
             .select()
             .from(organizationAiProviders)
             .where(eq(organizationAiProviders.organizationId, organizationId))
             .orderBy(desc(organizationAiProviders.isDefault), desc(organizationAiProviders.updatedAt));
 
-        return rows.map(serializeOrganizationAiProvider);
+        if (!includeRetrieval) return rows.map(serializeOrganizationAiProvider);
+        const models = await this.db.select().from(retrievalProviderModels).where(eq(retrievalProviderModels.organizationId, organizationId));
+        return rows.map(row => ({
+            ...serializeOrganizationAiProvider(row),
+            retrievalModels: models
+                .filter(model => model.configId === row.id)
+                .map(({ purpose, protocol, model, dimensions, enabled, isDefault }) => ({ purpose, protocol, model, dimensions, enabled, isDefault })),
+        }));
     }
 
     private async getRecord(organizationId: string, id: string) {
@@ -163,6 +199,29 @@ export class PostgresOrganizationAiProvidersRepository {
     async getResolved(organizationId: string, id: string): Promise<OrganizationAiProviderResolved | null> {
         const record = await this.getRecord(organizationId, id);
         return record ? resolveOrganizationAiProvider(record) : null;
+    }
+
+    async resolveRetrieval(organizationId: string, configId: string, purpose: RetrievalProviderModel['purpose'], model: string) {
+        const [match] = await this.db
+            .select({ provider: organizationAiProviders, retrieval: retrievalProviderModels })
+            .from(organizationAiProviders)
+            .innerJoin(
+                retrievalProviderModels,
+                and(eq(retrievalProviderModels.configId, organizationAiProviders.id), eq(retrievalProviderModels.organizationId, organizationAiProviders.organizationId)),
+            )
+            .where(
+                and(
+                    eq(organizationAiProviders.organizationId, organizationId),
+                    eq(organizationAiProviders.id, configId),
+                    eq(organizationAiProviders.enabled, true),
+                    eq(retrievalProviderModels.enabled, true),
+                    eq(retrievalProviderModels.purpose, purpose),
+                    eq(retrievalProviderModels.model, model),
+                ),
+            )
+            .limit(1);
+        if (!match) return null;
+        return { provider: await resolveOrganizationAiProvider(match.provider), retrieval: match.retrieval };
     }
 
     async getDefault(organizationId: string): Promise<OrganizationAiProviderPublic | null> {
@@ -192,7 +251,7 @@ export class PostgresOrganizationAiProvidersRepository {
     async create(input: OrganizationAiProviderCreateInput): Promise<OrganizationAiProviderPublic> {
         const trimmedApiKey = normalizeString(input.apiKey);
         const existingDefault = await this.getDefault(input.organizationId);
-        const isDefault = input.isDefault ?? !existingDefault;
+        const isDefault = Boolean(normalizeString(input.model)) && (input.isDefault ?? !existingDefault);
         const values = {
             organizationId: input.organizationId,
             provider: input.provider,
@@ -213,6 +272,7 @@ export class PostgresOrganizationAiProvidersRepository {
             }
 
             const [created] = await tx.insert(organizationAiProviders).values(values).returning();
+            if (created && input.retrievalModels?.length) await replaceRetrievalModels(tx, input.organizationId, created.id, input.retrievalModels);
             return created;
         });
 
@@ -236,13 +296,14 @@ export class PostgresOrganizationAiProvidersRepository {
 
         const trimmedApiKey = normalizeString(input.apiKey);
         const nextEnabled = input.enabled ?? existing.enabled;
-        const nextIsDefault = nextEnabled ? (input.isDefault ?? existing.isDefault) : false;
+        const model = input.model === undefined ? existing.model : (normalizeString(input.model) ?? '');
+        const nextIsDefault = nextEnabled && model ? (input.isDefault ?? existing.isDefault) : false;
         const values = {
             provider: input.provider ?? normalizeProvider(existing.provider) ?? 'openai',
-            model: normalizeString(input.model) ?? normalizeString(existing.model) ?? '',
+            model,
             baseUrl: input.baseUrl === undefined ? normalizeString(existing.baseUrl) : normalizeString(input.baseUrl),
-            apiKeyEncrypted: trimmedApiKey ? await encrypt(trimmedApiKey) : existing.apiKeyEncrypted,
-            keyHint: trimmedApiKey ? buildOrganizationAiKeyHint(trimmedApiKey) : existing.keyHint,
+            apiKeyEncrypted: trimmedApiKey ? await encrypt(trimmedApiKey) : input.apiKey === null ? null : existing.apiKeyEncrypted,
+            keyHint: trimmedApiKey ? buildOrganizationAiKeyHint(trimmedApiKey) : input.apiKey === null ? null : existing.keyHint,
             enabled: nextEnabled,
             isDefault: nextIsDefault,
             updatedByUserId: input.updatedByUserId ?? null,
@@ -259,6 +320,9 @@ export class PostgresOrganizationAiProvidersRepository {
                 .set(values)
                 .where(and(eq(organizationAiProviders.organizationId, input.organizationId), eq(organizationAiProviders.id, input.id)))
                 .returning();
+            if (updated && (input.retrievalModels || values.provider !== existing.provider)) {
+                await replaceRetrievalModels(tx, input.organizationId, updated.id, input.retrievalModels ?? []);
+            }
             return updated;
         });
 
@@ -283,7 +347,9 @@ export class PostgresOrganizationAiProvidersRepository {
 
     async setWorkModels(organizationId: string, configId: string, provider: string, models: WorkProviderModel[] | null) {
         if (models === null) {
-            await this.db.delete(workProviderModels).where(and(eq(workProviderModels.organizationId, organizationId), eq(workProviderModels.configId, configId), eq(workProviderModels.provider, provider)));
+            await this.db
+                .delete(workProviderModels)
+                .where(and(eq(workProviderModels.organizationId, organizationId), eq(workProviderModels.configId, configId), eq(workProviderModels.provider, provider)));
             return;
         }
         await this.db

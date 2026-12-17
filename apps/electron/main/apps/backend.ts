@@ -5,8 +5,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { configureWorker, dataOperation, runBackend, type BackendArtifact, type Operation } from '@dory/app-host/backend';
-import { backendCallSchema, type AppSession, type BackendTrace, type BackendEvent, type AppsClient, type Manifest } from '@getdory/app-protocol';
+import { configureWorker, dataOperation, readRerankDocuments, runBackend, type BackendArtifact, type Operation } from '@dory/app-host/backend';
+import { aiRerankSchema, backendCallSchema, type AppSession, type BackendTrace, type BackendEvent, type AppsClient, type Manifest } from '@getdory/app-protocol';
 
 export function initBackend() {
     configureWorker(() =>
@@ -157,13 +157,19 @@ export function backendInvoker(
                 operation: async (method, args, signal) => {
                     const began = Date.now();
                     try {
-                        if (/^(kv|config|http)\./.test(method)) return await service(method, args, signal);
+                        if (/^(kv|config|http)\./.test(method) || (method.startsWith('ai.') && method !== 'ai.rerank')) return await service(method, args, signal);
                         // Production extension calls run serially in the Local Runtime.
                         // Keep their audit correlation ID identical to the parent call.
                         const token = !binding.trace && session.manifest.type === 'connection' ? id : randomUUID();
                         const abort = () => void bridge.cancel(sid, token).catch(() => {});
                         signal.addEventListener('abort', abort, { once: true });
                         try {
+                            if (method === 'ai.rerank') {
+                                const input = aiRerankSchema.parse(args[0]);
+                                const docs = await readRerankDocuments(session, input, op => bridge.call(sid, token, op));
+                                signal.throwIfAborted();
+                                return await service(method, [input, docs], signal);
+                            }
                             return await dataOperation(
                                 session,
                                 method,

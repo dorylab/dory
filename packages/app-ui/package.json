@@ -14,7 +14,8 @@
     },
     "files": [
         "dist",
-        "styles.css"
+        "styles.css",
+        "fonts"
     ],
     "sideEffects": [
         "*.css"
@@ -36,10 +37,14 @@
     },
     "dependencies": {
         "@getdory/app-sdk": "1.0.0",
-        "@tanstack/react-query": "^5.108.4"
+        "@radix-ui/react-dialog": "1.1.15",
+        "@radix-ui/react-select": "2.2.6",
+        "@tanstack/react-query": "^5.108.4",
+        "lucide-react": "^1.7.0"
     },
     "peerDependencies": {
-        "react": ">=18.2"
+        "react": ">=18.2",
+        "react-dom": ">=18.2"
     },
     "devDependencies": {
         "@types/react": "19.3.3",

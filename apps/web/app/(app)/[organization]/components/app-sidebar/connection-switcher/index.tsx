@@ -10,6 +10,7 @@ import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import type { ConnectionListItem } from '@dory/shared/types/connections';
 import { usePluginSession } from '@/components/app-workspace/session';
+import { workspaceEntry } from '@/lib/apps/workspace';
 import type { AppPreview } from '@/lib/apps/http';
 import { useApps, useOpenAppConnection } from '@/lib/apps/client';
 import { setActiveOrganization } from '@/lib/organization/api';
@@ -83,11 +84,11 @@ export function ConnectionSwitcher({ user }: { user: User | null }) {
         }) => {
             const root = '/' + encodeURIComponent(team.slug || team.id);
             const path = plugin
-                ? root + '/' + encodeURIComponent(plugin.id) + '/apps/' + encodeURIComponent(plugin.viewId)
+                ? workspaceEntry(root + '/' + encodeURIComponent(plugin.id) + '/apps/' + encodeURIComponent(plugin.viewId))
                 : source && page
                   ? root + '/' + encodeURIComponent(source.connection.id) + '/' + page
                   : root;
-            const destination = identityId ? path + '?identityId=' + encodeURIComponent(identityId) : path;
+            const destination = identityId && !plugin ? path + '?identityId=' + encodeURIComponent(identityId) : path;
             if (team.id !== current?.id) {
                 await setActiveOrganization({ organizationId: team.id });
                 window.location.assign(destination);

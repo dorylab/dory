@@ -9,6 +9,7 @@ import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 
 import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
+import { workspaceEntry } from './workspace';
 import { applyJobEvent } from './catalog';
 import { appEntry, type AppSnapshot, type InstalledApp, type PluginConnection } from '@getdory/app-protocol';
 import { isDesktopRuntime } from '@dory/shared/runtime';
@@ -84,7 +85,7 @@ export function useOpenAppConnection() {
     return (connection: PluginConnection, installed?: InstalledApp) => {
         setSwitching(null);
         setCurrent(null);
-        router.push(installed?.enabled ? appEntry(organization, connection, installed) : '/' + encodeURIComponent(organization) + '/apps');
+        router.push(installed?.enabled ? workspaceEntry(appEntry(organization, connection, installed), installed.manifest) : '/' + encodeURIComponent(organization) + '/apps');
     };
 }
 

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { defineWebAction } from '../../define-web-action';
 import { readKnowledge, writeKnowledge } from '../../policies';
-import { knowledgeVerifiedQuerySchema } from './shared';
+import { knowledgeVerifiedQuerySchema, snapshotQueryContextSchema } from './shared';
 
 const saveUnifiedQuery = defineWebAction({
     id: 'knowledge.saveQuery',
@@ -14,6 +14,7 @@ const saveUnifiedQuery = defineWebAction({
     actors: ['user'],
     inputSchema: z.object({
         sourceConnectionId: z.string().min(1),
+        context: snapshotQueryContextSchema.optional(),
         knowledgeModelId: z.string().min(1).optional(),
         knowledgeModelIds: z.array(z.string().min(1)).min(1).optional(),
         newModelName: z.string().trim().min(1).max(160).optional(),
@@ -55,6 +56,7 @@ const listConnectionQueries = defineWebAction({
                 id: z.string(),
                 title: z.string(),
                 sqlText: z.string(),
+                context: snapshotQueryContextSchema.nullish(),
                 description: z.string().nullable(),
                 revision: z.number(),
                 knowledgeModelId: z.string(),
@@ -77,6 +79,7 @@ export const unifiedQueryActions = [
         requiresConfirmation: false,
         inputSchema: z.object({
             knowledgeModelId: z.string().min(1),
+            context: snapshotQueryContextSchema.optional(),
             id: z.string().min(1),
             revision: z.number().int().positive(),
             title: z.string().trim().min(1).max(240),
@@ -131,6 +134,7 @@ export const unifiedQueryActions = [
             sqlText: z.string().trim().min(1).max(100000),
             description: z.string().max(4000).nullable(),
             addModelIds: z.array(z.string().min(1)),
+            context: snapshotQueryContextSchema.optional(),
             removeModelIds: z.array(z.string().min(1)),
             newModelName: z.string().trim().min(1).max(160).optional(),
         }),

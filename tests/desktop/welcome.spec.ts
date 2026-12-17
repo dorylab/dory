@@ -7,6 +7,7 @@ import zh from '../../packages/i18n/src/locales/zh.json';
 import es from '../../packages/i18n/src/locales/es.json';
 import ja from '../../packages/i18n/src/locales/ja.json';
 
+const publicModels = '/api/ai/guest/models';
 const anonymousSignIn = '/api/auth/sign-in/anonymous';
 const bootstrap = '/api/auth/anonymous/bootstrap';
 const recover = '/api/auth/anonymous/recover';
@@ -30,6 +31,10 @@ const test = base.extend<{ cloud: Cloud }>({
             const post = req.method === 'POST';
             cloud.requests.push(req.url!);
             res.setHeader('content-type', 'application/json');
+            if (req.url === publicModels) {
+                if (cookie || req.headers.authorization || Object.keys(req.headers).some(key => key.startsWith('x-dory-'))) return res.writeHead(403).end('{}');
+                return res.end(JSON.stringify({ models: Array.from({ length: 7 }, (_, index) => 'Hosted model ' + (index + 1)) }));
+            }
             if (cookie.includes('dory.local_recovery=') || (req.url !== recover && cookie.includes('dory.anonymous_recovery='))) {
                 res.writeHead(400).end('{}');
             } else if (post && req.url === anonymousSignIn) {
@@ -126,7 +131,7 @@ test('welcome stays light on a dark system and respects reduced motion in a comp
     await expect(startButton).toHaveCSS('background-color', background);
 });
 
-test('local settings open over the workspace and reload as a standalone page', async ({ page, cloud }) => {
+test('local settings open over the workspace and reload as a standalone page', async ({ page, cloud }, testInfo) => {
     cloud.unavailable = true;
     await page.addInitScript(() => {
         Object.defineProperty(navigator, 'onLine', { get: () => false });
@@ -148,11 +153,39 @@ test('local settings open over the workspace and reload as a standalone page', a
     await expect(settings.getByRole('link', { name: 'Members' })).toHaveCount(0);
     await settings.getByRole('link', { name: 'AI Providers' }).click();
     await expect(page).toHaveURL(home.replace(/connections$/, 'settings/ai'));
+    const ai = en.OrganizationSettings.Ai;
+    await expect(settings.getByText(ai.DoryAi.GuestModel)).toBeVisible();
+    await expect(settings.getByText(en.GuestAi.trial)).toBeVisible();
+    const headings = settings.getByRole('heading', { name: /^(Dory AI|Custom AI|Local AI)$/ });
+    for (const [index, title] of [ai.DoryAi.Title, ai.Groups.OrganizationTitle, ai.LocalAi.Title].entries()) {
+        await expect(headings.nth(index)).toHaveAccessibleName(title);
+    }
+    await expect(settings.getByText(ai.DoryAi.CatalogTitle)).toBeHidden();
+    expect(cloud.requests).not.toContain(publicModels);
+    await settings.screenshot({ animations: 'disabled', path: testInfo.outputPath('ai-providers.png') });
     await page.reload();
     await expect(settings).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'AI Providers', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Storage', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Billing', exact: true })).toHaveCount(0);
+});
+
+test('local users can preview hosted models without sending credentials or enabling AI', async ({ page, cloud }, testInfo) => {
+    cloud.unavailable = true;
+    await page.goto('/');
+    await start(page);
+    await page.goto(page.url().replace(/connections$/, 'settings/ai'));
+    await expect(page.getByText(en.OrganizationSettings.Ai.DoryAi.CatalogTitle)).toBeVisible();
+    await expect(page.getByText('Hosted model 1')).toBeVisible();
+    await expect(page.getByText('Hosted model 7')).toBeHidden();
+    await page.getByRole('button', { name: 'View all 7' }).click();
+    await expect(page.getByText('Hosted model 7')).toBeVisible();
+    await page.getByRole('button', { name: 'Show less' }).click();
+    await expect(page.getByText('Hosted model 7')).toBeHidden();
+    await expect(page.getByTestId('dory-ai-consent')).toHaveCount(0);
+    await expect(page.getByText(en.GuestAi.trial)).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('guest-catalog.png'), animations: 'disabled' });
+    expect(cloud.requests.filter(path => path.startsWith('/api/ai/'))).toEqual([publicModels]);
 });
 
 test('offline startup retries incomplete setup and stays on-device after reconnect and sign-out', async ({ page, cloud }) => {
@@ -226,7 +259,7 @@ test('offline startup retries incomplete setup and stays on-device after reconne
     expect((await action(page, 'knowledge.get', { knowledgeModelId })).name).toBe('Offline knowledge');
     expect(creations).toBe(1);
     expect(returns).toEqual([recover]);
-    expect(cloud.requests).toEqual([]);
+    expect(cloud.requests.filter(path => path !== publicModels)).toEqual([]);
 });
 
 test('a rejected recovery never switches to workspace creation on retry or reload', async ({ page, context, baseURL }) => {
@@ -430,7 +463,7 @@ async function openAiComposer(page: Page) {
     return { composer, input, send, dialog, notice, submitted, work };
 }
 
-test('Dory AI remembers dismissal, keeps the draft, opens settings and allows a custom model', async ({ page, cloud }) => {
+test('Dory AI remembers dismissal, keeps the draft, opens settings and allows a custom model', async ({ page, cloud }, testInfo) => {
     cloud.unavailable = true;
     await page.goto('/');
     await start(page);
@@ -441,6 +474,8 @@ test('Dory AI remembers dismissal, keeps the draft, opens settings and allows a 
     await expect(dialog).toContainText(en.GuestAi.trial);
     await page.keyboard.press('Escape');
     await expect(notice.getByRole('button', { name: en.GuestAi.enable })).toBeVisible();
+    expect(await notice.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await notice.screenshot({ animations: 'disabled', path: testInfo.outputPath('ai-setup-notice.png') });
     await expect(input).toHaveText('Keep this draft');
     expect(submitted).toEqual([]);
     await notice.getByRole('link', { name: en.AiSetup.OwnModel }).click();
@@ -458,7 +493,7 @@ test('Dory AI remembers dismissal, keeps the draft, opens settings and allows a 
     await send.click();
     await expect.poll(() => submitted).toEqual(['own-model']);
     await expect(dialog).toHaveCount(0);
-    expect(cloud.requests.filter(path => path.startsWith('/api/ai/'))).toEqual([]);
+    expect(cloud.requests.filter(path => path.startsWith('/api/ai/') && path !== publicModels)).toEqual([]);
 });
 
 test('Dory AI continues only after approval, survives reload and can be revoked from Profile', async ({ page, cloud }, testInfo) => {

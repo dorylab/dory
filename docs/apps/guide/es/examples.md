@@ -7,7 +7,7 @@ Selecciona `--template` al crear el proyecto. Cada plantilla de Vite incluye Rea
 - `local-notes` — recorre notas e invoca `countPinned`.
 - `blank-datasource` — personaliza un controlador y su página.
 
-[Discover](https://github.com/dorylab/discover) · [LanceDB Studio](https://github.com/dorylab/lancedb-studio)
+Usa [Log Viewer](https://github.com/dorylab/dory-apps/releases/latest) para buscar registros en una conexión existente. [LanceDB Studio](https://github.com/dorylab/lancedb-studio) añade una fuente de datos.
 
 ```bash
 npx @getdory/create-app@latest my-notes --template local-notes --yes

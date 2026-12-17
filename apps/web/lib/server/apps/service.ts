@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
     authorizeCall,
-    canOpenView,
+    canOpenSessionView,
     type AppSession,
     type AppSnapshot,
     type DirectoryAssignment,
@@ -145,7 +145,10 @@ async function assign(ctx: AppContext, input: DirectoryAssignment) {
             (await ctx.host.list()).installed.some(app => app.manifest.id === input.appId && app.manifest.type === 'datasource'),
             'APP_MISSING',
         );
-        await resolveDirectory(input.handle, true);
+        const candidates = await discoverDirectories();
+        const profile = candidates.get(input.handle)?.profile;
+        requireAccess(!profile || profile.appId === input.appId);
+        await resolveDirectory(input.handle, true, candidates);
     } else {
         // An offline grant can still be revoked. Never create rows for guessed handles.
         requireAccess(input.version > 0, 'INVALID_REQUEST');
@@ -245,7 +248,7 @@ export async function handleAppRequest(ctx: AppContext, input: AppRequest): Prom
             }
             case 'getState':
             case 'setState': {
-                requireAccess(session.manifest.workspace.views.some(view => view.id === input.viewId && canOpenView(view, session)));
+                requireAccess(session.manifest.workspace.views.some(view => view.id === input.viewId && canOpenSessionView(view, session)));
                 const state = await db.state(row, userId, input.viewId, input.action === 'setState' ? input.state : undefined);
                 requireAccess(state, 'SESSION_CLOSED');
                 return input.action === 'getState' ? state : undefined;
@@ -268,7 +271,9 @@ export async function handleAppRequest(ctx: AppContext, input: AppRequest): Prom
             if (!('appId' in input)) return snapshot(ctx, rights);
             requireAccess(rights.bind);
             const mounted = await discoverDirectories();
-            return (await db.directories(organizationId)).filter(dir => dir.appId === input.appId && mounted.has(dir.handle)).map(({ handle, label }) => ({ handle, label }));
+            return (await db.directories(organizationId))
+                .filter(dir => dir.appId === input.appId && mounted.has(dir.handle))
+                .map(({ handle, label }) => ({ handle, label, location: mounted.get(handle)?.profile?.location }));
         }
         case 'admin':
             return overview(ctx);

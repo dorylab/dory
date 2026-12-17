@@ -134,6 +134,7 @@ if (process.isMainFrame) {
         call: (...args) => request('call', ...args),
         cancel: (...args) => request('cancel', ...args),
         close: id => request('close', id),
+        attestSnapshotSource: (...args) => request('attestSnapshotSource', ...args),
         getState: (...args) => request('getState', ...args),
         setState: (...args) => request('setState', ...args),
         onEvent(callback) {
@@ -151,6 +152,7 @@ if (process.isMainFrame) {
     }
     const debug: DesktopDevBridge = {
         backendCall: backend('apps:dev'),
+        backendManage: (...args) => dev('backendManage', ...args),
         list: (...args) => dev('list', ...args),
         approve: (...args) => dev('approve', ...args),
         open: (...args) => dev('open', ...args),

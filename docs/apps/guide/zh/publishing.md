@@ -4,4 +4,6 @@
 
 审核通过后，发布者替换占位地址并签名目录。在各支持平台的 App Center 验证安装、升级、禁用和重装。Web/Docker 需开启 App Center。Headless 保持关闭。
 
+App Center 的公开发行版有两个独立签名的通道。默认原样保留旧通道的目录、媒体索引及签名文件。只有用户明确同意、更新兼容旧协议且已在 Dory 0.40.0 上验证通过，才可单独更新旧通道。仅合并已批准的条目，保留其余条目，同步递增目录和媒体索引的修订号，再分别签名。
+
 相关文档 · [packaging](packaging.md) · [permissions](permissions.md)

@@ -1,4 +1,4 @@
-import { boolean, index, jsonb, primaryKey, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, primaryKey, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { newEntityId } from '@dory/shared/id';
 
@@ -47,3 +47,27 @@ export const workProviderModels = pgTable(
     },
     table => [primaryKey({ columns: [table.organizationId, table.configId, table.provider] })],
 );
+
+export const retrievalProviderModels = pgTable(
+    'retrieval_provider_models',
+    {
+        organizationId: text('organization_id').notNull(),
+        configId: text('config_id')
+            .notNull()
+            .references(() => organizationAiProviders.id, { onDelete: 'cascade' }),
+        purpose: text('purpose').$type<'embedding' | 'rerank'>().notNull(),
+        protocol: text('protocol').$type<'openai' | 'cohere' | 'jina'>().notNull(),
+        model: text('model').notNull(),
+        dimensions: integer('dimensions'),
+        enabled: boolean('enabled').notNull().default(true),
+        isDefault: boolean('is_default').notNull().default(false),
+    },
+    table => [
+        primaryKey({ columns: [table.organizationId, table.configId, table.purpose, table.model] }),
+        uniqueIndex('uniq_retrieval_provider_default')
+            .on(table.organizationId, table.purpose)
+            .where(sql`${table.isDefault}`),
+    ],
+);
+
+export type RetrievalProviderModel = Omit<typeof retrievalProviderModels.$inferSelect, 'organizationId' | 'configId'>;

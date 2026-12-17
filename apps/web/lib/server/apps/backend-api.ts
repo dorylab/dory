@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { authorizeBackend, backendCallSchema, type AppSession } from '@getdory/app-protocol';
-import { dataOperation } from '@dory/app-host/client';
+import { getDBService } from '@dory/database';
+import { dataOperation, readRerankDocuments } from '@dory/app-host/client';
 import { isServerAppsEnabled } from '@dory/shared/runtime';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { isAnonymousUser } from '@/lib/auth/anonymous-user';
@@ -15,6 +16,7 @@ import { backendExtension, handleExtension } from './extensions';
 import { active, permissions } from './service';
 import { getAppHost } from './host';
 import { bindCall } from './backend-activity';
+import { callAi } from './backend-ai';
 import { backendServices } from './backend-services';
 import { allowsSource, appPermissions } from './permissions';
 
@@ -85,6 +87,7 @@ export async function backendPost(req: NextRequest) {
                 const now = await getSessionFromRequest(req);
                 if (!now || now.session.id !== loginId || now.user.id !== userId || resolveCurrentOrganizationId(now) !== organizationId) throw Error('SESSION_CLOSED');
                 authorizeBackend(manifest, page, session, call.method);
+                if (spec.permissions.includes('ai.rerank') && !(await ctx.access())?.permissions.exports?.run) throw Error('FORBIDDEN');
                 if (spec.permissions.includes('config.write') && !(await canEdit())) throw Error('FORBIDDEN');
                 stamp = await service.authorize(call.method, stamp);
                 signal.throwIfAborted();
@@ -112,6 +115,24 @@ export async function backendPost(req: NextRequest) {
                             };
                             signal.addEventListener('abort', abort, { once: true });
                             try {
+                                if (method.startsWith('ai.')) {
+                                    return await callAi(
+                                        {
+                                            db: await getDBService(),
+                                            ...scope,
+                                            manifest,
+                                            connectionId: connection.id,
+                                            check,
+                                            signal,
+                                            canExport: !!(await ctx.access())?.permissions.exports?.run,
+                                        },
+                                        call.method,
+                                        requestId,
+                                        method,
+                                        args,
+                                        input => readRerankDocuments(session, input, op => host.call(scope, sessionId, nested, op)),
+                                    );
+                                }
                                 return await dataOperation(
                                     session,
                                     method,

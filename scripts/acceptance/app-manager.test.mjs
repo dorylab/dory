@@ -8,7 +8,7 @@ import test from 'node:test';
 import { crc32 } from 'node:zlib';
 import { c } from 'tar';
 import { AppManager } from '../../apps/electron/main/apps/manager/index.ts';
-import { decodeCatalog } from '../../apps/electron/main/apps/manager/catalog.ts';
+import { decodeCatalog, readCatalogMedia } from '../../apps/electron/main/apps/manager/catalog.ts';
 import { contentDigest, extractArchive, verifyManifest } from '../../apps/electron/main/apps/manager/archive.ts';
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
@@ -88,6 +88,19 @@ test('link entries cannot escape staging', async t => {
 });
 const desktop = { skip: process.arch !== 'arm64' || process.platform !== 'darwin' };
 const icon = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+
+test('the new catalog channel verifies its own media and signature independently of legacy clients', async () => {
+    const body = Buffer.from(JSON.stringify({ schemaVersion: 2, revision: 2, apps: [] }));
+    const files = new Map([
+        ['https://catalog.example/catalog-media-v2.json', body],
+        ['https://catalog.example/catalog-media-v2.json.sig', Buffer.from(sign(null, body, privateKey).toString('base64'))],
+    ]);
+    const fetchAsset = async url => new Response(files.get(url), { status: files.has(url) ? 200 : 404 });
+    const channel = { ...trust, url: 'https://catalog.example/catalog-v2.json' };
+    const catalog = { schemaVersion: 2, revision: 2, apps: [] };
+    assert.deepEqual(await readCatalogMedia(fetchAsset, channel, catalog), []);
+    await assert.rejects(readCatalogMedia(fetchAsset, trust, catalog), /CATALOG_UNAVAILABLE/);
+});
 
 test('signed media is optional, bounded and tied to the chosen catalog package', async t => {
     const { files, manager, root } = await environment(t);

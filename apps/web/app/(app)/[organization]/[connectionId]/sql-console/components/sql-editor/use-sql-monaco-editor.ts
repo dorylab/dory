@@ -41,6 +41,7 @@ interface UseSqlMonacoEditorProps {
     editorSettings: SqlEditorSettings;
     currentConnectionId?: string;
     scopedDatabase?: string;
+    snapshotColumns?: ReadonlyMap<string, string[]>;
     currentConnectionType?: ConnectionType;
     containerRef: RefObject<HTMLDivElement | null>;
     onContentChange: ContentChangeHandler;
@@ -447,6 +448,7 @@ export function useSqlMonacoEditor({
     editorSettings,
     currentConnectionId,
     scopedDatabase,
+    snapshotColumns,
     currentConnectionType,
     containerRef,
     onContentChange,
@@ -477,8 +479,11 @@ export function useSqlMonacoEditor({
     const editorSettingsRef = useRef(editorSettings);
 
     const globalDatabase = useAtomValue(activeDatabaseAtom);
-    const activeDatabase = scopedDatabase ?? globalDatabase;
-    const metadataConnectionId = scopedDatabase === undefined ? undefined : currentConnectionId;
+    // Snapshot sources are supplied by a granted driver session. Never fall back
+    // to the active server connection when requesting metadata for this editor.
+    const snapshotRef = useRef(snapshotColumns);
+    const activeDatabase = snapshotColumns ? '' : (scopedDatabase ?? globalDatabase);
+    const metadataConnectionId = snapshotColumns ? '' : scopedDatabase === undefined ? undefined : currentConnectionId;
     const setSelectionByTab = useSetAtom(editorSelectionByTabAtom);
     const { databases } = useDatabases(metadataConnectionId);
     const { tables } = useTables(activeDatabase, metadataConnectionId);
@@ -488,8 +493,9 @@ export function useSqlMonacoEditor({
     const t = useTranslations('SqlConsole');
 
     useEffect(() => {
-        tablesRef.current = tables || [];
-    }, [tables]);
+        snapshotRef.current = snapshotColumns;
+        tablesRef.current = snapshotColumns ? Array.from(snapshotColumns.keys(), name => ({ name })) : tables || [];
+    }, [tables, snapshotColumns]);
 
     useEffect(() => {
         databasesRef.current = databases || [];
@@ -544,6 +550,7 @@ export function useSqlMonacoEditor({
     }, [tabs]);
 
     const fetchColumnsForCompletion = useCallback(async (tableName: string) => {
+        if (snapshotRef.current) return (snapshotRef.current.get(normalizeTableName(tableName)) ?? []).map(name => ({ name }));
         const db = activeDatabaseRef.current;
         if (!db || !tableName) return [];
         try {

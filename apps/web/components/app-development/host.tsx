@@ -4,8 +4,9 @@ import type { DesktopDevBridge } from '@dory/app-host/dev-services';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocale } from 'next-intl';
+import { workspaceEntry } from '@/lib/apps/workspace';
 import { useParams, useRouter } from 'next/navigation';
-import { canOpenView, type AppSession, type DevProject } from '@getdory/app-protocol';
+import { canOpenSessionView, type AppSession, type DevProject } from '@getdory/app-protocol';
 import { isDesktopRuntime } from '@dory/shared/runtime';
 
 import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
@@ -109,7 +110,7 @@ export function DevelopmentHost({ children }: { children: ReactNode }) {
                 id = session.sessionId;
                 if (disposed) return close();
                 const view = session.manifest.workspace.views.find(v => v.id === devViewId);
-                if (!view || !canOpenView(view, session)) {
+                if (!view || !canOpenSessionView(view, session)) {
                     close();
                     id = undefined;
                     setState({ scope, error: 'FORBIDDEN' });
@@ -158,7 +159,7 @@ export function DevelopmentHost({ children }: { children: ReactNode }) {
                     project={pending}
                     bridge={value.bridge}
                     onApproved={() => {
-                        router.push(devPath(organization, pending.id, pending.manifest.workspace.defaultView));
+                        router.push(workspaceEntry(devPath(organization, pending.id, pending.manifest.workspace.defaultView), pending.manifest));
                     }}
                 />
             )}

@@ -39,7 +39,8 @@ declare global {
 }
 
 interface SQLEditorProps {
-    sourceContext?: { connectionId?: string; dialect?: ConnectionType; database?: string };
+    sourceContext?: { connectionId?: string; dialect?: ConnectionType; database?: string; snapshotColumns?: ReadonlyMap<string, string[]> };
+    editorHandle?: React.Ref<SQLEditorHandle>;
     tabs: UITabPayload[];
     activeTab: UITabPayload | undefined;
     workspaceActive: boolean;
@@ -70,6 +71,7 @@ export interface SQLEditorHandle {
 const SQLEditor = forwardRef<SQLEditorHandle, SQLEditorProps>(
     (
         {
+            editorHandle,
             sourceContext,
             tabs,
             activeTab,
@@ -114,6 +116,7 @@ const SQLEditor = forwardRef<SQLEditorHandle, SQLEditorProps>(
             workspaceActive,
             editorTheme,
             editorSettings,
+            snapshotColumns: sourceContext?.snapshotColumns,
             scopedDatabase: sourceContext?.database,
             currentConnectionId: sourceContext ? sourceContext.connectionId : currentConnection?.connection?.id,
             currentConnectionType: sourceContext ? sourceContext.dialect : currentConnection?.connection?.type,
@@ -134,7 +137,7 @@ const SQLEditor = forwardRef<SQLEditorHandle, SQLEditorProps>(
         });
 
         useImperativeHandle(
-            ref,
+            editorHandle ?? ref,
             () => ({
                 getValue,
                 getValuesByTabId,

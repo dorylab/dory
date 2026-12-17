@@ -4,6 +4,8 @@
 
 **Install a private app** · [English](local-install/en.md) · [简体中文](local-install/zh.md) · [日本語](local-install/ja.md) · [Español](local-install/es.md)
 
+[Configure LanceDB Studio, S3 and MinIO](object-storage.md) · [Use Dory retrieval models](retrieval-ai.md)
+
 ## Maintaining public developer guides
 
 Edit all four Markdown files under `guide/<locale>` together. The file stem is also the offline CLI topic ID. Keep the first paragraph as the page description. The first prompt and installation code blocks in `agent.md` and the first shell block in `quickstart.md` supply the App Center copy buttons.
@@ -12,11 +14,11 @@ Commit the guide or Skill source, then run `yarn apps:docs --stamp --website /pa
 
 Use `node scripts/pack-app-kit.mjs /path/to/new-directory` to assemble the portable kit. The public CLI embeds the full reference. It never needs to fetch guides from GitHub.
 
-The [Dory App API](api.md) supports two app types. A **data source** such as LanceDB Studio adds a driver and creates connections. A **connection app** such as [Discover](connection-extensions.md) adds tools to existing connections. App Center shows each app's type, target databases and requested access. Create a project with the [Dory App Developer Kit](developer-kit.md). Developers working on the host can also read [Desktop development authentication](desktop-dev.md).
+The [Dory App API](api.md) supports two app types. A **data source** such as LanceDB Studio adds a driver and creates connections. A **connection app** such as [Log Viewer](connection-extensions.md) adds tools to existing connections. App Center shows each app's type, target databases and requested access. Create a project with the [Dory App Developer Kit](developer-kit.md). Developers working on the host can also read [Desktop development authentication](desktop-dev.md).
 
 Desktop installs locally on macOS arm64. Self-hosted Web and Docker share one installation across organizations on a Linux x64 or arm64 server with glibc and Node 24 when explicitly enabled. Headless stays disabled. Each app ships a static export and can include a [TypeScript backend](guide/en/backend.md) compiled to JavaScript. A data source also ships its CommonJS driver and all runtime dependencies. The host never runs npm during installation.
 
-Upgrade Dory, the signed catalog and both apps together. Only packages and catalog entries declaring `apiVersion: 1` and their application type are supported in this release. Use a fresh test profile for development.
+Use the signed catalog channel for your Dory version. Update each app from **App Center** when a compatible release is available. Only packages and catalog entries declaring `apiVersion: 1` and their application type are supported in this release. Use a fresh test profile for development.
 
 ## Try an app
 
@@ -108,7 +110,13 @@ Use `--primary` for the user's chosen color. Dory reserves `--accent` for neutra
 
 ## Publish a reviewed catalog
 
-Desktop and Docker builds consume the public Ed25519 SPKI PEM in `DORY_APP_CATALOG_PUBLIC_KEY` and the HTTPS URL in `DORY_APP_CATALOG_URL`. Configure these as GitHub Actions variables in the appropriate distribution environment. The URL defaults to `https://github.com/dorylab/dory-apps/releases/latest/download/catalog.json`. Without a key, the build disables catalog installation. Desktop key changes require a new host build. Web operators can override the server trust configuration at launch. Keep private keys outside Dory.
+Desktop and Docker builds consume the public Ed25519 SPKI PEM in `DORY_APP_CATALOG_PUBLIC_KEY` and the HTTPS URL in `DORY_APP_CATALOG_URL`. Configure these as GitHub Actions variables in the appropriate distribution environment. The URL defaults to `https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v2.json`. Without a key, the build disables catalog installation. Desktop key changes require a new host build. Web operators can override the server trust configuration at launch. Keep private keys outside Dory.
+
+The [public release](https://github.com/dorylab/dory-apps/releases/latest) carries two independently signed channels. Both use schema 2. Current hosts use `catalog-v2.json` and `catalog-media-v2.json` with their respective `.sig` files. Dory 0.40.0 reads `catalog.json` and `catalog-media.json` and rejects newer permissions. By default, preserve both legacy files and their signatures byte for byte.
+
+A separate legacy update requires explicit user approval, compatibility with the legacy protocol and successful validation on Dory 0.40.0. Start from the verified legacy catalog and media index. Merge only the approved app entries and corresponding media, preserving every other entry and existing release asset. Advance the legacy revision in both documents and sign each independently. Verify both signatures and the resulting catalog on 0.40.0 before publication.
+
+The steps below use the original filenames for custom catalogs.
 
 1. Build the app in its own repository. Stage `dory.manifest.json`, `frontend/out` and optional `assets`. Include `driver` only for data sources. Apps with a backend include `backend/index.js` and `backend/contract.json` outside the public export. Use a gzip tar archive with the `.doryapp` extension and only regular files and directories. Never include links or installer scripts.
 2. Create a catalog entry matching the manifest, API version, type, platform and architecture. A data source entry must match the driver ID, name, capabilities and methods. A connection app entry must match the target drivers and permissions. When supplied, the backend declaration must match the manifest, including per-method permissions and named services. Bind the compressed size and SHA-256. Compute `contentSha256` over UTF-8 lines, sorted by relative POSIX file path using JavaScript string order. Each line is `JSON.stringify([path, lowercaseFileSha256]) + '\n'`. Omit directories. The host rechecks these bytes during recovery, re-enable and rollback.

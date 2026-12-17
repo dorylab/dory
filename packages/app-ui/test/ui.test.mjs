@@ -1,11 +1,25 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { DataTable, DoryProvider, useDory } from '../dist/index.js';
+import { Button, DataTable, DoryProvider, Input, Loading, Select, useDory } from '../dist/index.js';
 
 const render = (component, props) => renderToStaticMarkup(createElement(component, props));
+
+test('isolated frames can load every bundled font without access to the host or network', async () => {
+    const sheet = new URL('../styles.css', import.meta.url);
+    const css = await readFile(sheet, 'utf8');
+    const sources = [...css.matchAll(/url\(['"]?([^'")]+)['"]?\)/g)].map(match => match[1]);
+    assert.ok(sources.length > 0);
+    for (const source of sources) {
+        assert.match(source, /^\.\/fonts\/[\w-]+\.woff2$/);
+        const font = await readFile(new URL(source, sheet));
+        assert.equal(font.toString('ascii', 0, 4), 'wOF2');
+        assert.equal(font.readUInt32BE(8), font.byteLength);
+    }
+});
 
 test('SDK hooks require the provider and children wait for the host', () => {
     const child = () => {
@@ -50,4 +64,42 @@ test('the same locale controls developer messages, built-in copy and regional va
         assert.ok(localize(Loading).includes(loading));
         assert.ok(localize(DataTable, { rows: [], error: Error('FORBIDDEN'), retry() {} }).includes(retry));
     }
+});
+
+test('single-select control uses the Dory trigger and retains the raw form value', () => {
+    const html = render(Select, {
+        name: 'field',
+        value: '',
+        'aria-label': 'Field',
+        children: [createElement('option', { key: 'any', value: '' }, 'Any'), createElement('option', { key: 'id', value: 'id' }, 'ID')],
+    });
+    assert.match(html, /role="combobox"/);
+    assert.match(html, /data-slot="select-trigger"/);
+    assert.match(html, /aria-label="Field"/);
+    assert.match(html, /<select[^>]*hidden[^>]*name="field"/);
+    assert.match(html, /<option value="" selected="">Any/);
+});
+
+test('compact themed controls expose loading and checkbox state', () => {
+    assert.match(render(Button, { size: 'sm', variant: 'outline' }), /data-variant="outline"/);
+    assert.match(render(Input, { type: 'checkbox' }), /dory-checkbox/);
+    assert.match(render(Loading, { inline: true, delay: 0 }), /dory-loading-inline.*data-visible="true"/);
+    assert.match(render(Loading), /data-visible="false"/);
+});
+
+test('model selector filters by purpose and refuses incompatible vector dimensions', async () => {
+    const { ModelSelect } = await import('../dist/index.js');
+    const embedding = { purpose: 'embedding', name: 'Words', provider: 'Preview', id: 'words', dimensions: 64 };
+    const html = render(ModelSelect, {
+        models: [embedding, { ...embedding, id: 'large', dimensions: 128 }, { ...embedding, purpose: 'rerank', id: 'rank' }],
+        purpose: 'embedding',
+        name: 'model',
+        value: 'words',
+        dimensions: 64,
+        placeholder: 'Choose',
+    });
+    assert.match(html, /data-slot="select-trigger"/);
+    assert.match(html, /value="words" selected="">Preview · Words · 64D/);
+    assert.match(html, /value="large" disabled=""/);
+    assert.doesNotMatch(html, /value="rank"/);
 });

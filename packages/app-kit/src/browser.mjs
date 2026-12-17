@@ -1,5 +1,6 @@
 // Executed by the local preview parent. The app lives in an opaque sandbox
 // and receives a one-time channel using the same handshake as self-hosted Dory.
+import { saveTextDownload } from '../../app-protocol/src/download.ts';
 const frame = document.querySelector('iframe');
 const alert = document.querySelector('output');
 const menu = document.querySelector('#page');
@@ -151,6 +152,7 @@ function showCall(call) {
 translate();
 let nonce, port, activeTable, appId;
 let source = false;
+let canDownload = false;
 let revision = 0;
 const pending = new Map();
 
@@ -164,6 +166,14 @@ function post(input, signal) {
 }
 
 async function request(input, signal) {
+    if (canDownload && input.method === 'invoke' && input.params?.method === 'downloadFile') {
+        try {
+            saveTextDownload(input.params.args, language.value);
+            return {};
+        } catch (error) {
+            return { error: error.message === 'CANCELLED' ? 'CANCELLED' : 'INVALID_REQUEST' };
+        }
+    }
     const response = await post(input, signal);
     const reply = await response.json();
     if (signal.aborted) return;
@@ -172,6 +182,8 @@ async function request(input, signal) {
             if (appId !== reply.result.appId) activeTable = undefined;
             appId = reply.result.appId;
             source = reply.result.appType === 'datasource';
+            canDownload = source && reply.result.capabilities.includes('data.scan');
+            if (canDownload) reply.result.methods = [...new Set([...reply.result.methods, 'downloadFile'])];
         }
         // Mirror Desktop navigation without applying another table's cursor or selected record.
         if (source && input.method === 'getViewState' && activeTable && activeTable !== reply.result?.table) {
@@ -189,6 +201,7 @@ async function request(input, signal) {
             if (typeof table === 'string' && table.length && table.length <= 1024) activeTable = table;
         }
     }
+    if (input.method === 'ai.openSettings') alert.textContent = text.builtin;
     if (reply.openView) {
         if (reply.openView.startsWith('dory.')) alert.textContent = text.builtin;
         else {

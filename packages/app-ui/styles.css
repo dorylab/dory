@@ -1,12 +1,411 @@
+/* Local WOFF2 copies of the faces loaded in apps/web/lib/fonts.ts. An isolated
+   frame cannot reuse the host document's @font-face declarations. */
+@font-face {
+    font-family: fontSans;
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('./fonts/Geist-Regular.woff2') format('woff2');
+}
+@font-face {
+    font-family: fontMono;
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('./fonts/GeistMono-Regular.woff2') format('woff2');
+}
+@font-face {
+    font-family: fontInter;
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('./fonts/Inter-Regular.woff2') format('woff2');
+}
+@font-face {
+    font-family: 'fontSans Fallback';
+    src: local(Arial);
+    ascent-override: 94.47%;
+    descent-override: 27.73%;
+    line-gap-override: 0%;
+    size-adjust: 106.39%;
+}
+@font-face {
+    font-family: 'fontMono Fallback';
+    src: local(Arial);
+    ascent-override: 76.43%;
+    descent-override: 22.43%;
+    line-gap-override: 0%;
+    size-adjust: 131.49%;
+}
+@font-face {
+    font-family: 'fontInter Fallback';
+    src: local(Arial);
+    ascent-override: 89.79%;
+    descent-override: 22.36%;
+    line-gap-override: 0%;
+    size-adjust: 107.89%;
+}
+:root {
+    --font-sans: fontSans, 'fontSans Fallback', system-ui, sans-serif;
+    --font-mono: fontMono, 'fontMono Fallback', ui-monospace, monospace;
+    --font-weight-normal: 400;
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --font-weight-bold: 700;
+    --app-font-weight: var(--font-weight-normal);
+    --app-line-height: 1.5;
+    --text-xs: 0.75rem;
+    --text-sm: 0.875rem;
+    --text-base: 1rem;
+    --text-lg: 1.125rem;
+    --text-xs--line-height: calc(1 / 0.75);
+    --text-sm--line-height: calc(1.25 / 0.875);
+    --text-base--line-height: 1.5;
+    --text-lg--line-height: calc(1.75 / 1.125);
+    --spacing: 0.25rem;
+    --control-spacing: var(--spacing);
+    --editor-font-family: var(--font-mono);
+    --editor-font-size: var(--text-xs);
+    --editor-line-height: 1.5;
+    --radius: 0.625rem;
+    --radius-sm: max(0px, calc(var(--radius) - 4px));
+    --radius-md: max(0px, calc(var(--radius) - 2px));
+    --radius-lg: var(--radius);
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.145 0 0);
+    --sidebar: oklch(0.985 0 0);
+    --muted: oklch(0.97 0 0);
+    --muted-foreground: oklch(0.51 0 0);
+    --border: oklch(0.922 0 0);
+    --input: var(--border);
+    --primary: oklch(0.546 0.245 262.88);
+    --primary-foreground: white;
+    --ring: var(--primary);
+    --accent: var(--muted);
+    --accent-foreground: var(--foreground);
+    --popover: var(--background);
+    --popover-foreground: var(--foreground);
+    --secondary: var(--muted);
+    --secondary-foreground: var(--foreground);
+    --destructive: oklch(0.577 0.245 27.325);
+    font-size: var(--app-font-size, 16px);
+    font-family: var(--font-sans);
+    font-weight: var(--app-font-weight);
+    line-height: var(--app-line-height);
+    font-synthesis-weight: var(--font-synthesis-weight, none);
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    color-scheme: light;
+}
+:root[data-theme='dark'] {
+    color-scheme: dark;
+    --background: oklch(0.145 0 0);
+    --foreground: oklch(0.985 0 0);
+    --sidebar: oklch(0.205 0 0);
+    --muted: oklch(0.269 0 0);
+    --muted-foreground: oklch(0.708 0 0);
+    --border: oklch(1 0 0/0.1);
+    --input: oklch(1 0 0/0.15);
+    --primary: oklch(0.707 0.165 254.624);
+    --primary-foreground: oklch(0.18 0 0);
+    --popover: var(--sidebar);
+}
+.dory-root,
+.dory-select-menu,
+.dory-dialog,
+.dory-status {
+    font: var(--app-font-weight) var(--text-sm) / var(--text-sm--line-height) var(--font-sans);
+    color: var(--foreground);
+}
 .dory-root {
-    font:
-        400 var(--app-font-size, 14px)/1.5 -apple-system,
-        BlinkMacSystemFont,
-        'Segoe UI',
-        sans-serif;
-    background: var(--background, Canvas);
-    color: var(--foreground, CanvasText);
+    background: var(--background);
     min-height: 100dvh;
+}
+.dory-root :is(code, pre, kbd),
+.dory-dialog :is(code, pre, kbd) {
+    font-family: var(--font-mono);
+}
+.dory-root ::selection,
+.dory-dialog ::selection {
+    background-color: var(--selection, var(--foreground));
+    color: var(--selection-foreground, var(--background));
+}
+.dory-button,
+.dory-input,
+.dory-select,
+.dory-checkbox,
+.dory-progress {
+    box-sizing: border-box;
+    margin: 0;
+    min-width: 0;
+    color: inherit;
+    font: inherit;
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    background: var(--background);
+    border: 1px solid var(--input);
+    border-radius: var(--radius-md);
+    padding: 0 calc(3 * var(--control-spacing));
+    height: calc(8 * var(--control-spacing));
+    outline: none;
+    box-shadow: var(--app-shadow, 0 1px 2px #0000000d);
+    transition:
+        background-color 0.14s,
+        color 0.14s,
+        border-color 0.14s,
+        box-shadow 0.14s;
+}
+.dory-button,
+.dory-select {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: calc(1.5 * var(--control-spacing));
+    cursor: pointer;
+    white-space: nowrap;
+}
+.dory-button {
+    font-weight: var(--font-weight-medium);
+    border-color: transparent;
+    box-shadow: none;
+    height: calc(9 * var(--control-spacing));
+}
+.dory-button[data-size='sm'] {
+    height: calc(8 * var(--control-spacing));
+    padding: 0 calc(2.5 * var(--control-spacing));
+}
+.dory-button[data-size='xs'] {
+    height: calc(6 * var(--control-spacing));
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
+    padding: 0 calc(1.5 * var(--control-spacing));
+}
+.dory-button[data-size='icon'] {
+    height: calc(8 * var(--control-spacing));
+    width: calc(8 * var(--control-spacing));
+    padding: 0;
+    flex: none;
+}
+:where(.dory-button[data-size='plain']) {
+    white-space: normal;
+}
+.dory-button:where([data-size='plain']) {
+    height: auto;
+    padding: 0;
+    font-size: inherit;
+    line-height: inherit;
+    border: 0;
+}
+.dory-button:where([data-variant='primary']) {
+    background: var(--primary);
+    color: var(--primary-foreground);
+}
+.dory-button:where([data-variant='primary']:hover:not(:disabled)) {
+    background: color-mix(in srgb, var(--primary) 90%, transparent);
+}
+.dory-button:where([data-variant='outline']) {
+    border-color: var(--input);
+    box-shadow: var(--app-shadow, 0 1px 2px #0000000d);
+}
+.dory-button:where([data-variant='ghost']) {
+    background: transparent;
+}
+.dory-button:where([data-variant='secondary']) {
+    background: var(--secondary);
+    color: var(--secondary-foreground);
+}
+.dory-button:where(:not([data-variant='primary']):hover:not(:disabled)),
+.dory-select:hover:not(:disabled) {
+    background-color: var(--accent);
+    color: var(--accent-foreground);
+}
+.dory-select {
+    max-width: 100%;
+    justify-content: space-between;
+    gap: calc(2 * var(--control-spacing));
+    padding: 0 calc(2.5 * var(--control-spacing));
+    text-align: left;
+}
+.dory-select > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.dory-select > svg {
+    opacity: 0.55;
+    flex: none;
+}
+.dory-select-menu {
+    z-index: 110;
+    overflow: hidden;
+    max-height: min(22rem, var(--radix-select-content-available-height));
+    max-width: min(90vw, 38rem);
+    min-width: min(90vw, max(8rem, var(--radix-select-trigger-width)));
+    background: var(--popover);
+    color: var(--popover-foreground);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--app-shadow, 0 4px 8px -2px #0002, 0 2px 4px -2px #0002);
+}
+.dory-select-items {
+    padding: var(--spacing);
+}
+.dory-select-item,
+.dory-select-label {
+    position: relative;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    padding: calc(1.5 * var(--spacing)) calc(8 * var(--spacing)) calc(1.5 * var(--spacing)) calc(2 * var(--spacing));
+    line-height: var(--text-sm--line-height);
+    border-radius: var(--radius-sm);
+    outline: none;
+    user-select: none;
+    overflow-wrap: anywhere;
+}
+.dory-select-label {
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
+    color: var(--muted-foreground);
+    cursor: default;
+}
+.dory-select-item [aria-hidden='true'] {
+    position: absolute;
+    right: 0.5rem;
+    display: flex;
+}
+.dory-select-item[data-highlighted] {
+    background: var(--accent);
+    color: var(--accent-foreground);
+}
+.dory-select-item[data-disabled] {
+    opacity: 0.5;
+    pointer-events: none;
+}
+.dory-textarea {
+    height: auto;
+    min-height: 4rem;
+    padding: 0.5rem 0.625rem;
+}
+.dory-checkbox {
+    appearance: none;
+    vertical-align: middle;
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+    cursor: pointer;
+    padding: 0;
+    border-radius: min(4px, var(--radius));
+}
+.dory-checkbox:checked,
+.dory-checkbox:indeterminate {
+    background-color: var(--primary);
+    border-color: var(--primary);
+    color: var(--primary-foreground);
+}
+.dory-checkbox:checked::after,
+.dory-checkbox:indeterminate::after {
+    content: '';
+    display: block;
+    width: 60%;
+    height: 30%;
+    margin: 20% auto 0;
+    border: solid currentColor;
+    border-width: 0 0 2px 2px;
+    transform: rotate(-45deg);
+}
+.dory-checkbox:indeterminate::after {
+    border-left: 0;
+    transform: none;
+}
+.dory-progress {
+    appearance: none;
+    border: 0;
+    height: 0.5rem;
+    padding: 0;
+    overflow: hidden;
+    border-radius: 9999px;
+    accent-color: var(--primary);
+}
+.dory-progress::-webkit-progress-bar {
+    background: color-mix(in srgb, var(--primary) 18%, transparent);
+}
+.dory-progress::-webkit-progress-value {
+    background: var(--primary);
+}
+:is(.dory-button, .dory-input, .dory-select, .dory-checkbox):disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+:is(.dory-button, .dory-input, .dory-select, .dory-checkbox):focus-visible,
+.dory-select[data-state='open'] {
+    border-color: var(--ring);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 42%, transparent);
+}
+.dory-dialog-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    background: rgb(0 0 0 / 0.5);
+}
+.dory-dialog {
+    position: fixed;
+    z-index: 100;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    background: var(--background);
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    box-shadow: var(--app-shadow, 0 10px 32px #0002);
+    width: min(32rem, 94vw);
+    max-height: 90dvh;
+    overflow: auto;
+    outline: none;
+}
+.dory-dialog-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    position: sticky;
+    top: 0;
+    padding: 1rem 1.25rem 0.5rem 1.5rem;
+    z-index: 1;
+    background: var(--background);
+}
+.dory-dialog-header h2 {
+    font-size: var(--text-lg);
+    font-weight: var(--font-weight-semibold);
+    line-height: 1.25;
+    margin: 0;
+}
+.dory-dialog-body {
+    display: flex;
+    flex-direction: column;
+    padding: 0.75rem 1.5rem 1.5rem;
+    gap: 1rem;
+}
+.dory-loading-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+}
+.dory-spinner {
+    flex: none;
+}
+.dory-status[data-visible='false'],
+.dory-loading-inline[data-visible='false'] {
+    visibility: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .dory-spinner {
+        animation: dory-rotate 1s linear infinite;
+    }
+}
+@keyframes dory-rotate {
+    to {
+        transform: rotate(360deg);
+    }
 }
 .dory-root *,
 .dory-root *::before,
@@ -34,54 +433,8 @@
 .dory-page h1 {
     margin: 0;
     font-size: 1.35em;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     letter-spacing: -0.025em;
-}
-.dory-button,
-.dory-input {
-    font: inherit;
-    font-size: 0.93em;
-    line-height: 1.25;
-    border: 1px solid var(--input, color-mix(in srgb, CanvasText 22%, transparent));
-    color: inherit;
-    background: var(--background, Canvas);
-    border-radius: var(--radius, 6px);
-    min-height: 2.25rem;
-    min-width: 0;
-    padding: 0.4rem 0.75rem;
-}
-.dory-button,
-select.dory-input {
-    cursor: pointer;
-}
-.dory-button {
-    white-space: nowrap;
-    font-weight: 500;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.4rem;
-}
-.dory-button[data-variant='primary'] {
-    border-color: transparent;
-    color: var(--primary-foreground, HighlightText);
-    background: var(--primary, Highlight);
-}
-.dory-button:hover:not(:disabled) {
-    filter: brightness(0.95);
-}
-.dory-button[data-variant='outline']:hover:not(:disabled),
-.dory-table tr:hover {
-    background: var(--accent, ButtonFace);
-}
-.dory-button:disabled {
-    opacity: 0.5;
-    cursor: default;
-}
-.dory-button:focus-visible,
-.dory-input:focus-visible {
-    outline: 2px solid var(--ring, Highlight);
-    outline-offset: 2px;
 }
 .dory-status {
     display: flex;
@@ -103,7 +456,8 @@ select.dory-input {
 .dory-table table {
     width: 100%;
     text-align: left;
-    font-size: 0.93em;
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
     border-spacing: 0;
 }
 .dory-table th,
@@ -119,7 +473,7 @@ select.dory-input {
     top: 0;
     background: var(--muted, ButtonFace);
     color: var(--muted-foreground, GrayText);
-    font-weight: 500;
+    font-weight: var(--font-weight-medium);
 }
 .dory-table tbody td {
     border-top: 1px solid var(--border, color-mix(in srgb, CanvasText 12%, transparent));

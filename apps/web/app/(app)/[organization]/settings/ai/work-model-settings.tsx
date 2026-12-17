@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
-import { Plus, X } from 'lucide-react';
+import { Layers, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { Badge } from '@/registry/new-york-v4/ui/badge';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { Input } from '@/registry/new-york-v4/ui/input';
@@ -11,41 +12,45 @@ import { Switch } from '@/registry/new-york-v4/ui/switch';
 import { RadioGroup, RadioGroupItem } from '@/registry/new-york-v4/ui/radio-group';
 import { workRequest } from '@/lib/work-documents/client';
 import { invalidateAiAvailability } from '@/lib/client/ai-availability';
-import { GUEST_WORK_CONFIG_ID, type WorkProviderCatalog } from '@/lib/work-documents/model-selection';
+import type { WorkProviderCatalog } from '@/lib/work-documents/model-selection';
 
 const url = '/api/organization/ai-providers/work-models';
 
-export function WorkModelSettings({ organization }: { organization: string }) {
-    const t = useTranslations('WorkModelSettings');
-    const [editing, setEditing] = useState<WorkProviderCatalog | null>(null);
-    const query = useQuery({
+export function useWorkProviders(organization: string, enabled: boolean) {
+    return useQuery({
         queryKey: ['organization-ai-providers', organization, 'work-models'],
         queryFn: () => workRequest<{ providers: WorkProviderCatalog[] }>(url),
+        enabled,
     });
+}
+
+export function WorkModelSettings({ organization, provider }: { organization: string; provider: WorkProviderCatalog }) {
+    const t = useTranslations('WorkModelSettings');
+    const badges = useTranslations('OrganizationSettings.Ai.Badges');
+    const [editing, setEditing] = useState(false);
     return (
-        <section className="space-y-3">
-            <h3 className="font-semibold">{t('Title')}</h3>
-            {query.error && (
-                <p role="alert" className="text-sm text-destructive">
-                    {query.error.message}
-                </p>
-            )}
-            {query.data?.providers.length === 0 && <p className="text-sm text-muted-foreground">{t('Empty')}</p>}
-            {query.data?.providers.map(provider => (
-                <div className="flex items-center justify-between gap-3 rounded-lg border p-3" key={provider.configId}>
-                    <div className="min-w-0">
-                        <div className="truncate text-sm font-medium">{provider.label}</div>
-                        <div className="truncate text-xs text-muted-foreground">{t('Summary', { count: provider.models.length, model: provider.models[0].label })}</div>
-                    </div>
-                    {provider.configId !== GUEST_WORK_CONFIG_ID && (
-                        <Button variant="outline" size="sm" onClick={() => setEditing(provider)}>
-                            {t('Manage')}
-                        </Button>
-                    )}
-                </div>
-            ))}
-            {editing && <WorkModelEditor provider={editing} organization={organization} close={() => setEditing(null)} />}
-        </section>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t bg-muted/25 px-4 py-2.5">
+            <div className="flex min-w-0 flex-1 basis-72 flex-wrap items-center gap-x-3 gap-y-2">
+                <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                    <Layers className="size-3.5" />
+                    {t('Title')}
+                </span>
+                <ul className="flex max-h-28 min-w-0 flex-1 basis-44 flex-wrap gap-1.5 overflow-y-auto">
+                    {provider.models.map((model, index) => (
+                        <li key={model.id} title={model.id} className="flex max-w-full items-center gap-1.5 rounded-md border bg-background px-2 py-1 text-xs">
+                            <span className="truncate">{model.label}</span>
+                            {index === 0 && <span className="shrink-0 font-medium text-primary">{t('Default')}</span>}
+                            {model.unavailable || model.supportsTools === false ? <Badge variant="outline">{badges('NotAvailable')}</Badge> : null}
+                        </li>
+                    ))}
+                </ul>
+            </div>
+            <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" aria-label={t('Manage') + ' · ' + provider.label} onClick={() => setEditing(true)}>
+                <SlidersHorizontal className="size-3.5" />
+                {t('Manage')}
+            </Button>
+            {editing && <WorkModelEditor provider={provider} organization={organization} close={() => setEditing(false)} />}
+        </div>
     );
 }
 
@@ -79,29 +84,34 @@ function WorkModelEditor({ provider, organization, close }: { provider: WorkProv
                 if (!open && !save.isPending) close();
             }}
         >
-            <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl" aria-describedby={undefined}>
+            <DialogContent className="max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl" aria-describedby={undefined}>
                 <DialogHeader>
-                    <DialogTitle>{t('Edit', { provider: provider.label })}</DialogTitle>
+                    <DialogTitle className="pr-6 [overflow-wrap:anywhere]">{t('Edit', { provider: provider.label })}</DialogTitle>
                 </DialogHeader>
-                <fieldset disabled={save.isPending} className="min-w-0 space-y-3">
+                <fieldset disabled={save.isPending} className="-mx-1 min-h-0 min-w-0 space-y-3 overflow-y-auto p-1">
                     {provider.catalogMode && (
-                        <label className="flex items-center justify-between gap-3 text-sm">
+                        <label className="flex items-center justify-between gap-3 rounded-lg bg-muted/50 px-3 py-2 text-sm">
                             {t('Automatic')}
                             <Switch checked={automatic} onCheckedChange={setAutomatic} />
                         </label>
                     )}
                     {!automatic && (
                         <>
-                            <RadioGroup value={defaultKey} onValueChange={setDefaultKey} aria-label={t('Default')}>
+                            <RadioGroup className="gap-0 divide-y overflow-hidden rounded-lg border" value={defaultKey} onValueChange={setDefaultKey} aria-label={t('Default')}>
+                                <div aria-hidden className="hidden grid-cols-[6rem_1fr_1.5fr_2rem] gap-3 bg-muted/50 px-3 py-2 text-xs font-medium text-muted-foreground sm:grid">
+                                    <span className="text-center">{t('Default')}</span>
+                                    <span>{t('Name')}</span>
+                                    <span>{t('ModelId')}</span>
+                                </div>
                                 {rows.map((row, index) => (
-                                    <div key={row.key} className="grid grid-cols-[auto_1fr_auto] items-end gap-2 rounded-md border p-2 sm:grid-cols-[auto_1fr_1.5fr_auto]">
-                                        <label className="flex items-center gap-1 self-center text-xs">
+                                    <div key={row.key} className="grid min-w-0 grid-cols-[1fr_auto] items-center gap-3 p-3 sm:grid-cols-[6rem_1fr_1.5fr_2rem]">
+                                        <label className="flex cursor-pointer items-center gap-2 text-xs sm:justify-center">
                                             <RadioGroupItem value={row.key} aria-label={t('Default') + ' ' + (row.label || index + 1)} />
-                                            {t('Default')}
+                                            <span className="sm:sr-only">{t('Default')}</span>
                                         </label>
                                         {(['label', 'id'] as const).map(field => (
-                                            <label key={field} className="col-start-2 min-w-0 space-y-1 text-xs sm:col-start-auto">
-                                                {t(field === 'id' ? 'ModelId' : 'Name')}
+                                            <label key={field} className="col-span-2 min-w-0 space-y-1 text-xs sm:col-span-1 sm:space-y-0">
+                                                <span className="sm:sr-only">{t(field === 'id' ? 'ModelId' : 'Name')}</span>
                                                 <Input
                                                     value={row[field]}
                                                     maxLength={field === 'id' ? 200 : 120}
@@ -110,7 +120,8 @@ function WorkModelEditor({ provider, organization, close }: { provider: WorkProv
                                             </label>
                                         ))}
                                         <Button
-                                            size="icon"
+                                            size="icon-sm"
+                                            className="col-start-2 row-start-1 text-muted-foreground hover:text-destructive sm:col-auto sm:row-auto"
                                             variant="ghost"
                                             disabled={rows.length === 1}
                                             aria-label={t('Remove') + ' ' + row.label}
@@ -131,12 +142,12 @@ function WorkModelEditor({ provider, organization, close }: { provider: WorkProv
                             </Button>
                         </>
                     )}
+                    {save.error && (
+                        <p role="alert" className="text-sm text-destructive">
+                            {save.error.message}
+                        </p>
+                    )}
                 </fieldset>
-                {save.error && (
-                    <p role="alert" className="text-sm text-destructive">
-                        {save.error.message}
-                    </p>
-                )}
                 <DialogFooter>
                     <Button variant="outline" disabled={save.isPending} onClick={close}>
                         {t('Cancel')}

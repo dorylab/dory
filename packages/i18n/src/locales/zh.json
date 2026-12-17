@@ -108,6 +108,16 @@
         "missingTable": "此表不可用，请在侧栏选择其他表。"
     },
     "AppBackend": {
+        "aiModels": "查看可用的 AI 模型",
+        "aiEmbed": "将查询文本转换为向量",
+        "aiRerank": "对候选文本重排",
+        "aiDestination": "使用 {provider} 的 {model} 处理查询。",
+        "aiVector": "向量列为 {column}，仅发送查询文本。",
+        "aiFields": "最多发送 {count} 条候选记录中的这些字段（{fields}）。",
+        "aiQuery": "查询文本",
+        "aiLimit": "本次最多发送约 {bytes, number} 字节的文本。授权将沿用于此连接上相同模型、表和字段的后续查询，可随时撤销。",
+        "aiRevoke": "撤销此连接的 AI 授权",
+        "aiRevoked": "已撤销，后续调用需要重新确认。",
         "orgDisabled": "当前组织已禁用此后端。",
         "orgPending": "申请的存储权限需要组织管理员批准。",
         "orgEnabled": "当前组织已启用此后端。",
@@ -1655,6 +1665,24 @@
             "FetchUsers": "获取用户列表失败",
             "FetchDatabases": "获取数据库列表失败"
         }
+    },
+    "SnapshotConsole": {
+        "run": "运行查询",
+        "stop": "停止",
+        "save": "保存",
+        "saved": "已保存查询",
+        "history": "历史记录",
+        "version": "版本",
+        "remove": "移除",
+        "latest": "加载最新版本",
+        "join": "添加表（最多 4 张）",
+        "limits": "只读 · 标量列 · 最多 20 万行 / 64 MiB",
+        "rows": "行",
+        "empty": "运行 SELECT 查询所选快照。",
+        "error": "仅支持一条只读 SELECT 或 WITH 查询。请检查表名、字段和输入上限。",
+        "unavailable": "快照不可用，请选择其他版本或加载最新版本。",
+        "saveError": "保存失败，请检查权限和存储配额。",
+        "downloadError": "无法导出当前结果。"
     },
     "SqlConsole": {
         "Layout": {
@@ -5735,6 +5763,22 @@
             "Description": "当前 Team 的 SQL 查询审计记录。"
         },
         "Ai": {
+            "Retrieval": {
+                "Title": "检索模型",
+                "Hint": "这些模型共用此服务商的地址和 API Key。维度留空时使用模型默认值。",
+                "Add": "添加模型",
+                "Embedding": "向量化",
+                "Rerank": "重排",
+                "Dimensions": "维度",
+                "Enabled": "启用",
+                "Default": "设为此用途的默认模型",
+                "Chat": "对话模型",
+                "TestChat": "测试对话",
+                "Only": "仅用于检索",
+                "Protocol": "模型协议",
+                "Duplicate": "同一用途下不能重复添加同一个模型。",
+                "KeyChanged": "服务地址已更改。如需 API Key，请重新输入。"
+            },
             "Title": "AI 配置",
             "Description": "配置当前 Team 可使用的 AI 模型与 Provider。",
             "Loading": "正在加载 AI 配置...",
@@ -5855,7 +5899,11 @@
                 "ModelDescription": "Dory 提供的默认 AI 模型。",
                 "ActiveModelDescription": "当前 Team 正在使用的默认模型。",
                 "UnavailableDescription": "Dory AI 暂不可用。",
-                "LocalUserDescription": "登录后可使用 Dory 托管的 AI。你也可以在下方配置自己的模型。"
+                "CatalogTitle": "登录后可用的模型",
+                "ShowAll": "查看全部 {count} 个",
+                "ShowLess": "收起",
+                "GuestModel": "Dory 托管模型",
+                "LocalUserDescription": "无需 API 密钥即可试用，也可以登录使用你的账号。"
             },
             "AdminAi": {
                 "Title": "系统管理员提供",

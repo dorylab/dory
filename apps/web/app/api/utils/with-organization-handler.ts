@@ -7,7 +7,7 @@ import { ErrorCodes } from '@dory/shared/errors';
 import { ResponseUtil } from '@/lib/result';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
 import { hasCapability, type OrganizationCapability } from '@dory/shared/types/organization';
-import { resolveOrganizationAccess } from '@/lib/server/authz';
+import { resolveOrganizationAccess, type OrganizationAccess } from '@/lib/server/authz';
 import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
 import { inferRequestSqlAuditContext, runWithSqlAudit } from '@/lib/server/sql-audit';
 
@@ -31,6 +31,7 @@ type ManagedOrganizationHandlerContext = UserOrganizationHandlerContext & {
 };
 
 type UserHandlerFn = (ctx: UserHandlerContext) => Promise<Response>;
+type OrganizationPermission = OrganizationCapability | ((access: OrganizationAccess) => boolean);
 type ManagedOrganizationHandlerFn = (ctx: ManagedOrganizationHandlerContext) => Promise<Response>;
 type PlatformAdminHandlerFn = (ctx: UserHandlerContext) => Promise<Response>;
 
@@ -82,11 +83,11 @@ export function withUserHandler(handler: UserHandlerFn) {
     };
 }
 
-export function withOrganizationPermission(permission: OrganizationCapability, handler: ManagedOrganizationHandlerFn) {
+export function withOrganizationPermission(permission: OrganizationPermission, handler: ManagedOrganizationHandlerFn) {
     return withOrganizationMember(handler, permission);
 }
 
-export function withOrganizationMember(handler: ManagedOrganizationHandlerFn, permission?: OrganizationCapability) {
+export function withOrganizationMember(handler: ManagedOrganizationHandlerFn, permission?: OrganizationPermission) {
     return async function routeHandler(req: NextRequest): Promise<Response> {
         const locale = await getApiLocale();
         const session = await getSessionFromRequest(req);
@@ -127,7 +128,7 @@ export function withOrganizationMember(handler: ManagedOrganizationHandlerFn, pe
                 );
             }
 
-            if (permission && !hasCapability(access.permissions, permission)) {
+            if (permission && !(typeof permission === 'function' ? permission(access) : hasCapability(access.permissions, permission))) {
                 return NextResponse.json(
                     ResponseUtil.error({
                         code: ErrorCodes.FORBIDDEN,
