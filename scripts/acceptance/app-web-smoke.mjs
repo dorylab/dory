@@ -1,5 +1,8 @@
 // Usage: node --import tsx scripts/acceptance/app-web-smoke.mjs /path/to/lancedb-studio [/path/to/sample-root]
 // Set DORY_WEB_TEST_RETRIEVAL=1 after running npm run retrieval in Studio for a dedicated AI round trip.
+// For Databend, pass /path/to/databend-studio to test its dist/review catalog or set DORY_STUDIO_TEST_PACKAGE to a single-platform build directory.
+// Set DORY_TEST_DATABEND_ENDPOINT (reachable from the app container), DORY_TEST_DATABEND_USER
+// and DORY_TEST_DATABEND_PASSWORD for a disposable Databend account with DDL privileges.
 // To exercise a two-app catalog, also pass /path/to/discover and optionally the build folder under dist/.
 // Set DORY_DISCOVER_TEST_UPDATE_PACKAGE to a packaged update directory to exercise an actual version upgrade.
 // DORY_WEB_TEST_LEGACY_CARD=1 selects the connection-app card layout in Dory 0.40.0.
@@ -31,8 +34,12 @@ const architecture = execFileSync('docker', ['image', 'inspect', image, '-f', '{
 const arch = architecture === 'amd64' ? 'x64' : architecture;
 const discover = process.argv[4] ? await import('./discover-web.mjs') : null;
 const discoverBuild = discover && resolve(process.argv[4], 'dist', process.argv[5] || 'rc-v2');
-const pkg = process.env.DORY_STUDIO_TEST_PACKAGE || join(studio, 'dist/rc-v2/linux-' + arch);
-const { entry } = await candidate(studio, 'dory.lancedb-studio', pkg, arch, 'linux');
+const { id: studioId } = JSON.parse(await readFile(join(studio, 'dory.manifest.json'), 'utf8'));
+assert.ok(['dory.lancedb-studio', 'dory.databend-studio'].includes(studioId), 'Expected a Studio datasource');
+const databend = studioId === 'dory.databend-studio' ? await import('./databend-web.mjs') : null;
+const review = databend && !process.env.DORY_STUDIO_TEST_PACKAGE;
+const pkg = process.env.DORY_STUDIO_TEST_PACKAGE || join(studio, review ? 'dist/review' : 'dist/rc-v2/linux-' + arch);
+const { entry } = await candidate(studio, studioId, pkg, arch, 'linux', review ? 'catalog-v3.json' : 'catalog-entry.json');
 const logs = discover && (await candidate(resolve(process.argv[4]), 'dory.discover', discoverBuild, arch, 'linux'));
 const extension = logs?.entry;
 const appId = entry.id;
@@ -71,8 +78,7 @@ const compose = (...args) => {
     );
 };
 
-async function prepare() {
-    await mkdir(catalog);
+async function prepareDatasets() {
     const { createFixture } = await import(pathToFileURL(join(studio, 'fixtures/create.mjs')).href);
     if (retrieval) {
         await cp(join(studio, 'fixtures/retrieval/data'), join(datasets, 'A'), { recursive: true });
@@ -82,6 +88,12 @@ async function prepare() {
     else await createFixture(datasets, 'A', 0);
     await createFixture(datasets, 'B', 1000);
     if (discover) await discover.createLogs(datasets);
+}
+
+async function prepare() {
+    await mkdir(catalog);
+    if (databend) await mkdir(datasets);
+    else await prepareDatasets();
     const url = 'https://catalog:8443/';
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');
     const signed = async (name, apps, revision) => {
@@ -351,6 +363,7 @@ async function exercise() {
         return card;
     }
     const card = await install(entry);
+    if (databend) return databend.exercise({ page, owner, member, request, apps, auth, origin, appId });
     if (discover) await install(extension);
 
     const { directories } = await request('/directories', 'admin');

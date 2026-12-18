@@ -4,6 +4,7 @@ import {
     checkedRemote,
     remoteFieldsOf,
     type RemoteConfig,
+    type RemoteCredentials,
     commonFeatures,
     featureSet,
     grantedDriverFeatures,
@@ -17,15 +18,17 @@ import { snapshotFeatures, querySnapshotSql } from './snapshot-sql.js';
 export { snapshotFeatures, querySnapshotSql } from './snapshot-sql.js';
 
 import { DriverHost, type LaunchDriver } from './host.js';
+import { remoteSqlRequest } from './remote-sql.js';
+export { remoteSqlRequest } from './remote-sql.js';
 import { checkedCall } from './wire.js';
 
 type Shared = { appId: string; host: DriverHost; refs: number };
 type Session = { shared: Shared; lifetime: AbortController; features?: Features; requests: Map<string, AbortController> };
 
-function config(manifest: Manifest, source: string | RemoteConfig) {
+function config(manifest: Manifest, source: string | RemoteConfig | RemoteCredentials) {
     const fields = remoteFieldsOf(manifest);
-    if (fields && typeof source !== 'string') return checkedRemote(fields, source.remote);
-    if (!fields && typeof source === 'string') return driverConfig(manifest, source);
+    if (fields && typeof source !== 'string' && 'remote' in source) return checkedRemote(fields, source.remote);
+    if (!fields && (typeof source === 'string' || !('remote' in source))) return driverConfig(manifest, source);
     throw Error('DRIVER_INCOMPATIBLE');
 }
 
@@ -75,7 +78,7 @@ export class DriverRuntime {
         }
     }
 
-    async test(root: string, manifest: Manifest, source: string | RemoteConfig, scope = ''): Promise<void> {
+    async test(root: string, manifest: Manifest, source: string | RemoteConfig | RemoteCredentials, scope = ''): Promise<void> {
         const shared = this.acquire(root, manifest, scope);
         try {
             await shared.host.ready;
@@ -85,7 +88,15 @@ export class DriverRuntime {
         }
     }
 
-    async open(root: string, manifest: Manifest, source: string | RemoteConfig, sessionId: string, scope = '', sqlRead = false): Promise<Features> {
+    async open(
+        root: string,
+        manifest: Manifest,
+        source: string | RemoteConfig | RemoteCredentials,
+        sessionId: string,
+        scope = '',
+        sqlRead = false,
+        sqlWrite = false,
+    ): Promise<Features> {
         if (!sessionId || this.sessions.has(sessionId)) throw new Error('INVALID_REQUEST');
         const shared = this.acquire(root, manifest, scope);
         const session: Session = { shared, lifetime: new AbortController(), requests: new Map() };
@@ -96,7 +107,7 @@ export class DriverRuntime {
             const actual = featureSet.safeParse(await shared.host.send(sessionId, 'capabilities', {}, session.lifetime.signal));
             if (!actual.success) throw new Error('DRIVER_INCOMPATIBLE');
             if (this.sessions.get(sessionId) !== session) throw new Error('SESSION_CLOSED');
-            session.features = snapshotFeatures(grantedDriverFeatures(commonFeatures(offered, actual.data), sqlRead));
+            session.features = snapshotFeatures(grantedDriverFeatures(commonFeatures(offered, actual.data), sqlRead, sqlWrite));
             return session.features;
         } catch (error) {
             if (this.sessions.get(sessionId) === session) {
@@ -107,11 +118,13 @@ export class DriverRuntime {
         }
     }
 
-    async call(sessionId: string, requestId: string, input: DriverCall, context?: DriverInvocationContext): Promise<unknown> {
+    async call(sessionId: string, requestId: string, input: DriverCall, contextOrConsole?: DriverInvocationContext | boolean): Promise<unknown> {
+        const nativeConsole = contextOrConsole === true;
+        const context = typeof contextOrConsole === 'object' ? contextOrConsole : undefined;
         const session = this.sessions.get(sessionId);
         if (!session?.features) throw new Error('SESSION_CLOSED');
         if (!requestId || session.requests.has(requestId)) throw new Error('INVALID_REQUEST');
-        const call = checkedCall(session.features, input);
+        const call = checkedCall(session.features, input, nativeConsole);
         const controller = new AbortController();
         session.requests.set(requestId, controller);
         try {
@@ -123,7 +136,13 @@ export class DriverRuntime {
                           (args, signal) => session.shared.host.send(sessionId, 'invoke', { method: 'snapshotSqlPage', args }, signal),
                           controller.signal,
                       )
-                    : await session.shared.host.send(sessionId, call.method, call.params, controller.signal, context);
+                    : await session.shared.host.send(
+                          sessionId,
+                          call.method,
+                          call.method === 'executeSql' ? remoteSqlRequest(session.features, call.params) : call.params,
+                          controller.signal,
+                          context,
+                      );
             if (this.sessions.get(sessionId) !== session) throw new Error('SESSION_CLOSED');
             return result;
         } finally {

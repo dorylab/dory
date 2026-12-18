@@ -116,7 +116,17 @@ export function AppConnectionCard({ connection, installed }: { connection: Plugi
                         <DropdownMenuContent align="end">
                             {canUpdate && (
                                 <DropdownMenuItem onSelect={edit}>
-                                    <FolderOpen /> {t('reselect')}
+                                    {installed?.manifest.type === 'datasource' && installed.manifest.driver.fields[0].kind === 'remote' ? (
+                                        <>
+                                            <Edit2 />
+                                            {tc('Edit')}
+                                        </>
+                                    ) : (
+                                        <>
+                                            <FolderOpen />
+                                            {t('reselect')}
+                                        </>
+                                    )}
                                 </DropdownMenuItem>
                             )}
                             {canDelete && (

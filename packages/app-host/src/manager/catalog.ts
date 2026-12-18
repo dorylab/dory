@@ -56,8 +56,18 @@ export function pickEntries(entries: CatalogEntry[], target?: Target) {
     return Array.from(picked.values());
 }
 
+class MissingCatalog extends Error {
+    constructor() {
+        super('CATALOG_UNAVAILABLE');
+    }
+}
+
 async function bytes(fetchAsset: FetchAsset, url: string, limit: number, signal: AbortSignal) {
     const response = await fetchAsset(url, signal);
+    if (response.status === 404) {
+        await response.body?.cancel();
+        throw new MissingCatalog();
+    }
     if (!response.ok || !response.body) throw new Error('CATALOG_UNAVAILABLE');
     const result: Buffer[] = [];
     let total = 0;
@@ -78,17 +88,24 @@ async function readProof(fetchAsset: FetchAsset, url: string, limit: number, par
     if (new URL(url).protocol !== 'https:') throw new Error('CATALOG_UNAVAILABLE');
     const timeout = AbortSignal.timeout(15000);
     const signal = parent ? AbortSignal.any([parent, timeout]) : timeout;
-    const [raw, signature] = await Promise.all([bytes(fetchAsset, url, limit, signal), bytes(fetchAsset, url + '.sig', 256, signal)]).catch(() => {
-        throw new Error('CATALOG_UNAVAILABLE');
-    });
-    return { data: raw.toString('base64'), signature: signature.toString('ascii').trim() };
+    const [raw, signature] = await Promise.allSettled([bytes(fetchAsset, url, limit, signal), bytes(fetchAsset, url + '.sig', 256, signal)]);
+    if (raw.status === 'rejected') throw raw.reason instanceof MissingCatalog ? raw.reason : new Error('CATALOG_UNAVAILABLE');
+    if (signature.status === 'rejected') throw new Error('CATALOG_UNAVAILABLE');
+    return { data: raw.value.toString('base64'), signature: signature.value.toString('ascii').trim() };
 }
 
 export async function readCatalog(fetchAsset: FetchAsset, trust: Trust, signal?: AbortSignal) {
     if (!trust.publicKey) throw new Error('CATALOG_UNAVAILABLE');
-    const proof = await readProof(fetchAsset, trust.url, 2 * 1024 * 1024, signal);
+    const limit = 2 * 1024 * 1024;
+    let url = trust.url;
+    const proof = await readProof(fetchAsset, url, limit, signal).catch(error => {
+        // Until the reviewed public channel is published, existing apps remain installable.
+        if (url !== 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v3.json' || !(error instanceof MissingCatalog)) throw error;
+        url = new URL('catalog-v2.json', url).href;
+        return readProof(fetchAsset, url, limit, signal);
+    });
     try {
-        return { proof, catalog: decodeCatalog(proof, trust) };
+        return { proof, catalog: decodeCatalog(proof, trust), url };
     } catch {
         throw new Error('VERIFICATION_FAILED');
     }
@@ -97,7 +114,8 @@ export async function readCatalog(fetchAsset: FetchAsset, trust: Trust, signal?:
 // Optional, independently signed display assets. Never include them in the install proof.
 export async function readCatalogMedia(fetchAsset: FetchAsset, trust: Trust, catalog: ReturnType<typeof decodeCatalog>, target?: Target): Promise<CatalogMedia[]> {
     const catalogUrl = new URL(trust.url);
-    const mediaFile = catalogUrl.pathname.endsWith('/catalog-v2.json') ? 'catalog-media-v2.json' : 'catalog-media.json';
+    const channel = /\/catalog-(v[23])\.json$/.exec(catalogUrl.pathname)?.[1];
+    const mediaFile = channel ? 'catalog-media-' + channel + '.json' : 'catalog-media.json';
     const url = new URL(mediaFile, catalogUrl).href;
     const proof = await readProof(fetchAsset, url, MAX_MESSAGE);
     const media = catalogMediaSchema.parse(verifiedDocument(proof, trust));

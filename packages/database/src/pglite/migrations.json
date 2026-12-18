@@ -1052,5 +1052,18 @@
     "bps": true,
     "folderMillis": 1797552002000,
     "hash": "3c7094251324562a4fe5f864ff0ef06f8912f7a02e12a80875b270bf742f90a2"
+  },
+  {
+    "sql": [
+      "-- Older development databases used the same 0072 timestamp for the connection columns.\n-- app_directories holds resource grants. Remote handles have a disjoint namespace.\nCREATE TABLE IF NOT EXISTS app_remote_sources (\n    handle text PRIMARY KEY REFERENCES app_directories(handle) ON DELETE CASCADE,\n    credential text NOT NULL,\n    CHECK (handle LIKE 'remote:%')\n);\n",
+      "\nALTER TABLE app_connections ALTER COLUMN handle DROP NOT NULL;\n",
+      "\nALTER TABLE app_connections ADD COLUMN IF NOT EXISTS remote jsonb;\n",
+      "\nALTER TABLE app_connections ADD COLUMN IF NOT EXISTS remote_secret text;\n",
+      "\nALTER TABLE app_connections DROP CONSTRAINT IF EXISTS app_connections_binding;\n",
+      "\nALTER TABLE app_connections ADD CONSTRAINT app_connections_binding CHECK (\n    (handle IS NOT NULL AND remote IS NULL AND remote_secret IS NULL)\n    OR (handle IS NULL AND remote IS NOT NULL AND remote_secret IS NOT NULL)\n);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1797552003000,
+    "hash": "c9ba2be522ff70325bdb438081cc5af2941694d10b2256b0a42bb0f9f5c69cfd"
   }
 ]

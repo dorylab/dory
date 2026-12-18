@@ -33,6 +33,41 @@ export const storageCredentials = z.strictObject({
 });
 export const objectStorage = objectLocation.extend(storageCredentials.shape);
 export type ObjectLocation = z.infer<typeof objectLocation>;
-export type DriverConfig = { directory: string; storage?: z.infer<typeof objectStorage> };
+const setting = z
+    .string()
+    .min(1)
+    .max(512)
+    .regex(/^[^\p{Cc}]+$/u);
+export const remoteLocation = z.strictObject({
+    endpoint: z
+        .string()
+        .min(1)
+        .max(2048)
+        .refine(value => {
+            try {
+                const url = new URL(value);
+                return /^https?:\/\/[^\s/?#@\\]+\/?$/i.test(value) && ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password;
+            } catch {
+                return false;
+            }
+        })
+        .transform(value => new URL(value).origin),
+    username: setting,
+    database: setting.optional(),
+    warehouse: setting.optional(),
+    role: setting.optional(),
+});
+export const remoteCredentials = remoteLocation.extend({ password: z.string().max(8192) });
+export const remoteDraft = remoteLocation.extend({ password: z.string().max(8192).optional() });
+export type RemoteLocation = z.infer<typeof remoteLocation>;
+export type RemoteCredentials = z.infer<typeof remoteCredentials>;
+export type RemoteDraft = z.infer<typeof remoteDraft>;
+export function remotePassword(draft: RemoteDraft, previous?: RemoteLocation, read?: () => string): RemoteCredentials {
+    const { password, ...location } = remoteDraft.parse(draft);
+    if (password !== undefined) return { ...location, password };
+    if (!previous || !read || location.endpoint !== previous.endpoint || location.username !== previous.username) throw Error('CREDENTIALS_UNAVAILABLE');
+    return { ...location, password: read() };
+}
+export type DriverConfig = { directory: string; storage?: z.infer<typeof objectStorage>; remote?: RemoteCredentials };
 export type StorageChoice = { handle: string; label: string; location: ObjectLocation; appId: string };
 export const isStorageReference = (value: string) => /^store:[a-f0-9]{64}$/.test(value);

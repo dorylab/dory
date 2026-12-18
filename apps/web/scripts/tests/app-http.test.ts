@@ -143,3 +143,12 @@ test('a new frame reads after the last write and closing waits for saves without
     await Promise.all([...writes, read, close]);
     assert.deepEqual(order.slice(2), ['a:100', 'a:getState', 'a:close']);
 });
+
+test('a lost remote SQL response reports an unknown outcome without replaying the statement', async t => {
+    const app = serverAppsClient('org', 'writer', false);
+    const call = t.mock.method(globalThis, 'fetch', async () => {
+        throw new TypeError('network unavailable');
+    });
+    await assert.rejects(app.call('session', 'request', { method: 'executeSql', params: { sql: 'INSERT INTO t VALUES (1)' } }), /SQL_OUTCOME_UNKNOWN/);
+    assert.equal(call.mock.callCount(), 1);
+});

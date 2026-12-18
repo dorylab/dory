@@ -1,11 +1,13 @@
 // The Next server imports only this module. Native driver packages and the
 // registry are owned exclusively by the local App Host.
+import { REMOTE_SQL_TIMEOUT_MS } from '@getdory/app-protocol';
 export { dataOperation, readRerankDocuments } from '@dory/app-host/backend-data';
 import { tunnel, type BackendTunnel } from '@dory/app-host/backend-wire';
 import { connect, type Socket } from 'node:net';
 import { deserialize, serialize } from 'node:v8';
 import type {
     RemoteValues,
+    RemoteCredentials,
     AppAction,
     AppSession,
     AppSnapshot,
@@ -20,8 +22,8 @@ import type {
 export type Scope = { userId: string; organizationId: string };
 export type ImportActor = Scope & { loginId: string };
 export type SessionFilter = Partial<Scope> & { connectionId?: string; appId?: string };
-export type DriverTarget = { directory: string; remote?: never } | { remote: RemoteValues; directory?: never };
-export type OpenRequest = Scope & DriverTarget & { connection: PluginConnection; fingerprint: string; sqlRead: boolean; page?: string };
+export type DriverTarget = { directory: string | RemoteCredentials; remote?: never } | { remote: RemoteValues; directory?: never };
+export type OpenRequest = Scope & DriverTarget & { connection: PluginConnection; fingerprint: string; sqlRead: boolean; sqlWrite?: boolean; page?: string };
 export type ServerSession = AppSession & { fingerprint: string; page?: string };
 export interface AppHost {
     backend?: BackendTunnel;
@@ -48,14 +50,14 @@ export interface AppHost {
 
 // One request and one response per private Unix socket. Structured values
 // (including typed arrays) stay intact until the HTTP boundary.
-export function readMessage(socket: Socket): Promise<unknown> {
+export function readMessage(socket: Socket, timeoutMs = 90_000): Promise<unknown> {
     const chunks: Buffer[] = [];
     let length = 0;
     return new Promise((resolve, reject) => {
         const failed = () => reject(new Error('APP_HOST_UNAVAILABLE'));
         socket.once('error', failed);
         socket.once('close', failed);
-        socket.setTimeout(90000, () => socket.destroy());
+        socket.setTimeout(timeoutMs, () => socket.destroy());
         socket.on('data', (chunk: Buffer) => {
             length += chunk.length;
             // Catalog data and snapshots can be larger than one driver call.
@@ -63,6 +65,7 @@ export function readMessage(socket: Socket): Promise<unknown> {
             else chunks.push(chunk);
         });
         socket.once('end', () => {
+            socket.setTimeout(0);
             try {
                 resolve(deserialize(Buffer.concat(chunks)));
             } catch {
@@ -77,7 +80,9 @@ export function connectHost(path: string, token: string): AppHost {
         return async (...args: Parameters<AppHost[M]>): Promise<Awaited<ReturnType<AppHost[M]>>> => {
             const payload = serialize({ token, method, args });
             const socket = connect({ path, allowHalfOpen: true });
-            const response = readMessage(socket);
+            const call = args[3];
+            const nativeSql = method === 'call' && typeof call === 'object' && call !== null && 'method' in call && call.method === 'executeSql';
+            const response = readMessage(socket, nativeSql ? REMOTE_SQL_TIMEOUT_MS + 15_000 : undefined);
             socket.end(payload);
             const reply = (await response) as { error: string } | { result: Awaited<ReturnType<AppHost[M]>> };
             if ('error' in reply) throw new Error(reply.error);

@@ -53,7 +53,7 @@ await mkdir(out, { recursive: true });
 const scratch = path.resolve('.tmp', id);
 const keys = bundle ? undefined : generateKeyPairSync('ed25519');
 const privateKey = keys?.privateKey ?? readFileSync('.tmp/p0-ed25519.pem', 'utf8');
-const catalogUrl = 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v2.json';
+const catalogUrl = 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v3.json';
 const directory = path.join(studio, 'fixtures', 'data');
 const dataBefore = contents(directory);
 let secondDirectory, secondBefore, web, development;
@@ -126,7 +126,7 @@ async function feed(version, revision, { sampleGrid = false, exerciseRetry = fal
             images[url] = preview;
             return url;
         });
-        const mediaUrl = new URL('catalog-media-v2.json', catalogUrl).href;
+        const mediaUrl = new URL('catalog-media-v3.json', catalogUrl).href;
         Object.assign(responses, signedIndex(mediaUrl, revision, [{ id: entry.id, sha256: entry.sha256, icon, screenshots }]));
     }
     await app.evaluate(

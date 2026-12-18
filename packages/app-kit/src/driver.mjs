@@ -2,7 +2,7 @@ import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { DRIVER_PROTOCOL_VERSION, MAX_MESSAGE } from '@getdory/app-protocol';
+import { DRIVER_PROTOCOL_VERSION, MAX_MESSAGE, REMOTE_SQL_TIMEOUT_MS } from '@getdory/app-protocol';
 
 export function sampleDirectory(root) {
     return resolve(root, 'fixtures/data');
@@ -10,12 +10,12 @@ export function sampleDirectory(root) {
 
 // Development drivers run with the developer's OS privileges. Pass only the
 // CLI-selected directory and never accept a path from a driver RPC.
-export function launchDriver(root, driver, directory, onCrash = () => {}) {
+export function launchDriver(root, driver, directory, onCrash = () => {}, remoteConfig) {
     const sessionId = randomUUID();
     const pending = new Map();
     const source = resolve(root, 'driver/src/index.ts');
     const entry = existsSync(source) ? source : resolve(root, driver.entry);
-    const child = fork(new URL('driver-child.mjs', import.meta.url), [entry, directory], {
+    const child = fork(new URL('driver-child.mjs', import.meta.url), [entry, directory, ...(remoteConfig ? [resolve(root, remoteConfig)] : [])], {
         cwd: root,
         execArgv: [],
         stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
@@ -41,10 +41,18 @@ export function launchDriver(root, driver, directory, onCrash = () => {}) {
             if (pending.size >= 32 || pending.has(requestId)) throw Error('APP_BUSY');
             const message = { requestId, sessionId, protocolVersion: DRIVER_PROTOCOL_VERSION, method, params, driver };
             if (Buffer.byteLength(JSON.stringify(message)) > MAX_MESSAGE) throw Error('REQUEST_TOO_LARGE');
-            const timer = setTimeout(() => {
-                done({ error: 'DRIVER_TIMEOUT' });
-                close(true);
-            }, 30_000);
+            const timer = setTimeout(
+                () => {
+                    if (method === 'executeSql') {
+                        done({ error: params.readOnly ? 'DRIVER_TIMEOUT' : 'SQL_OUTCOME_UNKNOWN' });
+                        void request('cancel', { requestId }).catch(() => {});
+                    } else {
+                        done({ error: 'DRIVER_TIMEOUT' });
+                        close(true);
+                    }
+                },
+                method === 'executeSql' ? REMOTE_SQL_TIMEOUT_MS : 30_000,
+            );
             function done({ result, error }) {
                 clearTimeout(timer);
                 pending.delete(requestId);

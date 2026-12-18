@@ -15,6 +15,13 @@ const codes = new Set([
     'INVALID_QUERY',
     'CURSOR_EXPIRED',
     'CREDENTIALS_UNAVAILABLE',
+    'SQL_ERROR',
+    'REMOTE_SERVER_INCOMPATIBLE',
+    'SQL_READ_ONLY',
+    'SQL_OUTCOME_UNKNOWN',
+    'ACCESS_DENIED',
+    'RESULT_ROW_TOO_LARGE',
+    'RESULT_SCHEMA_TOO_LARGE',
     'DIRECTORY_NOT_FOUND',
     'DIRECTORY_DENIED',
     'INVALID_DIRECTORY',
@@ -46,10 +53,10 @@ export function checkSize(value: unknown) {
     if (length > MAX_MESSAGE) throw new Error('MESSAGE_TOO_LARGE');
 }
 
-export function checkedCall(features: Features, input: unknown): ParsedCall {
+export function checkedCall(features: Features, input: unknown, nativeConsole = false): ParsedCall {
     checkSize(input);
     try {
-        return authorizeCall(features, input);
+        return authorizeCall(features, input, nativeConsole);
     } catch (error) {
         throw new Error(errorCode(error, 'INVALID_REQUEST'));
     }

@@ -10,6 +10,7 @@ import {
     DRIVER_PROTOCOL_VERSION,
     featureSet,
     grantedDriverFeatures,
+    isRemoteConsolePage,
     viewConfig,
     viewStateSchema,
     type AppSession,
@@ -22,7 +23,7 @@ import {
     type ViewState,
 } from '@getdory/app-protocol';
 import { checkSize } from '@dory/app-host/runtime/wire';
-import { snapshotFeatures, querySnapshotSql } from '@dory/app-host/runtime';
+import { snapshotFeatures, querySnapshotSql, remoteSqlRequest } from '@dory/app-host/runtime';
 import { connectDevelopment, type DevelopmentBuild, type DevelopmentChannel } from './development-wire.js';
 import type { AppResources } from './protocol.js';
 
@@ -194,6 +195,7 @@ export class DevelopmentHost {
         event?: Electron.IpcMainInvokeEvent,
         sqlRead = false,
         proxy?: ReturnType<typeof serviceProxy>,
+        sqlWrite = false,
     ): Omit<DesktopDevBridge, 'onEvent'> {
         const get = (id: string, status: DevProject['status'] = 'ready') => {
             check();
@@ -291,7 +293,7 @@ export class DevelopmentHost {
                             sessionId,
                             origin: '',
                             manifest,
-                            ...snapshotFeatures(grantedDriverFeatures(commonFeatures(declared, actual), sqlRead)),
+                            ...snapshotFeatures(grantedDriverFeatures(commonFeatures(declared, actual), sqlRead, sqlWrite)),
                             connection: { id: 'app_' + id, appId: manifest.id, appName: manifest.name, driverId: manifest.driver.id, name: manifest.driver.name, configVersion: 1 },
                         };
                     } catch (error) {
@@ -325,7 +327,7 @@ export class DevelopmentHost {
             },
             call: async (sessionId, requestId, input) => {
                 const page = active(sessionId, 'datasource');
-                const call = authorizeCall(page.session, input);
+                const call = authorizeCall(page.session, input, isRemoteConsolePage(page.session, page.page));
                 requireAccess(typeof requestId === 'string' && requestId.length <= 128 && !page.running.has(requestId), 'INVALID_REQUEST');
                 const controller = new AbortController();
                 page.running.set(requestId, controller);
@@ -338,7 +340,7 @@ export class DevelopmentHost {
                                   (args, signal) => page.project.channel.request(sessionId, 'invoke', { method: 'snapshotSqlPage', args }, signal),
                                   controller.signal,
                               )
-                            : await page.project.channel.request(sessionId, call.method, call.params, controller.signal);
+                            : await page.project.channel.request(sessionId, call.method, call.method === 'executeSql' ? remoteSqlRequest(page.session, call.params) : call.params, controller.signal);
                     checkSize(result);
                     active(sessionId);
                     return result;

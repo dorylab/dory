@@ -102,7 +102,17 @@
         "copyDone": "Copied",
         "copyFailed": "Copy the text manually"
     },
+    "RemoteSqlConsole": {
+        "reloadDatabases": "Reload databases",
+        "database": "Database",
+        "defaultDatabase": "Default database",
+        "rows": "{count, plural, one {# row} other {# rows}}",
+        "affected": "{count, plural, one {# row affected} other {# rows affected}}",
+        "completed": "Statement completed",
+        "truncated": "Result truncated"
+    },
     "AppExplorer": {
+        "database": "Database",
         "backTo": "Back to {name}",
         "readOnly": "Read only",
         "missingTable": "This table is unavailable. Select a table in the sidebar."
@@ -215,7 +225,15 @@
         "authFailed": "Authentication failed",
         "tlsFailed": "Certificate verification failed",
         "networkFailed": "Server unreachable",
-        "credentialsUnavailable": "Credential encryption unavailable",
+        "credentialsUnavailable": "The saved credentials are unavailable. Enter the password again. If this persists, check credential storage on the Dory host.",
+        "sqlReadOnly": "This statement requires write access. Readers can run simple SELECT, SHOW and DESCRIBE queries.",
+        "remoteServerIncompatible": "The database returned an unsupported result format. Upgrade the database server and test the connection again.",
+        "remoteDenied": "The database rejected the credentials or denied access.",
+        "listDatabases": "List databases",
+        "executeRemoteSql": "Run SQL queries",
+        "writeRemoteSql": "Write data and change schemas",
+        "sqlOutcomeUnknown": "Execution outcome unknown. Check the database before running this statement again.",
+        "sqlFailed": "The database rejected the SQL statement.",
         "localSource": "Local",
         "localInstall": "Install from local files",
         "localUpdate": "Update from local files",
@@ -266,6 +284,15 @@
         "serverRemoveHint": "Remove {name} from this organization? The database will stay on the server.",
         "directories": "Data directories",
         "directoryPolicy": "Assign each read-only database to one organization. Its members can use shared connections according to their permissions.",
+        "remoteFields": {
+            "endpoint": "Endpoint URL",
+            "username": "Username",
+            "password": "Password",
+            "database": "Database",
+            "warehouse": "Warehouse",
+            "role": "Role",
+            "keepPassword": "Leave blank to keep the saved password"
+        },
         "databaseName": "Database",
         "organization": "Organization",
         "application": "Application",

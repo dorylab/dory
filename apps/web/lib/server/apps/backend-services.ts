@@ -54,10 +54,13 @@ function requireAccess(value: unknown, code = 'FORBIDDEN'): asserts value {
 
 // Web requires a persistent root key. Desktop supplies a different root
 // protected by safeStorage. Never fall back to the process-random DS secret.
-export function backendSecrets(encoded: string | undefined, purpose = 'app-backend/secrets/v1') {
+export function backendSecrets(
+    encoded: string | undefined,
+    purpose: 'app-backend/secrets/v1' | 'app-driver/secrets/v1' | readonly ['app-remote/v1', string, string, string] = 'app-backend/secrets/v1',
+) {
     const key = Buffer.from(encoded ?? '', 'base64');
     requireAccess(key.length === 32, 'CREDENTIALS_UNAVAILABLE');
-    const derived = Buffer.from(hkdfSync('sha256', key, 'Dory', purpose, 32));
+    const derived = Buffer.from(hkdfSync('sha256', key, 'Dory', typeof purpose === 'string' ? purpose : JSON.stringify(purpose), 32));
     return {
         encrypt(text: string) {
             const iv = randomBytes(12);

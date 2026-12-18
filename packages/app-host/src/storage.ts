@@ -1,7 +1,17 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, lstatSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
-import { appId, isStorageReference, objectLocation, storageCredentials, type DriverConfig, type Manifest, type StorageChoice } from '@getdory/app-protocol';
+import {
+    appId,
+    remoteCredentials,
+    type RemoteCredentials,
+    isStorageReference,
+    objectLocation,
+    storageCredentials,
+    type DriverConfig,
+    type Manifest,
+    type StorageChoice,
+} from '@getdory/app-protocol';
 
 function read(file: string) {
     const stat = lstatSync(file);
@@ -43,7 +53,12 @@ function load(profileFile = process.env.DORY_APP_OBJECT_STORES_FILE) {
 export function storageProfiles(file?: string): StorageChoice[] {
     return [...load(file).values()].map(({ handle, label, appId, location }) => ({ handle, label, appId, location }));
 }
-export function driverConfig(manifest: Manifest, directory: string, file?: string): DriverConfig {
+export function driverConfig(manifest: Manifest, directory: string | RemoteCredentials, file?: string): DriverConfig {
+    if (typeof directory !== 'string') {
+        if (manifest.type !== 'datasource' || manifest.driver.fields[0].kind !== 'remote') throw Error('DRIVER_INCOMPATIBLE');
+        return { directory: '', remote: remoteCredentials.parse(directory) };
+    }
+    if (manifest.type === 'datasource' && manifest.driver.fields?.[0]?.kind === 'remote') throw Error('INVALID_REQUEST');
     if (!isStorageReference(directory)) return { directory };
     const profile = load(file).get(directory.slice(6));
     if (!profile || manifest.type !== 'datasource' || manifest.id !== profile.appId || !manifest.driver.methods.includes('objectStorage')) throw Error('INVALID_DIRECTORY');

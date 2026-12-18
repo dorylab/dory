@@ -93,7 +93,7 @@ function buildSnapshot(project, manifest, assets, revision, previous, backend, d
     return snapshot;
 }
 
-export async function start({ root, readManifest, manifest, browser, desktop, directory, scheme, channel, output }) {
+export async function start({ root, readManifest, manifest, browser, desktop, directory, remoteConfig, scheme, channel, output }) {
     const { t, log, locale, emit } = output;
     let current,
         host,
@@ -133,11 +133,11 @@ export async function start({ root, readManifest, manifest, browser, desktop, di
     let opening;
     async function openBrowser() {
         if (!preview) {
-            opening ??= import('./preview.mjs').then(({ createPreview }) => createPreview({ root, snapshot, locale, emit }));
+            opening ??= import('./preview.mjs').then(({ createPreview }) => createPreview({ root, snapshot, locale, emit, remoteConfig }));
             preview = await opening;
             if (closed) return preview.close();
             log(t('browser'), preview.url);
-            emit('ready', { target: 'browser', url: preview.url, sample: true, hmr: 'vite', revision: current.revision });
+            emit('ready', { target: 'browser', url: preview.url, sample: !remoteConfig, hmr: 'vite', revision: current.revision });
         }
         await launch(preview.url).catch(() => log(t('open'), preview.url));
     }
@@ -267,6 +267,7 @@ export async function start({ root, readManifest, manifest, browser, desktop, di
                 root,
                 scheme,
                 snapshot,
+                remoteConfig,
                 directory: directory ? resolve(root, directory) : sampleDirectory(root),
                 onBrowser: openBrowser,
                 onStop: stop,

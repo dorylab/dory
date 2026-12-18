@@ -27,6 +27,7 @@ export async function GET(req: NextRequest) {
             slug: access.organization?.slug,
             read: data.read,
             sqlRead: !!access.permissions.sql?.read,
+            sqlWrite: !!(access.sourceScope === null && access.permissions.sql?.read && access.permissions.sql.write),
             manage: workspace.write,
             create: connection.create,
             edit: connection.update,

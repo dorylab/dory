@@ -74,6 +74,7 @@ export interface Column {
     nullable?: boolean;
 }
 export interface ScanRequest {
+    database?: string;
     table: string;
     offset?: number;
     limit?: number;

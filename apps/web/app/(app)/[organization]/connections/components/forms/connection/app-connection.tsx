@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { remoteFieldsOf, type RemoteValues, type DirectorySelection, type SaveConnection } from '@getdory/app-protocol';
+import { remoteDraft, type RemoteDraft, remoteFieldsOf, type RemoteValues, type DirectorySelection, type SaveConnection } from '@getdory/app-protocol';
 import { useTranslations } from 'next-intl';
 import { useWatch, type FieldValues, type UseFormReturn } from 'react-hook-form';
 
@@ -16,10 +16,13 @@ import { Label } from '@/registry/new-york-v4/ui/label';
 import type { AppConnectionRequest } from '../../../states';
 import RequiredMark from '../../require-mark';
 
+const emptyRemote = { endpoint: '', username: '', password: '', database: '', warehouse: '', role: '' };
+type RemoteField = keyof typeof emptyRemote;
 // Keep desktop directory handles out of the built-in connection schema and HTTP payloads.
 export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?: AppConnectionRequest) {
     const [appId, setAppId] = useState(request?.appId);
     const [selection, setSelection] = useState<DirectorySelection | undefined>(request?.connection?.directory);
+    const [remote, setRemote] = useState({ ...emptyRemote, ...request?.connection?.remote });
     const name: string = useWatch({ control: form.control, name: 'connection.name' }) ?? '';
     const t = useTranslations('AppCenter');
     const errorLabel = useAppError();
@@ -36,24 +39,26 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
     const fields = remoteFieldsOf(installed?.manifest);
     const [values, setValues] = useState<RemoteValues>({});
     const localRemote = !!fields && !server;
+    const isRemote = driver?.fields[0].kind === 'remote';
     const allowed =
         permissions?.data.read &&
         (connection ? permissions.connection.update && connection.canUpdate !== false : permissions.connection.create) &&
         apps.data?.capabilities?.canBindDirectory !== false;
     const directories = useQuery({
         queryKey: ['app-directories', access?.organizationId, access?.userId, 'options', appId],
-        enabled: Boolean(allowed && server && access && appId && installed?.enabled),
+        enabled: Boolean(!isRemote && allowed && server && access && appId && installed?.enabled),
         queryFn: () => server!.directories(appId!),
         retry: false,
     });
     const openConnection = useOpenAppConnection();
     const test = useMutation({
-        mutationFn: ({ appId, handle }: Pick<SaveConnection, 'appId' | 'handle'>) => bridge!.testConnection(appId, handle, localRemote ? values : undefined),
+        mutationFn: ({ appId, config }: { appId: string; config: string | RemoteDraft }) =>
+            bridge!.testConnection(appId, config, localRemote ? values : isRemote ? connection?.id : undefined),
         gcTime: 0,
         networkMode: 'always',
     });
     const save = useMutation({
-        mutationFn: (input: SaveConnection) => bridge!.saveConnection(localRemote ? { ...input, remote: values } : input),
+        mutationFn: (input: SaveConnection) => bridge!.saveConnection(localRemote ? { ...input, handle: '', remote: values } : input),
         gcTime: 0,
         networkMode: 'always',
         onSuccess: () => client.invalidateQueries({ queryKey: appsKey }),
@@ -65,7 +70,19 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
     const busy = choose.isPending || test.isPending || save.isPending;
     const error = directories.error ?? choose.error ?? test.error ?? save.error;
     const available = allowed && apps.isSuccess && installed?.enabled && driver;
-    const ready = Boolean(available && !busy && (localRemote || selection) && (!server || directories.data?.some(item => item.handle === selection?.handle)));
+    const parsed = remoteDraft.safeParse({
+        endpoint: remote.endpoint.trim().replace(/\/$/, ''),
+        username: remote.username.trim(),
+        password: connection?.remote && !remote.password ? undefined : remote.password,
+        database: remote.database.trim() || undefined,
+        warehouse: remote.warehouse.trim() || undefined,
+        role: remote.role.trim() || undefined,
+    });
+    const remoteReady =
+        parsed.success && (parsed.data.password !== undefined || (parsed.data.endpoint === connection?.remote?.endpoint && parsed.data.username === connection.remote.username));
+    const ready = Boolean(
+        available && !busy && (isRemote ? remoteReady : localRemote || (selection && (!server || directories.data?.some(item => item.handle === selection.handle)))),
+    );
     const validName = name.trim().length > 0 && name.trim().length <= 120;
 
     function select(id?: string) {
@@ -74,6 +91,7 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
         save.reset();
         choose.reset();
         setSelection(undefined);
+        setRemote(emptyRemote);
         form.clearErrors();
         setValues({});
         setAppId(id);
@@ -114,22 +132,28 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
         canTest: ready,
         canSave: ready && validName,
         selection,
+        remote,
+        changeRemote(field: RemoteField, value: string) {
+            test.reset();
+            save.reset();
+            setRemote(previous => ({ ...previous, [field]: value }));
+        },
         choose() {
             if (!available || busy) return;
             choose.mutate(undefined, { onSuccess: directory => pick(directory ?? undefined) });
         },
         test() {
-            if (!ready || !appId || (!selection && !localRemote)) return;
+            if (!ready || !appId) return;
             save.reset();
-            test.mutate({ appId, handle: selection?.handle ?? '' });
+            test.mutate({ appId, config: isRemote ? parsed.data! : (selection?.handle ?? '') });
         },
         save(onSaved: () => void) {
-            if (!ready || !appId || (!selection && !localRemote) || !validName) return;
+            if (!ready || !appId || !validName) return;
             save.mutate(
                 {
                     appId,
                     id: connection?.id,
-                    handle: selection?.handle ?? '',
+                    ...(isRemote ? { remote: parsed.data! } : { handle: selection?.handle ?? '' }),
                     name: name.trim(),
                     ...(server ? { environment: form.getValues('connection.environment') || null } : {}),
                 },
@@ -150,6 +174,7 @@ export function AppConnectionFields({ app }: { app: AppConnectionForm }) {
     const t = useTranslations('AppCenter');
     const tc = useTranslations('Connections');
     const manifest = app.installed?.manifest;
+    const field = manifest?.type === 'datasource' ? manifest.driver.fields[0] : undefined;
     if (app.loading) return <DelayedLoader />;
     if (app.unavailable)
         return (
@@ -159,9 +184,28 @@ export function AppConnectionFields({ app }: { app: AppConnectionForm }) {
         );
     return (
         <>
+            {field?.kind === 'remote' &&
+                (Object.keys(emptyRemote) as RemoteField[]).map(key => (
+                    <div key={key} className="space-y-2">
+                        <Label htmlFor={'app-remote-' + key}>
+                            {t(`remoteFields.${key}`)}
+                            {(key === 'endpoint' || key === 'username') && <RequiredMark />}
+                        </Label>
+                        <Input
+                            id={'app-remote-' + key}
+                            type={key === 'password' ? 'password' : 'text'}
+                            autoComplete={key === 'password' ? 'new-password' : 'off'}
+                            value={app.remote[key]}
+                            disabled={app.busy}
+                            placeholder={key === 'endpoint' ? 'https://host:443' : key === 'password' && app.editing ? t('remoteFields.keepPassword') : undefined}
+                            onChange={event => app.changeRemote(key, event.target.value)}
+                        />
+                    </div>
+                ))}
             {app.fields && !app.managed ? (
                 <RemoteFields fields={app.fields} values={app.values} change={app.change} disabled={app.busy} />
             ) : (
+                field?.kind !== 'remote' &&
                 manifest?.type === 'datasource' && (
                     <div className="space-y-2">
                         <Label htmlFor="app-directory-label">

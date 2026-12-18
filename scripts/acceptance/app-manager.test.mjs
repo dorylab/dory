@@ -8,7 +8,7 @@ import test from 'node:test';
 import { crc32 } from 'node:zlib';
 import { c } from 'tar';
 import { AppManager } from '../../apps/electron/main/apps/manager/index.ts';
-import { decodeCatalog, readCatalogMedia } from '../../apps/electron/main/apps/manager/catalog.ts';
+import { decodeCatalog, readCatalog, readCatalogMedia } from '../../apps/electron/main/apps/manager/catalog.ts';
 import { contentDigest, extractArchive, verifyManifest } from '../../apps/electron/main/apps/manager/archive.ts';
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
@@ -89,18 +89,35 @@ test('link entries cannot escape staging', async t => {
 const desktop = { skip: process.arch !== 'arm64' || process.platform !== 'darwin' };
 const icon = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
 
-test('the new catalog channel verifies its own media and signature independently of legacy clients', async () => {
-    const body = Buffer.from(JSON.stringify({ schemaVersion: 2, revision: 2, apps: [] }));
+test('a missing official v3 listing falls back to the signed v2 channel, while a corrupt v3 signature fails verification', async () => {
+    const root = 'https://github.com/dorylab/dory-apps/releases/latest/download/';
+    const body = Buffer.from(JSON.stringify({ schemaVersion: 2, revision: 5, apps: [] }));
     const files = new Map([
-        ['https://catalog.example/catalog-media-v2.json', body],
-        ['https://catalog.example/catalog-media-v2.json.sig', Buffer.from(sign(null, body, privateKey).toString('base64'))],
+        [root + 'catalog-v2.json', body],
+        [root + 'catalog-v2.json.sig', sign(null, body, privateKey).toString('base64')],
     ]);
     const fetchAsset = async url => new Response(files.get(url), { status: files.has(url) ? 200 : 404 });
-    const channel = { ...trust, url: 'https://catalog.example/catalog-v2.json' };
-    const catalog = { schemaVersion: 2, revision: 2, apps: [] };
-    assert.deepEqual(await readCatalogMedia(fetchAsset, channel, catalog), []);
-    await assert.rejects(readCatalogMedia(fetchAsset, trust, catalog), /CATALOG_UNAVAILABLE/);
+    const channel = { ...trust, url: root + 'catalog-v3.json' };
+    assert.equal((await readCatalog(fetchAsset, channel)).url, root + 'catalog-v2.json');
+    files.set(channel.url, body);
+    files.set(channel.url + '.sig', 'invalid');
+    await assert.rejects(readCatalog(fetchAsset, channel), /VERIFICATION_FAILED/);
 });
+
+for (const version of ['v2', 'v3']) {
+    test('the ' + version + ' catalog verifies its own media independently of legacy clients', async () => {
+        const body = Buffer.from(JSON.stringify({ schemaVersion: 2, revision: 2, apps: [] }));
+        const files = new Map([
+            ['https://catalog.example/catalog-media-' + version + '.json', body],
+            ['https://catalog.example/catalog-media-' + version + '.json.sig', Buffer.from(sign(null, body, privateKey).toString('base64'))],
+        ]);
+        const fetchAsset = async url => new Response(files.get(url), { status: files.has(url) ? 200 : 404 });
+        const channel = { ...trust, url: 'https://catalog.example/catalog-' + version + '.json' };
+        const catalog = { schemaVersion: 2, revision: 2, apps: [] };
+        assert.deepEqual(await readCatalogMedia(fetchAsset, channel, catalog), []);
+        await assert.rejects(readCatalogMedia(fetchAsset, trust, catalog), /CATALOG_UNAVAILABLE/);
+    });
+}
 
 test('signed media is optional, bounded and tied to the chosen catalog package', async t => {
     const { files, manager, root } = await environment(t);

@@ -102,7 +102,17 @@
         "copyDone": "Copiado",
         "copyFailed": "Copia el texto manualmente"
     },
+    "RemoteSqlConsole": {
+        "reloadDatabases": "Volver a cargar las bases de datos",
+        "database": "Base de datos",
+        "defaultDatabase": "Base de datos predeterminada",
+        "rows": "{count, plural, one {# fila} other {# filas}}",
+        "affected": "{count, plural, one {# fila afectada} other {# filas afectadas}}",
+        "completed": "Sentencia completada",
+        "truncated": "Resultado truncado"
+    },
     "AppExplorer": {
+        "database": "Base de datos",
         "backTo": "Volver a {name}",
         "readOnly": "Solo lectura",
         "missingTable": "Esta tabla no está disponible. Selecciona una tabla en la barra lateral."
@@ -215,7 +225,15 @@
         "authFailed": "Error de autenticación",
         "tlsFailed": "Certificado no válido",
         "networkFailed": "Servidor inaccesible",
-        "credentialsUnavailable": "Cifrado no disponible",
+        "credentialsUnavailable": "No se pueden leer las credenciales guardadas. Vuelve a introducir la contraseña. Si el error persiste, revisa el almacenamiento de credenciales del servidor Dory.",
+        "sqlReadOnly": "Esta sentencia requiere acceso de escritura. Los lectores pueden ejecutar consultas SELECT, SHOW y DESCRIBE sencillas.",
+        "remoteServerIncompatible": "La base de datos devolvió un formato de resultados incompatible. Actualiza el servidor de base de datos y vuelve a probar la conexión.",
+        "remoteDenied": "La base de datos rechazó las credenciales o denegó el acceso.",
+        "listDatabases": "Listar bases de datos",
+        "executeRemoteSql": "Ejecutar consultas SQL",
+        "writeRemoteSql": "Escribir datos y cambiar esquemas",
+        "sqlOutcomeUnknown": "El resultado es incierto. Comprueba la base de datos antes de volver a ejecutar la sentencia.",
+        "sqlFailed": "La base de datos rechazó la sentencia SQL.",
         "localSource": "Local",
         "localInstall": "Instalar desde archivos locales",
         "localUpdate": "Actualizar desde archivos locales",
@@ -266,6 +284,15 @@
         "serverRemoveHint": "¿Eliminar {name} de esta organización? La base de datos se conservará en el servidor.",
         "directories": "Directorios de datos",
         "directoryPolicy": "Asigna cada base de datos de solo lectura a una organización. Sus miembros podrán usar las conexiones compartidas según sus permisos.",
+        "remoteFields": {
+            "endpoint": "URL del servicio",
+            "username": "Usuario",
+            "password": "Contraseña",
+            "database": "Base de datos",
+            "warehouse": "Almacén de cómputo",
+            "role": "Rol",
+            "keepPassword": "Deja el campo vacío para conservar la contraseña guardada"
+        },
         "databaseName": "Base de datos",
         "organization": "Organización",
         "application": "Aplicación",

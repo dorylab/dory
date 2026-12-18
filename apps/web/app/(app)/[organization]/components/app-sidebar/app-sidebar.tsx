@@ -7,13 +7,13 @@ import React from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenuButton } from '@/registry/new-york-v4/ui/sidebar';
 import { useAppsEnabled, useServerApps } from '@/lib/apps/transport';
-import { hasSnapshotConsole, isPluginConnection, localizedViewTitle } from '@getdory/app-protocol';
+import { hasRemoteConsole, hasSnapshotConsole, isPluginConnection, localizedViewTitle } from '@getdory/app-protocol';
 import { appMenuViews, canUseConnectionApp, connectionAppPath } from '@/lib/apps/navigation';
 import { useAppEvents, useApps } from '@/lib/apps/client';
 import { viewTarget } from '@/lib/apps/workspace';
 import { useDevelopment } from '@/components/app-development/host';
 import { usePluginSession } from '@/components/app-workspace/session';
-import { parseAsString, useQueryState } from 'nuqs';
+import { parseAsString, useQueryStates } from 'nuqs';
 import { pageCapability } from '@/lib/organization/feature-navigation';
 import { hasCapability } from '@dory/shared/types/organization';
 import { useCurrentOrganizationAccess } from '../organization-context';
@@ -94,15 +94,16 @@ function PluginNavMain({ organization, devId }: { organization: string; devId?: 
     const installed = usePluginSession();
     const development = useDevelopment();
     const session = devId ? development?.session : installed.session;
-    const [table] = useQueryState('table', parseAsString);
+    const [{ database, table }] = useQueryStates({ database: parseAsString, table: parseAsString });
     const t = useTranslations('AppSidebar');
     const locale = useLocale();
     if (!session || session.manifest.workspace.mode === 'full') return null;
 
     const { workspace } = session.manifest;
-    const items = appMenuViews(workspace, session, hasSnapshotConsole(session)).map(view => {
+    const items = appMenuViews(workspace, session, hasSnapshotConsole(session) || hasRemoteConsole(session)).map(view => {
         const sql = 'builtin' in view && view.builtin === 'dory.sql-console';
-        const { url, pathname } = viewTarget(organization, session, view.id, table ?? undefined, devId);
+        const scopedDatabase = session.capabilities.includes('catalog.databases') ? (database ?? undefined) : undefined;
+        const { url, pathname } = viewTarget(organization, session, view.id, table ?? undefined, devId, undefined, scopedDatabase);
         return {
             title: 'path' in view ? localizedViewTitle(view, devId && development ? development.locale : locale) : sql ? t('SQLConsole') : t('Explorer'),
             icon: sql ? SquareCode : 'builtin' in view ? Compass : view.id === workspace.defaultView ? Layers : PanelsTopLeft,

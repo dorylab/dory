@@ -1,10 +1,10 @@
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { mkdtemp, realpath, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises';
 import { build } from 'esbuild';
-import { authorizeCall, commonFeatures, DRIVER_PROTOCOL_VERSION, featureSet, MAX_MESSAGE } from '@getdory/app-protocol';
+import { authorizeCall, commonFeatures, DRIVER_PROTOCOL_VERSION, featureSet, MAX_MESSAGE, remoteCredentials, remoteSqlParams, remoteSqlResult } from '@getdory/app-protocol';
 
-const [entry, directory] = process.argv.slice(2);
+const [entry, directory, remoteConfig] = process.argv.slice(2);
 const active = new Map();
 let connection, grant, loading;
 
@@ -50,7 +50,14 @@ async function execute({ requestId, driver, method, params, protocolVersion }) {
         if (method === 'hello') return { protocolVersion, ...features };
         if (method === 'capabilities') return grant ?? features;
         if (method === 'open' || method === 'test') {
-            const config = driver.fields?.[0]?.kind !== 'directory' && driver.fields?.length ? { remote: {}, preview: true } : { directory: await realpath(directory) };
+            const kind = driver.fields?.[0]?.kind;
+            const remote = kind === 'remote';
+            if (remote && (!remoteConfig || (await stat(remoteConfig)).size > 32 * 1024)) throw Error('INVALID_REQUEST');
+            const config = remote
+                ? { directory: '', remote: remoteCredentials.parse(JSON.parse(await readFile(remoteConfig, 'utf8'))) }
+                : kind && kind !== 'directory'
+                  ? { remote: {}, preview: true }
+                  : { directory: await realpath(directory) };
             if (config.directory && !(await stat(config.directory)).isDirectory()) throw Error('INVALID_DIRECTORY');
             await api.test(config, signal);
             signal.throwIfAborted();
@@ -69,6 +76,12 @@ async function execute({ requestId, driver, method, params, protocolVersion }) {
             return grant;
         }
         if (!connection || !grant) throw Error('SESSION_CLOSED');
+        if (method === 'executeSql') {
+            const { readOnly, ...input } = params;
+            if (typeof readOnly !== 'boolean' || !grant.capabilities.includes('sql.execute') || (!readOnly && !grant.capabilities.includes('sql.write'))) throw Error('FORBIDDEN');
+            const query = remoteSqlParams.parse(input);
+            return remoteSqlResult.parse(await connection.executeSql({ ...query, readOnly }, signal));
+        }
         const call = authorizeCall(grant, { method, params });
         const result = await connection[call.method](call.params, signal);
         signal.throwIfAborted();

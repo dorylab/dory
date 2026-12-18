@@ -42,3 +42,16 @@ test('binding is server-selected, redacted, application-scoped, and rotates secr
     await save();
     assert.deepEqual(storageProfiles(config), []);
 });
+
+test('remote credentials reach only a remote datasource and canonicalize the origin', () => {
+    const remote = { endpoint: 'https://example.test:443/', username: 'reader', password: '', database: 'default' };
+    const manifest = { type: 'datasource', driver: { fields: [{ key: 'remote', kind: 'remote', required: true }] } };
+    assert.deepEqual(driverConfig(manifest, remote), { directory: '', remote: { ...remote, endpoint: 'https://example.test' } });
+    assert.throws(() => driverConfig(manifest, '/path'), /INVALID_REQUEST/);
+    assert.throws(() => driverConfig({ type: 'connection' }, remote), /DRIVER_INCOMPATIBLE/);
+    const directory = { type: 'datasource', driver: { fields: [{ key: 'directory', kind: 'directory', required: true }] } };
+    assert.throws(() => driverConfig(directory, remote), /DRIVER_INCOMPATIBLE/);
+    for (const endpoint of ['file:///path', 'https://foo@example.test', 'https://example.test/path', 'https://example.test?token=foo']) {
+        assert.throws(() => driverConfig(manifest, { ...remote, endpoint }));
+    }
+});

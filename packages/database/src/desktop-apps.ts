@@ -1,13 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { PluginConnection, ViewState } from '@getdory/app-protocol';
+import type { PluginConnection, RemoteLocation, ViewState } from '@getdory/app-protocol';
 
 type RecordEntry = {
     userId: string;
     organizationId: string;
     connection: PluginConnection;
     configRef: string;
+    remoteSecret?: string;
     views: Record<string, ViewState>;
 };
 type Store = { remotes?: Record<string, string>; connections: RecordEntry[]; directories: Record<string, string> };
@@ -52,30 +53,45 @@ export class DesktopAppStore {
         const item = this.find(data, id);
         const sealed = data.remotes?.[item.configRef];
         if (sealed) return { connection: item.connection, sealed };
+        if (item.connection.remote && item.remoteSecret) return { connection: item.connection, directory: '', remoteSecret: item.remoteSecret };
         const directory = data.directories[item.configRef];
         if (typeof directory !== 'string' || (!path.isAbsolute(directory) && !/^store:[a-f0-9]{64}$/.test(directory))) throw new Error('INVALID_DIRECTORY');
         return { connection: item.connection, directory };
     }
-    save(input: Omit<PluginConnection, 'id' | 'configVersion'>, source: string | { sealed: string }, id?: string) {
+    save(
+        input: Omit<PluginConnection, 'id' | 'configVersion'>,
+        source: string | { sealed: string } | { location: RemoteLocation; encrypted: string },
+        id?: string,
+        expectedVersion?: number,
+    ) {
         const data = this.read();
         if (typeof source === 'string' && ((!path.isAbsolute(source) && !/^store:[a-f0-9]{64}$/.test(source)) || source.includes('\0'))) throw new Error('INVALID_DIRECTORY');
-        if (typeof source !== 'string' && (!source || typeof source.sealed !== 'string' || !source.sealed)) throw new Error('INVALID_DIRECTORY');
+        if (typeof source !== 'string' && (!source || ('sealed' in source ? !source.sealed || typeof source.sealed !== 'string' : !source.location || !source.encrypted)))
+            throw new Error('INVALID_DIRECTORY');
         const item = id ? this.find(data, id) : undefined;
         if (item && (item.connection.appId !== input.appId || item.connection.driverId !== input.driverId)) throw new Error('FORBIDDEN');
+        if (expectedVersion !== undefined && item?.connection.configVersion !== expectedVersion) throw new Error('CONFLICT');
         const { appId, appName, driverId, name } = input;
-        const connection = { appId, appName, driverId, name, id: item?.connection.id ?? 'app_' + randomUUID(), configVersion: (item?.connection.configVersion ?? 0) + 1 };
+        const connection = {
+            appId,
+            appName,
+            driverId,
+            name,
+            ...(typeof source !== 'string' && 'location' in source ? { remote: source.location } : {}),
+            id: item?.connection.id ?? 'app_' + randomUUID(),
+            configVersion: (item?.connection.configVersion ?? 0) + 1,
+        };
         const configRef = item?.configRef ?? randomUUID();
-        if (typeof source === 'string') {
-            data.directories[configRef] = source;
-            if (data.remotes) delete data.remotes[configRef];
-        } else {
-            (data.remotes ??= {})[configRef] = source.sealed;
-            delete data.directories[configRef];
-        }
+        const remoteSecret = typeof source !== 'string' && 'location' in source ? source.encrypted : undefined;
+        if (typeof source === 'string') data.directories[configRef] = source;
+        else delete data.directories[configRef];
+        if (typeof source !== 'string' && 'sealed' in source) (data.remotes ??= {})[configRef] = source.sealed;
+        else if (data.remotes) delete data.remotes[configRef];
         if (item) {
             item.connection = connection;
+            item.remoteSecret = remoteSecret;
             item.views = {};
-        } else data.connections.push({ userId: this.userId, organizationId: this.organizationId, connection, configRef, views: {} });
+        } else data.connections.push({ userId: this.userId, organizationId: this.organizationId, connection, configRef, remoteSecret, views: {} });
         this.write(data);
         return connection;
     }

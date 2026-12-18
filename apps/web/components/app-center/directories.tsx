@@ -32,7 +32,10 @@ function DirectoryEditor({ directory, organizations, installed, remote, close }:
     const client = useQueryClient();
     const input = useId();
     const drivers = installed.filter(
-        app => app.manifest.type === 'datasource' && (app.manifest.apiVersion === 2) === remote && (app.enabled || app.manifest.id === directory.appId),
+        app =>
+            app.manifest.type === 'datasource' &&
+            (remote ? app.manifest.apiVersion === 2 : app.manifest.driver.fields[0].kind === 'directory') &&
+            (app.enabled || app.manifest.id === directory.appId),
     );
     const [label, setLabel] = useState(directory.label);
     const [appId, setAppId] = useState(directory.appId ?? (drivers.length === 1 ? drivers[0].manifest.id : ''));

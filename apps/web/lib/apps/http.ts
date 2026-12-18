@@ -21,16 +21,22 @@ export function serverAppsClient(organizationId: string, userId: string, platfor
     const writes = new Map<string, Promise<void>>();
     const inflight = new Map<string, AbortController>();
     const events = new Set<(event: AppEvent) => void>();
-    async function post<T>(resource: string, action: string | Blob, params: object = {}, signal?: AbortSignal): Promise<T> {
-        const response = await fetch('/api/apps' + resource, {
+    async function post<T>(resource: string, action: string | Blob, params: object = {}, signal?: AbortSignal, remoteSql = false): Promise<T> {
+        const [response, envelope] = await fetch('/api/apps' + resource, {
             method: 'POST',
             headers: { 'content-type': typeof action === 'string' ? 'application/json' : action.type, 'x-dory-organization-id': organizationId, 'x-dory-user-id': userId },
             credentials: 'same-origin',
             redirect: 'error',
             signal,
             body: typeof action === 'string' ? JSON.stringify({ action, ...params }) : action,
-        });
-        const envelope = await response.json();
+        })
+            .then(async response => [response, await response.json()] as const)
+            .catch(error => {
+                if (remoteSql) throw Error('SQL_OUTCOME_UNKNOWN');
+                throw error;
+            });
+        if (remoteSql && (!envelope || typeof envelope !== 'object' || (!('result' in envelope) && !envelope.error) || envelope.error === 'APP_HOST_UNAVAILABLE'))
+            throw Error('SQL_OUTCOME_UNKNOWN');
         if (!response.ok || envelope.error) {
             const reason = typeof envelope.error === 'string' ? envelope.error : 'DRIVER_UNAVAILABLE';
             if (
@@ -133,13 +139,13 @@ export function serverAppsClient(organizationId: string, userId: string, platfor
         chooseDirectory: async () => {
             throw new Error('DIRECTORY_DENIED');
         },
-        testConnection: (appId, handle) => post('/connections', 'testConnection', { appId, handle }),
+        testConnection: (appId, handle, id) => post('/connections', 'testConnection', { appId, handle, id }),
         saveConnection: input => post('/connections', 'saveConnection', { input }),
         removeConnection: id => post('/connections', 'removeConnection', { id }),
         openExtension: (connectionId, appId, viewId) => post('/extensions', 'open', { connectionId, appId, viewId }),
         connectionCall: (sessionId, requestId, call) => post('/extensions', 'call', { sessionId, requestId, call }),
         open: (id, viewId) => post('/sessions', 'open', { id, viewId }),
-        call: (sessionId, requestId, call) => post('/sessions', 'call', { sessionId, requestId, call }),
+        call: (sessionId, requestId, call) => post('/sessions', 'call', { sessionId, requestId, call }, undefined, call.method === 'executeSql'),
         cancel: async (sessionId, requestId) => {
             const pending = inflight.get(sessionId + ':' + requestId);
             if (pending) return pending.abort();

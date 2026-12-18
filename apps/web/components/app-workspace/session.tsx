@@ -60,7 +60,7 @@ export function PluginSessionProvider({ children }: { children: ReactNode }) {
     const extensionAppId = extensionViewId ? parent : undefined;
     const extension = !!extensionViewId && !!parent && !!connectionId && !isPluginConnection(connectionId);
     const installed = extension ? apps.data?.installed.find(app => app.enabled && app.manifest.id === parent && app.manifest.type === 'connection') : undefined;
-    const backendPage = !extension && isPluginConnection(connectionId) ? parent : undefined;
+    const backendPage = !extension && isPluginConnection(connectionId) ? (parent ?? (path.endsWith('/sql-console') ? 'dory.sql-console' : undefined)) : undefined;
     const scope =
         user &&
         permissions?.workspace.read &&

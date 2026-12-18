@@ -68,6 +68,7 @@ export function inspectCalls(bridge: PageBridge, emit: (request: DevRequest) => 
         preview: 'catalog.preview',
         scan: 'data.scan',
         invoke: 'driver.invoke',
+        executeSql: 'sql.execute',
         query: 'data.query',
         aggregate: 'data.aggregate',
         explainQuery: 'data.explainQuery',
