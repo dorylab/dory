@@ -1,103 +1,101 @@
-// Run with Electron after compiling Dory, passing the verified, unpacked OpenCLI Studio fixture directory.
+// Run with Electron on macOS after compiling Dory. No network or external plugin required.
 import { app, session, BrowserWindow } from 'electron';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { CollectionBrowser, browserPartition, allowedRequest } from '../../apps/electron/dist-electron/main/apps/collection-browser.js';
 import { DriverRuntime } from '../../apps/electron/dist-electron/main/apps/runtime/index.js';
 
 async function run() {
-    const root = process.argv[2];
     const base = await mkdtemp(join(tmpdir(), 'dory-browser-fixture-'));
     app.setPath('userData', base);
     app.on('window-all-closed', () => {});
     await app.whenReady();
-    console.log('Electron ready');
-    const browser = new CollectionBrowser();
-    const identity = { userId: 'fixture', organizationId: 'test', connectionId: 'app_example', appId: 'local.opencli-studio' };
+    const root = fileURLToPath(new URL('../../tests/fixtures/apps/browser/', import.meta.url));
+    const manifest = JSON.parse(await readFile(join(root, '../memory/dory.manifest.json'), 'utf8'));
+    const site = { id: 'reports', home: 'https://reports.example.test/', login: 'https://reports.example.test/login', resourceOrigins: ['https://assets.example.test'] };
+    const sites = [site];
+    Object.assign(manifest.driver, { capabilities: ['data.scan'], methods: ['browserSession', 'collectWithBrowser'], browserSites: sites });
+    const identity = { userId: 'fixture', organizationId: 'test', connectionId: 'app_example', appId: manifest.id };
     const sid = randomUUID();
+    let prompts = 0;
+    let allow = false;
+    const browser = new CollectionBrowser(async () => {
+        prompts++;
+        return allow;
+    });
     const drivers = new DriverRuntime(() => browser.revoke(sid));
     const signal = new AbortController().signal;
-    const control = (action, site = 'bilibili') => browser.run(identity, sid, 'browserSession', { action, site }, signal, () => assert.fail());
-    const collect = (site, operation, extra = {}, abort = signal) => {
-        const args = { site, operation, limit: 2, ...extra };
-        const requestId = randomUUID();
-        return browser.run(identity, sid, 'collectWithBrowser', args, abort, context => {
-            abort.addEventListener('abort', () => drivers.cancel(sid, requestId), { once: true });
-            return drivers.call(sid, requestId, { method: 'invoke', params: { method: 'collectWithBrowser', args } }, context);
-        });
+    const control = (action, extra = {}) => browser.run(identity, sid, sites, 'browserSession', { action, site: site.id, ...extra }, signal, () => assert.fail());
+    const collect = () => {
+        const args = { site: site.id };
+        return browser.run(identity, sid, sites, 'collectWithBrowser', args, signal, context =>
+            drivers.call(sid, randomUUID(), { method: 'invoke', params: { method: 'collectWithBrowser', args } }, context),
+        );
     };
     let ok = false;
     try {
-        assert.equal(allowedRequest('bilibili', 'https://www.bilibili.com.example.org/', true), false);
-        assert.equal(allowedRequest('zhihu', 'http://localhost:3000', true), false);
-        assert.equal(allowedRequest('zhihu', 'https://www.bilibili.com/', true), false);
-        assert.equal(allowedRequest('zhihu', 'file:///tmp/anything', false), false);
-        let challenge = false;
-        for (const site of ['zhihu', 'bilibili']) {
-            const key = browserPartition(identity, site);
-            const profile = session.fromPartition(key);
-            assert.notEqual(profile, session.defaultSession);
-            for (const name of Object.keys(identity)) assert.notEqual(key, browserPartition({ ...identity, [name]: 'different' }, site));
-            profile.protocol.handle('https', req => {
-                const url = new URL(req.url);
-                const headers = { 'Access-Control-Allow-Origin': 'https://www.bilibili.com', 'Access-Control-Allow-Credentials': 'true' };
-                if (url.pathname === '/login')
-                    return new Response('<html><script>document.cookie="fixture=yes; path=/; domain=bilibili.com; secure; max-age=600"</script></html>', {
-                        headers: { 'Content-Type': 'text/html' },
-                    });
-                if (url.pathname === '/') return new Response('<html><body>Fixture</body></html>', { headers: { 'Content-Type': 'text/html' } });
-                if (url.pathname.endsWith('/popular'))
-                    return Response.json({ data: { list: [{ title: 'Video', owner: { name: 'Fixture' }, stat: { view: 4 }, bvid: 'EXAMPLE' }] } }, { headers });
-                if (url.pathname.endsWith('/nav')) return Response.json({ data: { wbi_img: {} } }, { headers });
-                if (challenge && url.pathname.endsWith('/search/type')) return Response.json({ code: -101, data: null }, { headers });
-                if (url.pathname.endsWith('/search/type')) return Response.json({ data: { result: [{ title: 'Search', author: 'Fixture', bvid: 'EXAMPLE' }] } }, { headers });
-                if (url.pathname.endsWith('/hot-lists/total')) return Response.json({ data: [{ target: { title: 'Question', id: '12', answer_count: 8 } }] });
-                return new Response('', { status: 404 });
-            });
+        for (const url of ['https://reports.example.test.evil.test/', 'http://reports.example.test/', 'https://reports.example.test:8080/', 'file:///tmp/data']) {
+            assert.equal(allowedRequest(site, url, false), false);
         }
-        const manifest = JSON.parse(await readFile(join(root, 'dory.manifest.json'), 'utf8'));
-        assert.equal(manifest.id, identity.appId);
-        const directory = join(base, 'data');
-        await mkdir(directory);
-        await drivers.open(root, manifest, directory, sid);
-        console.log('Driver ready');
+        assert.equal(allowedRequest(site, site.resourceOrigins[0], true), false);
+        assert.equal(allowedRequest(site, site.resourceOrigins[0], false), true);
+        const key = browserPartition(identity, site);
+        for (const name of Object.keys(identity)) assert.notEqual(key, browserPartition({ ...identity, [name]: 'different' }, site));
+        assert.notEqual(key, browserPartition(identity, { ...site, id: 'other' }));
+        assert.notEqual(key, browserPartition(identity, { ...site, resourceOrigins: [] }));
+        const profile = session.fromPartition(key);
+        assert.notEqual(profile, session.defaultSession);
+        profile.protocol.handle('https', req => {
+            const body =
+                req.url === site.login
+                    ? '<script>document.cookie="fixture=yes; path=/; secure; max-age=600"</script>'
+                    : '<body><script>if (!document.cookie.includes("fixture=yes")) history.replaceState(null, "", "/login?expired=1")</script>Report</body>';
+            return new Response(body, { headers: { 'Content-Type': 'text/html' } });
+        });
+        const cookies = () => profile.cookies.get({ name: 'fixture' });
+        const features = await drivers.open(root, manifest, base, sid);
+        assert.deepEqual(features.methods, manifest.driver.methods);
+        assert.equal((await control('status')).data.available, true);
+        await assert.rejects(control('login', { site: 'unknown' }), /FORBIDDEN/);
+        await assert.rejects(control('login', { url: site.home }), /INVALID_REQUEST/);
+        assert.equal(prompts, 0);
+        await assert.rejects(collect(), /FORBIDDEN/);
+        assert.equal(BrowserWindow.getAllWindows().length, 0);
+        allow = true;
         assert.equal((await control('login')).ok, true);
         const win = BrowserWindow.getAllWindows()[0];
         if (win.webContents.isLoading()) await once(win.webContents, 'did-finish-load');
         assert.equal(await win.webContents.executeJavaScript('typeof require + "/" + typeof window.doryApps'), 'undefined/undefined');
-        assert.equal((await collect('bilibili', 'bilibili-hot')).error, 'closeLogin');
+        assert.equal((await collect()).error, 'closeLogin');
         win.destroy();
-        console.log('Login closed');
-        const cookies = () => session.fromPartition(browserPartition(identity, 'bilibili')).cookies.get({ name: 'fixture' });
         assert.equal((await cookies()).length, 1);
-        for (const [site, op, extra, expected] of [
-            ['bilibili', 'bilibili-hot', {}, 'Video'],
-            ['bilibili', 'bilibili-search', { query: 'hello', days: 0, type: 'video', page: 1 }, 'Search'],
-            ['zhihu', 'zhihu-hot', {}, 'Question'],
-        ]) {
-            const reply = await collect(site, op, extra);
-            assert.ok(reply.ok, op + ' ' + reply.error);
-            const page = await drivers.call(sid, randomUUID(), { method: 'scan', params: { table: reply.data.id, offset: 0, limit: 5 } });
-            assert.equal(page.rows[0].title, expected);
-            assert.equal(BrowserWindow.getAllWindows().length, 0);
-            console.log(op, 'passed');
-        }
+        assert.deepEqual(await collect(), { ok: true, data: 'Report' });
+        assert.equal(BrowserWindow.getAllWindows().length, 0);
         await control('clear');
         assert.equal((await cookies()).length, 0);
-        challenge = true;
-        const rejected = await collect('bilibili', 'bilibili-search', { query: 'private', days: 0, type: 'video', page: 1 });
-        assert.equal(rejected.error, 'login');
-        assert.equal((await drivers.call(sid, randomUUID(), { method: 'listTables', params: {} })).length, 3);
+        assert.deepEqual(await collect(), { ok: false, error: 'login' });
+        const controller = new AbortController();
+        await assert.rejects(
+            browser.run(identity, sid, sites, 'collectWithBrowser', { site: site.id }, controller.signal, async () => {
+                assert.equal((await collect()).error, 'busy');
+                controller.abort();
+            }),
+            { name: 'AbortError' },
+        );
+        assert.equal(BrowserWindow.getAllWindows().length, 0);
         assert.equal((await control('login')).ok, true);
+        assert.equal(prompts, 2);
         browser.revoke(sid);
         assert.equal(BrowserWindow.getAllWindows().length, 0);
-        await assert.rejects(collect('zhihu', 'zhihu-hot', {}, AbortSignal.timeout(100)));
-        assert.equal(BrowserWindow.getAllWindows().length, 0);
-        console.log('Isolated login, clear and cancellation passed');
+        allow = false;
+        await assert.rejects(collect(), /FORBIDDEN/);
+        assert.equal(prompts, 3);
+        console.log('Origin limits, consent, isolated login, native collection, clear, cancellation and revocation passed');
         ok = true;
     } catch (error) {
         console.error(error);

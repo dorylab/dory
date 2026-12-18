@@ -80,7 +80,29 @@ A scan defaults to 50 rows and stops at 200 rows or 4 MiB. Use `hasMore` and `ne
 
 ### Desktop collection sessions
 
-On macOS, Dory Desktop handles the negotiated `browserSession` and `collectWithBrowser` methods for OpenCLI Studio (`local.opencli-studio`) in its workspace. The host selects a site from a fixed list and isolates browser storage by user, organization, application, connection and site. Login is interactive and runs in a separate window. The native driver receives a single-use local endpoint in the optional third argument of `invoke` for one collection. The workspace cannot supply this context or select a URL. Check availability with `browserSession` and `{ action: 'status' }` before offering login controls. External Chrome is an explicit choice.
+A data source with its own workspace can opt into isolated browser sessions on macOS Desktop. Ordinary drivers can omit `driver.browserSites`. Declare `data.scan` and negotiate both methods in the manifest and driver. The following fields belong inside `driver`.
+
+```json
+{
+    "capabilities": ["data.scan"],
+    "methods": ["browserSession", "collectWithBrowser"],
+    "browserSites": [
+        {
+            "id": "reports",
+            "home": "https://reports.example.test/",
+            "login": "https://reports.example.test/sign-in",
+            "resourceOrigins": ["https://assets.example.test"]
+        }
+    ]
+}
+```
+
+Declare up to 16 distinct site IDs. Use canonical HTTPS URLs without credentials, ports, queries or fragments. Only the home and login origins can be top-level destinations. Each site can add up to 16 exact HTTPS resource origins without paths or wildcards. Use an empty array when none are needed.
+
+1. Check `browserSession` with `{ action: 'status' }` before showing controls. Hide them when unavailable or unsupported. Web self-hosting provides no browser channel.
+2. Request `{ action: 'login', site: 'reports' }`. Dory asks for approval per workspace session and site before the first login, collection or clear. The user signs in and closes the separate window before collection.
+3. Invoke `collectWithBrowser` with `{ site: 'reports' }` and any driver-specific arguments. The host supplies `context.browser` with the site ID and a single-use local WebSocket endpoint as the third argument of the native driver's `invoke`. The workspace cannot select the destination or supply the channel. The driver navigates to the declared home using `Page.navigate` and reads the page using `Runtime.evaluate` in an isolated world. Keep extraction, site-specific sign-in checks and error handling inside the driver.
+4. Use `{ action: 'clear', site: 'reports' }` to clear site data. Storage is partitioned by user, organization, app, connection and site configuration. Closing the workspace revokes the grant and closes its windows. Persistent cookies can survive until cleared or expired.
 
 ## Query a configured connection
 

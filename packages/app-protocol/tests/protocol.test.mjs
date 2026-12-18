@@ -166,3 +166,35 @@ test('v2 remote driver fields are conditional, bounded and mutually exclusive wi
     assert.deepEqual(checkedRemote(parsed, { mode: 'None', secret: 'old', directory: '/tmp' }), { remote: { mode: 'None' } });
     assert.deepEqual(checkedRemote(parsed, { mode: 'Basic', secret: 'kept' }), { remote: { mode: 'Basic', secret: 'kept' } });
 });
+
+test('browser destinations require explicit driver opt-in, distinct IDs and exact HTTPS origins', () => {
+    const site = { id: 'reports', home: 'https://reports.example.test/', login: 'https://login.example.test/start', resourceOrigins: ['https://assets.example.test'] };
+    const driver = { ...base.driver, methods: ['browserSession', 'collectWithBrowser'], browserSites: [site] };
+    const accepts = patch => manifestSchema.safeParse({ ...base, driver: { ...driver, ...patch } }).success;
+    assert.equal(accepts({}), true);
+    assert.equal(accepts({ browserSites: undefined }), true);
+    assert.equal(accepts({ methods: ['collectWithBrowser'] }), false);
+    assert.equal(accepts({ methods: ['browserSession'] }), false);
+    assert.equal(accepts({ capabilities: [] }), false);
+    assert.equal(accepts({ browserSites: [site, site] }), false);
+    assert.equal(accepts({ browserSites: [{ ...site, login: site.home }] }), false);
+    assert.equal(accepts({ browserSites: [{ ...site, script: 'ignored' }] }), false);
+    for (const home of [
+        'http://reports.example.test/',
+        'file:///tmp/reports',
+        'https://localhost/',
+        'https://reports.local/',
+        'https://127.0.0.1/',
+        'https://[::1]/',
+        'https://user@reports.example.test/',
+        'https://reports.example.test:8080/',
+        'https://reports.example.test/?redirect=elsewhere',
+        'https://reports.example.test/#fragment',
+    ])
+        assert.equal(accepts({ browserSites: [{ ...site, home }] }), false, home);
+    for (const origin of ['https://*.example.test', 'https://assets.example.test/path', 'http://example.test', 'https://127.0.0.1', 'https://host.localhost']) {
+        assert.equal(accepts({ browserSites: [{ ...site, resourceOrigins: [origin] }] }), false, origin);
+    }
+    const call = { method: 'invoke', params: { method: 'collectWithBrowser', args: { site: site.id } } };
+    assert.throws(() => authorizeCall(driver, { ...call, context: { browser: { site: site.id, endpoint: 'other' } } }));
+});
