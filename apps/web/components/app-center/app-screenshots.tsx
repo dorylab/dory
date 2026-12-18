@@ -72,7 +72,7 @@ export function AppScreenshots({ name, images }: { name: string; images: string[
                             <button
                                 type="button"
                                 data-testid={`app-screenshot-${i}`}
-                                className="block w-full cursor-zoom-in overflow-hidden rounded-xl border bg-muted/30 outline-none transition-colors hover:border-primary/60 focus-visible:border-ring"
+                                className="relative block aspect-[25/16] max-h-[min(45dvh,420px)] w-full cursor-zoom-in overflow-hidden rounded-xl border bg-muted/30 outline-none transition-colors hover:border-primary/60 focus-visible:border-ring"
                                 onClick={event => {
                                     trigger.current = event.currentTarget;
                                     setIndex(i);
@@ -80,13 +80,12 @@ export function AppScreenshots({ name, images }: { name: string; images: string[
                             >
                                 <Image
                                     src={url}
-                                    width={1240}
-                                    height={780}
+                                    fill
                                     draggable={false}
                                     referrerPolicy="no-referrer"
                                     alt={label(i)}
                                     unoptimized
-                                    className="block h-auto w-full"
+                                    className="object-contain"
                                     onError={() => setFailed(previous => [...previous, url])}
                                 />
                             </button>
@@ -137,7 +136,7 @@ export function AppScreenshots({ name, images }: { name: string; images: string[
                             </span>
                         )}
                     </div>
-                    <div className={multiple ? 'flex items-center gap-1 px-1 sm:gap-3 sm:px-4' : undefined}>
+                    <div className={`flex h-[min(60vw,calc(94dvh-3rem-2px),896px)] items-center ${multiple ? 'gap-1 px-1 sm:gap-3 sm:px-4' : ''}`}>
                         {multiple && (
                             <Button
                                 type="button"
@@ -156,9 +155,9 @@ export function AppScreenshots({ name, images }: { name: string; images: string[
                             alt={label(current)}
                             referrerPolicy="no-referrer"
                             unoptimized
-                            width={1240}
-                            height={780}
-                            className="block max-h-[calc(94dvh-3rem-2px)] w-full min-w-0 object-contain"
+                            width={1500}
+                            height={960}
+                            className="block h-full min-w-0 flex-1 object-contain"
                         />
                         {multiple && (
                             <Button

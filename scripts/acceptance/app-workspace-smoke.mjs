@@ -410,6 +410,9 @@ async function installFromStore({ id, version }) {
     await expect(shots.getByTestId(/^app-screenshot-/)).toHaveCount(4);
     const first = shots.getByTestId('app-screenshot-0');
     await first.locator('img').evaluate(image => image.decode());
+    const sizes = await shots.locator('img').evaluateAll(images => images.map(image => [image.clientWidth, image.clientHeight, getComputedStyle(image).objectFit]));
+    assert.equal(sizes.length, 4);
+    assert.ok(sizes.every(([width, height, fit]) => width > 0 && height > 0 && height <= 420 && Math.abs(height - sizes[0][1]) <= 1 && fit === 'contain'));
     await page.screenshot({ path: path.join(out, 'catalog-detail.png'), animations: 'disabled' });
     const previous = shots.getByRole('button', { name: 'Previous screenshot' });
     const next = shots.getByRole('button', { name: 'Next screenshot' });
@@ -434,6 +437,9 @@ async function installFromStore({ id, version }) {
     }
     await nextImage.click();
     await expect(preview).toHaveAttribute('data-index', '1');
+    await preview.locator('img').evaluate(element => element.decode());
+    const nextBounds = await preview.locator('img').boundingBox();
+    assert.ok(Math.abs(nextBounds.height - image.height) < 1 && Math.abs(nextBounds.width - image.width) < 1, 'Preview size stays fixed across screenshots');
     await previousImage.click();
     await expect(preview).toHaveAttribute('data-index', '0');
     await page.keyboard.press('ArrowRight');
