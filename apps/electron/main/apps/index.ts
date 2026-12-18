@@ -5,7 +5,12 @@ import { storageProfiles } from '@dory/app-host/storage';
 import { DesktopAppStore, profileKey } from '@dory/database/desktop-apps';
 import {
     appId,
+    authorizeCall,
     canOpenSessionView,
+    resultFileSchema,
+    checkedRemote,
+    remoteFieldsOf,
+    type RemoteValues,
     grantedDriverFeatures,
     hasSnapshotConsole,
     viewStateSchema,
@@ -18,7 +23,7 @@ import {
     type DesktopDevBridge,
     type SaveConnection,
 } from '@getdory/app-protocol';
-import { app, dialog, ipcMain, net, session, type IpcMainInvokeEvent, type BrowserWindow } from 'electron';
+import { app, safeStorage, dialog, shell, ipcMain, net, session, type IpcMainInvokeEvent, type BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -29,6 +34,7 @@ import type { Trust } from './manager/catalog.js';
 import { DriverRuntime } from './runtime/index.js';
 import { lanceInput, readLance, studioId } from '@dory/app-host/lance-agent';
 import { errorCode } from '@dory/app-host/runtime/wire';
+import { CollectionBrowser, confirmAccess } from './collection-browser.js';
 import { DevelopmentHost, type Grant } from './development.js';
 import { AppResources } from './protocol.js';
 
@@ -44,7 +50,7 @@ type Scope = {
     manage: boolean;
     remove: boolean;
 };
-type Binding = { page?: string; controllers: Map<string, AbortController>; session: AppSession; release: () => void; expires: number };
+type Binding = { page?: string; savedFile?: string; controllers: Map<string, AbortController>; session: AppSession; release: () => void; expires: number };
 type Method = Exclude<keyof DesktopAppsBridge, 'onEvent'>;
 type Host = {
     root: string;
@@ -61,6 +67,9 @@ const publicErrors = new Set([
     'INVALID_AI_RESPONSE',
     'RERANK_TEXT_MISSING',
     'AI_CONSENT_REQUIRED',
+    'FILE_EXISTS',
+    'INVALID_RESULT_TYPE',
+    'SAVE_FAILED',
     'NATIVE_TRUST_REQUIRED',
     'IMPORT_EXPIRED',
     'LOCAL_BUILD_REQUIRED',
@@ -111,6 +120,7 @@ export function registerApps(host: Host) {
     const development = new DevelopmentHost(resources, event => host.window()?.webContents.send('apps:dev-event', event));
     const managers = new Map<string, Promise<AppManager>>();
     const sessions = new Map<string, Binding>();
+    const browser = new CollectionBrowser((identity, site, signal) => confirmAccess(host.window(), identity, site, signal));
     const selections = new Map<string, Selection>();
     let activeKey = '';
     let generation = 0;
@@ -119,6 +129,7 @@ export function registerApps(host: Host) {
         const target = sessions.get(id);
         if (!target) return;
         sessions.delete(id);
+        browser.revoke(id);
         for (const controller of target.controllers.values()) controller.abort();
         target.release();
         if (reason) notify({ type: 'closed', sessionId: id, reason });
@@ -302,10 +313,12 @@ export function registerApps(host: Host) {
             if (next !== undefined) ensure(viewStateSchema.safeParse(next).success, 'INVALID_REQUEST');
             return store.state(target.connection.id, viewId, next);
         };
-        const test = async (id: string, handle: string) => {
+        const test = async (id: string, handle: string, remote?: RemoteValues) => {
             ensure(user.read && (user.create || user.edit));
             const target = manager.get(id);
-            await drivers.test(target.root, target.manifest, selection(handle));
+            const fields = remoteFieldsOf(target.manifest);
+            if (fields) ensure(safeStorage.isEncryptionAvailable(), 'CREDENTIALS_UNAVAILABLE');
+            await drivers.test(target.root, target.manifest, fields ? checkedRemote(fields, remote) : selection(handle));
             check();
             ensure(manager.get(id) === target, 'SESSION_CLOSED');
             return target;
@@ -315,6 +328,47 @@ export function registerApps(host: Host) {
         };
         const proxy = serviceProxy(event, user, host, check);
         const api: Omit<DesktopAppsBridge, 'onEvent'> = {
+            async saveResultFile(sid, input) {
+                ensure(active(sid).capabilities.includes('data.scan'));
+                const secret = host.runtimeSecret();
+                if (!secret) throw new Error('SAVE_FAILED');
+                const parsed = resultFileSchema.parse(input);
+                const ext = parsed.format;
+                const base = parsed.result.name.replace(/[^\w\p{L}\p{N}-]/gu, '_');
+                const { canceled, filePath } = await dialog.showSaveDialog(host.window()!, {
+                    defaultPath: base + '.' + ext,
+                    filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
+                    properties: ['createDirectory'],
+                });
+                if (canceled || !filePath) return null;
+                await authorize(event);
+                check();
+                active(sid);
+                const response = await event.sender.session.fetch(new URL(await host.url()).origin + '/api/desktop/app-results', {
+                    method: 'POST',
+                    credentials: 'include',
+                    cache: 'no-store',
+                    redirect: 'error',
+                    headers: {
+                        'x-dory-runtime-secret': secret,
+                        'x-dory-user-id': user.userId,
+                        'x-dory-organization-id': user.organizationId,
+                        'content-type': 'application/json',
+                    },
+                    body: JSON.stringify({ destination: filePath, input: parsed }),
+                });
+                const reply = await response.json().catch(() => null);
+                if (!response.ok || !reply?.ok) throw new Error(reply?.error ?? 'SAVE_FAILED');
+                check();
+                active(sid);
+                sessions.get(sid)!.savedFile = filePath;
+                return filePath;
+            },
+            async revealResultFile(sid) {
+                active(sid);
+                const file = sessions.get(sid)?.savedFile;
+                if (file) shell.showItemInFolder(file);
+            },
             async backendManage(id, connectionId, input) {
                 const { manifest } = manager.get(id);
                 ensure(user.read && manifest.backend && typeof connectionId === 'string' && connectionId.length);
@@ -397,18 +451,28 @@ export function registerApps(host: Host) {
                 selections.set(handle, { directory, expires: Date.now() + 10 * 60 * 1000 });
                 return { handle, label: path.basename(directory) };
             },
-            testConnection: async (id, handle) => {
-                await test(id, handle);
+            testConnection: async (id, handle, remote) => {
+                await test(id, handle, remote);
             },
             saveConnection: async (input: SaveConnection) => {
                 ensure(input?.id ? user.edit : user.create);
                 ensure(typeof input?.name === 'string' && input.name.trim() && input.name.length <= 120, 'INVALID_REQUEST');
-                const target = await test(input.appId, input.handle);
+                const target = await test(input.appId, input.handle, input.remote);
                 if (input.id) await closeConnection(input.id);
                 check();
                 if (target.manifest.type !== 'datasource' || manager.get(input.appId) !== target) throw new Error('DRIVER_UNAVAILABLE');
                 const { driver, name } = target.manifest;
-                const record = store.save({ appId: input.appId, appName: name, driverId: driver.id, name: input.name.trim() }, selection(input.handle), input.id);
+                const fields = remoteFieldsOf(target.manifest);
+                const config = fields
+                    ? {
+                          sealed: safeStorage
+                              .encryptString(
+                                  JSON.stringify({ appId: input.appId, userId: user.userId, organizationId: user.organizationId, ...checkedRemote(fields, input.remote) }),
+                              )
+                              .toString('base64'),
+                      }
+                    : selection(input.handle);
+                const record = store.save({ appId: input.appId, appName: name, driverId: driver.id, name: input.name.trim() }, config, input.id);
                 selections.delete(input.handle);
                 notify({ type: 'changed' });
                 return record;
@@ -453,12 +517,22 @@ export function registerApps(host: Host) {
             },
             open: async (id, page) => {
                 ensure(user.read);
-                const { connection, directory } = store.resolve(id);
+                const { connection, directory, sealed } = store.resolve(id);
                 const target = manager.get(connection.appId);
                 const { manifest, root } = target;
                 ensure(manifest.type === 'datasource' && manifest.driver.id === connection.driverId, 'DRIVER_INCOMPATIBLE');
                 const sessionId = randomUUID();
-                const features = await drivers.open(root, manifest, directory, sessionId, '', user.sqlRead);
+                let config: string | { remote: RemoteValues };
+                if (sealed) {
+                    ensure(safeStorage.isEncryptionAvailable(), 'CREDENTIALS_UNAVAILABLE');
+                    const data = JSON.parse(safeStorage.decryptString(Buffer.from(sealed, 'base64')));
+                    ensure(data.appId === connection.appId && data.userId === user.userId && data.organizationId === user.organizationId);
+                    config = { remote: data.remote };
+                } else {
+                    if (!directory) throw Error('INVALID_DIRECTORY');
+                    config = directory;
+                }
+                const features = await drivers.open(root, manifest, config, sessionId, '', user.sqlRead);
                 try {
                     check();
                     ensure(manager.get(connection.appId) === target && store.resolve(id).connection.configVersion === connection.configVersion, 'SESSION_CLOSED');
@@ -472,7 +546,41 @@ export function registerApps(host: Host) {
                 }
             },
             call: async (id, request, call) => {
-                active(id);
+                const current = active(id);
+                if (
+                    current.manifest.type === 'datasource' &&
+                    current.manifest.driver.browserSites &&
+                    call.method === 'invoke' &&
+                    (call.params.method === 'collectWithBrowser' || call.params.method === 'browserSession')
+                ) {
+                    const binding = sessions.get(id)!;
+                    const authorized = authorizeCall(current, call);
+                    if (
+                        !current.methods.includes('browserSession') ||
+                        !current.methods.includes('collectWithBrowser') ||
+                        authorized.method !== 'invoke' ||
+                        !current.capabilities.includes('data.scan') ||
+                        !current.manifest.workspace.views.some(view => 'path' in view && view.id === binding.page) ||
+                        !request ||
+                        binding.controllers.has(request)
+                    )
+                        throw Error('FORBIDDEN');
+                    const control = new AbortController();
+                    binding.controllers.set(request, control);
+                    try {
+                        const identity = { userId: user.userId, organizationId: user.organizationId, appId: current.manifest.id, connectionId: current.connection.id };
+                        const result = await browser.run(identity, id, current.manifest.driver.browserSites, authorized.params.method, authorized.params.args, control.signal, context => {
+                            check();
+                            active(id);
+                            return drivers.call(id, request, authorized, context);
+                        });
+                        check();
+                        active(id);
+                        return result;
+                    } finally {
+                        binding.controllers.delete(request);
+                    }
+                }
                 const result = await drivers.call(id, request, call);
                 check();
                 active(id);
@@ -575,6 +683,7 @@ export function registerApps(host: Host) {
         const id = input.connectionId;
         if (!id || !connections.some(c => c.id === id)) throw Error('FORBIDDEN');
         const { connection, directory } = store.resolve(id);
+        if (!directory) throw Error('INVALID_DIRECTORY');
         const installed = manager.get(studioId);
         ensure(installed.manifest.type === 'datasource' && installed.manifest.driver.id === 'lancedb');
         const check = async () => {

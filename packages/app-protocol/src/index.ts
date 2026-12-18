@@ -9,9 +9,11 @@ export { saveTextDownload } from './download.ts';
 export * from './contract.ts';
 import { connectionPermission, connectionTarget, connectionCall, type ConnectionPermission, type ConnectionCall, type AppViewConfig } from './connection.ts';
 export * from './connection.ts';
+export * from './results.ts';
 export const APP_API_VERSION = 1;
 export const DRIVER_PROTOCOL_VERSION = 1;
-export const supportsApiVersion = (api: number) => api === APP_API_VERSION;
+export const REMOTE_API_VERSION = 2;
+export const supportsApiVersion = (api: number) => api === APP_API_VERSION || api === REMOTE_API_VERSION;
 
 export const MAX_MESSAGE = 4 * 1024 * 1024;
 export const DEFAULT_ROWS = 50;
@@ -65,12 +67,81 @@ export function localizedViewTitle(view: Pick<z.infer<typeof localView>, 'title'
 }
 
 const builtinView = z.strictObject({ id: key, builtin });
-const driver = featureSet.extend({
-    id: key,
-    name: title,
-    entry: z.literal('driver/index.cjs'),
-    fields: z.tuple([z.strictObject({ key: z.literal('directory'), kind: z.literal('directory'), required: z.literal(true) })]),
-});
+const remoteKey = key.refine(k => !Object.hasOwn(Object.prototype, k) && k !== 'prototype');
+const remoteField = z
+    .strictObject({
+        key: remoteKey,
+        kind: z.enum(['text', 'password', 'number', 'boolean', 'select', 'textarea']),
+        label: title,
+        labelI18n: localizedTitles.optional(),
+        required: z.boolean().optional(),
+        options: z.array(title).min(1).max(32).refine(unique).optional(),
+        when: z.strictObject({ key: remoteKey, value: title }).optional(),
+    })
+    .refine(f => (f.kind === 'select') === !!f.options);
+export type RemoteField = z.infer<typeof remoteField>;
+export const remoteValues = z.record(remoteKey, z.string().max(65536)).refine(v => Object.keys(v).length <= 32);
+export type RemoteValues = z.infer<typeof remoteValues>;
+export type RemoteConfig = { remote: RemoteValues; preview?: boolean };
+export function checkedRemote(fields: RemoteField[], input: unknown): RemoteConfig {
+    const values = remoteValues.safeParse(input);
+    if (!values.success || !fields.length) throw Error('INVALID_REQUEST');
+    const remote: RemoteValues = {};
+    for (const f of fields) {
+        if (f.when && remote[f.when.key] !== f.when.value) continue;
+        const v = values.data[f.key];
+        if (!v) {
+            if (f.required) throw Error('INVALID_REQUEST');
+            continue;
+        }
+        if ((f.options && !f.options.includes(v)) || (f.kind === 'number' && !Number.isFinite(Number(v))) || (f.kind === 'boolean' && !['true', 'false'].includes(v)))
+            throw Error('INVALID_REQUEST');
+        remote[f.key] = v;
+    }
+    return { remote };
+}
+const remoteFields = z
+    .array(remoteField)
+    .min(1)
+    .max(32)
+    .refine(fs => unique(fs.map(f => f.key)) && fs.every((f, i) => !f.when || fs.slice(0, i).some(prev => prev.key === f.when?.key && prev.options?.includes(f.when.value))));
+// A workspace can select a declared site by ID, never supply a destination.
+const browserOrigin = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const validOrigin = (value: string) => browserOrigin.test(value) && !value.endsWith('.localhost') && !value.endsWith('.local');
+const browserPage = z
+    .string()
+    .max(1024)
+    .refine(value => {
+        const url = URL.parse(value);
+        return !!url && validOrigin(url.origin) && value === url.origin + url.pathname && !url.pathname.startsWith('//');
+    });
+const browserSite = z
+    .strictObject({
+        id: key,
+        home: browserPage,
+        login: browserPage,
+        resourceOrigins: z.array(z.string().max(260).refine(validOrigin)).max(16).refine(unique),
+    })
+    .refine(site => site.home !== site.login);
+export type BrowserSite = z.infer<typeof browserSite>;
+
+const driver = featureSet
+    .extend({
+        browserSites: z
+            .array(browserSite)
+            .min(1)
+            .max(16)
+            .refine(sites => unique(sites.map(site => site.id)))
+            .optional(),
+        id: key,
+        name: title,
+        entry: z.literal('driver/index.cjs'),
+        fields: z.union([z.tuple([z.strictObject({ key: z.literal('directory'), kind: z.literal('directory'), required: z.literal(true) })]), remoteFields]),
+    })
+    .refine(
+        driver => !driver.browserSites || (driver.capabilities.includes('data.scan') && driver.methods.includes('browserSession') && driver.methods.includes('collectWithBrowser')),
+        'Browser sessions require data.scan and both browser methods',
+    );
 const common = {
     id: appId,
     name: title,
@@ -82,7 +153,7 @@ const application = {
     ...common,
     backend: backendManifestSchema.optional(),
     schemaVersion: z.literal(2),
-    apiVersion: z.literal(APP_API_VERSION),
+    apiVersion: z.union([z.literal(APP_API_VERSION), z.literal(REMOTE_API_VERSION)]),
     ui: z.strictObject({ root: z.literal('frontend/out'), entry: pagePath }),
 };
 const workspace = z.strictObject({
@@ -120,6 +191,13 @@ export const manifestSchema = z
             unique(views.map(view => ('path' in view ? view.path : view.builtin))) &&
             views.some(view => view.id === defaultView && 'path' in view),
         'Invalid workspace navigation',
+    )
+    .refine(
+        m =>
+            m.apiVersion === REMOTE_API_VERSION
+                ? m.type === 'datasource' && m.driver.fields[0]?.kind !== 'directory' && !m.backend
+                : m.type === 'connection' || m.driver.fields[0]?.kind === 'directory',
+        'Remote data sources require API v2',
     )
     .refine(validBackend, 'Invalid backend scope')
     .refine(app => supportsHostVersion(app.minHostVersion), 'Unsupported Dory host version');
@@ -200,6 +278,10 @@ export const catalogMediaSchema = z
 export type CatalogMedia = { id: string; sha256: string; icon?: string; screenshots: string[] };
 
 export type Manifest = z.infer<typeof manifestSchema>;
+export function remoteFieldsOf(manifest?: Manifest): RemoteField[] | undefined {
+    if (manifest?.type !== 'datasource' || manifest.apiVersion !== REMOTE_API_VERSION) return;
+    return manifest.driver.fields.filter((field): field is RemoteField => field.kind !== 'directory');
+}
 export type AppType = Manifest['type'];
 export type DataSourceAppManifest = Extract<Manifest, { type: 'datasource' }>;
 export type ConnectionAppManifest = Extract<Manifest, { type: 'connection' }>;
@@ -268,7 +350,16 @@ export function canOpenView(view: AppView, features: AppFeatures, sqlAuthorized 
     return (['catalog.list', 'schema.read', 'data.scan'] as const).every(c => features.capabilities.includes(c));
 }
 export type DriverMethod = DriverCall['method'] | 'hello' | 'test' | 'open' | 'capabilities' | 'cancel' | 'close';
-export type DriverRequest = { protocolVersion: typeof DRIVER_PROTOCOL_VERSION; requestId: string; sessionId: string; method: DriverMethod; params: Record<string, unknown> };
+// Only a trusted host may supply this transient context. It is deliberately absent from DriverCall.
+export type DriverInvocationContext = { browser: { site: string; endpoint: string } };
+export type DriverRequest = {
+    context?: DriverInvocationContext;
+    protocolVersion: typeof DRIVER_PROTOCOL_VERSION;
+    requestId: string;
+    sessionId: string;
+    method: DriverMethod;
+    params: Record<string, unknown>;
+};
 export type DriverResponse = { protocolVersion: typeof DRIVER_PROTOCOL_VERSION; requestId: string; sessionId: string } & ({ result: unknown } | { error: string });
 type MaybeAsync<T> = Promise<T> | T;
 export interface DriverConnection {
@@ -276,13 +367,13 @@ export interface DriverConnection {
     listTables?(params: Record<string, never>, signal: AbortSignal): MaybeAsync<string[]>;
     describeTable?(params: { table: string }, signal: AbortSignal): MaybeAsync<Column[]>;
     scan?(params: z.output<typeof scanParams>, signal: AbortSignal): MaybeAsync<ScanPage>;
-    invoke?(params: { method: string; args: Record<string, unknown> }, signal: AbortSignal): MaybeAsync<unknown>;
+    invoke?(params: { method: string; args: Record<string, unknown> }, signal: AbortSignal, context?: DriverInvocationContext): MaybeAsync<unknown>;
     close(): MaybeAsync<void>;
 }
-export interface AppDriver {
+export interface AppDriver<Config extends DriverConfig | RemoteConfig = DriverConfig> {
     hello(): MaybeAsync<Features & { protocolVersion: typeof DRIVER_PROTOCOL_VERSION }>;
-    test(config: DriverConfig, signal: AbortSignal): MaybeAsync<void>;
-    open(config: DriverConfig, signal: AbortSignal): MaybeAsync<DriverConnection>;
+    test(config: Config, signal: AbortSignal): MaybeAsync<void>;
+    open(config: Config, signal: AbortSignal): MaybeAsync<DriverConnection>;
 }
 
 export type AppInstallSource = 'catalog' | 'local';
@@ -331,7 +422,7 @@ export type AppCenterCapabilities = {
     platform: string;
     arch: string;
 };
-export type AppProbe = { apiVersion: typeof APP_API_VERSION; token: string; appId: string; version: string; paths: string[] };
+export type AppProbe = { apiVersion: Manifest['apiVersion']; token: string; appId: string; version: string; paths: string[] };
 export type AppSnapshot = {
     storageProfiles?: StorageChoice[];
     nativeTrust?: boolean;
@@ -371,7 +462,7 @@ export type ManagedDirectory = DirectorySelection & {
 };
 export type DirectoryOverview = { directories: ManagedDirectory[]; organizations: { id: string; name: string }[] };
 export type DirectoryAssignment = Pick<ManagedDirectory, 'handle' | 'label' | 'organizationId' | 'version'> & { appId: string };
-export type SaveConnection = { appId: string; name: string; handle: string; id?: string; environment?: string | null };
+export type SaveConnection = { remote?: RemoteValues; appId: string; name: string; handle: string; id?: string; environment?: string | null };
 const extensionId = z.string().regex(/^ext_[a-f0-9-]{36}$/);
 const requestId = z.string().min(1).max(128);
 export const extensionRequest = z.discriminatedUnion('action', [
@@ -382,6 +473,8 @@ export const extensionRequest = z.discriminatedUnion('action', [
 ]);
 export type ExtensionRequest = z.infer<typeof extensionRequest>;
 export interface AppsClient {
+    saveResultFile?(sessionId: string, input: import('./results.ts').ResultFile): Promise<string | null>;
+    revealResultFile?(sessionId: string): Promise<void>;
     backendManage?(appId: string, connectionId: string, input: unknown): Promise<unknown>;
     backendCall?(sessionId: string, requestId: string, call: BackendCall, onEvent?: (event: BackendEvent) => Promise<void>): Promise<unknown>;
     openExtension(connectionId: string, appId: string, viewId: string): Promise<AppSession>;
@@ -395,7 +488,7 @@ export interface AppsClient {
     cancelImport?(token: string): Promise<void>;
     setNativeTrust?(enabled: boolean): Promise<void>;
     chooseDirectory(): Promise<DirectorySelection | null>;
-    testConnection(appId: string, handle: string): Promise<void>;
+    testConnection(appId: string, handle: string, remote?: RemoteValues): Promise<void>;
     saveConnection(input: SaveConnection): Promise<PluginConnection>;
     removeConnection(id: string): Promise<void>;
     open(id: string, viewId?: string): Promise<AppSession>;

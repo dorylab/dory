@@ -288,6 +288,40 @@ test('server connections follow source permissions, isolate view state and revok
         await handleAppRequest(owner, { action: 'removeConnection', id });
         assert.equal(session, null);
         assert.deepEqual(await db.list('a'), []);
+        assert.equal(manifest.type, 'datasource');
+        const remoteManifest = manifestSchema.parse({
+            ...manifest,
+            apiVersion: 2,
+            driver: { ...manifest.driver, fields: [{ key: 'uri', kind: 'password', label: 'URI', required: true }] },
+        });
+        host.list = async () => ({ installed: [{ manifest: remoteManifest, enabled: true }], platform: 'linux', arch: 'x64' });
+        const secret = randomUUID();
+        const remote = { uri: secret };
+        host.test = async input => {
+            assert.deepEqual(input.remote, remote);
+        };
+        const prev = process.env.DS_SECRET_KEY;
+        try {
+            process.env.DS_SECRET_KEY = createHash('sha256').update(randomUUID()).digest('base64');
+            const create = { action: 'assignRemote' as const, appId, organizationId: 'a', version: 0, label: 'Test', remote };
+            await assert.rejects(handleAppRequest(owner, create), /FORBIDDEN/);
+            await handleAppRequest(admin, create);
+            const [resource] = (await db.directories('a')).filter(d => d.handle.startsWith('remote:'));
+            const ref = resource.handle;
+            assert.ok(!JSON.stringify(await handleAppRequest(admin, { action: 'admin' })).includes(secret));
+            assert.ok(!(await db.remoteCredential('a', ref, appId, resource.grantId))?.includes(secret));
+            assert.equal(await db.remoteCredential('b', ref, appId, resource.grantId), undefined);
+            const saved = (await handleAppRequest(owner, { action: 'saveConnection', input: { ...input, handle: ref } })) as PluginConnection;
+            assert.ok(!JSON.stringify(await handleAppRequest(owner, { action: 'open', id: saved.id })).includes(secret));
+            await handleAppRequest(admin, { ...create, handle: ref, version: 1 });
+            assert.equal(session, null);
+            await handleAppRequest(owner, { action: 'open', id: saved.id });
+            await handleAppRequest(admin, { ...create, handle: ref, organizationId: null, version: 2, remote: undefined });
+            assert.equal(session, null);
+            await assert.rejects(handleAppRequest(owner, { action: 'open', id: saved.id }), /INVALID_DIRECTORY/);
+        } finally {
+            restore('DS_SECRET_KEY', prev);
+        }
     } finally {
         restore('DORY_APP_DATA_ROOT', previous);
         await pg?.end();

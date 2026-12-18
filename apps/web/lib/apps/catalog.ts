@@ -14,7 +14,12 @@ export function catalogListings({ installed, platform, arch }: AppSnapshot, cata
     for (const release of catalog) {
         const entry = entries.get(release.id);
         if (release.id.startsWith('local.') || entry?.installed?.source === 'local' || (installedOnly && !entry) || entry?.compatible) continue;
-        const compatible = release.platform === platform && release.arch === arch && supportsApiVersion(release.apiVersion) && supportsBackend(release.backend);
+        const compatible =
+            release.platform === platform &&
+            release.arch === arch &&
+            (release.apiVersion !== 2 || (release.type === 'datasource' && !release.backend)) &&
+            supportsApiVersion(release.apiVersion) &&
+            supportsBackend(release.backend);
         entries.set(release.id, { id: release.id, installed: entry?.installed, release, compatible });
     }
     for (const assets of media) {

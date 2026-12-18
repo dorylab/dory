@@ -50,8 +50,8 @@ async function execute({ requestId, driver, method, params, protocolVersion }) {
         if (method === 'hello') return { protocolVersion, ...features };
         if (method === 'capabilities') return grant ?? features;
         if (method === 'open' || method === 'test') {
-            const config = { directory: await realpath(directory) };
-            if (!(await stat(config.directory)).isDirectory()) throw Error('INVALID_DIRECTORY');
+            const config = driver.fields?.[0]?.kind !== 'directory' && driver.fields?.length ? { remote: {}, preview: true } : { directory: await realpath(directory) };
+            if (config.directory && !(await stat(config.directory)).isDirectory()) throw Error('INVALID_DIRECTORY');
             await api.test(config, signal);
             signal.throwIfAborted();
             if (method === 'test') return;

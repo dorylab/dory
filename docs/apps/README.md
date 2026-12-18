@@ -18,14 +18,14 @@ The [Dory App API](api.md) supports two app types. A **data source** such as Lan
 
 Desktop installs locally on macOS arm64. Self-hosted Web and Docker share one installation across organizations on a Linux x64 or arm64 server with glibc and Node 24 when explicitly enabled. Headless stays disabled. Each app ships a static export and can include a [TypeScript backend](guide/en/backend.md) compiled to JavaScript. A data source also ships its CommonJS driver and all runtime dependencies. The host never runs npm during installation.
 
-Use the signed catalog channel for your Dory version. Update each app from **App Center** when a compatible release is available. Only packages and catalog entries declaring `apiVersion: 1` and their application type are supported in this release. Use a fresh test profile for development.
+Use the signed catalog channel for your Dory version. Update each app from **App Center** when a compatible release is available. Connection apps and directory drivers use API v1. [Remote data sources](remote-datasources.md) use API v2 and require a compatible host. Use a fresh test profile for development.
 
 ## Try an app
 
 For an unpublished `local.*` app, choose **Install from local files**. You can select a project with a completed `.dory/build`, a built folder, or a matching `.doryapp` package. See [private app installation](local-install/en.md) for native driver approval and manual updates.
 
 1. Open **App Center** above **Settings**. Select an app card to review its publisher, release notes, screenshots and platform, or use **Install** directly on the card. Check the requested permissions and any native code notice first. Download progress changes to **Verifying**, **Installing** and **Finishing**. You can browse other apps during installation.
-2. A checkmark on the card shows that the app is installed. For a connection app, choose **Open** and select a compatible connection. For a data source, open its details and choose **New Connection**, or select the installed driver under **Type** in **Create Data Source**. Both show the driver’s fields in the same dialog. Pick an existing local directory on Desktop or a database assigned to your organization on Web, then choose **Test** and **Create**.
+2. A checkmark on the card shows that the app is installed. For a connection app, choose **Open** and select a compatible connection. For a data source, open its details and choose **New Connection**, or select the installed driver under **Type** in **Create Data Source**. Both show the driver’s fields in the same dialog. On Desktop select a directory or enter the remote settings. On Web select a source assigned to your organization, then choose **Test** and **Create**.
 3. Open the connection to enter its default view. The connection switcher shows its name and status. Choose a view or **Explorer** from the main sidebar to continue browsing the selected table. Choose **Workspace** in the switcher to return to the organization menu.
 4. On Desktop or as a server administrator, use **Installed** to update, roll back, disable or uninstall. Reinstalling the same app with the same driver ID restores the connection. If the directory moved, use the connection card menu to select its replacement. Deleting a connection removes its reference and view state. The database files stay in place.
 

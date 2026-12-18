@@ -10,7 +10,7 @@ type RecordEntry = {
     configRef: string;
     views: Record<string, ViewState>;
 };
-type Store = { connections: RecordEntry[]; directories: Record<string, string> };
+type Store = { remotes?: Record<string, string>; connections: RecordEntry[]; directories: Record<string, string> };
 export function profileKey(id: string) {
     return createHash('sha256').update(id).digest('hex');
 }
@@ -50,20 +50,28 @@ export class DesktopAppStore {
     resolve(id: string) {
         const data = this.read();
         const item = this.find(data, id);
+        const sealed = data.remotes?.[item.configRef];
+        if (sealed) return { connection: item.connection, sealed };
         const directory = data.directories[item.configRef];
         if (typeof directory !== 'string' || (!path.isAbsolute(directory) && !/^store:[a-f0-9]{64}$/.test(directory))) throw new Error('INVALID_DIRECTORY');
         return { connection: item.connection, directory };
     }
-    save(input: Omit<PluginConnection, 'id' | 'configVersion'>, directory: string, id?: string) {
+    save(input: Omit<PluginConnection, 'id' | 'configVersion'>, source: string | { sealed: string }, id?: string) {
         const data = this.read();
-        if (typeof directory !== 'string' || (!path.isAbsolute(directory) && !/^store:[a-f0-9]{64}$/.test(directory)) || directory.includes('\0'))
-            throw new Error('INVALID_DIRECTORY');
+        if (typeof source === 'string' && ((!path.isAbsolute(source) && !/^store:[a-f0-9]{64}$/.test(source)) || source.includes('\0'))) throw new Error('INVALID_DIRECTORY');
+        if (typeof source !== 'string' && (!source || typeof source.sealed !== 'string' || !source.sealed)) throw new Error('INVALID_DIRECTORY');
         const item = id ? this.find(data, id) : undefined;
         if (item && (item.connection.appId !== input.appId || item.connection.driverId !== input.driverId)) throw new Error('FORBIDDEN');
         const { appId, appName, driverId, name } = input;
         const connection = { appId, appName, driverId, name, id: item?.connection.id ?? 'app_' + randomUUID(), configVersion: (item?.connection.configVersion ?? 0) + 1 };
         const configRef = item?.configRef ?? randomUUID();
-        data.directories[configRef] = directory;
+        if (typeof source === 'string') {
+            data.directories[configRef] = source;
+            if (data.remotes) delete data.remotes[configRef];
+        } else {
+            (data.remotes ??= {})[configRef] = source.sealed;
+            delete data.directories[configRef];
+        }
         if (item) {
             item.connection = connection;
             item.views = {};
@@ -75,6 +83,7 @@ export class DesktopAppStore {
         const data = this.read();
         const item = this.find(data, id);
         delete data.directories[item.configRef];
+        if (data.remotes) delete data.remotes[item.configRef];
         data.connections = data.connections.filter(c => c !== item);
         this.write(data);
     }

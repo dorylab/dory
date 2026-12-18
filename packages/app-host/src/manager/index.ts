@@ -41,6 +41,7 @@ function checkIdentity(current: Manifest, next: Manifest) {
         current.id !== next.id ||
         current.publisher !== next.publisher ||
         current.type !== next.type ||
+        current.apiVersion !== next.apiVersion ||
         (current.type === 'datasource' && next.type === 'datasource' && current.driver.id !== next.driver.id)
     )
         throw new Error('INCOMPATIBLE');

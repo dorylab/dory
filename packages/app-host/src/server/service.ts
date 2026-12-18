@@ -193,12 +193,12 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
                 return null;
             }
         },
-        async test({ organizationId, appId, directory }) {
+        async test({ organizationId, appId, directory, remote }) {
             const target = manager.get(appId);
-            await drivers.test(target.root, target.manifest, directory, organizationId);
+            await drivers.test(target.root, target.manifest, directory ?? { remote }, organizationId);
             if (manager.get(appId) !== target) throw new Error('SESSION_CLOSED');
         },
-        async open({ userId, organizationId, connection, directory, fingerprint, sqlRead, page }) {
+        async open({ userId, organizationId, connection, directory, remote, fingerprint, sqlRead, page }) {
             const target = manager.get(connection.appId);
             const { root, manifest, icon } = target;
             if (manifest.type !== 'datasource' || manifest.driver.id !== connection.driverId) throw new Error('DRIVER_INCOMPATIBLE');
@@ -214,7 +214,7 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
             };
             sessions.set(sessionId, binding);
             try {
-                const features = await drivers.open(root, manifest, directory, sessionId, organizationId, sqlRead);
+                const features = await drivers.open(root, manifest, directory ?? { remote }, sessionId, organizationId, sqlRead);
                 if (sessions.get(sessionId) !== binding || manager.get(connection.appId) !== target) throw new Error('SESSION_CLOSED');
                 binding.session = {
                     sessionId,

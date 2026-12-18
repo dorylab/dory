@@ -5,8 +5,9 @@ Use one browser SDK for both kinds of app. The manifest describes what the app a
 | Manifest field     | Meaning                                                                   |
 | ------------------ | ------------------------------------------------------------------------- |
 | `schemaVersion: 2` | Format of the manifest document                                           |
-| `apiVersion: 1`    | Dory App API understood by the page and host                              |
+| `apiVersion: 1`    | Directory drivers and connection pages                              |
 | `type`             | `datasource` provides a driver, `connection` extends existing connections |
+| `apiVersion: 2`    | [Remote drivers](remote-datasources.md) and their workspace pages |
 | `version`          | Independent release number of the app, for example `0.3.2`                |
 | `minHostVersion`   | Optional minimum Dory release required by the app                         |
 
@@ -44,7 +45,7 @@ Call `ready()` before reading context or data. The install probe only acknowledg
 | `data`      | `scan` for data sources. Structured `query`, `aggregate` and `explainQuery` for connection apps |
 | `driver`    | `invoke` for a negotiated custom method of a data source                                        |
 | `backend`   | `invoke` for a single result and `stream` for progressive calls with cancellation               |
-| `workspace` | `openView` for a data source or `openSqlConsole` for a connection app                           |
+| `workspace` | `openView` and `saveResults` for data sources, or `openSqlConsole` for a connection app |
 | `views`     | `list`, `create`, `update`, `remove` for shared named views on a connection                     |
 | `storage`   | `get` and `set` for private JSON state, up to 64 KiB per document                               |
 
@@ -61,7 +62,47 @@ if (table) {
 }
 ```
 
+For an installed Desktop data source with `data.scan`, check `context.canSaveResults` before showing a save action. On a user click, hand the selected rows to Dory.
+
+```ts
+await dory.workspace.saveResults({
+    name: 'stories',
+    columns: ['title', 'score'],
+    rows: [{ title: 'Example', score: 42 }],
+});
+```
+
+The promise resolves when the dialog opens. Dory keeps the destination, paths, credentials and outcome private. The user can save a new CSV, JSON, SQLite or DuckDB file, or continue in the import wizard to create a table or append rows. File export requires export permission. Registering a new database connection is optional and requires connection creation permission. Existing destinations use import permissions. Unsupported hosts can omit the context flag.
+
+Send 1 to 10,000 rows with up to 512 unique columns and keep the whole request under 4 MiB. Values may be strings, finite numbers, booleans or null. Include all selected rows across pages.
+
 A scan defaults to 50 rows and stops at 200 rows or 4 MiB. Use `hasMore` and `nextOffset` because a page can end early. Request large values on demand. Save `table` when the selection changes. A link to a different table starts with only that table to avoid restoring another table's selection. To show the current table in a declared Explorer view, call `dory.workspace.openView({ view: 'dory.explorer', params: { table } })`.
+
+### Desktop collection sessions
+
+A data source with its own workspace can opt into isolated browser sessions on macOS Desktop. Ordinary drivers can omit `driver.browserSites`. Declare `data.scan` and negotiate both methods in the manifest and driver. The following fields belong inside `driver`.
+
+```json
+{
+    "capabilities": ["data.scan"],
+    "methods": ["browserSession", "collectWithBrowser"],
+    "browserSites": [
+        {
+            "id": "reports",
+            "home": "https://reports.example.test/",
+            "login": "https://reports.example.test/sign-in",
+            "resourceOrigins": ["https://assets.example.test"]
+        }
+    ]
+}
+```
+
+Declare up to 16 distinct site IDs. Use canonical HTTPS URLs without credentials, ports, queries or fragments. Only the home and login origins can be top-level destinations. Each site can add up to 16 exact HTTPS resource origins without paths or wildcards. Use an empty array when none are needed.
+
+1. Check `browserSession` with `{ action: 'status' }` before showing controls. Hide them when unavailable or unsupported. Web self-hosting provides no browser channel.
+2. Request `{ action: 'login', site: 'reports' }`. Dory asks for approval per workspace session and site before the first login, collection or clear. The user signs in and closes the separate window before collection.
+3. Invoke `collectWithBrowser` with `{ site: 'reports' }` and any driver-specific arguments. The host supplies `context.browser` with the site ID and a single-use local WebSocket endpoint as the third argument of the native driver's `invoke`. The workspace cannot select the destination or supply the channel. The driver navigates to the declared home using `Page.navigate` and reads the page using `Runtime.evaluate` in an isolated world. Keep extraction, site-specific sign-in checks and error handling inside the driver.
+4. Use `{ action: 'clear', site: 'reports' }` to clear site data. Storage is partitioned by user, organization, app, connection and site configuration. Closing the workspace revokes the grant and closes its windows. Persistent cookies can survive until cleared or expired.
 
 ## Query a configured connection
 

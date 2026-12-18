@@ -39,7 +39,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error?: Error }
 }
 
 /** Keep this mounted above the editable component tree. Each frame owns its SDK and cache. */
-export function DoryProvider({ children }: { children: ReactNode }) {
+export function DoryProvider({ children, apiVersion = 1 }: { children: ReactNode; apiVersion?: 1 | 2 }) {
     const text = useUiMessages();
     const [session, setSession] = useState<Session>();
     const [error, setError] = useState<Error>();
@@ -65,7 +65,7 @@ export function DoryProvider({ children }: { children: ReactNode }) {
             // StrictMode's first setup and cleanup must not consume the single-use frame handshake.
             await Promise.resolve();
             if (signal.aborted) return;
-            const dory = await createDoryApp({ signal });
+            const dory = await createDoryApp({ signal, apiVersion });
             if (signal.aborted) return dory.app.dispose();
             client = dory;
             await dory.app.ready({ signal });
@@ -84,7 +84,7 @@ export function DoryProvider({ children }: { children: ReactNode }) {
             cache.clear();
             client?.app.dispose();
         };
-    }, [cache]);
+    }, [cache, apiVersion]);
 
     if (error) return <ErrorState error={error} />;
     if (!session) return <Loading>{text.connecting}</Loading>;

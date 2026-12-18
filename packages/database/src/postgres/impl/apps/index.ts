@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { and, count, countDistinct, eq } from 'drizzle-orm';
+import { sql, and, count, countDistinct, eq } from 'drizzle-orm';
 import type { PostgresDBClient } from '@dory/shared';
 import type { ViewState, ConnectionAppView } from '@getdory/app-protocol';
 
 import { AppBackendRepository } from './backend';
-import { appConnections, appDirectories, appViewStates, organizations, connectionAppViews as views, connectionAppViewStates as states } from '../../schemas';
+import { appRemoteSources, appConnections, appDirectories, appViewStates, organizations, connectionAppViews as views, connectionAppViewStates as states } from '../../schemas';
 
 type Directory = typeof appDirectories.$inferSelect;
 type Connection = typeof appConnections.$inferSelect;
@@ -103,7 +103,17 @@ export class PostgresAppsRepository {
         return row;
     }
 
-    async assign({ handle, organizationId, label, appId, version }: Omit<Directory, 'grantId'>) {
+    async remoteCredential(organizationId: string, handle: string, appId: string, grantId: string) {
+        const [row] = await this.db
+            .select({ credential: appRemoteSources.credential })
+            .from(appRemoteSources)
+            .innerJoin(appDirectories, eq(appDirectories.handle, appRemoteSources.handle))
+            .where(and(eq(appDirectories.handle, handle), eq(appDirectories.appId, appId), eq(appDirectories.organizationId, organizationId), eq(appDirectories.grantId, grantId)));
+        return row?.credential;
+    }
+
+    async assign({ handle, organizationId, label, appId, version }: Omit<Directory, 'grantId'>, credential?: string) {
+        if (handle.startsWith('remote:') && !!organizationId !== !!credential) throw Error('INVALID_REQUEST');
         return this.db.transaction(async tx => {
             const [current] = await tx.select().from(appDirectories).where(eq(appDirectories.handle, handle)).for('update');
             if ((current?.version ?? 0) !== version) return null;
@@ -115,7 +125,17 @@ export class PostgresAppsRepository {
                 const [created] = await tx.insert(appDirectories).values(entry).onConflictDoNothing().returning();
                 if (!created) return null;
             }
-            if (!current || preserve) return [];
+            if (handle.startsWith('remote:')) {
+                if (current && current.appId !== appId) throw Error('FORBIDDEN');
+                if (credential) await tx.insert(appRemoteSources).values({ handle, credential }).onConflictDoUpdate({ target: appRemoteSources.handle, set: { credential } });
+                else await tx.delete(appRemoteSources).where(eq(appRemoteSources.handle, handle));
+                if (preserve)
+                    await tx
+                        .update(appConnections)
+                        .set({ configVersion: sql`${appConnections.configVersion}+1` })
+                        .where(and(eq(appConnections.handle, handle), eq(appConnections.grantId, current.grantId)));
+            }
+            if (!current || (preserve && !credential)) return [];
             return tx
                 .select({ connectionId: appConnections.id, organizationId: appConnections.organizationId })
                 .from(appConnections)

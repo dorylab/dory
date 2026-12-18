@@ -38,7 +38,7 @@ test('the parent and the protocol version are checked before accepting exactly o
     const app = await opening;
     assert.equal(getEventListeners(window, 'message').length, 0);
     assert.deepEqual(Object.keys(app).sort(), ['ai', 'app', 'backend', 'catalog', 'data', 'driver', 'storage', 'views', 'workspace']);
-    assert.deepEqual(Object.keys(app.workspace).sort(), ['openSqlConsole', 'openView']);
+    assert.deepEqual(Object.keys(app.workspace).sort(), ['openSqlConsole', 'openView', 'saveResults']);
     const scope = { purpose: 'embedding', modelId: 'model-id', revision: '1', table: 'products', version: 3, column: 'vector', text: 'apple' };
     const replies = [
         ['ai.openSettings', {}, undefined],
@@ -53,6 +53,7 @@ test('the parent and the protocol version are checked before accepting exactly o
         ['invoke', { method: 'distance', args: { id: 1 } }, [2]],
         ['openView', { view: 'dory.explorer' }, undefined],
         ['openView', { view: 'dory.sql-console', params: { table: 'products', version: 3 } }, undefined],
+        ['saveResults', { name: 'issues', columns: ['id'], rows: [{ id: 42 }] }, undefined],
         ['saveViewState', { state: { offset: 1 } }, undefined],
     ];
     const calls = Promise.all([
@@ -68,6 +69,7 @@ test('the parent and the protocol version are checked before accepting exactly o
         app.driver.invoke('distance', { id: 1 }),
         app.workspace.openView({ view: 'dory.explorer' }),
         app.workspace.openView({ view: 'dory.sql-console', params: { table: 'products', version: 3 } }),
+        app.workspace.saveResults({ name: 'issues', columns: ['id'], rows: [{ id: 42 }] }),
         app.storage.set({ offset: 1 }),
     ]);
     const ids = [];

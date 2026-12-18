@@ -36,6 +36,7 @@ export function compatible(entry: CatalogEntry, target: Target = 'desktop') {
         entry.platform === process.platform &&
         entry.arch === process.arch &&
         supportsHostVersion(entry.minHostVersion) &&
+        (entry.apiVersion !== 2 || (entry.type === 'datasource' && !entry.backend)) &&
         supportsApiVersion(entry.apiVersion) &&
         supportsBackend(entry.backend)
     );

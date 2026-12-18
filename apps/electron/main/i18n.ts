@@ -1,6 +1,10 @@
 import { getStoredLocale, type MainLocale } from './locale.js';
 
 type MessageKey =
+    | 'browser.question'
+    | 'browser.detail'
+    | 'browser.cancel'
+    | 'browser.allow'
     | 'menu.checkForUpdates'
     | 'menu.updateChannel'
     | 'menu.updateChannelStable'
@@ -44,6 +48,10 @@ type MessageKey =
 
 const MESSAGES: Record<MainLocale, Record<MessageKey, string>> = {
     'zh-CN': {
+        'browser.question': '允许 {appId} 在本次会话中使用独立浏览器吗？',
+        'browser.detail': '驱动可以读取登录后的内容并代你操作。站点数据会保留至手动清除。允许访问以下来源',
+        'browser.cancel': '取消',
+        'browser.allow': '允许本次会话',
         'menu.checkForUpdates': '检查更新',
         'menu.updateChannel': '更新通道',
         'menu.updateChannelStable': '正式版',
@@ -86,6 +94,10 @@ const MESSAGES: Record<MainLocale, Record<MessageKey, string>> = {
         'updater.updateInProgress': '正在检查或下载更新，请稍后再试。',
     },
     'ja-JP': {
+        'browser.question': 'このセッションで {appId} に専用ブラウザーの使用を許可しますか？',
+        'browser.detail': 'ドライバーはログイン後の内容を読み取り、代理で操作できます。サイトデータは消去するまで保存されます。許可する接続先',
+        'browser.cancel': 'キャンセル',
+        'browser.allow': 'このセッションで許可',
         'menu.checkForUpdates': 'アップデートを確認',
         'menu.updateChannel': '更新チャンネル',
         'menu.updateChannelStable': '安定版',
@@ -128,6 +140,10 @@ const MESSAGES: Record<MainLocale, Record<MessageKey, string>> = {
         'updater.updateInProgress': '更新の確認またはダウンロードが進行中です。後でもう一度お試しください。',
     },
     'es-ES': {
+        'browser.question': '¿Permitir que {appId} use un navegador aislado durante esta sesión?',
+        'browser.detail': 'El controlador puede leer contenido privado y actuar en tu nombre. Los datos del sitio se conservan hasta que los borres. Orígenes permitidos',
+        'browser.cancel': 'Cancelar',
+        'browser.allow': 'Permitir durante esta sesión',
         'menu.checkForUpdates': 'Buscar actualizaciones',
         'menu.updateChannel': 'Canal de actualizaciones',
         'menu.updateChannelStable': 'Estable',
@@ -170,6 +186,10 @@ const MESSAGES: Record<MainLocale, Record<MessageKey, string>> = {
         'updater.updateInProgress': 'Ya hay una comprobación o descarga en curso. Inténtalo más tarde.',
     },
     'en-US': {
+        'browser.question': 'Allow {appId} to use an isolated browser for this session?',
+        'browser.detail': 'The driver can read signed-in content and act on your behalf. Site data persists until cleared. Allowed origins',
+        'browser.cancel': 'Cancel',
+        'browser.allow': 'Allow for this session',
         'menu.checkForUpdates': 'Check for Updates',
         'menu.updateChannel': 'Update Channel',
         'menu.updateChannelStable': 'Stable',

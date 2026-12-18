@@ -14311,6 +14311,7 @@ __metadata:
     "@electron/notarize": "npm:^3.1.1"
     "@getdory/app-protocol": "npm:1.0.0"
     "@types/node": "npm:^25.5.2"
+    "@types/ws": "npm:8.5.10"
     dotenv: "npm:^17.4.1"
     electron: "npm:42.11.16"
     electron-builder: "npm:^26.16.1"
@@ -14319,6 +14320,7 @@ __metadata:
     electron-updater: "npm:^6.8.3"
     esbuild: "npm:0.28.1"
     typescript: "npm:^6.0.2"
+    ws: "npm:8.23.1"
   languageName: unknown
   linkType: soft
 
