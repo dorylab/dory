@@ -123,10 +123,10 @@ export function registerApps(host: Host) {
     const trust = JSON.parse(readFileSync(fileURLToPath(new URL('./trust.json', import.meta.url)), 'utf8')) as Trust;
     const resources = new AppResources();
     resources.register();
-    const development = new DevelopmentHost(resources, event => host.window()?.webContents.send('apps:dev-event', event));
+    const browser = new CollectionBrowser((identity, site, signal) => confirmAccess(host.window(), identity, site, signal));
+    const development = new DevelopmentHost(resources, event => host.window()?.webContents.send('apps:dev-event', event), browser);
     const managers = new Map<string, Promise<AppManager>>();
     const sessions = new Map<string, Binding>();
-    const browser = new CollectionBrowser((identity, site, signal) => confirmAccess(host.window(), identity, site, signal));
     const selections = new Map<string, Selection>();
     let activeKey = '';
     let generation = 0;
@@ -687,7 +687,10 @@ export function registerApps(host: Host) {
         ensure(user.read);
         const current = generation;
         const check = () => ensure(current === generation && activeKey === contextKey(user), 'SESSION_CLOSED');
-        return development.api(extensionForwarder(event, user, check), check, user.edit, event, user.sqlRead, serviceProxy(event, user, host, check), user.sqlWrite);
+        return development.api(extensionForwarder(event, user, check), check, user.edit, event, user.sqlRead, serviceProxy(event, user, host, check), user.sqlWrite, {
+            userId: user.userId,
+            organizationId: user.organizationId,
+        });
     }
     type DevMethod = Exclude<keyof DesktopDevBridge, 'onEvent'>;
     async function invoke(event: IpcMainInvokeEvent, dev: boolean, method: Method | DevMethod, args: unknown[]) {

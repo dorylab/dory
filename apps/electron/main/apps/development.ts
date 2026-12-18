@@ -25,6 +25,7 @@ import {
 import { checkSize } from '@dory/app-host/runtime/wire';
 import { snapshotFeatures, querySnapshotSql, remoteSqlRequest } from '@dory/app-host/runtime';
 import { connectDevelopment, type DevelopmentBuild, type DevelopmentChannel } from './development-wire.js';
+import type { CollectionBrowser } from './collection-browser.js';
 import type { AppResources } from './protocol.js';
 
 export type Grant = { id: string; reader: boolean; config?: AppViewConfig };
@@ -78,6 +79,7 @@ export class DevelopmentHost {
     constructor(
         private readonly resources: Pick<AppResources, 'mountDevelopment'>,
         private readonly emit: (event: DevEvent) => void,
+        private readonly browser?: Pick<CollectionBrowser, 'run' | 'revoke'>,
     ) {}
 
     attach(id: string) {
@@ -158,6 +160,7 @@ export class DevelopmentHost {
         const page = this.pages.get(id);
         if (!page) return;
         this.pages.delete(id);
+        this.browser?.revoke(id);
         for (const call of page.running.values()) call.abort();
         for (const call of page.backendCalls.values()) call.abort();
         page.release();
@@ -196,6 +199,7 @@ export class DevelopmentHost {
         sqlRead = false,
         proxy?: ReturnType<typeof serviceProxy>,
         sqlWrite = false,
+        owner?: { userId: string; organizationId: string },
     ): Omit<DesktopDevBridge, 'onEvent'> {
         const get = (id: string, status: DevProject['status'] = 'ready') => {
             check();
@@ -332,15 +336,40 @@ export class DevelopmentHost {
                 const controller = new AbortController();
                 page.running.set(requestId, controller);
                 try {
-                    const result =
-                        call.method === 'invoke' && call.params.method === 'querySnapshotSql'
-                            ? await querySnapshotSql(
-                                  page.session,
-                                  call.params.args,
-                                  (args, signal) => page.project.channel.request(sessionId, 'invoke', { method: 'snapshotSqlPage', args }, signal),
-                                  controller.signal,
-                              )
-                            : await page.project.channel.request(sessionId, call.method, call.method === 'executeSql' ? remoteSqlRequest(page.session, call.params) : call.params, controller.signal);
+                    const { manifest, methods, capabilities } = page.session;
+                    const channel = page.project.channel;
+                    let result: unknown;
+                    if (call.method === 'invoke' && call.params.method === 'querySnapshotSql') {
+                        result = await querySnapshotSql(
+                            page.session,
+                            call.params.args,
+                            (args, signal) => channel.request(sessionId, 'invoke', { method: 'snapshotSqlPage', args }, signal),
+                            controller.signal,
+                        );
+                    } else if (
+                        this.browser &&
+                        owner &&
+                        manifest.type === 'datasource' &&
+                        manifest.driver.browserSites &&
+                        call.method === 'invoke' &&
+                        (call.params.method === 'collectWithBrowser' || call.params.method === 'browserSession')
+                    ) {
+                        requireAccess(methods.includes('browserSession') && methods.includes('collectWithBrowser') && capabilities.includes('data.scan'));
+                        requireAccess(manifest.workspace.views.some(view => 'path' in view && view.id === page.page));
+                        // Keep debug login state in memory and separate from installed connections.
+                        const identity = { ...owner, appId: manifest.id, connectionId: page.project.grant, development: true };
+                        result = await this.browser.run(identity, sessionId, manifest.driver.browserSites, call.params.method, call.params.args, controller.signal, context => {
+                            active(sessionId, 'datasource');
+                            return channel.request(sessionId, 'invoke', call.params, controller.signal, context);
+                        });
+                    } else {
+                        result = await channel.request(
+                            sessionId,
+                            call.method,
+                            call.method === 'executeSql' ? remoteSqlRequest(page.session, call.params) : call.params,
+                            controller.signal,
+                        );
+                    }
                     checkSize(result);
                     active(sessionId);
                     return result;

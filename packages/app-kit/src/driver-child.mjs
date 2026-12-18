@@ -36,7 +36,7 @@ async function shutdown() {
     grant = undefined;
     await previous?.close();
 }
-async function execute({ requestId, driver, method, params, protocolVersion }) {
+async function execute({ requestId, sessionId, driver, method, params, protocolVersion, development, context }) {
     if (protocolVersion !== DRIVER_PROTOCOL_VERSION) throw Error('DRIVER_INCOMPATIBLE');
     if (method === 'cancel') return active.get(params.requestId)?.abort();
     if (method === 'close') return shutdown();
@@ -62,6 +62,14 @@ async function execute({ requestId, driver, method, params, protocolVersion }) {
             await api.test(config, signal);
             signal.throwIfAborted();
             if (method === 'test') return;
+            if (config.directory && development) {
+                config.development = {
+                    ...development,
+                    setMode(mode) {
+                        if (process.connected) process.send({ protocolVersion, sessionId, mode });
+                    },
+                };
+            }
             const next = await api.open(config, signal);
             try {
                 const actual = featureSet.parse(await next.capabilities());
@@ -83,7 +91,7 @@ async function execute({ requestId, driver, method, params, protocolVersion }) {
             return remoteSqlResult.parse(await connection.executeSql({ ...query, readOnly }, signal));
         }
         const call = authorizeCall(grant, { method, params });
-        const result = await connection[call.method](call.params, signal);
+        const result = call.method === 'invoke' ? await connection.invoke(call.params, signal, context) : await connection[call.method](call.params, signal);
         signal.throwIfAborted();
         return result;
     } finally {

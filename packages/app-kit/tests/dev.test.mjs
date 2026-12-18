@@ -222,3 +222,39 @@ test(
         assert.deepEqual(await stopped, [0, null]);
     },
 );
+
+test('only paired development drivers receive mode and host context across views', async t => {
+    const { root, directory } = await scratch(t);
+    const development = { sampleDirectory: directory, mode: 'sample' };
+    await writeFile(
+        join(root, 'driver/src/index.ts'),
+        `
+        const features = { capabilities: ['catalog.list'], methods: ['wait'] };
+        export const hello = () => ({ protocolVersion: 1, ...features });
+        export const test = () => {};
+        export const open = ({development}) => ({
+            capabilities: () => features,
+            invoke({args}, signal, context) {
+                if (args.mode) development?.setMode(args.mode);
+                return [development?.mode ?? null, context?.browser.site ?? null];
+            },
+            close() {},
+        });
+    `,
+    );
+    async function check(state, args, context) {
+        const worker = launchDriver(root, driver, directory, undefined, undefined, state);
+        try {
+            await worker.request('open', { development });
+            return await worker.request('invoke', { method: 'wait', args }, randomUUID(), context);
+        } finally {
+            worker.close();
+        }
+    }
+    const context = { browser: { site: 'test', endpoint: 'fixture' } };
+    assert.deepEqual(await check(undefined, { context }, context), [null, null]);
+    assert.deepEqual(await check(development, { mode: 'live' }, context), ['sample', 'test']);
+    assert.deepEqual(await check(development, { context }), ['live', null]);
+    await check(development, { mode: 'invalid' });
+    assert.equal(development.mode, 'live');
+});

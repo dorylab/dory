@@ -8,12 +8,12 @@ import { MAX_MESSAGE, type BrowserSite, type DriverInvocationContext } from '@ge
 
 import { createMainI18n } from '../i18n.js';
 
-type Identity = { userId: string; organizationId: string; appId: string; connectionId: string };
+type Identity = { development?: boolean; userId: string; organizationId: string; appId: string; connectionId: string };
 
 export function browserPartition(identity: Identity, site: BrowserSite) {
     const { userId, organizationId, appId, connectionId } = identity;
     return (
-        'persist:dory-collection-' +
+        (identity.development ? 'dory-dev-collection-' : 'persist:dory-collection-') +
         createHash('sha256')
             .update(JSON.stringify([userId, organizationId, appId, connectionId, site.id, site.home, site.login, site.resourceOrigins]))
             .digest('hex')

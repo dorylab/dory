@@ -68,6 +68,16 @@ export function remotePassword(draft: RemoteDraft, previous?: RemoteLocation, re
     if (!previous || !read || location.endpoint !== previous.endpoint || location.username !== previous.username) throw Error('CREDENTIALS_UNAVAILABLE');
     return { ...location, password: read() };
 }
-export type DriverConfig = { directory: string; storage?: z.infer<typeof objectStorage>; remote?: RemoteCredentials };
+export type DriverConfig = {
+    directory: string;
+    storage?: z.infer<typeof objectStorage>;
+    remote?: RemoteCredentials;
+    /** Only available in a paired Desktop development session. Never supplied by the workspace. */
+    development?: {
+        sampleDirectory: string;
+        mode: 'sample' | 'live';
+        setMode: (mode: 'sample' | 'live') => void;
+    };
+};
 export type StorageChoice = { handle: string; label: string; location: ObjectLocation; appId: string };
 export const isStorageReference = (value: string) => /^store:[a-f0-9]{64}$/.test(value);
