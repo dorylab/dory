@@ -1,48 +1,50 @@
-import { BrowserWindow, session, type Session } from 'electron';
+import { BrowserWindow, dialog, session, type Session } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
-import { MAX_MESSAGE, type DriverInvocationContext } from '@getdory/app-protocol';
+import { MAX_MESSAGE, type BrowserSite, type DriverInvocationContext } from '@getdory/app-protocol';
 
-// The host chooses destinations. No URL, profile, script or debugging address
-// from the workspace frame is accepted as a browser configuration.
-const sites = {
-    bilibili: {
-        home: 'https://www.bilibili.com/',
-        login: 'https://passport.bilibili.com/login',
-        domains: ['bilibili.com', 'hdslb.com', 'biliimg.com', 'bilivideo.com', 'geetest.com', 'geevisit.com'],
-    },
-    zhihu: {
-        home: 'https://www.zhihu.com/',
-        login: 'https://www.zhihu.com/signin',
-        domains: ['zhihu.com', 'zhimg.com', 'geetest.com', 'geevisit.com'],
-    },
-};
-type Site = keyof typeof sites;
+import { createMainI18n } from '../i18n.js';
+
 type Identity = { userId: string; organizationId: string; appId: string; connectionId: string };
 
-export function browserPartition(identity: Identity, site: Site) {
+export function browserPartition(identity: Identity, site: BrowserSite) {
     const { userId, organizationId, appId, connectionId } = identity;
     return (
         'persist:dory-collection-' +
         createHash('sha256')
-            .update(JSON.stringify([userId, organizationId, appId, connectionId, site]))
+            .update(JSON.stringify([userId, organizationId, appId, connectionId, site.id, site.home, site.login, site.resourceOrigins]))
             .digest('hex')
     );
 }
 
-export function allowedRequest(site: Site, raw: string, main: boolean) {
+export function allowedRequest(site: BrowserSite, raw: string, main: boolean) {
     const url = URL.parse(raw);
     if (!url || url.protocol !== 'https:' || url.port || url.username || url.password) return false;
-    const policy = sites[site];
-    if (main) return url.origin === new URL(policy.home).origin || url.origin === new URL(policy.login).origin;
-    return policy.domains.some(domain => url.hostname === domain || url.hostname.endsWith('.' + domain));
+    if (url.origin === new URL(site.home).origin || url.origin === new URL(site.login).origin) return true;
+    return !main && site.resourceOrigins.includes(url.origin);
+}
+
+export async function confirmAccess(parent: BrowserWindow | null, identity: Identity, site: BrowserSite, signal: AbortSignal) {
+    if (!parent || parent.isDestroyed()) return false;
+    const { t } = createMainI18n();
+    const origins = new Set([new URL(site.home).origin, new URL(site.login).origin, ...site.resourceOrigins]);
+    const result = await dialog.showMessageBox(parent, {
+        signal,
+        type: 'question',
+        message: t('browser.question', { appId: identity.appId }),
+        detail: [t('browser.detail'), ...origins].join('\n'),
+        buttons: [t('browser.cancel'), t('browser.allow')],
+        defaultId: 0,
+        cancelId: 0,
+    });
+    return result.response === 1;
 }
 
 const configured = new WeakSet<Session>();
-function isolatedSession(key: string, site: Site) {
+function isolatedSession(key: string, site: BrowserSite) {
     const profile = session.fromPartition(key);
     if (!configured.has(profile)) {
         profile.setPermissionRequestHandler((_web, _permission, done) => done(false));
@@ -57,13 +59,13 @@ function isolatedSession(key: string, site: Site) {
     return profile;
 }
 
-function createPage(profile: Session, site: Site, interactive: boolean) {
+function createPage(profile: Session, site: BrowserSite, interactive: boolean) {
     const win = new BrowserWindow({
         width: 1080,
         height: 780,
         show: interactive,
         autoHideMenuBar: true,
-        title: new URL(sites[site].login).hostname,
+        title: new URL(site.login).hostname,
         webPreferences: {
             session: profile,
             sandbox: true,
@@ -85,9 +87,8 @@ function createPage(profile: Session, site: Site, interactive: boolean) {
     return win;
 }
 
-// OpenCLI speaks CDP over WebSocket. Serve just the page operations needed by
-// the adapters on a single-use private Unix socket, never a Chromium debug port.
-async function withPage(profile: Session, site: Site, signal: AbortSignal, invoke: (context: DriverInvocationContext) => Promise<unknown>) {
+// Expose a limited page channel to one native driver invocation over a private Unix socket.
+async function withPage(profile: Session, site: BrowserSite, signal: AbortSignal, invoke: (context: DriverInvocationContext) => Promise<unknown>) {
     const directory = await mkdtemp('/tmp/dory-page-');
     const file = directory + '/channel';
     const path = '/' + randomUUID();
@@ -106,21 +107,14 @@ async function withPage(profile: Session, site: Site, signal: AbortSignal, invok
         signal.throwIfAborted();
         win = createPage(profile, site, false);
         const contents = win.webContents;
-        const home = sites[site].home;
-        const contentsId = contents.id;
+        const home = site.home;
+        const origin = new URL(home).origin;
+        const login = new URL(site.login);
         const guard = () => {
             const url = URL.parse(contents.getURL());
-            if (url && (url.origin === 'https://passport.bilibili.com' || /^\/(signin|login|account\/unhuman)/.test(url.pathname))) loginRequired = true;
-            if (loginRequired || !url || url.origin !== new URL(home).origin) throw Error('Access denied');
+            if (url && url.origin === login.origin && (login.origin !== origin || url.pathname === login.pathname)) loginRequired = true;
+            if (loginRequired || !url || url.origin !== origin) throw Error('Access denied');
         };
-        profile.webRequest.onCompleted(details => {
-            if (
-                details.webContentsId === contentsId &&
-                [401, 403, 412].includes(details.statusCode) &&
-                /\/(api\/v3\/feed|x\/web-interface\/(wbi\/search|popular))/.test(new URL(details.url).pathname)
-            )
-                loginRequired = true;
-        });
         server.on('upgrade', (req, socket, head) => {
             if (connected || req.url !== path || req.headers.origin || signal.aborted) return socket.destroy();
             connected = true;
@@ -160,9 +154,6 @@ async function withPage(profile: Session, site: Site, signal: AbortSignal, invok
                                 guard();
                                 if (typeof params?.expression !== 'string') throw Error('Invalid expression');
                                 const value = await contents.executeJavaScriptInIsolatedWorld(1001, [{ code: params.expression }]);
-                                // Bilibili can report a sign-in challenge in a successful HTTP response.
-                                // /nav can still supply signing keys for anonymous searches.
-                                if (site === 'bilibili' && value && [-101, -111, -403].includes(value.code) && !value.data?.wbi_img) loginRequired = true;
                                 guard();
                                 send({ id, result: { result: { value } } });
                                 break;
@@ -182,11 +173,10 @@ async function withPage(profile: Session, site: Site, signal: AbortSignal, invok
         await once(server, 'listening');
         signal.throwIfAborted();
         signal.addEventListener('abort', close, { once: true });
-        const reply = await invoke({ browser: { site, endpoint: 'ws+unix://' + file + ':' + path } });
+        const reply = await invoke({ browser: { site: site.id, endpoint: 'ws+unix://' + file + ':' + path } });
         signal.throwIfAborted();
         return loginRequired ? { ok: false, error: 'login' } : reply;
     } finally {
-        profile.webRequest.onCompleted(null);
         signal.removeEventListener('abort', close);
         close();
         sockets.close();
@@ -197,19 +187,35 @@ async function withPage(profile: Session, site: Site, signal: AbortSignal, invok
 export class CollectionBrowser {
     private readonly logins = new Map<string, { sid: string; win: BrowserWindow }>();
     private readonly pending = new Set<string>();
+    private readonly grants = new Map<string, Set<string>>();
+
+    constructor(private readonly confirm: (identity: Identity, site: BrowserSite, signal: AbortSignal) => Promise<boolean>) {}
 
     revoke(sid: string) {
+        this.grants.delete(sid);
         for (const item of this.logins.values()) if (item.sid === sid) item.win.destroy();
     }
 
-    async run(identity: Identity, sid: string, method: string, args: Record<string, unknown>, signal: AbortSignal, invoke: (context: DriverInvocationContext) => Promise<unknown>) {
+    async run(
+        identity: Identity,
+        sid: string,
+        sites: BrowserSite[],
+        method: string,
+        args: Record<string, unknown>,
+        signal: AbortSignal,
+        invoke: (context: DriverInvocationContext) => Promise<unknown>,
+    ) {
         signal.throwIfAborted();
         if (method !== 'browserSession' && method !== 'collectWithBrowser') throw Error('INVALID_REQUEST');
         const action = method === 'browserSession' ? args.action : 'collect';
-        if (method === 'browserSession' && !['status', 'login', 'clear'].includes(String(action))) throw Error('INVALID_REQUEST');
+        if (
+            method === 'browserSession' &&
+            (typeof action !== 'string' || !['status', 'login', 'clear'].includes(action) || Object.keys(args).some(key => key !== 'action' && key !== 'site'))
+        )
+            throw Error('INVALID_REQUEST');
         if (action === 'status') return { ok: true, data: { available: process.platform === 'darwin' } };
-        const site = args.site;
-        if (process.platform !== 'darwin' || (site !== 'zhihu' && site !== 'bilibili')) throw Error('FORBIDDEN');
+        const site = sites.find(candidate => candidate.id === args.site);
+        if (process.platform !== 'darwin' || !site) throw Error('FORBIDDEN');
         const key = browserPartition(identity, site);
         const existing = this.logins.get(key);
         if (existing) {
@@ -219,6 +225,13 @@ export class CollectionBrowser {
         if (this.pending.has(key)) return { ok: false, error: 'busy' };
         this.pending.add(key);
         try {
+            if (!this.grants.get(sid)?.has(key)) {
+                if (!(await this.confirm(identity, site, signal))) throw Error('FORBIDDEN');
+                signal.throwIfAborted();
+                const granted = this.grants.get(sid) ?? new Set<string>();
+                granted.add(key);
+                this.grants.set(sid, granted);
+            }
             const profile = isolatedSession(key, site);
             if (action === 'clear') {
                 await profile.clearData();
@@ -233,7 +246,7 @@ export class CollectionBrowser {
                 });
                 const loading = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
                 try {
-                    await Promise.race([once(win.webContents, 'dom-ready', { signal: loading }), win.loadURL(sites[site].login)]);
+                    await Promise.race([once(win.webContents, 'dom-ready', { signal: loading }), win.loadURL(site.login)]);
                     return { ok: true, data: null };
                 } catch {
                     if (!win.isDestroyed()) win.destroy();

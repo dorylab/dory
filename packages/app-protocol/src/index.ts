@@ -105,12 +105,43 @@ const remoteFields = z
     .min(1)
     .max(32)
     .refine(fs => unique(fs.map(f => f.key)) && fs.every((f, i) => !f.when || fs.slice(0, i).some(prev => prev.key === f.when?.key && prev.options?.includes(f.when.value))));
-const driver = featureSet.extend({
-    id: key,
-    name: title,
-    entry: z.literal('driver/index.cjs'),
-    fields: z.union([z.tuple([z.strictObject({ key: z.literal('directory'), kind: z.literal('directory'), required: z.literal(true) })]), remoteFields]),
-});
+// A workspace can select a declared site by ID, never supply a destination.
+const browserOrigin = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const validOrigin = (value: string) => browserOrigin.test(value) && !value.endsWith('.localhost') && !value.endsWith('.local');
+const browserPage = z
+    .string()
+    .max(1024)
+    .refine(value => {
+        const url = URL.parse(value);
+        return !!url && validOrigin(url.origin) && value === url.origin + url.pathname && !url.pathname.startsWith('//');
+    });
+const browserSite = z
+    .strictObject({
+        id: key,
+        home: browserPage,
+        login: browserPage,
+        resourceOrigins: z.array(z.string().max(260).refine(validOrigin)).max(16).refine(unique),
+    })
+    .refine(site => site.home !== site.login);
+export type BrowserSite = z.infer<typeof browserSite>;
+
+const driver = featureSet
+    .extend({
+        browserSites: z
+            .array(browserSite)
+            .min(1)
+            .max(16)
+            .refine(sites => unique(sites.map(site => site.id)))
+            .optional(),
+        id: key,
+        name: title,
+        entry: z.literal('driver/index.cjs'),
+        fields: z.union([z.tuple([z.strictObject({ key: z.literal('directory'), kind: z.literal('directory'), required: z.literal(true) })]), remoteFields]),
+    })
+    .refine(
+        driver => !driver.browserSites || (driver.capabilities.includes('data.scan') && driver.methods.includes('browserSession') && driver.methods.includes('collectWithBrowser')),
+        'Browser sessions require data.scan and both browser methods',
+    );
 const common = {
     id: appId,
     name: title,

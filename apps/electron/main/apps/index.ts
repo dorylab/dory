@@ -34,7 +34,7 @@ import type { Trust } from './manager/catalog.js';
 import { DriverRuntime } from './runtime/index.js';
 import { lanceInput, readLance, studioId } from '@dory/app-host/lance-agent';
 import { errorCode } from '@dory/app-host/runtime/wire';
-import { CollectionBrowser } from './collection-browser.js';
+import { CollectionBrowser, confirmAccess } from './collection-browser.js';
 import { DevelopmentHost, type Grant } from './development.js';
 import { AppResources } from './protocol.js';
 
@@ -120,7 +120,7 @@ export function registerApps(host: Host) {
     const development = new DevelopmentHost(resources, event => host.window()?.webContents.send('apps:dev-event', event));
     const managers = new Map<string, Promise<AppManager>>();
     const sessions = new Map<string, Binding>();
-    const browser = new CollectionBrowser();
+    const browser = new CollectionBrowser((identity, site, signal) => confirmAccess(host.window(), identity, site, signal));
     const selections = new Map<string, Selection>();
     let activeKey = '';
     let generation = 0;
@@ -548,14 +548,16 @@ export function registerApps(host: Host) {
             call: async (id, request, call) => {
                 const current = active(id);
                 if (
-                    current.manifest.id === 'local.opencli-studio' &&
-                    current.connection.driverId === 'local-opencli-studio' &&
+                    current.manifest.type === 'datasource' &&
+                    current.manifest.driver.browserSites &&
                     call.method === 'invoke' &&
                     (call.params.method === 'collectWithBrowser' || call.params.method === 'browserSession')
                 ) {
                     const binding = sessions.get(id)!;
                     const authorized = authorizeCall(current, call);
                     if (
+                        !current.methods.includes('browserSession') ||
+                        !current.methods.includes('collectWithBrowser') ||
                         authorized.method !== 'invoke' ||
                         !current.capabilities.includes('data.scan') ||
                         !current.manifest.workspace.views.some(view => 'path' in view && view.id === binding.page) ||
@@ -567,7 +569,7 @@ export function registerApps(host: Host) {
                     binding.controllers.set(request, control);
                     try {
                         const identity = { userId: user.userId, organizationId: user.organizationId, appId: current.manifest.id, connectionId: current.connection.id };
-                        const result = await browser.run(identity, id, authorized.params.method, authorized.params.args, control.signal, context => {
+                        const result = await browser.run(identity, id, current.manifest.driver.browserSites, authorized.params.method, authorized.params.args, control.signal, context => {
                             check();
                             active(id);
                             return drivers.call(id, request, authorized, context);
