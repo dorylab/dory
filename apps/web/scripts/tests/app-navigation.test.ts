@@ -189,3 +189,10 @@ test('App Center and SDK navigation use the same connection app route', () => {
     assert.equal(viewTarget('some org', current, 'events').url, path);
     for (const view of ['notes', 'dory.explorer', 'dory.sql-console']) assert.throws(() => viewTarget('some org', current, view), /FORBIDDEN/);
 });
+
+test('remote Explorer links preserve separate database and table names', () => {
+    const target = viewTarget('team', session, 'dory.explorer', 'order.history', undefined, undefined, 'sales.a & b');
+    const url = new URL(target.url, 'https://dory.test');
+    assert.equal(url.searchParams.get('database'), 'sales.a & b');
+    assert.equal(url.searchParams.get('table'), 'order.history');
+});

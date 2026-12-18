@@ -4,7 +4,7 @@
 
 **Install a private app** · [English](local-install/en.md) · [简体中文](local-install/zh.md) · [日本語](local-install/ja.md) · [Español](local-install/es.md)
 
-[Configure LanceDB Studio, S3 and MinIO](object-storage.md) · [Use Dory retrieval models](retrieval-ai.md)
+[Connect remote SQL data sources](remote-sql.md) · [Configure LanceDB Studio, S3 and MinIO](object-storage.md) · [Use Dory retrieval models](retrieval-ai.md)
 
 ## Maintaining public developer guides
 
@@ -110,7 +110,7 @@ Use `--primary` for the user's chosen color. Dory reserves `--accent` for neutra
 
 ## Publish a reviewed catalog
 
-Desktop and Docker builds consume the public Ed25519 SPKI PEM in `DORY_APP_CATALOG_PUBLIC_KEY` and the HTTPS URL in `DORY_APP_CATALOG_URL`. Configure these as GitHub Actions variables in the appropriate distribution environment. The URL defaults to `https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v2.json`. Without a key, the build disables catalog installation. Desktop key changes require a new host build. Web operators can override the server trust configuration at launch. Keep private keys outside Dory.
+Desktop and Docker builds consume the public Ed25519 SPKI PEM in `DORY_APP_CATALOG_PUBLIC_KEY` and the HTTPS URL in `DORY_APP_CATALOG_URL`. Configure these as GitHub Actions variables in the appropriate distribution environment. The URL defaults to `https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v3.json`. If the public v3 index has not been published, Dory loads the signed v2 index. Without a key, the build disables catalog installation. Desktop key changes require a new host build. Web operators can override the server trust configuration at launch. Keep private keys outside Dory.
 
 The [public release](https://github.com/dorylab/dory-apps/releases/latest) carries two independently signed channels. Both use schema 2. Current hosts use `catalog-v2.json` and `catalog-media-v2.json` with their respective `.sig` files. Dory 0.40.0 reads `catalog.json` and `catalog-media.json` and rejects newer permissions. By default, preserve both legacy files and their signatures byte for byte.
 

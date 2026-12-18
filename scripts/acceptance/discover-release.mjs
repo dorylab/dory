@@ -6,8 +6,8 @@ import path from 'node:path';
 import { catalogSchema } from '@getdory/app-protocol';
 import { extractArchive, verifyManifest } from '@dory/app-host/manager/archive';
 import { archive } from '../../packages/app-kit/src/archive.mjs';
-export const candidate = async (project, expected, folder, arch, platform) => {
-    const raw = catalogSchema.parse(JSON.parse(await readFile(path.join(folder, 'catalog-entry.json'), 'utf8')));
+export const candidate = async (project, expected, folder, arch, platform, catalog = 'catalog-entry.json') => {
+    const raw = catalogSchema.parse(JSON.parse(await readFile(path.join(folder, catalog), 'utf8')));
     const entry = raw.apps.find(row => row.id === expected && row.platform === platform && row.arch === arch);
     assert.ok(entry, 'Missing release candidate ' + expected + ' for ' + platform + '-' + arch);
     const file = path.join(folder, path.basename(new URL(entry.url).pathname));
@@ -17,7 +17,10 @@ export const candidate = async (project, expected, folder, arch, platform) => {
             .digest('hex'),
         entry.sha256,
     );
-    const screenshot = path.join(project, 'assets', expected === 'dory.lancedb-studio' ? 'studio-gallery.png' : 'discover-logs.png');
+    const screenshot =
+        expected === 'dory.databend-studio'
+            ? path.join(project, 'docs/gallery/databases.png')
+            : path.join(project, 'assets', expected === 'dory.lancedb-studio' ? 'studio-gallery.png' : 'discover-logs.png');
     return { project, file, screenshot, entry: { ...entry, screenshot: 'https://example.invalid/' + path.basename(screenshot) } };
 };
 // Create a disposable patch release from verified candidate bytes. Never modify

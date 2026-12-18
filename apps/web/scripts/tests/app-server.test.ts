@@ -11,7 +11,7 @@ import { drizzle as drizzlePg } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
 import type { AppHost, ServerSession } from '@dory/app-host/client';
-import { manifestSchema, type AppSnapshot, type DirectoryOverview, type PluginConnection } from '@getdory/app-protocol';
+import { grantedDriverFeatures, manifestSchema, type AppSession, type AppSnapshot, type DirectoryOverview, type PluginConnection } from '@getdory/app-protocol';
 import { PostgresAppsRepository } from '@dory/database/postgres/impl/apps';
 import { PostgresOrganizationsRepository } from '@dory/database/postgres/impl/organization';
 import type { PostgresDBClient } from '@dory/shared';
@@ -289,12 +289,12 @@ test('server connections follow source permissions, isolate view state and revok
         assert.equal(session, null);
         assert.deepEqual(await db.list('a'), []);
         assert.equal(manifest.type, 'datasource');
-        const remoteManifest = manifestSchema.parse({
+        const managedManifest = manifestSchema.parse({
             ...manifest,
             apiVersion: 2,
             driver: { ...manifest.driver, fields: [{ key: 'uri', kind: 'password', label: 'URI', required: true }] },
         });
-        host.list = async () => ({ installed: [{ manifest: remoteManifest, enabled: true }], platform: 'linux', arch: 'x64' });
+        host.list = async () => ({ installed: [{ manifest: managedManifest, enabled: true }], platform: 'linux', arch: 'x64' });
         const secret = randomUUID();
         const remote = { uri: secret };
         host.test = async input => {
@@ -321,6 +321,85 @@ test('server connections follow source permissions, isolate view state and revok
             await assert.rejects(handleAppRequest(owner, { action: 'open', id: saved.id }), /INVALID_DIRECTORY/);
         } finally {
             restore('DS_SECRET_KEY', prev);
+        }
+
+        const remoteId = 'local.remote-example';
+        assert.ok(manifest.type === 'datasource');
+        const remoteManifest = manifestSchema.parse({
+            ...manifest,
+            id: remoteId,
+            driver: { ...manifest.driver, fields: [{ key: 'remote', kind: 'remote', required: true }], capabilities: ['catalog.list', 'sql.execute', 'sql.write'] },
+        });
+        assert.ok(remoteManifest.type === 'datasource');
+        const remoteHost: AppHost = {
+            ...host,
+            async list() {
+                return { installed: [{ manifest: remoteManifest, enabled: true }], platform: 'linux', arch: 'x64' };
+            },
+            async test({ directory, organizationId, appId }) {
+                assert.equal(organizationId, 'a');
+                assert.equal(appId, remoteId);
+                assert.ok(directory && typeof directory !== 'string');
+                assert.equal(directory.password, 'private-password');
+            },
+            async open(input) {
+                assert.ok(input.directory && typeof input.directory !== 'string');
+                assert.equal(input.directory.password, 'private-password');
+                const base = await host.open(input);
+                session = {
+                    ...base,
+                    ...grantedDriverFeatures(remoteManifest.driver, input.sqlRead, input.sqlWrite),
+                    manifest: remoteManifest,
+                    page: input.page,
+                    fingerprint: input.fingerprint,
+                };
+                return session;
+            },
+        };
+        const ctx = { ...owner, host: remoteHost };
+        const previousKey = process.env.DS_SECRET_KEY;
+        try {
+            process.env.DS_SECRET_KEY = Buffer.alloc(32, 1).toString('base64');
+            const location = { endpoint: 'https://example.test', username: 'test', database: 'default' };
+            const draft = { name: 'Remote', appId: remoteId, remote: { ...location, password: 'private-password' } };
+            const record = (await handleAppRequest(ctx, { action: 'saveConnection', input: draft })) as PluginConnection;
+            assert.deepEqual(record.remote, location);
+            assert.doesNotMatch(JSON.stringify(await db.get('a', record.id)), /private-password/);
+            assert.doesNotMatch(JSON.stringify(await list(ctx)), /remoteSecret|private-password/);
+            assert.equal(await db.get('b', record.id), undefined);
+            const openConsole = { action: 'open' as const, id: record.id, viewId: 'dory.sql-console' };
+            const query = { ...read, call: { method: 'executeSql' as const, params: { sql: 'SELECT 1', limit: 1000 } } };
+            const remoteMember = { ...member, host: remoteHost };
+            await handleAppRequest(ctx, { ...openConsole, viewId: 'items' });
+            await assert.rejects(handleAppRequest(ctx, query), /FORBIDDEN/);
+            await assert.rejects(handleAppRequest(remoteMember, openConsole), /FORBIDDEN/);
+            const setGrant = (level: 'read' | 'write') =>
+                orgs.changeSourceAccess('a', 'owner', {
+                    action: 'policy',
+                    role: 'member',
+                    policy: { mode: 'rules', rules: [{ level, connectionIds: [record.id], environments: [], tagIds: [] }] },
+                });
+            await setGrant('write');
+            const writable = (await handleAppRequest(remoteMember, openConsole)) as AppSession;
+            assert.ok(writable.capabilities.includes('sql.write'));
+            await setGrant('read');
+            await assert.rejects(handleAppRequest(remoteMember, query), /SESSION_CLOSED/);
+            const limited = (await handleAppRequest(remoteMember, openConsole)) as AppSession;
+            assert.ok(limited.capabilities.includes('sql.execute'));
+            assert.ok(!limited.capabilities.includes('sql.write'));
+            await handleAppRequest(remoteMember, query);
+            await handleAppRequest(ctx, { action: 'testConnection', appId: remoteId, id: record.id, handle: location });
+            await assert.rejects(
+                handleAppRequest(ctx, { action: 'testConnection', appId: remoteId, id: record.id, handle: { ...location, endpoint: 'https://different.example' } }),
+                /CREDENTIALS_UNAVAILABLE/,
+            );
+            await assert.rejects(handleAppRequest({ ...member, host: remoteHost }, { action: 'testConnection', appId: remoteId, id: record.id, handle: location }), /FORBIDDEN/);
+            const renamed = (await handleAppRequest(ctx, { action: 'saveConnection', input: { ...draft, name: 'Renamed', id: record.id, remote: location } })) as PluginConnection;
+            assert.equal(renamed.configVersion, 2);
+            assert.equal(session, null);
+            await handleAppRequest(ctx, { action: 'removeConnection', id: record.id });
+        } finally {
+            restore('DS_SECRET_KEY', previousKey);
         }
     } finally {
         restore('DORY_APP_DATA_ROOT', previous);

@@ -3,7 +3,7 @@ import { loadBundle, runBackend, backendHealth } from '../backend.js';
 import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { appId, grantedDriverFeatures, type AppProbe, type AppSession, type Manifest } from '@getdory/app-protocol';
+import { appId, grantedDriverFeatures, isRemoteConsolePage, type AppProbe, type AppSession, type Manifest } from '@getdory/app-protocol';
 import { resolveAsset } from '../assets.js';
 import type { AppHost, Scope } from '../client.js';
 import { AppManager } from '../manager/index.js';
@@ -198,7 +198,7 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
             await drivers.test(target.root, target.manifest, directory ?? { remote }, organizationId);
             if (manager.get(appId) !== target) throw new Error('SESSION_CLOSED');
         },
-        async open({ userId, organizationId, connection, directory, remote, fingerprint, sqlRead, page }) {
+        async open({ userId, organizationId, connection, directory, remote, fingerprint, sqlRead, sqlWrite, page }) {
             const target = manager.get(connection.appId);
             const { root, manifest, icon } = target;
             if (manifest.type !== 'datasource' || manifest.driver.id !== connection.driverId) throw new Error('DRIVER_INCOMPATIBLE');
@@ -214,7 +214,7 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
             };
             sessions.set(sessionId, binding);
             try {
-                const features = await drivers.open(root, manifest, directory ?? { remote }, sessionId, organizationId, sqlRead);
+                const features = await drivers.open(root, manifest, directory ?? { remote }, sessionId, organizationId, sqlRead, sqlWrite);
                 if (sessions.get(sessionId) !== binding || manager.get(connection.appId) !== target) throw new Error('SESSION_CLOSED');
                 binding.session = {
                     sessionId,
@@ -222,7 +222,7 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
                     manifest,
                     icon,
                     origin: '/dory-app/' + manifest.id + '/' + manifest.version,
-                    ...grantedDriverFeatures(features, sqlRead),
+                    ...grantedDriverFeatures(features, sqlRead, sqlWrite),
                 };
                 return binding.session;
             } catch (error) {
@@ -234,8 +234,8 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
             return { ...active(scope, id), page: sessions.get(id)!.page, fingerprint: sessions.get(id)!.fingerprint };
         },
         async call(scope, id, requestId, call) {
-            active(scope, id);
-            const result = await drivers.call(id, requestId, call);
+            const session = active(scope, id);
+            const result = await drivers.call(id, requestId, call, isRemoteConsolePage(session, sessions.get(id)?.page));
             active(scope, id);
             return result;
         },

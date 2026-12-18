@@ -20,6 +20,7 @@ export function appPermissions(access: OrganizationAccess | null) {
         read,
         create,
         bind: create || update,
+        canWriteSql: (id: string) => !!(read && permissions?.sql?.read && permissions.sql.write && allowsSource(access, id, 'write')),
         canRead: (id: string) => read && allowsSource(access, id),
         canUpdate: (id: string) => update && allowsSource(access, id, 'write'),
         canDelete: (id: string) => !!(read && permissions?.connection.delete && allowsSource(access, id, 'write')),

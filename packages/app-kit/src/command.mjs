@@ -13,6 +13,7 @@ const options = {
     desktop: { type: 'boolean' },
     browser: { type: 'boolean' },
     channel: { type: 'string' },
+    'remote-config': { type: 'string' },
     directory: { type: 'string' },
     target: { type: 'string' },
     output: { type: 'string' },
@@ -24,8 +25,8 @@ const commandOptions = {
     add: ['no-install', 'language'],
     generate: [],
     typecheck: [],
-    dev: ['browser', 'desktop', 'channel', 'directory'],
-    preview: [],
+    dev: ['browser', 'desktop', 'channel', 'directory', 'remote-config'],
+    preview: ['remote-config'],
     doctor: ['channel'],
     docs: ['search'],
     check: ['version'],
@@ -36,8 +37,9 @@ const commandOptions = {
 function usage(t) {
     return [
         t('usage'),
-        '  dory-app dev [--browser | --desktop] [--channel stable|beta] [--directory PATH]',
-        '  dory-app preview | doctor | generate | typecheck | check',
+        '  dory-app dev [--browser | --desktop] [--channel stable|beta] [--directory PATH | --remote-config FILE]',
+        '  dory-app preview [--remote-config FILE]',
+        '  dory-app doctor | generate | typecheck | check',
         '  dory-app add backend --language typescript [--no-install]',
         '  dory-app docs [<id> | --search <text>]',
         '  dory-app build [--target desktop|web]',
@@ -145,9 +147,24 @@ export async function run(write) {
             const scheme = process.env.DORY_DEV_SCHEME || (channel === 'beta' ? 'dory-beta' : 'dory');
             if (command === 'doctor') return emit('result', { ...identity, ...(await doctor({ root, channel, manifest, output })) });
             const browser = values.browser || command === 'preview';
+            const remote = manifest.type === 'datasource' && manifest.driver.fields[0].kind === 'remote';
+            const remoteConfig = values['remote-config'];
+            if (remoteConfig !== undefined && (!remoteConfig || !remote || values.directory)) throw issue('INVALID_ARGUMENTS');
+            if (remote && values.directory) throw issue('INVALID_ARGUMENTS');
             if (values.directory !== undefined && (!values.directory || manifest.type !== 'datasource' || browser || process.platform !== 'darwin' || process.arch !== 'arm64'))
                 throw issue('INVALID_DIRECTORY');
-            return await start({ root, readManifest, manifest, browser, desktop: values.desktop || !!values.directory, directory: values.directory, scheme, channel, output });
+            return await start({
+                root,
+                readManifest,
+                manifest,
+                browser,
+                desktop: values.desktop || !!values.directory,
+                directory: values.directory,
+                remoteConfig,
+                scheme,
+                channel,
+                output,
+            });
         }
         const { check, build, pack } = await import('../release.mjs');
         const result = await { check, build, package: pack }[command]({

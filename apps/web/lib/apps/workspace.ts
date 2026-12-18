@@ -4,7 +4,7 @@ import { createSerializer, parseAsBoolean, parseAsInteger, parseAsString } from 
 import { devPath } from './development';
 import { connectionAppPath } from './navigation';
 
-const serializeTable = createSerializer({ table: parseAsString, version: parseAsInteger });
+const serializeTable = createSerializer({ database: parseAsString, table: parseAsString, version: parseAsInteger });
 
 const serializeEntry = createSerializer({ launch: parseAsBoolean });
 
@@ -37,7 +37,7 @@ export function restoreViewState(saved: ViewState, table: string | null): ViewSt
     return target && target !== saved.table ? { table: target } : saved;
 }
 
-export function viewTarget(organization: string, session: AppSession, id: string, table?: string, devId?: string, version?: number) {
+export function viewTarget(organization: string, session: AppSession, id: string, table?: string, devId?: string, version?: number, database?: string) {
     const view = session.manifest.workspace.views.find(v => v.id === id || ('builtin' in v && v.builtin === id));
     if (!view || !canOpenSessionView(view, session)) throw new Error('FORBIDDEN');
     const sql = 'builtin' in view && view.builtin === 'dory.sql-console';
@@ -49,5 +49,9 @@ export function viewTarget(organization: string, session: AppSession, id: string
           : 'path' in view
             ? root + '/apps/' + encodeURIComponent(view.id)
             : root + (sql ? '/sql-console' : '/explorer');
-    return { pathname, url: serializeTable(pathname, { table: workspaceTable(table) ?? null, version: sql && table ? (version ?? null) : null }), view };
+    return {
+        pathname,
+        url: serializeTable(pathname, { database: workspaceTable(database) ?? null, table: workspaceTable(table) ?? null, version: sql && table ? (version ?? null) : null }),
+        view,
+    };
 }

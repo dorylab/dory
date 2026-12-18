@@ -13,8 +13,13 @@ import {
     type RemoteValues,
     grantedDriverFeatures,
     hasSnapshotConsole,
+    isRemoteConsolePage,
     viewStateSchema,
     extensionRequest,
+    remotePassword,
+    type RemoteDraft,
+    type RemoteCredentials,
+    type RemoteLocation,
     type ExtensionRequest,
     type Manifest,
     type AppEvent,
@@ -45,6 +50,7 @@ type Scope = {
     slug?: string;
     read: boolean;
     sqlRead: boolean;
+    sqlWrite: boolean;
     create: boolean;
     edit: boolean;
     manage: boolean;
@@ -109,7 +115,7 @@ const ensure = (ok: unknown, code = 'FORBIDDEN') => {
 };
 const lifetime = 30 * 60 * 1000;
 function contextKey(scope: Scope) {
-    return JSON.stringify([scope.userId, scope.organizationId, scope.loginId, scope.read, scope.sqlRead, scope.edit]);
+    return JSON.stringify([scope.userId, scope.organizationId, scope.loginId, scope.read, scope.sqlRead, scope.sqlWrite, scope.edit]);
 }
 
 export function registerApps(host: Host) {
@@ -313,15 +319,32 @@ export function registerApps(host: Host) {
             if (next !== undefined) ensure(viewStateSchema.safeParse(next).success, 'INVALID_REQUEST');
             return store.state(target.connection.id, viewId, next);
         };
-        const test = async (id: string, handle: string, remote?: RemoteValues) => {
+        function binding(appId: string, location: RemoteLocation) {
+            return JSON.stringify([user.userId, user.organizationId, appId, location.endpoint, location.username]);
+        }
+        function readPassword(entry: ReturnType<DesktopAppStore['resolve']>) {
+            if (!safeStorage.isEncryptionAvailable() || !entry.remoteSecret || !entry.connection.remote) throw Error('CREDENTIALS_UNAVAILABLE');
+            const [key, password] = JSON.parse(safeStorage.decryptString(Buffer.from(entry.remoteSecret, 'base64')));
+            ensure(key === binding(entry.connection.appId, entry.connection.remote) && typeof password === 'string', 'CREDENTIALS_UNAVAILABLE');
+            return password as string;
+        }
+        const test = async (id: string, config: string | RemoteDraft, remoteOrId?: RemoteValues | string, idToEdit?: string) => {
             ensure(user.read && (user.create || user.edit));
             const target = manager.get(id);
             const fields = remoteFieldsOf(target.manifest);
+            const connectionId = typeof remoteOrId === 'string' ? remoteOrId : idToEdit;
             if (fields) ensure(safeStorage.isEncryptionAvailable(), 'CREDENTIALS_UNAVAILABLE');
-            await drivers.test(target.root, target.manifest, fields ? checkedRemote(fields, remote) : selection(handle));
+            const previous = connectionId ? store.resolve(connectionId) : undefined;
+            if (previous) ensure(user.edit && previous.connection.appId === id);
+            const resolved = fields
+                ? checkedRemote(fields, remoteOrId)
+                : typeof config === 'string'
+                  ? selection(config)
+                  : remotePassword(config, previous?.connection.remote, previous ? () => readPassword(previous) : undefined);
+            await drivers.test(target.root, target.manifest, resolved);
             check();
             ensure(manager.get(id) === target, 'SESSION_CLOSED');
-            return target;
+            return { target, resolved, version: previous?.connection.configVersion };
         };
         const closeConnection = async (id: string) => {
             for (const [sid, item] of sessions) if (item.session.connection.id === id) await close(sid, 'SESSION_CLOSED');
@@ -451,29 +474,33 @@ export function registerApps(host: Host) {
                 selections.set(handle, { directory, expires: Date.now() + 10 * 60 * 1000 });
                 return { handle, label: path.basename(directory) };
             },
-            testConnection: async (id, handle, remote) => {
-                await test(id, handle, remote);
+            testConnection: async (id, config, connectionId) => {
+                await test(id, config, connectionId);
             },
             saveConnection: async (input: SaveConnection) => {
                 ensure(input?.id ? user.edit : user.create);
                 ensure(typeof input?.name === 'string' && input.name.trim() && input.name.length <= 120, 'INVALID_REQUEST');
-                const target = await test(input.appId, input.handle, input.remote);
+                const { target, resolved, version } =
+                    input.handle === undefined ? await test(input.appId, input.remote, input.id) : await test(input.appId, input.handle, input.remote, input.id);
                 if (input.id) await closeConnection(input.id);
                 check();
                 if (target.manifest.type !== 'datasource' || manager.get(input.appId) !== target) throw new Error('DRIVER_UNAVAILABLE');
                 const { driver, name } = target.manifest;
-                const fields = remoteFieldsOf(target.manifest);
-                const config = fields
-                    ? {
-                          sealed: safeStorage
-                              .encryptString(
-                                  JSON.stringify({ appId: input.appId, userId: user.userId, organizationId: user.organizationId, ...checkedRemote(fields, input.remote) }),
-                              )
-                              .toString('base64'),
-                      }
-                    : selection(input.handle);
-                const record = store.save({ appId: input.appId, appName: name, driverId: driver.id, name: input.name.trim() }, config, input.id);
-                selections.delete(input.handle);
+                const stored = () => {
+                    if (typeof resolved === 'string') return resolved;
+                    ensure(safeStorage.isEncryptionAvailable(), 'CREDENTIALS_UNAVAILABLE');
+                    if ('remote' in resolved)
+                        return {
+                            sealed: safeStorage
+                                .encryptString(JSON.stringify({ appId: input.appId, userId: user.userId, organizationId: user.organizationId, ...resolved }))
+                                .toString('base64'),
+                        };
+                    const { password, ...location } = resolved;
+                    const encrypted = safeStorage.encryptString(JSON.stringify([binding(input.appId, location), password])).toString('base64');
+                    return { location, encrypted };
+                };
+                const record = store.save({ appId: input.appId, appName: name, driverId: driver.id, name: input.name.trim() }, stored(), input.id, version);
+                if (input.handle) selections.delete(input.handle);
                 notify({ type: 'changed' });
                 return record;
             },
@@ -517,27 +544,30 @@ export function registerApps(host: Host) {
             },
             open: async (id, page) => {
                 ensure(user.read);
-                const { connection, directory, sealed } = store.resolve(id);
+                const entry = store.resolve(id);
+                const { connection, directory, sealed } = entry;
                 const target = manager.get(connection.appId);
                 const { manifest, root } = target;
                 ensure(manifest.type === 'datasource' && manifest.driver.id === connection.driverId, 'DRIVER_INCOMPATIBLE');
                 const sessionId = randomUUID();
-                let config: string | { remote: RemoteValues };
+                let config: string | { remote: RemoteValues } | RemoteCredentials;
                 if (sealed) {
                     ensure(safeStorage.isEncryptionAvailable(), 'CREDENTIALS_UNAVAILABLE');
                     const data = JSON.parse(safeStorage.decryptString(Buffer.from(sealed, 'base64')));
                     ensure(data.appId === connection.appId && data.userId === user.userId && data.organizationId === user.organizationId);
                     config = { remote: data.remote };
+                } else if (connection.remote) {
+                    config = { ...connection.remote, password: readPassword(entry) };
                 } else {
                     if (!directory) throw Error('INVALID_DIRECTORY');
                     config = directory;
                 }
-                const features = await drivers.open(root, manifest, config, sessionId, '', user.sqlRead);
+                const features = await drivers.open(root, manifest, config, sessionId, '', user.sqlRead, user.sqlWrite);
                 try {
                     check();
                     ensure(manager.get(connection.appId) === target && store.resolve(id).connection.configVersion === connection.configVersion, 'SESSION_CLOSED');
                     const { origin, release } = resources.mount(root, manifest);
-                    const value = { sessionId, connection, manifest, icon: target.icon, origin, ...grantedDriverFeatures(features, user.sqlRead) };
+                    const value = { sessionId, connection, manifest, icon: target.icon, origin, ...grantedDriverFeatures(features, user.sqlRead, user.sqlWrite) };
                     sessions.set(sessionId, { session: value, page, controllers: new Map(), release, expires: Date.now() + lifetime });
                     return value;
                 } catch (error) {
@@ -589,7 +619,7 @@ export function registerApps(host: Host) {
                         binding.controllers.delete(request);
                     }
                 }
-                const result = await drivers.call(id, request, call);
+                const result = await drivers.call(id, request, call, isRemoteConsolePage(current, sessions.get(id)?.page));
                 check();
                 active(id);
                 return result;
@@ -657,7 +687,7 @@ export function registerApps(host: Host) {
         ensure(user.read);
         const current = generation;
         const check = () => ensure(current === generation && activeKey === contextKey(user), 'SESSION_CLOSED');
-        return development.api(extensionForwarder(event, user, check), check, user.edit, event, user.sqlRead, serviceProxy(event, user, host, check), {
+        return development.api(extensionForwarder(event, user, check), check, user.edit, event, user.sqlRead, serviceProxy(event, user, host, check), user.sqlWrite, {
             userId: user.userId,
             organizationId: user.organizationId,
         });

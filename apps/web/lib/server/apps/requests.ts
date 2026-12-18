@@ -1,6 +1,6 @@
 import { getExternalRequestOrigin } from '../request-origin';
 import { z } from 'zod';
-import { remoteValues, appId, callSchema, viewStateSchema } from '@getdory/app-protocol';
+import { appId, remoteDraft, remoteValues, callSchema, viewStateSchema } from '@getdory/app-protocol';
 import { sourceEnvironments } from '@dory/shared/types/source-scope';
 
 const token = z.string().min(1).max(160);
@@ -31,10 +31,19 @@ export const requests = {
         z.strictObject({ action: z.literal('setNativeTrust'), enabled: z.boolean() }),
     ]),
     connections: z.discriminatedUnion('action', [
-        z.strictObject({ action: z.literal('testConnection'), appId, handle: resource }),
+        z.strictObject({ action: z.literal('testConnection'), appId, handle: z.union([resource, remoteDraft]), id: id.optional() }),
         z.strictObject({
             action: z.literal('saveConnection'),
-            input: z.strictObject({ appId, name, handle: resource, id: id.optional(), environment: z.enum(sourceEnvironments).nullable().optional() }),
+            input: z
+                .strictObject({
+                    appId,
+                    name,
+                    handle: resource.optional(),
+                    remote: remoteDraft.optional(),
+                    id: id.optional(),
+                    environment: z.enum(sourceEnvironments).nullable().optional(),
+                })
+                .refine(v => Boolean(v.handle) !== Boolean(v.remote)),
         }),
         z.strictObject({ action: z.literal('removeConnection'), id }),
         z.strictObject({ action: z.literal('preview'), organizationId }),

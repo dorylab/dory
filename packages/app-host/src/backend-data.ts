@@ -20,9 +20,9 @@ export function dataOperation(
     }
     const call =
         method === 'catalog.listTables'
-            ? { method: 'listTables', params: {} }
+            ? { method: 'listTables', params: first ?? {} }
             : method === 'catalog.describeTable'
-              ? { method: 'describeTable', params: { table: first } }
+              ? { method: 'describeTable', params: typeof first === 'string' ? { table: first } : first }
               : method === 'data.scan'
                 ? { method: 'scan', params: first }
                 : method === 'driver.invoke'

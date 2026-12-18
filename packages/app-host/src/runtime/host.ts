@@ -1,7 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { DRIVER_PROTOCOL_VERSION, featureSet, type DriverMethod, type DriverRequest, type DriverResponse, type Features, type DataSourceAppManifest } from '@getdory/app-protocol';
+import {
+    DRIVER_PROTOCOL_VERSION,
+    REMOTE_SQL_TIMEOUT_MS,
+    featureSet,
+    type DriverMethod,
+    type DriverRequest,
+    type DriverResponse,
+    type Features,
+    type DataSourceAppManifest,
+} from '@getdory/app-protocol';
 
 import { checkSize, errorCode } from './wire.js';
 
@@ -78,17 +87,31 @@ export class DriverHost {
             const requestId = randomUUID();
             const message: DriverRequest = { protocolVersion: DRIVER_PROTOCOL_VERSION, sessionId, requestId, method, params, ...(context && { context }) };
             checkSize(message);
-            const timer = setTimeout(() => this.end('DRIVER_TIMEOUT'), method === 'close' ? 3000 : 25000);
+            const timer =
+                method === 'executeSql'
+                    ? setTimeout(() => abort('QUERY_TIMEOUT'), REMOTE_SQL_TIMEOUT_MS)
+                    : setTimeout(() => this.end('DRIVER_TIMEOUT'), method === 'close' ? 3000 : 25000);
+            const mayWrite = method === 'executeSql' && params.readOnly === false;
             const finish = (error?: string, result?: unknown) => {
                 clearTimeout(timer);
                 signal?.removeEventListener('abort', cancel);
                 this.pending.delete(requestId);
-                if (error) reject(new Error(error));
+                if (error)
+                    reject(
+                        new Error(
+                            mayWrite && ['CANCELLED', 'DRIVER_CRASHED', 'DRIVER_TIMEOUT', 'QUERY_TIMEOUT', 'DRIVER_STOPPED', 'SESSION_CLOSED'].includes(error)
+                                ? 'SQL_OUTCOME_UNKNOWN'
+                                : error,
+                        ),
+                    );
                 else resolve(result);
             };
-            const cancel = () => {
-                reject(new Error('CANCELLED'));
-                // Keep the timeout until the child acknowledges. Unresponsive native work must not live forever.
+            const cancel = () => abort('CANCELLED');
+            const abort = (reason: 'CANCELLED' | 'QUERY_TIMEOUT') => {
+                // A SQL timeout belongs to this request. Other sessions may be
+                // executing in the same driver process under different grants.
+                if (method === 'executeSql') finish(reason);
+                else reject(new Error(reason));
                 try {
                     this.child.postMessage({ ...message, method: 'cancel', params: {} });
                 } catch {

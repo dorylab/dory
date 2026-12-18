@@ -1,0 +1,217 @@
+import assert from 'node:assert/strict';
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
+import { once } from 'node:events';
+import { access, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { expect as assertions } from '@playwright/test';
+import { _electron } from 'playwright';
+import { catalogSchema } from '@getdory/app-protocol';
+import { developmentHost } from './development-host.mjs';
+import { startDatabendFixture } from './databend-http-fixture.mjs';
+
+// Build Electron and the Darwin app first. All host state lives in a disposable profile.
+// Run with the release directory and --fixture, or supply a local Databend via
+// DATABEND_TEST_ENDPOINT, DATABEND_TEST_USER and DATABEND_TEST_PASSWORD.
+const expect = assertions.configure({ timeout: 60000 });
+const base = path.resolve('.tmp');
+const [directory, mode] = process.argv.slice(2);
+assert.ok(directory && (!mode || mode === '--fixture'), 'Provide a release directory and optionally --fixture');
+const release = path.resolve(directory);
+const fixture = mode === '--fixture' ? await startDatabendFixture() : undefined;
+const endpoint = fixture?.endpoint ?? process.env.DATABEND_TEST_ENDPOINT;
+assert.ok(endpoint && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(endpoint).hostname));
+const username = fixture?.username ?? process.env.DATABEND_TEST_USER;
+const password = fixture?.password ?? process.env.DATABEND_TEST_PASSWORD;
+assert.ok(username && password !== undefined);
+await mkdir(base, { recursive: true });
+const scratch = await mkdtemp(path.join(base, 'databend-host-'));
+const screenshots = path.join(base, fixture ? 'databend-desktop-fixture' : 'databend-desktop');
+await mkdir(screenshots, { recursive: true });
+const profileId = 'com.dory.databend.test.' + randomUUID();
+const scheme = 'dory-databend-test-' + randomUUID();
+const catalogUrl = 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v3.json';
+const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+const env = process.env;
+let child, app, page, profile;
+try {
+    await cp('apps/electron/dist-electron', path.join(scratch, 'dist-electron'), { recursive: true });
+    await cp('apps/electron/package.json', path.join(scratch, 'package.json'));
+    await writeFile(path.join(scratch, 'dist-electron/main/apps/trust.json'), JSON.stringify({ url: catalogUrl, publicKey: publicKey.export({ type: 'spki', format: 'pem' }) }));
+    const development = await developmentHost(scratch, process => (child = process), { timeout: 180000 });
+    app = await _electron.launch({
+        args: [path.join(scratch, 'dist-electron/main.js')],
+        timeout: 90000,
+        env: {
+            HOME: env.HOME,
+            TMPDIR: env.TMPDIR,
+            PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+            LANG: 'en_US.UTF-8',
+            DORY_DISTRIBUTION: 'beta',
+            DORY_ELECTRON_APP_ID: profileId,
+            DORY_PROTOCOL_SCHEME: scheme,
+            ...development,
+        },
+    });
+    app.process().once('exit', (code, signal) => console.log('Desktop process exited', code, signal));
+    profile = await app.evaluate(({ app }) => app.getPath('userData'));
+    assert.equal(path.basename(profile), profileId);
+    page = await app.firstWindow();
+    page.setDefaultTimeout(120000);
+    page.setDefaultNavigationTimeout(300000);
+    await page.route('**/api/auth/sign-in/anonymous', route =>
+        route.continue({
+            headers: { ...route.request().headers(), 'x-dory-offline': '1' },
+        }),
+    );
+    await page.addLocatorHandler(page.getByTestId('release-album'), () => page.keyboard.press('Escape'));
+    await page.waitForURL(url => url.hostname === '127.0.0.1', { timeout: 90000 });
+    await page.getByTestId('start-local-workspace').or(page.getByTestId('guest-sign-in')).click({ timeout: 90000 });
+    await page.waitForURL(/\/[^/]+\/(?:connections|work)$/, { timeout: 360000, waitUntil: 'commit' });
+    const root = new URL('/' + new URL(page.url()).pathname.split('/')[1] + '/', page.url());
+    // The bridge's short production deadline assumes precompiled API routes.
+    await page.unroute('**/api/auth/sign-in/anonymous');
+    await page.evaluate(() => Promise.all(['/api/desktop/app-context', '/api/organization/access'].map(url => fetch(url).then(response => response.body?.cancel()))));
+    console.log('Signed in to the isolated Desktop profile');
+    const catalogFile = path.join(release, 'catalog-entry.json');
+    await expect
+        .poll(
+            () =>
+                access(catalogFile).then(
+                    () => true,
+                    () => false,
+                ),
+            { timeout: 360000 },
+        )
+        .toBe(true);
+    const catalog = catalogSchema.parse(JSON.parse(await readFile(catalogFile, 'utf8')));
+    const entry = catalog.apps.find(e => e.id === 'dory.databend-studio' && e.arch === process.arch && e.platform === process.platform);
+    assert.ok(entry);
+    const nameOnDisk = path.basename(new URL(entry.url).pathname);
+    const file = path.join(scratch, nameOnDisk);
+    await cp(path.join(release, nameOnDisk), file);
+    assert.equal(
+        createHash('sha256')
+            .update(await readFile(file))
+            .digest('hex'),
+        entry.sha256,
+    );
+    const bytes = JSON.stringify({ schemaVersion: 2, revision: 1, apps: [entry] });
+    await app.evaluate(
+        ({ protocol }, { bytes, signature, catalogUrl, url, file }) => {
+            protocol.handle('https', request => {
+                if (request.url === catalogUrl) return new Response(bytes);
+                if (request.url === catalogUrl + '.sig') return new Response(signature);
+                if (request.url === url) return new Response(process.getBuiltinModule('node:fs').readFileSync(file));
+                return new Response(null, { status: 404 });
+            });
+        },
+        { bytes, signature: sign(null, Buffer.from(bytes), privateKey).toString('base64'), catalogUrl, url: entry.url, file },
+    );
+    await page.goto(new URL('apps', root).href, { waitUntil: 'commit' });
+    const card = page.getByTestId('app-' + entry.id);
+    await card.getByRole('button', { name: 'Install', exact: true }).click();
+    await expect(card.getByRole('img', { name: 'Installed', exact: true })).toBeVisible({ timeout: 60000 });
+    console.log('Installed the signed-catalog candidate');
+    await page.goto(new URL('connections', root).href, { waitUntil: 'commit' });
+    await page.getByTestId('add-connection').click();
+    const form = page.getByTestId('connection-dialog');
+    await form.getByLabel('Type').click();
+    await page.getByRole('option', { name: 'Databend' }).click();
+    const name = form.getByPlaceholder('Give your data source a friendly name');
+    await name.fill('Databend acceptance');
+    await form.locator('#app-remote-endpoint').fill(endpoint);
+    await form.locator('#app-remote-username').fill(username);
+    await form.locator('#app-remote-password').fill(password);
+    await form.locator('#app-remote-database').fill('default');
+    await form.getByTestId('test-connection').click();
+    await expect(form.getByRole('status')).toContainText('Data source test succeeded', { timeout: 60000 });
+    await page.screenshot({ path: path.join(screenshots, 'connection.png'), animations: 'disabled', mask: [form.locator('#app-remote-password')] });
+    await form.getByTestId('save-connection').click();
+    await page.waitForURL(url => url.pathname.endsWith('/apps/databases'), { timeout: 180000, waitUntil: 'commit' });
+    const frame = page.frameLocator('iframe[title="Databend Studio"]');
+    await frame.getByRole('heading', { name: 'Databases', exact: true }).waitFor();
+    const sql = frame.getByRole('button', { name: 'Open SQL console' });
+    await expect(sql).toBeEnabled();
+    const database = frame.getByRole('combobox').first();
+    await expect(database).toContainText('default');
+    if (fixture) {
+        await expect(frame.getByText('acceptance_orders', { exact: true })).toBeVisible();
+        await expect(frame.getByText('order_summary', { exact: true })).toBeVisible();
+    }
+    await page.screenshot({ path: path.join(screenshots, 'databases.png'), animations: 'disabled' });
+    await sql.click();
+    await page.waitForURL(url => url.pathname.endsWith('/sql-console'), { waitUntil: 'commit' });
+    const editor = page.locator('.monaco-editor').first();
+    await editor.locator('.view-lines').click();
+    await page.keyboard.press('Meta+a');
+    await page.keyboard.insertText("SELECT 'databend-ui-pass' AS verified");
+    await page.getByTestId('run-query').click();
+    await expect(page.getByRole('status').filter({ hasText: /1 rows?/ })).toBeVisible({ timeout: 90000 });
+    await expect(page.getByTestId('vtable-surface').getByText('databend-ui-pass', { exact: true })).toBeVisible({ timeout: 60000 });
+    await page.screenshot({ path: path.join(screenshots, 'sql.png'), animations: 'disabled' });
+    const snapshot = await page.evaluate(() => window.doryApps.list());
+    const record = snapshot.connections.find(item => item.name === 'Databend acceptance');
+    assert.ok(record);
+    assert.ok(!JSON.stringify(snapshot).includes(password));
+    await page.goto(new URL('connections', root).href, { waitUntil: 'commit' });
+    await page
+        .locator('[data-connection-id="' + record.id + '"]')
+        .getByRole('button', { name: 'Edit', exact: true })
+        .click();
+    await expect(form.locator('#app-remote-password')).toHaveValue('');
+    await name.fill('Databend edited');
+    await form.getByTestId('test-connection').click();
+    await expect(form.getByRole('status')).toContainText('Data source test succeeded');
+    await page.screenshot({ path: path.join(screenshots, 'edit.png'), animations: 'disabled' });
+    await form.getByTestId('save-connection').click();
+    await page.waitForURL(url => url.pathname.endsWith('/apps/databases'), { timeout: 120000, waitUntil: 'commit' });
+    await expect.poll(() => page.evaluate(async id => (await window.doryApps.list()).connections.find(c => c.id === id)?.name, record.id)).toBe('Databend edited');
+    await database.click();
+    await frame.getByRole('option', { name: 'information_schema', exact: true }).click();
+    await frame
+        .getByRole('listitem')
+        .filter({ has: frame.getByText('tables', { exact: true }) })
+        .getByRole('button', { name: 'Open Explorer' })
+        .click();
+    await page.waitForURL(url => url.pathname.endsWith('/explorer') && url.searchParams.get('database') === 'information_schema' && url.searchParams.get('table') === 'tables', {
+        waitUntil: 'commit',
+    });
+    const explorer = page.getByTestId('plugin-explorer');
+    await expect(explorer.getByText('tables', { exact: true }).first()).toBeVisible();
+    await expect(explorer.getByText(/table_name/i).first()).toBeVisible();
+    if (fixture) {
+        await expect(explorer.getByText('acceptance_orders', { exact: true })).toBeVisible();
+        await expect(explorer.getByText('order_summary', { exact: true })).toBeVisible();
+        fixture.verify();
+    }
+    await page.screenshot({ path: path.join(screenshots, 'explorer.png'), animations: 'disabled' });
+    console.log(
+        fixture ? 'Loopback HTTP fixture.' : 'Live Databend.',
+        'Passed Desktop connection test, create, databases, native SQL, Explorer and edit. Screenshots:',
+        screenshots,
+    );
+} catch (error) {
+    if (page) {
+        console.error(
+            (
+                await page
+                    .locator('body')
+                    .innerText({ timeout: 2500 })
+                    .catch(() => '')
+            ).slice(-1600),
+        );
+        await page.screenshot({ path: path.join(screenshots, 'failure.png'), timeout: 10000 }).catch(() => {});
+    }
+    throw error;
+} finally {
+    await app?.evaluate(({ app }, scheme) => app.removeAsDefaultProtocolClient(scheme), scheme).catch(() => {});
+    await app?.close().catch(() => {});
+    if (child && child.exitCode === null) {
+        const exit = once(child, 'close');
+        child.kill('SIGTERM');
+        await exit;
+    }
+    if (profile && path.basename(profile) === profileId) await rm(profile, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true });
+    await fixture?.close();
+}

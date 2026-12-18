@@ -224,7 +224,7 @@ export class AppManager {
         const listing = this.listing;
         if (!listing) return [];
         // Missing, stale or corrupt media is equivalent to a legacy single-image catalog.
-        const media = await readCatalogMedia(this.deps.fetchAsset, this.deps.trust, listing.catalog, this.deps.target).catch(() => []);
+        const media = await readCatalogMedia(this.deps.fetchAsset, { ...this.deps.trust, url: listing.url }, listing.catalog, this.deps.target).catch(() => []);
         return this.listing === listing ? media.filter(row => !row.id.startsWith('local.')) : [];
     }
     private async activate(id: string, next: RuntimeApp | undefined, check?: () => void) {

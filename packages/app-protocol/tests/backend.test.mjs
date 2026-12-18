@@ -84,7 +84,7 @@ test('retrieval privileges are per view and require data export and a declared p
     for (const permissions of [['ai.embed'], ['ai.rerank'], ['ai.rerank', 'data.export'], ['ai.models.read', 'data.export']]) {
         assert.throws(() => manifestSchema.parse({ ...app, backend: { ...backend, methods: { sample: { views, permissions } } } }));
     }
-    assert.throws(() => manifestSchema.parse({ ...app, minHostVersion: '0.41.0' }));
+    assert.throws(() => manifestSchema.parse({ ...app, minHostVersion: '99.0.0' }));
     assert.throws(() => manifestSchema.parse({ ...app, minHostVersion: '0.40' }));
     assert.ok(manifestSchema.parse({ ...app, minHostVersion: '0.4.20' }));
 });

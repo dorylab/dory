@@ -1,5 +1,6 @@
-import { integer, jsonb, pgTable, primaryKey, text, index, unique } from 'drizzle-orm/pg-core';
-import type { ViewState, AppViewConfig } from '@getdory/app-protocol';
+import { sql } from 'drizzle-orm';
+import { check, integer, jsonb, pgTable, primaryKey, text, index, unique } from 'drizzle-orm/pg-core';
+import type { ViewState, AppViewConfig, RemoteLocation } from '@getdory/app-protocol';
 
 import { connections } from './connections';
 import { user } from './auth-schema';
@@ -37,13 +38,19 @@ export const appConnections = pgTable(
         driverId: text('driver_id').notNull(),
         name: text('name').notNull(),
         environment: text('environment'),
-        handle: text('handle')
-            .notNull()
-            .references(() => appDirectories.handle),
+        handle: text('handle').references(() => appDirectories.handle),
+        remote: jsonb('remote').$type<RemoteLocation>(),
+        remoteSecret: text('remote_secret'),
         grantId: text('grant_id').notNull(),
         configVersion: integer('config_version').notNull(),
     },
-    t => [index('app_connections_org').on(t.organizationId)],
+    t => [
+        index('app_connections_org').on(t.organizationId),
+        check(
+            'app_connections_binding',
+            sql`(${t.handle} IS NOT NULL AND ${t.remote} IS NULL AND ${t.remoteSecret} IS NULL) OR (${t.handle} IS NULL AND ${t.remote} IS NOT NULL AND ${t.remoteSecret} IS NOT NULL)`,
+        ),
+    ],
 );
 
 export const appSourceTagAssignments = pgTable(

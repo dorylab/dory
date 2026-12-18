@@ -4,13 +4,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { useAtom } from 'jotai';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { parseAsString, useQueryState } from 'nuqs';
+import { parseAsString, useQueryState, useQueryStates } from 'nuqs';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table';
 import { ArrowLeft, RefreshCw, Table } from 'lucide-react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
 
-import { DEFAULT_ROWS, MAX_ROWS, type AppSession, type Column, type DriverCall, type ScanPage } from '@getdory/app-protocol';
+import { DEFAULT_ROWS, MAX_ROWS, type AppSession, type Column, type ScanPage } from '@getdory/app-protocol';
 import { DataPreviewPaginationBar } from '@/app/(app)/[organization]/components/table-browser/components/data-preview/DataPreviewPaginationBar';
 import { ColumnsSection } from '@/app/(app)/[organization]/components/table-browser/components/structure/columns-section';
 import { StickyDataTable } from '@/components/@dory/ui/sticky-data-table';
@@ -19,7 +19,8 @@ import type { SidebarObjectTarget } from '@/components/explorer/components/sideb
 import { ExplorerHeader } from '@/components/explorer/explorer-header';
 import { ExplorerTabsShell } from '@/components/explorer/resources/shared/components/explorer-tabs-shell';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
-import { requestToken } from '@/lib/apps/frame';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
+import { useExplorerRead } from './driver-query';
 import { useFrameBridge } from '@/components/app-development/frame';
 import { viewTarget } from '@/lib/apps/workspace';
 import { Button } from '@/registry/new-york-v4/ui/button';
@@ -30,29 +31,6 @@ import { AppFailure, PluginSessionBoundary } from './session';
 const pageSizes = [DEFAULT_ROWS, 100, MAX_ROWS];
 const emptyRows: ScanPage['rows'] = [];
 const readOptions = { networkMode: 'always', staleTime: Infinity, gcTime: 0, retry: false } as const;
-type ReadResults = { listTables: string[]; describeTable: Column[]; scan: ScanPage };
-
-function useExplorerRead<M extends keyof ReadResults>(sessionId: string, call: DriverCall & { method: M }) {
-    const { bridge } = useFrameBridge();
-    return useQuery({
-        ...readOptions,
-        queryKey: ['plugin-explorer', sessionId, call],
-        queryFn: async ({ signal }): Promise<ReadResults[M]> => {
-            signal.throwIfAborted();
-            if (!bridge) throw new Error('DRIVER_UNAVAILABLE');
-            const id = requestToken();
-            const cancel = () => void bridge.cancel(sessionId, id).catch(() => {});
-            signal.addEventListener('abort', cancel);
-            try {
-                // The driver host validates each result against the request before IPC.
-                return (await bridge.call(sessionId, id, call)) as ReadResults[M];
-            } finally {
-                signal.removeEventListener('abort', cancel);
-            }
-        },
-    });
-}
-
 export function PluginExplorer({ organization, connectionId }: { organization: string; connectionId: string }) {
     return (
         <PluginSessionBoundary connectionId={connectionId} viewId="dory.explorer">
@@ -71,27 +49,32 @@ export function Explorer({ session, organization }: { session: AppSession; organ
     const memory = useWorkspaceMemory();
     const [expanded, setExpanded] = useAtom(memory.expanded);
     const [filter, setFilter] = useAtom(memory.filter);
-    const [urlTable, setTable] = useQueryState('table', parseAsString.withOptions({ history: 'push' }));
-    const catalog = useExplorerRead(sessionId, { method: 'listTables', params: {} });
+    const [{ database: urlDatabase, table: urlTable }, setTarget] = useQueryStates({ database: parseAsString, table: parseAsString }, { history: 'push' });
+    const scoped = session.capabilities.includes('catalog.databases');
+    const databases = useExplorerRead(sessionId, { method: 'listDatabases', params: {} }, scoped);
+    const database = scoped ? (urlDatabase ?? databases.data?.[0]?.database) : undefined;
+    const catalog = useExplorerRead(sessionId, { method: 'listTables', params: { database } }, !scoped || !!database);
     const saved = useQuery({
         ...readOptions,
         queryKey: ['plugin-explorer', sessionId, 'default-view'],
         queryFn: () => bridge!.getState(sessionId, manifest.workspace.defaultView),
-        enabled: !urlTable,
+        enabled: !scoped && !urlTable,
     });
     const tables = catalog.data ?? [];
     const previous = saved.data?.table;
-    const selected = urlTable || (typeof previous === 'string' && tables.includes(previous) ? previous : tables[0]);
+    const selected = urlTable || (!scoped && typeof previous === 'string' && tables.includes(previous) ? previous : tables[0]);
     const normalized = filter.trim().toLowerCase();
-    const open = ({ name }: SidebarObjectTarget) => void setTable(name);
+    const open = ({ name }: SidebarObjectTarget) => void setTarget({ database: database ?? null, table: name });
     useEffect(() => {
-        if (!urlTable && selected && saved.isSuccess) void setTable(selected, { history: 'replace' });
-    }, [selected, saved.isSuccess, urlTable, setTable]);
+        if (!urlTable && selected && (scoped || saved.isSuccess)) void setTarget({ database: database ?? null, table: selected }, { history: 'replace' });
+    }, [selected, saved.isSuccess, scoped, urlTable, database, setTarget]);
     const back = manifest.workspace.mode === 'full' ? viewTarget(organization, session, manifest.workspace.defaultView, selected, dev?.id).url : undefined;
-    const error = catalog.error ?? (!urlTable ? saved.error : null);
+    const error = databases.error ?? catalog.error ?? (!urlTable ? saved.error : null);
     const refresh = () => void queryClient.invalidateQueries({ queryKey: ['plugin-explorer', sessionId] });
     const breadcrumbs = [{ label: connection.name, href: back ?? viewTarget(organization, session, 'dory.explorer', undefined, dev?.id).url }];
-    if (selected && tables.includes(selected)) breadcrumbs.push({ label: selected, href: viewTarget(organization, session, 'dory.explorer', selected, dev?.id).url });
+    if (database) breadcrumbs.push({ label: database, href: viewTarget(organization, session, 'dory.explorer', undefined, dev?.id, undefined, database).url });
+    if (selected && tables.includes(selected))
+        breadcrumbs.push({ label: selected, href: viewTarget(organization, session, 'dory.explorer', selected, dev?.id, undefined, database).url });
 
     return (
         <main className="relative h-full w-full" data-testid="plugin-explorer">
@@ -105,6 +88,20 @@ export function Explorer({ session, organization }: { session: AppSession; organ
                                     <span className="truncate">{t('backTo', { name: manifest.name })}</span>
                                 </Link>
                             </Button>
+                        )}
+                        {scoped && (
+                            <Select value={database ?? ''} disabled={!databases.data?.length} onValueChange={value => void setTarget({ database: value, table: null })}>
+                                <SelectTrigger aria-label={t('database')}>
+                                    <SelectValue placeholder={t('database')} />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {databases.data?.map(({ database: name }) => (
+                                        <SelectItem key={name} value={name}>
+                                            {name}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
                         )}
                         <div className="flex items-center gap-1">
                             <Input
@@ -145,10 +142,10 @@ export function Explorer({ session, organization }: { session: AppSession; organ
                         <div className="min-h-0 flex-1">
                             {error ? (
                                 <AppFailure error={error} retry={refresh} />
-                            ) : catalog.isLoading || saved.isLoading ? (
+                            ) : databases.isLoading || catalog.isLoading || saved.isLoading ? (
                                 <DelayedLoader className="h-full" />
                             ) : selected && tables.includes(selected) ? (
-                                <TableView key={selected} sessionId={sessionId} table={selected} />
+                                <TableView key={JSON.stringify([database, selected])} sessionId={sessionId} database={database} table={selected} />
                             ) : (
                                 <div className="grid h-full place-items-center text-sm text-muted-foreground">{tables.length ? t('missingTable') : sidebar('No tables')}</div>
                             )}
@@ -160,7 +157,7 @@ export function Explorer({ session, organization }: { session: AppSession; organ
     );
 }
 
-function TableView({ sessionId, table }: { sessionId: string; table: string }) {
+function TableView({ sessionId, database, table }: { sessionId: string; database?: string; table: string }) {
     const t = useTranslations('TableBrowser');
     const [savedTab, rememberTab] = useAtom(useWorkspaceMemory().tab);
     const [initialTab] = useState(savedTab);
@@ -168,7 +165,7 @@ function TableView({ sessionId, table }: { sessionId: string; table: string }) {
     useEffect(() => {
         rememberTab(urlTab === 'data' || urlTab === 'structure' ? urlTab : initialTab);
     }, [urlTab, initialTab, rememberTab]);
-    const schema = useExplorerRead(sessionId, { method: 'describeTable', params: { table } });
+    const schema = useExplorerRead(sessionId, { method: 'describeTable', params: { database, table } });
     if (schema.error) return <AppFailure error={schema.error} retry={() => void schema.refetch()} />;
     if (!schema.data) return <DelayedLoader className="h-full" />;
     return (
@@ -176,7 +173,7 @@ function TableView({ sessionId, table }: { sessionId: string; table: string }) {
             initialTab={initialTab}
             resetKey={table}
             tabs={[
-                { value: 'data', label: t('Data'), content: <TableRows sessionId={sessionId} table={table} columns={schema.data} /> },
+                { value: 'data', label: t('Data'), content: <TableRows sessionId={sessionId} database={database} table={table} columns={schema.data} /> },
                 { value: 'structure', label: t('Structure'), lazy: true, content: <ColumnsSection tableName={table} columns={schema.data} /> },
             ]}
         />
@@ -194,14 +191,14 @@ function Cell({ value }: { value: unknown }) {
     );
 }
 
-function TableRows({ sessionId, table, columns }: { sessionId: string; table: string; columns: Column[] }) {
+function TableRows({ sessionId, database, table, columns }: { sessionId: string; database?: string; table: string; columns: Column[] }) {
     const t = useTranslations('TableBrowser');
     const [position, setPosition] = useAtom(useWorkspaceMemory().page);
     // Byte limits can end a page early. Only restore cursors for the same table.
-    const { limit, offsets } = position?.table === table ? position : { limit: DEFAULT_ROWS, offsets: [0] };
-    const setOffsets = (next: number[]) => setPosition({ table, limit, offsets: next });
+    const { limit, offsets } = position?.table === table && position.database === database ? position : { limit: DEFAULT_ROWS, offsets: [0] };
+    const setOffsets = (next: number[]) => setPosition({ database, table, limit, offsets: next });
     const offset = offsets[offsets.length - 1];
-    const page = useExplorerRead(sessionId, { method: 'scan', params: { table, limit, offset } });
+    const page = useExplorerRead(sessionId, { method: 'scan', params: { database, table, limit, offset } });
     const defs = useMemo<ColumnDef<Record<string, unknown>>[]>(
         () =>
             columns.map(({ name, type }, index) => ({
@@ -250,7 +247,7 @@ function TableRows({ sessionId, table, columns }: { sessionId: string; table: st
                     if (index < offsets.length) setOffsets(offsets.slice(0, index + 1));
                     else if (canAdvance) setOffsets([...offsets, nextOffset]);
                 }}
-                onPageSizeChange={limit => setPosition({ table, limit, offsets: [0] })}
+                onPageSizeChange={limit => setPosition({ database, table, limit, offsets: [0] })}
             />
         </div>
     );

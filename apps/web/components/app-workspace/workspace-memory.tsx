@@ -11,7 +11,7 @@ import { useDevelopment } from '@/components/app-development/host';
 import { usePluginSession } from './session';
 
 type Memory = { identity: string; draft: Draft };
-type ExplorerPosition = { table: string; offsets: number[]; limit: number };
+type ExplorerPosition = { database?: string; table: string; offsets: number[]; limit: number };
 type WorkspaceMemory = {
     sql: PrimitiveAtom<Memory | null> | null;
     filter: PrimitiveAtom<string>;

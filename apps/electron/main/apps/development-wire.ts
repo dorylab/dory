@@ -1,3 +1,4 @@
+import { REMOTE_SQL_TIMEOUT_MS } from '@getdory/app-protocol';
 import { contractDigest, deserializeArtifact, probeBackend, type BackendArtifact } from '@dory/app-host/backend';
 import { randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
@@ -126,8 +127,14 @@ function attach(socket: Socket, session: string, handlers: Handlers) {
                     clearTimeout(timer);
                     calls.delete(requestId);
                     signal?.removeEventListener('abort', cancel);
-                    if (error) reject(new Error(error));
-                    else resolve(value);
+                    if (error) {
+                        const unknownWrite =
+                            method === 'executeSql' &&
+                            'readOnly' in params &&
+                            params.readOnly === false &&
+                            ['CANCELLED', 'QUERY_TIMEOUT', 'DRIVER_TIMEOUT', 'DRIVER_UNAVAILABLE', 'SESSION_CLOSED'].includes(error);
+                        reject(new Error(unknownWrite ? 'SQL_OUTCOME_UNKNOWN' : error));
+                    } else resolve(value);
                 };
                 function cancel() {
                     abort('CANCELLED');
@@ -136,7 +143,7 @@ function attach(socket: Socket, session: string, handlers: Handlers) {
                     finish(undefined, reason);
                     if (socket.writable) write({ type: 'driver', sessionId, requestId: randomUUID(), method: 'cancel', params: { requestId } });
                 }
-                const timer = setTimeout(() => abort('DRIVER_TIMEOUT'), 30000);
+                const timer = method === 'executeSql' ? setTimeout(() => abort('QUERY_TIMEOUT'), REMOTE_SQL_TIMEOUT_MS) : setTimeout(() => abort('DRIVER_TIMEOUT'), 30000);
                 calls.set(requestId, finish);
                 signal?.addEventListener('abort', cancel, { once: true });
                 try {

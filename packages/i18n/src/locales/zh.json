@@ -102,7 +102,17 @@
         "copyDone": "已复制",
         "copyFailed": "请手动复制以下内容"
     },
+    "RemoteSqlConsole": {
+        "reloadDatabases": "重新加载数据库列表",
+        "database": "数据库",
+        "defaultDatabase": "默认数据库",
+        "rows": "{count} 行",
+        "affected": "影响了 {count} 行",
+        "completed": "语句已执行",
+        "truncated": "结果已截断"
+    },
     "AppExplorer": {
+        "database": "数据库",
         "backTo": "返回 {name}",
         "readOnly": "只读",
         "missingTable": "此表不可用，请在侧栏选择其他表。"
@@ -215,7 +225,15 @@
         "authFailed": "认证失败",
         "tlsFailed": "证书校验失败",
         "networkFailed": "无法连接到服务器",
-        "credentialsUnavailable": "凭据加密不可用",
+        "credentialsUnavailable": "无法读取已保存的凭据。请重新输入密码。如果仍然失败，请检查 Dory 宿主的凭据存储。",
+        "sqlReadOnly": "此语句需要写权限。只读用户可以执行简单的 SELECT、SHOW 和 DESCRIBE 查询。",
+        "remoteServerIncompatible": "当前数据库版本返回了不支持的结果格式。请升级数据库服务后重新测试连接。",
+        "remoteDenied": "数据库拒绝了凭据或访问请求。",
+        "listDatabases": "列出数据库",
+        "executeRemoteSql": "执行 SQL 查询",
+        "writeRemoteSql": "写入数据和修改表结构",
+        "sqlOutcomeUnknown": "执行结果待确认。请先检查数据库，再决定是否重新执行。",
+        "sqlFailed": "数据库拒绝了这条 SQL 语句。",
         "localSource": "本地",
         "localInstall": "从本地安装",
         "localUpdate": "从本地更新",
@@ -266,6 +284,15 @@
         "serverRemoveHint": "从此组织删除连接 {name}？服务器上的数据库会保留。",
         "directories": "数据目录",
         "directoryPolicy": "每个只读数据库只能分配给一个组织。成员按权限使用共享连接。",
+        "remoteFields": {
+            "endpoint": "服务地址",
+            "username": "用户名",
+            "password": "密码",
+            "database": "数据库",
+            "warehouse": "计算仓库",
+            "role": "角色",
+            "keepPassword": "留空以保留已保存的密码"
+        },
         "databaseName": "数据库",
         "organization": "组织",
         "application": "应用",

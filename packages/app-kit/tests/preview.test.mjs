@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { minimalProject } from './fixture.mjs';
 import { createPreview } from '../src/preview.mjs';
-import { sampleSource } from '../src/sample.mjs';
+import { sampleRemoteDriver, sampleSource } from '../src/sample.mjs';
 
 const permissions = ['schema.read', 'data.read', 'data.aggregate'];
 const manifest = {
@@ -111,4 +111,15 @@ test('browser preview requires the session and exact origin for every SDK call a
     assert.deepEqual((await call('getViewState')).result, {});
     assert.ok((await call('openView', { view: 'missing' })).error);
     assert.ok((await call('openSqlConsole', {})).error);
+});
+
+test('remote sample preview browses scoped fixture rows without a configured endpoint', async () => {
+    const driver = sampleRemoteDriver({ capabilities: ['catalog.databases', 'catalog.list', 'schema.read', 'data.scan', 'sql.execute', 'sql.write'], methods: [] });
+    assert.deepEqual((await driver.request('open')).capabilities, ['catalog.databases', 'catalog.list', 'schema.read', 'data.scan']);
+    const [scope] = await driver.request('listDatabases');
+    const [table] = await driver.request('listTables', scope);
+    const page = await driver.request('scan', { ...scope, table, offset: 2, limit: 1, columns: ['id'] });
+    assert.equal(page.nextOffset, 3);
+    assert.deepEqual(Object.keys(page.rows[0]), ['id']);
+    await assert.rejects(driver.request('executeSql', { sql: 'SELECT 1' }), /FORBIDDEN/);
 });

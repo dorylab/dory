@@ -8,7 +8,8 @@ import { appRemoteSources, appConnections, appDirectories, appViewStates, organi
 
 type Directory = typeof appDirectories.$inferSelect;
 type Connection = typeof appConnections.$inferSelect;
-type SavedConnection = Omit<Connection, 'id' | 'configVersion'> & { id?: string; configVersion?: number };
+type SavedConnection = Omit<Connection, 'id' | 'configVersion' | 'remote' | 'remoteSecret'> &
+    Partial<Pick<Connection, 'remote' | 'remoteSecret'>> & { id?: string; configVersion?: number };
 const inOrganization = (organizationId: string, id: string) => and(eq(appConnections.organizationId, organizationId), eq(appConnections.id, id));
 
 type AppScope = { organizationId: string; connectionId: string; appId: string };
@@ -165,19 +166,21 @@ export class PostgresAppsRepository {
 
     async save({ id, configVersion, ...data }: SavedConnection) {
         return this.db.transaction(async tx => {
-            const [grant] = await tx
-                .select()
-                .from(appDirectories)
-                .where(
-                    and(
-                        eq(appDirectories.handle, data.handle),
-                        eq(appDirectories.appId, data.appId),
-                        eq(appDirectories.organizationId, data.organizationId),
-                        eq(appDirectories.grantId, data.grantId),
-                    ),
-                )
-                .for('share');
-            if (!grant) return null;
+            if (data.handle !== null) {
+                const [grant] = await tx
+                    .select()
+                    .from(appDirectories)
+                    .where(
+                        and(
+                            eq(appDirectories.handle, data.handle),
+                            eq(appDirectories.appId, data.appId),
+                            eq(appDirectories.organizationId, data.organizationId),
+                            eq(appDirectories.grantId, data.grantId),
+                        ),
+                    )
+                    .for('share');
+                if (!grant) return null;
+            } else if (!data.remote || !data.remoteSecret) return null;
             if (!id) {
                 const [row] = await tx
                     .insert(appConnections)
@@ -187,7 +190,7 @@ export class PostgresAppsRepository {
             }
             const [previous] = await tx.select().from(appConnections).where(inOrganization(data.organizationId, id)).for('update');
             if (!previous || previous.configVersion !== configVersion || previous.appId !== data.appId || previous.driverId !== data.driverId) return null;
-            if (previous.grantId !== grant.grantId) await tx.delete(appViewStates).where(eq(appViewStates.connectionId, id));
+            if (previous.grantId !== data.grantId) await tx.delete(appViewStates).where(eq(appViewStates.connectionId, id));
             const [row] = await tx
                 .update(appConnections)
                 .set({ ...data, configVersion: previous.configVersion + 1 })

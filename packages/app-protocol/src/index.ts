@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { DriverConfig, StorageChoice, ObjectLocation } from './object-storage.ts';
+import type { DriverConfig, StorageChoice, ObjectLocation, RemoteLocation, RemoteDraft } from './object-storage.ts';
 export * from './object-storage.ts';
 
 import { catalogBackendSchema, javascriptArtifact, backendManifestSchema, validBackend, type BackendCall, type BackendEvent, type BackendAvailability } from './backend.ts';
@@ -15,6 +15,7 @@ export const DRIVER_PROTOCOL_VERSION = 1;
 export const REMOTE_API_VERSION = 2;
 export const supportsApiVersion = (api: number) => api === APP_API_VERSION || api === REMOTE_API_VERSION;
 
+export const REMOTE_SQL_TIMEOUT_MS = 5 * 60_000;
 export const MAX_MESSAGE = 4 * 1024 * 1024;
 export const DEFAULT_ROWS = 50;
 export const MAX_ROWS = 200;
@@ -29,7 +30,7 @@ export const version = z
     .regex(/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/);
 // Highest host release understood by this SDK. Keep in sync with the
 // matching Desktop/Web release. Future catalog entries remain readable.
-export const APP_HOST_VERSION = '0.40.1';
+export const APP_HOST_VERSION = '0.41.0';
 export function supportsHostVersion(minimum?: string) {
     if (minimum === undefined) return true;
     if (!version.safeParse(minimum).success) return false;
@@ -52,7 +53,7 @@ const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const unique = <T>(items: T[]) => new Set(items).size === items.length;
 export const BUILTIN_VIEW_ORDER = ['dory.sql-console', 'dory.explorer'] as const;
 const builtin = z.enum(BUILTIN_VIEW_ORDER);
-export const capability = z.enum(['catalog.list', 'schema.read', 'data.scan', 'sql.query']);
+export const capability = z.enum(['catalog.list', 'catalog.databases', 'schema.read', 'data.scan', 'sql.query', 'sql.execute', 'sql.write']);
 export const featureSet = z.strictObject({
     capabilities: z.array(capability).refine(unique),
     methods: z.array(key).max(64).refine(unique),
@@ -136,7 +137,11 @@ const driver = featureSet
         id: key,
         name: title,
         entry: z.literal('driver/index.cjs'),
-        fields: z.union([z.tuple([z.strictObject({ key: z.literal('directory'), kind: z.literal('directory'), required: z.literal(true) })]), remoteFields]),
+        fields: z.union([
+            z.tuple([z.strictObject({ key: z.literal('directory'), kind: z.literal('directory'), required: z.literal(true) })]),
+            z.tuple([z.strictObject({ key: z.literal('remote'), kind: z.literal('remote'), required: z.literal(true) })]),
+            remoteFields,
+        ]),
     })
     .refine(
         driver => !driver.browserSites || (driver.capabilities.includes('data.scan') && driver.methods.includes('browserSession') && driver.methods.includes('collectWithBrowser')),
@@ -195,8 +200,8 @@ export const manifestSchema = z
     .refine(
         m =>
             m.apiVersion === REMOTE_API_VERSION
-                ? m.type === 'datasource' && m.driver.fields[0]?.kind !== 'directory' && !m.backend
-                : m.type === 'connection' || m.driver.fields[0]?.kind === 'directory',
+                ? m.type === 'datasource' && m.driver.fields[0]?.kind !== 'directory' && m.driver.fields[0]?.kind !== 'remote' && !m.backend
+                : m.type === 'connection' || m.driver.fields[0]?.kind === 'directory' || (m.driver.fields[0]?.kind === 'remote' && !m.backend),
         'Remote data sources require API v2',
     )
     .refine(validBackend, 'Invalid backend scope')
@@ -280,7 +285,7 @@ export type CatalogMedia = { id: string; sha256: string; icon?: string; screensh
 export type Manifest = z.infer<typeof manifestSchema>;
 export function remoteFieldsOf(manifest?: Manifest): RemoteField[] | undefined {
     if (manifest?.type !== 'datasource' || manifest.apiVersion !== REMOTE_API_VERSION) return;
-    return manifest.driver.fields.filter((field): field is RemoteField => field.kind !== 'directory');
+    return manifest.driver.fields.filter((field): field is RemoteField => field.kind !== 'directory' && field.kind !== 'remote');
 }
 export type AppType = Manifest['type'];
 export type DataSourceAppManifest = Extract<Manifest, { type: 'datasource' }>;
@@ -291,35 +296,64 @@ export type Features = z.infer<typeof featureSet>;
 export type Capability = z.infer<typeof capability>;
 export type AppCapability = Capability | ConnectionPermission;
 export type AppFeatures = { capabilities: AppCapability[]; methods: string[] };
-import type { Column, ScanPage } from './core.ts';
-export type { Column, ScanPage, ScanInput } from './core.ts';
+import type { Column, ScanPage, RemoteSqlResult } from './core.ts';
+export type { Column, ScanPage, ScanInput, RemoteSqlResult } from './core.ts';
 const table = z.string().min(1).max(1024);
+const database = table.optional();
+export const remoteSqlParams = z.strictObject({
+    sql: z.string().trim().min(1).max(32768),
+    database,
+    limit: z.int().min(1).max(1000).default(1000),
+});
+export const remoteSqlResult = z
+    .strictObject({
+        columns: z.array(z.strictObject({ name: table, type: table, nullable: z.boolean().optional() })).max(512),
+        rows: z.array(z.array(z.json()).max(512)).max(1000),
+        truncated: z.boolean(),
+        affectedRows: z.int().nonnegative().optional(),
+    })
+    .refine(({ columns, rows }) => rows.every(row => row.length === columns.length));
 export const scanParams = z.strictObject({
     table,
+    database,
     columns: z.array(table).min(1).max(512).refine(unique).optional(),
     offset: z.int().nonnegative().default(0),
     limit: z.int().positive().max(MAX_ROWS).default(DEFAULT_ROWS),
 });
 export const callSchema = z.discriminatedUnion('method', [
-    z.strictObject({ method: z.literal('listTables'), params: z.strictObject({}) }),
-    z.strictObject({ method: z.literal('describeTable'), params: z.strictObject({ table }) }),
+    z.strictObject({ method: z.literal('listDatabases'), params: z.strictObject({}) }),
+    z.strictObject({ method: z.literal('listTables'), params: z.strictObject({ database }) }),
+    z.strictObject({ method: z.literal('describeTable'), params: z.strictObject({ table, database }) }),
     z.strictObject({ method: z.literal('scan'), params: scanParams }),
+    z.strictObject({ method: z.literal('executeSql'), params: remoteSqlParams }),
     z.strictObject({ method: z.literal('invoke'), params: z.strictObject({ method: key, args: z.record(z.string(), z.unknown()) }) }),
 ]);
 export type DriverCall = z.input<typeof callSchema>;
 export type ParsedCall = z.output<typeof callSchema>;
-export function authorizeCall(features: AppFeatures, input: unknown): ParsedCall {
+export function authorizeCall(features: AppFeatures, input: unknown, nativeConsole = false): ParsedCall {
     const call = callSchema.parse(input);
+    if (call.method === 'executeSql' && !nativeConsole) throw new Error('FORBIDDEN');
+    if ('database' in call.params && call.params.database !== undefined && call.method !== 'executeSql' && !features.capabilities.includes('catalog.databases'))
+        throw new Error('FORBIDDEN');
     if (
         call.method === 'invoke'
             ? !features.methods.includes(call.params.method)
-            : !features.capabilities.includes(({ listTables: 'catalog.list', describeTable: 'schema.read', scan: 'data.scan' } as const)[call.method])
+            : !features.capabilities.includes(
+                  ({ listDatabases: 'catalog.databases', listTables: 'catalog.list', describeTable: 'schema.read', scan: 'data.scan', executeSql: 'sql.execute' } as const)[
+                      call.method
+                  ],
+              )
     )
         throw new Error('FORBIDDEN');
     return call;
 }
-export function grantedDriverFeatures(features: Features, sqlRead: boolean): Features {
-    return { ...features, capabilities: features.capabilities.filter(cap => cap !== 'sql.query' || sqlRead) };
+export function grantedDriverFeatures(features: Features, sqlRead: boolean, sqlWrite = false): Features {
+    return {
+        ...features,
+        capabilities: features.capabilities.filter(cap =>
+            cap === 'sql.write' ? sqlRead && sqlWrite && features.capabilities.includes('sql.execute') : (cap !== 'sql.query' && cap !== 'sql.execute') || sqlRead,
+        ),
+    };
 }
 export function commonFeatures(declared: Features, actual: Features): Features {
     return { capabilities: declared.capabilities.filter(c => actual.capabilities.includes(c)), methods: declared.methods.filter(m => actual.methods.includes(m)) };
@@ -341,12 +375,25 @@ export function hasSnapshotConsole(session: AppSession) {
 export function getAvailableBuiltinViews(session: AppSession) {
     return BUILTIN_VIEW_ORDER.filter(id => session.manifest.workspace.views.some(view => 'builtin' in view && view.builtin === id && canOpenSessionView(view, session)));
 }
+export function hasRemoteConsole(session: AppSession) {
+    return (
+        session.manifest.type === 'datasource' &&
+        session.capabilities.includes('sql.execute') &&
+        session.manifest.workspace.views.some(view => 'builtin' in view && view.builtin === 'dory.sql-console')
+    );
+}
+export function isRemoteConsolePage(session: AppSession, page?: string) {
+    return (
+        hasRemoteConsole(session) &&
+        (page === 'dory.sql-console' || session.manifest.workspace.views.some(view => 'builtin' in view && view.builtin === 'dory.sql-console' && view.id === page))
+    );
+}
 export function canOpenSessionView(view: AppView, session: AppSession) {
-    return canOpenView(view, session, hasSnapshotConsole(session));
+    return canOpenView(view, session, hasSnapshotConsole(session) || hasRemoteConsole(session));
 }
 export function canOpenView(view: AppView, features: AppFeatures, sqlAuthorized = false) {
     if ('path' in view) return true;
-    if (view.builtin === 'dory.sql-console') return sqlAuthorized && features.capabilities.includes('sql.query');
+    if (view.builtin === 'dory.sql-console') return sqlAuthorized && (features.capabilities.includes('sql.query') || features.capabilities.includes('sql.execute'));
     return (['catalog.list', 'schema.read', 'data.scan'] as const).every(c => features.capabilities.includes(c));
 }
 export type DriverMethod = DriverCall['method'] | 'hello' | 'test' | 'open' | 'capabilities' | 'cancel' | 'close';
@@ -364,8 +411,10 @@ export type DriverResponse = { protocolVersion: typeof DRIVER_PROTOCOL_VERSION; 
 type MaybeAsync<T> = Promise<T> | T;
 export interface DriverConnection {
     capabilities(): MaybeAsync<Features>;
-    listTables?(params: Record<string, never>, signal: AbortSignal): MaybeAsync<string[]>;
-    describeTable?(params: { table: string }, signal: AbortSignal): MaybeAsync<Column[]>;
+    listDatabases?(params: Record<string, never>, signal: AbortSignal): MaybeAsync<{ database: string }[]>;
+    listTables?(params: { database?: string }, signal: AbortSignal): MaybeAsync<string[]>;
+    describeTable?(params: { table: string; database?: string }, signal: AbortSignal): MaybeAsync<Column[]>;
+    executeSql?(params: z.output<typeof remoteSqlParams> & { readOnly: boolean }, signal: AbortSignal): MaybeAsync<RemoteSqlResult>;
     scan?(params: z.output<typeof scanParams>, signal: AbortSignal): MaybeAsync<ScanPage>;
     invoke?(params: { method: string; args: Record<string, unknown> }, signal: AbortSignal, context?: DriverInvocationContext): MaybeAsync<unknown>;
     close(): MaybeAsync<void>;
@@ -402,6 +451,7 @@ export type PluginConnection = {
     configVersion: number;
     available?: boolean;
     directory?: DirectorySelection;
+    remote?: RemoteLocation;
     canUpdate?: boolean;
     canDelete?: boolean;
     environment?: string | null;
@@ -462,7 +512,10 @@ export type ManagedDirectory = DirectorySelection & {
 };
 export type DirectoryOverview = { directories: ManagedDirectory[]; organizations: { id: string; name: string }[] };
 export type DirectoryAssignment = Pick<ManagedDirectory, 'handle' | 'label' | 'organizationId' | 'version'> & { appId: string };
-export type SaveConnection = { remote?: RemoteValues; appId: string; name: string; handle: string; id?: string; environment?: string | null };
+export type SaveConnection = { appId: string; name: string; id?: string; environment?: string | null } & (
+    | { handle: string; remote?: RemoteValues }
+    | { handle?: never; remote: RemoteDraft }
+);
 const extensionId = z.string().regex(/^ext_[a-f0-9-]{36}$/);
 const requestId = z.string().min(1).max(128);
 export const extensionRequest = z.discriminatedUnion('action', [
@@ -488,7 +541,7 @@ export interface AppsClient {
     cancelImport?(token: string): Promise<void>;
     setNativeTrust?(enabled: boolean): Promise<void>;
     chooseDirectory(): Promise<DirectorySelection | null>;
-    testConnection(appId: string, handle: string, remote?: RemoteValues): Promise<void>;
+    testConnection(appId: string, config: string | RemoteDraft, remoteOrId?: RemoteValues | string): Promise<void>;
     saveConnection(input: SaveConnection): Promise<PluginConnection>;
     removeConnection(id: string): Promise<void>;
     open(id: string, viewId?: string): Promise<AppSession>;

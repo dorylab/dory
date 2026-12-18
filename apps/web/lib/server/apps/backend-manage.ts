@@ -114,8 +114,13 @@ export async function manageBackendPost(req: NextRequest) {
                     requireAccess(rights.canRead(connectionId));
                     const connection = await db.apps.get(organizationId, connectionId);
                     requireAccess(connection?.appId === appId && connection.driverId === manifest.driver.id);
-                    const directory = await db.apps.directory(organizationId, connection.handle);
-                    requireAccess(directory?.appId === appId && directory.grantId === connection.grantId);
+                    if (connection.remote) {
+                        requireAccess(manifest.driver.fields[0].kind === 'remote');
+                    } else {
+                        requireAccess(connection.handle);
+                        const directory = await db.apps.directory(organizationId, connection.handle);
+                        requireAccess(directory?.appId === appId && directory.grantId === connection.grantId);
+                    }
                 }
             } else {
                 requireAccess(rights.canRead(connectionId));

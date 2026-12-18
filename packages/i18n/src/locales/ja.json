@@ -102,7 +102,17 @@
         "copyDone": "コピーしました",
         "copyFailed": "下のテキストをコピーしてください"
     },
+    "RemoteSqlConsole": {
+        "reloadDatabases": "データベース一覧を再読み込み",
+        "database": "データベース",
+        "defaultDatabase": "既定のデータベース",
+        "rows": "{count} 行",
+        "affected": "{count} 行に影響",
+        "completed": "実行が完了しました",
+        "truncated": "結果は一部のみ表示されています"
+    },
     "AppExplorer": {
+        "database": "データベース",
         "backTo": "{name} に戻る",
         "readOnly": "読み取り専用",
         "missingTable": "このテーブルは利用できません。サイドバーからテーブルを選択してください。"
@@ -215,7 +225,15 @@
         "authFailed": "認証に失敗しました",
         "tlsFailed": "証明書の検証に失敗しました",
         "networkFailed": "サーバーに接続できません",
-        "credentialsUnavailable": "認証情報の暗号化を利用できません",
+        "credentialsUnavailable": "保存済みの認証情報を読み込めません。パスワードを再入力してください。問題が続く場合は Dory ホストの認証情報ストレージを確認してください。",
+        "sqlReadOnly": "この文には書き込み権限が必要です。読み取り権限では簡単な SELECT、SHOW、DESCRIBE を実行できます。",
+        "remoteServerIncompatible": "データベースが未対応の形式で結果を返しました。データベースサーバーを更新し、接続を再テストしてください。",
+        "remoteDenied": "データベースが認証情報またはアクセスを拒否しました。",
+        "listDatabases": "データベースを一覧表示",
+        "executeRemoteSql": "SQL クエリを実行",
+        "writeRemoteSql": "データとスキーマを変更",
+        "sqlOutcomeUnknown": "実行結果を確認できません。再実行する前にデータベースを確認してください。",
+        "sqlFailed": "データベースが SQL 文を拒否しました。",
         "localSource": "ローカル",
         "localInstall": "ローカルからインストール",
         "localUpdate": "ローカルから更新",
@@ -266,6 +284,15 @@
         "serverRemoveHint": "この組織から {name} を削除しますか？サーバーのデータベースは保持されます。",
         "directories": "データディレクトリ",
         "directoryPolicy": "読み取り専用データベースごとに組織を一つ割り当てます。メンバーは権限に応じて共有接続を利用できます。",
+        "remoteFields": {
+            "endpoint": "エンドポイント URL",
+            "username": "ユーザー名",
+            "password": "パスワード",
+            "database": "データベース",
+            "warehouse": "ウェアハウス",
+            "role": "ロール",
+            "keepPassword": "保存済みのパスワードを使う場合は空欄"
+        },
         "databaseName": "データベース",
         "organization": "組織",
         "application": "アプリ",

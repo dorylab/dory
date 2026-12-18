@@ -6,7 +6,10 @@ import { isAbsolute } from 'node:path';
 import {
     DRIVER_PROTOCOL_VERSION,
     objectStorage,
+    remoteCredentials,
     commonFeatures,
+    remoteSqlParams,
+    remoteSqlResult,
     featureSet,
     type AppDriver,
     type DriverConfig,
@@ -46,6 +49,7 @@ async function hello(declared: unknown) {
 
 async function connectionConfig(params: Record<string, unknown>) {
     if ('remote' in params) {
+        if (params.directory === '' && !('storage' in params)) return { directory: '', remote: remoteCredentials.parse(params.remote) };
         if ('directory' in params || 'storage' in params) throw Error('INVALID_DIRECTORY');
         return { remote: remoteValues.parse(params.remote) };
     }
@@ -72,6 +76,8 @@ async function dispatch({ sessionId, method, params, context }: DriverRequest, s
             const features = commonFeatures(supported, parseFeatures(await connection.capabilities()));
             if (
                 (features.capabilities.includes('catalog.list') && !connection.listTables) ||
+                (features.capabilities.includes('catalog.databases') && !connection.listDatabases) ||
+                (features.capabilities.includes('sql.execute') && !connection.executeSql) ||
                 (features.capabilities.includes('schema.read') && !connection.describeTable) ||
                 (features.capabilities.includes('data.scan') && !connection.scan) ||
                 (features.methods.length && !connection.invoke) ||
@@ -100,8 +106,24 @@ async function dispatch({ sessionId, method, params, context }: DriverRequest, s
         await connection.close();
         return;
     }
+    if (method === 'executeSql') {
+        // readOnly is attached on the host side of the IPC boundary.
+        const { readOnly, ...input } = params;
+        if (typeof readOnly !== 'boolean' || !features.capabilities.includes('sql.execute') || (!readOnly && !features.capabilities.includes('sql.write')))
+            throw Error('FORBIDDEN');
+        const query = remoteSqlParams.parse(input);
+        const result = remoteSqlResult.safeParse(await connection.executeSql!({ ...query, readOnly }, signal));
+        if (!result.success || result.data.rows.length > query.limit) throw Error('DRIVER_ERROR');
+        return result.data;
+    }
     const call = checkedCall(features, { method, params });
     switch (call.method) {
+        case 'listDatabases': {
+            const databases = await connection.listDatabases?.(call.params, signal);
+            if (!Array.isArray(databases) || !databases.every(item => typeof item?.database === 'string' && item.database.length > 0 && item.database.length <= 1024))
+                throw Error('DRIVER_ERROR');
+            return databases.map(({ database }) => ({ database }));
+        }
         case 'listTables': {
             const tables = await connection.listTables?.(call.params, signal);
             if (!Array.isArray(tables) || !tables.every(name => typeof name === 'string')) throw new Error('DRIVER_ERROR');

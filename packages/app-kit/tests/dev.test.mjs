@@ -243,7 +243,7 @@ test('only paired development drivers receive mode and host context across views
     `,
     );
     async function check(state, args, context) {
-        const worker = launchDriver(root, driver, directory, undefined, state);
+        const worker = launchDriver(root, driver, directory, undefined, undefined, state);
         try {
             await worker.request('open', { development });
             return await worker.request('invoke', { method: 'wait', args }, randomUUID(), context);

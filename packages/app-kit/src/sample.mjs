@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { connectionCall } from '@getdory/app-protocol';
+import { authorizeCall, commonFeatures, connectionCall } from '@getdory/app-protocol';
 
 const source = { database: 'sample', schema: 'main', table: 'events' };
 const config = {
@@ -170,5 +170,30 @@ export function sampleSource(permissions, now = Date.now()) {
             counts.set(key, bucket);
         }
         return { buckets: [...counts.values()].sort((a, b) => a.time - b.time), intervalMs };
+    };
+}
+
+// Remote drivers have no sample directory to open. Browser preview can still show
+// a working catalog without contacting a database or accepting SQL from the frame.
+export function sampleRemoteDriver(declared) {
+    const features = commonFeatures(declared, { capabilities: ['catalog.databases', 'catalog.list', 'schema.read', 'data.scan'], methods: [] });
+    const data = records(Date.UTC(2026, 0, 1)).slice(0, 20);
+    return {
+        close() {},
+        async request(method, params = {}) {
+            if (method === 'open') return features;
+            if (method === 'cancel') return;
+            const call = authorizeCall(features, { method, params });
+            if (call.method === 'listDatabases') return [{ database: source.database }];
+            if ('database' in call.params && call.params.database && call.params.database !== source.database) throw Error('INVALID_REQUEST');
+            if (call.method === 'listTables') return [source.table];
+            if (!('table' in call.params) || call.params.table !== source.table) throw Error('INVALID_REQUEST');
+            if (call.method === 'describeTable') return columns;
+            if (call.method !== 'scan') throw Error('FORBIDDEN');
+            const { offset, limit, columns: projection } = call.params;
+            const keys = projection ?? columns.map(column => column.name);
+            const rows = data.slice(offset, offset + limit).map(row => Object.fromEntries(keys.map(key => [key, row[key]])));
+            return { rows, nextOffset: offset + rows.length, hasMore: offset + rows.length < data.length, total: data.length };
+        },
     };
 }

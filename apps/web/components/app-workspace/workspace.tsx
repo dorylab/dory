@@ -38,7 +38,7 @@ type Params = { organization: string; connectionId: string; viewId: string };
 const request = z.strictObject({ id: z.string().min(1).max(128), method: z.string().max(64), params: z.record(z.string(), z.unknown()) });
 const openView = z.strictObject({
     view: z.string().max(128),
-    params: z.strictObject({ table: z.string().max(1024).optional(), version: z.int().positive().optional() }).optional(),
+    params: z.strictObject({ database: z.string().min(1).max(1024).optional(), table: z.string().max(1024).optional(), version: z.int().positive().optional() }).optional(),
 });
 
 export function AppWorkspace(props: Params) {
@@ -237,7 +237,7 @@ function PluginFrame({ session, organization, viewId }: Params & { session: AppS
                                 methods: [
                                     ...session.methods.filter(m => m !== 'openSnapshotConsole'),
                                     ...(canDownload ? ['downloadFile'] : []),
-                                    ...(availableBuiltinViews.includes('dory.sql-console') ? ['openSnapshotConsole'] : []),
+                                    ...(session.capabilities.includes('sql.query') && availableBuiltinViews.includes('dory.sql-console') ? ['openSnapshotConsole'] : []),
                                 ],
                             };
                         } else if (canDownload && method === 'invoke' && params.method === 'downloadFile') {
@@ -305,7 +305,15 @@ function PluginFrame({ session, organization, viewId }: Params & { session: AppS
                             setResults({ sid, data });
                         } else if (method === 'openView') {
                             const dest = openView.parse(params);
-                            const target = viewTarget(organization, session, dest.view, dest.params?.table ?? currentTable.current ?? undefined, devId, dest.params?.version);
+                            const target = viewTarget(
+                                organization,
+                                session,
+                                dest.view,
+                                dest.params?.table ?? currentTable.current ?? undefined,
+                                devId,
+                                dest.params?.version,
+                                dest.params?.database,
+                            );
                             await writes;
                             if (valid()) router.push(target.url);
                         } else if (method === 'getViewState' || method === 'saveViewState') {

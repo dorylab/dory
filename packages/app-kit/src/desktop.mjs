@@ -15,7 +15,7 @@ export async function socketDirectory() {
     return base;
 }
 
-export async function pair({ root, directory, scheme, snapshot, onStop, onBrowser, output }) {
+export async function pair({ root, directory, remoteConfig, scheme, snapshot, onStop, onBrowser, output }) {
     if (!/^[a-z][a-z0-9-]*$/.test(scheme)) throw issue('INVALID_SCHEME');
     const session = randomUUID();
     const socketPath = (await socketDirectory()) + '/' + session + '.sock';
@@ -83,6 +83,7 @@ export async function pair({ root, directory, scheme, snapshot, onStop, onBrowse
                         const message = output?.report(issue('DRIVER_EXITED'), undefined, true) ?? text('en', 'DRIVER_EXITED');
                         send({ type: 'error', message });
                     },
+                    remoteConfig,
                     development,
                 );
                 drivers.set(sessionId, driver);

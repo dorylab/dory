@@ -505,6 +505,13 @@
             "when": 1797552002000,
             "tag": "0072_app_remote_sources",
             "breakpoints": true
+        },
+        {
+            "idx": 72,
+            "version": "7",
+            "when": 1797552003000,
+            "tag": "0073_remote_app_connections",
+            "breakpoints": true
         }
     ]
 }

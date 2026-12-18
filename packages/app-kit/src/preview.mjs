@@ -6,7 +6,7 @@ import { MAX_MESSAGE, viewStateSchema, connectionCall, localizedViewTitle } from
 import { sampleDirectory, launchDriver } from './driver.mjs';
 import { nativePreview } from './native-preview.mjs';
 import { previewBackend } from './preview-backend.mjs';
-import { sampleSource } from './sample.mjs';
+import { sampleRemoteDriver, sampleSource } from './sample.mjs';
 import { snapshotFeatures, querySnapshotSql } from '../dist/snapshot-sql.mjs';
 
 const sampleNames = { en: 'Sample Events', zh: '示例事件', ja: 'サンプルイベント', es: 'Eventos de ejemplo' };
@@ -50,7 +50,7 @@ iframe { border:0; height:100%; width:100% }
 </section></details>
 <script type="module" src="/_kit/browser.mjs"></script></body></html>`;
 
-export async function createPreview({ root, snapshot, locale = 'en', emit }) {
+export async function createPreview({ root, snapshot, locale = 'en', emit, remoteConfig }) {
     const token = randomUUID();
     const path = '/_kit/' + randomUUID();
     const initialLocale = locales.includes(locale) ? locale : 'en';
@@ -113,12 +113,21 @@ export async function createPreview({ root, snapshot, locale = 'en', emit }) {
             states.set(stateId, params.state);
             return;
         }
-        if (source && !['getContext', 'listTables', 'describeTable', 'scan', 'invoke'].includes(method)) throw Error('FORBIDDEN');
+        if (source && !['getContext', 'listDatabases', 'listTables', 'describeTable', 'scan', 'invoke'].includes(method)) throw Error('FORBIDDEN');
         if (source && !driver) {
-            driver = launchDriver(root, manifest.driver, sampleDirectory(root), () => {
-                send({ driverStopped: true });
-                restart();
-            });
+            driver =
+                manifest.driver.fields[0].kind === 'remote' && !remoteConfig
+                    ? sampleRemoteDriver(manifest.driver)
+                    : launchDriver(
+                          root,
+                          manifest.driver,
+                          sampleDirectory(root),
+                          () => {
+                              send({ driverStopped: true });
+                              restart();
+                          },
+                          remoteConfig,
+                      );
             opened = driver.request('open');
         }
         if (method === 'getContext') {

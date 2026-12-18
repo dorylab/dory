@@ -5,12 +5,16 @@ import {
     checkedRemote,
     remoteFieldsOf,
     type RemoteValues,
+    isRemoteConsolePage,
     type AppSession,
     type AppSnapshot,
     type DirectoryAssignment,
     type DirectoryOverview,
     type PluginConnection,
-    type SaveConnection,
+    type RemoteDraft,
+    type RemoteCredentials,
+    type RemoteLocation,
+    remotePassword,
 } from '@getdory/app-protocol';
 import type { DriverTarget, AppHost, Scope, ImportActor } from '@dory/app-host/client';
 import type { DBService } from '@dory/database';
@@ -63,7 +67,8 @@ function describe(row: Connection, directory: Directory | undefined, rights: Rig
         environment,
         canUpdate,
         canDelete: rights.canDelete(id),
-        available: !!directory,
+        available: !!row.remote || !!directory,
+        ...(row.remote && canUpdate ? { remote: row.remote } : {}),
         ...(directory && canUpdate ? { directory: { handle: directory.handle, label: directory.label } } : {}),
     };
 }
@@ -79,8 +84,8 @@ async function listConnections(ctx: AppContext, organizationId: string, rights: 
     const [directories, mounted] = await Promise.all([ctx.db.directories(organizationId), discoverDirectories()]);
     const grants = new Map(directories.map(directory => [directory.handle, directory]));
     return rows.map(row => {
-        const directory = grants.get(row.handle);
-        return describe(row, matches(row, directory) && (isRemote(row.handle) || mounted.has(row.handle)) ? directory : undefined, rights);
+        const directory = row.handle ? grants.get(row.handle) : undefined;
+        return describe(row, matches(row, directory) && (isRemote(directory.handle) || mounted.has(directory.handle)) ? directory : undefined, rights);
     });
 }
 
@@ -146,7 +151,9 @@ async function assign(ctx: AppContext, input: DirectoryAssignment) {
             'INVALID_REQUEST',
         );
         requireAccess(
-            (await ctx.host.list()).installed.some(app => app.manifest.id === input.appId && app.manifest.type === 'datasource' && app.manifest.apiVersion === 1),
+            (await ctx.host.list()).installed.some(
+                app => app.manifest.id === input.appId && app.manifest.type === 'datasource' && app.manifest.driver.fields[0].kind === 'directory',
+            ),
             'APP_MISSING',
         );
         const candidates = await discoverDirectories();
@@ -163,14 +170,14 @@ async function assign(ctx: AppContext, input: DirectoryAssignment) {
 }
 
 const isRemote = (handle: string) => handle.startsWith('remote:');
-const vault = (handle: string, appId: string, org: string) => backendSecrets(process.env.DS_SECRET_KEY, JSON.stringify(['app-remote/v1', handle, appId, org]));
+const resourceVault = (handle: string, appId: string, org: string) => backendSecrets(process.env.DS_SECRET_KEY, ['app-remote/v1', handle, appId, org]);
 async function source(ctx: AppContext, grant: Directory): Promise<DriverTarget> {
     if (!isRemote(grant.handle)) return { directory: await resolveDirectory(grant.handle, true) };
     const org = grant.organizationId;
     requireAccess(org);
     const sealed = await ctx.db.remoteCredential(org, grant.handle, grant.appId, grant.grantId);
     requireAccess(sealed, 'SESSION_CLOSED');
-    return { remote: JSON.parse(vault(grant.handle, grant.appId, org).decrypt(sealed)) as RemoteValues };
+    return { remote: JSON.parse(resourceVault(grant.handle, grant.appId, org).decrypt(sealed)) as RemoteValues };
 }
 async function testRemote(ctx: AppContext, appId: string, values: RemoteValues, organizationId: string) {
     requireAccess(ctx.admin);
@@ -189,7 +196,7 @@ async function assignRemote(ctx: AppContext, input: Extract<AppRequest, { action
     let credential: string | undefined;
     if (organizationId) {
         requireAccess(input.remote && (await ctx.db.organizations()).some(item => item.id === organizationId), 'INVALID_REQUEST');
-        const secrets = vault(handle, appId, organizationId);
+        const secrets = resourceVault(handle, appId, organizationId);
         credential = secrets.encrypt(JSON.stringify(await testRemote(ctx, appId, input.remote, organizationId)));
     }
     const affected = await ctx.db.assign({ handle, label, organizationId, appId, version }, credential);
@@ -204,7 +211,33 @@ async function testResource(ctx: AppContext, appId: string, handle: string) {
     return grant;
 }
 
-async function saveConnection(ctx: AppContext, input: SaveConnection, rights: Rights) {
+function vault() {
+    return backendSecrets(process.env.DS_SECRET_KEY, 'app-driver/secrets/v1');
+}
+
+function binding(organizationId: string, appId: string, grant: string, location: RemoteLocation) {
+    return JSON.stringify([organizationId, appId, grant, location.endpoint, location.username]);
+}
+
+function storeRemote(organizationId: string, appId: string, grant: string, { password, ...remote }: RemoteCredentials) {
+    return { remote, remoteSecret: vault().encrypt(JSON.stringify([binding(organizationId, appId, grant, remote), password])) };
+}
+
+function readPassword(row: Connection) {
+    requireAccess(row.remote && row.remoteSecret, 'CREDENTIALS_UNAVAILABLE');
+    const [key, secret] = JSON.parse(vault().decrypt(row.remoteSecret));
+    requireAccess(key === binding(row.organizationId, row.appId, row.grantId, row.remote) && typeof secret === 'string', 'CREDENTIALS_UNAVAILABLE');
+    return secret;
+}
+
+async function testDriverConnection(ctx: AppContext, appId: string, draft: RemoteDraft, previous?: Connection) {
+    const { organizationId } = ctx.scope;
+    const remote = remotePassword(draft, previous?.remote ?? undefined, previous ? () => readPassword(previous) : undefined);
+    await ctx.host.test({ organizationId, appId, directory: remote });
+    return remote;
+}
+
+async function saveConnection(ctx: AppContext, input: Extract<AppRequest, { action: 'saveConnection' }>['input'], rights: Rights) {
     const {
         scope: { organizationId },
         db,
@@ -214,10 +247,14 @@ async function saveConnection(ctx: AppContext, input: SaveConnection, rights: Ri
     requireAccess(id ? rights.canUpdate(id) : rights.create);
     const current = id ? await db.get(organizationId, id) : undefined;
     if (id) requireAccess(current && current.appId === appId);
-    const grant = await testResource(ctx, appId, handle);
+    requireAccess(Boolean(input.remote) !== Boolean(handle), 'INVALID_REQUEST');
+    const grant = handle ? await testResource(ctx, appId, handle) : undefined;
+    const remote = input.remote ? await testDriverConnection(ctx, appId, input.remote, current) : undefined;
+    const grantId = grant?.grantId ?? current?.grantId ?? randomUUID();
     const { installed } = await host.list();
     const app = installed.find(item => item.manifest.id === appId && item.enabled);
     requireAccess(app?.manifest.type === 'datasource', 'DRIVER_UNAVAILABLE');
+    requireAccess((app.manifest.driver.fields[0].kind === 'remote') === Boolean(remote), 'DRIVER_INCOMPATIBLE');
     const refreshed = await permissions(ctx);
     requireAccess(id ? refreshed.canUpdate(id) : refreshed.create);
     const saved = await db.save({
@@ -229,8 +266,9 @@ async function saveConnection(ctx: AppContext, input: SaveConnection, rights: Ri
         name,
         environment: environment === undefined ? (current?.environment ?? null) : environment,
         organizationId,
-        handle,
-        grantId: grant.grantId,
+        handle: handle ?? null,
+        grantId,
+        ...(remote ? storeRemote(organizationId, appId, grantId, remote) : { remote: null, remoteSecret: null }),
     });
     requireAccess(saved, 'CONFLICT');
     if (id) await host.revoke({ organizationId, connectionId: id });
@@ -241,13 +279,13 @@ async function ensureAppConnection(ctx: AppContext, rights: Rights, id: string, 
     requireAccess(rights.canRead(id));
     const row = await ctx.db.get(ctx.scope.organizationId, id);
     requireAccess(row, 'SESSION_CLOSED');
-    const grant = await ctx.db.directory(row.organizationId, row.handle);
-    requireAccess(matches(row, grant), 'INVALID_DIRECTORY');
-    if (!opening && !isRemote(row.handle)) await resolveDirectory(row.handle, false);
+    const grant = row.handle ? await ctx.db.directory(row.organizationId, row.handle) : undefined;
+    requireAccess(row.remote || matches(row, grant), 'INVALID_DIRECTORY');
+    if (!opening && grant && !isRemote(grant.handle)) await resolveDirectory(grant.handle, false);
     // Bind the native session to one login, even when the next login has
     // the same user and organization. Only this digest crosses into App Host.
     const fingerprint = createHash('sha256')
-        .update(JSON.stringify([ctx.loginId, row.grantId, row.configVersion, rights.sqlRead]))
+        .update(JSON.stringify([ctx.loginId, row.grantId, row.configVersion, rights.sqlRead, rights.canWriteSql(row.id)]))
         .digest('hex');
     return { row, grant, connection: describe(row, grant, rights), fingerprint };
 }
@@ -278,7 +316,7 @@ export async function handleAppRequest(ctx: AppContext, input: AppRequest): Prom
             case 'cancel':
                 return host.cancel(scope, sessionId, input.requestId);
             case 'call': {
-                const result = await host.call(scope, sessionId, input.requestId, authorizeCall(session, input.call));
+                const result = await host.call(scope, sessionId, input.requestId, authorizeCall(session, input.call, isRemoteConsolePage(session, session.page)));
                 // A grant or role may have been revoked while waiting for a native operation.
                 await active(ctx, await permissions(ctx), sessionId);
                 return result;
@@ -347,7 +385,15 @@ export async function handleAppRequest(ctx: AppContext, input: AppRequest): Prom
         }
         case 'testConnection':
             requireAccess(rights.bind);
-            await testResource(ctx, input.appId, input.handle);
+            if (typeof input.handle === 'string') {
+                await testResource(ctx, input.appId, input.handle);
+            } else {
+                if (input.id) requireAccess(rights.canUpdate(input.id));
+                else requireAccess(rights.create);
+                const previous = input.id ? await db.get(organizationId, input.id) : undefined;
+                if (input.id) requireAccess(previous?.appId === input.appId);
+                await testDriverConnection(ctx, input.appId, input.handle, previous);
+            }
             return;
         case 'saveConnection':
             return saveConnection(ctx, input.input, rights);
@@ -358,8 +404,9 @@ export async function handleAppRequest(ctx: AppContext, input: AppRequest): Prom
             return host.revoke({ organizationId, connectionId: input.id });
         }
         case 'open': {
-            const { connection, grant, fingerprint } = await ensureAppConnection(ctx, rights, input.id, true);
-            const opened = await host.open({ ...scope, connection, ...(await source(ctx, grant)), fingerprint, sqlRead: rights.sqlRead, page: input.viewId });
+            const { row, connection, grant, fingerprint } = await ensureAppConnection(ctx, rights, input.id, true);
+            const target: DriverTarget = row.remote ? { directory: { ...row.remote, password: readPassword(row) } } : await source(ctx, grant!);
+            const opened = await host.open({ ...scope, connection, ...target, fingerprint, sqlRead: rights.sqlRead, sqlWrite: rights.canWriteSql(input.id), page: input.viewId });
             await active(ctx, await permissions(ctx), opened.sessionId);
             const { sessionId, manifest, icon, origin, capabilities, methods } = opened;
             return { sessionId, manifest, icon, origin, capabilities, methods, connection } satisfies AppSession;
