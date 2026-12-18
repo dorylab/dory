@@ -178,7 +178,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
     );
     const state = installed && <Badge variant="secondary">{t(installed.enabled ? 'installed' : 'inactive')}</Badge>;
     const actions = (
-        <div className={job ? 'relative w-full' : `relative flex min-w-0 flex-wrap items-center gap-1 empty:hidden ${showDetails ? 'w-full' : ''}`}>
+        <div className={job ? 'relative w-full' : `relative flex min-w-0 flex-wrap items-center gap-1 empty:hidden ${showDetails ? 'w-auto shrink-0 justify-end' : ''}`}>
             {job ? (
                 <Installation job={job} cancel={canManage && pending !== 'cancel' ? () => run('cancel') : undefined} />
             ) : pending ? (
@@ -329,9 +329,9 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                     {release?.description ?? driver ?? (manifest?.type === 'connection' && manifest.target.drivers.map(id => getDatabaseTypeMeta(id).label).join(' · '))}
                 </p>
                 {feedback}
-                <div className="mt-auto flex min-w-0 flex-col gap-2">
+                <div className="mt-auto flex min-h-8 min-w-0 flex-wrap items-center justify-end gap-2">
                     {!job && (
-                        <div className="flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                        <div className="mr-auto flex min-h-5 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                             <span>v{version}</span>
                             {native && (
                                 <span className="relative inline-flex items-center gap-1" title={t(server ? 'serverNativeWarning' : 'nativeWarning')}>

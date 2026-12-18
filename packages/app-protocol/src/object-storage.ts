@@ -33,6 +33,15 @@ export const storageCredentials = z.strictObject({
 });
 export const objectStorage = objectLocation.extend(storageCredentials.shape);
 export type ObjectLocation = z.infer<typeof objectLocation>;
-export type DriverConfig = { directory: string; storage?: z.infer<typeof objectStorage> };
+export type DriverConfig = {
+    directory: string;
+    storage?: z.infer<typeof objectStorage>;
+    /** Only available in a paired Desktop development session. Never supplied by the workspace. */
+    development?: {
+        sampleDirectory: string;
+        mode: 'sample' | 'live';
+        setMode: (mode: 'sample' | 'live') => void;
+    };
+};
 export type StorageChoice = { handle: string; label: string; location: ObjectLocation; appId: string };
 export const isStorageReference = (value: string) => /^store:[a-f0-9]{64}$/.test(value);

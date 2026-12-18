@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { MAX_MESSAGE } from '@getdory/app-protocol';
 import { serializeArtifact } from './execution.mjs';
-import { launchDriver } from './driver.mjs';
+import { launchDriver, sampleDirectory } from './driver.mjs';
 import { issue, text } from './i18n.mjs';
 
 export async function socketDirectory() {
@@ -20,6 +20,9 @@ export async function pair({ root, directory, scheme, snapshot, onStop, onBrowse
     const session = randomUUID();
     const socketPath = (await socketDirectory()) + '/' + session + '.sock';
     const drivers = new Map();
+    // Views reopen the driver. Keep the selected mode only for this approval.
+    const initialMode = directory === sampleDirectory(root) ? 'sample' : 'live';
+    const development = { mode: initialMode, sampleDirectory: sampleDirectory(root) };
     let peer,
         accepted = false,
         closed = false;
@@ -36,6 +39,7 @@ export async function pair({ root, directory, scheme, snapshot, onStop, onBrowse
     }
     function revoke() {
         accepted = false;
+        development.mode = initialMode;
         reset();
     }
     function restart() {
@@ -70,14 +74,20 @@ export async function pair({ root, directory, scheme, snapshot, onStop, onBrowse
                 if (!['hello', 'open', 'test'].includes(method)) throw Error('SESSION_CLOSED');
                 if (drivers.size >= 8) throw Error('APP_BUSY');
                 output?.log(output.t('driver'));
-                driver = launchDriver(root, manifest.driver, directory, () => {
-                    drivers.delete(sessionId);
-                    const message = output?.report(issue('DRIVER_EXITED'), undefined, true) ?? text('en', 'DRIVER_EXITED');
-                    send({ type: 'error', message });
-                });
+                driver = launchDriver(
+                    root,
+                    manifest.driver,
+                    directory,
+                    () => {
+                        drivers.delete(sessionId);
+                        const message = output?.report(issue('DRIVER_EXITED'), undefined, true) ?? text('en', 'DRIVER_EXITED');
+                        send({ type: 'error', message });
+                    },
+                    development,
+                );
                 drivers.set(sessionId, driver);
             }
-            const result = await driver.request(method, params, requestId);
+            const result = await driver.request(method, params, requestId, message.context);
             send({ type: 'result', requestId, result });
         } catch (error) {
             send({ type: 'result', requestId, error: error.message });

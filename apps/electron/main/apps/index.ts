@@ -117,10 +117,10 @@ export function registerApps(host: Host) {
     const trust = JSON.parse(readFileSync(fileURLToPath(new URL('./trust.json', import.meta.url)), 'utf8')) as Trust;
     const resources = new AppResources();
     resources.register();
-    const development = new DevelopmentHost(resources, event => host.window()?.webContents.send('apps:dev-event', event));
+    const browser = new CollectionBrowser((identity, site, signal) => confirmAccess(host.window(), identity, site, signal));
+    const development = new DevelopmentHost(resources, event => host.window()?.webContents.send('apps:dev-event', event), browser);
     const managers = new Map<string, Promise<AppManager>>();
     const sessions = new Map<string, Binding>();
-    const browser = new CollectionBrowser((identity, site, signal) => confirmAccess(host.window(), identity, site, signal));
     const selections = new Map<string, Selection>();
     let activeKey = '';
     let generation = 0;
@@ -569,11 +569,19 @@ export function registerApps(host: Host) {
                     binding.controllers.set(request, control);
                     try {
                         const identity = { userId: user.userId, organizationId: user.organizationId, appId: current.manifest.id, connectionId: current.connection.id };
-                        const result = await browser.run(identity, id, current.manifest.driver.browserSites, authorized.params.method, authorized.params.args, control.signal, context => {
-                            check();
-                            active(id);
-                            return drivers.call(id, request, authorized, context);
-                        });
+                        const result = await browser.run(
+                            identity,
+                            id,
+                            current.manifest.driver.browserSites,
+                            authorized.params.method,
+                            authorized.params.args,
+                            control.signal,
+                            context => {
+                                check();
+                                active(id);
+                                return drivers.call(id, request, authorized, context);
+                            },
+                        );
                         check();
                         active(id);
                         return result;
@@ -649,7 +657,10 @@ export function registerApps(host: Host) {
         ensure(user.read);
         const current = generation;
         const check = () => ensure(current === generation && activeKey === contextKey(user), 'SESSION_CLOSED');
-        return development.api(extensionForwarder(event, user, check), check, user.edit, event, user.sqlRead, serviceProxy(event, user, host, check));
+        return development.api(extensionForwarder(event, user, check), check, user.edit, event, user.sqlRead, serviceProxy(event, user, host, check), {
+            userId: user.userId,
+            organizationId: user.organizationId,
+        });
     }
     type DevMethod = Exclude<keyof DesktopDevBridge, 'onEvent'>;
     async function invoke(event: IpcMainInvokeEvent, dev: boolean, method: Method | DevMethod, args: unknown[]) {

@@ -103,3 +103,15 @@ test('model selector filters by purpose and refuses incompatible vector dimensio
     assert.match(html, /value="large" disabled=""/);
     assert.doesNotMatch(html, /value="rank"/);
 });
+
+test('workspace navigation, sorting and pagination expose accessible states', async () => {
+    const { NavigationItem, Pagination } = await import('../dist/index.js');
+    assert.match(render(NavigationItem, { 'aria-pressed': true, children: 'History' }), /aria-pressed="true"/);
+    const html = render(DataTable, { label: 'Results', rows: [{ rank: 2, title: 'Title' }], sort: { key: 'rank', desc: true }, onSort() {} });
+    assert.match(html, /aria-label="Results"/);
+    assert.match(html, /aria-sort="descending"/);
+    assert.match(html, /aria-sort="none"/);
+    const footer = render(Pagination, { page: 1, pageSize: 10, total: 14, onPageChange() {}, previousLabel: 'Previous', nextLabel: 'Next' });
+    assert.match(footer, /11–14/);
+    assert.match(footer, /aria-label="Next" disabled/);
+});

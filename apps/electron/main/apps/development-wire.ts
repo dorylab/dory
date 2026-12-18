@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
 import { createConnection, type Socket } from 'node:net';
 import path from 'node:path';
-import { manifestSchema, MAX_MESSAGE, type Manifest, type DevelopmentRevision } from '@getdory/app-protocol';
+import { manifestSchema, MAX_MESSAGE, type Manifest, type DevelopmentRevision, type DriverInvocationContext } from '@getdory/app-protocol';
 import { checkSize, errorCode } from '@dory/app-host/runtime/wire';
 
 const maxBuild = 64 * 1024 * 1024;
@@ -81,7 +81,7 @@ export function decodeBuild(message: JsonRecord): DevelopmentBuild {
 
 export type DevelopmentChannel = {
     send: (type: 'accepted' | 'browser' | 'restartDriver') => void;
-    request: (sessionId: string, method: string, params?: object, signal?: AbortSignal) => Promise<unknown>;
+    request: (sessionId: string, method: string, params?: object, signal?: AbortSignal, context?: DriverInvocationContext) => Promise<unknown>;
     stop: () => void;
 };
 
@@ -116,7 +116,7 @@ function attach(socket: Socket, session: string, handlers: Handlers) {
             if (socket.writable) socket.end('{"type":"stop"}\n');
             socket.destroySoon();
         },
-        request: (sessionId, method, params = {}, signal) =>
+        request: (sessionId, method, params = {}, signal, context) =>
             new Promise((resolve, reject) => {
                 signal?.throwIfAborted();
                 if (calls.size >= 64) throw new Error('APP_BUSY');
@@ -140,7 +140,7 @@ function attach(socket: Socket, session: string, handlers: Handlers) {
                 calls.set(requestId, finish);
                 signal?.addEventListener('abort', cancel, { once: true });
                 try {
-                    write({ type: 'driver', sessionId, requestId, method, params });
+                    write({ type: 'driver', sessionId, requestId, method, params, context });
                 } catch {
                     finish(undefined, 'SESSION_CLOSED');
                 }

@@ -478,3 +478,30 @@
 .dory-table tbody td {
     border-top: 1px solid var(--border, color-mix(in srgb, CanvasText 12%, transparent));
 }
+
+.dory-nav-item {
+    width: 100%;
+    justify-content: flex-start;
+    gap: calc(2 * var(--control-spacing));
+    text-align: left;
+}
+.dory-nav-item[aria-pressed='true'],
+.dory-nav-item[aria-current='page'] {
+    background: var(--accent);
+    color: var(--accent-foreground);
+    font-weight: var(--font-weight-semibold);
+}
+.dory-pagination {
+    display: flex;
+    align-items: center;
+    gap: calc(2 * var(--control-spacing));
+    color: var(--muted-foreground);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+}
+.dory-pagination > [aria-live] {
+    margin-left: auto;
+}
+.dory-table th[aria-sort='none'] svg {
+    opacity: 0.55;
+}

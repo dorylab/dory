@@ -45,6 +45,8 @@ async function run() {
         assert.equal(allowedRequest(site, site.resourceOrigins[0], true), false);
         assert.equal(allowedRequest(site, site.resourceOrigins[0], false), true);
         const key = browserPartition(identity, site);
+        assert.equal(key.startsWith('persist:'), true);
+        assert.equal(browserPartition({ ...identity, development: true }, site).startsWith('persist:'), false);
         for (const name of Object.keys(identity)) assert.notEqual(key, browserPartition({ ...identity, [name]: 'different' }, site));
         assert.notEqual(key, browserPartition(identity, { ...site, id: 'other' }));
         assert.notEqual(key, browserPartition(identity, { ...site, resourceOrigins: [] }));

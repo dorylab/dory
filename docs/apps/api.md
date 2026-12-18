@@ -104,6 +104,12 @@ Declare up to 16 distinct site IDs. Use canonical HTTPS URLs without credentials
 3. Invoke `collectWithBrowser` with `{ site: 'reports' }` and any driver-specific arguments. The host supplies `context.browser` with the site ID and a single-use local WebSocket endpoint as the third argument of the native driver's `invoke`. The workspace cannot select the destination or supply the channel. The driver navigates to the declared home using `Page.navigate` and reads the page using `Runtime.evaluate` in an isolated world. Keep extraction, site-specific sign-in checks and error handling inside the driver.
 4. Use `{ action: 'clear', site: 'reports' }` to clear site data. Storage is partitioned by user, organization, app, connection and site configuration. Closing the workspace revokes the grant and closes its windows. Persistent cookies can survive until cleared or expired.
 
+### Desktop development
+
+During an approved Desktop debug session, the CLI supplies directory drivers with `DriverConfig.development`. Its `mode` starts as `sample` for the fixture directory or `live` for a custom directory. Use `sampleDirectory` to find fixtures and `setMode(mode)` to carry the choice across driver opens until approval ends. Keep sample and live snapshots separate. Browser previews and installed apps omit this field.
+
+Check `browserSession` status before offering the embedded browser in debug mode. Development uses a separate in-memory browser partition per project approval and site. Closing a view revokes its access and closes its windows.
+
 ## Query a configured connection
 
 ```ts
