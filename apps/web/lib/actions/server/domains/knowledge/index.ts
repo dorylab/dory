@@ -6,8 +6,8 @@ import { actorConnectionIds, allowsKnowledge, resolveKnowledgeAccess } from '@/l
 import { isDesktopRuntime } from '@dory/shared/runtime';
 import { z } from 'zod';
 
-import { createGitHubInstallationUrl, githubAppConfigured, signGitHubConnectorState, verifyGitHubConnectorState } from '@/lib/server/github-app';
-import { connectorAccess, desktopBrokerAvailable, desktopInstallationUrl, pickerAccess } from '@/lib/server/github-desktop';
+import { createGitHubInstallationUrl, githubAppConfigured, signGitHubConnectorState } from '@/lib/server/github-app';
+import { connectorAccess, desktopBrokerStatus, desktopInstallationUrl, desktopReconnectRepository, desktopReconnectTarget, pickerAccess } from '@/lib/server/github-desktop';
 import { gitHubCatalogue, validateGitHubSelection, listGitHubDirectories, listGitHubRepositories } from '@/lib/server/github-connector';
 import { getKnowledgeConnectorSyncRunner } from '@/lib/server/knowledge-connector-sync';
 import { assertLinearAdmin, assertLinearAvailable } from '@/lib/server/linear-credentials';
@@ -17,7 +17,10 @@ import { readKnowledge, writeKnowledge } from '../../policies';
 import { documentGenerationTaskActions } from './document-generation-tasks';
 import { documentGenerationActions } from './document-generation';
 import { folderConnectorActions } from './folder-connectors';
+import { assertGitHubSession, githubSessionInput, reconnectGitHubConnectorAction } from './github-session';
 import { unifiedQueryActions } from './unified-queries';
+import { notionKnowledgeActions, notionSelectionFields } from './notion';
+import { assertNotionAdmin } from '@/lib/server/notion-credentials';
 import { linearKnowledgeActions } from './linear';
 import {
     knowledgeConnectorSchema,
@@ -189,6 +192,7 @@ const knowledgeNavigation = defineWebAction({
         models: z.array(z.object({ id: entryId, name: z.string(), hasGuide: z.boolean() })),
         canWrite: z.boolean(),
         canManageLinear: z.boolean(),
+        canManageNotion: z.boolean(),
         userId: z.string(),
     }),
     handler: async ctx => {
@@ -205,6 +209,7 @@ const knowledgeNavigation = defineWebAction({
             models: visible ? navigation.filter(model => visible.has(model.id)) : navigation,
             canWrite: Boolean(ctx.access.permissions.knowledge?.organize),
             canManageLinear: ctx.access.permissions.knowledge.manage,
+            canManageNotion: ctx.actor.type === 'user' && ctx.access.permissions.knowledge.manage,
             userId: ctx.userId,
         };
     },
@@ -248,7 +253,7 @@ const knowledgeListDirectoryAction = defineWebAction({
         connectors: z.array(
             z.object({
                 id: entryId,
-                provider: z.enum(['github', 'linear', 'local', 'drive']),
+                provider: z.enum(['github', 'linear', 'local', 'drive', 'notion']),
                 repositoryFullName: z.string().nullable(),
                 rootPath: z.string(),
                 displayName: z.string().nullable(),
@@ -628,43 +633,37 @@ export const knowledgeSearchVerifiedQueriesAction = defineWebAction({
     },
 });
 
-const githubSessionInput = modelIdInput.extend({ installationId: z.string().regex(/^\d+$/), connectionState: z.string().min(20) });
-
-function assertGitHubSession(ctx: { organizationId: string; userId: string }, input: z.infer<typeof githubSessionInput>) {
-    const state = verifyGitHubConnectorState(input.connectionState);
-    if (
-        state.organizationId !== ctx.organizationId ||
-        state.knowledgeModelId !== input.knowledgeModelId ||
-        state.userId !== ctx.userId ||
-        state.installationId !== input.installationId
-    ) {
-        throw new Error('This GitHub connection session does not belong to the current workspace.');
-    }
-    return state;
-}
-
 export const knowledgeGetGitHubConnectorSetupAction = defineWebAction({
     id: 'knowledge.getGitHubConnectorSetup',
     domain: 'knowledge',
     kind: 'query',
     risk: 'read',
-    inputSchema: modelIdInput,
-    outputSchema: z.object({ configured: z.boolean(), manualOnly: z.boolean(), externalBrowser: z.boolean().optional(), installUrl: z.string().url().nullable() }),
+    inputSchema: modelIdInput.extend({ desktopReconnect: z.object({ connectorId: z.string().min(1), revision: z.number().int().nonnegative() }).optional() }),
+    outputSchema: z.object({
+        configured: z.boolean(),
+        manualOnly: z.boolean(),
+        externalBrowser: z.boolean().optional(),
+        installUrl: z.string().url().nullable(),
+        reason: z.enum(['not_configured', 'unreachable']).optional(),
+    }),
     permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: async (ctx, input) => {
-        await ctx.services.db.knowledge.getModel({ organizationId: ctx.organizationId, ...input });
+        await ctx.services.db.knowledge.getModel({ organizationId: ctx.organizationId, knowledgeModelId: input.knowledgeModelId });
+        const scope = { organizationId: ctx.organizationId, userId: ctx.userId, ...input };
+        if (input.desktopReconnect) {
+            if (githubAppConfigured() || !ctx.access.permissions.knowledge.manage) throw new Error('GitHub connector unavailable.');
+            await desktopReconnectTarget(ctx.services.db, scope);
+        }
         if (isDesktopRuntime() && !githubAppConfigured()) {
-            if (!(await desktopBrokerAvailable())) return { configured: false, manualOnly: true, installUrl: null };
+            const status = await desktopBrokerStatus();
+            if (status !== 'available') return { configured: false, manualOnly: true, installUrl: null, reason: status };
             return {
                 configured: true,
                 manualOnly: true,
                 externalBrowser: true,
-                installUrl: desktopInstallationUrl(
-                    { organizationId: ctx.organizationId, userId: ctx.userId, knowledgeModelId: input.knowledgeModelId },
-                    ctx.services.req?.headers.get('referer'),
-                ),
+                installUrl: desktopInstallationUrl(scope, ctx.services.req?.headers.get('referer')),
             };
         }
         if (!githubAppConfigured()) return { configured: false, manualOnly: isDesktopRuntime(), installUrl: null };
@@ -681,12 +680,19 @@ export const knowledgeListGitHubRepositoriesAction = defineWebAction({
     kind: 'query',
     risk: 'read',
     inputSchema: githubSessionInput,
-    outputSchema: z.object({ repositories: z.array(z.object({ id: z.string(), fullName: z.string(), defaultBranch: z.string(), private: z.boolean() })) }),
+    outputSchema: z.object({
+        repositories: z.array(z.object({ id: z.string(), fullName: z.string(), defaultBranch: z.string(), private: z.boolean() })),
+        reconnect: z.boolean().optional(),
+    }),
     permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
     handler: async (ctx, input) => {
-        const state = assertGitHubSession(ctx, input);
+        const state = assertGitHubSession(ctx, input, 'list');
+        if (state.desktopReconnect) {
+            const { repository } = await desktopReconnectRepository(ctx.services.db, state);
+            return { repositories: [repository], reconnect: true };
+        }
         const options = await pickerAccess(ctx.services.db, state);
         return { repositories: await listGitHubRepositories(input.installationId, options) };
     },
@@ -758,7 +764,7 @@ const editGitHubSelectionAction = defineWebAction({
         const { entries, previous } = await existingGitHub(ctx, input);
         const syncSelection = validateGitHubSelection(entries, input.syncSelection, previous);
         const result = await ctx.services.db.knowledge.editGitHubSelection({ requestedBy: ctx.userId, ...input, organizationId: ctx.organizationId, syncSelection });
-        getKnowledgeConnectorSyncRunner(ctx.services.db).wake();
+        getKnowledgeConnectorSyncRunner(ctx.services.db).wake(ctx.services.defer);
         return result;
     },
 });
@@ -794,7 +800,7 @@ export const knowledgeCreateGitHubConnectorAction = defineWebAction({
             syncSelection,
             createdBy: ctx.userId,
         });
-        getKnowledgeConnectorSyncRunner(ctx.services.db).wake();
+        getKnowledgeConnectorSyncRunner(ctx.services.db).wake(ctx.services.defer);
         return knowledgeConnectorSchema.parse(connector);
     },
 });
@@ -805,15 +811,23 @@ export const knowledgeListConnectorsAction = defineWebAction({
     kind: 'query',
     risk: 'read',
     inputSchema: modelIdInput,
-    outputSchema: z.object({ connectors: z.array(knowledgeConnectorSchema), canWrite: z.boolean(), canManageLinear: z.boolean() }),
+    outputSchema: z.object({ connectors: z.array(knowledgeConnectorSchema), canWrite: z.boolean(), canManageLinear: z.boolean(), canManageNotion: z.boolean() }),
     permissions: readKnowledge,
     scopes: ['knowledge:read'],
     actors: [...readActors],
     handler: async (ctx, input) => {
         const connectors = await ctx.services.db.knowledge.listConnectors({ organizationId: ctx.organizationId, ...input });
-        if (githubAppConfigured()) getKnowledgeConnectorSyncRunner(ctx.services.db).wake();
+        if (githubAppConfigured()) getKnowledgeConnectorSyncRunner(ctx.services.db).wake(ctx.services.defer);
+        const canManageNotion = ctx.actor.type === 'user' && ctx.access.permissions.knowledge.manage;
         return {
             connectors: connectors.map(connector => {
+                if (connector.provider === 'notion') {
+                    return knowledgeConnectorSchema.parse({ ...connector, ...notionSelectionFields(connector, canManageNotion) });
+                }
+                if (connector.provider === 'github' && isDesktopRuntime() && !githubAppConfigured()) {
+                    const canReconnect = ctx.actor.type === 'user' && ctx.access.permissions.knowledge.manage && connector.createdBy === ctx.userId;
+                    return knowledgeConnectorSchema.parse({ ...connector, canReconnect });
+                }
                 if (connector.provider !== 'drive') return knowledgeConnectorSchema.parse(connector);
                 const writer = ctx.actor.type === 'user' && Boolean(ctx.access.permissions.knowledge?.organize);
                 const canEditScope = writer && connector.driveAuthorizedBy === ctx.userId;
@@ -822,6 +836,7 @@ export const knowledgeListConnectorsAction = defineWebAction({
             }),
             canWrite: Boolean(ctx.access.permissions.knowledge?.organize),
             canManageLinear: ctx.access.permissions.knowledge.manage,
+            canManageNotion,
         };
     },
 });
@@ -843,10 +858,11 @@ export const knowledgeSyncConnectorAction = defineWebAction({
             assertLinearAdmin(ctx);
             assertLinearAvailable();
         }
+        if (connector.provider === 'notion') assertNotionAdmin(ctx);
         if (connector.provider === 'local') throw new Error('Select the local directory on this device to sync.');
         if (connector.status === 'disabled') throw new Error('Reconnect the knowledge connector before syncing.');
         await ctx.services.db.knowledge.queueConnectorSync({ connectorId: connector.id, requestedBy: ctx.userId });
-        getKnowledgeConnectorSyncRunner(ctx.services.db).wake();
+        getKnowledgeConnectorSyncRunner(ctx.services.db).wake(ctx.services.defer);
         return { queued: true };
     },
 });
@@ -864,6 +880,7 @@ export const knowledgeDeleteConnectorAction = defineWebAction({
     handler: async (ctx, input) => {
         const connector = await ctx.services.db.knowledge.getConnector({ organizationId: ctx.organizationId, ...input });
         if (connector.provider === 'linear') assertLinearAdmin(ctx);
+        if (connector.provider === 'notion') assertNotionAdmin(ctx);
         await ctx.services.db.knowledge.deleteConnector({ organizationId: ctx.organizationId, ...input });
         return { id: input.connectorId };
     },
@@ -874,8 +891,10 @@ export const knowledgeActions = [
     ...documentGenerationActions,
     ...documentGenerationTaskActions,
     ...linearKnowledgeActions,
+    ...notionKnowledgeActions,
     ...folderConnectorActions,
     githubCatalogueAction,
+    reconnectGitHubConnectorAction,
     editGitHubSelectionAction,
     knowledgeListAction,
     knowledgeGetAction,

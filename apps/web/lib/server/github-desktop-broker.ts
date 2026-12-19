@@ -59,14 +59,14 @@ function decryptEnvelope(value: string) {
 export function desktopBrokerConfigured() {
     return (
         getRuntimeForServer() !== 'desktop' &&
-        Boolean(process.env.GITHUB_APP_CLIENT_ID && process.env.GITHUB_APP_CLIENT_SECRET && process.env.GITHUB_APP_SLUG) &&
+        Boolean(process.env.GITHUB_APP_CLIENT_ID?.trim() && process.env.GITHUB_APP_CLIENT_SECRET?.trim() && process.env.GITHUB_APP_SLUG?.trim()) &&
         brokerKey().length === 32
     );
 }
 
 function config() {
-    const clientId = process.env.GITHUB_APP_CLIENT_ID;
-    const clientSecret = process.env.GITHUB_APP_CLIENT_SECRET;
+    const clientId = process.env.GITHUB_APP_CLIENT_ID?.trim();
+    const clientSecret = process.env.GITHUB_APP_CLIENT_SECRET?.trim();
     if (!desktopBrokerConfigured() || !clientId || !clientSecret) throw new Error('Desktop GitHub authorization is not configured on this deployment.');
     return { clientId, clientSecret };
 }

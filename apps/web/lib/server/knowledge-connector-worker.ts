@@ -2,6 +2,7 @@ import 'server-only';
 
 import { getDBService } from '@dory/database';
 import { getKnowledgeConnectorSyncRunner } from './knowledge-connector-sync';
+import { notionConfigured } from './notion-credentials';
 import { linearConfigured } from './linear-credentials';
 import { getDocumentGenerationRunner } from './knowledge-document-generation-worker';
 
@@ -20,6 +21,7 @@ export function startKnowledgeConnectorWorker() {
             await db.knowledge.clearExpiredDriveAuthorizations();
             await db.knowledge.githubGrants.clearExpiredPickers();
             if (linearConfigured()) await db.knowledge.queueDueConnectors('linear');
+            if (notionConfigured()) await db.knowledge.queueDueConnectors('notion');
             await db.knowledge.queueDueConnectors('drive');
             getKnowledgeConnectorSyncRunner(db).wake();
         } catch {

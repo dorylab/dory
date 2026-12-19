@@ -4,7 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { selectionIndex, wholeFolder, type SyncEntry, type SyncRule } from '@dory/shared/utils/knowledge-sync-selection';
 import type { DBService } from '@dory/database';
 import type { KnowledgeConnectorSnapshot } from '@dory/database/postgres/impl/knowledge';
-import { isDesktopRuntime } from '@dory/shared/runtime';
+import { getRuntimeForServer } from '@dory/shared/runtime';
 import { decrypt, encrypt } from '@dory/web-utils/crypto';
 import { z } from 'zod';
 
@@ -17,12 +17,21 @@ const metadata = z.object({ id: fileId, name: z.string(), mimeType: z.string(), 
 const pageSchema = z.object({ files: z.array(metadata), nextPageToken: z.string().optional(), incompleteSearch: z.boolean().optional() });
 
 function config() {
-    const desktop = isDesktopRuntime();
-    const clientId = process.env.GOOGLE_DRIVE_CLIENT_ID;
-    const clientSecret = process.env.GOOGLE_DRIVE_CLIENT_SECRET;
-    const redirectUri = desktop ? `http://127.0.0.1:${process.env.PORT || 3000}${callbackPath}` : process.env.GOOGLE_DRIVE_REDIRECT_URI;
-    if (!clientId || !clientSecret || !redirectUri || Buffer.from(process.env.DS_SECRET_KEY || '', 'base64').length !== 32)
-        throw new Error('Configure Google Drive OAuth and a persistent DS_SECRET_KEY on this deployment.');
+    const desktop = getRuntimeForServer() === 'desktop';
+    // Installed apps are public clients. Never fall back to the Web application's credentials.
+    const clientId = (desktop ? process.env.GOOGLE_DRIVE_DESKTOP_CLIENT_ID : process.env.GOOGLE_DRIVE_CLIENT_ID)?.trim();
+    const clientSecret = (desktop ? process.env.GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET : process.env.GOOGLE_DRIVE_CLIENT_SECRET)?.trim();
+    const redirectUri = desktop ? `http://127.0.0.1:${process.env.PORT || 3000}${callbackPath}` : process.env.GOOGLE_DRIVE_REDIRECT_URI?.trim();
+    if (!clientId || !redirectUri || (!desktop && !clientSecret)) {
+        throw new Error(desktop ? 'Google Drive desktop OAuth client is not configured.' : 'Google Drive web OAuth client is not configured.');
+    }
+    if (!desktop) {
+        const url = URL.parse(redirectUri);
+        const loopback = url?.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+        if (!url || (!loopback && url.protocol !== 'https:') || url.username || url.password || url.search || url.hash || url.pathname !== callbackPath)
+            throw new Error('Google Drive web OAuth callback URL is invalid.');
+    }
+    if (Buffer.from(process.env.DS_SECRET_KEY || '', 'base64').length !== 32) throw new Error('Google Drive requires a persistent DS_SECRET_KEY.');
     return { clientId, clientSecret, redirectUri };
 }
 
@@ -32,8 +41,11 @@ function driveSession() {
     return { id: randomBytes(32).toString('base64url'), expiresAt: new Date(Date.now() + 15 * 60_000) };
 }
 
-export function resumeDriveAuthorization(db: Pick<DBService, 'knowledge'>, owner: DriveScope & { browserId: string }) {
-    return db.knowledge.resumeDriveAuthorization({ ...owner, ...driveSession() });
+export async function resumeDriveAuthorization(db: Pick<DBService, 'knowledge'>, owner: DriveScope & { browserId: string | null }) {
+    // Check before offering to open the browser, even on this device's first connection.
+    config();
+    if (!owner.browserId) return null;
+    return db.knowledge.resumeDriveAuthorization({ ...owner, browserId: owner.browserId, ...driveSession() });
 }
 
 export async function beginDriveAuthorization(db: Pick<DBService, 'knowledge'>, owner: DriveScope & { browserId?: string }) {
@@ -62,7 +74,8 @@ async function exchange(params: Record<string, string>) {
     const { clientId, clientSecret } = config();
     const response = await fetch('https://oauth2.googleapis.com/token', {
         method: 'POST',
-        body: new URLSearchParams({ ...params, client_id: clientId, client_secret: clientSecret }),
+        body: new URLSearchParams({ ...params, client_id: clientId, ...(clientSecret ? { client_secret: clientSecret } : {}) }),
+        redirect: 'error',
         cache: 'no-store',
         signal: AbortSignal.timeout(30000),
     });

@@ -41,6 +41,7 @@ import { assertDestination, KnowledgeDirectory, localDocument, lockDirectory } f
 import { KnowledgeDocumentGenerationStore } from './document-generation';
 import { authorizedKnowledgeModel, searchDocuments, searchKnowledgeCatalog, type KnowledgeCatalogInput } from './search';
 import { GitHubGrantStore } from './github-grants';
+import { NotionKnowledgeStore } from './notion';
 import { LinearKnowledgeStore } from './linear';
 
 export const KNOWLEDGE_SOURCE_MAX_BYTES = 10_000_000;
@@ -129,6 +130,10 @@ export class PostgresKnowledgeRepository {
 
     get githubGrants() {
         return new GitHubGrantStore(this.db);
+    }
+
+    get notion() {
+        return new NotionKnowledgeStore(this.db);
     }
 
     get linear() {
@@ -1246,7 +1251,7 @@ export class PostgresKnowledgeRepository {
             });
     }
 
-    async queueDueConnectors(provider: 'linear' | 'drive') {
+    async queueDueConnectors(provider: 'linear' | 'drive' | 'notion') {
         const due = await this.db
             .select({ id: knowledgeConnectors.id })
             .from(knowledgeConnectors)
@@ -1423,7 +1428,7 @@ export class PostgresKnowledgeRepository {
                 const baseName = file.title ?? `${connector.repositoryFullName} · ${file.path.replaceAll('/', ' › ')}`;
                 const suffix = ` · ${connector.id.slice(-8)} · ${file.path.split('/').pop()}`;
                 const fileName =
-                    connector.provider === 'drive' || connector.provider === 'local'
+                    connector.provider === 'drive' || connector.provider === 'notion' || connector.provider === 'local'
                         ? `managed · ${connector.id} · ${createHash('sha256').update(file.path).digest('hex')}`
                         : file.title
                           ? `${baseName.slice(0, Math.max(20, 240 - suffix.length))}${suffix}`
@@ -1493,7 +1498,7 @@ export class PostgresKnowledgeRepository {
                     ...(input.rootName ? { displayName: input.rootName } : {}),
                     lastCommitSha: input.commitSha ?? null,
                     ...(connector.provider === 'local' ? { configRevision: connector.configRevision + 1, syncSelection: input.localSelection } : {}),
-                    ...(connector.provider === 'linear' || connector.provider === 'drive' ? { nextSyncAt: new Date(Date.now() + LINEAR_SYNC_INTERVAL_MS) } : {}),
+                    ...(connector.provider === 'linear' || connector.provider === 'drive' || connector.provider === 'notion' ? { nextSyncAt: new Date(Date.now() + LINEAR_SYNC_INTERVAL_MS) } : {}),
                     lastSyncedAt: new Date(),
                     lastError: null,
                     updatedAt: new Date(),

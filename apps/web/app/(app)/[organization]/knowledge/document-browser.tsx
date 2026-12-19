@@ -536,7 +536,7 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
         setDrawer(false);
         if (action === 'settings') workspace.openSettings();
         else if (action === 'folder' || action === 'document' || action === 'upload') createInFolder(action, ROOT);
-        else if (action !== 'linear' || workspace.navigation.canManageLinear) setSourceAction({ provider: action });
+        else if (canConnect(action)) setSourceAction({ provider: action });
     }
     const runRequestedAction = useEffectEvent(runModelAction);
     useEffect(() => {
@@ -545,8 +545,13 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
         void setLocation({ modelAction: null }, { history: 'replace' });
     }, [modelAction, directoryPending, workspace.navigation.canWrite, data.canWrite, setLocation]);
 
+    function canConnect(provider: Provider) {
+        if (provider === 'notion') return workspace.navigation.canManageNotion;
+        return provider !== 'linear' || workspace.navigation.canManageLinear;
+    }
+
     function sourceMenu(selectAction: (provider: Provider) => void) {
-        const labels = { local: knowledge('Connections.Local'), github: t('GitHubRepository'), linear: 'Linear', drive: 'Google Drive' };
+        const labels = { local: knowledge('Connections.Local'), github: t('GitHubRepository'), linear: 'Linear', drive: 'Google Drive', notion: 'Notion' };
         return (
             <DropdownMenuSub>
                 <DropdownMenuSubTrigger>
@@ -555,7 +560,7 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent className="data-[state=closed]:animate-none">
                     {providers.map(provider => (
-                        <DropdownMenuItem key={provider} disabled={provider === 'linear' && !workspace.navigation.canManageLinear} onSelect={() => selectAction(provider)}>
+                        <DropdownMenuItem key={provider} disabled={!canConnect(provider)} onSelect={() => selectAction(provider)}>
                             <SourceLogo provider={provider} className="size-4" />
                             {labels[provider]}
                         </DropdownMenuItem>
@@ -688,9 +693,11 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                         ? 'GitHub'
                         : doc.source?.connectorProvider === 'linear'
                           ? 'Linear'
-                          : doc.source?.connectorProvider === 'drive'
-                            ? 'Google Drive'
-                            : 'Markdown'}
+                          : doc.source?.connectorProvider === 'notion'
+                            ? 'Notion'
+                            : doc.source?.connectorProvider === 'drive'
+                              ? 'Google Drive'
+                              : 'Markdown'}
                 </span>
                 {writable && doc.source?.systemRole
                     ? actions(entry, doc)

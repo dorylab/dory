@@ -17,7 +17,7 @@ import { executeActionClient } from '@/lib/actions/client';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 
-export type NavigationIndex = { models: { id: string; name: string; hasGuide?: boolean }[]; canWrite: boolean; canManageLinear: boolean; userId: string };
+export type NavigationIndex = { models: { id: string; name: string; hasGuide?: boolean }[]; canWrite: boolean; canManageLinear: boolean; canManageNotion: boolean; userId: string };
 export const navigationKey = (organization: string) => ['knowledge-models', organization, 'navigation'] as const;
 const modelActions = ['settings', 'folder', 'document', 'upload', ...providers] as const;
 export type ModelAction = (typeof modelActions)[number];

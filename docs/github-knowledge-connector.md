@@ -40,11 +40,15 @@ After installing the App, a Dory workspace administrator selects an accessible r
 
 In a packaged desktop app, choose **Connect GitHub** to open the system browser. Install or configure the GitHub App for the repository, authorize your GitHub account, then choose **Back to Dory**. The file picker shows repositories that both your account and the installation can read. Use **Sync now** for subsequent updates.
 
-Packaged desktop apps use the beta service for GitHub OAuth by default. Configure the following once on the beta deployment:
+The desktop app uses the origin of its configured Dory cloud API for discovery, installation, token exchange and refresh. Stable builds default to `https://app.getdory.dev`, and official beta packages supply `https://beta-app.getdory.dev`. Set `DORY_GITHUB_BROKER_URL` only to override that origin for a custom desktop distribution. Dory stays on the selected service when authorization is unavailable.
 
-- Register `https://beta-app.getdory.dev/api/knowledge/connectors/github/desktop` under **Identifying and authorizing users → Callback URL** in the beta GitHub App.
-- Keep the existing **Setup URL** ending in `/github/setup`. Enable **Redirect on update** to return to Dory after changing an existing installation.
-- Set `GITHUB_APP_CLIENT_ID` and `GITHUB_APP_CLIENT_SECRET` from that GitHub App in the Vercel project's Production environment. The deployment also uses its persistent `DS_SECRET_KEY`. Redeploy the web service before distributing the desktop build.
-- Check `/api/knowledge/connectors/github/desktop?capabilities=1` on the deployment. A ready broker returns `{"configured":true}`.
+Use a separate GitHub App for each deployment so that the [Setup URL](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/about-the-setup-url), callback and browser cookie share one origin. For the stable service:
 
-The desktop service stores the user's grant encrypted in its local database. The GitHub App private key and OAuth client secret stay on the service. The handoff uses an expiring browser-bound state, a single-use GitHub code and PKCE. Stable builds return through the `dory` protocol and beta builds through `dory-beta`. A custom desktop distribution can override the broker origin with `DORY_GITHUB_BROKER_URL`.
+1. Set **Setup URL** to `https://app.getdory.dev/api/knowledge/connectors/github/setup`. Enable **Redirect on update** and leave **Request user authorization during installation** disabled.
+2. Register `https://app.getdory.dev/api/knowledge/connectors/github/desktop` under **Identifying and authorizing users → Callback URL**.
+3. Set `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID` and `GITHUB_APP_CLIENT_SECRET` from this GitHub App in the production server environment. Keep the existing persistent `DS_SECRET_KEY` (32 bytes, base64-encoded). The GitHub login settings `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are separate. A desktop-only authorization service can omit the Web connector's private key and webhook settings.
+4. Redeploy and check [the production capability endpoint](https://app.getdory.dev/api/knowledge/connectors/github/desktop?capabilities=1) before distributing a build. A response of `{"configured":true}` confirms the service has its settings. Verify the registered URLs separately by authorizing a test repository, returning to Dory and syncing a selected file.
+
+The desktop service stores the user's grant encrypted in its local database. The GitHub App private key and OAuth client secret stay on the service. The handoff uses an expiring browser-bound state, a single-use GitHub code and PKCE. Stable builds return through the `dory` protocol and beta builds through `dory-beta`.
+
+When a service changes or an older grant has no recorded issuer and needs refresh, open the existing connection and choose **Reauthorize GitHub**. Grant access to the same repository, return to Dory and confirm the sync. Dory checks the repository ID and original folder, then replaces the grant and queues a sync. The connection, selection and existing documents are preserved. Only the original creator with knowledge management permission can reauthorize the connection.

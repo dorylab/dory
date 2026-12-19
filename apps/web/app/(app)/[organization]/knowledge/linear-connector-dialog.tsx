@@ -26,8 +26,9 @@ export type KnowledgeConnectorView = {
     syncSelection: SyncRule[] | null;
 } & (
     | { provider: 'local'; displayName: string; configRevision: number }
+    | { provider: 'notion'; displayName: string; notionPageCount: number; notionCredentialId?: string; notionPageIds?: string[] }
     | { provider: 'drive'; displayName: string; driveFolderId: string; canEditScope?: boolean; canReconnect?: boolean }
-    | { provider: 'github'; repositoryFullName: string; defaultBranch: string; rootPath: string }
+    | { provider: 'github'; repositoryFullName: string; defaultBranch: string; rootPath: string; canReconnect?: boolean }
     | {
           provider: 'linear';
           credentialId: string | null;
