@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { DriveFolderDialog, LocalFolderDialog } from './folder-connector-dialogs';
 import { GitHubConnectorDialog, SourceViewer, type KnowledgeSourceSummary } from './knowledge-sources-panel';
+import { NotionConnectorDialog } from './notion-connector-dialog';
 import { LinearConnectorDialog, type KnowledgeConnectorView } from './linear-connector-dialog';
 import { providers, type Provider } from './document-directory';
 import { SourceLogo } from './source-logo';
@@ -21,7 +22,7 @@ import { saveDirectoryHandle } from './local-folder';
 
 import { useConnectorError } from './use-connector-error';
 
-const brands = { github: 'GitHub', linear: 'Linear', drive: 'Google Drive' };
+const brands = { github: 'GitHub', linear: 'Linear', drive: 'Google Drive', notion: 'Notion' };
 const parsers = {
     source: parseAsString,
     tab: parseAsString,
@@ -57,6 +58,7 @@ export function KnowledgeSourcesPanel({
     const [url, setUrl] = useQueryStates(parsers);
     const [setup, setSetup] = useState<Provider | null>(action?.provider ?? null);
     const [editing, setEditing] = useState<KnowledgeConnectorView>();
+    const [githubReconnect, setGithubReconnect] = useState<Extract<KnowledgeConnectorView, { provider: 'github' }>>();
     const [localSyncOnly, setLocalSyncOnly] = useState(false);
     const [removing, setRemoving] = useState<KnowledgeConnectorView>();
     const options = { organizationId: organization };
@@ -64,10 +66,11 @@ export function KnowledgeSourcesPanel({
     const connections = useQuery({
         queryKey: [...prefix, 'knowledge-connectors'],
         queryFn: () =>
-            executeActionClient<{ connectors: KnowledgeConnectorView[]; canWrite: boolean; canManageLinear: boolean }>('knowledge.listConnectors', { knowledgeModelId }, options),
+            executeActionClient<{ connectors: KnowledgeConnectorView[]; canWrite: boolean; canManageLinear: boolean; canManageNotion: boolean }>('knowledge.listConnectors', { knowledgeModelId }, options),
         refetchInterval: q => (q.state.data?.connectors.some(c => ['pending', 'syncing'].includes(c.status)) ? 2000 : 15000),
     });
-    const writable = (provider: Provider) => Boolean(connections.data?.canWrite && (provider !== 'linear' || connections.data.canManageLinear));
+    const writable = (provider: Provider) =>
+        Boolean(connections.data?.canWrite && (provider !== 'linear' || connections.data.canManageLinear) && (provider !== 'notion' || connections.data.canManageNotion));
     const legacy = useQuery({
         queryKey: [...prefix, 'source-link', url.source],
         queryFn: () => executeActionClient<KnowledgeSourceSummary>('knowledge.getKnowledgeSource', { knowledgeModelId, id: url.source }, options),
@@ -83,6 +86,7 @@ export function KnowledgeSourcesPanel({
         setSetup(null);
         setLocalSyncOnly(false);
         setEditing(undefined);
+        setGithubReconnect(undefined);
         if (action?.provider) onDone?.();
         if (returned) void setUrl({ githubInstallationId: null, githubConnectionState: null });
     };
@@ -131,9 +135,11 @@ export function KnowledgeSourcesPanel({
                         ? c.defaultBranch + ' · ' + (c.rootPath || sources('GitHubRepositoryRoot'))
                         : c.provider === 'linear'
                           ? sources('LinearProjectCount', { count: c.projectIds.length })
-                          : c.provider === 'local'
-                            ? t('LocalScope')
-                            : t('DriveScope')}
+                          : c.provider === 'notion'
+                            ? sources('NotionPageCount', { count: c.notionPageCount })
+                            : c.provider === 'local'
+                              ? t('LocalScope')
+                              : t('DriveScope')}
                 </p>
                 {c.provider === 'linear' && c.projectNames?.length ? <p className="[overflow-wrap:anywhere] text-sm">{c.projectNames.join(' · ')}</p> : null}
                 <p className="text-xs text-muted-foreground">
@@ -177,7 +183,19 @@ export function KnowledgeSourcesPanel({
                         >
                             {sources('GitHubSyncNow')}
                         </Button>
-                        {(c.provider === 'github' || c.provider === 'local' || (c.provider === 'drive' && c.canReconnect)) && (
+                        {c.provider === 'github' && c.canReconnect && (
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                    setGithubReconnect(c);
+                                    setSetup('github');
+                                }}
+                            >
+                                {sources('GitHubReconnect')}
+                            </Button>
+                        )}
+                        {(c.provider === 'github' || c.provider === 'local' || c.provider === 'notion' || (c.provider === 'drive' && c.canReconnect)) && (
                             <Button
                                 size="sm"
                                 variant="outline"
@@ -186,7 +204,7 @@ export function KnowledgeSourcesPanel({
                                     setSetup(c.provider);
                                 }}
                             >
-                                {t(c.provider === 'drive' && !c.canEditScope ? 'Authorize' : 'EditRange')}
+                                {c.provider === 'notion' && c.status === 'disabled' ? sources('NotionUpdateToken') : t(c.provider === 'drive' && !c.canEditScope ? 'Authorize' : 'EditRange')}
                             </Button>
                         )}
                         {c.provider === 'linear' && (
@@ -229,7 +247,7 @@ export function KnowledgeSourcesPanel({
     return (
         <>
             {!action && (
-                <div className="grid max-w-3xl grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+                <div className="grid max-w-3xl grid-cols-2 gap-3 sm:grid-cols-5 sm:gap-4">
                     {providers.map(provider => {
                         const count = rows.filter(c => c.provider === provider).length;
                         return (
@@ -324,13 +342,15 @@ export function KnowledgeSourcesPanel({
                     open
                     organization={organization}
                     knowledgeModelId={knowledgeModelId}
-                    connector={editing?.provider === 'github' ? editing : undefined}
+                    connector={!returned && editing?.provider === 'github' ? editing : undefined}
+                    reconnect={returned ? undefined : githubReconnect}
                     installationId={url.githubInstallationId ?? ''}
                     connectionState={url.githubConnectionState ?? ''}
                     onConnected={connected}
                     onOpenChange={open => !open && closeSetup()}
                 />
             )}
+            {setup === 'notion' && <NotionConnectorDialog {...dialogProps} connector={editing?.provider === 'notion' ? editing : undefined} onConnected={connected} />}
             {setup === 'linear' && <LinearConnectorDialog {...dialogProps} connector={editing?.provider === 'linear' ? editing : undefined} onClose={connected} />}
             {setup === 'drive' && (
                 <DriveFolderDialog

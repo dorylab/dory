@@ -143,8 +143,7 @@ export function DriveFolderDialog({
     const pickerId = useId();
     const saved = useQuery({
         queryKey: ['drive-picker-session', organization, knowledgeModelId, pickerId],
-        enabled: !reconnectOnly,
-        queryFn: () => executeActionClient<{ id: string | null }>('knowledge.resumeDriveAuthorization', { knowledgeModelId }, options),
+        queryFn: () => executeActionClient<{ id: string | null }>('knowledge.resumeDriveAuthorization', { knowledgeModelId, reauthorize: reconnectOnly }, options),
         staleTime: Infinity,
         gcTime: 0,
         retry: false,
@@ -184,7 +183,7 @@ export function DriveFolderDialog({
         });
     }
 
-    const resumedId = begin.isIdle ? saved.data?.id : null;
+    const resumedId = !reconnectOnly && begin.isIdle ? saved.data?.id : null;
     const id = begin.data?.id ?? resumedId;
     const status = useQuery({
         queryKey: ['drive-authorization', organization, knowledgeModelId, id],
@@ -266,10 +265,14 @@ export function DriveFolderDialog({
                             {reconnectOnly ? t('Authorize') : t('SyncSelected')}
                         </Button>
                     </>
-                ) : !reconnectOnly && begin.isIdle && saved.isPending ? (
+                ) : begin.isIdle && saved.isPending ? (
                     <p role="status" className="text-sm text-muted-foreground">
                         {t('CheckingDriveAccount')}
                     </p>
+                ) : begin.isIdle && saved.isError ? (
+                    <Button variant="outline" onClick={() => void saved.refetch()}>
+                        {t('RetryDriveFolders')}
+                    </Button>
                 ) : begin.data && !status.isError && status.data?.status !== 'cancelled' ? (
                     <>
                         <p role="status" className="text-sm text-muted-foreground">
@@ -285,6 +288,11 @@ export function DriveFolderDialog({
                     <Button disabled={begin.isPending} onClick={openAuthorization}>
                         {begin.isPending ? t('OpeningGoogle') : t('ConnectGoogle')}
                     </Button>
+                )}
+                {status.data?.status === 'cancelled' && (
+                    <p role="alert" className="text-sm text-destructive">
+                        {t('DriveAuthorizationIncomplete')}
+                    </p>
                 )}
                 {error && (
                     <p role="alert" className="text-sm text-destructive">

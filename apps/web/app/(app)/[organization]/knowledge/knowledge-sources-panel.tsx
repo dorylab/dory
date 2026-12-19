@@ -50,14 +50,13 @@ export type KnowledgeSourceSummary = {
     createdAt: string;
     updatedAt: string;
     connectorId: string | null;
-    connectorProvider: 'github' | 'linear' | 'local' | 'drive' | null;
+    connectorProvider: 'github' | 'linear' | 'local' | 'drive' | 'notion' | null;
     sourceUrl: string | null;
     remotePath: string | null;
     folderTrail?: { id: string; name: string }[] | null;
 };
 type KnowledgeSource = KnowledgeSourceSummary & { contentText: string; remoteRevision: string | null };
 type PendingFile = { file: File; connectionId: string | null };
-type KnowledgeConnector = KnowledgeConnectorView;
 type GitHubRepository = { id: string; fullName: string; defaultBranch: string; private: boolean };
 const MAX_FILE_BYTES = 10_000_000;
 const MAX_FILES_PER_UPLOAD = 20;
@@ -340,6 +339,7 @@ export function SourceViewer({
                             ? 'GitHub'
                             : source.connectorProvider === 'linear'
                               ? 'Linear'
+                              : source.connectorProvider === 'notion' ? 'Notion'
                               : source.connectorProvider === 'drive'
                                 ? 'Google Drive'
                                 : t('ViewerLocalSource')}
@@ -623,6 +623,7 @@ export function GitHubConnectorDialog({
     organization,
     knowledgeModelId,
     connector,
+    reconnect,
     installationId,
     connectionState,
     onConnected,
@@ -632,6 +633,7 @@ export function GitHubConnectorDialog({
     organization: string;
     knowledgeModelId: string;
     connector?: Extract<KnowledgeConnectorView, { provider: 'github' }>;
+    reconnect?: Extract<KnowledgeConnectorView, { provider: 'github' }>;
     installationId: string;
     connectionState: string;
     onConnected: () => void;
@@ -642,26 +644,31 @@ export function GitHubConnectorDialog({
     const previous = connector ? (connector.syncSelection ?? wholeFolder) : undefined;
     const [rules, setRules] = useState<SyncRule[]>(previous ?? []);
     const client = useQueryClient();
+    const hasInstallation = Boolean(connector || (installationId && connectionState));
+    const desktopReconnect = reconnect && { connectorId: reconnect.id, revision: reconnect.configRevision };
     const setup = useQuery({
-        queryKey: ['github-connector-setup', knowledgeModelId],
+        queryKey: ['github-connector-setup', organization, knowledgeModelId, desktopReconnect],
         queryFn: () =>
-            executeActionClient<{ configured: boolean; manualOnly: boolean; externalBrowser?: boolean; installUrl: string | null }>(
+            executeActionClient<{ configured: boolean; manualOnly: boolean; externalBrowser?: boolean; installUrl: string | null; reason?: 'not_configured' | 'unreachable' }>(
                 'knowledge.getGitHubConnectorSetup',
-                { knowledgeModelId },
+                { knowledgeModelId, desktopReconnect },
                 { organizationId: organization },
             ),
-        enabled: open && !connector,
+        enabled: open && !hasInstallation,
+        gcTime: 0,
     });
     const repositories = useQuery({
-        queryKey: ['github-connector-repositories', installationId, connectionState],
+        queryKey: ['github-connector-repositories', organization, knowledgeModelId, installationId, connectionState],
         queryFn: () =>
-            executeActionClient<{ repositories: GitHubRepository[] }>(
+            executeActionClient<{ repositories: GitHubRepository[]; reconnect?: boolean }>(
                 'knowledge.listGitHubRepositories',
                 { knowledgeModelId, installationId, connectionState },
                 { organizationId: organization },
             ),
         enabled: open && Boolean(installationId && connectionState),
+        gcTime: 0,
     });
+    const reconnectRepository = repositories.data?.reconnect ? repositories.data.repositories[0]?.fullName : reconnect?.repositoryFullName;
     const selectedRepository = repositories.data?.repositories.find(repository => repository.id === repositoryId);
     const source = connector ? { knowledgeModelId, connectorId: connector.id } : { knowledgeModelId, installationId, connectionState, repositoryId };
     async function list(parent: string) {
@@ -685,9 +692,11 @@ export function GitHubConnectorDialog({
     }
     const create = useMutation({
         mutationFn: () =>
-            executeActionClient<KnowledgeConnector>(
-                connector ? 'knowledge.editGitHubSelection' : 'knowledge.createGitHubConnector',
-                { ...source, revision: connector?.configRevision, syncSelection: rules, rootPath: '' },
+            executeActionClient<{ id: string }>(
+                repositories.data?.reconnect ? 'knowledge.reconnectGitHubConnector' : connector ? 'knowledge.editGitHubSelection' : 'knowledge.createGitHubConnector',
+                repositories.data?.reconnect
+                    ? { knowledgeModelId, installationId, connectionState }
+                    : { ...source, revision: connector?.configRevision, syncSelection: rules, rootPath: '' },
                 { organizationId: organization },
             ),
         onSuccess: () => {
@@ -699,15 +708,14 @@ export function GitHubConnectorDialog({
     });
 
     const loadError = setup.error ?? repositories.error;
-    const hasInstallation = Boolean(connector || (installationId && connectionState));
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
-                        <IconBrandGithub className="size-5" /> {t('GitHubTitle')}
+                        <IconBrandGithub className="size-5" /> {t(reconnectRepository ? 'GitHubReconnect' : 'GitHubTitle')}
                     </DialogTitle>
-                    <DialogDescription>{t('GitHubDescription')}</DialogDescription>
+                    <DialogDescription>{reconnectRepository ? t('GitHubReconnectDescription', { repository: reconnectRepository }) : t('GitHubDescription')}</DialogDescription>
                 </DialogHeader>
                 {loadError && (
                     <p role="alert" className="text-sm text-destructive">
@@ -715,9 +723,13 @@ export function GitHubConnectorDialog({
                     </p>
                 )}
                 {setup.isLoading ? <div className="h-28 animate-pulse rounded-md bg-muted" /> : null}
-                {setup.data && !setup.data.configured ? (
-                    <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-                        {t(setup.data.manualOnly ? 'GitHubDesktopNotConfigured' : 'GitHubNotConfigured')}
+                {repositories.isLoading && <DelayedLoader label={t('GitHubLoadingRepositories')} />}
+                {!hasInstallation && setup.data && !setup.data.configured ? (
+                    <div role="alert" className="space-y-3 rounded-md border border-dashed p-4 text-sm text-muted-foreground">
+                        <p>{t(setup.data.reason === 'unreachable' ? 'GitHubServiceUnreachable' : setup.data.manualOnly ? 'GitHubDesktopNotConfigured' : 'GitHubNotConfigured')}</p>
+                        <Button size="sm" variant="outline" disabled={setup.isFetching} onClick={() => void setup.refetch()}>
+                            {t('ViewerRetry')}
+                        </Button>
                     </div>
                 ) : null}
                 {setup.data?.configured && !hasInstallation ? (
@@ -731,7 +743,7 @@ export function GitHubConnectorDialog({
                             onClick={async () => {
                                 try {
                                     const { data } = await setup.refetch({ throwOnError: true });
-                                    if (!data?.installUrl) throw new Error('GitHub connector unavailable.');
+                                    if (!data?.installUrl) return;
                                     if (data.externalBrowser && window.authBridge?.openExternal) {
                                         await window.authBridge.openExternal(data.installUrl);
                                     } else {
@@ -742,11 +754,11 @@ export function GitHubConnectorDialog({
                                 }
                             }}
                         >
-                            <IconBrandGithub /> {t('GitHubInstall')}
+                            <IconBrandGithub /> {t(reconnect ? 'GitHubReconnect' : 'GitHubInstall')}
                         </Button>
                     </div>
                 ) : null}
-                {(connector || setup.data?.configured) && hasInstallation ? (
+                {connector || (repositories.data && !repositories.data.reconnect) ? (
                     <div className="space-y-4">
                         {!connector && (
                             <div className="space-y-2">
@@ -757,10 +769,9 @@ export function GitHubConnectorDialog({
                                         setRepositoryId(value);
                                         setRules([]);
                                     }}
-                                    disabled={repositories.isLoading}
                                 >
                                     <SelectTrigger className="w-full">
-                                        <SelectValue placeholder={repositories.isLoading ? <DelayedLoader variant="inline" label={t('GitHubLoadingRepositories')} /> : t('GitHubSelectRepository')} />
+                                        <SelectValue placeholder={t('GitHubSelectRepository')} />
                                     </SelectTrigger>
                                     <SelectContent>
                                         {repositories.data?.repositories.map(repository => (
@@ -789,8 +800,8 @@ export function GitHubConnectorDialog({
                     <Button variant="outline" onClick={() => onOpenChange(false)}>
                         {t('Cancel')}
                     </Button>
-                    {hasInstallation ? (
-                        <Button onClick={() => create.mutate()} disabled={!rules.some(r => r.include) || create.isPending}>
+                    {connector || repositories.data ? (
+                        <Button onClick={() => create.mutate()} disabled={(!repositories.data?.reconnect && !rules.some(r => r.include)) || create.isPending}>
                             {create.isPending ? t('GitHubConnecting') : t('GitHubConnectAndSync')}
                         </Button>
                     ) : null}

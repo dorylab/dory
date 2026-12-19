@@ -138,11 +138,15 @@ export const folderConnectorActions = [
     defineWebAction({
         ...command,
         id: 'knowledge.resumeDriveAuthorization',
-        inputSchema: model,
+        inputSchema: model.extend({ reauthorize: z.boolean().optional() }),
         outputSchema: z.object({ id: z.string().nullable() }),
         handler: async (ctx, input) => {
-            const browserId = await driveBrowserId();
-            const id = browserId ? await resumeDriveAuthorization(ctx.services.db, { ...input, organizationId: ctx.organizationId, userId: ctx.userId, browserId }) : null;
+            const id = await resumeDriveAuthorization(ctx.services.db, {
+                knowledgeModelId: input.knowledgeModelId,
+                organizationId: ctx.organizationId,
+                userId: ctx.userId,
+                browserId: input.reauthorize ? null : await driveBrowserId(),
+            });
             return { id };
         },
     }),
@@ -215,7 +219,7 @@ export const folderConnectorActions = [
             const chosen = await getDriveFolder(token, input.folderId);
             const syncSelection = input.syncSelection && (await resolveDriveSelection(token, chosen.id, input.syncSelection, true));
             const result = await ctx.services.db.knowledge.connectDriveFolder({ ...owner, folderId: chosen.id, name: chosen.name, syncSelection });
-            getKnowledgeConnectorSyncRunner(ctx.services.db).wake();
+            getKnowledgeConnectorSyncRunner(ctx.services.db).wake(ctx.services.defer);
             return result;
         },
     }),

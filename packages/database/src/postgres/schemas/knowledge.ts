@@ -81,7 +81,7 @@ export const knowledgeModelSources = pgTable(
 );
 
 export type KnowledgeSourceFormat = 'markdown' | 'yaml' | 'text';
-export type KnowledgeConnectorProvider = 'github' | 'linear' | 'local' | 'drive';
+export type KnowledgeConnectorProvider = 'github' | 'linear' | 'local' | 'drive' | 'notion';
 export type KnowledgeConnectorStatus = 'pending' | 'syncing' | 'ready' | 'error' | 'disabled';
 export type KnowledgeConnectorSyncJobStatus = 'queued' | 'running' | 'completed' | 'failed';
 
@@ -100,6 +100,23 @@ export const knowledgeLinearCredentials = pgTable(
         updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     },
     table => [uniqueIndex('uidx_knowledge_linear_credentials_org_workspace').on(table.organizationId, table.workspaceId)],
+);
+
+export const knowledgeNotionCredentials = pgTable(
+    'knowledge_notion_credentials',
+    {
+        id: text('id')
+            .primaryKey()
+            .$defaultFn(() => `knc_${newEntityId()}`),
+        organizationId: text('organization_id').notNull(),
+        workspaceId: text('workspace_id').notNull(),
+        workspaceName: text('workspace_name').notNull(),
+        tokenEncrypted: text('token_encrypted').notNull(),
+        status: text('status').$type<'active' | 'invalid'>().notNull().default('active'),
+        version: integer('version').notNull().default(1),
+        updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    },
+    table => [uniqueIndex('uidx_knowledge_notion_credentials_org_workspace').on(table.organizationId, table.workspaceId)],
 );
 
 export const knowledgeConnectors = pgTable(
@@ -123,6 +140,8 @@ export const knowledgeConnectors = pgTable(
         defaultBranch: text('default_branch'),
         rootPath: text('root_path').notNull().default(''),
         credentialId: text('credential_id').references(() => knowledgeLinearCredentials.id),
+        notionCredentialId: text('notion_credential_id').references(() => knowledgeNotionCredentials.id),
+        notionPageIds: jsonb('notion_page_ids').$type<string[]>().notNull().default([]),
         linearWorkspaceId: text('linear_workspace_id'),
         linearWorkspaceName: text('linear_workspace_name'),
         projectIds: jsonb('project_ids').$type<string[]>().notNull().default([]),
@@ -146,6 +165,7 @@ export const knowledgeConnectors = pgTable(
             .on(table.knowledgeModelId, table.provider, table.repositoryId, table.rootPath)
             .where(sql`${table.syncSelection} is null`),
         uniqueIndex('uidx_knowledge_connectors_model_linear_workspace').on(table.knowledgeModelId, table.provider, table.linearWorkspaceId),
+        uniqueIndex('uidx_knowledge_connectors_model_notion').on(table.knowledgeModelId, table.notionCredentialId),
         index('idx_knowledge_connectors_org_model').on(table.organizationId, table.knowledgeModelId),
         index('idx_knowledge_connectors_installation_repo').on(table.installationId, table.repositoryId),
     ],

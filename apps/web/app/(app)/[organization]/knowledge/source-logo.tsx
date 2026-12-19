@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react';
-import { IconBrandGithubFilled } from '@tabler/icons-react';
+import { IconBrandGithubFilled, IconBrandNotion } from '@tabler/icons-react';
 import { BadgeCheck, Folder, FolderClosed, FolderOpen } from 'lucide-react';
 import { QUERY_FOLDER } from '@dory/shared/utils/knowledge-directory';
 import type { DocumentFolder, Provider } from './document-directory';
@@ -14,7 +14,7 @@ function DriveLogo(props: ComponentProps<'svg'>) {
         </svg>
     );
 }
-const logos = { local: Folder, github: IconBrandGithubFilled, linear: LinearLogo, drive: DriveLogo };
+const logos = { local: Folder, github: IconBrandGithubFilled, linear: LinearLogo, drive: DriveLogo, notion: IconBrandNotion };
 
 export function SourceLogo({ provider, className }: { provider: Provider; className: string }) {
     const Icon = logos[provider];

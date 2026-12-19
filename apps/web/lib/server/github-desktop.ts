@@ -6,43 +6,51 @@ import type { KnowledgeConnector } from '@dory/database/postgres/schemas';
 import { getDesktopProtocolSchemeForServer, getRuntimeForServer } from '@dory/shared/runtime';
 import { decrypt, encrypt } from '@dory/web-utils/crypto';
 import { z } from 'zod';
+import { getCloudApiBaseUrl } from '../cloud/url';
 import { desktopGitHubVerifier, signGitHubConnectorState, verifyGitHubConnectorState, type GitHubConnectorState } from './github-app';
 import { brokerPath, desktopTokens, pkceChallenge } from './github-desktop-broker';
-import { listGitHubRepositories, type GitHubClientOptions } from './github-connector';
+import { gitHubCatalogue, listGitHubRepositories, type GitHubClientOptions } from './github-connector';
 
 type KnowledgeDB = Pick<DBService, 'knowledge'>;
+type DesktopScope = Pick<GitHubConnectorState, 'organizationId' | 'knowledgeModelId' | 'userId' | 'desktopReconnect'>;
+const storedTokens = desktopTokens.extend({ brokerOrigin: z.string().optional() });
 
 function cloudEndpoint() {
     if (getRuntimeForServer() !== 'desktop') throw new Error('Desktop GitHub authorization is only available in Dory Desktop.');
-    const base = process.env.DORY_GITHUB_BROKER_URL?.trim() || 'https://beta-app.getdory.dev';
+    const base = process.env.DORY_GITHUB_BROKER_URL?.trim() || getCloudApiBaseUrl();
+    if (!base) throw new Error('A secure cloud endpoint is required.');
     const url = new URL(brokerPath, base);
-    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) throw new Error('A secure cloud endpoint is required.');
+    const loopback = url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname);
+    if (url.username || url.password || (url.protocol !== 'https:' && !loopback)) throw new Error('A secure cloud endpoint is required.');
     return url;
 }
 
-export async function desktopBrokerAvailable() {
-    const url = cloudEndpoint();
-    url.searchParams.set('capabilities', '1');
+export async function desktopBrokerStatus(): Promise<'available' | 'not_configured' | 'unreachable'> {
     try {
+        const url = cloudEndpoint();
+        url.searchParams.set('capabilities', '1');
         const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(5000), redirect: 'error' });
-        return response.ok && (await response.json()).configured === true;
+        if (!response.ok) return 'unreachable';
+        const { configured } = z.object({ configured: z.boolean() }).parse(await response.json());
+        return configured ? 'available' : 'not_configured';
     } catch {
-        return false;
+        return 'unreachable';
     }
 }
 
-export function desktopInstallationUrl(scope: Pick<GitHubConnectorState, 'organizationId' | 'knowledgeModelId' | 'userId'>, referer?: string | null) {
+export function desktopInstallationUrl(scope: DesktopScope, referer?: string | null) {
     const fallback = '/' + encodeURIComponent(scope.organizationId) + '/knowledge/' + encodeURIComponent(scope.knowledgeModelId);
     const path = referer ? new URL(referer).pathname : fallback;
     const returnPath = /^\/[\w%-]+\/knowledge\/[\w%-]+$/.test(path) && path.endsWith('/' + encodeURIComponent(scope.knowledgeModelId)) ? path : fallback;
-    const ticket = signGitHubConnectorState({ ...scope, returnPath, desktopNonce: randomBytes(32).toString('hex') });
     const url = cloudEndpoint();
+    const ticket = signGitHubConnectorState({ ...scope, returnPath, desktopBrokerOrigin: url.origin, desktopNonce: randomBytes(32).toString('hex') });
     url.search = new URLSearchParams({ ticket, challenge: pkceChallenge(desktopGitHubVerifier(ticket)), scheme: getDesktopProtocolSchemeForServer() }).toString();
     return url.href;
 }
 
 async function cloudExchange(body: Record<string, string>) {
-    const resp = await fetch(cloudEndpoint(), {
+    const endpoint = cloudEndpoint();
+    const resp = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -51,7 +59,8 @@ async function cloudExchange(body: Record<string, string>) {
         signal: AbortSignal.timeout(25000),
     });
     if (!resp.ok) throw new Error('GitHub authorization failed. Reconnect GitHub in Dory.');
-    return z.object({ installationId: z.string().regex(/^\d+$/).optional(), tokens: desktopTokens }).parse(await resp.json());
+    const { installationId, tokens } = z.object({ installationId: z.string().regex(/^\d+$/).optional(), tokens: desktopTokens }).parse(await resp.json());
+    return { installationId, tokens: { ...tokens, brokerOrigin: endpoint.origin } };
 }
 
 export async function finishDesktopGitHub(db: KnowledgeDB, req: Request, account: { userId: string; organizationId: string }) {
@@ -59,7 +68,14 @@ export async function finishDesktopGitHub(db: KnowledgeDB, req: Request, account
     const params = new URL(req.url).searchParams;
     const ticket = params.get('ticket') ?? '';
     const scope = verifyGitHubConnectorState(ticket);
-    if (!scope.desktopNonce || scope.desktopGrantId || scope.installationId || scope.userId !== account.userId || scope.organizationId !== account.organizationId)
+    if (
+        !scope.desktopNonce ||
+        scope.desktopGrantId ||
+        scope.installationId ||
+        scope.desktopBrokerOrigin !== cloudEndpoint().origin ||
+        scope.userId !== account.userId ||
+        scope.organizationId !== account.organizationId
+    )
         throw new Error('Invalid desktop GitHub session.');
     const { installationId, tokens } = await cloudExchange({
         type: 'exchange',
@@ -68,7 +84,7 @@ export async function finishDesktopGitHub(db: KnowledgeDB, req: Request, account
         code: params.get('code') ?? '',
     });
     if (!installationId) throw new Error('Missing GitHub installation.');
-    const { organizationId, knowledgeModelId, userId, returnPath } = scope;
+    const { organizationId, knowledgeModelId, userId, returnPath, desktopReconnect } = scope;
     await db.knowledge.getModel({ organizationId, knowledgeModelId });
     await db.knowledge.githubGrants.storePicker({
         id: scope.desktopNonce,
@@ -82,7 +98,15 @@ export async function finishDesktopGitHub(db: KnowledgeDB, req: Request, account
     url.search = new URLSearchParams({
         tab: 'sources',
         githubInstallationId: installationId,
-        githubConnectionState: signGitHubConnectorState({ organizationId, knowledgeModelId, userId, returnPath, installationId, desktopGrantId: scope.desktopNonce }),
+        githubConnectionState: signGitHubConnectorState({
+            organizationId,
+            knowledgeModelId,
+            userId,
+            returnPath,
+            installationId,
+            desktopGrantId: scope.desktopNonce,
+            desktopReconnect,
+        }),
     }).toString();
     return url;
 }
@@ -98,12 +122,58 @@ export async function pickerAccess(db: KnowledgeDB, state: GitHubConnectorState)
     return userOptions(desktopTokens.parse(JSON.parse(await decrypt(encrypted))).token);
 }
 
+export async function desktopReconnectTarget(db: KnowledgeDB, scope: DesktopScope) {
+    const target = scope.desktopReconnect;
+    if (!target || getRuntimeForServer() !== 'desktop') throw new Error('Invalid GitHub connection session.');
+    const connector = await db.knowledge.getConnector({ organizationId: scope.organizationId, connectorId: target.connectorId });
+    if (
+        connector.provider !== 'github' ||
+        connector.createdBy !== scope.userId ||
+        connector.knowledgeModelId !== scope.knowledgeModelId ||
+        connector.configRevision !== target.revision ||
+        !connector.repositoryId
+    ) {
+        throw new Error('Connector selection changed or is unavailable. Reopen the picker.');
+    }
+    return connector;
+}
+
+export async function desktopReconnectRepository(db: KnowledgeDB, state: GitHubConnectorState) {
+    const connector = await desktopReconnectTarget(db, state);
+    const options = await pickerAccess(db, state);
+    if (!options || !state.installationId) throw new Error('Invalid GitHub connection session.');
+    const repository = (await listGitHubRepositories(state.installationId, options)).find(item => item.id === connector.repositoryId);
+    if (!repository) throw new Error('The selected repository is not available to this GitHub App installation.');
+    return { connector, repository, options };
+}
+
+export async function reconnectDesktopGitHub(db: KnowledgeDB, state: GitHubConnectorState) {
+    if (!state.desktopGrantId || !state.installationId) throw new Error('Invalid GitHub connection session.');
+    const { connector, repository, options } = await desktopReconnectRepository(db, state);
+    // Check Contents access and the saved root before replacing the previous grant.
+    await gitHubCatalogue(state.installationId, repository.fullName, repository.defaultBranch, connector.rootPath, options);
+    return db.knowledge.githubGrants.reconnect({
+        connectorId: connector.id,
+        revision: connector.configRevision,
+        organizationId: state.organizationId,
+        knowledgeModelId: state.knowledgeModelId,
+        userId: state.userId,
+        grantId: state.desktopGrantId,
+        installationId: state.installationId,
+        repositoryId: repository.id,
+        repositoryFullName: repository.fullName,
+        defaultBranch: repository.defaultBranch,
+    });
+}
+
 export async function connectorAccess(db: KnowledgeDB, connector: KnowledgeConnector) {
     if (getRuntimeForServer() !== 'desktop') return undefined;
     const access = await db.knowledge.githubGrants.connectorAccess(connector.id, async encrypted => {
-        const credentials = desktopTokens.parse(JSON.parse(await decrypt(encrypted)));
+        const credentials = storedTokens.parse(JSON.parse(await decrypt(encrypted)));
+        // Legacy desktop grants have no origin. Never forward an unbound refresh grant to a different service.
+        if (credentials.brokerOrigin && credentials.brokerOrigin !== cloudEndpoint().origin) throw new Error('Reconnect the knowledge connector before syncing.');
         if (credentials.expiresAt === null || credentials.expiresAt > Date.now() + 120_000) return { token: credentials.token };
-        if (!credentials.refresh) throw new Error('GitHub authorization expired. Reconnect GitHub in Dory.');
+        if (!credentials.refresh || !credentials.brokerOrigin) throw new Error('Reconnect the knowledge connector before syncing.');
         const { tokens } = await cloudExchange({ type: 'refresh', refresh: credentials.refresh });
         return { token: tokens.token, replacement: await encrypt(JSON.stringify(tokens)) };
     });

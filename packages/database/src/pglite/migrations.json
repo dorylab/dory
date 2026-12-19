@@ -1079,5 +1079,17 @@
     "bps": true,
     "folderMillis": 1797552004000,
     "hash": "feee1a61c5c41a4cf77d17a1be96bac9282223ef42dc58fec8f1602315e21e59"
+  },
+  {
+    "sql": [
+      "CREATE TABLE \"knowledge_notion_credentials\" (\n    \"id\" text PRIMARY KEY NOT NULL,\n    \"organization_id\" text NOT NULL,\n    \"workspace_id\" text NOT NULL,\n    \"workspace_name\" text NOT NULL,\n    \"token_encrypted\" text NOT NULL,\n    \"status\" text DEFAULT 'active' NOT NULL,\n    \"version\" integer DEFAULT 1 NOT NULL,\n    \"updated_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n",
+      "\nCREATE UNIQUE INDEX \"uidx_knowledge_notion_credentials_org_workspace\" ON \"knowledge_notion_credentials\" (\"organization_id\", \"workspace_id\");\n",
+      "\nALTER TABLE \"knowledge_connectors\" ADD COLUMN \"notion_credential_id\" text REFERENCES \"knowledge_notion_credentials\"(\"id\");\n",
+      "\nALTER TABLE \"knowledge_connectors\" ADD COLUMN \"notion_page_ids\" jsonb DEFAULT '[]' NOT NULL;\n",
+      "\nCREATE UNIQUE INDEX \"uidx_knowledge_connectors_model_notion\" ON \"knowledge_connectors\" (\"knowledge_model_id\", \"notion_credential_id\");\n"
+    ],
+    "bps": true,
+    "folderMillis": 1797552006000,
+    "hash": "b1646e95cd3d5350f9732c8ff667d0d0f9b43da50f7232b1313aab562ea3d647"
   }
 ]

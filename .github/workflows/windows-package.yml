@@ -194,6 +194,9 @@ jobs:
               env:
                   AUTH_BASE_URL: ${{ steps.build_config.outputs.auth_base_url }}
                   NEXT_PUBLIC_DORY_CLOUD_API_URL: ${{ steps.build_config.outputs.next_public_dory_cloud_api_url }}
+                  # Installed-app credentials are public in the installer. Never use a Web client here.
+                  GOOGLE_DRIVE_DESKTOP_CLIENT_ID: ${{ vars.GOOGLE_DRIVE_DESKTOP_CLIENT_ID }}
+                  GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET }}
               run: |
                   cat > apps/web/.env <<EOF
                   BETTER_AUTH_URL=$AUTH_BASE_URL
@@ -203,6 +206,8 @@ jobs:
                   DORY_CLOUD_API_URL=$NEXT_PUBLIC_DORY_CLOUD_API_URL
                   NEXT_PUBLIC_DORY_RUNTIME=desktop
                   NEXT_PUBLIC_DORY_CLOUD_API_URL=$NEXT_PUBLIC_DORY_CLOUD_API_URL
+                  GOOGLE_DRIVE_DESKTOP_CLIENT_ID=$GOOGLE_DRIVE_DESKTOP_CLIENT_ID
+                  GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET=$GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET
                   EOF
 
             - name: Build Electron app (Windows)

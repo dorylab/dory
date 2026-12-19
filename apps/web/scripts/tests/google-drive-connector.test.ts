@@ -7,7 +7,7 @@ import { DriveGrantRevoked, readDriveSnapshot } from '../../lib/server/google-dr
 test('Drive exports Docs as Markdown, pages through nested folders and rejects incomplete scans and revoked grants', async t => {
     process.env.GOOGLE_DRIVE_CLIENT_ID = 'test';
     process.env.GOOGLE_DRIVE_CLIENT_SECRET = 'test';
-    process.env.GOOGLE_DRIVE_REDIRECT_URI = 'http://localhost/callback';
+    process.env.GOOGLE_DRIVE_REDIRECT_URI = 'http://localhost/api/knowledge/connectors/drive/callback';
     process.env.DS_SECRET_KEY = randomBytes(32).toString('base64');
     const encrypted = await encrypt('test-refresh');
     let failure = '';
@@ -74,6 +74,8 @@ test('OAuth binds the grant to the user and model, verifies PKCE and queues a fi
         t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
             assert.equal(url, 'https://oauth2.googleapis.com/token');
             const form = new URLSearchParams(String(init.body));
+            assert.equal(form.get('client_id'), 'test-client');
+            assert.equal(form.get('client_secret'), 'test-secret');
             if (form.get('grant_type') === 'refresh_token') {
                 assert.equal(form.get('refresh_token'), 'sample-refresh');
                 if (refresh === 'offline') throw new TypeError('offline');
@@ -147,7 +149,7 @@ test('OAuth binds the grant to the user and model, verifies PKCE and queues a fi
 test('Drive follows a selected document moved inside the root and never reads excluded content', async t => {
     process.env.GOOGLE_DRIVE_CLIENT_ID = 'test';
     process.env.GOOGLE_DRIVE_CLIENT_SECRET = 'test';
-    process.env.GOOGLE_DRIVE_REDIRECT_URI = 'http://localhost/callback';
+    process.env.GOOGLE_DRIVE_REDIRECT_URI = 'http://localhost/api/knowledge/connectors/drive/callback';
     process.env.DS_SECRET_KEY = randomBytes(32).toString('base64');
     const encrypted = await encrypt('test-refresh');
     const folder = (id: string, parent: string) => ({ id, name: id, mimeType: 'application/vnd.google-apps.folder', parents: [parent] });
@@ -180,4 +182,86 @@ test('Drive follows a selected document moved inside the root and never reads ex
     const movedOutside = await readDriveSnapshot(encrypted, 'start', selection);
     assert.deepEqual(movedOutside.files, []);
     assert.deepEqual(reads, ['doc']);
+});
+
+test('Drive checks the current deployment before opening a browser and keeps desktop credentials separate from Web', async t => {
+    const { createHash } = await import('node:crypto');
+    const { PGlite } = await import('@electric-sql/pglite');
+    const { drizzle } = await import('drizzle-orm/pglite');
+    const { migrate } = await import('drizzle-orm/pglite/migrator');
+    const { PostgresKnowledgeRepository } = await import('@dory/database/postgres/impl/knowledge');
+    const { knowledgeModels } = await import('@dory/database/postgres/schemas');
+    const { beginDriveAuthorization, finishDriveAuthorization, resumeDriveAuthorization, drivePickerAccess } = await import('../../lib/server/google-drive');
+    const callback = '/api/knowledge/connectors/drive/callback';
+    const env = {
+        DORY_RUNTIME: 'web',
+        GOOGLE_DRIVE_CLIENT_ID: 'web-id',
+        GOOGLE_DRIVE_CLIENT_SECRET: 'web-only',
+        GOOGLE_DRIVE_REDIRECT_URI: 'https://docs.example.test' + callback,
+        GOOGLE_DRIVE_DESKTOP_CLIENT_ID: '',
+        GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET: '',
+        PORT: '46789',
+        DS_SECRET_KEY: randomBytes(32).toString('base64'),
+    };
+    const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+    const client = new PGlite();
+    t.after(async () => {
+        for (const [key, value] of Object.entries(previous)) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+        await client.close();
+    });
+    Object.assign(process.env, env);
+    const knowledge = new PostgresKnowledgeRepository();
+    const owner = { organizationId: 'org', knowledgeModelId: 'model', userId: 'owner' };
+    const check = () => resumeDriveAuthorization({ knowledge }, { ...owner, browserId: null });
+    assert.equal(await check(), null);
+    for (const invalid of ['invalid', 'http://docs.example.test' + callback, 'https://docs.example.test/wrong', 'https://user@docs.example.test' + callback]) {
+        process.env.GOOGLE_DRIVE_REDIRECT_URI = invalid;
+        await assert.rejects(check(), /callback URL is invalid/);
+    }
+    process.env.GOOGLE_DRIVE_REDIRECT_URI = env.GOOGLE_DRIVE_REDIRECT_URI;
+    process.env.GOOGLE_DRIVE_CLIENT_SECRET = '';
+    await assert.rejects(check(), /web OAuth client/);
+    process.env.GOOGLE_DRIVE_CLIENT_SECRET = env.GOOGLE_DRIVE_CLIENT_SECRET;
+    process.env.DORY_RUNTIME = 'desktop';
+    await assert.rejects(check(), /desktop OAuth client/);
+    await assert.rejects(beginDriveAuthorization({ knowledge }, owner), /desktop OAuth client/);
+    process.env.GOOGLE_DRIVE_DESKTOP_CLIENT_ID = 'desktop-id';
+    process.env.DS_SECRET_KEY = '';
+    await assert.rejects(check(), /DS_SECRET_KEY/);
+    process.env.DS_SECRET_KEY = env.DS_SECRET_KEY;
+
+    const database = drizzle(client);
+    await migrate(database, { migrationsFolder: new URL('../../../../packages/database/src/pglite/migrations', import.meta.url).pathname });
+    await knowledge.init(database as unknown as import('@dory/shared').PostgresDBClient);
+    await database.insert(knowledgeModels).values({ id: 'model', name: 'Drive', organizationId: 'org' });
+    const flow = await beginDriveAuthorization({ knowledge }, owner);
+    const { origin, searchParams } = new URL(flow.url);
+    assert.equal(origin, 'https://accounts.google.com');
+    assert.equal(searchParams.get('client_id'), 'desktop-id');
+    assert.equal(searchParams.get('redirect_uri'), 'http://127.0.0.1:46789' + callback);
+    assert.equal(searchParams.get('code_challenge_method'), 'S256');
+    assert.equal(searchParams.has('client_secret'), false);
+    let installedAppParameter: string | null = null;
+    t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+        assert.equal(url, 'https://oauth2.googleapis.com/token');
+        const body = new URLSearchParams(String(init.body));
+        assert.equal(body.get('client_id'), 'desktop-id');
+        assert.equal(body.get('client_secret'), installedAppParameter);
+        if (body.has('code')) {
+            assert.equal(body.get('redirect_uri'), searchParams.get('redirect_uri'));
+            assert.equal(createHash('sha256').update(body.get('code_verifier')!).digest('base64url'), searchParams.get('code_challenge'));
+            return Response.json({ access_token: 'first', refresh_token: 'desktop-refresh' });
+        }
+        assert.equal(body.get('refresh_token'), 'desktop-refresh');
+        return Response.json({ access_token: 'refreshed' });
+    });
+    await finishDriveAuthorization({ knowledge }, searchParams.get('state')!, 'once');
+    const picker = { ...owner, id: flow.id };
+    assert.equal(await drivePickerAccess({ knowledge }, picker), 'refreshed');
+    installedAppParameter = 'desktop-only';
+    process.env.GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET = installedAppParameter;
+    assert.equal(await drivePickerAccess({ knowledge }, picker), 'refreshed');
 });

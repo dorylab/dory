@@ -61,7 +61,9 @@ export type GitHubConnectorState = {
     returnPath: string;
     installationId?: string;
     desktopNonce?: string;
+    desktopBrokerOrigin?: string;
     desktopGrantId?: string;
+    desktopReconnect?: { connectorId: string; revision: number };
     expiresAt: number;
 };
 

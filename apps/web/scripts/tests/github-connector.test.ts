@@ -16,6 +16,8 @@ const connector: KnowledgeConnector = {
     credentialId: null,
     linearWorkspaceId: null,
     linearWorkspaceName: null,
+    notionCredentialId: null,
+    notionPageIds: [],
     projectIds: [],
     configRevision: 0,
     nextSyncAt: new Date(),

@@ -29,7 +29,7 @@ export type DocumentFolder = { id: string; parentId: string | null; name: string
 export type DirectoryDocument<S extends DirectorySource> = { id: string; name: string; parentId: string; source: S | null };
 export const ROOT = 'dory';
 export const QUERY_FOLDER = 'verified-queries';
-export const providers = ['local', 'github', 'linear', 'drive'] as const;
+export const providers = ['local', 'github', 'linear', 'drive', 'notion'] as const;
 export type Provider = (typeof providers)[number];
 
 export function storedFolderId(id: string) {
@@ -73,7 +73,7 @@ export function buildDocumentDirectory<S extends DirectorySource>(guide: string 
                     folders.set(id, { id, parentId, name: segment, managed: true });
                     parentId = id;
                 }
-            } else if (connector.provider === 'drive') {
+            } else if (connector.provider === 'drive' || connector.provider === 'notion') {
                 for (const segment of source.folderTrail ?? []) {
                     const id = connector.id + '/' + segment.id;
                     folders.set(id, { id, parentId, name: segment.name, managed: true });
