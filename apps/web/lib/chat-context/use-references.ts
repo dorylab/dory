@@ -8,6 +8,7 @@ import type { DatabaseObjectRow } from '@dory/drivers/types';
 import type { AnalysisScope, WorkDocumentSummary } from '@dory/shared/types/work-document';
 import { useQueries, useQuery } from '@tanstack/react-query';
 
+import { authFetch } from '@/lib/client/auth-fetch';
 import { executeActionClient } from '@/lib/actions/client';
 import type { ArtifactDetail, ArtifactSummary } from '@/lib/artifacts/types';
 import { workRequest } from '@/lib/work-documents/client';
@@ -30,7 +31,7 @@ export function useChatReferences(
     const enabled = search !== null;
     const query = (search ?? '').trim();
     const needTables = Boolean(query || category === 'table' || recent.some(item => item.reference.kind === 'table'));
-    const automatic = scope.connectionMode === 'auto' || (!scope.connectionMode && !scope.connectionIds.length);
+    const automatic = !scope.projectId && (scope.connectionMode === 'auto' || (!scope.connectionMode && !scope.connectionIds.length));
     const discoverDatabases = automatic || scope.connectionIds.some(id => getAnalysisDatabases(scope, id) === undefined);
     const discovery = useQuery({
         queryKey: ['chat-auto-sources', organization],
@@ -99,9 +100,23 @@ export function useChatReferences(
             },
         })),
     });
+    const project = useQuery({
+        queryKey: ['work-project-references', organization, chatId, scope, query],
+        enabled: enabled && !!scope.projectId && (scope.connectionMode !== 'none' || scope.knowledgeMode !== 'none') && category !== 'table',
+        queryFn: async ({ signal }) => {
+            const result = await authFetch(`/api/work-projects/${encodeURIComponent(scope.projectId!)}/references`, {
+                method: 'POST',
+                body: JSON.stringify({ scope, chatId, query }),
+                headers: { 'Content-Type': 'application/json' },
+                signal,
+            });
+            if (!result.ok) throw new Error('Could not load project references.');
+            return (await result.json()) as { options: ReferenceOption[] };
+        },
+    });
     const reports = useQuery({
         queryKey: ['chat-report-references', organization, chatId, query],
-        enabled: enabled && (!category || category === 'report'),
+        enabled: enabled && !scope.projectId && (!category || category === 'report'),
         queryFn: async ({ signal }) => {
             const [all, current] = await Promise.all([
                 workRequest<{ documents: WorkDocumentSummary[] }>(`/api/work-documents?q=${encodeURIComponent(query)}`, undefined, signal),
@@ -118,16 +133,17 @@ export function useChatReferences(
     });
     const artifacts = useQuery({
         queryKey: ['chat-artifact-references', organization, query],
-        enabled: enabled && (!category || category === 'result_set'),
+        enabled: enabled && !scope.projectId && (!category || category === 'result_set'),
         queryFn: ({ signal }) => executeActionClient<{ rows: ArtifactSummary[] }>('artifact.list', { query, limit: 100, forChatReference: true }, { signal }),
     });
     const currentArtifacts = useQueries({
-        queries: runIds.map(id => ({ ...querySnapshotOptions(organization, id), enabled: enabled && (!category || category === 'result_set') })),
+        queries: runIds.map(id => ({ ...querySnapshotOptions(organization, id), enabled: enabled && !scope.projectId && (!category || category === 'result_set') })),
     });
     const artifactOptions = [...currentArtifacts.flatMap(item => (item.isError ? [] : (item.data?.artifacts ?? []))), ...(artifacts.isError ? [] : (artifacts.data?.rows ?? []))];
     const candidates: ReferenceOption[] = [
         ...(needTables && (!category || category === 'table') ? [...tables, ...autoTables].flatMap(item => (item.isError ? [] : (item.data ?? []))) : []),
-        ...(!category || category === 'report'
+        ...(scope.projectId && project.isSuccess && !project.isFetching ? project.data.options : []),
+        ...(!scope.projectId && (!category || category === 'report')
             ? (reports.isError ? [] : (reports.data?.documents ?? [])).map(report => ({
                   reference: { kind: 'report' as const, id: report.id, title: report.title, revision: report.revision, version: report.version },
                   detail: `Report · v${report.version ?? report.revision}`,
@@ -135,7 +151,7 @@ export function useChatReferences(
                   timestamp: report.updatedAt,
               }))
             : []),
-        ...(!category || category === 'result_set'
+        ...(!scope.projectId && (!category || category === 'result_set')
             ? artifactOptions
                   .filter(item => item.status === 'ready' && (!item.expiresAt || Date.parse(item.expiresAt) > Date.now()))
                   .map(artifact => ({
@@ -148,7 +164,7 @@ export function useChatReferences(
             : []),
     ];
     const recentDetails = useQueries({
-        queries: recent
+        queries: (scope.projectId ? [] : recent)
             .filter(item => item.reference.kind !== 'table' && referenceInScope(item.reference, scope))
             .map(item => ({
                 queryKey: ['chat-recent-resource', organization, chatId, referenceKey(item.reference)],
@@ -187,13 +203,16 @@ export function useChatReferences(
         [
             ...candidates
                 .filter(option => referenceInScope(option.reference, scope))
-                .map(option => ({ ...option, recentAt: query || category || option.reference.kind === 'table' ? recentTimes.get(referenceKey(option.reference)) : undefined })),
+                .map(option => ({
+                    ...option,
+                    recentAt: scope.projectId || query || category || option.reference.kind === 'table' ? recentTimes.get(referenceKey(option.reference)) : undefined,
+                })),
             ...(!query && !category ? recentDetails.flatMap(result => (result.isSuccess && !result.isFetching && result.data ? [result.data] : [])) : []),
         ],
         query,
         category,
     );
-    const queries = [discovery, ...autoTables, ...tables, reports, artifacts, ...currentArtifacts];
+    const queries = [discovery, ...autoTables, ...tables, ...(scope.projectId ? [project] : [reports, artifacts, ...currentArtifacts])];
     return {
         options,
         loading: queries.some(item => item.isFetching) || recentDetails.some(item => item.isFetching),

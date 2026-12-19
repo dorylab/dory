@@ -548,6 +548,8 @@ export class PostgresWorksRepository {
         const sourceWork = sourceWorkId ? await this.getById({ ...input, workId: sourceWorkId }) : null;
         if (sourceWorkId && (!sourceWork || sourceWork.archivedAt)) throw new DatabaseError('Evidence is unavailable.', 403);
         const scope = work.metadata?.analysisScope as AnalysisScope | undefined;
+        if (scope?.projectId && sourceWorkId !== input.workId && !scope.projectArtifactIds?.includes(input.artifactId))
+            throw new DatabaseError('Reference this result in the current project before using it.', 403);
         const attachment = result?.attachmentSource;
         if (attachment && !canReadAttachmentSource(attachment, input.userId, typeof work.metadata?.chatId === 'string' ? work.metadata.chatId : null))
             throw new DatabaseError('Attachment evidence belongs to another conversation.', 403);

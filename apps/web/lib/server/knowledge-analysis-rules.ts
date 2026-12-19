@@ -9,7 +9,7 @@ const knowledgeInstructions =
 export async function resolveKnowledgeAnalysisRules(store: DBService['knowledge'], organizationId: string, access: KnowledgeAccess, preload: boolean, review = false) {
     if (access.disabled) return { context: null, models: [] };
     if (!preload && !review) return { context: knowledgeInstructions, models: [] };
-    const candidates = await store.listAnalysisRuleCandidates(organizationId, access.connectionIds, access.modelId);
+    const candidates = await store.listAnalysisRuleCandidates(organizationId, access.connectionIds, access.modelId ?? access.modelIds, access.authorizedSourceIds);
     const bases = new Map<string, { id: string; name: string; connectionIds: string[]; rulesRef: string }>();
     for (const row of candidates) {
         if (!row.sourceId) continue;

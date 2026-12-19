@@ -19,6 +19,7 @@ function toIso(value: Date | number | null | undefined) {
 function serializeSession(session: ChatSessionRecord) {
     return {
         id: session.id,
+        projectId: session.projectId ?? null,
         title: session.title ?? null,
         type: session.type,
         tabId: session.tabId ?? null,
@@ -145,6 +146,19 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ se
             payload = null;
         }
 
+        if (payload && Object.hasOwn(payload, 'projectId')) {
+            const projectId: unknown = payload.projectId;
+            if (projectId !== null && (typeof projectId !== 'string' || !projectId.trim())) return NextResponse.json({ error: 'Invalid project ID.' }, { status: 400 });
+            if (!canReadWork(await resolveOrganizationAccess(organizationId, userId))) return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
+            try {
+                await db.workProjects.move({ organizationId, userId, sessionId, projectId });
+                return NextResponse.json({ projectId });
+            } catch (error) {
+                if (error instanceof DatabaseError) return NextResponse.json({ error: error.message }, { status: error.code });
+                throw error;
+            }
+        }
+
         if (payload?.retryWorkTitle === true) {
             if (!canReadWork(await resolveOrganizationAccess(organizationId, userId))) return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
             await retryAgentWorkTitle(db, { organizationId, userId, sessionId }, locale, req);
@@ -190,6 +204,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ se
         }
 
         if (payload && Object.prototype.hasOwnProperty.call(payload, 'metadata')) {
+            const existing = await db.chat.readSession({ organizationId, userId, sessionId });
+            if (existing?.projectId) return NextResponse.json({ error: 'Change the project selection from Work.' }, { status: 400 });
             hasPayload = true;
             if (payload.metadata === null || typeof payload.metadata === 'object') patch.metadata = payload.metadata;
             else {

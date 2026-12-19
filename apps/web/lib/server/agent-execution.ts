@@ -10,12 +10,14 @@ import { newEntityId } from '@dory/shared/id';
 import { getDesktopProtocolSchemeForServer, isAppCenterEnabledForServer } from '@dory/shared/runtime';
 import { chatToolFailure } from '@dory/shared/types/chat-tool-error';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
+import { getAnalysisDatabases, getAnalysisKnowledgeModelIds } from '@dory/shared/utils/analysis-scope';
 import { buildSqlFallbackName } from '@dory/shared/utils/sql-name';
 import { z } from 'zod';
 
 import { resolveBackgroundAccess } from './authz/background';
 import { executeAction } from '@/lib/actions/server/execute';
 import { webActionRegistry } from '@/lib/actions/server/registry';
+import { allowedSources } from '@/lib/actions/server/source-access';
 import type { WebActionServices } from '@/lib/actions/server/types';
 import { getChatResponseText } from '@/lib/agent-runs/chat-response';
 import { AGENT_RUN_FINDING_INSTRUCTIONS } from '@/lib/agent-runs/finding-instructions';
@@ -23,9 +25,10 @@ import { getAgentRunSummary } from '@/lib/agent-runs/summary';
 import { buildAgentWorkspacePath } from '@/lib/agent-runs/workspace-url';
 import { workLanguageInstruction } from '@/lib/ai/prompts/tasks/language';
 import { attachmentReadSchema, readChatAttachment } from '@/lib/server/chat-attachments';
+import { assertProjectReport } from './work-project-context';
 import { readChatEvidence, revalidateChatFindingEvidence } from '@/lib/server/chat-evidence';
 import { AGENT_ASSET_KINDS, assetRevision, verifiedQueryRevision, knowledgeSourceAgentAssetRef, verifiedQueryAgentAssetRef } from '@/lib/server/agent-assets';
-import { actorConnectionIds, allowsKnowledge, resolveKnowledgeAccess, runKnowledgeScope, type KnowledgeScope } from './knowledge-access';
+import { allowsKnowledge, resolveKnowledgeAccess, runKnowledgeScope, type KnowledgeScope } from './knowledge-access';
 import { recordSemanticModelUsage, resolveSemanticModelContext, type SemanticModelContextResult } from '@/lib/server/semantic-model-context';
 import { createSqlNamer } from '@/lib/server/sql-naming';
 import { assertDocumentWrite, emptyWorkContent, patchWorkDocument, saveWorkDraft } from '@/lib/server/work-documents';
@@ -219,6 +222,7 @@ const createWorkInputSchema = z
             ),
         knowledgeMode: z.enum(['auto', 'manual', 'none']).optional(),
         knowledgeModelId: z.string().min(1).optional(),
+        knowledgeModelIds: z.array(z.string().min(1)).optional(),
         connectionId: z.string().min(1).optional(),
         externalSessionId: z
             .string()
@@ -735,13 +739,20 @@ function externalWorkMetadata(metadata: Record<string, unknown> | null | undefin
 
 function workKnowledgeScope(work: { metadata?: Record<string, unknown> | null; connectionId?: string | null }): KnowledgeScope {
     const saved = work.metadata?.knowledgeScope as KnowledgeScope | undefined;
-    if (work.metadata?.source === 'internal_chat') return saved ?? runKnowledgeScope(work.metadata.analysisScope as AnalysisScope | undefined, work.connectionId);
-    return { connectionIds: work.connectionId ? [work.connectionId] : undefined, knowledgeMode: saved?.knowledgeMode, knowledgeModelId: saved?.knowledgeModelId };
+    if (work.metadata?.source === 'internal_chat') {
+        const scope = work.metadata.analysisScope as AnalysisScope | undefined;
+        return saved && !scope?.projectId ? saved : runKnowledgeScope(scope, work.connectionId);
+    }
+    return { ...saved, connectionIds: work.connectionId ? [work.connectionId] : undefined };
+}
+
+function authorizedKnowledgeSources(ctx: ActionContext<WebActionServices>) {
+    return ctx.access.permissions.connection.read && ctx.access.permissions.knowledge?.read ? allowedSources(ctx) : [];
 }
 
 function withWorkKnowledge(ctx: ActionContext<WebActionServices>, work: ResolvedMcpWork | null) {
     if (ctx.services.knowledgeAccess || !work) return ctx;
-    return { ...ctx, services: { ...ctx.services, knowledgeAccess: resolveKnowledgeAccess(work.knowledgeScope ?? {}, actorConnectionIds(ctx.actor.metadata)) } };
+    return { ...ctx, services: { ...ctx.services, knowledgeAccess: resolveKnowledgeAccess(work.knowledgeScope ?? {}, authorizedKnowledgeSources(ctx)) } };
 }
 
 async function resolveMcpWork(
@@ -1128,11 +1139,14 @@ async function exploreSchemaFacade(ctx: ActionContext<WebActionServices>, rawInp
                     includeColumns: input.includeColumns,
                     identityId: input.identityId,
                 });
-            case 'list_databases':
-                return executeInternal(ctx, 'schema.listDatabases', {
+            case 'list_databases': {
+                const result = await executeInternal<{ databases: Array<{ value: string }> }>(ctx, 'schema.listDatabases', {
                     connectionId: input.connectionId,
                     identityId: input.identityId,
                 });
+                const allowed = getAnalysisDatabases(ctx.services.analysisScope, input.connectionId);
+                return allowed ? { databases: result.databases.filter(db => allowed.includes(db.value)) } : result;
+            }
             case 'list_tables':
                 return executeInternal(ctx, 'schema.listTables', {
                     connectionId: input.connectionId,
@@ -1410,30 +1424,30 @@ async function savedQueriesFacade(ctx: ActionContext<WebActionServices>, rawInpu
 }
 
 async function createWorkFacade(ctx: ActionContext<WebActionServices>, rawInput: unknown) {
-    if (!ctx.access.isMember || !ctx.access.permissions.work?.write) throw new McpFacadeError('FORBIDDEN', 'Work edit access required.', {status:403});
+    if (!ctx.access.isMember || !ctx.access.permissions.work?.write) throw new McpFacadeError('FORBIDDEN', 'Work edit access required.', { status: 403 });
     const input = createWorkInputSchema.parse(rawInput);
     const title = normalizeWorkTitle(input, ctx.locale);
-    const mode = input.knowledgeMode ?? (input.knowledgeModelId ? 'manual' : undefined);
-    const requestedScope = mode ? { knowledgeMode: mode, knowledgeModelId: input.knowledgeModelId } : undefined;
+    const modelIds = getAnalysisKnowledgeModelIds(input);
+    const mode = input.knowledgeMode ?? (input.knowledgeModelIds || input.knowledgeModelId ? 'manual' : undefined);
+    const requestedScope = mode ? { knowledgeMode: mode, knowledgeModelIds: modelIds, knowledgeModelId: modelIds.length === 1 ? modelIds[0] : null } : undefined;
     const canReadKnowledge =
         ctx.access.isMember &&
+        ctx.access.permissions.connection.read &&
         ctx.access.permissions.knowledge?.read &&
         hasActionScope(ctx.actor.scopes, 'knowledge:read', { 'knowledge:read': ['read'] }) &&
         hasActionScope(ctx.actor.scopes, 'assets:read', { 'assets:read': ['read', 'query:read'] });
-    const authorized = actorConnectionIds(ctx.actor.metadata);
+    const authorized = authorizedKnowledgeSources(ctx);
     if (mode === 'manual') {
-        if (!input.knowledgeModelId) throw new McpFacadeError('INVALID_INPUT', 'Select a knowledge base.');
+        if (!modelIds.length) throw new McpFacadeError('INVALID_INPUT', 'Select a knowledge base.');
         if (!canReadKnowledge) throw new McpFacadeError('FORBIDDEN', 'Knowledge read access required.', { status: 403 });
-        const model = await ctx.services.db.knowledge.getModel({ organizationId: ctx.organizationId, knowledgeModelId: input.knowledgeModelId });
-        if (
-            !allowsKnowledge(
-                resolveKnowledgeAccess({ knowledgeMode: mode, knowledgeModelId: input.knowledgeModelId }, authorized),
-                model.id,
-                model.dataSources.map(source => source.connectionId),
-            )
-        )
-            throw new McpFacadeError('FORBIDDEN', 'Knowledge base unavailable.', { status: 403 });
-    } else if (input.knowledgeModelId) throw new McpFacadeError('INVALID_INPUT', 'A knowledge base requires manual mode.');
+        const access = resolveKnowledgeAccess({ knowledgeMode: mode, knowledgeModelIds: modelIds }, authorized);
+        const models = await ctx.services.db.knowledge.listModels({ organizationId: ctx.organizationId, knowledgeModelIds: modelIds, forAnalysis: true });
+        const permitted = models.every(model => {
+            const sources = model.dataSources.map(source => source.connectionId);
+            return sources.length && allowsKnowledge(access, model.id, sources);
+        });
+        if (models.length !== modelIds.length || !permitted) throw new McpFacadeError('FORBIDDEN', 'Knowledge base unavailable.', { status: 403 });
+    } else if (modelIds.length) throw new McpFacadeError('INVALID_INPUT', 'A knowledge base requires manual mode.');
     const metadata = externalWorkMetadata(input.metadata);
     const work = await ctx.services.db.works.create({
         organizationId: ctx.organizationId,
@@ -1833,7 +1847,7 @@ async function readAgentAssetFacade(ctx: ActionContext<WebActionServices>, rawIn
 }
 
 async function finishWorkFacade(ctx: ActionContext<WebActionServices>, rawInput: unknown, work: ResolvedMcpWork) {
-    if (!ctx.access.permissions.work?.write) throw new McpFacadeError('FORBIDDEN', 'Work edit access required.', {status:403});
+    if (!ctx.access.permissions.work?.write) throw new McpFacadeError('FORBIDDEN', 'Work edit access required.', { status: 403 });
     const input = finishWorkInputSchema.parse(rawInput);
     const findings = input.findings;
     const turn = ctx.services.agentTurn;
@@ -1909,6 +1923,13 @@ async function finishWorkFacade(ctx: ActionContext<WebActionServices>, rawInput:
                   scope,
                   content: emptyWorkContent(),
               });
+        if (scope.projectId) {
+            if (input.report.documentId && !scope.projectReportIds?.includes(existing.id)) {
+                const created = chatTurn?.reportCreationKey && (await ctx.services.db.workDocuments.findByCreationKey({ ...owner, creationKey: chatTurn.reportCreationKey }));
+                if (!created || created.id !== existing.id) throw new McpFacadeError('FORBIDDEN', 'Choose the report in this Work first.', { status: 403 });
+            }
+            await assertProjectReport(ctx.services.db, owner, scope, existing, typeof run.metadata.chatId === 'string' ? run.metadata.chatId : null);
+        }
         if (input.report.read) {
             return withWork(
                 {
@@ -1997,6 +2018,7 @@ async function finishWorkFacade(ctx: ActionContext<WebActionServices>, rawInput:
                     parts: [{ type: 'text', text: finalAnswer }],
                     metadata: {
                         agentRunId: work.workId,
+                        projectContextId: ctx.services.analysisScope?.projectContextId,
                         requestId: turn.requestId,
                         reportSaved: input.status === 'completed',
                         reportDocumentId,
@@ -2045,6 +2067,7 @@ async function finishWorkFacade(ctx: ActionContext<WebActionServices>, rawInput:
                 parts: [{ type: 'text', text: input.finalAnswer }],
                 metadata: {
                     agentRunId: work.workId,
+                    projectContextId: ctx.services.analysisScope?.projectContextId,
                     requestId: turn.requestId,
                     summarySaved: true,
                     reportDocumentId,
@@ -2141,7 +2164,11 @@ export function getAgentExecutionTools(locale?: Locale): McpFacadeTool[] {
             outputSchema: unknownObjectOutputSchema,
             annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
             execute: async (ctx: ActionContext<WebActionServices>, input: unknown) => {
-                if (!ctx.access.permissions.work?.read || (name === 'dory_query_attachment' && (!ctx.access.permissions.sql?.read || !hasActionScope(ctx.actor.scopes, 'query:read')))) throw new McpFacadeError('FORBIDDEN', 'Attachment operation denied.', {status:403});
+                if (
+                    !ctx.access.permissions.work?.read ||
+                    (name === 'dory_query_attachment' && (!ctx.access.permissions.sql?.read || !hasActionScope(ctx.actor.scopes, 'query:read')))
+                )
+                    throw new McpFacadeError('FORBIDDEN', 'Attachment operation denied.', { status: 403 });
                 if (!hasActionScope(ctx.actor.scopes, 'assets:read')) throw new McpFacadeError('FORBIDDEN', 'Attachment read access required.', { status: 403 });
                 return executeWithWork(ctx, name, input, async (parsed, resolved) => {
                     const work = await ctx.services.db.works.getById({ organizationId: ctx.organizationId, userId: ctx.userId, workId: resolved.workId });
@@ -2157,8 +2184,16 @@ export function getAgentExecutionTools(locale?: Locale): McpFacadeTool[] {
                             ctx.services.agentTurn?.requestId ?? (typeof parsed.requestId === 'string' ? parsed.requestId : undefined),
                             ctx.signal ?? ctx.services.req?.signal,
                             createSqlNamer(ctx),
+                            ctx.services.analysisScope?.projectContextId,
                         );
-                    return readChatAttachment(ctx.services.db, { organizationId: ctx.organizationId, userId: ctx.userId }, chatId, parsed, ctx.signal ?? ctx.services.req?.signal);
+                    return readChatAttachment(
+                        ctx.services.db,
+                        { organizationId: ctx.organizationId, userId: ctx.userId },
+                        chatId,
+                        parsed,
+                        ctx.signal ?? ctx.services.req?.signal,
+                        ctx.services.analysisScope?.projectContextId,
+                    );
                 });
             },
         })),
@@ -2166,7 +2201,10 @@ export function getAgentExecutionTools(locale?: Locale): McpFacadeTool[] {
             name: 'dory_create_work',
             title: 'Create Dory Work',
             description:
-                'Create or continue one Dory Agent Run before database analysis. To continue Chat or another Agent’s Run, pass its workId. Otherwise pass a stable externalSessionId to reuse one Run per external conversation, including retries and later turns. Without either ID, each call creates an independent Run. Pass connectionId and the original userQuestion, apply semanticContext, open firstReadRef and relevant knowledgeCandidates with dory_read_asset before planning new SQL, then pass work.workId to later tools. Use a short title based on the question. ' + (locale ? workLanguageInstruction(locale) : 'Use the language of the question. When its language is unclear, omit the title so Dory can name the Run using the user’s configured language.'),
+                'Create or continue one Dory Agent Run before database analysis. To continue Chat or another Agent’s Run, pass its workId. Otherwise pass a stable externalSessionId to reuse one Run per external conversation, including retries and later turns. Without either ID, each call creates an independent Run. Pass connectionId and the original userQuestion, apply semanticContext, open firstReadRef and relevant knowledgeCandidates with dory_read_asset before planning new SQL, then pass work.workId to later tools. Use a short title based on the question. ' +
+                (locale
+                    ? workLanguageInstruction(locale)
+                    : 'Use the language of the question. When its language is unclear, omit the title so Dory can name the Run using the user’s configured language.'),
             inputSchema: createWorkInputSchema,
             outputSchema: unknownObjectOutputSchema,
             annotations: {
@@ -2235,6 +2273,10 @@ export function getAgentExecutionTools(locale?: Locale): McpFacadeTool[] {
                         {
                             connections: (Array.isArray(output.connections) ? output.connections : [])
                                 .map(toPublicConnection)
+                                .map(item => {
+                                    const databases = getAnalysisDatabases(ctx.services.analysisScope, item.connectionId);
+                                    return databases ? { ...item, defaultDatabase: databases.length === 1 ? databases[0] : null } : item;
+                                })
                                 .filter(
                                     item =>
                                         item.connectionId &&
@@ -2470,8 +2512,10 @@ export function getAgentExecutionTools(locale?: Locale): McpFacadeTool[] {
                 if (!access) throw new McpFacadeError('FORBIDDEN', 'Organization access denied.', { status: 403 });
                 ctx = { ...ctx, access };
             }
-            if (['dory_create_work', 'dory_finish_work', 'dory_publish_progress'].includes(definition.name) &&
-                (!ctx.access.permissions.work?.write || !hasActionScope(ctx.actor.scopes, 'analysis:run', { 'analysis:run': ['read', 'write', 'query:read'] }))) {
+            if (
+                ['dory_create_work', 'dory_finish_work', 'dory_publish_progress'].includes(definition.name) &&
+                (!ctx.access.permissions.work?.write || !hasActionScope(ctx.actor.scopes, 'analysis:run', { 'analysis:run': ['read', 'write', 'query:read'] }))
+            ) {
                 throw new McpFacadeError('FORBIDDEN', 'Analysis and workspace write access required.', { status: 403 });
             }
             const input = toRecord(rawInput);
@@ -2499,10 +2543,12 @@ export function getAgentExecutionTools(locale?: Locale): McpFacadeTool[] {
                     if (reviewStatus === 'checking' || reviewStatus === 'awaiting_choice')
                         throw new McpFacadeError('DEFINITION_REVIEW_REQUIRED', 'Resolve the business definition in the current chat before running tools.', { status: 409 });
                     const scope = current.metadata?.analysisScope as AnalysisScope | undefined;
-                    ctx = { ...ctx, services: { ...ctx.services, knowledgeAccess: resolveKnowledgeAccess(workKnowledgeScope(current), actorConnectionIds(ctx.actor.metadata)) } };
+                    // Resolve Knowledge before narrowing the actor to SQL connections. Bases can have different sources.
+                    const knowledgeAccess = resolveKnowledgeAccess(workKnowledgeScope(current), authorizedKnowledgeSources(ctx));
+                    ctx = { ...ctx, services: { ...ctx.services, analysisScope: scope, knowledgeAccess } };
                     if (scope?.connectionIds) {
-                        const priorAllowed = ctx.actor.metadata?.allowedConnectionIds;
-                        const allowed = Array.isArray(priorAllowed) ? scope.connectionIds.filter(id => priorAllowed.includes(id)) : scope.connectionIds;
+                        const priorAllowed = ctx.access.permissions.connection.read ? allowedSources(ctx) : [];
+                        const allowed = priorAllowed ? scope.connectionIds.filter(id => priorAllowed.includes(id)) : scope.connectionIds;
                         const requested = getString(input.connectionId) ?? getString(toRecord(input.input).connectionId);
                         if (requested && !allowed.includes(requested) && definition.name !== 'dory_search_assets')
                             throw new McpFacadeError('SCOPE_MISMATCH', 'Data source is outside the selected analysis scope.', { status: 403 });
@@ -2539,7 +2585,9 @@ export function getAgentExecutionTools(locale?: Locale): McpFacadeTool[] {
             if (ctx.services.agentTurn) {
                 const bound = ctx.services.agentTurn;
                 if (definition.name === 'dory_create_work') {
-                    return resolveMcpWork(ctx, { workId: bound.workId });
+                    // The restored knowledge scope contains server-only data source provenance.
+                    const { workId, connectionId, externalSessionId, workspaceUrl } = await resolveMcpWork(ctx, { workId: bound.workId });
+                    return { workId, connectionId, externalSessionId, workspaceUrl };
                 }
                 if (definition.name === 'dory_publish_progress') return definition.execute(ctx, input);
                 if ((definition.name === 'dory_read' || definition.name === 'dory_write') && input.operation !== 'run') {

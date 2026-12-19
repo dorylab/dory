@@ -5,13 +5,17 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import dynamic from 'next/dynamic';
 import { useParams } from 'next/navigation';
 import { Button } from '@/registry/new-york-v4/ui/button';
+import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/registry/new-york-v4/ui/alert-dialog';
 import { Popover, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
 import { Chat, useChat } from '@ai-sdk/react';
 import type { AgentWorkSummary } from '@dory/shared/types/agent-work';
 import type { AnalysisScope, WorkDocumentSummary, WorkDocumentView } from '@dory/shared/types/work-document';
+import type { WorkProject } from '@dory/shared/types/work-project';
+import { getAnalysisKnowledgeModelIds } from '@dory/shared/utils/analysis-scope';
+import { isWorkScopeCompatible, resolveProjectSelection } from '@dory/shared/utils/work-project';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UIMessage } from 'ai';
-import { ListTree, Sparkles } from 'lucide-react';
+import { Folder, ListTree, Sparkles } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { parseAsArrayOf, parseAsInteger, parseAsJson, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs';
 
@@ -41,6 +45,7 @@ import { AgentReportLayout } from './agent-report-layout';
 import { AgentScopePicker, useAgentDatabases, type AgentConnection, type AgentKnowledge } from './agent-scope-picker';
 import { AgentSessionSidebar, useAgentWorkActions, WorkActionDialog, WorkMenu, WorkMetadata, WorkTitle } from './agent-session-sidebar';
 import { WorkReport, type WorkReportHandle } from './work-report';
+import { WorkProjectDialog, type ProjectAction } from './work-project-dialog';
 
 const WorkShareDialog = dynamic(() => import('./work-share-dialog').then(module => module.WorkShareDialog), { ssr: false });
 
@@ -50,9 +55,32 @@ type AgentSession = ChatSessionItem & {
     connectionId: string | null;
     activeDatabase?: string | null;
     scope: AnalysisScope | null;
+    projectId?: string | null;
+    projectSelection?: AnalysisScope | null;
+    projectRevision?: number | null;
 };
-type Options = { connections: AgentConnection[]; models: AgentKnowledge[]; sessions: AgentSession[]; works?: AgentWorkSummary[] };
+type Options = { projects?: WorkProject[]; connections: AgentConnection[]; models: AgentKnowledge[]; sessions: AgentSession[]; works?: AgentWorkSummary[] };
 const emptyConnections: AgentConnection[] = [];
+const inheritScope: AnalysisScope = { connectionIds: [], connectionMode: 'auto', knowledgeMode: 'auto' };
+
+function projectPickerScope(project: WorkProject, selection: AnalysisScope) {
+    try {
+        return { scope: { ...resolveProjectSelection(project, selection), projectId: project.id, projectRevision: project.revision }, invalid: false };
+    } catch {
+        // Keep obsolete explicit choices visible for removal. Never use them to discover resources.
+        const sources = selection.connectionMode === 'auto' ? project : selection;
+        const ids = selection.knowledgeMode === 'auto' ? project.knowledgeModelIds : getAnalysisKnowledgeModelIds(selection);
+        const scope: AnalysisScope = {
+            projectId: project.id,
+            connectionIds: sources.connectionIds,
+            databasesByConnection: sources.databasesByConnection,
+            connectionMode: sources.connectionIds.length ? 'manual' : 'none',
+            knowledgeModelIds: ids,
+            knowledgeMode: ids.length ? 'manual' : 'none',
+        };
+        return { scope, invalid: true };
+    }
+}
 
 function workModelSource(configId?: string | null) {
     if (!configId) return undefined;
@@ -73,8 +101,13 @@ export function DataAgent() {
     const { organization } = useParams<{ organization: string }>();
     const locale = useLocale();
     const t = useTranslations('WorkDocuments');
+    const p = useTranslations('WorkDocuments.Projects');
+    const [projectDialog, setProjectDialog] = useState<ProjectAction | null>(null);
+    const [dirtyDraft, setDirtyDraft] = useState(false);
+    const [switchTarget, setSwitchTarget] = useState<{ id: string | null; projectId: string | null } | null>(null);
     const [state, setState] = useQueryStates({
         handoff: parseAsString,
+        project: parseAsString,
         chat: parseAsString,
         document: parseAsString,
         revision: parseAsInteger,
@@ -86,7 +119,8 @@ export function DataAgent() {
         resourcePage: parseAsInteger.withDefault(0),
         sources: parseAsArrayOf(parseAsString),
         knowledge: parseAsString,
-        connectionMode: parseAsStringLiteral(['auto', 'manual'] as const),
+        knowledgeIds: parseAsArrayOf(parseAsString),
+        connectionMode: parseAsStringLiteral(['auto', 'manual', 'none'] as const),
         knowledgeMode: parseAsStringLiteral(['auto', 'manual', 'none'] as const),
         databases: parseAsJson(databaseSelectionsSchema.parse),
     });
@@ -122,20 +156,40 @@ export function DataAgent() {
     const activeChatId = useRef(chatId);
     activeChatId.current = chatId;
     const session = options.data?.sessions.find(item => item.id === chatId);
-    const savedScope = openDocument.data?.document.scope ?? sessionScope(session);
-    const selectedScope: AnalysisScope =
-        state.sources !== null
-            ? { connectionIds: state.sources, knowledgeModelId: state.knowledge, databasesByConnection: state.databases ?? undefined }
-            : { ...savedScope, knowledgeModelId: state.knowledge ?? savedScope.knowledgeModelId, databasesByConnection: state.databases ?? savedScope.databasesByConnection };
+    const projects = options.data?.projects ?? [];
+    // Existing chat and report links follow the persisted membership, even after a move.
+    const projectId = session ? (session.projectId ?? null) : state.project;
+    const project = projects.find(item => item.id === projectId);
+    const missingProject = projectId !== null && !project;
+    const reportScope = openDocument.data?.document.scope;
+    const savedScope = projectId !== null ? (session?.projectSelection ?? inheritScope) : reportScope && !reportScope.projectId ? reportScope : sessionScope(session);
+    const useUrlScope = state.project === projectId;
+    const manualKnowledge = state.knowledgeIds ?? (state.knowledge ? [state.knowledge] : []);
+    const selectedScope: AnalysisScope = !useUrlScope
+        ? { ...savedScope }
+        : state.sources !== null
+          ? { connectionIds: state.sources, knowledgeModelId: state.knowledge, databasesByConnection: state.databases ?? undefined }
+          : { ...savedScope, knowledgeModelId: state.knowledge ?? savedScope.knowledgeModelId, databasesByConnection: state.databases ?? savedScope.databasesByConnection };
+    if (project && useUrlScope && (state.sources !== null || manualKnowledge.length)) selectedScope.knowledgeModelIds = manualKnowledge;
+    if (!project && useUrlScope && state.knowledge) selectedScope.knowledgeModelIds = undefined;
     selectedScope.connectionMode =
-        state.connectionMode ??
-        (state.sources !== null ? (state.sources.length ? 'manual' : 'auto') : savedScope.connectionMode) ??
+        (useUrlScope ? state.connectionMode : null) ??
+        (useUrlScope && state.sources !== null ? (state.sources.length ? 'manual' : 'auto') : savedScope.connectionMode) ??
         (selectedScope.connectionIds.length ? 'manual' : 'auto');
-    selectedScope.knowledgeMode = state.knowledgeMode ?? savedScope.knowledgeMode ?? (selectedScope.knowledgeModelId ? 'manual' : 'auto');
-    if (selectedScope.connectionMode === 'auto') selectedScope.connectionIds = [];
-    if (selectedScope.knowledgeMode !== 'manual') selectedScope.knowledgeModelId = null;
-    const databases = useAgentDatabases(organization, options.data?.connections ?? emptyConnections, selectedScope);
+    selectedScope.knowledgeMode =
+        (useUrlScope ? state.knowledgeMode : null) ?? savedScope.knowledgeMode ?? (getAnalysisKnowledgeModelIds(selectedScope).length ? 'manual' : 'auto');
+    if (selectedScope.connectionMode !== 'manual') selectedScope.connectionIds = [];
+    if (selectedScope.knowledgeMode !== 'manual') {
+        selectedScope.knowledgeModelId = null;
+        selectedScope.knowledgeModelIds = undefined;
+    }
+    const connections = (options.data?.connections ?? emptyConnections).filter(item => projectId === null || project?.connectionIds.includes(item.id));
+    const models = (options.data?.models ?? []).filter(item => projectId === null || project?.knowledgeModelIds.includes(item.id));
+    const resolved = project ? projectPickerScope(project, selectedScope) : { scope: selectedScope, invalid: false };
+    const databases = useAgentDatabases(organization, connections, resolved.scope, project);
     const scope = databases.scope;
+    const unavailable = Boolean(project && (resolved.invalid || !databases.ready || scope.knowledgeModelIds?.some(id => !models.some(model => model.id === id))));
+    const incompatible = project && session && !unavailable && !isWorkScopeCompatible(session.scope, scope);
     const history = useQuery({ queryKey: ['agent-history', organization, chatId], queryFn: () => apiFetchSessionDetail(chatId), enabled: chatId !== newId });
     const client = useQueryClient();
     const lastTitleRetry = useRef<string | null>(null);
@@ -186,20 +240,23 @@ export function DataAgent() {
     };
     const scopeState = (value: AnalysisScope) => ({
         connectionMode: value.connectionMode ?? (value.connectionIds.length ? ('manual' as const) : ('auto' as const)),
-        knowledgeMode: value.knowledgeMode ?? (value.knowledgeModelId ? ('manual' as const) : ('auto' as const)),
+        knowledgeMode: value.knowledgeMode ?? (getAnalysisKnowledgeModelIds(value).length ? ('manual' as const) : ('auto' as const)),
         sources: value.connectionIds,
         knowledge: value.knowledgeModelId ?? null,
+        knowledgeIds: value.knowledgeModelIds ?? null,
         databases: value.databasesByConnection ?? {},
     });
-    const newChat = () => {
+    const openChat = (id: string | null, targetProjectId: string | null) => {
         if (editingReport) return;
         setBusy(false);
         setPrompt(null);
         setHandoffDraft(null);
         setLiveMessages([]);
-        setNewId(crypto.randomUUID());
+        if (!id) setNewId(crypto.randomUUID());
         void setState({
-            chat: null,
+            project: targetProjectId,
+            chat: id,
+            handoff: null,
             document: null,
             revision: null,
             publication: null,
@@ -208,13 +265,21 @@ export function DataAgent() {
             querySession: null,
             artifact: null,
             resourcePage: 0,
-            ...scopeState({ connectionIds: [], connectionMode: 'auto', knowledgeMode: 'auto' }),
+            ...(id ? { sources: null, connectionMode: null, knowledgeMode: null, databases: null, knowledge: null, knowledgeIds: null } : scopeState(inheritScope)),
         });
+    };
+    const switchChat = (id: string | null, targetProjectId: string | null) => {
+        if (id !== chatId && dirtyDraft && (projectId || targetProjectId)) {
+            setSwitchTarget({ id, projectId: targetProjectId });
+            return;
+        }
+        openChat(id, targetProjectId);
     };
     const works: AgentWorkSummary[] =
         options.data?.works ??
         (options.data?.sessions ?? []).map(item => ({
             id: item.id,
+            projectId: item.projectId,
             title: item.title ?? null,
             titlePending: false,
             status: 'idle',
@@ -233,7 +298,13 @@ export function DataAgent() {
         return { ...item, status: latestCompletion.status === 'aborted' ? 'stopped' : latestCompletion.status };
     });
     const currentWork = visibleWorks.find(item => item.id === chatId);
-    const actions = useAgentWorkActions(organization, chatId, newChat);
+    const actions = useAgentWorkActions(
+        organization,
+        chatId,
+        () => openChat(null, projectId),
+        projects,
+        target => openChat(chatId, target),
+    );
     const workT = useTranslations('WorkDocuments.Works');
     // Opening a newly created draft must not unmount the streaming conversation.
     const loading = (chatId !== newId && history.isPending) || (Boolean(state.document) && !state.chat && openDocument.isPending);
@@ -247,27 +318,12 @@ export function DataAgent() {
                 chatId={chatId}
                 disabled={editingReport}
                 readOnly={!canEdit}
-                onCreate={newChat}
+                onCreate={id => switchChat(null, id ?? null)}
+                projectId={projectId}
+                busy={busy}
+                onProjectAction={setProjectDialog}
                 actions={actions}
-                onSelect={id => {
-                    if (editingReport) return;
-                    setBusy(false);
-                    setPrompt(null);
-                    setHandoffDraft(null);
-                    setLiveMessages([]);
-                    void setState({
-                        chat: id,
-                        document: null,
-                        revision: null,
-                        publication: null,
-                        panel: null,
-                        queryRun: null,
-                        querySession: null,
-                        artifact: null,
-                        resourcePage: 0,
-                        ...scopeState(sessionScope(options.data?.sessions.find(item => item.id === id))),
-                    });
-                }}
+                onSelect={id => switchChat(id, options.data?.sessions.find(item => item.id === id)?.projectId ?? null)}
             />
             <Popover
                 open={resourcesOpen}
@@ -279,6 +335,18 @@ export function DataAgent() {
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                     <header className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3" data-testid="work-header">
                         <div className="min-w-0">
+                            {project && (
+                                <button
+                                    type="button"
+                                    className="mb-0.5 flex max-w-full items-center gap-1 text-xs text-muted-foreground enabled:hover:text-foreground"
+                                    disabled={!canEdit || editingReport}
+                                    onClick={() => setProjectDialog({ action: 'edit', project })}
+                                    title={p('Edit')}
+                                >
+                                    <Folder className="size-3.5 shrink-0" />
+                                    <span className="truncate">{project.name}</span>
+                                </button>
+                            )}
                             <h1 className="truncate text-base font-semibold">
                                 <WorkTitle work={currentWork} />
                             </h1>
@@ -347,40 +415,78 @@ export function DataAgent() {
                                     {error.message}
                                 </p>
                             ) : null}
-                            {loading ? (
+                            {loading || (missingProject && options.isPending) ? (
                                 <DelayedLoader key={chatId} variant="skeleton" className="p-6" label={t('Loading')} />
+                            ) : missingProject ? (
+                                <div className="m-auto flex flex-col items-center gap-3 p-6 text-sm">
+                                    <p role="alert">{p('Missing')}</p>
+                                    <Button variant="outline" disabled={editingReport} onClick={() => openChat(null, null)}>
+                                        {workT('New')}
+                                    </Button>
+                                </div>
                             ) : (
                                 <AgentConversation
-                                    key={chatId}
+                                    key={`${projectId ?? ''}:${chatId}`}
                                     chatId={chatId}
                                     chats={chats.current}
                                     savedModelId={session || chatId !== newId ? workSelectionKey(session?.workModelConfigId ?? null, session?.workModelId) : undefined}
                                     initialMessages={history.data?.messages ?? []}
-                                    scope={scope}
-                                    sourceNames={Object.fromEntries((options.data?.connections ?? []).map(connection => [connection.id, connection.name]))}
-                                    documentId={state.document}
+                                    scope={unavailable ? { connectionMode: 'none', connectionIds: [], knowledgeMode: 'none', projectId: project?.id } : scope}
+                                    selection={selectedScope}
+                                    project={project}
+                                    sourceNames={Object.fromEntries(connections.map(connection => [connection.id, connection.name]))}
+                                    documentId={project && !reportOpen ? null : state.document}
                                     reportRevision={state.revision ?? openDocument.data?.document.revision ?? null}
                                     prompt={prompt}
                                     handoffDraft={handoffDraft}
+                                    onDraftChange={setDirtyDraft}
                                     blocked={!canEdit || editingReport}
-                                    ready={databases.ready && options.isSuccess}
+                                    ready={databases.ready && options.isSuccess && !unavailable}
                                     onBusy={value => {
                                         if (activeChatId.current === chatId) setBusy(value);
                                     }}
-                                    onStarted={() => void setState({ chat: chatId })}
+                                    onStarted={() => void setState({ chat: chatId, project: projectId, ...(!useUrlScope ? scopeState(selectedScope) : {}) })}
                                     reports={reports.data?.documents ?? []}
                                     onOpenReport={(id, revision) => void navigatePanel('report', { document: id, revision })}
                                     scopePicker={
-                                        <AgentScopePicker
-                                            connections={options.data?.connections ?? emptyConnections}
-                                            models={options.data?.models ?? []}
-                                            scope={scope}
-                                            databases={databases}
-                                            disabled={!canEdit || editingReport || options.isPending}
-                                            onChange={value => {
-                                                if (!editingReport) void setState(scopeState(value));
-                                            }}
-                                        />
+                                        <>
+                                            <AgentScopePicker
+                                                connections={connections}
+                                                models={models}
+                                                scope={scope}
+                                                selection={selectedScope}
+                                                project={project}
+                                                databases={databases}
+                                                disabled={!canEdit || editingReport || options.isPending || (Boolean(project) && busy)}
+                                                onChange={value => {
+                                                    if (!editingReport) void setState({ project: projectId, ...scopeState(value) });
+                                                }}
+                                            />
+                                            {project && (selectedScope.connectionMode !== 'auto' || selectedScope.knowledgeMode !== 'auto') && (
+                                                <Button
+                                                    size="xs"
+                                                    variant="ghost"
+                                                    disabled={!canEdit || editingReport || busy}
+                                                    onClick={() => void setState({ project: projectId, ...scopeState(inheritScope) })}
+                                                >
+                                                    {p('Reset')}
+                                                </Button>
+                                            )}
+                                            {databases.checking && project ? (
+                                                <DelayedLoader variant="inline" label={t('ScopePicker.Loading')} />
+                                            ) : (
+                                                unavailable && (
+                                                    <p role="status" className="w-full text-xs text-destructive">
+                                                        {!scope.connectionIds.length && !scope.knowledgeModelIds?.length ? p('Required') : p('CheckResources')}
+                                                    </p>
+                                                )
+                                            )}
+                                            {incompatible && !busy && (
+                                                <p role="status" className="w-full text-xs text-muted-foreground">
+                                                    {p('HistoryWarning')}
+                                                </p>
+                                            )}
+                                        </>
                                     }
                                     onMessages={setLiveMessages}
                                 />
@@ -420,10 +526,58 @@ export function DataAgent() {
                     </AgentResources>
                 </div>
             </Popover>
-            <WorkActionDialog actions={actions} disabled={!canEdit || editingReport} />
+            <WorkActionDialog actions={actions} disabled={!canEdit || editingReport} discardsDraft={dirtyDraft && actions.target?.work.id === chatId} />
+            <AlertDialog
+                open={Boolean(switchTarget)}
+                onOpenChange={open => {
+                    if (!open) setSwitchTarget(null);
+                }}
+            >
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{p('DraftTitle')}</AlertDialogTitle>
+                        <AlertDialogDescription>{p('DiscardDraft')}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <Button variant="outline" onClick={() => setSwitchTarget(null)}>
+                            {workT('Cancel')}
+                        </Button>
+                        <Button
+                            variant="destructive"
+                            onClick={() => {
+                                if (switchTarget) openChat(switchTarget.id, switchTarget.projectId);
+                                setSwitchTarget(null);
+                            }}
+                        >
+                            {p('Discard')}
+                        </Button>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+            {projectDialog && (
+                <WorkProjectDialog
+                    target={projectDialog}
+                    discardsDraft={dirtyDraft && projectDialog.project?.id === projectId}
+                    organization={organization}
+                    connections={options.data?.connections ?? emptyConnections}
+                    models={options.data?.models ?? []}
+                    disabled={!canEdit || editingReport}
+                    onClose={() => setProjectDialog(null)}
+                    onSuccess={result => {
+                        if (projectDialog.action === 'create' && result) switchChat(null, result.id);
+                        if (projectDialog.action === 'delete' && (projectDialog.project.id === state.project || projectDialog.project.id === projectId))
+                            openChat(session ? chatId : null, null);
+                        setProjectDialog(null);
+                    }}
+                />
+            )}
             {sharing && currentWork ? <WorkShareDialog key={chatId} work={currentWork} onClose={() => setSharing(false)} /> : null}
         </div>
     );
+}
+
+function resetsProjectContext(message?: UIMessage) {
+    return (message?.metadata as { projectContextReset?: boolean } | undefined)?.projectContextReset === true;
 }
 
 function AgentConversation({
@@ -432,10 +586,13 @@ function AgentConversation({
     savedModelId,
     initialMessages,
     scope,
+    selection,
+    project,
     documentId,
     reportRevision,
     prompt,
     handoffDraft,
+    onDraftChange,
     blocked,
     ready: scopeReady,
     scopePicker,
@@ -451,10 +608,13 @@ function AgentConversation({
     savedModelId?: string | null;
     initialMessages: UIMessage[];
     scope: AnalysisScope;
+    selection: AnalysisScope;
+    project?: WorkProject;
     documentId: string | null;
     reportRevision: number | null;
     prompt: ChatSubmission | null;
     handoffDraft: ChatSubmission | null;
+    onDraftChange: (dirty: boolean) => void;
     blocked: boolean;
     ready: boolean;
     scopePicker: ReactNode;
@@ -602,7 +762,16 @@ function AgentConversation({
                     },
                     {
                         headers: { 'x-dory-organization-id': organizationId },
-                        body: { chatId, analysisScope: scope, documentId, ...workSelectionFields(modelId), resumeMessageId, ...metadata },
+                        body: {
+                            chatId,
+                            analysisScope: selection,
+                            projectId: project?.id ?? null,
+                            projectRevision: project?.revision,
+                            documentId,
+                            ...workSelectionFields(modelId),
+                            resumeMessageId,
+                            ...metadata,
+                        },
                     },
                 )
                     .catch(() => {
@@ -610,6 +779,7 @@ function AgentConversation({
                     })
                     .finally(() => {
                         const failure = chats.get(chatId)?.error;
+                        if (failure) void client.invalidateQueries({ queryKey: ['data-agent', organization] });
                         const consentError = isAiConsentError(failure);
                         if (failure && (consentError || isAiSetupError(failure))) {
                             // A retired selection does not imply that the workspace has no default model.
@@ -637,7 +807,8 @@ function AgentConversation({
             busy,
             blocked,
             ready,
-            scope,
+            selection,
+            project,
             sendMessage,
             chatId,
             documentId,
@@ -684,10 +855,12 @@ function AgentConversation({
                 <div className="mx-auto mb-8 flex w-full max-w-2xl flex-col items-center gap-8">
                     <div className="flex flex-col items-center gap-2 text-center">
                         <div className="flex items-center gap-2">
-                            <Sparkles className="size-6 shrink-0 text-primary" />
-                            <h1 className="text-2xl font-semibold tracking-tight">{chatT('Welcome.Heading')}</h1>
+                            {project ? <Folder className="size-6 shrink-0 text-primary" /> : <Sparkles className="size-6 shrink-0 text-primary" />}
+                            <h1 className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{project?.name ?? chatT('Welcome.Heading')}</h1>
                         </div>
-                        <p className="text-sm text-muted-foreground">{t('AgentDescription')}</p>
+                        <p className="text-sm text-muted-foreground">
+                            {project ? t('Projects.Summary', { sources: project.connectionIds.length, knowledge: project.knowledgeModelIds.length }) : t('AgentDescription')}
+                        </p>
                     </div>
                     <div className="flex flex-wrap justify-center gap-2">
                         {['AnomalyPrompt', 'ComparePrompt', 'ReportPrompt'].map(key => (
@@ -700,6 +873,15 @@ function AgentConversation({
                     <ConversationContent className="mx-auto w-full max-w-5xl gap-2 px-2 pb-6 pt-2 lg:px-4 lg:pt-4">
                         {messages.map((message, index) => (
                             <div key={message.id}>
+                                {message.role === 'user' &&
+                                    (resetsProjectContext(message) || (messages[index + 1]?.role === 'assistant' && resetsProjectContext(messages[index + 1]))) && (
+                                        <div
+                                            role="separator"
+                                            className="my-3 flex items-center gap-3 text-center text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border"
+                                        >
+                                            {t('Projects.HistoryReset')}
+                                        </div>
+                                    )}
                                 <MessageRenderer
                                     sessionId={chatId}
                                     onChartUpdated={(toolCallId, entry) =>
@@ -749,6 +931,7 @@ function AgentConversation({
                 <div className="mb-2 flex flex-wrap items-center gap-1">{scopePicker}</div>
                 <AgentComposer
                     restoreDraft={handoffDraft}
+                    onDraftChange={onDraftChange}
                     text={text}
                     onTextChange={setText}
                     onBeforeSubmit={confirmModel}

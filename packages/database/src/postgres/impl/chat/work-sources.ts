@@ -6,8 +6,10 @@ import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { artifacts, chatMessages, chatSessions, resultSets, workDocuments, works } from '../../schemas';
 
 /** Metadata only: never load result rows or entire chat histories for the work list. */
-export async function readWorkSources(db: PostgresDBClient, owner: { organizationId: string; userId: string }, chatIds: string[]) {
-    if (!chatIds.length) return { runs: [], reports: [], artifacts: [], messages: [] };
+export async function readWorkSources(db: PostgresDBClient, owner: { organizationId: string; userId: string }, selection: string[] | { projectId: string }) {
+    // Project mentions don't need to extract chart data from every saved message.
+    const projectReferences = !Array.isArray(selection);
+    if (!projectReferences && !selection.length) return { runs: [], reports: [], artifacts: [], messages: [] };
     const owned = await db
         .select({ id: chatSessions.id })
         .from(chatSessions)
@@ -17,10 +19,10 @@ export async function readWorkSources(db: PostgresDBClient, owner: { organizatio
                 historyOwner(chatSessions, owner.userId),
                 eq(chatSessions.type, 'global'),
                 isNull(chatSessions.archivedAt),
-                inArray(chatSessions.id, chatIds),
+                projectReferences ? eq(chatSessions.projectId, selection.projectId) : inArray(chatSessions.id, selection),
             ),
         );
-    chatIds = owned.map(session => session.id);
+    const chatIds = owned.map(session => session.id);
     if (!chatIds.length) return { runs: [], reports: [], artifacts: [], messages: [] };
     const [runs, reports, messages] = await Promise.all([
         db
@@ -31,20 +33,22 @@ export async function readWorkSources(db: PostgresDBClient, owner: { organizatio
                     eq(works.organizationId, owner.organizationId),
                     historyOwner(works, owner.userId),
                     isNull(works.archivedAt),
-                    or(
-                        inArray(
-                            works.externalSessionId,
-                            chatIds.map(id => `chat:${id}`),
-                        ),
-                        inArray(sql<string>`${works.metadata}->>'chatId'`, chatIds),
-                        inArray(
-                            works.workId,
-                            db
-                                .select({ id: sql<string>`${chatMessages.metadata}->>'agentRunId'` })
-                                .from(chatMessages)
-                                .where(and(eq(chatMessages.organizationId, owner.organizationId), inArray(chatMessages.sessionId, chatIds))),
-                        ),
-                    ),
+                    projectReferences
+                        ? inArray(sql<string>`${works.metadata}->>'chatId'`, chatIds)
+                        : or(
+                              inArray(
+                                  works.externalSessionId,
+                                  chatIds.map(id => `chat:${id}`),
+                              ),
+                              inArray(sql<string>`${works.metadata}->>'chatId'`, chatIds),
+                              inArray(
+                                  works.workId,
+                                  db
+                                      .select({ id: sql<string>`${chatMessages.metadata}->>'agentRunId'` })
+                                      .from(chatMessages)
+                                      .where(and(eq(chatMessages.organizationId, owner.organizationId), inArray(chatMessages.sessionId, chatIds))),
+                              ),
+                          ),
                 ),
             ),
         db
@@ -52,8 +56,13 @@ export async function readWorkSources(db: PostgresDBClient, owner: { organizatio
                 id: workDocuments.id,
                 chatId: workDocuments.chatId,
                 title: workDocuments.title,
+                revision: workDocuments.revision,
+                scope: workDocuments.scope,
                 status: workDocuments.status,
-                visuals: sql<WorkVisual[]>`coalesce(${workDocuments.content}->'visuals', '[]'::jsonb)`,
+                visuals: projectReferences ? sql<WorkVisual[]>`'[]'::jsonb` : sql<WorkVisual[]>`coalesce(${workDocuments.content}->'visuals', '[]'::jsonb)`,
+                hasAttachment: projectReferences
+                    ? sql<boolean>`exists (select 1 from jsonb_array_elements(${workDocuments.content}->'evidence') as e where e->>'attachmentSource' is not null)`
+                    : sql<boolean>`false`,
                 updatedAt: workDocuments.updatedAt,
             })
             .from(workDocuments)
@@ -82,7 +91,11 @@ export async function readWorkSources(db: PostgresDBClient, owner: { organizatio
             ), '[]'::jsonb)`,
             })
             .from(chatMessages)
-            .where(and(eq(chatMessages.organizationId, owner.organizationId), eq(chatMessages.role, 'assistant'), inArray(chatMessages.sessionId, chatIds))),
+            .where(
+                projectReferences
+                    ? sql`false`
+                    : and(eq(chatMessages.organizationId, owner.organizationId), eq(chatMessages.role, 'assistant'), inArray(chatMessages.sessionId, chatIds)),
+            ),
     ]);
     const runIds = runs.map(run => run.id);
     const linkedArtifacts = runIds.length
@@ -90,6 +103,10 @@ export async function readWorkSources(db: PostgresDBClient, owner: { organizatio
               .select({
                   id: artifacts.id,
                   title: artifacts.title,
+                  connectionId: artifacts.connectionId,
+                  database: resultSets.sourceDatabaseName,
+                  fromAttachment: sql<boolean>`${resultSets.attachmentSource} is not null`,
+                  rowCount: resultSets.rowCount,
                   type: artifacts.type,
                   status: artifacts.status,
                   workId: artifacts.workId,

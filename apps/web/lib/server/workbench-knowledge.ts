@@ -31,6 +31,8 @@ export function actionKnowledgeScope(ctx: ActionContext<WebActionServices>): Kno
         disabled: !canRead || !ctx.access.isMember || !ctx.access.permissions.knowledge?.read || !ctx.access.permissions.connection.read || !!run?.disabled,
         connectionIds: current ? [current].filter(id => !inRun || inRun.includes(id)) : inRun,
         modelId: run?.modelId,
+        modelIds: run?.modelIds,
+        authorizedSourceIds: run?.authorizedSourceIds ?? allowed,
     };
 }
 
@@ -50,7 +52,7 @@ export async function loadWorkbenchKnowledge(scope: WorkbenchKnowledgeScope, que
         }
         const db = scope.db ?? (await getDBService());
         if (!(await db.connections.getById(organizationId, connectionId))) return [];
-        const knowledgeAccess = { disabled: false, connectionIds: [connectionId], modelId: access?.modelId };
+        const knowledgeAccess = { ...access, disabled: false, connectionIds: [connectionId] };
         const hits = await searchAgentAssets(db, {
             organizationId,
             connectionId,
@@ -88,7 +90,7 @@ export async function loadWorkbenchKnowledge(scope: WorkbenchKnowledgeScope, que
             for (const ref of related?.slice(0, 6) ?? []) await read(ref);
         }
         if (!hits.assets.length) {
-            const rules = await db.knowledge.listAnalysisRuleCandidates(organizationId, [connectionId], access?.modelId);
+            const rules = await db.knowledge.listAnalysisRuleCandidates(organizationId, [connectionId], access?.modelId ?? access?.modelIds, access?.authorizedSourceIds);
             for (const rule of rules) if (rule.sourceId) await read(knowledgeSourceAgentAssetRef(rule.modelId, rule.sourceId));
         }
         return evidence;

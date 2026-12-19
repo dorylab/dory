@@ -25,6 +25,7 @@ export interface ChatSessionRecord {
     userId: string;
 
     type: ChatSessionType;
+    projectId?: string | null;
 
     // copilot 必填；global 必须为空（由 DB check 保证）
     tabId: string | null;
@@ -49,6 +50,7 @@ export interface ChatSessionCreateGlobal {
     userId: string;
 
     type?: 'global';
+    projectId?: string | null;
     connectionId?: string | null;
     activeDatabase?: string | null;
     activeSchema?: string | null;
@@ -191,11 +193,25 @@ export interface ChatRepository {
 
     createGlobalSession(input: ChatSessionCreateGlobal): Promise<ChatSessionRecord>;
 
-    listSessions(params: { organizationId: string; userId: string; connectionId?: string; includeArchived?: boolean; type?: ChatSessionType }): Promise<ChatSessionRecord[]>;
+    listSessions(params: {
+        organizationId: string;
+        userId: string;
+        connectionId?: string;
+        projectId?: string | null;
+        includeArchived?: boolean;
+        type?: ChatSessionType;
+    }): Promise<ChatSessionRecord[]>;
 
     readSession(params: { organizationId: string; sessionId: string; userId: string }): Promise<ChatSessionRecord | null>;
 
-    updateSession(params: { organizationId: string; sessionId: string; userId: string; patch: ChatSessionUpdate }): Promise<ChatSessionRecord>;
+    updateSession(params: {
+        organizationId: string;
+        sessionId: string;
+        userId: string;
+        patch: ChatSessionUpdate;
+        expectedProjectId?: string | null;
+        expectedProjectRevision?: number;
+    }): Promise<ChatSessionRecord>;
 
     setWorkModelConfig(params: { organizationId: string; userId: string; sessionId: string; configId: string | null; modelId?: string | null }): Promise<void>;
 

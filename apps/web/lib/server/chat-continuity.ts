@@ -7,13 +7,14 @@ import { readChatEvidence } from './chat-evidence';
 /** Small, authorized index. Never infer query data from previous assistant prose. */
 export async function chatContinuity(
     db: DBService,
-    owner: { organizationId: string; userId: string; chatId: string; workId: string; requestId: string },
+    owner: { organizationId: string; userId: string; chatId: string; workId: string; requestId: string; projectContextId?: string },
     preferredIds: string[] = [],
 ) {
     const messages = await db.chat.listMessages({ ...owner, sessionId: owner.chatId });
     const attachments: unknown[] = [];
     const seen = new Set<string>();
     for (const message of [...messages].reverse()) {
+        if (owner.projectContextId && message.metadata?.projectContextId !== owner.projectContextId) continue;
         for (const part of message.parts) {
             if (part.type !== 'file' || attachments.length >= 20) continue;
             const id = storedAttachmentId(part as FileUIPart);

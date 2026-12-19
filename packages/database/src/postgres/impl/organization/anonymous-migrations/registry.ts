@@ -92,6 +92,10 @@ const sourceScopedResources = [
         reason: 'Run history, evidence, draft revisions and result storage reference the original workspace.',
     },
     {
+        tables: ['workProjects'],
+        reason: 'Personal project settings reference data sources and knowledge bases in the original workspace.',
+    },
+    {
         tables: ['knowledgeModels', 'knowledgeSources', 'knowledgeConnectors', 'knowledgeDocumentGenerationTasks'],
         reason: 'Knowledge content, connector credentials and generation tasks resolve against their original knowledge model.',
     },

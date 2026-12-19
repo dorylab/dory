@@ -17,6 +17,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/
 import type { ConnectionType } from '@dory/shared/types/connections';
 import { getAnalysisDatabases } from '@dory/shared/utils/analysis-scope';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
+import type { WorkProject } from '@dory/shared/types/work-project';
 import { useQueries } from '@tanstack/react-query';
 import { Brain, Check, ChevronDown, ChevronRight, Database, Layers, Sparkles } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -28,7 +29,7 @@ import { isHiddenDatabase, normalizeOption } from '@/app/(app)/[organization]/co
 export type AgentConnection = { id: string; name: string; type: ConnectionType; defaultDatabase?: string | null };
 export type AgentKnowledge = { id: string; name: string; connectionIds: string[] };
 
-export function useAgentDatabases(organization: string, connections: AgentConnection[], scope: AnalysisScope) {
+export function useAgentDatabases(organization: string, connections: AgentConnection[], scope: AnalysisScope, project?: WorkProject) {
     const [expandedId, setExpandedId] = useState<string | null>(null);
     const [browseAll, setBrowseAll] = useState(false);
     const automatic = scope.connectionMode === 'auto' || (!scope.connectionMode && !scope.connectionIds.length);
@@ -60,18 +61,23 @@ export function useAgentDatabases(organization: string, connections: AgentConnec
     });
     const groups = connections.map((connection, index) => {
         const query = queries[index];
-        const databases = query.data ?? [];
+        const allowed = project?.databasesByConnection[connection.id];
+        const databases = (query.data ?? []).filter(database => !allowed || allowed.includes(database.value));
         const values = getAnalysisDatabases(scope, connection.id);
         const selected = selectedIds.includes(connection.id);
         const valid = !selected || values === undefined || (values.length > 0 && query.isSuccess && values.every(value => databases.some(database => database.value === value)));
-        return { connection, databases, values, selected, query, valid };
+        return { connection, databases, values, selected, query, valid, allowed };
     });
     return {
         groups,
         expandedId,
         setExpandedId,
         setBrowseAll,
-        ready: automatic || (selectedIds.length > 0 && selectedIds.length <= 12 && selectedIds.every(id => groups.some(group => group.connection.id === id && group.valid))),
+        checking: groups.some(group => group.selected && group.values !== undefined && group.query.isPending),
+        ready:
+            automatic ||
+            scope.connectionMode === 'none' ||
+            (selectedIds.length > 0 && selectedIds.length <= 12 && selectedIds.every(id => groups.some(group => group.connection.id === id && group.valid))),
         // Preserve unavailable selections until the user explicitly removes them.
         scope,
     };
@@ -81,6 +87,9 @@ export function AgentScopePicker({
     connections,
     models,
     scope,
+    selection = scope,
+    project,
+    editingProject = false,
     databases,
     disabled,
     onChange,
@@ -88,21 +97,47 @@ export function AgentScopePicker({
     connections: AgentConnection[];
     models: AgentKnowledge[];
     scope: AnalysisScope;
+    /** In a project, scope is resolved while selection preserves inherited settings. */
+    selection?: AnalysisScope;
+    project?: WorkProject;
+    editingProject?: boolean;
     databases: ReturnType<typeof useAgentDatabases>;
     disabled: boolean;
     onChange: (scope: AnalysisScope) => void;
 }) {
     const t = useTranslations('WorkDocuments.ScopePicker');
+    const p = useTranslations('WorkDocuments.Projects');
     const [open, setOpen] = useState<string | null>(null);
     const [search, setSearch] = useState('');
-    const automatic = scope.connectionMode === 'auto' || !scope.connectionIds.length;
+    const multiple = Boolean(project || editingProject);
+    const automatic = scope.connectionMode === 'auto' || (!scope.connectionMode && !scope.connectionIds.length);
     const selectedIds = automatic ? [] : scope.connectionIds;
     const selectedDatabases = selectedIds.flatMap(id => getAnalysisDatabases(scope, id) ?? []);
     const automaticSources = selectedIds.filter(id => getAnalysisDatabases(scope, id) === undefined);
     const selectionLabel = selectedDatabases.length === 1 ? selectedDatabases[0] : t('DatabaseCount', { count: selectedDatabases.length });
     const autoLabel = t('AutoSourceCount', { count: automaticSources.length });
-    const sourceLabel = automatic ? t('Auto') : [selectedDatabases.length ? selectionLabel : null, automaticSources.length ? autoLabel : null].filter(Boolean).join(' · ');
-    const knowledgeLabel = scope.knowledgeMode === 'none' ? t('NoKnowledge') : (models.find(model => model.id === scope.knowledgeModelId)?.name ?? t('Auto'));
+    const sourceLabel =
+        project && selectedIds.length > 1
+            ? t('SourceCount', { count: selectedIds.length })
+            : automatic
+              ? t('Auto')
+              : [selectedDatabases.length ? selectionLabel : null, automaticSources.length ? autoLabel : null].filter(Boolean).join(' · ') || p('NoSources');
+    const knowledgeIds = multiple ? (scope.knowledgeModelIds ?? []) : scope.knowledgeModelId ? [scope.knowledgeModelId] : [];
+    const missingModels = knowledgeIds.filter(id => !models.some(model => model.id === id));
+    const knowledgeLabel =
+        scope.knowledgeMode === 'none'
+            ? t('NoKnowledge')
+            : knowledgeIds.length > 1
+              ? p('KnowledgeCount', { count: knowledgeIds.length })
+              : (models.find(model => model.id === knowledgeIds[0])?.name ?? (multiple ? p('MissingKnowledge') : t('Auto')));
+    const changeKnowledge = (ids: string[]) => {
+        if (multiple) {
+            onChange({ ...selection, knowledgeMode: ids.length ? 'manual' : 'none', knowledgeModelId: ids.length === 1 ? ids[0] : null, knowledgeModelIds: ids });
+        } else {
+            onChange({ ...selection, knowledgeMode: ids.length ? 'manual' : 'none', knowledgeModelId: ids[0] ?? null, knowledgeModelIds: undefined });
+            setOpen(null);
+        }
+    };
     const changeSource = (connectionId: string, values: string[] | undefined) => {
         if (disabled) return;
         const ids = values?.length === 0 ? selectedIds.filter(id => id !== connectionId) : [...new Set([...selectedIds, connectionId])];
@@ -112,7 +147,7 @@ export function AgentScopePicker({
             const value = id === connectionId ? values : getAnalysisDatabases(scope, id);
             if (value !== undefined) selections[id] = value;
         }
-        onChange({ ...scope, connectionMode: ids.length ? 'manual' : 'auto', connectionIds: ids, databasesByConnection: selections });
+        onChange({ ...selection, connectionMode: ids.length ? 'manual' : multiple ? 'none' : 'auto', connectionIds: ids, databasesByConnection: selections });
     };
     const query = search.trim().toLocaleLowerCase();
     const matches = (value: string) => value.toLocaleLowerCase().includes(query);
@@ -127,14 +162,19 @@ export function AgentScopePicker({
         return sourceMatches || visible.length ? [{ ...group, saved, visible }] : [];
     });
     const searchingDatabases = Boolean(query) && databases.groups.some(group => group.query.isFetching);
-    const triggerClass = 'h-8 max-w-full gap-2 px-2 text-xs text-muted-foreground hover:text-foreground';
+    const triggerClass = editingProject ? 'h-9 max-w-full gap-2 border px-3 text-sm' : 'h-8 max-w-full gap-2 px-2 text-xs text-muted-foreground hover:text-foreground';
     return (
         <PromptInputTools className="min-w-0 flex-wrap" aria-label={t('Label')} data-testid="agent-scope-picker">
             <Popover open={!disabled && open === 'knowledge'} onOpenChange={value => setOpen(value ? 'knowledge' : null)}>
                 <PopoverTrigger asChild>
-                    <PromptInputButton className={triggerClass} disabled={disabled} aria-label={t('Knowledge')} title={knowledgeLabel}>
+                    <PromptInputButton
+                        className={triggerClass}
+                        disabled={disabled}
+                        aria-label={t('Knowledge')}
+                        title={project ? knowledgeIds.map(id => models.find(model => model.id === id)?.name ?? p('MissingKnowledge')).join(', ') || knowledgeLabel : knowledgeLabel}
+                    >
                         <Brain className="size-4 shrink-0" />
-                        <span className="max-w-40 truncate">{knowledgeLabel}</span>
+                        <span className="max-w-40 truncate">{editingProject ? t('Knowledge') : knowledgeLabel}</span>
                         <ChevronDown className="size-3 shrink-0" />
                     </PromptInputButton>
                 </PopoverTrigger>
@@ -143,41 +183,53 @@ export function AgentScopePicker({
                         <PromptInputCommandInput placeholder={t('SearchKnowledge')} />
                         <PromptInputCommandList>
                             <PromptInputCommandEmpty>{t('NoResults')}</PromptInputCommandEmpty>
-                            <PromptInputCommandGroup>
-                                <PromptInputCommandItem
-                                    onSelect={() => {
-                                        onChange({ ...scope, knowledgeMode: 'auto', knowledgeModelId: null });
-                                        setOpen(null);
-                                    }}
-                                >
-                                    {t('Auto')}
-                                    {scope.knowledgeMode !== 'none' && !scope.knowledgeModelId ? <Check className="ml-auto size-4" /> : null}
-                                </PromptInputCommandItem>
-                                <PromptInputCommandItem
-                                    aria-checked={scope.knowledgeMode === 'none'}
-                                    onSelect={() => {
-                                        onChange({ ...scope, knowledgeMode: 'none', knowledgeModelId: null });
-                                        setOpen(null);
-                                    }}
-                                >
-                                    {t('NoKnowledge')}
-                                    {scope.knowledgeMode === 'none' ? <Check className="ml-auto size-4" /> : null}
-                                </PromptInputCommandItem>
-                                {models.map(model => (
+                            {!editingProject && (
+                                <PromptInputCommandGroup>
                                     <PromptInputCommandItem
-                                        key={model.id}
-                                        aria-checked={model.id === scope.knowledgeModelId}
-                                        value={model.id}
-                                        keywords={[model.name]}
+                                        aria-checked={selection.knowledgeMode === 'auto'}
                                         onSelect={() => {
-                                            onChange({ ...scope, knowledgeMode: 'manual', knowledgeModelId: model.id });
+                                            onChange({ ...selection, knowledgeMode: 'auto', knowledgeModelId: null, knowledgeModelIds: undefined });
                                             setOpen(null);
                                         }}
                                     >
+                                        {project ? p('Inherit') : t('Auto')}
+                                        {selection.knowledgeMode === 'auto' ? <Check className="ml-auto size-4" /> : null}
+                                    </PromptInputCommandItem>
+                                    <PromptInputCommandItem
+                                        aria-checked={selection.knowledgeMode === 'none'}
+                                        onSelect={() => {
+                                            changeKnowledge([]);
+                                            setOpen(null);
+                                        }}
+                                    >
+                                        {t('NoKnowledge')}
+                                        {selection.knowledgeMode === 'none' ? <Check className="ml-auto size-4" /> : null}
+                                    </PromptInputCommandItem>
+                                </PromptInputCommandGroup>
+                            )}
+                            <PromptInputCommandGroup>
+                                {models.map(model => (
+                                    <PromptInputCommandItem
+                                        key={model.id}
+                                        aria-checked={knowledgeIds.includes(model.id)}
+                                        value={model.id}
+                                        keywords={[model.name]}
+                                        onSelect={() => {
+                                            changeKnowledge(
+                                                !multiple ? [model.id] : knowledgeIds.includes(model.id) ? knowledgeIds.filter(id => id !== model.id) : [...knowledgeIds, model.id],
+                                            );
+                                        }}
+                                    >
                                         <span className="min-w-0 flex-1 truncate">{model.name}</span>
-                                        {model.id === scope.knowledgeModelId ? <Check className="size-4" /> : null}
+                                        {knowledgeIds.includes(model.id) ? <Check className="size-4" /> : null}
                                     </PromptInputCommandItem>
                                 ))}
+                                {multiple &&
+                                    missingModels.map(id => (
+                                        <PromptInputCommandItem key={id} value={id} onSelect={() => changeKnowledge(knowledgeIds.filter(item => item !== id))}>
+                                            {p('RemoveKnowledge', { id })}
+                                        </PromptInputCommandItem>
+                                    ))}
                             </PromptInputCommandGroup>
                         </PromptInputCommandList>
                     </PromptInputCommand>
@@ -195,9 +247,27 @@ export function AgentScopePicker({
                 }}
             >
                 <PopoverTrigger asChild>
-                    <PromptInputButton className={triggerClass} disabled={disabled} aria-label={t('Sources')} title={sourceLabel}>
+                    <PromptInputButton
+                        className={triggerClass}
+                        disabled={disabled}
+                        aria-label={t('Sources')}
+                        title={
+                            project
+                                ? selectedIds
+                                      .map(id =>
+                                          [
+                                              connections.find(connection => connection.id === id)?.name ?? t('UnavailableSource', { id }),
+                                              getAnalysisDatabases(scope, id)?.join(', '),
+                                          ]
+                                              .filter(Boolean)
+                                              .join(' · '),
+                                      )
+                                      .join('\n') || sourceLabel
+                                : sourceLabel
+                        }
+                    >
                         <Layers className="size-4 shrink-0" />
-                        <span className="max-w-60 truncate">{sourceLabel}</span>
+                        <span className="max-w-60 truncate">{editingProject ? t('Sources') : sourceLabel}</span>
                         <ChevronDown className="size-3 shrink-0" />
                     </PromptInputButton>
                 </PopoverTrigger>
@@ -218,23 +288,37 @@ export function AgentScopePicker({
                                 if (event.key === 'Enter' && event.target instanceof HTMLButtonElement) event.stopPropagation();
                             }}
                         >
-                            <PromptInputCommandGroup className="border-b px-1 pt-0">
-                                <PromptInputCommandItem
-                                    value="global-auto"
-                                    aria-label={t('Auto')}
-                                    aria-checked={automatic}
-                                    onSelect={() => {
-                                        onChange({ ...scope, connectionMode: 'auto', connectionIds: [], databasesByConnection: {} });
-                                    }}
-                                >
-                                    <Sparkles className="size-4 shrink-0" />
-                                    <span className="flex-1">{t('Auto')}</span>
-                                    {automatic && <Check aria-hidden className="size-4 text-foreground" />}
-                                </PromptInputCommandItem>
-                            </PromptInputCommandGroup>
-                            {visibleGroups.map(({ connection, databases: items, values, selected, query: result, valid, saved, visible }) => {
+                            {!editingProject && (
+                                <PromptInputCommandGroup className="border-b px-1 pt-0">
+                                    <PromptInputCommandItem
+                                        value="global-auto"
+                                        aria-label={project ? p('Inherit') : t('Auto')}
+                                        aria-checked={selection.connectionMode === 'auto'}
+                                        onSelect={() => {
+                                            onChange({ ...selection, connectionMode: 'auto', connectionIds: [], databasesByConnection: {} });
+                                        }}
+                                    >
+                                        <Sparkles className="size-4 shrink-0" />
+                                        <span className="flex-1">{project ? p('Inherit') : t('Auto')}</span>
+                                        {selection.connectionMode === 'auto' && <Check aria-hidden className="size-4 text-foreground" />}
+                                    </PromptInputCommandItem>
+                                    {project && (
+                                        <PromptInputCommandItem
+                                            value="no-sources"
+                                            aria-label={p('NoSources')}
+                                            aria-checked={selection.connectionMode === 'none'}
+                                            onSelect={() => onChange({ ...selection, connectionMode: 'none', connectionIds: [], databasesByConnection: {} })}
+                                        >
+                                            <span className="flex-1">{p('NoSources')}</span>
+                                            {selection.connectionMode === 'none' && <Check aria-hidden className="size-4 text-foreground" />}
+                                        </PromptInputCommandItem>
+                                    )}
+                                </PromptInputCommandGroup>
+                            )}
+                            {visibleGroups.map(({ connection, databases: items, values, selected, query: result, valid, saved, visible, allowed }) => {
                                 const expanded = databases.expandedId === connection.id;
                                 const automaticDatabases = selected && values === undefined;
+                                const allAllowed = allowed ? selected && allowed.every(database => saved.includes(database)) : automaticDatabases;
                                 const atLimit = !selected && selectedIds.length >= 12;
                                 const allSelected = items.length > 0 && items.every(item => saved.includes(item.value));
                                 return (
@@ -242,11 +326,11 @@ export function AgentScopePicker({
                                         <div className="flex items-center gap-0.5">
                                             <PromptInputCommandItem
                                                 value={JSON.stringify([connection.id, 'auto'])}
-                                                aria-label={`${connection.name}: ${t('AutoDatabases')}`}
-                                                aria-checked={automaticDatabases}
+                                                aria-label={`${connection.name}: ${allowed ? p('ProjectDatabases') : t('AutoDatabases')}`}
+                                                aria-checked={allAllowed}
                                                 className="min-w-0 flex-1"
                                                 disabled={disabled || atLimit}
-                                                onSelect={() => changeSource(connection.id, automaticDatabases ? [] : undefined)}
+                                                onSelect={() => changeSource(connection.id, allAllowed ? [] : allowed)}
                                             >
                                                 <Layers className="size-4 shrink-0" />
                                                 <span className="min-w-0 flex-1 truncate" title={connection.name}>
@@ -263,6 +347,7 @@ export function AgentScopePicker({
                                                         {t('DatabaseCount', { count: saved.length })}
                                                     </span>
                                                 )}
+                                                {allowed && allAllowed && <Check aria-hidden className="size-4" />}
                                             </PromptInputCommandItem>
                                             {!query && (
                                                 <Button
@@ -295,9 +380,7 @@ export function AgentScopePicker({
                                                         </Button>
                                                     </div>
                                                 )}
-                                                {result.isPending && (
-                                                    <DelayedLoader className="px-2 py-1.5" label={t('Loading')} />
-                                                )}
+                                                {result.isPending && <DelayedLoader className="px-2 py-1.5" label={t('Loading')} />}
                                                 {result.isError && (
                                                     <div role="alert" className="flex items-center justify-between gap-2 px-2 py-0.5 text-xs text-destructive">
                                                         <span>{t('LoadFailed')}</span>
@@ -356,7 +439,7 @@ export function AgentScopePicker({
                     {selectedIds.length >= 12 && <p className="border-t px-3 py-2 text-xs text-muted-foreground">{t('SourceLimit')}</p>}
                 </PopoverContent>
             </Popover>
-            {!databases.ready && scope.connectionIds.length > 0 ? (
+            {!multiple && !databases.ready && scope.connectionIds.length > 0 ? (
                 <span role="status" className="px-2 text-xs text-muted-foreground">
                     {t('CheckDatabases')}
                 </span>

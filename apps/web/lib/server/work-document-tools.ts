@@ -8,6 +8,7 @@ import { resolveOrganizationAccess } from './authz';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { workDraftSchema, workPatchSchema } from '@/lib/work-documents/schema';
 
+import { assertProjectReport } from './work-project-context';
 import { assertDocumentWrite, emptyWorkContent, patchWorkDocument, saveWorkDraft } from './work-documents';
 
 function agentDocument(document: Awaited<ReturnType<DBService['workDocuments']['get']>>) {
@@ -74,6 +75,9 @@ export function createWorkDocumentTools(options: {
         await options.db.works.assertChatTurn({ ...owner, workId, requestId: options.requestId });
         return workId;
     };
+    function assertProjectTarget(id: string) {
+        if (options.scope.projectId && id !== currentId && !options.scope.projectReportIds?.includes(id)) throw new DatabaseError('Choose the report in this Work first.', 403);
+    }
     async function assertReportRead() {
         const access = await resolveOrganizationAccess(owner.organizationId, owner.userId);
         if (!access?.isMember || !access.permissions.report?.read) throw new DatabaseError('Report access denied.', 403);
@@ -129,6 +133,7 @@ export function createWorkDocumentTools(options: {
         instructions: async (local = false) => {
             if (currentId) await assertReportRead();
             const current = currentId ? await options.db.workDocuments.agentView({ ...owner, requestId: options.requestId, documentId: currentId }) : null;
+            if (current) await assertProjectReport(options.db, owner, options.scope, current, options.chatId);
             return [
                 'Attach evidence to substantive findings with a paragraph-end [Evidence](dory://evidence-group/GROUP_ID) link and evidenceGroups:[{id:GROUP_ID,references:[{artifactId:RETURNED_ARTIFACT_ID,explanation:"How this result supports or qualifies the claim"}]}]. One group belongs to one prose paragraph and can cite several query results. Use existing report evidence or results from the current Work. Keep the stable group ID when editing or moving its paragraph; remove its link to remove that association. Omit evidenceGroups on updates to preserve existing groups, or provide the complete list when editing associations. Never invent IDs or claim these citations verify correctness. A changed paragraph or reference needs human review; an agent cannot mark it reviewed. Existing [Source](dory://evidence/ARTIFACT_ID) citations remain supported.',
                 'Prefer Overview, Key Metrics, Key Findings, Detailed Analysis, Recommendations, then Methodology and Limitations. Distinguish data coverage from query execution time. A ready report is committed once when the turn finishes.',
@@ -208,7 +213,10 @@ export function createWorkDocumentTools(options: {
                 inputSchema: z.object({ documentId: z.string() }),
                 execute: async input => {
                     await assertReportRead();
-                    return agentDocument(await options.db.workDocuments.agentView({ ...owner, requestId: options.requestId, documentId: input.documentId }));
+                    assertProjectTarget(input.documentId);
+                    const document = await options.db.workDocuments.agentView({ ...owner, requestId: options.requestId, documentId: input.documentId });
+                    await assertProjectReport(options.db, owner, options.scope, document, options.chatId);
+                    return agentDocument(document);
                 },
             }),
             updateWorkReport: tool({
@@ -216,6 +224,7 @@ export function createWorkDocumentTools(options: {
                     'Update a report at expectedRevision. Prefer patch:{edits:[],appendText:"new sections",status:"ready"} to append prose without anchors, and embedVisualIds to add charts. For replacements copy unique oldText from the last read editTarget field, never from a previous input or rendered preview. Preserve human edits; reread on conflict. Save visuals and evidence atomically with prose.',
                 inputSchema: z.object({ documentId: z.string(), expectedRevision: z.number().int().positive(), patch: workPatchSchema }),
                 execute: async (input, call) => {
+                    assertProjectTarget(input.documentId);
                     if (options.requireUpdate && input.documentId !== options.documentId) throw new Error('Update the selected report, not another document.');
                     if (options.requireReport) {
                         const requested = await options.db.workDocuments.findByCreationKey({ ...owner, creationKey: options.creationKey });

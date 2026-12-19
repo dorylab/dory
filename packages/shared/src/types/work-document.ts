@@ -2,11 +2,19 @@ import type { ChatAttachmentSource } from './chat-attachment';
 import type { ChartOptions } from './chat-chart';
 
 export type AnalysisScope = {
-    connectionMode?: 'auto' | 'manual';
+    connectionMode?: 'auto' | 'manual' | 'none';
     knowledgeMode?: 'auto' | 'manual' | 'none';
     connectionIds: string[];
     knowledgeModelId?: string | null;
+    knowledgeModelIds?: string[];
     databasesByConnection?: Record<string, string | string[]>;
+    /** Server-resolved provenance. Never accepted as client scope overrides. */
+    knowledgeSourceIds?: string[];
+    projectId?: string;
+    projectRevision?: number;
+    projectArtifactIds?: string[];
+    projectReportIds?: string[];
+    projectContextId?: string;
 };
 export type RunReportGeneration =
     | { status: 'running'; requestId: string; expiresAt: number }

@@ -6,7 +6,12 @@ import type { AgentWorkOutput, AgentWorkSummary } from '@dory/shared/types/agent
 
 import { workCounts, workStatus } from '@/lib/work-documents/work-summary';
 
-export async function listAgentWorks(db: DBService, owner: { organizationId: string; userId: string }, sessions: ChatSessionRecord[], locale: Locale = routing.defaultLocale): Promise<AgentWorkSummary[]> {
+export async function listAgentWorks(
+    db: DBService,
+    owner: { organizationId: string; userId: string },
+    sessions: ChatSessionRecord[],
+    locale: Locale = routing.defaultLocale,
+): Promise<AgentWorkSummary[]> {
     const sources = await db.chat.listWorkSources(
         owner,
         sessions.map(session => session.id),
@@ -71,6 +76,7 @@ export async function listAgentWorks(db: DBService, owner: { organizationId: str
             const items = [...outputs.values()];
             return {
                 id: session.id,
+                projectId: session.projectId ?? null,
                 title: session.title,
                 titlePending: ['pending', 'generating'].includes(String(session.metadata?.workTitleSource)),
                 status: workStatus(runs[0]?.status, runs[0]?.metadata ?? null),

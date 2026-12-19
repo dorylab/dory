@@ -1,0 +1,208 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import type { PostgresDBClient } from '@dory/shared';
+import { isDesktopRuntime } from '@dory/shared/runtime';
+import { PGlite } from '@electric-sql/pglite';
+import { eq, sql } from 'drizzle-orm';
+import { readMigrationFiles } from 'drizzle-orm/migrator';
+import { drizzle as postgres } from 'drizzle-orm/node-postgres';
+import { drizzle as pglite } from 'drizzle-orm/pglite';
+import { Pool } from 'pg';
+
+import { PostgresChatRepository } from '../../src/postgres/impl/chat';
+import { chatAnonymousOwnershipMigration } from '../../src/postgres/impl/organization/anonymous-migrations/chat';
+import { PostgresWorkProjectsRepository } from '../../src/postgres/impl/work-projects';
+import { chatSessions, workDocuments, workProjectConnections, workProjectKnowledgeModels, works } from '../../src/postgres/schemas';
+
+async function fixture() {
+    const url = process.env.DORY_GENERATION_TEST_POSTGRES_URL;
+    if (!url) {
+        const client = new PGlite();
+        return { provider: 'pglite', db: pglite(client) as unknown as PostgresDBClient, exec: (sql: string) => client.exec(sql), close: () => client.close() };
+    }
+    const name = 'work_projects_' + randomUUID().replaceAll('-', '');
+    const admin = new Pool({ connectionString: url });
+    await admin.query('CREATE DATABASE ' + name);
+    const target = new URL(url);
+    target.pathname = '/' + name;
+    const pool = new Pool({ connectionString: target.href });
+    return {
+        provider: 'postgres',
+        db: postgres(pool),
+        exec: (sql: string) => pool.query(sql),
+        close: async () => {
+            await pool.end();
+            await admin.query('DROP DATABASE ' + name);
+            await admin.end();
+        },
+    };
+}
+
+const owner = { organizationId: 'org', userId: 'owner' };
+const member = { ...owner, userId: 'member' };
+const draft = {
+    name: 'Sales',
+    instructions: 'Report in USD.',
+    connectionIds: ['beta', 'alpha'],
+    databasesByConnection: { alpha: ['one', 'db,2'] },
+    knowledgeModelIds: ['metrics', 'glossary'],
+};
+const metadata = {
+    workTitleSource: 'agent',
+    projectSelection: { connectionIds: ['alpha'] },
+    projectRevision: 1,
+    analysisScope: { connectionIds: ['alpha'], knowledgeSourceIds: ['beta'] },
+};
+
+test('personal Work projects', async t => {
+    const { db, provider, exec, close } = await fixture();
+    t.after(close);
+    const migrations = readMigrationFiles({ migrationsFolder: new URL('../../src/' + provider + '/migrations', import.meta.url).pathname });
+    const index = migrations.findIndex(m => m.sql.some(s => s.includes('CREATE TABLE work_projects')));
+    assert.ok(index > 0);
+    for (const migration of migrations.slice(0, index)) await exec(migration.sql.join('\n'));
+    await exec(`
+        INSERT INTO "user" (id, name, email, email_verified) VALUES ('owner','A','a@example.test',true), ('member','B','b@example.test',true);
+        INSERT INTO organizations (id,name,owner_user_id) VALUES ('org','Team','owner');
+        INSERT INTO members (id,organization_id,user_id,role) VALUES ('a','org','owner','owner'), ('b','org','member','member');
+        INSERT INTO connections (id,organization_id,name,type,engine,updated_at) VALUES ('alpha','org','test','sqlite','sqlite',now());
+        INSERT INTO role_source_policies (organization_id,role,policy)
+            VALUES ('org','member','{"mode":"rules","rules":[{"connectionIds":["alpha"],"environments":[],"tagIds":[]}]}');
+        INSERT INTO chat_sessions (id,organization_id,user_id,type,updated_at,metadata)
+            VALUES ('legacy','org','owner','global',now(),'{"analysisScope":{"knowledgeModelId":"legacy"}}');
+    `);
+    for (const migration of migrations.slice(index)) await exec(migration.sql.join('\n'));
+    const projects = new PostgresWorkProjectsRepository(db);
+    const chat = new PostgresChatRepository();
+    await chat.init(db);
+
+    await t.test('existing sessions remain ungrouped and readable', async () => {
+        const legacy = await chat.readSession({ ...owner, sessionId: 'legacy' });
+        assert.equal(legacy?.projectId, null);
+        assert.deepEqual(legacy?.metadata, { analysisScope: { knowledgeModelId: 'legacy' } });
+    });
+
+    await t.test('ordered resources survive unavailable sources, revisions protect edits, owners stay isolated', async () => {
+        const created = await projects.create({ ...owner, ...draft });
+        const target = { ...owner, projectId: created.id };
+        assert.deepEqual(created, { ...draft, id: created.id, createdAt: created.createdAt, updatedAt: created.updatedAt, revision: 1 });
+        assert.deepEqual(await projects.list(owner), [created]);
+        assert.deepEqual(await projects.list(member), []);
+        for (const foreign of [member, { ...owner, organizationId: 'elsewhere' }]) {
+            const other = { ...foreign, projectId: created.id };
+            await assert.rejects(projects.get(other), { code: 404 });
+            await assert.rejects(projects.update({ ...other, ...draft, revision: 1 }), { code: 404 });
+            await assert.rejects(projects.delete(other), { code: 404 });
+            await assert.rejects(chat.createGlobalSession(other), { code: 404 });
+        }
+        const edited = await projects.update({ ...target, ...draft, name: 'Revised', revision: 1, connectionIds: [], databasesByConnection: {} });
+        assert.equal(edited.revision, 2);
+        assert.deepEqual(edited.connectionIds, []);
+        assert.deepEqual(edited.databasesByConnection, {});
+        await assert.rejects(projects.update({ ...target, ...draft, revision: 1 }), { code: 409 });
+        assert.deepEqual(await projects.get(target), edited);
+        await assert.rejects(chat.createGlobalSession({ ...target, metadata }), { code: 409 });
+        await projects.delete(target);
+    });
+
+    await t.test('move and delete reject running Work, preserve history and detach archived chats', async () => {
+        const first = await projects.create({ ...owner, ...draft });
+        const next = await projects.create({ ...owner, ...draft, name: 'New' });
+        const a = { ...owner, projectId: first.id };
+        const b = { ...owner, projectId: next.id };
+        const session = await chat.createGlobalSession({ ...a, metadata, title: 'Revenue' });
+        assert.equal(session.projectId, first.id);
+        assert.deepEqual(
+            (await chat.listSessions(a)).map(item => item.id),
+            [session.id],
+        );
+        assert.deepEqual(
+            (await chat.listSessions({ ...owner, projectId: null })).map(item => item.id),
+            ['legacy'],
+        );
+        await assert.rejects(projects.move({ ...member, sessionId: session.id, projectId: null }), { code: 404 });
+        await assert.rejects(projects.move({ ...owner, sessionId: session.id, projectId: 'absent' }), { code: 404 });
+        await db.insert(works).values({ ...owner, workId: 'run', externalSessionId: 'chat:' + session.id, status: 'active' });
+        await assert.rejects(projects.move({ ...b, sessionId: session.id }), { code: 409 });
+        await assert.rejects(projects.delete(a), { code: 409 });
+        assert.deepEqual((await chat.readSession({ ...owner, sessionId: session.id }))?.metadata, metadata);
+        await db.update(works).set({ status: 'completed' }).where(eq(works.workId, 'run'));
+        await projects.move({ ...b, sessionId: session.id });
+        const moved = await chat.readSession({ ...owner, sessionId: session.id });
+        assert.equal(moved?.projectId, next.id);
+        assert.deepEqual(moved?.metadata, { workTitleSource: 'agent' });
+        const archived = await chat.createGlobalSession({ ...b, metadata });
+        await chat.archiveSession({ ...owner, sessionId: archived.id });
+        await assert.rejects(projects.move({ ...a, sessionId: archived.id }), { code: 404 });
+        await projects.delete(b);
+        await projects.delete(a);
+        for (const id of [session.id, archived.id]) {
+            const [row] = await db.select().from(chatSessions).where(eq(chatSessions.id, id));
+            assert.equal(row.projectId, null);
+            assert.deepEqual(row.metadata, { workTitleSource: 'agent' });
+            assert.deepEqual(row.sourceHistory, ['alpha', 'beta']);
+        }
+        assert.equal((await db.select().from(works)).length, 1);
+        assert.deepEqual(await db.select().from(workProjectConnections), []);
+        assert.deepEqual(await db.select().from(workProjectKnowledgeModels), []);
+    });
+
+    await t.test('a pending turn cannot restore a previous project selection after an edit or move', async () => {
+        const project = await projects.create({ ...owner, ...draft });
+        const target = { ...owner, projectId: project.id };
+        const session = await chat.createGlobalSession({ ...target, metadata });
+        const turn = { ...owner, sessionId: session.id, patch: { metadata }, expectedProjectId: project.id, expectedProjectRevision: 1 };
+        await chat.updateSession(turn);
+        await projects.update({ ...target, ...draft, revision: 1, name: 'Revised' });
+        await assert.rejects(chat.updateSession(turn), { code: 409 });
+        await assert.rejects(chat.updateSession({ ...turn, expectedProjectId: null, expectedProjectRevision: undefined }), { code: 409 });
+        await projects.move({ ...owner, sessionId: session.id, projectId: null });
+        await assert.rejects(chat.updateSession({ ...turn, expectedProjectRevision: 2 }), { code: 409 });
+        assert.deepEqual((await chat.readSession({ ...owner, sessionId: session.id }))?.metadata, { workTitleSource: 'agent' });
+        await projects.delete(target);
+        await assert.rejects(chat.createGlobalSession(target), { code: 404 });
+    });
+
+    await t.test('knowledge-only history follows source grants without adding query connections', async () => {
+        const project = await projects.create({ ...member, ...draft, connectionIds: [], databasesByConnection: {} });
+        const selection = { connectionIds: [], knowledgeSourceIds: ['alpha'] };
+        const { id } = await chat.createGlobalSession({ ...member, projectId: project.id, metadata: { analysisScope: selection } });
+        const [run] = await db
+            .insert(works)
+            .values({ ...member, status: 'completed', metadata: { chatId: id, analysisScope: selection } })
+            .returning();
+        await exec(`INSERT INTO work_documents (id,organization_id,user_id,creation_key,title,scope,content)
+            VALUES ('report','org','member','k','title','{"connectionIds":[],"knowledgeSourceIds":["alpha"]}','{}')`);
+        const [report] = await db.select().from(workDocuments).where(eq(workDocuments.id, 'report'));
+        assert.deepEqual(run.sourceHistory, ['alpha']);
+        assert.deepEqual(report.sourceHistory, ['alpha']);
+        assert.deepEqual(report.scope.connectionIds, []);
+        assert.ok(await chat.readSession({ ...member, sessionId: id }));
+        await db.execute(sql`DELETE FROM role_source_policies WHERE organization_id = 'org' AND role = 'member'`);
+        if (!isDesktopRuntime()) assert.equal(await chat.readSession({ ...member, sessionId: id }), null);
+        await projects.delete({ ...member, projectId: project.id });
+        const [row] = await db.select().from(chatSessions).where(eq(chatSessions.id, id));
+        assert.deepEqual(row.sourceHistory, ['alpha']);
+        assert.equal(row.projectId, null);
+    });
+
+    await t.test('anonymous account migration detaches projects and retains the original history', async () => {
+        const anonymous = { userId: 'anonymous', organizationId: 'anonymous-org' };
+        const project = await projects.create({ ...anonymous, ...draft });
+        const session = await chat.createGlobalSession({ ...anonymous, projectId: project.id, metadata });
+        await chatAnonymousOwnershipMigration.migrate(db, {
+            anonymousUserId: anonymous.userId,
+            sourceOrganizationId: anonymous.organizationId,
+            targetOrganizationId: owner.organizationId,
+            newUserId: owner.userId,
+        });
+        const [row] = await db.select().from(chatSessions).where(eq(chatSessions.id, session.id));
+        assert.equal(row.projectId, null);
+        assert.equal(row.organizationId, owner.organizationId);
+        assert.equal(row.userId, owner.userId);
+        assert.deepEqual(row.metadata, { workTitleSource: 'agent' });
+        assert.deepEqual(row.sourceHistory, ['alpha', 'beta']);
+        assert.deepEqual(await projects.list(owner), []);
+    });
+});

@@ -1,9 +1,11 @@
 import type { KnowledgeAccess } from '@/lib/server/knowledge-access';
 import type { NextRequest } from 'next/server';
 import type { DBService } from '@dory/database';
+import type { AnalysisScope } from '@dory/shared/types/work-document';
 
 export type WebActionServices = {
     db: DBService;
+    analysisScope?: AnalysisScope;
     knowledgeAccess?: KnowledgeAccess;
     agentEventId?: string;
     agentToolCallId?: string;

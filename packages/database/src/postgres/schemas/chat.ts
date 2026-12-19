@@ -1,11 +1,9 @@
-import { pgTable, text, timestamp, jsonb, integer, index, uniqueIndex, unique, check } from 'drizzle-orm/pg-core';
+import { pgTable, text, timestamp, jsonb, integer, index, uniqueIndex, unique, check, foreignKey } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 
 import { newEntityId } from '@dory/shared/id';
+import { workProjects } from './work-projects';
 
-/**
- * chat_sessions (v2 mature) - no FKs
- */
 export const chatSessions = pgTable(
     'chat_sessions',
     {
@@ -19,6 +17,7 @@ export const chatSessions = pgTable(
 
         // 'copilot' | 'global' | 'task'(future)
         type: text('type').notNull().default('copilot'),
+        projectId: text('project_id'),
 
         // copilot required: bind SQL tab
         tabId: text('tab_id'),
@@ -48,6 +47,15 @@ export const chatSessions = pgTable(
     t => [
         // Composite unique: enforce organization consistency for messages/state (app-level)
         unique('uq_chat_sessions_id_organization').on(t.id, t.organizationId),
+        foreignKey({
+            name: 'chat_sessions_work_project',
+            columns: [t.organizationId, t.userId, t.projectId],
+            foreignColumns: [workProjects.organizationId, workProjects.userId, workProjects.id],
+        }),
+        check('chat_sessions_global_project', sql`${t.projectId} IS NULL OR ${t.type} = 'global'`),
+        index('chat_sessions_project')
+            .on(t.organizationId, t.userId, t.projectId)
+            .where(sql`${t.projectId} IS NOT NULL`),
 
         // Type constraint: copilot must have tabId; non-copilot must not
         check('ck_chat_sessions_type_tab', sql`((${t.type} = 'copilot' AND ${t.tabId} IS NOT NULL) OR (${t.type} <> 'copilot' AND ${t.tabId} IS NULL))`),

@@ -134,6 +134,7 @@ export function createChatAnalysis(options: {
         return output;
     };
     const tools: ToolSet = {};
+    const sqlDisabled = options.analysisScope?.connectionMode === 'none';
     const knowledgeDisabled = options.analysisScope?.knowledgeMode === 'none';
     for (const [name, publicName, description] of [
         [
@@ -183,6 +184,7 @@ export function createChatAnalysis(options: {
             'Read a saved Artifact and a bounded preview of its result rows. Preserve source provenance. Never calculate full totals from a partial preview.',
         ],
     ]) {
+        if (sqlDisabled && ['dory_explore_schema', 'dory_get_schema_graph', 'dory_list_connections', 'dory_lancedb'].includes(publicName!)) continue;
         const definition = definitions.find(item => item.name === publicName);
         if (!definition) continue;
         let inputSchema = definition.inputSchema;
@@ -215,7 +217,7 @@ export function createChatAnalysis(options: {
             },
         });
     }
-    if (selectedIds?.length || options.progressCheckpoints) {
+    if (!sqlDisabled && (selectedIds?.length || options.progressCheckpoints)) {
         const sql = definitions.find(item => item.name === 'dory_run_readonly_sql')!;
         tools.sqlRunner = tool({
             description: 'Execute a read-only query on one explicitly selected data source. Never join different connections. Returns saved Artifact IDs for reports.',
@@ -225,7 +227,7 @@ export function createChatAnalysis(options: {
                     : sql.inputSchema,
             execute: (input, call) => execute('dory_run_readonly_sql', input, call),
         });
-    } else if (options.connectionId) {
+    } else if (!sqlDisabled && options.connectionId) {
         const sqlRunner = createSqlRunnerTool({
             defaultDatabase: options.database,
             locale: options.locale,

@@ -5,7 +5,7 @@ import type { DBService } from '@dory/database';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { canReadAttachmentSource } from '@dory/shared/types/chat-attachment';
 import type { AnalysisScope, WorkDocumentContent, WorkEvidence } from '@dory/shared/types/work-document';
-import { isAnalysisDatabaseAllowed } from '@dory/shared/utils/analysis-scope';
+import { getAnalysisKnowledgeModelIds, isAnalysisDatabaseAllowed } from '@dory/shared/utils/analysis-scope';
 import { z } from 'zod';
 
 import { canWriteReport, resolveOrganizationAccess } from '@/lib/server/authz';
@@ -18,29 +18,36 @@ import { applyReportTextPatch } from '@/lib/work-documents/report-patch';
 import { analysisScopeSchema, workDraftSchema, workPatchSchema } from '@/lib/work-documents/schema';
 import { canonicalValue } from '@/lib/work-documents/workspace-presentation';
 
+import { assertProjectReport, projectKnowledgeAllowed } from './work-project-context';
 import { reportChatChartAxes, resolveReportChatCharts } from './report-chat-charts';
 
 type Owner = { organizationId: string; userId: string };
 export const emptyWorkContent = (): WorkDocumentContent => ({ markdown: '', visuals: [], evidence: [], knowledge: [] });
 
-export async function validateAnalysisScope(db: DBService, owner: Owner, raw: unknown, feature: 'report' | 'work' = 'work'): Promise<AnalysisScope> {
+export async function validateAnalysisScope(db: DBService, owner: Owner, raw: unknown, feature: 'report' | 'work' | 'project' = 'work'): Promise<AnalysisScope> {
     const scope = analysisScopeSchema.parse(raw);
     const access = await resolveOrganizationAccess(owner.organizationId, owner.userId);
-    if (!access?.isMember || !access.permissions[feature]?.read) throw new DatabaseError('Analysis access denied.', 403);
-    const available = access.permissions.connection.read ? await db.connections.list(owner.organizationId) : [];
+    if (!access?.isMember || !access.permissions[feature === 'project' ? 'work' : feature]?.read) throw new DatabaseError('Analysis access denied.', 403);
+    if (feature === 'project' && scope.connectionIds.length && !access.permissions.data.read) throw new DatabaseError('Data source read access required.', 403);
     const connectionMode = scope.connectionMode ?? (scope.connectionIds.length ? 'manual' : 'auto');
-    const knowledgeMode = scope.knowledgeMode ?? (scope.knowledgeModelId ? 'manual' : 'auto');
+    const available = access.permissions.connection.read && connectionMode !== 'none' ? await db.connections.list(owner.organizationId) : [];
+    const modelIds = getAnalysisKnowledgeModelIds(scope);
+    const knowledgeMode = scope.knowledgeMode ?? (modelIds.length ? 'manual' : scope.knowledgeModelIds ? 'none' : 'auto');
     const allowed = new Set(available.map(item => item.connection.id).filter(id => !access.sourceScope || access.sourceScope.read.includes(id)));
     const connectionIds = connectionMode === 'auto' ? [...allowed] : [...new Set(scope.connectionIds)];
     if (connectionIds.some(id => !allowed.has(id))) throw new DatabaseError('A selected data source is unavailable.', 403);
-    if (knowledgeMode === 'manual' && !scope.knowledgeModelId) throw new DatabaseError('Select a knowledge base.', 400);
-    if (knowledgeMode === 'manual' && scope.knowledgeModelId) {
-        if (!access.permissions.knowledge?.read) throw new DatabaseError('Knowledge access denied.', 403);
-        const model = await db.knowledge.getModel({ organizationId: owner.organizationId, knowledgeModelId: scope.knowledgeModelId });
-        if (!model.dataSources.some(source => allowed.has(source.connectionId)) || (access.sourceScope && model.dataSources.some(source => !allowed.has(source.connectionId))))
-            throw new DatabaseError('Knowledge base unavailable.', 403);
-    }
-    return { ...scope, connectionMode, knowledgeMode, connectionIds, knowledgeModelId: knowledgeMode === 'manual' ? scope.knowledgeModelId : null };
+    const canReadKnowledge = access.permissions.knowledge?.read && access.permissions.connection.read;
+    const base = { ...scope, connectionMode, connectionIds };
+    if (knowledgeMode !== 'manual') return { ...base, knowledgeMode: canReadKnowledge ? knowledgeMode : 'none', knowledgeModelId: null, knowledgeModelIds: undefined };
+    if (!modelIds.length) throw new DatabaseError('Select a knowledge base.', 400);
+    if (!canReadKnowledge) throw new DatabaseError('Knowledge access denied.', 403);
+    const models = await db.knowledge.listModels({ organizationId: owner.organizationId, knowledgeModelIds: modelIds, forAnalysis: true });
+    // A selected base can describe a different source. Its links grant no SQL access.
+    const knowledgeSourceIds = [...new Set(models.flatMap(model => model.dataSources.map(source => source.connectionId)))];
+    const authorized = access.sourceScope?.read;
+    if (models.length !== modelIds.length || models.some(model => !model.dataSources.length) || (authorized && knowledgeSourceIds.some(id => !authorized.includes(id))))
+        throw new DatabaseError('Knowledge base unavailable.', 403);
+    return { ...base, knowledgeMode, knowledgeModelId: modelIds.length === 1 ? modelIds[0] : null, knowledgeModelIds: modelIds, knowledgeSourceIds };
 }
 
 export async function assertDocumentWrite(owner: Owner) {
@@ -113,6 +120,7 @@ export async function saveWorkDraft(
         if (saved) return saved;
     }
     const existing = input.requestId ? await db.workDocuments.agentView({ ...input, requestId: input.requestId }) : await db.workDocuments.get(input);
+    if (input.source === 'agent' && input.scope?.projectId) await assertProjectReport(db, input, input.scope, existing, existing.chatId);
     if (existing.revision !== input.expectedRevision) throw new DatabaseError('Report changed. Read the latest version before editing.', 409);
     const draft = workDraftSchema.parse(input.draft);
     // Workspace chart projections are computed from trusted immutable results, never accepted as client data.
@@ -135,7 +143,7 @@ export async function saveWorkDraft(
         const converted = resolveReportChatCharts(
             sourceBody,
             draft.visuals,
-            [...history, ...(input.chatMessages ?? [])],
+            [...history.filter(message => !input.scope?.projectContextId || message.metadata?.projectContextId === input.scope.projectContextId), ...(input.chatMessages ?? [])],
             Boolean(draft.format),
             existing.content.evidence,
             input.locale,
@@ -273,6 +281,8 @@ export async function saveWorkDraft(
             const saved = existing.content.evidence.find(item => item.artifactId === artifactId);
             if (saved) return saved;
             const artifact = await db.artifacts.get({ organizationId: input.organizationId, userId: input.userId, artifactId });
+            if (input.source === 'agent' && scope.projectId && (artifact.workId ?? artifact.agentRunId) !== input.runId && !scope.projectArtifactIds?.includes(artifactId))
+                throw new DatabaseError('Reference the result in the project before using it as evidence.', 403);
             const attachment = artifact.resultSet?.attachmentSource;
             if (!canReadAttachmentSource(attachment, input.userId, existing.chatId)) throw new DatabaseError('Attachment evidence belongs to another conversation.', 403);
             if (!attachment && (!artifact.connectionId || !scope.connectionIds.includes(artifact.connectionId)))
@@ -382,7 +392,12 @@ export async function saveWorkDraft(
     if (input.runId) {
         const assets = await db.works.listAgentAssetUsage({ ...input, workId: input.runId });
         for (const asset of assets) {
-            if (asset.assetKind === 'artifact' || knowledge.some(item => item.ref === asset.assetRef && item.revision === asset.revision)) continue;
+            if (
+                asset.assetKind === 'artifact' ||
+                !projectKnowledgeAllowed(scope, asset.assetRef) ||
+                knowledge.some(item => item.ref === asset.assetRef && item.revision === asset.revision)
+            )
+                continue;
             knowledge.push({
                 ref: asset.assetRef,
                 title: String(asset.assetSnapshot.title ?? asset.assetRef),

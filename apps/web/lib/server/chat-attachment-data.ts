@@ -109,11 +109,12 @@ export async function queryChatAttachments(
     requestId?: string,
     signal?: AbortSignal,
     namer?: ReturnType<typeof createSqlNamer>,
+    projectContextId?: string,
 ) {
     const input = attachmentQuerySchema.parse(raw);
     const datasets: Dataset[] = [];
     for (const attachmentId of new Set(input.attachmentIds)) {
-        const file = await resolveChatAttachment(db, owner, chatId, { attachmentId });
+        const file = await resolveChatAttachment(db, owner, chatId, { attachmentId }, projectContextId);
         datasets.push(await dataset(owner, chatId, file, signal));
     }
     const result = await queryAttachmentTables(
