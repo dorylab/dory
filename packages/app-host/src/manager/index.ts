@@ -25,6 +25,7 @@ import {
     compareVersions,
     compatible,
     decodeCatalog,
+    decodeInstalledCatalog,
     download,
     pickEntries,
     readCatalog,
@@ -182,7 +183,7 @@ export class AppManager {
             this.checkDriver(manifest);
             return { root, manifest, icon, entry, source: 'local', enabled: entry.enabled === true };
         }
-        const rows = decodeCatalog(release.proof, this.deps.trust).apps.filter(item => item.id === entry.id && item.version === release.version);
+        const rows = decodeInstalledCatalog(release.proof, this.deps.trust).apps.filter(item => item.id === entry.id && item.version === release.version);
         const row = pickEntries(rows, this.deps.target).find(item => compatible(item, this.deps.target));
         if (!row) throw new Error('INCOMPATIBLE');
         const { manifest, icon, manifestDigest } = await verifyManifest(root, row);
