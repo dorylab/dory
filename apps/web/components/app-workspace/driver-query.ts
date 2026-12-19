@@ -1,5 +1,6 @@
 'use client';
 
+import { useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Column, DriverCall, ScanPage } from '@getdory/app-protocol';
 import { useFrameBridge } from '@/components/app-development/frame';
@@ -10,18 +11,23 @@ type ReadResults = { listDatabases: { database: string }[]; listTables: string[]
 
 export function useDriverRequest(sessionId: string) {
     const { bridge } = useFrameBridge();
-    return async (call: DriverCall, signal: AbortSignal) => {
-        signal.throwIfAborted();
-        if (!bridge) throw new Error('DRIVER_UNAVAILABLE');
-        const id = requestToken();
-        const cancel = () => void bridge.cancel(sessionId, id).catch(() => {});
-        signal.addEventListener('abort', cancel, { once: true });
-        try {
-            return await bridge.call(sessionId, id, call);
-        } finally {
-            signal.removeEventListener('abort', cancel);
-        }
-    };
+    return useCallback(
+        async (call: DriverCall, signal: AbortSignal) => {
+            signal.throwIfAborted();
+            if (!bridge) throw new Error('DRIVER_UNAVAILABLE');
+            const id = requestToken();
+            const cancel = () => void bridge.cancel(sessionId, id).catch(() => {});
+            signal.addEventListener('abort', cancel, { once: true });
+            try {
+                const response = await bridge.call(sessionId, id, call);
+                signal.throwIfAborted();
+                return response;
+            } finally {
+                signal.removeEventListener('abort', cancel);
+            }
+        },
+        [bridge, sessionId],
+    );
 }
 
 export function useExplorerRead<M extends keyof ReadResults>(sessionId: string, call: DriverCall & { method: M }, enabled = true) {

@@ -7,6 +7,7 @@ import {
     type ResultSet,
     aiAuthorizeSchema,
     getAvailableBuiltinViews,
+    hasNativeExplorerEntry,
     backendContext,
     backendCallSchema,
     connectionCall,
@@ -32,7 +33,7 @@ import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { initialWorkspaceTarget, restoreViewState, viewTarget, workspaceTable } from '@/lib/apps/workspace';
 
 import { SaveResultsDialog } from './save-results-dialog';
-import { AppFailure, PluginSessionBoundary } from './session';
+import { AppFailure, PluginSessionBoundary, usePluginSession } from './session';
 
 type Params = { organization: string; connectionId: string; viewId: string };
 const request = z.strictObject({ id: z.string().min(1).max(128), method: z.string().max(64), params: z.record(z.string(), z.unknown()) });
@@ -42,6 +43,19 @@ const openView = z.strictObject({
 });
 
 export function AppWorkspace(props: Params) {
+    // Bookmarks and connection switchers may still link to a removed local view.
+    const { session } = usePluginSession();
+    const router = useRouter();
+    const [database] = useQueryState('database', parseAsString);
+    const [table] = useQueryState('table', parseAsString);
+    const target =
+        session && session.connection.id === props.connectionId && hasNativeExplorerEntry(session.manifest) && getAvailableBuiltinViews(session).includes('dory.explorer')
+            ? viewTarget(props.organization, session, 'dory.explorer', table ?? undefined, undefined, undefined, database ?? undefined).url
+            : null;
+    useEffect(() => {
+        if (target) router.replace(target);
+    }, [router, target]);
+    if (target) return <DelayedLoader />;
     return <PluginSessionBoundary {...props}>{session => <PluginPage {...props} session={session} />}</PluginSessionBoundary>;
 }
 

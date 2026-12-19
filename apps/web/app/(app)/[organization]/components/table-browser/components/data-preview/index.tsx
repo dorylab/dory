@@ -1,5 +1,6 @@
 'use client';
 
+import { useSqlSource } from '@/components/app-workspace/sql-source';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
@@ -102,6 +103,7 @@ type PreviewStats = {
 };
 
 type PreviewCacheEntry = {
+    hasMore?: boolean;
     columns: PreviewColumn[];
     rows: ResultRow[];
     totalRows: number | null;
@@ -371,6 +373,7 @@ function DataPreviewInner({
     driver,
 }: DataPreviewProps) {
     const t = useTranslations('TableBrowser');
+    const sqlSource = useSqlSource();
     const setSessionMeta = useSetAtom(currentSessionMetaAtom);
     const currentConnection = useAtomValue(currentConnectionAtom);
     const queryClient = useQueryClient();
@@ -405,7 +408,7 @@ function DataPreviewInner({
     const [selectionSummary, setSelectionSummary] = useState({ cellCount: 0, rowCount: 0 });
     const [focusRequest, setFocusRequest] = useState<{ rowIndex: number; column: string; requestId: number } | null>(null);
     const [pendingJump, setPendingJump] = useState<{ rowKey: string; column: string; view: TableEditViewSnapshot } | null>(null);
-    const [{ pageIndex, pageSize }, setPagination] = useQueryStates(dataPreviewPaginationParsers, {
+    const [{ pageIndex, pageSize: requestedPageSize }, setPagination] = useQueryStates(dataPreviewPaginationParsers, {
         history: 'replace',
         shallow: true,
         scroll: false,
@@ -414,6 +417,7 @@ function DataPreviewInner({
             pageSize: 'previewPageSize',
         },
     });
+    const pageSize = sqlSource ? Math.min(requestedPageSize, 200) : requestedPageSize;
     const [activeFilters, setActiveFilters] = useState<ColumnFilter[]>([]);
     const [sortState, setSortState] = useState<TablePreviewSort | null>(null);
     const [hasUserRequestedPreviewUpdate, setHasUserRequestedPreviewUpdate] = useState(false);
@@ -472,7 +476,7 @@ function DataPreviewInner({
     }, [activeFilters, databaseName, effectiveSearchColumns, pageIndex, pageSize, query, sortState, tableName]);
 
     const previewQuery = useQuery<PreviewCacheEntry>({
-        queryKey: previewQueryKey,
+        queryKey: sqlSource ? [...previewQueryKey, sqlSource.sessionId] : previewQueryKey,
         enabled: Boolean(connectionId && databaseName && tableName),
         staleTime: PREVIEW_STALE_TIME,
         gcTime: PREVIEW_GC_TIME,
@@ -484,6 +488,18 @@ function DataPreviewInner({
                 throw new Error(t('Failed to load data preview'));
             }
 
+            if (sqlSource) {
+                if (connectionId !== sqlSource.connectionId) throw Error('SESSION_CLOSED');
+                const page = await sqlSource.preview(databaseName, tableName, pageIndex * pageSize, pageSize, signal);
+                return {
+                    columns: buildColumns(page.rows),
+                    rows: mapPreviewRows(page.rows, sessionKey),
+                    totalRows: null,
+                    unfilteredTotalRows: null,
+                    hasMore: page.more,
+                    stats: { filteredCount: page.rows.length, totalCount: page.rows.length },
+                };
+            }
             const res = await fetchTablePreview({
                 connectionId,
                 databaseName,
@@ -549,7 +565,7 @@ function DataPreviewInner({
     const columnsByName = useMemo(() => new Map(columns.map(column => [column.name, column])), [columns]);
     const clickhouseMutationAllowed = resolvedDriver !== 'clickhouse' || /MergeTree$/i.test(tableProperties?.engine ?? '');
     const readOnlyDemo = currentConnectionValue?.id === connectionId && currentConnectionValue?.path === HACKER_NEWS_CONNECTION_PATH;
-    const mutationAvailable = Boolean(mutationDialect && clickhouseMutationAllowed && !readOnlyDemo);
+    const mutationAvailable = Boolean(!sqlSource && mutationDialect && clickhouseMutationAllowed && !readOnlyDemo);
     const tableIsEditable = mutationAvailable && identityColumns.length > 0;
     const rows = useMemo(
         () =>
@@ -1093,13 +1109,15 @@ function DataPreviewInner({
     const previewControls = (
         <div className="flex items-center justify-between w-full gap-3 flex-none">
             <div className="flex min-w-0 items-center gap-2">
-                <VTableSearchBar
-                    query={searchInput}
-                    className="w-72 pl-0"
-                    onQueryChange={handleQueryInputChange}
-                    onClearQuery={handleClearQuery}
-                    onSearchSubmit={handleSearchSubmit}
-                />
+                {!sqlSource && (
+                    <VTableSearchBar
+                        query={searchInput}
+                        className="w-72 pl-0"
+                        onQueryChange={handleQueryInputChange}
+                        onClearQuery={handleClearQuery}
+                        onSearchSubmit={handleSearchSubmit}
+                    />
+                )}
                 {totalRowsLabel && <div className="shrink-0 rounded-sm border bg-muted/40 px-2 py-1 text-xs tabular-nums text-muted-foreground">{totalRowsLabel}</div>}
                 {selectionSummary.cellCount > 0 || selectionSummary.rowCount > 0 ? (
                     <div className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground">
@@ -1248,6 +1266,8 @@ function DataPreviewInner({
             pageIndex={pageIndex}
             pageSize={pageSize}
             totalRowEstimate={totalRowEstimate}
+            hasNextPage={previewData?.hasMore}
+            pageSizeOptions={sqlSource ? [50, 100, 200] : undefined}
             currentPageRowCount={rows.length}
             rowsLabel={rowsLabel}
             loading={refreshing}
@@ -1255,7 +1275,7 @@ function DataPreviewInner({
             onPageChange={handlePageChange}
             onPageSizeChange={handlePageSizeChange}
             actions={
-                connectionId && databaseName && tableName && columns.length > 0 ? (
+                !sqlSource && connectionId && databaseName && tableName && columns.length > 0 ? (
                     <DataPreviewExportPanel
                         connectionId={connectionId}
                         database={databaseName}
@@ -1420,9 +1440,9 @@ function DataPreviewInner({
                     onUpsertFilter={handleUpsertFilter}
                     onRemoveFilter={handleRemoveFilter}
                     onClearAllFilters={handleClearAllFilters}
-                    serverSideOperations={true}
+                    serverSideOperations={!sqlSource}
                     initialSort={sortState}
-                    onSortChange={handleSortChange}
+                    onSortChange={sqlSource ? undefined : handleSortChange}
                     setInspectorOpen={handleInspectorOpen}
                     setInspectorMode={mode => {
                         setInspectorMode(mode);

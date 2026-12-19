@@ -1,5 +1,6 @@
 'use client';
 
+import { useSqlSource } from '@/components/app-workspace/sql-source';
 import { useAutomaticAi } from '@/lib/client/ai-availability';
 import { useQuery } from '@tanstack/react-query';
 import { useLocale } from 'next-intl';
@@ -200,8 +201,9 @@ export function useTableColumnsQuery({ databaseName, tableName, connectionId, db
 export function useTableStructureColumnsQuery({ databaseName, tableName, connectionId }: { databaseName?: string; tableName?: string; connectionId?: string }) {
     const { refresh: fetchColumns } = useColumns();
 
+    const source = useSqlSource();
     return useQuery({
-        queryKey: tableQueryKeys.structureColumns(connectionId, databaseName, tableName),
+        queryKey: [...tableQueryKeys.structureColumns(connectionId, databaseName, tableName), ...(source ? [source.sessionId] : [])],
         enabled: Boolean(connectionId && databaseName && tableName),
         staleTime: STALE_TIME,
         gcTime: GC_TIME,
@@ -233,9 +235,10 @@ export function useTableColumnInsightsQuery({
 }) {
     const locale = useLocale();
     const enabled = useAutomaticAi();
+    const source = useSqlSource();
     return useQuery({
         queryKey: tableQueryKeys.columnInsights(connectionId, databaseName, tableName, locale),
-        enabled: Boolean(enabled && connectionId && databaseName && tableName && columns.length),
+        enabled: Boolean(!source && enabled && connectionId && databaseName && tableName && columns.length),
         staleTime: STALE_TIME,
         gcTime: GC_TIME,
         refetchOnWindowFocus: false,
@@ -258,13 +261,15 @@ export function useTableColumnInsightsQuery({
 }
 
 export function useTablePropertiesQuery({ databaseName, tableName, connectionId }: { databaseName?: string; tableName?: string; connectionId?: string }) {
+    const source = useSqlSource();
     return useQuery({
         queryKey: tableQueryKeys.properties(connectionId, databaseName, tableName),
-        enabled: Boolean(connectionId && databaseName && tableName),
+        enabled: Boolean(!source && connectionId && databaseName && tableName),
         staleTime: STALE_TIME,
         gcTime: GC_TIME,
         refetchOnWindowFocus: false,
         queryFn: async ({ signal }) => {
+            if (source) return null;
             if (!connectionId) {
                 throw new Error('Missing connection');
             }
@@ -287,13 +292,15 @@ export function useTablePropertiesQuery({ databaseName, tableName, connectionId 
 }
 
 export function useTableStatsQuery({ databaseName, tableName, connectionId }: { databaseName?: string; tableName?: string; connectionId?: string }) {
+    const source = useSqlSource();
     return useQuery({
         queryKey: tableQueryKeys.stats(connectionId, databaseName, tableName),
-        enabled: Boolean(connectionId && databaseName && tableName),
+        enabled: Boolean(!source && connectionId && databaseName && tableName),
         staleTime: STALE_TIME,
         gcTime: GC_TIME,
         refetchOnWindowFocus: false,
         queryFn: async ({ signal }) => {
+            if (source) return null;
             if (!connectionId) {
                 throw new Error('Missing connection');
             }
@@ -316,13 +323,15 @@ export function useTableStatsQuery({ databaseName, tableName, connectionId }: { 
 }
 
 export function useTableDdlQuery({ databaseName, tableName, connectionId }: { databaseName?: string; tableName?: string; connectionId?: string }) {
+    const source = useSqlSource();
     return useQuery({
         queryKey: tableQueryKeys.ddl(connectionId, databaseName, tableName),
-        enabled: Boolean(connectionId && databaseName && tableName),
+        enabled: Boolean(!source && connectionId && databaseName && tableName),
         staleTime: STALE_TIME,
         gcTime: GC_TIME,
         refetchOnWindowFocus: false,
         queryFn: async ({ signal }) => {
+            if (source) return null;
             if (!connectionId) {
                 throw new Error('Missing connection');
             }

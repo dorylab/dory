@@ -1,8 +1,12 @@
 'use client';
 
+import { useSqlSource } from '@/components/app-workspace/sql-source';
+import { sqlSourceResult } from '@/lib/apps/sql-source';
+import { useAppError } from '@/lib/apps/client';
 import { useReportUpdates } from '@/components/work-documents/report-update-context';
-import { useCallback, useMemo, useRef } from 'react';
-import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { normalizeSqlConsoleResultSnapshot, type SqlConsoleResultUpdatePayload } from '@/lib/client/sql-console-result-snapshot';
+import { useCallback, useMemo, useRef, useEffect } from 'react';
+import { useStore, useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { executeActionClient } from '@/lib/actions/client';
 import { notifySqlConsoleResultDataUpdated } from '@/lib/client/sql-console-result-store';
 import { runSqlQueryStream, type QueryExecutePayload } from '@/lib/client/sql-console-query-stream';
@@ -56,7 +60,10 @@ export function useSqlQueryRunner({
     workspaceScope?: SqlWorkspaceScope;
 }) {
     const report = useReportUpdates();
-    const userReady = !!userId;
+    const plugin = useSqlSource();
+    const store = useStore();
+    const errorLabel = useAppError();
+    const userReady = !!userId || !!plugin;
     const t = useTranslations('SqlConsole');
     const currentConnection = useAtomValue(currentConnectionAtom);
     const setSchemaMetadataRefresh = useSetAtom(schemaMetadataRefreshAtom);
@@ -67,6 +74,15 @@ export function useSqlQueryRunner({
     const abortControllersRef = useRef<Record<string, AbortController | undefined>>({});
     const [sessionIdMap, setSessionIdMap] = useAtom(sessionIdByTabAtom);
     const [runningTabs, setRunningTabs] = useAtom(runningTabsAtom);
+
+    const pluginSession = plugin?.sessionId;
+    useEffect(() => {
+        if (!pluginSession) return;
+        const controllers = abortControllersRef.current;
+        return () => {
+            for (const controller of Object.values(controllers)) controller?.abort();
+        };
+    }, [pluginSession]);
 
     const runQuery = useCallback(
         async (tab: SQLTab, options?: { sqlOverride?: string; databaseOverride?: string | null; limit?: number | null }) => {
@@ -98,10 +114,12 @@ export function useSqlQueryRunner({
             const controller = new AbortController();
             abortControllersRef.current[tabId] = controller;
 
-            const sessionId = genSessionId();
+            const sessionId = (plugin ? 'plugin:' : '') + genSessionId();
             setSessionIdMap(p => ({ ...p, [tabId]: sessionId }));
             try {
-                localStorage.setItem(getSessionStorageKey(tabId, { ...normalizedWorkspaceScope, connectionId: queryConnectionId }), sessionId);
+                const key = getSessionStorageKey(tabId, { ...normalizedWorkspaceScope, connectionId: queryConnectionId });
+                if (plugin) localStorage.removeItem(key);
+                else localStorage.setItem(key, sessionId);
                 clearQueryHistoryRestoredSession(tabId);
             } catch {
                 // ignore
@@ -109,7 +127,45 @@ export function useSqlQueryRunner({
 
             try {
                 let payload: QueryExecutePayload | null = null;
-                if (tab.tabType === 'table') {
+                if (plugin) {
+                    const input = { sessionId, tabId, connectionId: plugin.connectionId, database, sqlText, startedAt: Date.now() };
+                    // Keep only the latest result per open tab. Inline rows never go through window events or server persistence.
+                    const publish = (update: SqlConsoleResultUpdatePayload) => {
+                        const snapshot = normalizeSqlConsoleResultSnapshot(update);
+                        const sessions = store.get(sessionIdByTabAtom);
+                        if (!snapshot || sessions[tabId] !== sessionId) return;
+                        const active = new Set(Object.values(sessions));
+                        store.set(plugin.results, previous => ({
+                            ...Object.fromEntries(Object.entries(previous).filter(([id]) => active.has(id))),
+                            [sessionId]: snapshot,
+                        }));
+                    };
+                    publish({ session: { ...input, status: 'running' }, queryResultSets: [], meta: { plannedResultSets: [{ setIndex: 0, sqlText }] } });
+                    try {
+                        if (queryConnectionId !== plugin.connectionId || tab.tabType !== 'sql') throw Error('INVALID_REQUEST');
+                        const result = await plugin.execute(sqlText, database, options?.limit, controller.signal);
+                        payload = sqlSourceResult(input, result);
+                    } catch (error) {
+                        payload = sqlSourceResult(input, undefined, errorLabel(controller.signal.aborted ? 'CANCELLED' : error), controller.signal.aborted);
+                    }
+                    if (abortControllersRef.current[tabId] !== controller) return;
+                    const { status, durationMs } = payload.session;
+                    if (status !== 'running')
+                        store.set(plugin.history, items =>
+                            [
+                                {
+                                    id: sessionId,
+                                    sql_text: sqlText,
+                                    status,
+                                    subtitle: database ?? undefined,
+                                    duration_ms: durationMs,
+                                    created_at: new Date(input.startedAt).toISOString(),
+                                },
+                                ...items,
+                            ].slice(0, 50),
+                        );
+                    publish(payload);
+                } else if (tab.tabType === 'table') {
                     const res = await fetchTablePreview({
                         connectionId: tab.connectionId,
                         databaseName: database as string,
@@ -206,6 +262,9 @@ export function useSqlQueryRunner({
             }
         },
         [
+            store,
+            plugin,
+            errorLabel,
             report,
             userReady,
             activeDatabase,
@@ -232,6 +291,7 @@ export function useSqlQueryRunner({
                 controller.abort();
             }
 
+            if (plugin) return;
             let sessionId = sessionIdMap[tabId];
             if (!sessionId) {
                 try {
@@ -255,7 +315,7 @@ export function useSqlQueryRunner({
                 console.error('[SQLConsoleClient.cancelQuery] cancel API failed', error);
             });
         },
-        [currentConnection?.connection?.id, normalizedWorkspaceScope, sessionIdMap],
+        [currentConnection?.connection?.id, normalizedWorkspaceScope, sessionIdMap, plugin],
     );
 
     return {

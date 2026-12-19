@@ -207,3 +207,35 @@ test('standalone workspace navigation stays under App Center without selecting a
     assert.equal(isAppCenterPath(explorer.pathname, '/my%20team/apps'), false);
     assert.throws(() => viewTarget('my team', run, 'missing'), /FORBIDDEN/);
 });
+
+test('a native-only remote workspace opens Explorer directly and has no local sidebar item', () => {
+    const workspace = {
+        mode: 'composed',
+        defaultView: 'explorer',
+        views: [
+            { id: 'sql-console', builtin: 'dory.sql-console' },
+            { id: 'explorer', builtin: 'dory.explorer' },
+        ],
+    };
+    const driver = {
+        ...full.driver,
+        fields: [{ key: 'endpoint', label: 'Endpoint', kind: 'text', required: true }],
+        capabilities: ['catalog.list', 'catalog.databases', 'data.scan', 'schema.read', 'sql.execute'],
+    };
+    const app = { ...full, apiVersion: 2, driver, workspace };
+    const native = manifestSchema.parse(app);
+    if (native.type !== 'datasource') throw Error();
+    assert.equal(workspaceEntry(appEntry('my team', connection, { manifest: native, enabled: true }), native), '/my%20team/app_123/explorer');
+    assert.deepEqual(
+        appMenuViews(native.workspace, native.driver, true).map(view => view.id),
+        ['sql-console', 'explorer'],
+    );
+    assert.deepEqual(
+        appMenuViews(native.workspace, native.driver, false).map(view => view.id),
+        ['explorer'],
+    );
+    for (const patch of [{ defaultView: 'sql-console' }, { mode: 'full' }, { views: [...workspace.views, ...full.workspace.views] }])
+        assert.throws(() => manifestSchema.parse({ ...app, workspace: { ...workspace, ...patch } }));
+    assert.throws(() => manifestSchema.parse({ ...full, workspace }));
+    assert.throws(() => manifestSchema.parse({ ...app, driver: { ...driver, capabilities: ['sql.execute'] } }));
+});

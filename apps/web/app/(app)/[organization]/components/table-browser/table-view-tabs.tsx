@@ -1,5 +1,6 @@
 'use client';
 
+import { useSqlSource } from '@/components/app-workspace/sql-source';
 import { useMemo, useState } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
 import { useTranslations } from 'next-intl';
@@ -35,7 +36,11 @@ export function TableViewTabs({
     onSubTabChange,
 }: TableViewTabsProps) {
     const t = useTranslations('TableBrowser');
-    const subTabs = useMemo<TableSubTab[]>(() => (supportsTableStats(driver) ? ['overview', 'data', 'structure', 'stats'] : ['overview', 'data', 'structure']), [driver]);
+    const source = useSqlSource();
+    const subTabs = useMemo<TableSubTab[]>(
+        () => (source ? ['data', 'structure'] : supportsTableStats(driver) ? ['overview', 'data', 'structure', 'stats'] : ['overview', 'data', 'structure']),
+        [driver, source],
+    );
     const contentKey = useMemo(() => `${databaseName ?? ''}:${tableName ?? ''}`, [databaseName, tableName]);
     const [localTabState, setLocalTabState] = useState<{ key: string; tab: TableSubTab }>(() => ({
         key: contentKey,
@@ -43,7 +48,7 @@ export function TableViewTabs({
     }));
     const [paginationPortalContainer, setPaginationPortalContainer] = useState<HTMLElement | null>(null);
     const localTab = localTabState.key === contentKey ? localTabState.tab : initialSubTab;
-    const currentTab = activeSubTab ?? localTab;
+    const currentTab = source && !subTabs.includes(activeSubTab ?? localTab) ? 'data' : (activeSubTab ?? localTab);
 
     const handleTabChange = (value: string) => {
         const next = (subTabs.find(tab => tab === value) ?? 'data') as TableSubTab;

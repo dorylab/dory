@@ -190,13 +190,23 @@ export const manifestSchema = z
             }),
         }),
     ])
-    .refine(
-        ({ workspace: { views, defaultView } }) =>
-            unique(views.map(view => view.id)) &&
-            unique(views.map(view => ('path' in view ? view.path : view.builtin))) &&
-            views.some(view => view.id === defaultView && 'path' in view),
-        'Invalid workspace navigation',
-    )
+    .refine(app => {
+        const { views, defaultView, mode } = app.workspace;
+        if (!unique(views.map(view => view.id)) || !unique(views.map(view => ('path' in view ? view.path : view.builtin)))) return false;
+        const entry = views.find(view => view.id === defaultView);
+        if (!entry) return false;
+        if ('path' in entry) return true;
+        // Native-only remote workspaces must remain accessible to readers without SQL permission.
+        return (
+            app.type === 'datasource' &&
+            app.apiVersion === REMOTE_API_VERSION &&
+            mode === 'composed' &&
+            entry.builtin === 'dory.explorer' &&
+            app.driver.capabilities.includes('catalog.databases') &&
+            app.driver.capabilities.includes('sql.execute') &&
+            views.every(view => 'builtin' in view && canOpenView(view, app.driver, true))
+        );
+    }, 'Invalid workspace navigation')
     .refine(
         m =>
             m.apiVersion === REMOTE_API_VERSION
@@ -300,7 +310,7 @@ export function supportsStandalone(manifest: Manifest) {
 }
 
 export type ConnectionAppManifest = Extract<Manifest, { type: 'connection' }>;
-export type AppView = Manifest['workspace']['views'][number];
+export type AppView = z.infer<typeof workspace>['views'][number];
 export type CatalogEntry = z.infer<typeof catalogEntrySchema>;
 export type Features = z.infer<typeof featureSet>;
 export type Capability = z.infer<typeof capability>;
@@ -579,8 +589,12 @@ export type DesktopAppsBridge = AppsClient & {
 export function isPluginConnection(id?: string | null): boolean {
     return Boolean(id?.startsWith('app_'));
 }
+export function hasNativeExplorerEntry(manifest: Manifest) {
+    return manifest.workspace.views.some(view => view.id === manifest.workspace.defaultView && 'builtin' in view && view.builtin === 'dory.explorer');
+}
 export function appEntry(organization: string, connection: PluginConnection, installed?: InstalledApp) {
     const base = '/' + encodeURIComponent(organization) + '/' + encodeURIComponent(connection.id);
+    if (installed && hasNativeExplorerEntry(installed.manifest)) return base + '/explorer';
     return base + '/apps/' + encodeURIComponent(installed?.manifest.workspace.defaultView ?? 'unavailable');
 }
 

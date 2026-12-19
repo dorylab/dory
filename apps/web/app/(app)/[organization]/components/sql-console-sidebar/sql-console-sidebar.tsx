@@ -1,5 +1,6 @@
 'use client';
 
+import { useDatabaseAtom, useSqlSource } from '@/components/app-workspace/sql-source';
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
@@ -10,7 +11,7 @@ import { useTables } from '@/hooks/use-tables';
 import { useColumns } from '@/hooks/use-columns';
 import { useSchemas } from '@/hooks/use-schemas';
 import { driverSupportsDataImport } from '@/lib/client/import-capabilities';
-import { activeDatabaseAtom, currentConnectionAtom } from '@/shared/stores/app.store';
+import { currentConnectionAtom } from '@/shared/stores/app.store';
 import { getSidebarConfig } from './sidebar-config';
 import type { RenameTablePayload, SQLConsoleSidebarProps, SidebarOption, SidebarTableItem, TableActionPayload, TableColumn } from './types';
 import { buildScopedTableKey, getInitialDatabase, isHiddenDatabase, matchesFilter, normalizeOption, toSidebarTableItem } from './utils';
@@ -48,17 +49,18 @@ export function SQLConsoleSidebar({
     selectedDatabase,
     onSelectDatabase,
 }: SQLConsoleSidebarProps) {
+    const plugin = useSqlSource();
     const [localFilter, setFilter] = useState('');
     const [isRefreshing, setIsRefreshing] = useState(false);
     const deferredFilter = useDeferredValue(localFilter);
-    const [globalDatabase, setGlobalDatabase] = useAtom(activeDatabaseAtom);
+    const [globalDatabase, setGlobalDatabase] = useAtom(useDatabaseAtom());
     const globalConnection = useAtomValue(currentConnectionAtom);
     const activeDatabase = source?.database ?? globalDatabase;
     const setActiveDatabase = source?.setDatabase ?? setGlobalDatabase;
-    const currentConnection = source ? source.connection : globalConnection;
+    const currentConnection = plugin ? undefined : source ? source.connection : globalConnection;
     const organizationId = useOrganizationId();
     const queryClient = useQueryClient();
-    const connectionId = source?.connectionId ?? currentConnection?.connection?.id;
+    const connectionId = source?.connectionId ?? plugin?.connectionId ?? currentConnection?.connection?.id;
     const identityId = currentConnection?.identities?.find(identity => identity.isDefault)?.id;
     const scopeKey = JSON.stringify([organizationId, connectionId, identityId]);
     const sidebarConfig = useMemo(() => getSidebarConfig(currentConnection?.connection?.type), [currentConnection?.connection?.type]);
@@ -74,8 +76,8 @@ export function SQLConsoleSidebar({
             (databases ?? [])
                 .map(database => normalizeOption(database))
                 .filter((database): database is SidebarOption => Boolean(database))
-                .filter(database => !isHiddenDatabase(database.value, sidebarConfig)),
-        [databases, sidebarConfig],
+                .filter(database => plugin || !isHiddenDatabase(database.value, sidebarConfig)),
+        [databases, sidebarConfig, plugin],
     );
 
     useEffect(() => {
@@ -240,7 +242,7 @@ export function SQLConsoleSidebar({
             refreshDisabled={!activeDatabase}
             onRefresh={() => void handleRefresh()}
             tableList={{
-                fieldScope: connectionId ? { organizationId, connectionId, identityId, database: activeDatabase } : undefined,
+                fieldScope: connectionId && !plugin ? { organizationId, connectionId, identityId, database: activeDatabase } : undefined,
                 tables: filteredTables,
                 loading: tablesLoading,
                 activeDatabase,

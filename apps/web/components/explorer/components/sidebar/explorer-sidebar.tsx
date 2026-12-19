@@ -1,5 +1,6 @@
 'use client';
 
+import { useDatabaseAtom, useSqlSource } from '@/components/app-workspace/sql-source';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { useAtom, useAtomValue } from 'jotai';
@@ -20,7 +21,7 @@ import { executeActionClient } from '@/lib/actions/client';
 import { driverSupportsDataImport } from '@/lib/client/import-capabilities';
 import { getDriverCapabilities } from '@/lib/explorer/capabilities';
 import { isLocalFilesDataset } from '@/lib/explorer/local-files';
-import { activeDatabaseAtom, currentConnectionAtom } from '@/shared/stores/app.store';
+import { currentConnectionAtom } from '@/shared/stores/app.store';
 import { ExplorerSidebarTree } from './explorer-sidebar-tree';
 import { buildLocalFilesSidebarModel } from './local-files-sidebar';
 import { DEFAULT_GROUP_STATE, EMPTY_DATABASE_OBJECTS } from './types';
@@ -118,15 +119,19 @@ export function ExplorerSidebar({
 }: ExplorerSidebarProps) {
     const [localFilter, setFilter] = useState('');
     const deferredFilter = useDeferredValue(localFilter);
-    const [, setActiveDatabase] = useAtom(activeDatabaseAtom);
+    const [, setActiveDatabase] = useAtom(useDatabaseAtom());
+    const source = useSqlSource();
     const currentConnection = useAtomValue(currentConnectionAtom);
     const t = useTranslations('CatalogSchemaSidebar');
     const params = useParams<{ connectionId?: string | string[] }>();
-    const connectionId = resolveParam(params?.connectionId) ?? currentConnection?.connection?.id;
-    const connectionType = currentConnection?.connection?.type;
+    const connectionId = source?.connectionId ?? resolveParam(params?.connectionId) ?? currentConnection?.connection?.id;
+    const connectionType = source ? undefined : currentConnection?.connection?.type;
     const isLocalFilesExplorer = currentConnection?.connection?.id === connectionId && isLocalFilesDataset(currentConnection?.connection?.options);
     const sidebarConfig = useMemo(() => getSidebarConfig(connectionType), [connectionType]);
-    const supportedGroupKeys = useMemo(() => GROUP_KEYS.filter(group => getDriverCapabilities(connectionType).listKinds.includes(group)), [connectionType]);
+    const supportedGroupKeys = useMemo(
+        () => GROUP_KEYS.filter(group => (source ? group === 'tables' : getDriverCapabilities(connectionType).listKinds.includes(group))),
+        [connectionType, source],
+    );
     const supportsSchemas = sidebarConfig.supportsSchemas;
     const defaultSchemaName = sidebarConfig.defaultSchemaName ?? 'public';
     const showCatalog = false; // For now, we are hiding the catalog level as it's not commonly used and adds extra complexity to the UI. We can revisit this decision in the future if needed.
@@ -194,11 +199,12 @@ export function ExplorerSidebar({
     const groupQueries = useQueries({
         queries: databaseEntries.flatMap(entry =>
             supportedGroupKeys.map(group => ({
-                queryKey: ['catalog-db-group', connectionId, entry.value, group] as const,
+                queryKey: ['catalog-db-group', connectionId, entry.value, group, ...(source ? [source.sessionId] : [])] as const,
                 queryFn: async ({ signal }: { signal?: AbortSignal }): Promise<TargetOption[]> => {
                     if (!connectionId) return [];
 
                     try {
+                        if (source) return source.tables(entry.value, signal);
                         const action = GROUP_ACTIONS[group];
                         const payload = await executeActionClient<Record<string, TargetOption[]>>(
                             action.id,

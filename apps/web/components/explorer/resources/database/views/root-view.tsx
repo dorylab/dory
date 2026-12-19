@@ -1,5 +1,6 @@
 'use client';
 
+import { useDatabaseAtom, useSqlSource } from '@/components/app-workspace/sql-source';
 import { useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -11,7 +12,7 @@ import { useDatabases } from '@/hooks/use-databases';
 import { buildExplorerDatabasePath } from '@/lib/explorer/build-path';
 import { isLocalFilesDataset } from '@/lib/explorer/local-files';
 import { cn } from '@dory/web-utils';
-import { activeDatabaseAtom, currentConnectionAtom } from '@/shared/stores/app.store';
+import { currentConnectionAtom } from '@/shared/stores/app.store';
 
 type RootViewProps = {
     organization: string;
@@ -27,25 +28,27 @@ type DatabaseItem = {
 export function RootView({ organization, connectionId, catalog }: RootViewProps) {
     const router = useRouter();
     const { databases } = useDatabases();
-    const [activeDatabase, setActiveDatabase] = useAtom(activeDatabaseAtom);
+    const [activeDatabase, setActiveDatabase] = useAtom(useDatabaseAtom());
     const currentConnection = useAtomValue(currentConnectionAtom);
 
     const items = useMemo(() => (Array.isArray(databases) ? (databases as DatabaseItem[]) : []), [databases]);
     const isLocalFilesExplorer = currentConnection?.connection?.id === connectionId && isLocalFilesDataset(currentConnection.connection.options);
-    const preferredDatabase = currentConnection?.connection?.id === connectionId ? currentConnection.connection.database : null;
+    const source = useSqlSource();
+    const previewPath = source?.previewPath;
+    const preferredDatabase = source ? items[0]?.value : currentConnection?.connection?.id === connectionId ? currentConnection.connection.database : null;
 
     useEffect(() => {
         if (isLocalFilesExplorer && items[0]?.value) {
             setActiveDatabase(items[0].value);
-            router.replace(buildExplorerDatabasePath({ organization, connectionId, catalog }, items[0].value));
+            router.replace(buildExplorerDatabasePath({ organization, connectionId, catalog, previewPath }, items[0].value));
             return;
         }
         if (!preferredDatabase || items.length === 0) return;
         const matched = items.find(db => db.value === preferredDatabase);
         if (!matched) return;
         setActiveDatabase(matched.value);
-        router.replace(buildExplorerDatabasePath({ organization, connectionId, catalog }, matched.value));
-    }, [catalog, connectionId, isLocalFilesExplorer, items, preferredDatabase, router, setActiveDatabase, organization]);
+        router.replace(buildExplorerDatabasePath({ organization, connectionId, catalog, previewPath }, matched.value));
+    }, [catalog, previewPath, connectionId, isLocalFilesExplorer, items, preferredDatabase, router, setActiveDatabase, organization]);
 
     if (items.length === 0) {
         return <div className="flex h-55 items-center justify-center rounded-lg border border-dashed m-6 text-sm text-muted-foreground">No databases found.</div>;
@@ -68,7 +71,7 @@ export function RootView({ organization, connectionId, catalog }: RootViewProps)
                     return (
                         <Link
                             key={db.value}
-                            href={buildExplorerDatabasePath({ organization, connectionId, catalog }, db.value)}
+                            href={buildExplorerDatabasePath({ organization, connectionId, catalog, previewPath }, db.value)}
                             onClick={() => setActiveDatabase(db.value)}
                             className="block"
                         >

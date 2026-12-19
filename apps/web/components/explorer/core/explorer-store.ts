@@ -1,5 +1,6 @@
 'use client';
 
+import { useSqlSource } from '@/components/app-workspace/sql-source';
 import { useAtomValue } from 'jotai';
 import { useParams } from 'next/navigation';
 import { resolveExplorerDriver } from '@/lib/explorer/capabilities';
@@ -39,6 +40,7 @@ export type ExplorerConnectionContext = {
 };
 
 export function useExplorerConnectionContext(): ExplorerConnectionContext {
+    const source = useSqlSource();
     const currentConnection = useAtomValue(currentConnectionAtom);
     const params = useParams<{
         organization?: string | string[];
@@ -46,11 +48,11 @@ export function useExplorerConnectionContext(): ExplorerConnectionContext {
     }>();
 
     const routeConnectionId = resolveParam(params?.connectionId);
-    const connection = currentConnection?.connection;
+    const connection = source ? undefined : currentConnection?.connection;
 
     return {
         organizationId: resolveParam(params?.organization),
-        connectionId: routeConnectionId ?? connection?.id,
+        connectionId: source?.connectionId ?? routeConnectionId ?? connection?.id,
         connectionType: resolveExplorerDriver(connection?.type),
     };
 }

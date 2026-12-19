@@ -128,26 +128,28 @@ try {
     await expect(form.getByRole('status')).toContainText('Data source test succeeded', { timeout: 60000 });
     await page.screenshot({ path: path.join(screenshots, 'connection.png'), animations: 'disabled', mask: [form.locator('#app-remote-password')] });
     await form.getByTestId('save-connection').click();
-    await page.waitForURL(url => url.pathname.endsWith('/apps/databases'), { timeout: 180000, waitUntil: 'commit' });
-    const frame = page.frameLocator('iframe[title="Databend Studio"]');
-    await frame.getByRole('heading', { name: 'Databases', exact: true }).waitFor();
-    const sql = frame.getByRole('button', { name: 'Open SQL console' });
-    await expect(sql).toBeEnabled();
-    const database = frame.getByRole('combobox').first();
-    await expect(database).toContainText('default');
+    const explorerHome = async () => {
+        await page.waitForURL(url => url.pathname.endsWith('/explorer'), { timeout: 180000, waitUntil: 'commit' });
+        await expect(page.getByRole('link', { name: 'Explorer', exact: true }).first()).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Databases', exact: true })).toHaveCount(0);
+        await expect(page.locator('iframe[title="Databend Studio"]')).toHaveCount(0);
+        await expect(page.getByText('information_schema', { exact: true }).first()).toBeVisible();
+    };
+    await explorerHome();
     if (fixture) {
-        await expect(frame.getByText('acceptance_orders', { exact: true })).toBeVisible();
-        await expect(frame.getByText('order_summary', { exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'acceptance_orders', exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'order_summary', exact: true })).toBeVisible();
     }
-    await page.screenshot({ path: path.join(screenshots, 'databases.png'), animations: 'disabled' });
-    await sql.click();
+    await page.screenshot({ path: path.join(screenshots, 'explorer-home.png'), animations: 'disabled' });
+    await page.getByRole('link', { name: 'SQL Console', exact: true }).click();
     await page.waitForURL(url => url.pathname.endsWith('/sql-console'), { waitUntil: 'commit' });
+    await expect(page.getByTestId('sql-console-sidebar-surface')).toBeVisible();
     const editor = page.locator('.monaco-editor').first();
     await editor.locator('.view-lines').click();
     await page.keyboard.press('Meta+a');
     await page.keyboard.insertText("SELECT 'databend-ui-pass' AS verified");
     await page.getByTestId('run-query').click();
-    await expect(page.getByRole('status').filter({ hasText: /1 rows?/ })).toBeVisible({ timeout: 90000 });
+    await expect(page.getByRole('tab', { name: 'Result 1', exact: true })).toBeVisible({ timeout: 90000 });
     await expect(page.getByTestId('vtable-surface').getByText('databend-ui-pass', { exact: true })).toBeVisible({ timeout: 60000 });
     await page.screenshot({ path: path.join(screenshots, 'sql.png'), animations: 'disabled' });
     const snapshot = await page.evaluate(() => window.doryApps.list());
@@ -165,32 +167,25 @@ try {
     await expect(form.getByRole('status')).toContainText('Data source test succeeded');
     await page.screenshot({ path: path.join(screenshots, 'edit.png'), animations: 'disabled' });
     await form.getByTestId('save-connection').click();
-    await page.waitForURL(url => url.pathname.endsWith('/apps/databases'), { timeout: 120000, waitUntil: 'commit' });
+    await explorerHome();
     await expect.poll(() => page.evaluate(async id => (await window.doryApps.list()).connections.find(c => c.id === id)?.name, record.id)).toBe('Databend edited');
-    await database.click();
-    await frame.getByRole('option', { name: 'information_schema', exact: true }).click();
-    await frame
-        .getByRole('listitem')
-        .filter({ has: frame.getByText('tables', { exact: true }) })
-        .getByRole('button', { name: 'Open Explorer' })
-        .click();
+    await page.getByText('information_schema', { exact: true }).first().click();
+    await page.getByRole('link', { name: 'tables', exact: true }).click();
     await page.waitForURL(url => url.pathname.endsWith('/explorer') && url.searchParams.get('database') === 'information_schema' && url.searchParams.get('table') === 'tables', {
         waitUntil: 'commit',
     });
-    const explorer = page.getByTestId('plugin-explorer');
-    await expect(explorer.getByText('tables', { exact: true }).first()).toBeVisible();
+    const browser = page.getByTestId('table-browser-layout');
+    const explorer = browser.getByTestId('vtable-surface');
     await expect(explorer.getByText(/table_name/i).first()).toBeVisible();
     if (fixture) {
         await expect(explorer.getByText('acceptance_orders', { exact: true })).toBeVisible();
         await expect(explorer.getByText('order_summary', { exact: true })).toBeVisible();
+        await browser.getByText('Structure', { exact: true }).click();
+        await expect(browser.getByText('table_name', { exact: true }).first()).toBeVisible();
         fixture.verify();
     }
     await page.screenshot({ path: path.join(screenshots, 'explorer.png'), animations: 'disabled' });
-    console.log(
-        fixture ? 'Loopback HTTP fixture.' : 'Live Databend.',
-        'Passed Desktop connection test, create, databases, native SQL, Explorer and edit. Screenshots:',
-        screenshots,
-    );
+    console.log(fixture ? 'Loopback HTTP fixture.' : 'Live Databend.', 'Passed Desktop connection test, create, native Explorer, SQL Console and edit. Screenshots:', screenshots);
 } catch (error) {
     if (page) {
         console.error(

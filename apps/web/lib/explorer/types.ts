@@ -21,6 +21,7 @@ export type ExplorerObjectKind = 'database' | 'schema' | 'table' | 'view' | 'mat
 export type ExplorerListKind = 'tables' | 'views' | 'materializedViews' | 'functions' | 'sequences' | 'dictionaries' | 'procedures' | 'schemas';
 
 export type ExplorerBaseParams = {
+    previewPath?: string;
     organization: string;
     connectionId: string;
     catalog?: string;

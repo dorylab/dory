@@ -16,7 +16,11 @@ export default async function ExplorerRouteLayout({ children, params }: Explorer
     const { connectionId, organization } = await params;
     if (isPluginConnection(connectionId)) {
         if (!isAppCenterEnabledForServer()) notFound();
-        return <PluginExplorer connectionId={connectionId} organization={organization} />;
+        return (
+            <PluginExplorer connectionId={connectionId} organization={organization}>
+                {children}
+            </PluginExplorer>
+        );
     }
 
     return <ExplorerLayout maxFileBytes={getImportConfig().maxFileBytes}>{children}</ExplorerLayout>;

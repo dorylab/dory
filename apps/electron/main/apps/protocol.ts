@@ -2,7 +2,7 @@ import { BrowserWindow, protocol, session } from 'electron';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { type Manifest } from '@getdory/app-protocol';
+import { hasNativeExplorerEntry, type Manifest } from '@getdory/app-protocol';
 
 import { resolveAsset, assetType } from '@dory/app-host/assets';
 
@@ -55,7 +55,7 @@ export class AppResources {
     mount(root: string, manifest: Manifest, loaded?: Set<string>) {
         const key = randomUUID();
         const source = { origin: 'dory-app://' + key, root: path.join(root, manifest.ui.root), loaded };
-        this.sources.set(key, source);
+        if (!hasNativeExplorerEntry(manifest)) this.sources.set(key, source);
         return { origin: source.origin, release: () => this.sources.delete(key) };
     }
     mountDevelopment(snapshot: () => ReadonlyMap<string, Buffer>) {
@@ -100,6 +100,8 @@ export class AppResources {
         }
     }
     async health(root: string, manifest: Manifest) {
+        // A native-only workspace has no iframe to probe. The driver handshake runs separately.
+        if (hasNativeExplorerEntry(manifest)) return;
         // Intercept the SDK's loopback parent entirely in memory. This partition has
         // neither a listening socket nor access to the desktop session or its cookies.
         const id = randomUUID();

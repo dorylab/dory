@@ -1,16 +1,17 @@
-import type {
-    ExplorerBaseParams,
-    ExplorerListKind,
-    ExplorerObjectKind,
-    ExplorerResource,
-} from './types';
+import { isPluginConnection } from '@getdory/app-protocol';
+import { createSerializer, parseAsString } from 'nuqs/server';
+import type { ExplorerBaseParams, ExplorerListKind, ExplorerObjectKind, ExplorerResource } from './types';
 import { DEFAULT_EXPLORER_CATALOG } from './types';
+
+// App Center authorizes the exact /explorer path. Keep its database and table in the shared view URL.
+const pluginPath = createSerializer({ database: parseAsString, table: parseAsString });
 
 function e(value: string): string {
     return encodeURIComponent(value);
 }
 
 export function buildExplorerBasePath(params: ExplorerBaseParams): string {
+    if (params.previewPath && isPluginConnection(params.connectionId)) return params.previewPath;
     const base = `/${e(params.organization)}/${e(params.connectionId)}/explorer`;
 
     if (!params.catalog || params.catalog === DEFAULT_EXPLORER_CATALOG) {
@@ -24,6 +25,7 @@ export function buildExplorerPath(params: ExplorerBaseParams, resource?: Explore
     const base = buildExplorerBasePath(params);
 
     if (!resource) return base;
+    if (isPluginConnection(params.connectionId)) return pluginPath(base, { database: resource.database, table: resource.kind === 'object' ? resource.name : null });
 
     switch (resource.kind) {
         case 'database':
