@@ -59,7 +59,7 @@ export const catalogSearchAction = defineWebAction({
     audit: { allowInputFields: ['query', 'kinds', 'connectionId', 'knowledgeModelId', 'limit', 'cursor'] },
     handler: (ctx, input) => {
         const allowed = (input.kinds?.length ? input.kinds : AGENT_ASSET_KINDS).filter(kind =>
-            kind === 'artifact' ? ctx.access.permissions.artifact?.read : ctx.access.permissions.knowledge?.read,
+            kind === 'artifact' ? ctx.access.permissions.artifact?.read && !ctx.services.analysisScope?.projectId : ctx.access.permissions.knowledge?.read,
         );
         if (!allowed.length) return { assets: [], total: 0, nextCursor: null };
         return searchAgentAssets(ctx.services.db, {
@@ -111,7 +111,12 @@ export const catalogReadAction = defineWebAction({
     },
     audit: { allowInputFields: ['ref', 'contentCursor', 'maxChars', 'previewRows'], resource: (_ctx, input) => ({ type: 'agent_asset', id: input.ref }) },
     handler: async (ctx, input) => {
-        const required = parseAgentAssetRef(input.ref).kind === 'artifact' ? 'artifact' : 'knowledge';
+        const parsed = parseAgentAssetRef(input.ref);
+        const required = parsed.kind === 'artifact' ? 'artifact' : 'knowledge';
+        if (parsed.kind === 'artifact' && ctx.services.analysisScope?.projectId) {
+            if (!ctx.services.agentTurn) throw new DatabaseError('Work unavailable.', 403);
+            await ctx.services.db.works.inspectChatEvidence({ organizationId: ctx.organizationId, userId: ctx.userId, ...ctx.services.agentTurn, artifactId: parsed.artifactId });
+        }
         if (!ctx.access.permissions[required]?.read) throw new DatabaseError('Asset access denied.', 403);
         const work =
             ctx.services.agentTurn && ctx.access.permissions.work?.read

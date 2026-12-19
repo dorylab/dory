@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { after, NextRequest } from 'next/server';
 import type { DBService } from '@dory/database';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
-import type { RunReportGeneration, RunReportStatus } from '@dory/shared/types/work-document';
+import { isWorkScopeCompatible } from '@dory/shared/utils/work-project';
+import type { AnalysisScope, RunReportGeneration, RunReportStatus } from '@dory/shared/types/work-document';
 
 import { getChatResponseText } from '@/lib/agent-runs/chat-response';
 import { aiErrorMessage, isAiSetupError } from '@/lib/ai/errors';
@@ -11,6 +12,7 @@ import { WORK_MODEL_UNAVAILABLE } from '@/lib/work-documents/model-selection';
 import { analysisScopeSchema } from '@/lib/work-documents/schema';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
 
+import { resolveWorkProject } from './work-projects';
 import { emptyWorkContent } from './work-documents';
 
 type Target = { organizationId: string; userId: string; workId: string };
@@ -75,12 +77,29 @@ async function generate(db: DBService, target: Target, run: Awaited<ReturnType<t
         .at(-1);
     if (!results.length && !findings.length && !answer) throw new Error('This run has no saved results, findings or answer to report.');
     const savedScope = analysisScopeSchema.safeParse(run.metadata?.analysisScope);
-    const scope = savedScope.success
+    let scope: AnalysisScope = savedScope.success
         ? savedScope.data
         : {
               connectionIds: [...new Set([run.connectionId, ...results.map(item => item.connectionId)].filter((id): id is string => Boolean(id)))],
           };
     const chatId = typeof run.metadata?.chatId === 'string' ? run.metadata.chatId : `report-${run.workId}`;
+    const session = run.metadata?.chatId ? await db.chat.readSession({ ...target, sessionId: chatId }) : null;
+    const sourceScope = run.metadata?.analysisScope as AnalysisScope | undefined;
+    if (session?.projectId) {
+        const current = await resolveWorkProject(db, target, session.projectId, session.metadata?.projectSelection);
+        const active = session.metadata?.analysisScope as AnalysisScope | undefined;
+        if (
+            sourceScope?.projectId !== session.projectId ||
+            !sourceScope.projectContextId ||
+            active?.projectContextId !== sourceScope.projectContextId ||
+            !isWorkScopeCompatible(sourceScope, current.scope)
+        ) {
+            throw new DatabaseError('This run is outside the current project context. Run the analysis again before creating a report.', 409);
+        }
+        scope = { ...sourceScope, projectRevision: current.project.revision };
+    } else if (sourceScope?.projectId && !session) {
+        throw new DatabaseError('Source conversation unavailable.', 403);
+    }
     const document = await db.workDocuments.create({
         organizationId: target.organizationId,
         userId: target.userId,
@@ -114,13 +133,22 @@ async function generate(db: DBService, target: Target, run: Awaited<ReturnType<t
         body: JSON.stringify({
             chatId,
             id: messageId,
-            analysisScope: { ...scope, knowledgeMode: 'none', knowledgeModelId: null },
+            projectId: session?.projectId ?? null,
+            projectRevision: scope.projectRevision,
+            analysisScope: session?.projectId ? scope : { ...scope, knowledgeMode: 'none', knowledgeModelId: null, knowledgeModelIds: [] },
             documentId: document.id,
             messages: [{ id: messageId, role: 'user', parts: [{ type: 'text', text: prompt }] }],
         }),
     });
     const { handleChatRequest } = await import('./chat-request');
-    const response = await handleChatRequest(request, { requestId: attempt.requestId, documentId: document.id, sourceContext, sourceRunId: run.workId, sourceTitle: run.title });
+    const response = await handleChatRequest(request, {
+        requestId: attempt.requestId,
+        documentId: document.id,
+        sourceContext,
+        sourceRunId: run.workId,
+        sourceTitle: run.title,
+        projectArtifactIds: results.map(item => item.id),
+    });
     if (!response.ok) throw new Error((await response.text()) || 'Report generation failed.');
     // Drain the chat response on the server so onEnd commits the report even after navigation.
     await response.body?.pipeTo(new WritableStream());

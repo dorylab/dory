@@ -1065,5 +1065,19 @@
     "bps": true,
     "folderMillis": 1797552003000,
     "hash": "c9ba2be522ff70325bdb438081cc5af2941694d10b2256b0a42bb0f9f5c69cfd"
+  },
+  {
+    "sql": [
+      "CREATE TABLE work_projects (\n    id text PRIMARY KEY,\n    organization_id text NOT NULL,\n    user_id text NOT NULL,\n    name text NOT NULL,\n    instructions text NOT NULL DEFAULT '',\n    revision integer NOT NULL DEFAULT 1,\n    created_at timestamptz NOT NULL DEFAULT now(),\n    updated_at timestamptz NOT NULL DEFAULT now(),\n    CONSTRAINT work_projects_owner_id UNIQUE (organization_id, user_id, id),\n    CONSTRAINT work_projects_name CHECK (length(trim(name)) BETWEEN 1 AND 120),\n    CONSTRAINT work_projects_instructions CHECK (length(instructions) <= 8000)\n);\n",
+      "\nCREATE INDEX work_projects_owner_updated ON work_projects (organization_id, user_id, updated_at);\n",
+      "\n-- Resource removal must leave a repairable selection, even after a hard delete.\nCREATE TABLE work_project_connections (\n    project_id text NOT NULL REFERENCES work_projects(id) ON DELETE CASCADE,\n    connection_id text NOT NULL,\n    databases text[],\n    position integer NOT NULL,\n    PRIMARY KEY (project_id, connection_id)\n);\n",
+      "\nCREATE TABLE work_project_knowledge_models (\n    project_id text NOT NULL REFERENCES work_projects(id) ON DELETE CASCADE,\n    knowledge_model_id text NOT NULL,\n    position integer NOT NULL,\n    PRIMARY KEY (project_id, knowledge_model_id)\n);\n",
+      "\nALTER TABLE chat_sessions\n    ADD COLUMN project_id text,\n    ADD CONSTRAINT chat_sessions_work_project FOREIGN KEY (organization_id, user_id, project_id)\n        REFERENCES work_projects(organization_id, user_id, id),\n    ADD CONSTRAINT chat_sessions_global_project CHECK (project_id IS NULL OR type = 'global');\n",
+      "\nCREATE INDEX chat_sessions_project ON chat_sessions (organization_id, user_id, project_id) WHERE project_id IS NOT NULL;\n",
+      "\n-- The existing session, Work and report history triggers use this function.\n-- Knowledge origins participate in visibility checks without granting query access.\nCREATE OR REPLACE FUNCTION dory_scope_origins(connection_id text, scope jsonb, evidence jsonb DEFAULT '[]') RETURNS text[]\nLANGUAGE sql IMMUTABLE AS $$\n    SELECT ARRAY(SELECT DISTINCT id FROM (\n        SELECT connection_id AS id\n        UNION ALL SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(scope->'connectionIds') = 'array' THEN scope->'connectionIds' ELSE '[]'::jsonb END)\n        UNION ALL SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(scope->'knowledgeSourceIds') = 'array' THEN scope->'knowledgeSourceIds' ELSE '[]'::jsonb END)\n        UNION ALL SELECT coalesce(item->>'connectionId', '') FROM jsonb_array_elements(CASE WHEN jsonb_typeof(evidence) = 'array' THEN evidence ELSE '[]'::jsonb END) item\n    ) origins WHERE id IS NOT NULL)\n$$;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1797552004000,
+    "hash": "feee1a61c5c41a4cf77d17a1be96bac9282223ef42dc58fec8f1602315e21e59"
   }
 ]

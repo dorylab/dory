@@ -1,5 +1,6 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { schema } from '@dory/database/schema';
+import { clearedProjectMetadata } from '../../work-projects';
 import type { AnonymousOwnershipMigration } from './types';
 
 const tables = ['chatSessions', 'chatMessages', 'chatSessionState'];
@@ -13,6 +14,8 @@ export const chatAnonymousOwnershipMigration: AnonymousOwnershipMigration = {
             .set({
                 organizationId: params.targetOrganizationId,
                 userId: params.newUserId,
+                projectId: null,
+                metadata: sql`CASE WHEN ${schema.chatSessions.projectId} IS NOT NULL THEN ${clearedProjectMetadata} ELSE ${schema.chatSessions.metadata} END`,
                 updatedAt: new Date(),
             })
             .where(

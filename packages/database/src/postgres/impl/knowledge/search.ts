@@ -1,9 +1,11 @@
 import type { PostgresDBClient } from '@dory/shared';
 import { knowledgeSearchTokens, matchKnowledge } from '@dory/shared/utils/knowledge-search';
 import { knowledgeSourceDisplayName } from '@dory/shared/utils/knowledge-source-name';
-import { and, eq, exists, inArray, isNull, or, sql, type SQLWrapper } from 'drizzle-orm';
+import { and, eq, exists, inArray, isNotNull, isNull, ne, notExists, notInArray, or, sql, type SQLWrapper } from 'drizzle-orm';
 
 import {
+    connections,
+    knowledgeAppSources,
     knowledgeConnectorItems as items,
     knowledgeConnectors as connectors,
     knowledgeModels as models,
@@ -77,11 +79,45 @@ export async function searchDocuments(db: Pick<PostgresDBClient, 'select'>, orga
 export type KnowledgeCatalogInput = {
     organizationId: string;
     knowledgeModelId?: string | null;
+    knowledgeModelIds?: string[];
+    authorizedSourceIds?: string[] | null;
     connectionIds: string[] | null;
     query: string;
     documents: boolean;
     queries: boolean;
 };
+
+/** A filter for one connection may narrow results. Authorization must cover every link of the base. */
+export function authorizedKnowledgeModel(db: Pick<PostgresDBClient, 'select'>, authorized?: string[] | null, selected?: string[] | null) {
+    if (authorized?.length === 0 || selected?.length === 0) return sql`false`;
+    const linked = eq(links.knowledgeModelId, models.id);
+    return and(
+        exists(
+            db
+                .select({ id: links.connectionId })
+                .from(links)
+                .where(and(linked, selected ? inArray(links.connectionId, selected) : undefined)),
+        ),
+        notExists(
+            db
+                .select({ id: links.connectionId })
+                .from(links)
+                .leftJoin(connections, eq(links.nativeConnectionId, connections.id))
+                .leftJoin(knowledgeAppSources, eq(links.appConnectionId, knowledgeAppSources.id))
+                .where(
+                    and(
+                        linked,
+                        or(
+                            isNotNull(connections.deletedAt),
+                            ne(connections.organizationId, models.organizationId),
+                            ne(knowledgeAppSources.organizationId, models.organizationId),
+                            authorized ? notInArray(links.connectionId, authorized) : undefined,
+                        ),
+                    ),
+                ),
+        ),
+    );
+}
 
 export async function searchKnowledgeCatalog(db: Pick<PostgresDBClient, 'select'>, input: KnowledgeCatalogInput) {
     const terms = knowledgeSearchTokens(input.query);
@@ -102,14 +138,8 @@ export async function searchKnowledgeCatalog(db: Pick<PostgresDBClient, 'select'
             and(
                 eq(models.organizationId, input.organizationId),
                 input.knowledgeModelId ? eq(models.id, input.knowledgeModelId) : undefined,
-                allowed
-                    ? exists(
-                          db
-                              .select({ id: links.connectionId })
-                              .from(links)
-                              .where(and(eq(links.knowledgeModelId, models.id), inArray(links.connectionId, allowed))),
-                      )
-                    : undefined,
+                input.knowledgeModelIds ? inArray(models.id, input.knowledgeModelIds) : undefined,
+                authorizedKnowledgeModel(db, input.authorizedSourceIds, allowed),
             ),
         );
     const ids = bases.map(base => base.id);

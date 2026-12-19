@@ -164,12 +164,19 @@ export const attachmentReadSchema = z.object({
     limit: z.number().int().min(1).max(20000).default(12000),
     query: z.string().min(1).max(512).optional(),
 });
-export async function resolveChatAttachment(db: DBService, owner: ChatAttachmentOwner, chatId: string, input: { attachmentId?: string; messageId?: string; filename?: string }) {
+export async function resolveChatAttachment(
+    db: DBService,
+    owner: ChatAttachmentOwner,
+    chatId: string,
+    input: { attachmentId?: string; messageId?: string; filename?: string },
+    projectContextId?: string,
+) {
     if (!canReadWork(await resolveOrganizationAccess(owner.organizationId, owner.userId))) throw unavailable();
     if (!(await db.chat.readSession({ ...owner, sessionId: chatId }))) throw unavailable();
     const messages = await db.chat.listMessages({ ...owner, sessionId: chatId });
     let found: FileUIPart | undefined;
     for (const message of messages) {
+        if (projectContextId && message.metadata?.projectContextId !== projectContextId) continue;
         if (input.messageId && message.id !== input.messageId) continue;
         for (const part of message.parts as UIMessage['parts']) {
             if (part.type !== 'file') continue;
@@ -186,9 +193,9 @@ export async function resolveChatAttachment(db: DBService, owner: ChatAttachment
     if (id) return partFor((await load(owner, id, chatId)).manifest);
     return found;
 }
-export async function readChatAttachment(db: DBService, owner: ChatAttachmentOwner, chatId: string, raw: unknown, signal?: AbortSignal) {
+export async function readChatAttachment(db: DBService, owner: ChatAttachmentOwner, chatId: string, raw: unknown, signal?: AbortSignal, projectContextId?: string) {
     const input = attachmentReadSchema.parse(raw);
-    const found = await resolveChatAttachment(db, owner, chatId, input);
+    const found = await resolveChatAttachment(db, owner, chatId, input, projectContextId);
     if (
         isStructuredAttachment(found.filename ?? '') &&
         input.mode !== 'text' &&

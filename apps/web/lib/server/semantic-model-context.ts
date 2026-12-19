@@ -55,7 +55,7 @@ export async function resolveSemanticModelContext(
 ): Promise<SemanticModelContextResult> {
     const access = resolveKnowledgeAccess(input.scope, input.allowedConnectionIds ?? null);
     const reuse = input.reuseEvidence && presentationOnly(input.question ?? '');
-    const scoped = Boolean(access.modelId || input.scope.connectionIds?.length);
+    const scoped = Boolean(access.modelIds?.length || input.scope.connectionIds?.length);
     const rules = await resolveKnowledgeAnalysisRules(db.knowledge, input.organizationId, access, !reuse && scoped, !reuse && scoped && input.review);
     if (access.disabled || !input.question?.trim() || reuse || access.connectionIds?.length === 0) return rules;
     const referencesWorkbench =
@@ -67,7 +67,7 @@ export async function resolveSemanticModelContext(
         const result = await searchAgentAssets(db, {
             organizationId: input.organizationId,
             knowledgeAccess: access,
-            connectionId: !access.modelId && access.connectionIds?.length === 1 ? access.connectionIds[0] : undefined,
+            connectionId: !access.modelIds && access.connectionIds?.length === 1 ? access.connectionIds[0] : undefined,
             knowledgeModelId: access.modelId,
             query: [input.question.slice(0, searchTerms ? 150 : 240), searchTerms].filter(Boolean).join(' ').slice(0, 240),
             kinds: ['verified_query', 'knowledge_source'],

@@ -1,6 +1,7 @@
 import { userPreferences } from './postgres/impl/user-preferences';
 import { PostgresSqlNamingRepository } from './postgres/impl/sql-naming';
 import { PostgresWorkDocumentsRepository } from './postgres/impl/work-documents';
+import { PostgresWorkProjectsRepository } from './postgres/impl/work-projects';
 import { getDatabaseProvider } from './provider';
 import { PostgresChatRepository } from './postgres/impl/chat';
 import { PostgresTabStateRepository } from './postgres/impl/sql-console/tabs/tab-states';
@@ -54,6 +55,7 @@ export type PostgresDBService = {
     organizationAiProviders: PostgresOrganizationAiProvidersRepository;
     works: PostgresWorksRepository;
     workDocuments: PostgresWorkDocumentsRepository;
+    workProjects: PostgresWorkProjectsRepository;
     resultSets: PostgresResultSetsRepository;
     comparisons: PostgresComparisonsRepository;
     importRuns: PostgresImportRunsRepository;
@@ -166,6 +168,7 @@ export async function getDBService(): Promise<DBService> {
                 organizationAiProviders: organizationAiProvidersRepo,
                 works: worksRepo,
                 workDocuments,
+                workProjects: new PostgresWorkProjectsRepository(await getClient()),
                 resultSets: resultSetsRepo,
                 comparisons: comparisonsRepo,
                 importRuns: importRunsRepo,

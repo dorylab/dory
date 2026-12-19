@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import type { DBService } from '@dory/database';
 import { knowledgeSearchTokens, matchKnowledge } from '@dory/shared/utils/knowledge-search';
 
-import { allowsKnowledge, resolveKnowledgeAccess, type KnowledgeAccess } from './knowledge-access';
+import { allowsKnowledge, allowsKnowledgeModel, resolveKnowledgeAccess, type KnowledgeAccess } from './knowledge-access';
 
 export const AGENT_ASSET_KINDS = ['artifact', 'verified_query', 'knowledge_source'] as const;
 export type AgentAssetKind = (typeof AGENT_ASSET_KINDS)[number];
@@ -169,12 +169,12 @@ export async function searchAgentAssets(db: DBService, input: SearchAgentAssetsI
         kinds.has('artifact')
             ? db.artifacts.list({ organizationId: input.organizationId, userId: input.userId, allowedIds: input.allowedConnectionIds, limit: 100 })
             : Promise.resolve({ rows: [], total: 0 }),
-        searchKnowledge &&
-        (!input.knowledgeModelId || !access.modelId || input.knowledgeModelId === access.modelId) &&
-        (kinds.has('verified_query') || kinds.has('knowledge_source'))
+        searchKnowledge && (!input.knowledgeModelId || allowsKnowledgeModel(access, input.knowledgeModelId)) && (kinds.has('verified_query') || kinds.has('knowledge_source'))
             ? db.knowledge.searchCatalog({
                   organizationId: input.organizationId,
                   knowledgeModelId: modelId,
+                  knowledgeModelIds: access.modelIds,
+                  authorizedSourceIds: access.authorizedSourceIds,
                   connectionIds: input.connectionId ? [input.connectionId] : access.connectionIds,
                   query,
                   documents: kinds.has('knowledge_source'),
@@ -335,8 +335,8 @@ export async function readAgentAsset(db: DBService, input: ReadAgentAssetInput) 
     }
 
     const access = input.knowledgeAccess ?? resolveKnowledgeAccess({}, input.allowedConnectionIds ?? null);
-    if (access.disabled || (access.modelId && access.modelId !== parsed.knowledgeModelId)) unavailable();
-    const model = await db.knowledge.getModel({ organizationId: input.organizationId, knowledgeModelId: parsed.knowledgeModelId }).catch(unavailable);
+    if (!allowsKnowledgeModel(access, parsed.knowledgeModelId)) unavailable();
+    const model = await db.knowledge.getModel({ organizationId: input.organizationId, knowledgeModelId: parsed.knowledgeModelId, forAnalysis: true }).catch(unavailable);
     const modelConnections = model.dataSources.map(source => source.connectionId);
     if (!allowsKnowledge(access, model.id, modelConnections)) unavailable();
     if (parsed.kind === 'guide') {

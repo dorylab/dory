@@ -1,7 +1,7 @@
 import { historyOwner } from '../organization/history-access';
 import { translateDatabase } from '@dory/database/i18n';
 import { getClient } from '@dory/database/postgres/client';
-import { chatMessages, chatSessions } from '@dory/database/postgres/schemas';
+import { chatMessages, chatSessions, workProjects } from '@dory/database/postgres/schemas';
 import type {
     ChatMessageInsert,
     ChatMessageRecord,
@@ -10,15 +10,15 @@ import type {
     ChatSessionCreateOrGetCopilot,
     ChatSessionRecord,
     ChatSessionType,
-    ChatSessionUpdate,
     PostgresDBClient,
 } from '@dory/shared';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { newEntityId } from '@dory/shared/id';
 import type { ChartOverride, ChatChartUpdate } from '@dory/shared/types/chat-chart';
 import { getChartOverride, readStoredChart, validateChartPresentation } from '@dory/shared/utils/chat-chart';
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
+import { lockWorkProject } from '../work-projects';
 import { readWorkSources } from './work-sources';
 
 type DBLike = PostgresDBClient;
@@ -36,9 +36,9 @@ export class PostgresChatRepository implements ChatRepository {
         return normalized.length > 60 ? `${normalized.slice(0, 60)}...` : normalized;
     }
 
-    async init(): Promise<void> {
+    async init(client?: PostgresDBClient): Promise<void> {
         try {
-            this.db = (await getClient()) as PostgresDBClient;
+            this.db = client ?? (await getClient());
         } catch (error) {
             console.error(translateDatabase('Database.Logs.ChatRepoInitFailed'), error);
             throw new DatabaseError(translateDatabase('Database.Errors.InitFailed'), 500);
@@ -141,17 +141,28 @@ export class PostgresChatRepository implements ChatRepository {
      */
     async createGlobalSession(input: ChatSessionCreateGlobal): Promise<ChatSessionRecord> {
         this.assertInited();
+        const projectId = input.projectId;
+        if (projectId == null) return this.insertGlobalSession(this.db, input);
+        return this.db.transaction(async tx => {
+            const project = await lockWorkProject(tx, { ...input, projectId });
+            const revision = input.metadata?.projectRevision;
+            if (revision !== undefined && project.revision !== revision) throw new DatabaseError('Project settings changed. Reload and try again.', 409);
+            return this.insertGlobalSession(tx, input);
+        });
+    }
 
+    private async insertGlobalSession(db: Pick<PostgresDBClient, 'insert'>, input: ChatSessionCreateGlobal): Promise<ChatSessionRecord> {
         const now = new Date();
         const id = input.id ?? newEntityId();
 
-        const result = await this.db
+        const result = await db
             .insert(chatSessions)
             .values({
                 id,
                 organizationId: input.organizationId,
                 userId: input.userId,
                 type: 'global',
+                projectId: input.projectId ?? null,
                 tabId: null,
                 connectionId: input.connectionId ?? null,
                 activeDatabase: input.activeDatabase ?? null,
@@ -171,11 +182,12 @@ export class PostgresChatRepository implements ChatRepository {
         return row as ChatSessionRecord;
     }
 
-    async listSessions(params: { organizationId: string; userId: string; connectionId?: string; includeArchived?: boolean; type?: ChatSessionType }) {
+    async listSessions(params: { organizationId: string; userId: string; connectionId?: string; projectId?: string | null; includeArchived?: boolean; type?: ChatSessionType }) {
         this.assertInited();
 
         const conds = [eq(chatSessions.organizationId, params.organizationId), historyOwner(chatSessions, params.userId)];
         if (params.connectionId) conds.push(eq(chatSessions.connectionId, params.connectionId));
+        if (params.projectId !== undefined) conds.push(params.projectId === null ? isNull(chatSessions.projectId) : eq(chatSessions.projectId, params.projectId));
         if (!params.includeArchived) conds.push(isNull(chatSessions.archivedAt));
         if (params.type) conds.push(eq(chatSessions.type, params.type));
 
@@ -219,9 +231,9 @@ export class PostgresChatRepository implements ChatRepository {
         if (!row) throw new DatabaseError(translateDatabase('Database.Errors.ChatSessionNotFound'), 404);
     }
 
-    async listWorkSources(owner: { organizationId: string; userId: string }, chatIds: string[]) {
+    async listWorkSources(owner: { organizationId: string; userId: string }, selection: string[] | { projectId: string }) {
         this.assertInited();
-        return readWorkSources(this.db, owner, chatIds);
+        return readWorkSources(this.db, owner, selection);
     }
 
     async claimWorkTitle(owner: { organizationId: string; userId: string; sessionId: string }) {
@@ -265,7 +277,7 @@ export class PostgresChatRepository implements ChatRepository {
             );
     }
 
-    async updateSession(params: { organizationId: string; sessionId: string; userId: string; patch: ChatSessionUpdate }) {
+    async updateSession(params: Parameters<ChatRepository['updateSession']>[0]) {
         this.assertInited();
         await this.getScopedSessionOn(this.db, params);
 
@@ -300,10 +312,36 @@ export class PostgresChatRepository implements ChatRepository {
         if ((data as any).archivedAt !== undefined) assign('archivedAt', (data as any).archivedAt);
 
         if (hasChanges) {
-            await this.db
+            // A project may have been edited, deleted or assigned while the turn was being prepared.
+            const { expectedProjectId, expectedProjectRevision } = params;
+            const matchingRevision =
+                expectedProjectRevision === undefined
+                    ? null
+                    : this.db
+                          .select({ id: workProjects.id })
+                          .from(workProjects)
+                          .where(
+                              and(
+                                  eq(workProjects.organizationId, params.organizationId),
+                                  eq(workProjects.userId, params.userId),
+                                  eq(workProjects.revision, expectedProjectRevision),
+                              ),
+                          );
+            const [saved] = await this.db
                 .update(chatSessions)
                 .set({ ...updatePayload, updatedAt: new Date() } as any)
-                .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), historyOwner(chatSessions, params.userId)));
+                .where(
+                    and(
+                        eq(chatSessions.id, params.sessionId),
+                        eq(chatSessions.organizationId, params.organizationId),
+                        historyOwner(chatSessions, params.userId),
+                        expectedProjectId === undefined ? undefined : expectedProjectId === null ? isNull(chatSessions.projectId) : eq(chatSessions.projectId, expectedProjectId),
+                        matchingRevision ? inArray(chatSessions.projectId, matchingRevision) : undefined,
+                    ),
+                )
+                .returning({ id: chatSessions.id });
+            if (!saved && (expectedProjectId !== undefined || expectedProjectRevision !== undefined))
+                throw new DatabaseError('Project or session changed. Reload and try again.', 409);
         }
 
         const [updated] = await this.db

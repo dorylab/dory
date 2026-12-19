@@ -49,6 +49,100 @@ test('report tools preserve human edits, validate and retain evidence, reject in
             await assert.rejects(validateAnalysisScope(db, owner, { connectionIds: [], knowledgeMode: 'manual' }), /Select a knowledge/i);
             await assert.rejects(validateAnalysisScope(db, { ...owner, userId: 'outsider' }, { connectionIds: [], connectionMode: 'auto' }), /denied/);
         });
+        await t.test('results and reports require a same-project reference even when both projects use the same database', async () => {
+            const { loadProjectHistory } = await import('@/lib/server/work-project-context');
+            const access = await resolveOrganizationAccess(owner.organizationId, owner.userId);
+            assert.ok(access);
+            const draft = { ...owner, instructions: '', connectionIds: ['reference-source'], databasesByConnection: {}, knowledgeModelIds: [] };
+            const a = await db.workProjects.create({ ...draft, name: 'First' });
+            const b = await db.workProjects.create({ ...draft, name: 'Second' });
+            const source = await db.chat.createGlobalSession({ ...owner, projectId: a.id });
+            const target = await db.chat.createGlobalSession({ ...owner, projectId: a.id });
+            const scope = {
+                connectionMode: 'manual' as const,
+                connectionIds: draft.connectionIds,
+                knowledgeMode: 'none' as const,
+                projectId: a.id,
+                projectContextId: 'reference-context',
+            };
+            const report = await db.workDocuments.create({
+                ...owner,
+                chatId: source.id,
+                scope,
+                creationKey: 'project-report',
+                title: 'Sales',
+                content: { markdown: 'Project total', visuals: [], evidence: [], knowledge: [] },
+            });
+            const run = await db.works.startChatTurn({
+                ...owner,
+                requestId: 'project-results',
+                externalSessionId: 'chat:' + source.id,
+                metadata: { source: 'internal_chat', chatId: source.id, analysisScope: scope },
+            });
+            const work = { ...owner, workId: run.workId };
+            await db.resultSets.persistQueryResultSet({
+                ...work,
+                connectionId: 'reference-source',
+                sessionId: 'project-query',
+                sessionSqlText: 'SELECT 34',
+                resultSet: { sessionId: 'project-query', setIndex: 0, sqlText: 'SELECT 34', status: 'success' },
+                rows: [{ total: 34 }],
+            });
+            const [result] = await db.artifacts.listByWork(work);
+            await db.works.finishChatTurn({ ...work, requestId: 'project-results', outcome: 'completed' });
+            const references = [
+                { kind: 'report', id: report.id, title: 'Report' },
+                { kind: 'artifact', id: result.id, title: 'Result' },
+            ];
+            const resolved = await resolveChatContext(db, owner, { references }, scope, target.id);
+            const candidates = await db.chat.listWorkSources(owner, { projectId: a.id });
+            assert.deepEqual(
+                candidates.reports.map(item => item.id),
+                [report.id],
+            );
+            assert.deepEqual(
+                candidates.artifacts.map(item => item.id),
+                [result.id],
+            );
+            assert.deepEqual(resolved.projectReferenceSessions, [source.id]);
+            assert.match(resolved.instruction, /Project total/);
+            assert.match(resolved.instruction, /34/);
+            assert.doesNotMatch(resolved.instruction, /reference-context/);
+            const requestId = 'read-evidence';
+            const reader = await db.works.startChatTurn({
+                ...owner,
+                requestId,
+                externalSessionId: 'chat:' + target.id,
+                metadata: { source: 'internal_chat', chatId: target.id, analysisScope: scope },
+            });
+            const reading = { ...owner, workId: reader.workId, requestId };
+            await assert.rejects(db.works.inspectChatEvidence({ ...reading, artifactId: result.id }), /Reference this result/);
+            await db.works.finishChatTurn({ ...reading, outcome: 'completed' });
+            await db.chat.appendMessage({
+                ...owner,
+                sessionId: target.id,
+                message: {
+                    ...owner,
+                    sessionId: target.id,
+                    id: 'reference-message',
+                    role: 'user',
+                    connectionId: null,
+                    createdAt: new Date(),
+                    parts: [{ type: 'text', text: 'Compare' }],
+                    metadata: { projectScope: scope, projectContextId: scope.projectContextId, projectReferenceSessions: resolved.projectReferenceSessions },
+                },
+            });
+            const history = () => loadProjectHistory(db, owner, scope, 'new-context', target.id, access);
+            assert.equal((await history()).messages.length, 1);
+            await db.workProjects.move({ ...owner, sessionId: source.id, projectId: b.id });
+            const afterMove = await db.chat.listWorkSources(owner, { projectId: a.id });
+            assert.deepEqual([...afterMove.reports, ...afterMove.artifacts], []);
+            for (const reference of references) {
+                await assert.rejects(resolveChatContext(db, owner, { references: [reference] }, scope, target.id), /outside this project/);
+            }
+            assert.deepEqual(await history(), { messages: [], contextId: 'new-context', reset: true });
+            await db.workDocuments.archive({ ...owner, documentId: report.id, archived: true });
+        });
         await t.test('a failed run can generate one report from its saved count and retry without replacing human edits', async () => {
             const { getRunReportStatus } = await import('@/lib/server/run-report-generation');
             const source = await db.works.startChatTurn({ ...owner, requestId: 'count-users', externalSessionId: 'users', title: 'User count' });
@@ -991,6 +1085,42 @@ test('report tools preserve human edits, validate and retain evidence, reject in
             engine: 'sqlite',
             name: 'References',
             path: join(directory, 'references.sqlite'),
+        });
+        await t.test('explicit Knowledge selections have server-resolved provenance independent from the SQL scope', async () => {
+            const { validateAnalysisScope } = await import('@/lib/server/work-documents');
+            const create = (name: string) => db.knowledge.createModel({ organizationId: owner.organizationId, name, connectionIds: ['reference-source'] });
+            const first = await create('Orders');
+            const second = await create('Customers');
+            const inputs = { connectionMode: 'none', connectionIds: [], knowledgeMode: 'manual' };
+            const selection = await validateAnalysisScope(db, owner, {
+                ...inputs,
+                knowledgeModelIds: [second.id, first.id, second.id],
+                knowledgeModelId: 'ignored-legacy-id',
+                knowledgeSourceIds: ['forged'],
+                projectId: 'forged',
+                projectRevision: 5,
+                projectArtifactIds: ['forged'],
+                projectContextId: 'forged',
+            });
+            assert.equal(selection.connectionMode, 'none');
+            assert.deepEqual(selection.connectionIds, []);
+            assert.deepEqual(selection.knowledgeModelIds, [second.id, first.id]);
+            assert.equal(selection.knowledgeModelId, null);
+            assert.deepEqual(selection.knowledgeSourceIds, ['reference-source']);
+            assert.equal(selection.projectId ?? selection.projectRevision ?? selection.projectArtifactIds ?? selection.projectContextId, undefined);
+            const legacy = await validateAnalysisScope(db, owner, { ...inputs, knowledgeModelId: first.id });
+            assert.deepEqual(legacy.knowledgeModelIds, [first.id]);
+            assert.equal(legacy.knowledgeModelId, first.id);
+            await assert.rejects(validateAnalysisScope(db, owner, { ...inputs, knowledgeModelIds: [first.id, 'unknown'] }), /unavailable/);
+            await assert.rejects(validateAnalysisScope(db, owner, { ...inputs, knowledgeModelIds: [], knowledgeModelId: first.id }), /Select a knowledge/);
+            await assert.rejects(validateAnalysisScope(db, owner, { ...inputs, connectionIds: ['reference-source'] }), /empty connection list/);
+            const snapshot = { organizationId: owner.organizationId, id: 'app_reference', name: 'Plugin', driverId: 'example' };
+            await db.knowledge.registerSnapshotSource(owner.organizationId, snapshot);
+            const plugin = await db.knowledge.createModel({ organizationId: owner.organizationId, name: 'Snapshot', connectionIds: [snapshot.id] });
+            const pluginScope = await validateAnalysisScope(db, owner, { ...inputs, knowledgeModelIds: [plugin.id] });
+            assert.deepEqual(pluginScope.knowledgeSourceIds, [snapshot.id]);
+            assert.deepEqual(pluginScope.connectionIds, []);
+            await assert.rejects(validateAnalysisScope(db, owner, { connectionMode: 'manual', connectionIds: [snapshot.id] }), /unavailable/);
         });
         const { ensureConnectionPoolForUser } = await import('@/lib/connection/utils');
         const { destroyDriverPool } = await import('@dory/drivers/core');

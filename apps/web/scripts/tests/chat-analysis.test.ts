@@ -675,6 +675,8 @@ test('global analysis queries two selected sources, retains per-source evidence 
     const f = await fixture();
     const executed: Array<{ connectionId: string; database: string | null | undefined }> = [];
     const selectedDatabases = { connection: ['sales', 'analytics'], second: 'advertising' };
+    const databases = ['advertising', 'sales', 'analytics', 'private'].map(value => ({ value, label: value }));
+    t.mock.method(schemaListDatabasesAction, 'handler', async () => ({ databases }));
     const graphs: Array<{ connectionId?: string; database: string }> = [];
     t.mock.method(schemaGetGraphAction, 'handler', async (_ctx: unknown, input: { connectionId?: string; database: string }) => {
         graphs.push(input);
@@ -705,6 +707,9 @@ test('global analysis queries two selected sources, retains per-source evidence 
         const work = await f.start('multi', ['connection', 'second'], selectedDatabases);
         assert.equal(work.connectionId, null);
         const analysis = f.makeAnalysis('multi', undefined, ['connection', 'second'], selectedDatabases);
+        const listInput = { operation: 'list_databases', connectionId: 'connection' };
+        const listed = await analysis.tools.exploreSchema.execute!(listInput, call('list-allowed'));
+        assert.deepEqual((listed as { databases: unknown[] }).databases, databases.slice(1, 3));
         const execute = analysis.tools.sqlRunner.execute!;
         await assert.rejects(async () => execute({ connectionId: 'connection', sql: 'select 42 as total' }, call('missing-db')), /explicit database/);
         await execute({ connectionId: 'connection', database: 'sales', sql: 'select 42 as total' }, call('one'));
@@ -751,6 +756,9 @@ test('global analysis queries two selected sources, retains per-source evidence 
             },
             services: { db: f.db, requestOrigin: 'https://dory.test' },
         };
+        const bridgeList = getAgentExecutionTools().find(tool => tool.name === 'dory_explore_schema')!;
+        const bridgeDatabases = await bridgeList.execute(bridgeContext, { ...listInput, workId: work.workId, requestId: 'multi' });
+        assert.deepEqual((bridgeDatabases as { databases: unknown[] }).databases, databases.slice(1, 3));
         await bridgeSql.execute(bridgeContext, { workId: work.workId, requestId: 'multi', connectionId: 'second', sql: 'select 42 as total' });
         assert.deepEqual(executed.at(-1), { connectionId: 'second', database: 'advertising' });
         await assert.rejects(
@@ -1371,6 +1379,130 @@ test('MCP automatically admits stages and progress mistakes do not stop real too
             ?.state as import('@dory/shared/types/chat-checkpoints').ChatCheckpoints;
         assert.equal(state.stopped, undefined);
         assert.equal(state.actions.length, 5);
+    } finally {
+        await f.close();
+    }
+});
+
+test('Knowledge-only projects limit rule loading, search and direct SDK and MCP reads to selected bases', async () => {
+    const f = await fixture();
+    try {
+        const { runKnowledgeScope } = await import('@/lib/server/knowledge-access');
+        const { resolveSemanticModelContext } = await import('@/lib/server/semantic-model-context');
+        for (const id of ['orders', 'ads'])
+            await f.database.insert(schema.connections).values({ id, organizationId: scope.organizationId, name: id, type: 'sqlite', engine: 'sqlite' });
+        const create = (name: string, connectionIds: string[]) =>
+            f.db.knowledge.createModel({ organizationId: scope.organizationId, name, connectionIds, analysisRules: name + ' revenue definition' });
+        const first = await create('Orders', ['orders']);
+        const second = await create('Combined', ['orders', 'ads']);
+        const unrelated = await create('Unrelated', ['orders']);
+        const ref = (model: typeof first) => 'dory://knowledge/' + model.id + '/sources/' + model.analysisRulesSourceId;
+        const analysisScope = {
+            projectId: 'knowledge-only',
+            connectionMode: 'none' as const,
+            connectionIds: [],
+            knowledgeMode: 'manual' as const,
+            knowledgeModelIds: [first.id, second.id],
+            knowledgeSourceIds: ['orders', 'ads'],
+        };
+        const knowledgeScope = runKnowledgeScope(analysisScope);
+        const semantic = (allowedConnectionIds: string[]) =>
+            resolveSemanticModelContext(f.db, { ...scope, scope: knowledgeScope, question: 'revenue', review: true, allowedConnectionIds });
+        const all = await semantic(['orders', 'ads']);
+        assert.deepEqual(new Set(all.models.map(model => model.id)), new Set(analysisScope.knowledgeModelIds));
+        assert.equal(all.reviewSources?.length, 2);
+        assert.doesNotMatch(all.context!, /Unrelated/);
+        const narrowed = await semantic(['orders']);
+        assert.deepEqual(
+            narrowed.models.map(model => model.id),
+            [first.id],
+        );
+        assert.doesNotMatch(narrowed.context!, /Combined|Unrelated/);
+        const requestId = 'knowledge-only';
+        const chat = await f.works.startChatTurn({
+            ...scope,
+            requestId,
+            externalSessionId: 'chat:chat',
+            metadata: { source: 'internal_chat', chatId: 'chat', analysisScope, knowledgeScope },
+        });
+        const access = {
+            source: 'local' as const,
+            ...scope,
+            organization: { id: 'org' },
+            isMember: true,
+            role: 'owner' as const,
+            permissions: getOrganizationPermissionMap('owner'),
+        };
+        const sdk = createChatAnalysis({
+            db: f.db,
+            ...scope,
+            chatId: 'chat',
+            requestId,
+            connectionId: null,
+            progressCheckpoints: true,
+            analysisScope,
+            locale: 'en',
+            requestOrigin: 'https://dory.test',
+            signal: new AbortController().signal,
+            access,
+            resolveWork: async () => chat,
+        });
+        for (const key of ['sqlRunner', 'listConnections', 'lanceDB', 'exploreSchema', 'getSchemaGraph']) assert.equal(sdk.tools[key], undefined);
+        const invoke = (name: string, input: Record<string, unknown>, allowedConnectionIds?: string[]) =>
+            getAgentExecutionTools()
+                .find(tool => tool.name === name)!
+                .execute(
+                    {
+                        ...scope,
+                        locale: 'en',
+                        runtime: 'desktop',
+                        currentConnectionId: null,
+                        actor: { type: 'mcp', id: 'token', scopes: ['read'], metadata: { allowedConnectionIds } },
+                        access,
+                        services: { db: f.db, requestOrigin: 'https://dory.test' },
+                    },
+                    { ...input, workId: chat.workId, requestId },
+                ) as Promise<Record<string, unknown>>;
+        const search = { query: 'revenue', kinds: ['knowledge_source'] };
+        const references = (page: unknown) => new Set((page as { assets: Array<{ ref: string }> }).assets.map(asset => asset.ref));
+        // Both Desktop Codex and the CLI bridge bind the turn using HTTP headers. No arguments are needed to recover the project.
+        const { handleDoryMcpRequest } = await import('@dory/server-core/mcp');
+        const bridgeRead = async (source: string) => {
+            const request = new Request('https://dory.test/api/mcp', {
+                method: 'POST',
+                headers: {
+                    accept: 'application/json, text/event-stream',
+                    'content-type': 'application/json',
+                    'x-dory-agent-work-id': chat.workId,
+                    'x-dory-agent-request-id': requestId,
+                },
+                body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'dory_read_asset', arguments: { ref: source } } }),
+            });
+            const response = await handleDoryMcpRequest(request, { db: f.db, locale: 'en', auth: { ...scope, access, tokenId: 'bridge', scopes: ['read'] } });
+            assert.equal(response.status, 200);
+            const { result } = (await response.json()) as { result: { isError: boolean; structuredContent: unknown } };
+            return result;
+        };
+        const resumed = await invoke('dory_create_work', {}, ['orders']);
+        assert.equal(resumed.workId, chat.workId);
+        assert.ok(!('knowledgeScope' in resumed));
+        assert.match(JSON.stringify((await bridgeRead(ref(first))).structuredContent), /Orders revenue/);
+        assert.equal((await bridgeRead(ref(unrelated))).isError, true);
+        assert.deepEqual(references(await sdk.tools.search_assets.execute!(search, call('project-search'))), new Set([ref(first), ref(second)]));
+        assert.deepEqual(references(await invoke('dory_search_assets', search, ['orders'])), new Set([ref(first)]));
+        assert.deepEqual(references(await invoke('dory_search_assets', { ...search, knowledgeModelId: unrelated.id })), new Set());
+        assert.match(JSON.stringify(await sdk.tools.read_asset.execute!({ ref: ref(second) }, call('read-combined'))), /Combined revenue/);
+        await assert.rejects(async () => sdk.tools.read_asset.execute!({ ref: ref(unrelated) }, call('read-unrelated')));
+        await assert.rejects(invoke('dory_read_asset', { ref: ref(unrelated) }));
+        await assert.rejects(invoke('dory_read_asset', { ref: ref(second) }, ['orders']));
+        await assert.rejects(invoke('dory_run_readonly_sql', { connectionId: 'orders', database: 'main', sql: 'select 1' }), /outside the selected/);
+        await f.database.update(schema.connections).set({ deletedAt: new Date() }).where(eq(schema.connections.id, 'ads'));
+        assert.deepEqual(references(await invoke('dory_search_assets', search)), new Set([ref(first)]));
+        await assert.rejects(invoke('dory_read_asset', { ref: ref(second) }));
+        await f.database.delete(schema.connections).where(eq(schema.connections.id, 'orders'));
+        assert.deepEqual((await semantic(['orders', 'ads'])).models, []);
+        assert.deepEqual(references(await invoke('dory_search_assets', search)), new Set());
+        await assert.rejects(invoke('dory_read_asset', { ref: ref(first) }));
     } finally {
         await f.close();
     }

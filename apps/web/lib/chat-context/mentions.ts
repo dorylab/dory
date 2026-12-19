@@ -34,8 +34,7 @@ export function textWithMentionIds(text: string, spans: MentionSpan[]) {
 export function referenceInScope(reference: ChatReference, scope: AnalysisScope) {
     return (
         reference.kind !== 'table' ||
-        scope.connectionMode === 'auto' ||
-        (!scope.connectionMode && !scope.connectionIds.length) ||
+        (!scope.projectId && (scope.connectionMode === 'auto' || (!scope.connectionMode && !scope.connectionIds.length))) ||
         (scope.connectionIds.includes(reference.connectionId) && isAnalysisDatabaseAllowed(scope, reference.connectionId, reference.database))
     );
 }

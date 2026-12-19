@@ -9,6 +9,7 @@ export type AgentWorkOutput = {
 };
 
 export type AgentWorkSummary = {
+    projectId?: string | null;
     id: string;
     title: string | null;
     titlePending: boolean;

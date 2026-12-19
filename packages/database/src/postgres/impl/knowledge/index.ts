@@ -39,7 +39,7 @@ import { and, asc, desc, eq, getTableColumns, getViewSelectedFields, exists, inA
 
 import { assertDestination, KnowledgeDirectory, localDocument, lockDirectory } from './directory';
 import { KnowledgeDocumentGenerationStore } from './document-generation';
-import { searchDocuments, searchKnowledgeCatalog, type KnowledgeCatalogInput } from './search';
+import { authorizedKnowledgeModel, searchDocuments, searchKnowledgeCatalog, type KnowledgeCatalogInput } from './search';
 import { GitHubGrantStore } from './github-grants';
 import { LinearKnowledgeStore } from './linear';
 
@@ -204,12 +204,26 @@ export class PostgresKnowledgeRepository {
         await this.db.update(knowledgeModels).set({ updatedAt: new Date() }).where(eq(knowledgeModels.id, knowledgeModelId));
     }
 
-    async listModels(input: { organizationId: string; knowledgeModelId?: string; query?: string | null; connectionId?: string | null }): Promise<KnowledgeModelDetail[]> {
+    async listModels(input: {
+        organizationId: string;
+        knowledgeModelId?: string;
+        knowledgeModelIds?: string[];
+        forAnalysis?: boolean;
+        query?: string | null;
+        connectionId?: string | null;
+    }): Promise<KnowledgeModelDetail[]> {
         this.assertInited();
         let rows = await this.db
             .select()
             .from(knowledgeModels)
-            .where(and(eq(knowledgeModels.organizationId, input.organizationId), input.knowledgeModelId !== undefined ? eq(knowledgeModels.id, input.knowledgeModelId) : undefined))
+            .where(
+                and(
+                    eq(knowledgeModels.organizationId, input.organizationId),
+                    input.knowledgeModelId !== undefined ? eq(knowledgeModels.id, input.knowledgeModelId) : undefined,
+                    input.knowledgeModelIds ? inArray(knowledgeModels.id, input.knowledgeModelIds) : undefined,
+                    input.forAnalysis ? authorizedKnowledgeModel(this.db) : undefined,
+                ),
+            )
             .orderBy(desc(knowledgeModels.updatedAt));
         const dataSources = await this.sourceDetails(rows.map(row => row.id));
         if (input.connectionId) {
@@ -252,8 +266,8 @@ export class PostgresKnowledgeRepository {
         });
     }
 
-    async getModel(input: { organizationId: string; knowledgeModelId: string }) {
-        const [found] = await this.listModels({ organizationId: input.organizationId, knowledgeModelId: input.knowledgeModelId });
+    async getModel(input: { organizationId: string; knowledgeModelId: string; forAnalysis?: boolean }) {
+        const [found] = await this.listModels({ organizationId: input.organizationId, knowledgeModelId: input.knowledgeModelId, forAnalysis: input.forAnalysis });
         if (!found) throw new Error('Knowledge base not found.');
         return found;
     }
@@ -287,8 +301,9 @@ export class PostgresKnowledgeRepository {
         return knowledgeModelId;
     }
 
-    async listAnalysisRuleCandidates(organizationId: string, connectionIds: string[] | null, modelId?: string | null) {
-        if (connectionIds?.length === 0 || (!modelId && !connectionIds)) return [];
+    async listAnalysisRuleCandidates(organizationId: string, connectionIds: string[] | null, modelId?: string | string[] | null, authorizedSourceIds?: string[] | null) {
+        const modelIds = typeof modelId === 'string' ? [modelId] : modelId;
+        if (connectionIds?.length === 0 || modelIds?.length === 0 || (!modelIds && !connectionIds)) return [];
         return this.db
             .select({ modelId: knowledgeModels.id, name: knowledgeModels.name, connectionId: knowledgeModelSources.connectionId, sourceId: knowledgeSources.id })
             .from(knowledgeModels)
@@ -297,7 +312,8 @@ export class PostgresKnowledgeRepository {
             .where(
                 and(
                     eq(knowledgeModels.organizationId, organizationId),
-                    modelId ? eq(knowledgeModels.id, modelId) : undefined,
+                    modelIds ? inArray(knowledgeModels.id, modelIds) : undefined,
+                    authorizedKnowledgeModel(this.db, authorizedSourceIds),
                     connectionIds ? inArray(knowledgeModelSources.connectionId, connectionIds) : undefined,
                 ),
             )

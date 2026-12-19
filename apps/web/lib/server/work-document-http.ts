@@ -121,13 +121,15 @@ export async function dataAgentHttp(req: NextRequest) {
         if (view === 'ai-models') {
             return Response.json(await listWorkModels(db, organizationId, userId));
         }
-        const [connections, models, sessions, locale] = await Promise.all([
+        const [connections, models, sessions, locale, projects] = await Promise.all([
             access?.permissions.connection.read ? db.connections.list(organizationId) : Promise.resolve([]),
-            access?.permissions.knowledge?.read ? db.knowledge.listModels({ organizationId }) : [],
+            access?.permissions.knowledge?.read && access.permissions.connection.read ? db.knowledge.listModels({ organizationId, forAnalysis: true }) : [],
             db.chat.listSessions({ organizationId, userId, type: 'global', includeArchived: false }),
             getApiLocale(),
+            db.workProjects.list({ organizationId, userId }),
         ]);
         return Response.json({
+            projects,
             works: await listAgentWorks(db, { organizationId, userId }, sessions, locale),
             connections: connections
                 .filter(item => !access?.sourceScope || access.sourceScope.read.includes(item.connection.id))
@@ -143,6 +145,9 @@ export async function dataAgentHttp(req: NextRequest) {
                 activeDatabase: item.activeDatabase,
                 workModelConfigId: item.settings?.workModelConfigId ?? null,
                 workModelId: item.settings?.workModelId ?? null,
+                projectId: item.projectId ?? null,
+                projectSelection: item.metadata?.projectSelection ?? null,
+                projectRevision: item.metadata?.projectRevision ?? null,
                 scope: item.metadata?.analysisScope ?? null,
                 createdAt: item.createdAt,
                 updatedAt: item.updatedAt,

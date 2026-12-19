@@ -41,6 +41,7 @@ export function AgentComposer({
     ready = true,
     sourceNames = {},
     restoreDraft,
+    onDraftChange,
     children,
     toolbar,
 }: {
@@ -57,6 +58,7 @@ export function AgentComposer({
     ready?: boolean;
     sourceNames?: Record<string, string>;
     restoreDraft?: ChatSubmission | null;
+    onDraftChange?: (dirty: boolean) => void;
     children?: ReactNode;
     toolbar?: (locked: boolean) => ReactNode;
 }) {
@@ -69,6 +71,12 @@ export function AgentComposer({
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState('');
     const [mentionSpans, setMentionSpans] = useState<MentionSpan[]>([]);
+    const dirty = Boolean(text.trim() || references.length || files.length || report || reading);
+    useEffect(() => {
+        if (!onDraftChange || !dirty) return;
+        onDraftChange(true);
+        return () => onDraftChange(false);
+    }, [dirty, onDraftChange]);
     const editorRef = useRef<Editor | null>(null);
     const openPickerRef = useRef<(() => void) | null>(null);
     const mentionMenuSelected = useRef(false);

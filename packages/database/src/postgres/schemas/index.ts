@@ -5,6 +5,7 @@ export * from './app-connections';
 import * as sourceAccessSchema from './source-access';
 export * from './source-access';
 import * as workDocumentsSchema from './work-documents';
+import * as workProjectsSchema from './work-projects';
 import * as tabsSchema from './tabs';
 import * as authSchemaSchema from './auth-schema';
 import * as authRelationsSchema from './auth-relations';
@@ -30,6 +31,7 @@ import * as artifactsSchema from './artifacts';
 import * as findingsSchema from './findings';
 import * as knowledgeSchema from './knowledge';
 export * from './work-documents';
+export * from './work-projects';
 
 export * from './tabs';
 export * from './auth-schema';
@@ -58,6 +60,7 @@ export * from './knowledge';
 
 export const schema = {
     ...workDocumentsSchema,
+    ...workProjectsSchema,
     ...tabsSchema,
     ...authSchemaSchema,
     ...authRelationsSchema,
