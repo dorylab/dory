@@ -196,3 +196,14 @@ test('remote Explorer links preserve separate database and table names', () => {
     assert.equal(url.searchParams.get('database'), 'sales.a & b');
     assert.equal(url.searchParams.get('table'), 'order.history');
 });
+
+test('standalone workspace navigation stays under App Center without selecting a data source', () => {
+    const run: AppSession = { ...session, standalone: true, manifest: manifestSchema.parse({ ...full, workspace: { ...workspace, standalone: true } }) };
+    const root = '/my%20team/apps/run/' + run.manifest.id;
+    assert.equal(viewTarget('my team', run, 'notes').pathname, root + '/notes');
+    assert.equal(viewTarget('my team', run, 'history').pathname, root + '/history');
+    const explorer = viewTarget('my team', run, 'dory.explorer', 'items');
+    assert.equal(explorer.url, root + '/explorer?table=items');
+    assert.equal(isAppCenterPath(explorer.pathname, '/my%20team/apps'), false);
+    assert.throws(() => viewTarget('my team', run, 'missing'), /FORBIDDEN/);
+});

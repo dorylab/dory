@@ -1,8 +1,10 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import { useSetAtom } from 'jotai';
-import { CircleCheck, Download, History, Info, LoaderCircle, MoreHorizontal, Settings2, ShieldAlert, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { Download, History, Info, LoaderCircle, MoreHorizontal, Settings2, ShieldAlert, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
@@ -13,6 +15,7 @@ import { OpenConnectionApp } from './open-connection';
 import { AppScreenshots } from './app-screenshots';
 import { LocalInstall, NativeApproval } from './local-install';
 import { appScreenshots, installStatus, isUpdateAvailable, type AppListing } from '@/lib/apps/catalog';
+import { standalonePath } from '@/lib/apps/navigation';
 import { useAppError } from '@/lib/apps/client';
 import { useAppsClient } from '@/lib/apps/transport';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/registry/new-york-v4/ui/accordion';
@@ -32,7 +35,7 @@ import { Card } from '@/registry/new-york-v4/ui/card';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Progress } from '@/registry/new-york-v4/ui/progress';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
-import type { AppAction, AppJob, AppSnapshot } from '@getdory/app-protocol';
+import { supportsStandalone, type AppAction, type AppJob, type AppSnapshot } from '@getdory/app-protocol';
 
 import { capabilityLabels } from '@/lib/apps/permissions';
 
@@ -123,6 +126,7 @@ function Installation({ job, cancel }: { job: AppJob; cancel?: () => void }) {
 export function AppCard({ item, apps, onPick, showDetails, pending, error, run }: AppProps) {
     const { id, installed, compatible, release, media } = item;
     const manifest = installed?.manifest;
+    const { organization } = useParams<{ organization: string }>();
     const name = manifest?.name ?? release?.name ?? id;
     const driver = manifest?.type === 'datasource' ? manifest.driver.name : release?.type === 'datasource' ? release.driverName : undefined;
     const publisher = manifest?.publisher ?? release?.publisher;
@@ -176,7 +180,11 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
             />
         </span>
     );
-    const state = installed && <Badge variant="secondary">{t(installed.enabled ? 'installed' : 'inactive')}</Badge>;
+    const state = installed && !installed.enabled && <Badge variant="secondary">{t('inactive')}</Badge>;
+    const standalone =
+        !onPick && !server && client?.openStandalone && access?.connection.read && access.data.read && installed?.enabled && supportsStandalone(installed.manifest)
+            ? installed.manifest
+            : undefined;
     const actions = (
         <div className={job ? 'relative w-full' : `relative flex min-w-0 flex-wrap items-center gap-1 empty:hidden ${showDetails ? 'w-auto shrink-0 justify-end' : ''}`}>
             {job ? (
@@ -192,50 +200,56 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                 ))
             ) : (
                 <>
-                    {update && canManage && (
+                    {standalone && (
+                        <Button asChild size="sm" variant="outline">
+                            <Link href={standalonePath(organization, id, standalone.workspace.defaultView)}>{t('open')}</Link>
+                        </Button>
+                    )}
+                    {update && canManage && (!showDetails || installed.enabled) && (
                         <Button type="button" size="sm" variant={showDetails ? 'default' : 'outline'} onClick={() => setConfirm('update')}>
                             {t(retry ? 'retry' : 'update')}
                         </Button>
                     )}
-                    {(!showDetails || !update || !canManage) &&
-                        (!installed.enabled && canManage ? (
-                            <Button type="button" disabled={nativeBlocked} size="sm" onClick={() => run('enable')}>
-                                {t('enable')}
-                            </Button>
-                        ) : showDetails && installed.enabled ? (
-                            <span role="img" aria-label={t('installed')} title={t('installed')} className="grid size-7 place-items-center text-primary">
-                                <CircleCheck aria-hidden className="size-4" />
-                            </span>
-                        ) : installed.enabled && manifest?.type === 'connection' ? (
-                            <OpenConnectionApp manifest={manifest} />
-                        ) : canConnect ? (
-                            <Button type="button" size="sm" onClick={createConnection}>
-                                {t('newConnection')}
-                            </Button>
-                        ) : null)}
+                    {!installed.enabled && canManage ? (
+                        <Button type="button" disabled={nativeBlocked} size="sm" onClick={() => run('enable')}>
+                            {t('enable')}
+                        </Button>
+                    ) : !showDetails && installed.enabled && manifest?.type === 'connection' ? (
+                        <OpenConnectionApp manifest={manifest} />
+                    ) : !showDetails && !standalone && canConnect ? (
+                        <Button type="button" size="sm" onClick={createConnection}>
+                            {t('newConnection')}
+                        </Button>
+                    ) : null}
                     {local && canManage && !onPick && !showDetails && <LocalInstall apps={apps} appId={id} />}
-                    {canManage && (
+                    {(canManage || ((showDetails || standalone) && canConnect)) && (
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                                <Button type="button" variant="ghost" size="icon-xs" className={`${iconActionClass} ${showDetails ? 'ml-auto' : ''}`} aria-label={tc('More actions')}>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-xs"
+                                    className={`${iconActionClass} ${showDetails ? 'ml-auto' : ''}`}
+                                    aria-label={tc('More actions')}
+                                >
                                     <MoreHorizontal className="size-4" strokeWidth={1.75} />
                                 </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                                {showDetails && canConnect && <DropdownMenuItem onSelect={createConnection}>{t('newConnection')}</DropdownMenuItem>}
-                                {installed.enabled ? (
-                                    <DropdownMenuItem onSelect={() => setConfirm('disable')}>{t('disable')}</DropdownMenuItem>
-                                ) : (
-                                    showDetails && update && <DropdownMenuItem onSelect={() => run('enable')}>{t('enable')}</DropdownMenuItem>
+                                {(showDetails || standalone) && canConnect && <DropdownMenuItem onSelect={createConnection}>{t('newConnection')}</DropdownMenuItem>}
+                                {canManage && (
+                                    <>
+                                        {installed.enabled && <DropdownMenuItem onSelect={() => setConfirm('disable')}>{t('disable')}</DropdownMenuItem>}
+                                        {installed.lastGoodVersion && (
+                                            <DropdownMenuItem disabled={nativeBlocked} onSelect={() => setConfirm('rollback')}>
+                                                {t('rollback')}
+                                            </DropdownMenuItem>
+                                        )}
+                                        <DropdownMenuItem variant="destructive" onSelect={() => setConfirm('uninstall')}>
+                                            {t('uninstall')}
+                                        </DropdownMenuItem>
+                                    </>
                                 )}
-                                {installed.lastGoodVersion && (
-                                    <DropdownMenuItem disabled={nativeBlocked} onSelect={() => setConfirm('rollback')}>
-                                        {t('rollback')}
-                                    </DropdownMenuItem>
-                                )}
-                                <DropdownMenuItem variant="destructive" onSelect={() => setConfirm('uninstall')}>
-                                    {t('uninstall')}
-                                </DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
                     )}
@@ -303,7 +317,11 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
 
     if (showDetails) {
         return (
-            <Card className="relative min-w-0 gap-4 p-5 shadow-none transition-colors hover:border-primary/50" data-testid={`app-${id}`}>
+            <Card
+                className="relative min-w-0 gap-4 p-5 shadow-none transition-colors hover:border-primary/50"
+                data-testid={`app-${id}`}
+                data-installed={installed?.enabled && !job ? true : undefined}
+            >
                 <div className="flex items-center gap-3">
                     {logo}
                     <div className="min-w-0 flex-1">
@@ -321,7 +339,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                         <div className="mt-0.5 flex items-center gap-2">
                             <p className="truncate text-sm text-muted-foreground">{publisher}</p>
                             {localBadge}
-                            {!installed?.enabled && state}
+                            {state}
                         </div>
                     </div>
                 </div>
@@ -394,7 +412,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                 )}
                 {feedback}
             </div>
-            <AppScreenshots name={name} images={appScreenshots(item)} />
+            {release && <AppScreenshots key={release.sha256} name={name} appId={release.id} sha256={release.sha256} images={appScreenshots(item)} />}
             <Accordion type="multiple" defaultValue={['information']} className="border-y">
                 {(capabilityItems.length > 0 || details?.backend) && (
                     <DetailSection id="permissions" icon={ShieldCheck} title={t('permissionsAndCapabilities')}>

@@ -16,6 +16,7 @@ import {
     grantedDriverFeatures,
     hasSnapshotConsole,
     manifestSchema,
+    supportsStandalone,
 } from '../dist/index.js';
 
 const root = fileURLToPath(new URL('../../../tests/fixtures/apps/memory', import.meta.url));
@@ -197,4 +198,19 @@ test('browser destinations require explicit driver opt-in, distinct IDs and exac
     }
     const call = { method: 'invoke', params: { method: 'collectWithBrowser', args: { site: site.id } } };
     assert.throws(() => authorizeCall(driver, { ...call, context: { browser: { site: site.id, endpoint: 'other' } } }));
+});
+
+test('standalone workspaces require directory storage and an explicit flag or both Web Data identifiers', () => {
+    const workspace = { ...base.workspace, standalone: true };
+    assert.equal(supportsStandalone(manifestSchema.parse(base)), false);
+    assert.equal(supportsStandalone(manifestSchema.parse({ ...base, workspace })), true);
+    const remote = { ...base.driver, fields: [{ key: 'remote', kind: 'remote', required: true }] };
+    assert.equal(manifestSchema.safeParse({ ...base, workspace, driver: remote }).success, false);
+    for (const version of ['0.4.1', '0.5.0']) {
+        const data = { ...base, version, id: 'local.opencli-studio', driver: { ...base.driver, id: 'local-opencli-studio' } };
+        assert.equal(supportsStandalone(manifestSchema.parse(data)), true);
+        assert.equal(supportsStandalone(manifestSchema.parse({ ...data, id: base.id })), false);
+        assert.equal(supportsStandalone(manifestSchema.parse({ ...data, driver: base.driver })), false);
+        assert.equal(supportsStandalone(manifestSchema.parse({ ...data, workspace: { ...workspace, standalone: false } })), false);
+    }
 });

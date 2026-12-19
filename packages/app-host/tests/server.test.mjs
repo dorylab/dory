@@ -33,6 +33,9 @@ test('private host IPC rejects unauthenticated commands and competing writers, r
         const api = connectHost(path, token);
         assert.equal((await stat(path)).mode & 0o777, 0o600);
         assert.deepEqual((await api.list()).installed, []);
+        assert.equal(await api.catalogSnapshot('cached'), null);
+        assert.deepEqual(await api.catalogMedia(1), []);
+        await assert.rejects(api.catalogScreenshot({ appId: 'dory.sample', sha256: '0'.repeat(64), index: 0, url: 'https://example.org/unknown.png' }), /INVALID_REQUEST/);
         await assert.rejects(connectHost(path, 'wrong').list(), /FORBIDDEN/);
         const contender = spawn();
         assert.equal((await once(contender, 'exit'))[0], 1);

@@ -1,6 +1,6 @@
 import { getExternalRequestOrigin } from '../request-origin';
 import { z } from 'zod';
-import { appId, remoteDraft, remoteValues, callSchema, viewStateSchema } from '@getdory/app-protocol';
+import { appId, screenshotRequest, remoteDraft, remoteValues, callSchema, viewStateSchema } from '@getdory/app-protocol';
 import { sourceEnvironments } from '@dory/shared/types/source-scope';
 
 const token = z.string().min(1).max(160);
@@ -17,7 +17,12 @@ const importToken = z.uuid();
 
 export const requests = {
     snapshot: z.strictObject({ action: z.literal('list') }),
-    catalog: z.strictObject({ action: z.enum(['catalog', 'catalogMedia']) }),
+    catalog: z.discriminatedUnion('action', [
+        z.strictObject({ action: z.literal('catalog') }),
+        z.strictObject({ action: z.literal('catalogSnapshot'), mode: z.enum(['cached', 'auto', 'refresh']) }),
+        z.strictObject({ action: z.literal('catalogMedia'), revision: z.int().positive().optional(), force: z.boolean().optional() }),
+        z.strictObject({ action: z.literal('catalogScreenshot'), input: screenshotRequest }),
+    ]),
     manage: z.discriminatedUnion('action', [
         z.strictObject({ action: z.enum(['install', 'update', 'disable', 'enable', 'uninstall', 'cancel']), appId }),
         z.strictObject({ action: z.literal('rollback'), appId, nativeApproved: z.boolean().optional() }),

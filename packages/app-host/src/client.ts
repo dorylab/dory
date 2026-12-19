@@ -12,7 +12,7 @@ import type {
     AppSession,
     AppSnapshot,
     CatalogEntry,
-    CatalogMedia,
+    AppsClient,
     DriverCall,
     LocalCandidate,
     LocalImportKind,
@@ -29,7 +29,9 @@ export interface AppHost {
     backend?: BackendTunnel;
     list(actorId?: string): Promise<Omit<AppSnapshot, 'connections'>>;
     catalog(): Promise<CatalogEntry[]>;
-    catalogMedia(): Promise<CatalogMedia[]>;
+    catalogSnapshot: AppsClient['catalogSnapshot'];
+    catalogScreenshot: AppsClient['catalogScreenshot'];
+    catalogMedia: AppsClient['catalogMedia'];
     manage(action: AppAction, appId: string, actorId: string, nativeApproved?: boolean): Promise<void>;
     startImport(kind: LocalImportKind, actor: ImportActor): Promise<string>;
     importChunk(token: string, path: string, offset: number, bytes: Uint8Array, actor: ImportActor): Promise<void>;
@@ -93,6 +95,8 @@ export function connectHost(path: string, token: string): AppHost {
         backend: tunnel(path + '.be', token),
         list: rpc('list'),
         catalog: rpc('catalog'),
+        catalogSnapshot: rpc('catalogSnapshot'),
+        catalogScreenshot: rpc('catalogScreenshot'),
         catalogMedia: rpc('catalogMedia'),
         manage: rpc('manage'),
         startImport: rpc('startImport'),

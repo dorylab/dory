@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, Fragment, type ReactNode, useContext, useEffect, useState } from 'react';
-import { canOpenSessionView, isPluginConnection, type AppSession } from '@getdory/app-protocol';
+import { supportsStandalone, canOpenSessionView, isPluginConnection, type AppSession } from '@getdory/app-protocol';
 import { useAppsClient, useAppsEnabled } from '@/lib/apps/transport';
 import { LoaderCircle, Unplug } from 'lucide-react';
 import Link from 'next/link';
@@ -47,7 +47,12 @@ export function usePluginSession() {
 
 // The organization shell survives view changes. Keep one driver session per authorized connection.
 export function PluginSessionProvider({ children }: { children: ReactNode }) {
-    const { connectionId, viewId: parent, extensionViewId } = useParams<{ connectionId?: string; viewId?: string; extensionViewId?: string }>();
+    const {
+        connectionId,
+        viewId: parent,
+        extensionViewId,
+        standaloneAppId,
+    } = useParams<{ connectionId?: string; viewId?: string; extensionViewId?: string; standaloneAppId?: string }>();
     const path = useOrganizationContentPath();
     const enabled = useAppsEnabled();
     const bridge = useAppsClient();
@@ -59,14 +64,22 @@ export function PluginSessionProvider({ children }: { children: ReactNode }) {
     const [state, setState] = useState<SessionState>();
     const extensionAppId = extensionViewId ? parent : undefined;
     const extension = !!extensionViewId && !!parent && !!connectionId && !isPluginConnection(connectionId);
-    const installed = extension ? apps.data?.installed.find(app => app.enabled && app.manifest.id === parent && app.manifest.type === 'connection') : undefined;
+    const standaloneView = standaloneAppId ? parent : undefined;
+    const installed = standaloneAppId
+        ? apps.data?.installed.find(
+              app =>
+                  app.enabled && app.manifest.id === standaloneAppId && supportsStandalone(app.manifest) && app.manifest.workspace.views.some(view => view.id === standaloneView),
+          )
+        : extension
+          ? apps.data?.installed.find(app => app.enabled && app.manifest.id === parent && app.manifest.type === 'connection')
+          : undefined;
     const backendPage = !extension && isPluginConnection(connectionId) ? (parent ?? (path.endsWith('/sql-console') ? 'dory.sql-console' : undefined)) : undefined;
     const scope =
         user &&
         permissions?.workspace.read &&
         permissions.connection.read &&
         permissions.data.read &&
-        (isPluginConnection(connectionId) || installed) &&
+        (standaloneAppId ? installed && bridge?.openStandalone : isPluginConnection(connectionId) || installed) &&
         allowsConnectionPath(path, connectionId, enabled)
             ? JSON.stringify([
                   user.organizationId,
@@ -78,11 +91,21 @@ export function PluginSessionProvider({ children }: { children: ReactNode }) {
                   installed?.activationId,
                   extensionViewId,
                   backendPage,
+                  standaloneView,
               ])
             : undefined;
 
     useEffect(() => {
-        if (!scope || !connectionId || !bridge) return;
+        if (!scope || !bridge) return;
+        const opening =
+            standaloneAppId && standaloneView
+                ? bridge.openStandalone?.(standaloneAppId, standaloneView)
+                : connectionId
+                  ? extensionViewId && extensionAppId
+                      ? bridge.openExtension(connectionId, extensionAppId, extensionViewId)
+                      : bridge.open(connectionId, backendPage)
+                  : undefined;
+        if (!opening) return;
         let disposed = false;
         let id: string | undefined;
 
@@ -94,14 +117,15 @@ export function PluginSessionProvider({ children }: { children: ReactNode }) {
             disposed = true;
             fail('DRIVER_TIMEOUT');
         }, 35000);
-        const opening = extensionViewId && extensionAppId ? bridge.openExtension(connectionId, extensionAppId, extensionViewId) : bridge.open(connectionId, backendPage);
         void opening
             .then(session => {
                 clearTimeout(timeout);
                 id = session.sessionId;
                 if (
                     disposed ||
-                    session.connection.id !== connectionId ||
+                    (standaloneAppId
+                        ? !session.standalone || session.manifest.id !== standaloneAppId || session.manifest.version !== installed?.manifest.version
+                        : session.connection.id !== connectionId || session.standalone) ||
                     (!extensionViewId && session.manifest.type !== 'datasource') ||
                     (extensionViewId &&
                         (session.manifest.type !== 'connection' || session.manifest.id !== extensionAppId || session.manifest.version !== installed?.manifest.version))
@@ -123,7 +147,7 @@ export function PluginSessionProvider({ children }: { children: ReactNode }) {
             if (id) void bridge.close(id).catch(() => {});
             setState(previous => (previous?.scope === scope ? undefined : previous));
         };
-    }, [connectionId, scope, bridge, backendPage, extensionAppId, extensionViewId, installed?.manifest.version]);
+    }, [connectionId, scope, bridge, standaloneAppId, standaloneView, backendPage, extensionAppId, extensionViewId, installed?.manifest.version]);
 
     const current = state?.scope === scope ? state : undefined;
     const snapshot = apps.data;
@@ -140,7 +164,9 @@ export function PluginSessionProvider({ children }: { children: ReactNode }) {
         current?.error ??
         ('denied' in apps ? apps.error : undefined) ??
         (revoked ? new Error('SESSION_CLOSED') : undefined) ??
-        (extension && (!enabled || access.isError || apps.isError || (access.isSuccess && !apps.isLoading && (!scope || !bridge))) ? new Error('FORBIDDEN') : undefined) ??
+        ((standaloneAppId || extension) && (!enabled || access.isError || apps.isError || (access.isSuccess && !apps.isLoading && (!scope || !bridge)))
+            ? new Error('FORBIDDEN')
+            : undefined) ??
         (connectionId && isPluginConnection(connectionId) && (!scope || (typeof window !== 'undefined' && !bridge)) ? new Error('FORBIDDEN') : undefined);
     return <PluginSession.Provider value={{ session: error ? undefined : current?.session, error, retry: () => setAttempt(n => n + 1) }}>{children}</PluginSession.Provider>;
 }

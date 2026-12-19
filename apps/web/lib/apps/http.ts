@@ -101,7 +101,9 @@ export function serverAppsClient(organizationId: string, userId: string, platfor
         },
         list: () => post('', 'list'),
         catalog: () => post('/catalog', 'catalog'),
-        catalogMedia: () => post('/catalog', 'catalogMedia'),
+        catalogSnapshot: mode => post('/catalog', 'catalogSnapshot', { mode }),
+        catalogScreenshot: input => post('/catalog', 'catalogScreenshot', { input }),
+        catalogMedia: (revision, force) => post('/catalog', 'catalogMedia', { revision, force }),
         manage: (action, appId, nativeApproved) => post('/manage', action, { appId, nativeApproved }),
         async uploadImport(kind, files, signal, onProgress) {
             if (!platformAdmin) throw Error('FORBIDDEN');

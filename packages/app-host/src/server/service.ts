@@ -125,7 +125,9 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
             };
         },
         catalog: () => manager.catalog(),
-        catalogMedia: () => manager.catalogMedia(),
+        catalogSnapshot: mode => manager.catalogSnapshot(mode),
+        catalogScreenshot: input => manager.catalogScreenshot(input),
+        catalogMedia: (revision, force) => manager.catalogMedia(revision, force),
         startImport: (kind, actor) => manager.imports.start(kind, actor),
         importChunk: (token, name, offset, bytes, actor) => manager.imports.chunk(token, name, offset, bytes, actor),
         prepareImport: (token, actor) => manager.review(manager.imports.prepare(token, actor), actor),
