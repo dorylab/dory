@@ -15,7 +15,7 @@ import { useAppsClient, useAppsEnabled } from '@/lib/apps/transport';
 import { appsKey, useAppError, useApps, useInstallFailures } from '@/lib/apps/client';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
-import type { AppAction } from '@getdory/app-protocol';
+import { CATALOG_TTL, type CatalogSnapshot, type AppAction } from '@getdory/app-protocol';
 import { DataDirectories } from './directories';
 import { AppCard } from './app-card';
 import { LocalInstall } from './local-install';
@@ -60,21 +60,39 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
             setPickAfterInstall(undefined);
         }
     }, [pickAfterInstall, apps.data, onPick]);
-    const catalog = useQuery({
-        queryKey: ['app-catalog', ...scope],
-        queryFn: () => bridge!.catalog(),
-        enabled: apps.isSuccess && access.isSuccess && !directories && !development,
-        staleTime: 60_000,
-        retry: false,
-        networkMode: 'always',
+    const catalogKey = ['app-catalog', ...scope];
+    const mediaKey = (revision?: number) => ['app-media', ...scope, revision];
+    const cacheOptions = { gcTime: 60 * 60_000, retry: false, networkMode: 'always' as const };
+    const enabled = apps.isSuccess && access.isSuccess && !directories && !development;
+    async function loadCatalog(force: boolean) {
+        if (!force && !client.getQueryData(catalogKey)) {
+            const cached = await bridge!.catalogSnapshot('cached');
+            if (cached) {
+                if (cached.ageMs < CATALOG_TTL) return cached;
+                // Display the verified disk copy while the same query revalidates.
+                client.setQueryData(catalogKey, cached);
+            }
+        }
+        const result = await bridge!.catalogSnapshot(force ? 'refresh' : 'auto');
+        if (!result) throw new Error('CATALOG_UNAVAILABLE');
+        return result;
+    }
+    const catalog = useQuery<CatalogSnapshot>({
+        ...cacheOptions,
+        queryKey: catalogKey,
+        queryFn: () => loadCatalog(false),
+        enabled,
+        staleTime: query => Math.max(0, CATALOG_TTL - (query.state.data?.ageMs ?? 0)),
+        refetchInterval: query =>
+            query.state.data && !query.state.error ? Math.max(1000, CATALOG_TTL - query.state.data.ageMs - (Date.now() - query.state.dataUpdatedAt)) : false,
     });
+    const revision = catalog.data?.revision;
     const media = useQuery({
-        queryKey: ['app-media', ...scope, catalog.dataUpdatedAt],
-        queryFn: () => bridge!.catalogMedia(),
-        enabled: !development && catalog.isSuccess && Boolean(catalog.data?.length),
-        staleTime: Infinity,
-        retry: false,
-        networkMode: 'always',
+        ...cacheOptions,
+        queryKey: mediaKey(revision),
+        queryFn: () => bridge!.catalogMedia(revision),
+        enabled: enabled && Boolean(catalog.data?.entries.length),
+        staleTime: query => (query.state.data?.length ? Infinity : CATALOG_TTL),
     });
 
     // Keep the mutation observer above the grid/detail switch, including in the connection picker.
@@ -104,14 +122,18 @@ function Catalog({ filter, setFilter, onPick, selected, select }: Selection & { 
     }, [selected, embedded]);
 
     const snapshot = apps.data;
-    const listings = snapshot ? catalogListings(snapshot, catalog.data ?? [], !selected && filter === 'installed', media.data) : [];
+    const listings = snapshot ? catalogListings(snapshot, catalog.data?.entries ?? [], !selected && filter === 'installed', media.data) : [];
     const items = embedded ? listings.filter(item => (item.installed?.manifest ?? item.release)?.type === 'datasource') : listings;
     const detail = items.find(item => item.id === selected);
-    const refreshing = apps.isLoading || catalog.isFetching;
+    const refreshing = apps.isLoading || catalog.isFetching || media.isFetching;
     const failure = development ? null : (apps.error ?? (directories ? null : catalog.error));
     const retry = () => {
         void apps.refetch();
-        if (apps.isSuccess) void catalog.refetch();
+        if (!apps.isSuccess || !enabled) return;
+        void client
+            .fetchQuery({ ...cacheOptions, queryKey: catalogKey, staleTime: 0, queryFn: () => loadCatalog(true) })
+            .then(next => client.fetchQuery({ ...cacheOptions, queryKey: mediaKey(next.revision), staleTime: 0, queryFn: () => bridge!.catalogMedia(next.revision, true) }))
+            .catch(() => {}); // Query errors are rendered below.
     };
 
     if (access.isPending || apps.isLoading) return <DelayedLoader className="my-12" />;

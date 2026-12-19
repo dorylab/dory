@@ -2,9 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
+import { useQueries } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, ImageOff } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
+import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
+import { useAppsClient } from '@/lib/apps/transport';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious, type CarouselApi } from '@/registry/new-york-v4/ui/carousel';
 import { Dialog, DialogContent, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
@@ -12,15 +15,31 @@ import { Dialog, DialogContent, DialogTitle } from '@/registry/new-york-v4/ui/di
 const carouselArrow = 'shadow-sm dark:bg-card dark:hover:bg-accent dark:disabled:text-muted-foreground dark:disabled:opacity-90';
 const previewArrow = 'size-8 shrink-0 rounded-full text-muted-foreground hover:text-foreground sm:size-10';
 
-export function AppScreenshots({ name, images }: { name: string; images: string[] }) {
+export function AppScreenshots({ name, appId, sha256, images }: { name: string; appId: string; sha256: string; images: string[] }) {
+    const bridge = useAppsClient();
+    const access = useCurrentOrganizationAccess();
+    const screenshots = useQueries({
+        queries: images.map((url, index) => ({
+            queryKey: ['app-screenshot', access.data?.organizationId, access.data?.userId, appId, sha256, url],
+            queryFn: () => bridge!.catalogScreenshot({ appId, sha256, index, url }),
+            enabled: Boolean(bridge && access.isSuccess),
+            staleTime: Infinity,
+            gcTime: 5 * 60_000,
+            networkMode: 'always' as const,
+            retry: false,
+        })),
+    });
     const t = useTranslations('AppCenter');
     const [api, setApi] = useState<CarouselApi>();
-    const [index, setIndex] = useState<number | null>(null);
+    const [preview, setPreview] = useState<string | null>(null);
     const [failed, setFailed] = useState<string[]>([]);
     const trigger = useRef<HTMLButtonElement | null>(null);
     const title = useRef<HTMLHeadingElement>(null);
-    const available = images.filter(url => !failed.includes(url));
-    const current = Math.min(index ?? 0, available.length - 1);
+    const available = screenshots.flatMap(({ data }, i) => (data && !failed.includes(images[i]) ? [{ url: images[i], src: data }] : []));
+    const current = Math.max(
+        0,
+        available.findIndex(image => image.url === preview),
+    );
     const multiple = available.length > 1;
     const label = (i: number) => t('preview', { name }) + ' · ' + (i + 1) + ' / ' + available.length;
 
@@ -29,7 +48,7 @@ export function AppScreenshots({ name, images }: { name: string; images: string[
         if (next < 0 || next >= available.length) return;
         // Keep arrow keys working when the focused button becomes disabled.
         if (next === 0 || next === available.length - 1) title.current?.focus({ preventScroll: true });
-        setIndex(next);
+        setPreview(available[next].url);
     }
 
     useEffect(() => {
@@ -53,7 +72,7 @@ export function AppScreenshots({ name, images }: { name: string; images: string[
         return () => viewport.removeEventListener('wheel', onWheel);
     }, [api, multiple]);
 
-    if (!images.length) return null;
+    if (!images.length || (!available.length && screenshots.some(query => query.isPending))) return null;
     if (!available.length)
         return (
             <p className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -67,7 +86,7 @@ export function AppScreenshots({ name, images }: { name: string; images: string[
             <h2 className="text-lg font-semibold">{t('screenshots')}</h2>
             <Carousel setApi={setApi} opts={{ align: 'start' }} aria-label={t('screenshots')} data-testid="app-screenshots">
                 <CarouselContent className="items-start touch-pan-y">
-                    {available.map((url, i) => (
+                    {available.map(({ url, src }, i) => (
                         <CarouselItem key={url} className={multiple ? 'basis-[90%] @2xl:basis-[49%] @3xl:basis-[43%] @6xl:basis-[40%]' : 'max-w-2xl'}>
                             <button
                                 type="button"
@@ -75,11 +94,11 @@ export function AppScreenshots({ name, images }: { name: string; images: string[
                                 className="relative block aspect-[25/16] max-h-[min(45dvh,420px)] w-full cursor-zoom-in overflow-hidden rounded-xl border bg-muted/30 outline-none transition-colors hover:border-primary/60 focus-visible:border-ring"
                                 onClick={event => {
                                     trigger.current = event.currentTarget;
-                                    setIndex(i);
+                                    setPreview(url);
                                 }}
                             >
                                 <Image
-                                    src={url}
+                                    src={src}
                                     fill
                                     draggable={false}
                                     referrerPolicy="no-referrer"
@@ -100,9 +119,9 @@ export function AppScreenshots({ name, images }: { name: string; images: string[
                 )}
             </Carousel>
             <Dialog
-                open={index !== null}
+                open={preview !== null}
                 onOpenChange={open => {
-                    if (!open) setIndex(null);
+                    if (!open) setPreview(null);
                 }}
             >
                 <DialogContent
@@ -151,7 +170,7 @@ export function AppScreenshots({ name, images }: { name: string; images: string[
                             </Button>
                         )}
                         <Image
-                            src={available[current]}
+                            src={available[current].src}
                             alt={label(current)}
                             referrerPolicy="no-referrer"
                             unoptimized

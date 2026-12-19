@@ -394,7 +394,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                 )}
                 {feedback}
             </div>
-            <AppScreenshots name={name} images={appScreenshots(item)} />
+            {release && <AppScreenshots key={release.sha256} name={name} appId={release.id} sha256={release.sha256} images={appScreenshots(item)} />}
             <Accordion type="multiple" defaultValue={['information']} className="border-y">
                 {(capabilityItems.length > 0 || details?.backend) && (
                     <DetailSection id="permissions" icon={ShieldCheck} title={t('permissionsAndCapabilities')}>

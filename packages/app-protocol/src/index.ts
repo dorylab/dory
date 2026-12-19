@@ -525,6 +525,12 @@ export const extensionRequest = z.discriminatedUnion('action', [
     z.strictObject({ action: z.literal('close'), sessionId: extensionId }),
 ]);
 export type ExtensionRequest = z.infer<typeof extensionRequest>;
+export type CatalogSnapshot = { revision: number; ageMs: number; entries: CatalogEntry[] };
+export type CatalogMode = 'cached' | 'auto' | 'refresh';
+export const CATALOG_TTL = 15 * 60_000;
+export const screenshotRequest = z.strictObject({ appId, sha256: digest, index: z.int().min(0).max(11), url: remoteUrl });
+export type ScreenshotRequest = z.infer<typeof screenshotRequest>;
+
 export interface AppsClient {
     saveResultFile?(sessionId: string, input: import('./results.ts').ResultFile): Promise<string | null>;
     revealResultFile?(sessionId: string): Promise<void>;
@@ -534,7 +540,9 @@ export interface AppsClient {
     connectionCall(sessionId: string, requestId: string, call: ConnectionCall): Promise<unknown>;
     list(): Promise<AppSnapshot>;
     catalog(): Promise<CatalogEntry[]>;
-    catalogMedia(): Promise<CatalogMedia[]>;
+    catalogSnapshot(mode: CatalogMode): Promise<CatalogSnapshot | null>;
+    catalogMedia(revision?: number, force?: boolean): Promise<CatalogMedia[]>;
+    catalogScreenshot(input: ScreenshotRequest): Promise<string>;
     manage(action: AppAction, appId: string, nativeApproved?: boolean): Promise<void>;
     pickImport?(kind: LocalImportKind): Promise<LocalCandidate | null>;
     approveImport?(token: string, nativeApproved: boolean): Promise<void>;

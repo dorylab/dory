@@ -1,7 +1,7 @@
 // Run with node --import tsx --test scripts/acceptance/app-manager.test.mjs
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { cp, link, mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, link, mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, truncate, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -361,4 +361,109 @@ test('modifying installed code invalidates the release even with an intact manif
     const disabled = new AppManager(root, deps);
     await disabled.init();
     assert.deepEqual(disabled.list(), []);
+});
+
+for (const target of ['desktop', 'server']) {
+    test(target + ' reuses verified catalogs and screenshots across restarts, expiration and offline refresh', async t => {
+        const { root, deps, files, publish } = await environment(t);
+        const requests = [];
+        const start = async () => {
+            const host = new AppManager(root, {
+                ...deps,
+                target,
+                fetchAsset: async url => {
+                    requests.push(url);
+                    return deps.fetchAsset(url);
+                },
+                fetchScreenshot: async url => {
+                    requests.push(url);
+                    return icon;
+                },
+            });
+            await host.init();
+            return host;
+        };
+        let host = await start();
+        assert.equal(await host.catalogSnapshot('cached'), null);
+        const [snapshot] = await Promise.all([host.catalogSnapshot('auto'), host.catalogSnapshot('auto')]);
+        const { sha256 } = snapshot.entries[0];
+        const url = 'https://catalog.example/image.png';
+        const mediaUrl = new URL('catalog-media.json', trust.url).href;
+        const row = { id, sha256, screenshots: [url] };
+        const raw = Buffer.from(JSON.stringify({ schemaVersion: 2, revision: 1, apps: [row] }));
+        files.set(mediaUrl, raw);
+        files.set(mediaUrl + '.sig', sign(null, raw, privateKey).toString('base64'));
+        await Promise.all([host.catalogMedia(1), host.catalogMedia(1)]);
+        const input = { appId: id, sha256, index: 0, url };
+        await assert.rejects(host.catalogScreenshot({ ...input, url: 'https://example.com/other.png' }), /INVALID_REQUEST/);
+        await assert.rejects(host.catalogScreenshot({ ...input, index: 1 }), /INVALID_REQUEST/);
+        const [image] = await Promise.all([host.catalogScreenshot(input), host.catalogScreenshot(input)]);
+        assert.equal(image, 'data:image/png;base64,' + icon.toString('base64'));
+        assert.equal(requests.length, 5);
+        host = await start();
+        assert.equal((await host.catalogSnapshot('auto')).revision, 1);
+        assert.deepEqual((await host.catalogMedia(1))[0].screenshots, [url]);
+        assert.equal(await host.catalogScreenshot(input), image);
+        assert.equal(requests.length, 5);
+        const snapshotTime = Date.now();
+        const clock = t.mock.method(Date, 'now', () => snapshotTime + 901000);
+        await host.catalogSnapshot('auto');
+        await host.catalogMedia(1);
+        assert.equal(requests.length, 7);
+        await host.catalogSnapshot('refresh');
+        await host.catalogMedia(1, true);
+        assert.equal(requests.length, 11);
+        clock.mock.restore();
+        files.clear();
+        await assert.rejects(host.catalogSnapshot('refresh'), /CATALOG_UNAVAILABLE/);
+        assert.equal((await host.catalogSnapshot('cached')).revision, 1);
+        assert.deepEqual((await host.catalogMedia(1, true))[0].screenshots, [url]);
+        assert.equal(await host.catalogScreenshot(input), image);
+        await publish(2, '1.1.0', { screenshot: url });
+        const next = await host.catalogSnapshot('refresh');
+        assert.equal(next.revision, 2);
+        await assert.rejects(host.catalogScreenshot(input), /INVALID_REQUEST/);
+        await host.catalogScreenshot({ ...input, sha256: next.entries[0].sha256 });
+        assert.equal(requests.filter(item => item === url).length, 2);
+        await publish(1, '1.0.0');
+        await assert.rejects(host.catalogSnapshot('refresh'), /VERIFICATION_FAILED/);
+        const cache = path.join(root, 'catalog-cache');
+        const dir = (await readdir(cache)).find(name => name !== 'screenshots');
+        const file = path.join(cache, dir, 'catalog.json');
+        const saved = JSON.parse(await readFile(file, 'utf8'));
+        saved.proof.signature = 'corrupt';
+        await writeFile(file, JSON.stringify(saved));
+        host = await start();
+        assert.equal(await host.catalogSnapshot('cached'), null);
+        await assert.rejects(readFile(file), /ENOENT/);
+        await publish(3, '1.2.0');
+        assert.equal((await host.catalogSnapshot('auto')).revision, 3);
+    });
+}
+
+test('screenshot cache repairs corruption, rejects non-images and evicts the least recently used file', async t => {
+    const { root, deps, publish } = await environment(t);
+    const url = 'https://catalog.example/a.png';
+    await publish(2, '1.1.0', { screenshot: url });
+    let downloads = 0;
+    const host = new AppManager(root, { ...deps, fetchScreenshot: async () => (++downloads === 1 ? Buffer.from('<html>not an image</html>') : icon) });
+    await host.init();
+    const [entry] = await host.catalog();
+    const input = { appId: id, sha256: entry.sha256, index: 0, url };
+    await assert.rejects(host.catalogScreenshot(input), /VERIFICATION_FAILED/);
+    const result = await host.catalogScreenshot(input);
+    const dir = path.join(root, 'catalog-cache', 'screenshots');
+    const [name] = await readdir(dir);
+    await writeFile(path.join(dir, name), 'corrupt');
+    // Sparse files exercise the actual 100 MiB budget without downloading a large fixture.
+    const oldest = path.join(dir, '0'.repeat(64));
+    const recent = path.join(dir, '1'.repeat(64));
+    for (const file of [oldest, recent]) {
+        await writeFile(file, '');
+        await truncate(file, 50 * 1024 * 1024);
+    }
+    await utimes(oldest, 1, 1);
+    assert.equal(await host.catalogScreenshot(input), result);
+    assert.equal(downloads, 3);
+    assert.deepEqual((await readdir(dir)).sort(), [name, path.basename(recent)].sort());
 });

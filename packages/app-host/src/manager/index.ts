@@ -2,9 +2,24 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { appId, version, type AppAction, type AppJob, type Manifest, type InstalledApp, type AppEvent, type LocalCandidate } from '@getdory/app-protocol';
+import {
+    CATALOG_TTL,
+    screenshotRequest,
+    type CatalogMode,
+    type CatalogMedia,
+    type ScreenshotRequest,
+    appId,
+    version,
+    type AppAction,
+    type AppJob,
+    type Manifest,
+    type InstalledApp,
+    type AppEvent,
+    type LocalCandidate,
+} from '@getdory/app-protocol';
 import type { ImportActor } from '../client.js';
 import { extractArchive, verifyManifest, verifyLocal } from './archive.js';
+import { CatalogCache } from './catalog-cache.js';
 import { LocalImports } from './imports.js';
 import {
     compareVersions,
@@ -13,7 +28,8 @@ import {
     download,
     pickEntries,
     readCatalog,
-    readCatalogMedia,
+    readMediaProof,
+    decodeMedia,
     type CatalogProof,
     type FetchAsset,
     type Trust,
@@ -32,6 +48,7 @@ type Dependencies = {
     trust: Trust;
     target?: Target;
     fetchAsset: FetchAsset;
+    fetchScreenshot?: (url: string, limit: number) => Promise<Buffer>;
     notify: (event: AppEvent) => void;
     health: (root: string, manifest: Manifest, check: () => void) => Promise<void>;
     stop: (id: string) => Promise<void>;
@@ -53,6 +70,12 @@ export class AppManager {
     private readonly switching = new Set<string>();
     private revision = 0;
     private listing?: Awaited<ReturnType<typeof readCatalog>>;
+    private readonly cache: CatalogCache;
+    private savedAt = 0;
+    private restoration?: Promise<void>;
+    private refreshing?: Promise<void>;
+    private media?: CatalogMedia[];
+    private loadingMedia?: Promise<CatalogMedia[]>;
     private readonly registry: string;
     private readonly stage: string;
     readonly imports: LocalImports;
@@ -65,6 +88,7 @@ export class AppManager {
         private readonly dir: string,
         private readonly deps: Dependencies,
     ) {
+        this.cache = new CatalogCache(dir, deps.trust, deps.fetchScreenshot);
         this.registry = path.join(dir, 'registry.json');
         this.stage = path.join(dir, 'staging');
         this.imports = new LocalImports(this.stage, deps.target);
@@ -209,23 +233,107 @@ export class AppManager {
         if (!app.enabled || (app.source === 'local' && app.manifest.type === 'datasource' && !this.trusted)) throw new Error('APP_DISABLED');
         return app;
     }
-    async catalog(signal?: AbortSignal) {
-        const listing = await readCatalog(this.deps.fetchAsset, this.deps.trust, signal);
+    private ensureRestored() {
+        return (this.restoration ??= this.restoreCatalog());
+    }
+    private async restoreCatalog() {
+        const { trust, target } = this.deps;
+        const listing = await this.cache.read('catalog', ({ proof, url, savedAt }) => {
+            const fallback = trust.url === 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v3.json' && url === new URL('catalog-v2.json', trust.url).href;
+            if (url !== trust.url && !fallback) throw new Error('VERIFICATION_FAILED');
+            const catalog = decodeCatalog(proof, trust);
+            if (catalog.revision !== this.revision) throw new Error('VERIFICATION_FAILED');
+            return { proof, url, catalog, savedAt };
+        });
+        if (!listing) return;
+        const media = await this.cache.read('media', ({ proof, url }) => {
+            if (url !== listing.url) throw new Error('VERIFICATION_FAILED');
+            return decodeMedia(proof, trust, listing.catalog, target).filter(row => !row.id.startsWith('local.'));
+        });
+        this.listing = listing;
+        this.savedAt = listing.savedAt;
+        this.media = media;
+    }
+    private async refreshCatalog() {
+        const listing = await readCatalog(this.deps.fetchAsset, this.deps.trust);
         if (listing.catalog.revision < this.revision) throw new Error('VERIFICATION_FAILED');
+        if (listing.catalog.revision !== this.revision || listing.url !== this.listing?.url) {
+            this.media = undefined;
+            this.loadingMedia = undefined;
+        }
         this.revision = listing.catalog.revision;
         this.listing = listing;
+        this.savedAt = Date.now();
         this.persist();
-        return pickEntries(
-            listing.catalog.apps.filter(row => !row.id.startsWith('local.')),
+        await this.cache.write('catalog', { proof: listing.proof, url: listing.url, savedAt: this.savedAt });
+    }
+    async catalogSnapshot(mode: CatalogMode) {
+        if (!['cached', 'auto', 'refresh'].includes(mode)) throw new Error('INVALID_REQUEST');
+        await this.ensureRestored();
+        const age = () => (Date.now() < this.savedAt ? CATALOG_TTL : Date.now() - this.savedAt);
+        if (mode === 'refresh' || (mode === 'auto' && (!this.listing || age() >= CATALOG_TTL))) {
+            await (this.refreshing ??= this.refreshCatalog().finally(() => {
+                this.refreshing = undefined;
+            }));
+        }
+        if (!this.listing) return null;
+        const entries = pickEntries(
+            this.listing.catalog.apps.filter(row => !row.id.startsWith('local.')),
             this.deps.target,
         );
+        return { entries, revision: this.revision, ageMs: age() };
     }
-    async catalogMedia() {
+    async catalog() {
+        const result = await this.catalogSnapshot('refresh');
+        if (!result) throw new Error('CATALOG_UNAVAILABLE');
+        return result.entries;
+    }
+    private async prepareInstall(signal: AbortSignal) {
+        // Stop waiting on cancellation without aborting a shared catalog request.
+        signal.throwIfAborted();
+        await new Promise<void>((resolve, reject) => {
+            const cancel = () => reject(signal.reason);
+            signal.addEventListener('abort', cancel, { once: true });
+            void this.catalogSnapshot('auto')
+                .then(() => resolve(), reject)
+                .finally(() => signal.removeEventListener('abort', cancel));
+        });
+    }
+    async catalogMedia(revision?: number, force = false) {
+        await this.ensureRestored();
         const listing = this.listing;
-        if (!listing) return [];
-        // Missing, stale or corrupt media is equivalent to a legacy single-image catalog.
-        const media = await readCatalogMedia(this.deps.fetchAsset, { ...this.deps.trust, url: listing.url }, listing.catalog, this.deps.target).catch(() => []);
-        return this.listing === listing ? media.filter(row => !row.id.startsWith('local.')) : [];
+        if (!listing || (revision !== undefined && revision !== this.revision)) return [];
+        if (revision !== undefined && !force && this.media) return this.media;
+        if (this.loadingMedia) return this.loadingMedia;
+        const load = async () => {
+            try {
+                const proof = await readMediaProof(this.deps.fetchAsset, listing.url);
+                const media = decodeMedia(proof, this.deps.trust, listing.catalog, this.deps.target).filter(row => !row.id.startsWith('local.'));
+                if (listing.catalog.revision !== this.revision || listing.url !== this.listing?.url) return [];
+                this.media = media;
+                await this.cache.write('media', { proof, url: listing.url, savedAt: Date.now() });
+                return media;
+            } catch {
+                // A failed refresh must not erase a verified gallery for this revision.
+                return revision === this.revision ? (this.media ?? []) : [];
+            }
+        };
+        const pending = load().finally(() => {
+            if (this.loadingMedia === pending) this.loadingMedia = undefined;
+        });
+        this.loadingMedia = pending;
+        return pending;
+    }
+    async catalogScreenshot(input: ScreenshotRequest) {
+        const { appId, sha256, index, url } = screenshotRequest.parse(input);
+        await this.ensureRestored();
+        const listing = this.listing;
+        const entry = listing && pickEntries(listing.catalog.apps, this.deps.target).find(item => item.id === appId && item.sha256 === sha256);
+        if (!entry || appId.startsWith('local.')) throw new Error('INVALID_REQUEST');
+        const gallery = this.media?.find(item => item.id === appId && item.sha256 === sha256)?.screenshots;
+        const expected = gallery?.length ? gallery[index] : index === 0 ? entry.screenshot : undefined;
+        if (url !== expected) throw new Error('INVALID_REQUEST');
+        return this.cache.screenshot(JSON.stringify([appId, entry.version, sha256, url]), url);
     }
     private async activate(id: string, next: RuntimeApp | undefined, check?: () => void) {
         const old = this.installed.get(id);
@@ -333,7 +441,7 @@ export class AppManager {
             if (id.startsWith('local.')) throw new Error('INVALID_REQUEST');
             signal = AbortSignal.any([task.controller.signal, AbortSignal.timeout(300000)]);
             progress('preparing');
-            if (!this.listing) await this.catalog(signal);
+            if (!this.listing) await this.prepareInstall(signal);
             signal.throwIfAborted();
             const listing = this.listing;
             const row = listing && pickEntries(listing.catalog.apps, this.deps.target).find(item => item.id === id && compatible(item, this.deps.target));

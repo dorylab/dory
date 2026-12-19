@@ -127,6 +127,8 @@ The steps below use the original filenames for custom catalogs.
 
 App Center artwork is signed separately from the package. Publish `catalog-media.json` and its detached base64 Ed25519 signature `catalog-media.json.sig` beside `catalog.json`, using the same signing key. The media document has `schemaVersion: 2`, a matching catalog `revision`, and an `apps` array. For a shared catalog, combine the publishers’ `media-entry.json` records before signing the final bytes.
 
+App Center shows the last verified catalog immediately and checks for updates after 15 minutes. Refresh checks both signed documents immediately. The desktop profile or self-hosted App Host stores the signed documents and up to 100 MiB of recently viewed screenshots under `catalog-cache`. Previously viewed details remain available when the catalog provider is unreachable. Web users still need a connection to their Dory server. Use immutable image URLs for PNG, JPEG, WebP or GIF previews up to 8 MiB each. The server fetches public HTTPS images on port 443 over IPv4. Desktop follows redirects within the original origin and from GitHub to its release CDN.
+
 Each record contains the release `id`, the exact package `sha256`, an optional `icon` (raw base64 of the same static PNG), and an ordered `screenshots` array of up to 12 distinct public HTTPS URLs. The signed index is limited to 4 MiB. Use sample data for previews. Dory loads screenshots on the detail page and prefers installed logos offline. Missing or invalid media leaves the original catalog and its single preview usable.
 
 ## Run acceptance

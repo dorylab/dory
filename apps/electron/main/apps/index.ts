@@ -35,6 +35,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { AppManager } from './manager/index.js';
+import { fetchScreenshot } from './screenshot.js';
 import type { Trust } from './manager/catalog.js';
 import { DriverRuntime } from './runtime/index.js';
 import { lanceInput, readLance, studioId } from '@dory/app-host/lance-agent';
@@ -175,6 +176,7 @@ export function registerApps(host: Host) {
         if (!manager) {
             const instance = new AppManager(path.join(host.root, 'profiles', profileKey(user)), {
                 trust,
+                fetchScreenshot,
                 fetchAsset: (url, signal) => net.fetch(url, { signal, credentials: 'omit', cache: 'no-store' }),
                 notify: event => {
                     if (activeKey && JSON.parse(activeKey)[0] === user) notify(event);
@@ -431,7 +433,9 @@ export function registerApps(host: Host) {
                 },
             }),
             catalog: async () => manager.catalog(),
-            catalogMedia: async () => manager.catalogMedia(),
+            catalogSnapshot: mode => manager.catalogSnapshot(mode),
+            catalogScreenshot: input => manager.catalogScreenshot(input),
+            catalogMedia: (revision, force) => manager.catalogMedia(revision, force),
             pickImport: async kind => {
                 ensure(user.manage);
                 ensure(kind === 'folder' || kind === 'archive', 'INVALID_REQUEST');

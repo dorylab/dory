@@ -166,6 +166,8 @@ test('server connections follow source permissions, isolate view state and revok
             setNativeTrust: unexpected,
             probe: unexpected,
             catalog: unexpected,
+            catalogSnapshot: unexpected,
+            catalogScreenshot: unexpected,
             catalogMedia: unexpected,
             cancel: unexpected,
             asset: unexpected,
@@ -175,6 +177,31 @@ test('server connections follow source permissions, isolate view state and revok
         const member = { ...owner, scope: { ...owner.scope, userId: 'member' } };
         const list = (ctx: AppContext) => handleAppRequest(ctx, { action: 'list' }) as Promise<AppSnapshot>;
         await assert.rejects(handleAppRequest(owner, { action: 'install', appId }), /FORBIDDEN/);
+        const gallery = { appId, sha256: 'a'.repeat(64), index: 1, url: 'https://example.org/a.png' };
+        const catalogContext = {
+            ...owner,
+            host: {
+                ...host,
+                catalogSnapshot: async (mode: string) => {
+                    assert.equal(mode, 'cached');
+                    return null;
+                },
+                catalogMedia: async (revision?: number, force?: boolean) => {
+                    assert.equal(revision, 4);
+                    assert.equal(force, true);
+                    return [];
+                },
+                catalogScreenshot: async (input: typeof gallery) => {
+                    assert.deepEqual(input, gallery);
+                    return 'image';
+                },
+            },
+        };
+        const catalog = (body: unknown) => handleAppRequest(catalogContext, requests.catalog.parse(body));
+        assert.equal(await catalog({ action: 'catalogSnapshot', mode: 'cached' }), null);
+        assert.deepEqual(await catalog({ action: 'catalogMedia', revision: 4, force: true }), []);
+        assert.equal(await catalog({ action: 'catalogScreenshot', input: gallery }), 'image');
+        assert.equal(requests.catalog.safeParse({ action: 'catalogScreenshot', input: { ...gallery, index: -1 } }).success, false);
         const token = randomUUID();
         for (const actor of [owner, member]) {
             await assert.rejects(handleAppRequest(actor, { action: 'startImport', kind: 'folder' }), /FORBIDDEN/);

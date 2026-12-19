@@ -361,8 +361,12 @@ export async function handleAppRequest(ctx: AppContext, input: AppRequest): Prom
             return assign(ctx, input);
         case 'catalog':
             return host.catalog();
+        case 'catalogSnapshot':
+            return host.catalogSnapshot(input.mode);
+        case 'catalogScreenshot':
+            return host.catalogScreenshot(input.input);
         case 'catalogMedia':
-            return host.catalogMedia();
+            return host.catalogMedia(input.revision, input.force);
         case 'probe':
             requireAccess(admin);
             return host.probe(userId, input.token, input.success);

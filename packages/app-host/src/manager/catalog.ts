@@ -113,13 +113,20 @@ export async function readCatalog(fetchAsset: FetchAsset, trust: Trust, signal?:
 
 // Optional, independently signed display assets. Never include them in the install proof.
 export async function readCatalogMedia(fetchAsset: FetchAsset, trust: Trust, catalog: ReturnType<typeof decodeCatalog>, target?: Target): Promise<CatalogMedia[]> {
-    const catalogUrl = new URL(trust.url);
+    return decodeMedia(await readMediaProof(fetchAsset, trust.url), trust, catalog, target);
+}
+
+export async function readMediaProof(fetchAsset: FetchAsset, source: string) {
+    const catalogUrl = new URL(source);
     const channel = /\/catalog-(v[23])\.json$/.exec(catalogUrl.pathname)?.[1];
     const mediaFile = channel ? 'catalog-media-' + channel + '.json' : 'catalog-media.json';
     const url = new URL(mediaFile, catalogUrl).href;
-    const proof = await readProof(fetchAsset, url, MAX_MESSAGE);
+    return readProof(fetchAsset, url, MAX_MESSAGE);
+}
+
+export function decodeMedia(proof: CatalogProof, trust: Trust, catalog: ReturnType<typeof decodeCatalog>, target?: Target) {
     const media = catalogMediaSchema.parse(verifiedDocument(proof, trust));
-    if (media.revision !== catalog.revision) return [];
+    if (media.revision !== catalog.revision) throw new Error('VERIFICATION_FAILED');
     const entries = new Map(pickEntries(catalog.apps, target).map(entry => [entry.id, entry.sha256]));
     return media.apps.filter(item => entries.get(item.id) === item.sha256).map(item => ({ ...item, icon: item.icon ? iconDataUrl(Buffer.from(item.icon, 'base64')) : undefined }));
 }
