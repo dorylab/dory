@@ -27,6 +27,26 @@ export function decodeCatalog(proof: CatalogProof, trust: Trust) {
     return catalogSchema.parse(verifiedDocument(proof, trust));
 }
 
+// Only existing installations may use a proof from before the official key rotation.
+// Network responses, catalog caches and custom trust roots never take this path.
+const officialKey = `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEA35nAzb/nb5xpq/P/IUTkFRpZfZY3P7kQKooEOlhZGcE=
+-----END PUBLIC KEY-----`;
+const legacyKey = `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAI7bE40woXis7K7mjeRUhm0btv5pSuR9x2rR/NcIFmKs=
+-----END PUBLIC KEY-----`;
+
+export function decodeInstalledCatalog(proof: CatalogProof, trust: Trust) {
+    try {
+        return decodeCatalog(proof, trust);
+    } catch (error) {
+        if (trust.publicKey.trim() !== officialKey || trust.url !== 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v4.json') throw error;
+        const previous = decodeCatalog(proof, { ...trust, publicKey: legacyKey });
+        if (previous.revision > 5) throw error;
+        return previous;
+    }
+}
+
 export type Target = 'desktop' | 'server';
 export function compatible(entry: CatalogEntry, target: Target = 'desktop') {
     const supported =
@@ -118,7 +138,7 @@ export async function readCatalogMedia(fetchAsset: FetchAsset, trust: Trust, cat
 
 export async function readMediaProof(fetchAsset: FetchAsset, source: string) {
     const catalogUrl = new URL(source);
-    const channel = /\/catalog-(v[23])\.json$/.exec(catalogUrl.pathname)?.[1];
+    const channel = /\/catalog-(v[234])\.json$/.exec(catalogUrl.pathname)?.[1];
     const mediaFile = channel ? 'catalog-media-' + channel + '.json' : 'catalog-media.json';
     const url = new URL(mediaFile, catalogUrl).href;
     return readProof(fetchAsset, url, MAX_MESSAGE);
