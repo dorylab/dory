@@ -1,5 +1,7 @@
 'use client';
 
+import { useSqlSource } from '@/components/app-workspace/sql-source';
+import { useQuery } from '@tanstack/react-query';
 import * as React from 'react';
 import { ColumnDef, getCoreRowModel, useReactTable } from '@tanstack/react-table';
 import { Search } from 'lucide-react';
@@ -64,9 +66,9 @@ type DatabaseTablesProps = {
 };
 
 export default function DatabaseTables({ catalog, database }: DatabaseTablesProps) {
+    const source = useSqlSource();
     const [searchValue, setSearchValue] = React.useState('');
-    const [rows, setRows] = React.useState<DatabaseTableRow[]>([]);
-    const [loading, setLoading] = React.useState(false);
+
     const currentConnection = useAtomValue(currentConnectionAtom);
     const t = useTranslations('Catalog');
     const locale = useLocale();
@@ -77,7 +79,7 @@ export default function DatabaseTables({ catalog, database }: DatabaseTablesProp
         database?: string | string[];
     }>();
     const organizationId = resolveParam(params?.organization);
-    const connectionId = resolveParam(params?.connectionId) ?? currentConnection?.connection?.id;
+    const connectionId = source?.connectionId ?? resolveParam(params?.connectionId) ?? currentConnection?.connection?.id;
     const catalogParam = resolveParam(params?.catalog);
     const databaseParam = database ?? resolveParam(params?.database);
     const catalogName = React.useMemo(() => {
@@ -107,12 +109,18 @@ export default function DatabaseTables({ catalog, database }: DatabaseTablesProp
         };
     }, [catalogName, connectionId, databaseName, organizationId]);
 
-    const loadTables = React.useCallback(async () => {
-        if (!connectionId || !databaseName) return;
-        setLoading(true);
-        try {
-            const res = await executeActionClient<{ tables: DatabaseTableApiRow[] }>('schema.listTables', { connectionId, database: databaseName }, { currentConnectionId: connectionId });
-            const nextRows = (res.tables ?? []).map(item => ({
+    const { data: rows = [], isLoading: loading } = useQuery({
+        queryKey: ['catalog-db-group', connectionId, databaseName, 'table-summary', source?.sessionId],
+        enabled: !!connectionId && !!databaseName,
+        queryFn: async ({ signal }): Promise<DatabaseTableRow[]> => {
+            const res: { tables: DatabaseTableApiRow[] } = source
+                ? { tables: await source.tables(databaseName, signal) }
+                : await executeActionClient<{ tables: DatabaseTableApiRow[] }>(
+                      'schema.listTables',
+                      { connectionId, database: databaseName },
+                      { currentConnectionId: connectionId, signal },
+                  );
+            return (res.tables ?? []).map(item => ({
                 name: item.value || item.name,
                 label: item.label ?? item.name,
                 engine: item.engine ?? null,
@@ -122,18 +130,8 @@ export default function DatabaseTables({ catalog, database }: DatabaseTablesProp
                 comment: item.comment ?? null,
                 recentQueries: null,
             }));
-            setRows(nextRows);
-        } catch (error) {
-            console.error('Failed to fetch database tables:', error);
-            setRows([]);
-        } finally {
-            setLoading(false);
-        }
-    }, [connectionId, databaseName]);
-
-    React.useEffect(() => {
-        loadTables();
-    }, [loadTables]);
+        },
+    });
 
     React.useEffect(() => {
         setSearchValue('');
@@ -152,6 +150,7 @@ export default function DatabaseTables({ catalog, database }: DatabaseTablesProp
                                   organization: tableHrefBase.organization,
                                   connectionId: tableHrefBase.connectionId,
                                   catalog: tableHrefBase.catalog,
+                                  previewPath: source?.previewPath,
                               },
                               {
                                   database: tableHrefBase.database,
@@ -218,7 +217,7 @@ export default function DatabaseTables({ catalog, database }: DatabaseTablesProp
                 cell: ({ row }) => formatTimestampWithLocale(row.original.lastModified ?? null, locale),
             },
         ];
-    }, [locale, t, tableHrefBase]);
+    }, [locale, t, tableHrefBase, source?.previewPath]);
 
     const filteredRows = React.useMemo(() => {
         const keyword = searchValue.trim().toLowerCase();

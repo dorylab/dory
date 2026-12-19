@@ -1,9 +1,12 @@
 'use client';
 
+import { useDriverQueries } from './components/saved-queries/use-driver-queries';
+import { QuerySummary } from './components/saved-queries/query-sidebar';
+import { useSqlSource, useDatabaseAtom } from '@/components/app-workspace/sql-source';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { Group, Panel, Separator as PanelSeparator, type Layout } from 'react-resizable-panels';
-import { Sparkles } from 'lucide-react';
+import { Sparkles, Trash2 } from 'lucide-react';
 
 import { cn } from '@dory/web-utils';
 import type { SQLTab } from '@dory/shared/types/tabs';
@@ -93,6 +96,9 @@ export default function SQLConsoleClient({
     initialResultTarget?: SqlWorkspaceInitialResultTarget | null;
     workspaceScope?: SqlWorkspaceScope;
 }) {
+    const plugin = useSqlSource();
+    const setDatabase = useSetAtom(useDatabaseAtom());
+    const started = useRef(false);
     const resolvedWorkspaceScope = useMemo(() => normalizeSqlWorkspaceScope(requestedWorkspaceScope ?? humanSqlWorkspaceScope), [requestedWorkspaceScope]);
     const {
         normalizedLayout,
@@ -195,7 +201,7 @@ export default function SQLConsoleClient({
                 content: sqlText,
                 status: 'idle',
                 userId: '',
-                connectionId: currentConnection?.connection?.id ?? '',
+                connectionId: plugin?.connectionId ?? currentConnection?.connection?.id ?? '',
                 createdAt: new Date().toISOString(),
             };
 
@@ -204,7 +210,7 @@ export default function SQLConsoleClient({
                 databaseOverride: payload.database ?? null,
             });
         },
-        [addTab, currentConnection?.connection?.id, currentConnection?.connection?.type, runQueryWithRef, t],
+        [addTab, plugin, currentConnection?.connection?.id, currentConnection?.connection?.type, runQueryWithRef, t],
     );
 
     const handleRenameTable = useCallback(
@@ -247,11 +253,20 @@ export default function SQLConsoleClient({
     );
 
     useEffect(() => {
-        const connectionId = currentConnection?.connection?.id;
+        const connectionId = plugin?.connectionId ?? currentConnection?.connection?.id;
         if (!connectionId || isLoading || !areTabsHydrated) return;
 
         const handoff = consumeSqlConsoleTableHandoff(connectionId);
-        if (!handoff) return;
+        const first = !started.current;
+        started.current = true;
+        if (!handoff) {
+            if (plugin && first) {
+                const query = tabs.find(tab => tab.tabType === 'sql');
+                if (!query) void addTab({ activate: true });
+                else if (activeTab?.tabType === 'table' && plugin.slug) setActiveTabId(query.tabId);
+            }
+            return;
+        }
         if (handoff.kind === 'generated-query') {
             void addTab({ activate: true, content: handoff.sql });
             return;
@@ -261,7 +276,7 @@ export default function SQLConsoleClient({
             return;
         }
         void handleQueryTable(handoff.target);
-    }, [addTab, areTabsHydrated, currentConnection?.connection?.id, handleOpenQueryConsole, handleQueryTable, isLoading]);
+    }, [addTab, plugin, tabs, activeTab?.tabType, setActiveTabId, areTabsHydrated, currentConnection?.connection?.id, handleOpenQueryConsole, handleQueryTable, isLoading]);
 
     useEffect(() => {
         if (chatWidth !== normalizedChatWidth) {
@@ -346,6 +361,7 @@ export default function SQLConsoleClient({
     const restoreQueryHistoryResult = useCallback(
         async (item: SavedQueryItem, tabId: string | null) => {
             if (!tabId) return;
+            if (plugin && typeof item.context?.database === 'string' && item.context.database) setDatabase(item.context.database);
             const sessionId = getQueryHistoryRestorableSessionId(item);
             if (!sessionId) {
                 setSessionIdMap(prev => {
@@ -373,7 +389,7 @@ export default function SQLConsoleClient({
             }
             notifySqlConsoleResultDataUpdated();
         },
-        [setSessionIdMap, workspaceScope],
+        [setSessionIdMap, workspaceScope, plugin, setDatabase],
     );
 
     const handleSavedQuerySelect = useCallback(
@@ -445,14 +461,14 @@ export default function SQLConsoleClient({
                                     onOpenTableTab={handleOpenTableTab}
                                     onOpenQueryConsole={handleOpenQueryConsole}
                                     onQueryTable={handleQueryTable}
-                                    onRenameTable={handleRenameTable}
-                                    onImportTable={openTableImport}
+                                    onRenameTable={plugin ? undefined : handleRenameTable}
+                                    onImportTable={plugin ? undefined : openTableImport}
                                     selectedTable={activeTab?.tabType === 'table' ? activeTab.tableName : undefined}
                                     selectedDatabase={activeTab?.tabType === 'table' ? activeTab.databaseName : undefined}
                                 />
                             </TabsContent>
                             <TabsContent value="saved" className="min-h-0 w-full min-w-0 max-w-full flex-1 overflow-hidden">
-                                <SavedQueriesSidebar onSelect={handleSavedQuerySelect} />
+                                {plugin ? <DriverLibrary source={plugin} onSelect={handleSavedQuerySelect} /> : <SavedQueriesSidebar onSelect={handleSavedQuerySelect} />}
                             </TabsContent>
                         </Tabs>
                     </div>
@@ -585,5 +601,36 @@ export default function SQLConsoleClient({
             </AlertDialog>
             <TableImportDialogHost maxFileBytes={maxFileBytes} />
         </main>
+    );
+}
+
+function DriverLibrary({ source, onSelect }: { source: NonNullable<ReturnType<typeof useSqlSource>>; onSelect: (query: SavedQueryItem) => void }) {
+    const library = useDriverQueries();
+    const history = useAtomValue(source.history);
+    const t = useTranslations('SqlConsole');
+    return (
+        <>
+            {library.error && <p role="alert">{library.error.message}</p>}
+            <SavedQueriesSidebar
+                connectionId={source.connectionId}
+                localOnly
+                includeKnowledge={false}
+                history={history}
+                onSelect={onSelect}
+                additionalQueries={search => {
+                    const filtered = library.items.filter(item => (item.title + ' ' + item.sqlText).toLowerCase().includes(search.toLowerCase()));
+                    return filtered.length
+                        ? filtered.map(item => (
+                              <div key={item.id} className="flex items-center gap-1 p-1">
+                                  <QuerySummary title={item.title} sql={item.sqlText} onSelect={() => onSelect({ ...item, context: { database: item.database } })} />
+                                  <Button size="icon-xs" variant="ghost" aria-label={t('SavedQueries.Delete')} disabled={!library.ready} onClick={() => library.remove(item.id)}>
+                                      <Trash2 />
+                                  </Button>
+                              </div>
+                          ))
+                        : null;
+                }}
+            />
+        </>
     );
 }

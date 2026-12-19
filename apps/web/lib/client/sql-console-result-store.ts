@@ -1,5 +1,7 @@
 'use client';
 
+import { atom, useAtomValue } from 'jotai';
+import { useSqlSource } from '@/components/app-workspace/sql-source';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { executeActionClient, type ExecuteActionClientOptions } from '@/lib/actions/client';
@@ -105,9 +107,13 @@ function actionOptions(signal?: AbortSignal): ExecuteActionClientOptions | undef
     return signal ? { signal } : undefined;
 }
 
+const emptyResults = atom<Record<string, SqlConsoleResultSnapshot>>({});
 export function useSqlConsoleResultStore() {
+    const source = useSqlSource();
+    const inlineResults = useAtomValue(source?.results ?? emptyResults);
     const [dataVersion, setDataVersion] = useState(0);
-    const [snapshotsBySession, setSnapshotsBySession] = useState<Record<string, SqlConsoleResultSnapshot>>({});
+    const [serverSnapshots, setSnapshotsBySession] = useState<Record<string, SqlConsoleResultSnapshot>>({});
+    const snapshotsBySession = source ? inlineResults : serverSnapshots;
 
     useEffect(() => {
         const bump = (event: Event) => {
@@ -150,7 +156,7 @@ export function useSqlConsoleResultStore() {
     const getSession = useCallback(
         async (sessionId: string) => {
             const fallback = snapshotsBySession[sessionId]?.session ?? null;
-            if (fallback) return fallback;
+            if (fallback || source || sessionId.startsWith('plugin:')) return fallback;
 
             const session = await executeActionClient<QuerySessionActionOutput>('query.session.get', { sessionId });
             if (!session) return null;
@@ -160,13 +166,13 @@ export function useSqlConsoleResultStore() {
                 finishedAt: asDate(session.finishedAt),
             };
         },
-        [snapshotsBySession],
+        [snapshotsBySession, source],
     );
 
     const listResultSetsMeta = useCallback(
         async (sessionId: string): Promise<ResultSetMeta[]> => {
             const fallback = snapshotsBySession[sessionId]?.resultSets ?? [];
-            if (fallback.length > 0) return fallback;
+            if (fallback.length > 0 || source || sessionId.startsWith('plugin:')) return fallback;
 
             const output = await executeActionClient<QueryResultSetsListOutput>('query.resultSets.list', { sessionId });
             return output.resultSets.map(meta => ({
@@ -179,7 +185,7 @@ export function useSqlConsoleResultStore() {
                 dataAvailability: meta.dataAvailability,
             }));
         },
-        [snapshotsBySession],
+        [snapshotsBySession, source],
     );
 
     const listResultSetIndices = useCallback(
@@ -191,6 +197,7 @@ export function useSqlConsoleResultStore() {
     );
 
     const updateResultSetViewState = useCallback(async (sessionId: string, setIndex: number, viewState: ResultSetViewState | null) => {
+        if (sessionId.startsWith('plugin:')) return;
         await executeActionClient('query.resultSet.viewState.update', { sessionId, setIndex, viewState });
     }, []);
 

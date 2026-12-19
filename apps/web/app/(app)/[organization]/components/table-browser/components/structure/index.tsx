@@ -1,5 +1,6 @@
 'use client';
 
+import { useSqlSource } from '@/components/app-workspace/sql-source';
 import { useMemo } from 'react';
 import { useAtomValue } from 'jotai';
 import { ColumnsSection } from './columns-section';
@@ -16,14 +17,15 @@ type TableStructureProps = {
 
 export default function TableStructure({ databaseName, tableName }: TableStructureProps) {
     const currentConnection = useAtomValue(currentConnectionAtom);
-    const connectionId = currentConnection?.connection?.id as string | undefined;
+    const source = useSqlSource();
+    const connectionId = source?.connectionId ?? currentConnection?.connection?.id;
 
     const columnsQuery = useTableStructureColumnsQuery({
         databaseName,
         tableName,
         connectionId,
     });
-    const baseColumns = columnsQuery.data?.columns ?? [];
+    const baseColumns = useMemo(() => columnsQuery.data?.columns ?? [], [columnsQuery.data]);
     const columnInsightsQuery = useTableColumnInsightsQuery({
         databaseName,
         tableName,
@@ -64,9 +66,9 @@ export default function TableStructure({ databaseName, tableName }: TableStructu
         <ScrollArea className="h-full pr-3">
             <div className="space-y-6 pb-6">
                 <ColumnsSection tableName={tableName} loading={loadingColumns} columns={columns} />
-                <PropertiesSection properties={tableProperties} loading={loadingTableProperties} />
+                {!source && <PropertiesSection properties={tableProperties} loading={loadingTableProperties} />}
                 {/* <ConstraintsSection constraints={constraints} /> */}
-                <DdlSection ddl={ddl} loading={loadingDdl} connectionType={currentConnection?.connection?.type} />
+                {!source && <DdlSection ddl={ddl} loading={loadingDdl} connectionType={currentConnection?.connection?.type} />}
             </div>
         </ScrollArea>
     );

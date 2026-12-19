@@ -1,3 +1,4 @@
+import { useSqlSource } from '@/components/app-workspace/sql-source';
 import { useQuery } from '@tanstack/react-query';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { useEffect, useRef } from 'react';
@@ -10,16 +11,18 @@ import { currentConnectionAtom, schemaMetadataRefreshAtom, tablesAtom } from '@/
 const emptyTables: SidebarTableEntry[] = [];
 
 export function useTables(database: string, scopedConnectionId?: string) {
+    const source = useSqlSource();
     const setTablesState = useSetAtom(tablesAtom);
     const connection = useAtomValue(currentConnectionAtom);
     const organizationId = useOrganizationId();
     const metadataRefresh = useAtomValue(schemaMetadataRefreshAtom);
     const lastRefresh = useRef(metadataRefresh.version);
-    const connectionId = scopedConnectionId ?? connection?.connection?.id ?? null;
+    const connectionId = scopedConnectionId ?? source?.connectionId ?? connection?.connection?.id ?? null;
     const query = useQuery({
-        queryKey: ['schema', 'tables', organizationId, connectionId, database],
+        queryKey: ['schema', 'tables', organizationId, connectionId, database, ...(source ? [source.sessionId] : [])],
         enabled: Boolean(connectionId && database),
         queryFn: async ({ signal }) => {
+            if (source) return source.tables(database, signal);
             const input = { connectionId, database };
             const options = { organizationId, currentConnectionId: connectionId, signal };
             const [tables, views] = await Promise.all([
@@ -36,6 +39,7 @@ export function useTables(database: string, scopedConnectionId?: string) {
     });
     const loading = Boolean(connectionId && database && query.isPending);
 
+    const { refetch } = query;
     useEffect(() => {
         if (!scopedConnectionId) setTablesState({ connectionId, database: database || null, items: query.data ?? [], loading });
     }, [connectionId, database, loading, query.data, scopedConnectionId, setTablesState]);
@@ -43,8 +47,8 @@ export function useTables(database: string, scopedConnectionId?: string) {
     useEffect(() => {
         if (!connectionId || !database || metadataRefresh.connectionId !== connectionId || lastRefresh.current === metadataRefresh.version) return;
         lastRefresh.current = metadataRefresh.version;
-        if (!metadataRefresh.database || metadataRefresh.database === database) void query.refetch();
-    }, [connectionId, database, metadataRefresh, query.refetch]);
+        if (!metadataRefresh.database || metadataRefresh.database === database) void refetch();
+    }, [connectionId, database, metadataRefresh, refetch]);
 
-    return { tables: query.data ?? emptyTables, loading, refresh: query.refetch };
+    return { tables: query.data ?? emptyTables, loading, refresh: refetch };
 }

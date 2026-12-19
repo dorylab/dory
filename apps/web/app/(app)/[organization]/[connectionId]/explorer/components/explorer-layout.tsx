@@ -1,5 +1,6 @@
 'use client';
 
+import { useDatabaseAtom, useSqlSource } from '@/components/app-workspace/sql-source';
 import { useCallback, useEffect, useMemo, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
@@ -12,7 +13,7 @@ import { executeActionClient } from '@/lib/actions/client';
 import { writeSqlConsoleTableHandoff } from '@/lib/client/sql-console-handoff';
 import { buildExplorerDatabasePath, buildExplorerListPath, buildExplorerObjectPath, buildExplorerSchemaPath } from '@/lib/explorer/build-path';
 import { resolveExplorerRoute } from '@/lib/explorer/routing';
-import { activeDatabaseAtom, currentConnectionAtom, schemaMetadataRefreshAtom } from '@/shared/stores/app.store';
+import { currentConnectionAtom, schemaMetadataRefreshAtom } from '@/shared/stores/app.store';
 import { ExplorerSidebar } from '@/components/explorer/components/sidebar/explorer-sidebar';
 import { useDataExplorerLayout } from '../hooks/use-layout';
 
@@ -42,7 +43,8 @@ function resolveParam(value?: string | string[]) {
 export function ExplorerLayout({ defaultLayout = [25, 85], maxFileBytes, children }: ExplorerLayoutProps) {
     const { normalizedLayout, onLayout } = useDataExplorerLayout(defaultLayout);
     const horizontalLayout = useMemo(() => normalizeHorizontalLayout(normalizedLayout), [normalizedLayout]);
-    const [activeDatabase, setActiveDatabase] = useAtom(activeDatabaseAtom);
+    const [activeDatabase, setActiveDatabase] = useAtom(useDatabaseAtom());
+    const source = useSqlSource();
     const currentConnection = useAtomValue(currentConnectionAtom);
     const router = useRouter();
     const queryClient = useQueryClient();
@@ -54,17 +56,18 @@ export function ExplorerLayout({ defaultLayout = [25, 85], maxFileBytes, childre
         slug?: string[];
     }>();
     const organization = resolveParam(params?.organization);
-    const connectionId = resolveParam(params?.connectionId);
+    const connectionId = source?.connectionId ?? resolveParam(params?.connectionId);
+    const previewPath = source?.previewPath;
     const currentConnectionRecord = currentConnection?.connection;
     const currentRouteConnection = currentConnectionRecord && currentConnectionRecord.id === connectionId ? currentConnectionRecord : null;
     const driver = currentRouteConnection?.type;
     const route = useMemo(
         () =>
             resolveExplorerRoute({
-                driver,
-                slug: params?.slug,
+                driver: source ? undefined : driver,
+                slug: source ? source.slug : params?.slug,
             }),
-        [driver, params?.slug],
+        [driver, params?.slug, source],
     );
     const catalog = route.catalog;
     const selectedDatabase = route.resource?.database;
@@ -96,18 +99,18 @@ export function ExplorerLayout({ defaultLayout = [25, 85], maxFileBytes, childre
         (dbName: string) => {
             if (!organization || !connectionId || !dbName) return;
 
-            router.push(buildExplorerDatabasePath({ organization, connectionId, catalog }, dbName));
+            router.push(buildExplorerDatabasePath({ organization, connectionId, catalog, previewPath }, dbName));
         },
-        [catalog, connectionId, router, organization],
+        [catalog, previewPath, connectionId, router, organization],
     );
 
     const handleSelectSchema = useCallback(
         (target: { database: string; schema: string }) => {
             if (!organization || !connectionId) return;
 
-            router.push(buildExplorerSchemaPath({ organization, connectionId, catalog }, target.database, target.schema));
+            router.push(buildExplorerSchemaPath({ organization, connectionId, catalog, previewPath }, target.database, target.schema));
         },
-        [catalog, connectionId, router, organization],
+        [catalog, previewPath, connectionId, router, organization],
     );
 
     const handleSelectList = useCallback(
@@ -116,7 +119,7 @@ export function ExplorerLayout({ defaultLayout = [25, 85], maxFileBytes, childre
 
             router.push(
                 buildExplorerListPath(
-                    { organization, connectionId, catalog },
+                    { organization, connectionId, catalog, previewPath },
                     {
                         database: target.database,
                         schema: target.schema,
@@ -125,7 +128,7 @@ export function ExplorerLayout({ defaultLayout = [25, 85], maxFileBytes, childre
                 ),
             );
         },
-        [catalog, connectionId, router, organization],
+        [catalog, previewPath, connectionId, router, organization],
     );
 
     const handleSelectObject = useCallback(
@@ -134,7 +137,7 @@ export function ExplorerLayout({ defaultLayout = [25, 85], maxFileBytes, childre
 
             router.push(
                 buildExplorerObjectPath(
-                    { organization, connectionId, catalog },
+                    { organization, connectionId, catalog, previewPath },
                     {
                         database: target.database,
                         schema: target.schema,
@@ -144,7 +147,7 @@ export function ExplorerLayout({ defaultLayout = [25, 85], maxFileBytes, childre
                 ),
             );
         },
-        [catalog, connectionId, router, organization],
+        [catalog, previewPath, connectionId, router, organization],
     );
 
     const refreshExplorerMetadata = useCallback(
@@ -168,16 +171,16 @@ export function ExplorerLayout({ defaultLayout = [25, 85], maxFileBytes, childre
     const handleNewQuery = useCallback(() => {
         if (!organization || !connectionId) return;
         writeSqlConsoleTableHandoff({ connectionId, kind: 'new-query' });
-        router.push(`/${encodeURIComponent(organization)}/${encodeURIComponent(connectionId)}/sql-console`);
-    }, [connectionId, organization, router]);
+        router.push(source?.consoleUrl?.(organization, activeDatabase || undefined) ?? `/${encodeURIComponent(organization)}/${encodeURIComponent(connectionId)}/sql-console`);
+    }, [connectionId, organization, router, source, activeDatabase]);
 
     const handleQuickQuery = useCallback(
         (target: TableContextTarget) => {
             if (!organization || !connectionId) return;
             writeSqlConsoleTableHandoff({ connectionId, kind: 'quick-query', target });
-            router.push(`/${encodeURIComponent(organization)}/${encodeURIComponent(connectionId)}/sql-console`);
+            router.push(source?.consoleUrl?.(organization, activeDatabase || undefined) ?? `/${encodeURIComponent(organization)}/${encodeURIComponent(connectionId)}/sql-console`);
         },
-        [connectionId, organization, router],
+        [connectionId, organization, router, source, activeDatabase],
     );
 
     const handleRenameTable = useCallback(
@@ -206,7 +209,7 @@ export function ExplorerLayout({ defaultLayout = [25, 85], maxFileBytes, childre
 
             router.replace(
                 buildExplorerObjectPath(
-                    { organization, connectionId, catalog },
+                    { organization, connectionId, catalog, previewPath },
                     {
                         database: target.database,
                         schema: target.schema ?? undefined,
@@ -216,7 +219,7 @@ export function ExplorerLayout({ defaultLayout = [25, 85], maxFileBytes, childre
                 ),
             );
         },
-        [catalog, connectionId, organization, refreshExplorerMetadata, route.resource, router],
+        [catalog, previewPath, connectionId, organization, refreshExplorerMetadata, route.resource, router],
     );
 
     return (
@@ -231,10 +234,10 @@ export function ExplorerLayout({ defaultLayout = [25, 85], maxFileBytes, childre
                             onSelectList={handleSelectList}
                             onSelectObject={handleSelectObject}
                             onOpenObject={handleSelectObject}
-                            onNewQuery={handleNewQuery}
-                            onQuickQuery={handleQuickQuery}
-                            onRenameTable={handleRenameTable}
-                            onImportTable={openTableImport}
+                            onNewQuery={source && !source.consoleUrl ? undefined : handleNewQuery}
+                            onQuickQuery={source && !source.consoleUrl ? undefined : handleQuickQuery}
+                            onRenameTable={source ? undefined : handleRenameTable}
+                            onImportTable={source ? undefined : openTableImport}
                             selectedDatabase={selectedDatabase}
                             selectedSchema={selectedSchema}
                             selectedList={selectedList}

@@ -1,5 +1,6 @@
 'use client';
 
+import { useSqlSource } from '@/components/app-workspace/sql-source';
 import { useEffect } from 'react';
 import { useAtomValue } from 'jotai';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -11,6 +12,7 @@ import { sessionIdByTabAtom } from '../sql-console.store';
 import type { SqlWorkspaceScope } from '../workspace-scope';
 
 export function useSqlNamingRefresh(tabs: SQLTab[], runningTabs: Record<string, string>, scope: SqlWorkspaceScope, applyTabNames: (tabs: SQLTab[]) => void) {
+    const source = useSqlSource();
     const sessionsByTab = useAtomValue(sessionIdByTabAtom);
     const queryClient = useQueryClient();
     const connectionId = scope.connectionId ?? tabs[0]?.connectionId;
@@ -19,7 +21,7 @@ export function useSqlNamingRefresh(tabs: SQLTab[], runningTabs: Record<string, 
     const hasRunning = tabs.some(tab => runningTabs[tab.tabId] === 'running');
     const names = useQuery({
         queryKey: ['sql-auto-names', connectionId, workId, sessionIds, hasRunning],
-        enabled: Boolean(connectionId) && (sessionIds.length > 0 || tabs.some(tab => tab.namingSource === 'pending')),
+        enabled: !source && Boolean(connectionId) && (sessionIds.length > 0 || tabs.some(tab => tab.namingSource === 'pending')),
         queryFn: async ({ signal }) => {
             const [serverTabs, sessions] = await Promise.all([
                 executeActionClient<SQLTab[]>('tab.list', { connectionId, workId }, { currentConnectionId: connectionId, signal }),

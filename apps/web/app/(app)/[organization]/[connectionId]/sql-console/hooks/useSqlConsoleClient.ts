@@ -1,10 +1,11 @@
 'use client';
 
+import { useDatabaseAtom } from '@/components/app-workspace/sql-source';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSqlNamingRefresh } from './useSqlNamingRefresh';
 import { useAtom } from 'jotai';
 import { authClient } from '@/lib/auth-client';
-import { activeDatabaseAtom } from '@/shared/stores/app.store';
+
 import { useSQLTabs } from '../components/tabs/hooks/use-tab-hooks';
 import { useDataPreviewManager } from '../../../components/table-browser/components/data-preview/use-data-preview';
 import { useSqlLayout } from './useSqlLayout';
@@ -46,7 +47,7 @@ export function useSqlConsoleClient(
         applyTabNames,
     } = useSQLTabs(normalizedWorkspaceScope);
     const activeTab = useMemo(() => tabs.find(t => t.tabId === activeTabId), [tabs, activeTabId]);
-    const [globalDatabase, setGlobalDatabase] = useAtom(activeDatabaseAtom);
+    const [globalDatabase, setGlobalDatabase] = useAtom(useDatabaseAtom());
     const [selectedDatabases, setSelectedDatabases] = useState<Record<string, string>>({});
     const tabSource = reportSources?.byTab.get(activeTabId) ?? reportSources?.fallback;
     const activeDatabase = reportSources

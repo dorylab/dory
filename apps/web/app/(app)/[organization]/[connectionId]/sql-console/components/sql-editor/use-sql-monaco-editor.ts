@@ -9,7 +9,7 @@ import { useColumns } from '@/hooks/use-columns';
 import { useDatabases } from '@/hooks/use-databases';
 import { useSchemas } from '@/hooks/use-schemas';
 import { useTables } from '@/hooks/use-tables';
-import { activeDatabaseAtom } from '@/shared/stores/app.store';
+import { useDatabaseAtom } from '@/components/app-workspace/sql-source';
 import { buildSqlEditorOptions, SqlEditorSettings } from '@/shared/stores/sql-editor-settings.store';
 import { useAtomValue, useSetAtom } from 'jotai';
 import type { UITabPayload } from '@dory/shared/types/tabs';
@@ -478,7 +478,7 @@ export function useSqlMonacoEditor({
     const editorThemeRef = useRef(editorTheme);
     const editorSettingsRef = useRef(editorSettings);
 
-    const globalDatabase = useAtomValue(activeDatabaseAtom);
+    const globalDatabase = useAtomValue(useDatabaseAtom());
     // Snapshot sources are supplied by a granted driver session. Never fall back
     // to the active server connection when requesting metadata for this editor.
     const snapshotRef = useRef(snapshotColumns);

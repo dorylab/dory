@@ -1,5 +1,6 @@
 'use client';
 
+import { useSqlSource } from '@/components/app-workspace/sql-source';
 import { Activity, useEffect, useMemo, useState } from 'react';
 import { useAtomValue } from 'jotai';
 import { useTranslations } from 'next-intl';
@@ -73,7 +74,8 @@ type FallbackDatabaseViewProps = {
 export function FallbackDatabaseView({ baseParams, catalog, resource }: FallbackDatabaseViewProps) {
     const currentConnection = useAtomValue(currentConnectionAtom);
     const t = useTranslations('Catalog');
-    const availableTabs = useMemo(() => getAvailableTabs(currentConnection?.connection?.type), [currentConnection?.connection?.type]);
+    const source = useSqlSource();
+    const availableTabs = useMemo<SubTab[]>(() => (source ? ['tables'] : getAvailableTabs(currentConnection?.connection?.type)), [source, currentConnection?.connection?.type]);
     const [urlTab, setUrlTab] = useQueryState('tab', parseAsString);
     const [currentTab, setCurrentTab] = useState<SubTab>(() =>
         urlTab && availableTabs.includes(urlTab as SubTab) ? (urlTab as SubTab) : resolveInitialTab(resource, availableTabs),

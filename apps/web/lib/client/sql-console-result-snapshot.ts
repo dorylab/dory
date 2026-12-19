@@ -103,7 +103,14 @@ export function normalizeSqlConsoleResultSnapshot(payload: SqlConsoleResultUpdat
         const resultSetSessionId = asString(resultSet?.sessionId) ?? sessionId;
         const setIndex = asNumber(resultSet?.setIndex);
         const status = asResultStatus(resultSet?.status);
-        if (!resultSet || (status !== 'error' && !resultSetId) || resultSetSessionId !== sessionId || setIndex === null || setIndex < 0 || !Number.isInteger(setIndex)) {
+        if (
+            !resultSet ||
+            (status !== 'error' && !resultSetId && !(sessionId.startsWith('plugin:') && resultSet.dataAvailability === 'inline')) ||
+            resultSetSessionId !== sessionId ||
+            setIndex === null ||
+            setIndex < 0 ||
+            !Number.isInteger(setIndex)
+        ) {
             return [];
         }
 

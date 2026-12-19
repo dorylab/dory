@@ -3,7 +3,7 @@ import { loadBundle, runBackend, backendHealth } from '../backend.js';
 import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { appId, grantedDriverFeatures, isRemoteConsolePage, type AppProbe, type AppSession, type Manifest } from '@getdory/app-protocol';
+import { appId, grantedDriverFeatures, hasNativeExplorerEntry, isRemoteConsolePage, type AppProbe, type AppSession, type Manifest } from '@getdory/app-protocol';
 import { resolveAsset } from '../assets.js';
 import type { AppHost, Scope } from '../client.js';
 import { AppManager } from '../manager/index.js';
@@ -71,6 +71,7 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
             check();
             await drivers.health(root, manifest);
             check();
+            if (hasNativeExplorerEntry(manifest)) return;
             // Only the initiating administrator may acknowledge this one-time probe.
             // Never make the candidate available through manager.get before success.
             const probe: AppProbe = { token: randomUUID(), appId: manifest.id, version: manifest.version, paths: pages(manifest), apiVersion: manifest.apiVersion };
@@ -187,7 +188,7 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
             }
             try {
                 const { root, manifest } = manager.get(id);
-                if (manifest.version !== version) return null;
+                if (manifest.version !== version || hasNativeExplorerEntry(manifest)) return null;
                 const asset = await resolveAsset(join(root, manifest.ui.root), path);
                 if (!asset || (asset.type === 'text/html' && !pages(manifest).includes(route))) return null;
                 return { ...asset, staged: false };

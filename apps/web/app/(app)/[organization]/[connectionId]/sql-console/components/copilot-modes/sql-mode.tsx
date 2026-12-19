@@ -1,5 +1,7 @@
 'use client';
 
+import { useDriverQueries } from '../saved-queries/use-driver-queries';
+import { useDatabaseAtom, useSqlSource } from '@/components/app-workspace/sql-source';
 import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAtom, useAtomValue } from 'jotai';
@@ -21,7 +23,7 @@ import { AuthLinkSheet } from '@/components/auth/auth-link-sheet';
 import { requiresAccountForSavedQueries } from '@/lib/auth/local-user';
 import { useTranslations } from 'next-intl';
 import { normalizeSqlEditorSettings, SQL_EDITOR_QUERY_LIMIT_NO_LIMIT_VALUE, sqlEditorSettingsAtom } from '@/shared/stores/sql-editor-settings.store';
-import { activeDatabaseAtom, activeSchemaAtom, currentConnectionAtom } from '@/shared/stores/app.store';
+import { activeSchemaAtom, currentConnectionAtom } from '@/shared/stores/app.store';
 import type { SavedQueryItem } from '../saved-queries/saved-queries-sidebar';
 import { useRouteConnectionId } from '../../hooks/useRouteConnectionId';
 import { useTables } from '@/hooks/use-tables';
@@ -47,13 +49,15 @@ export function SqlMode({
     onOpenCopilot,
     source,
 }: SqlModeProps) {
+    const plugin = useSqlSource();
+    const library = useDriverQueries();
     const permissions = useOrganizationPermissions();
     const canRunSql = Boolean(permissions?.sql.read || permissions?.sql.write);
     const t = useTranslations('SqlConsole');
     const pathname = usePathname();
     const searchParams = useSearchParams();
     const { data: session } = authClient.useSession();
-    const globalDatabase = useAtomValue(activeDatabaseAtom);
+    const globalDatabase = useAtomValue(useDatabaseAtom());
     const activeDatabase = source?.database ?? globalDatabase;
     const { tables } = useTables(activeDatabase, source?.connectionId);
     const selectionByTab = useAtomValue(editorSelectionByTabAtom);
@@ -69,11 +73,11 @@ export function SqlMode({
     const selection = activeTab?.tabId ? selectionByTab[activeTab.tabId] : null;
     const hasSelection = !!selection && selection.end > selection.start;
     const isRunning = runningTabs[activeTab?.tabId ?? ''] === 'running';
-    const canSave = activeTab?.tabType === 'sql';
+    const canSave = activeTab?.tabType === 'sql' && (!plugin || library.ready);
     const defaultSaveTitle = useMemo(() => activeTab?.tabName ?? t('Tabs.NewQuery'), [activeTab?.tabName, t]);
     const currentConnection = useAtomValue(currentConnectionAtom);
     const routeConnectionId = useRouteConnectionId();
-    const connectionId = source?.connectionId ?? routeConnectionId ?? currentConnection?.connection?.id ?? null;
+    const connectionId = source?.connectionId ?? plugin?.connectionId ?? routeConnectionId ?? currentConnection?.connection?.id ?? null;
     const currentRouteConnection = source ? source.connection?.connection : currentConnection?.connection?.id === connectionId ? currentConnection.connection : null;
     const limitDialect: SelectLimitDialect = currentRouteConnection?.type === 'sqlserver' ? 'sqlserver' : currentRouteConnection?.type === 'oracle' ? 'oracle' : 'default';
     const editorResultLayoutScopeKey = useMemo(
@@ -110,7 +114,7 @@ export function SqlMode({
     const runLabel = hasSelection ? t('Toolbar.RunSelected') : t('Toolbar.Run');
     const queryLimitLabel = queryLimit === null ? 'No limit' : String(queryLimit);
     const runLabelWithLimit = hasSqlLimit ? `${runLabel} ( Limit: SQL )` : `${runLabel} ( Limit: ${queryLimitLabel} )`;
-    const isSaved = !!currentSqlText && savedQueries.some(q => q.sqlText.trim() === currentSqlText);
+    const isSaved = !!currentSqlText && (plugin ? library.items.filter(q => q.database === activeDatabase) : savedQueries).some(q => q.sqlText.trim() === currentSqlText);
     const requiresSignIn = requiresAccountForSavedQueries(session?.user);
     const callbackURL = useMemo(() => {
         const query = searchParams?.toString();
@@ -140,7 +144,7 @@ export function SqlMode({
     }, [canSave, editorRef, requiresSignIn]);
 
     const fetchSavedQueries = useCallback(async () => {
-        if (!connectionId) {
+        if (plugin || !connectionId) {
             setSavedQueries([]);
             return;
         }
@@ -150,7 +154,7 @@ export function SqlMode({
         } catch {
             // ignore
         }
-    }, [connectionId]);
+    }, [connectionId, plugin]);
 
     useEffect(() => {
         fetchSavedQueries();
@@ -224,7 +228,11 @@ export function SqlMode({
                             tabs: tabs,
                             activeTab: activeTab,
                             workspaceActive: workspaceActive,
-                            sourceContext: source ? { connectionId: source.connectionId, dialect: currentRouteConnection?.type, database: activeDatabase } : undefined,
+                            sourceContext: plugin
+                                ? { connectionId: plugin.connectionId, database: activeDatabase }
+                                : source
+                                  ? { connectionId: source.connectionId, dialect: currentRouteConnection?.type, database: activeDatabase }
+                                  : undefined,
                             updateTab: updateTab,
                             onRunQuery: handleRunQuery,
                             onNewTab: () => void addTab({ activate: true }),
@@ -281,7 +289,15 @@ export function SqlMode({
                     </Panel>
                 )}
             </Group>
-            <SaveSqlDialog open={saveDialogOpen} onOpenChange={setSaveDialogOpen} defaultTitle={defaultSaveTitle} getSqlText={getSqlText} onSaved={fetchSavedQueries} />
+            <SaveSqlDialog
+                open={saveDialogOpen}
+                onOpenChange={setSaveDialogOpen}
+                defaultTitle={defaultSaveTitle}
+                getSqlText={getSqlText}
+                connectionId={connectionId ?? undefined}
+                onLocalSave={plugin ? ({ title, description, sql }) => library.save({ title, description, sqlText: sql, database: activeDatabase }) : undefined}
+                onSaved={fetchSavedQueries}
+            />
             <AuthLinkSheet open={authSheetOpen} onOpenChange={setAuthSheetOpen} callbackURL={callbackURL} />
         </div>
     );

@@ -1,4 +1,4 @@
-import { canOpenSessionView, hasSnapshotConsole, type Manifest, type AppSession, type ViewState } from '@getdory/app-protocol';
+import { canOpenSessionView, hasNativeExplorerEntry, hasSnapshotConsole, type Manifest, type AppSession, type ViewState } from '@getdory/app-protocol';
 import { createSerializer, parseAsBoolean, parseAsInteger, parseAsString } from 'nuqs/server';
 
 import { devPath } from './development';
@@ -14,6 +14,7 @@ export function workspaceEntry(path: string, manifest?: Manifest) {
     if (
         manifest &&
         (manifest.type !== 'datasource' ||
+            hasNativeExplorerEntry(manifest) ||
             manifest.workspace.mode !== 'composed' ||
             !manifest.workspace.views.some(view => 'builtin' in view && view.builtin === 'dory.sql-console'))
     )

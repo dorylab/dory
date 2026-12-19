@@ -1,5 +1,6 @@
 'use client';
 
+import { useSqlSource } from '@/components/app-workspace/sql-source';
 import { useMemo } from 'react';
 import { useAtomValue } from 'jotai';
 
@@ -15,6 +16,7 @@ type ExplorerPageProps = {
 };
 
 export function ExplorerPage({ organization, connectionId, slug }: ExplorerPageProps) {
+    const source = useSqlSource();
     const currentConnection = useAtomValue(currentConnectionAtom);
     const driver = currentConnection?.connection?.id === connectionId ? currentConnection.connection.type : undefined;
     const isLocalFilesExplorer = currentConnection?.connection?.id === connectionId && isLocalFilesDataset(currentConnection.connection.options);
@@ -26,11 +28,18 @@ export function ExplorerPage({ organization, connectionId, slug }: ExplorerPageP
     const route = useMemo(
         () =>
             resolveExplorerRoute({
-                driver,
-                slug,
+                driver: source ? undefined : driver,
+                slug: source ? source.slug : slug,
             }),
-        [driver, slug],
+        [driver, slug, source],
     );
 
-    return <ExplorerRouter baseParams={{ organization, connectionId }} route={route} isLocalFilesExplorer={isLocalFilesExplorer} localFilesSchemaName={localFilesSchemaName} />;
+    return (
+        <ExplorerRouter
+            baseParams={{ organization, connectionId, previewPath: source?.previewPath }}
+            route={route}
+            isLocalFilesExplorer={isLocalFilesExplorer}
+            localFilesSchemaName={localFilesSchemaName}
+        />
+    );
 }

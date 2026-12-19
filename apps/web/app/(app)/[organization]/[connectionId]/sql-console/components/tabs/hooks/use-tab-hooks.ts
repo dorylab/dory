@@ -1,5 +1,6 @@
 'use client';
 
+import { useSqlSource } from '@/components/app-workspace/sql-source';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
@@ -54,6 +55,7 @@ function toPersistedTabPayload(tab: UITabPayload, index: number, connectionId: s
 }
 
 export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
+    const driverSessionId = useSqlSource()?.sessionId;
     const currentConnection = useAtomValue(currentConnectionAtom);
     const normalizedWorkspaceScope = useMemo(() => normalizeSqlWorkspaceScope(workspaceScope), [workspaceScope]);
     const routeConnectionId = useRouteConnectionId();
@@ -63,7 +65,7 @@ export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
     const workId = normalizedWorkspaceScope.workspaceMode === 'agent' ? (normalizedWorkspaceScope.workId ?? null) : null;
     const isAgentWorkspaceDraft = normalizedWorkspaceScope.workspaceMode === 'agent';
     const isArtifactWorkspaceDraft = normalizedWorkspaceScope.workspaceMode === 'artifact';
-    const isWorkspaceDraft = isAgentWorkspaceDraft || isArtifactWorkspaceDraft;
+    const isWorkspaceDraft = !!driverSessionId || isAgentWorkspaceDraft || isArtifactWorkspaceDraft;
     const storageScope = useMemo(
         () =>
             normalizeSqlWorkspaceScope({
@@ -114,6 +116,15 @@ export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
     const tabsChangedDuringLoadRef = useRef(false);
     const areTabsHydrated = hydratedTabsStorageKey === tabsStorageKey;
     const t = useTranslations('SqlConsole');
+    const saveTabToServer = useCallback(
+        async (tabId: string, tab: TabPayload) => {
+            if (!connectionId) return;
+
+            await executeActionClient('tab.save', { connectionId, workId, tabId, state: { ...tab, workId } }, { currentConnectionId: connectionId });
+        },
+        [connectionId, workId],
+    );
+
     const persistOrder = useCallback(
         async (orderedTabs: UITabPayload[]) => {
             console.log('Persisting tab order to server...', connectionId);
@@ -132,18 +143,12 @@ export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
                 console.error('[useSQLTabs] persist order failed', err);
             }
         },
-        [connectionId, isWorkspaceDraft, workId],
+        [connectionId, isWorkspaceDraft, workId, saveTabToServer],
     );
 
     // ---------------------------------------------------
 
     // ---------------------------------------------------
-    async function saveTabToServer(tabId: string, tab: TabPayload) {
-        if (!connectionId) return;
-
-        await executeActionClient('tab.save', { connectionId, workId, tabId, state: { ...tab, workId } }, { currentConnectionId: connectionId });
-    }
-
     async function createTabOnServer(tab: UITabPayload) {
         if (!connectionId) return;
 
@@ -194,7 +199,7 @@ export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
             fn.flush();
             fn.cancel();
         };
-    }, [connectionId, isWorkspaceDraft, workId]);
+    }, [connectionId, isWorkspaceDraft, workId, saveTabToServer]);
 
     // ---------------------------------------------------
 
@@ -214,6 +219,7 @@ export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
             }
         }
 
+        if (driverSessionId) return;
         let persisted = '';
         try {
             persisted = localStorage.getItem(getSessionStorageKey(id, storageScope)) || '';
@@ -281,7 +287,7 @@ export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
 
         internalSetActiveTabId(nextActiveTabId);
         const cachedSessionIds: Record<string, string> = {};
-        for (const tab of cachedTabs) {
+        for (const tab of driverSessionId ? [] : cachedTabs) {
             try {
                 const cachedSessionId = localStorage.getItem(getSessionStorageKey(tab.tabId, storageScope));
                 if (cachedSessionId) cachedSessionIds[tab.tabId] = cachedSessionId;
@@ -292,7 +298,7 @@ export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
         setSessionIdMap(cachedSessionIds);
         tabsChangedDuringLoadRef.current = false;
         setHydratedTabsStorageKey(tabsStorageKey);
-    }, [activeStorageKey, connectionId, internalSetActiveTabId, scopedRouteConnectionId, setSessionIdMap, setTabs, storageScope, tabsStorageKey]);
+    }, [activeStorageKey, connectionId, internalSetActiveTabId, scopedRouteConnectionId, setSessionIdMap, setTabs, storageScope, tabsStorageKey, driverSessionId]);
 
     useEffect(() => {
         if (!areTabsHydrated || !connectionId) return;
@@ -329,7 +335,7 @@ export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
             return;
         }
 
-        if (isArtifactWorkspaceDraft) {
+        if (driverSessionId || isArtifactWorkspaceDraft) {
             tabsChangedDuringLoadRef.current = false;
             setIsLoading(false);
             return;
@@ -401,6 +407,7 @@ export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
         activeStorageKey,
         areTabsHydrated,
         connectionId,
+        driverSessionId,
         isArtifactWorkspaceDraft,
         scopedRouteConnectionId,
         setTabs,
@@ -447,7 +454,7 @@ export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
                 }
             }
         },
-        [isWorkspaceDraft, setTabs],
+        [isWorkspaceDraft, setTabs, saveTabToServer],
     );
 
     const saveWorkspaceNow = async (options?: { activeTabId?: string | null; activeSqlContent?: string | null; sqlContentsByTabId?: Record<string, string> }) => {
@@ -459,7 +466,7 @@ export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
             return { saved: false, tabCount: 0 };
         }
 
-        if (isArtifactWorkspaceDraft) {
+        if (driverSessionId || isArtifactWorkspaceDraft) {
             return { saved: false, tabCount: tabs.length };
         }
 
