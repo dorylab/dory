@@ -1,6 +1,6 @@
 {
     "name": "dory",
-    "version": "0.41.0",
+    "version": "0.41.1",
     "private": true,
     "description": "Dory desktop application",
     "author": "Dory",
@@ -28,11 +28,11 @@
         "@getdory/app-protocol": "1.0.0",
         "@types/node": "^25.5.2",
         "@types/ws": "8.5.10",
-        "ws": "8.23.1",
         "electron": "42.11.16",
         "electron-builder": "^26.16.1",
         "esbuild": "0.28.1",
-        "typescript": "^6.0.2"
+        "typescript": "^6.0.2",
+        "ws": "8.23.1"
     },
     "dependencies": {
         "dotenv": "^17.4.1",
