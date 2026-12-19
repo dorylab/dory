@@ -177,7 +177,7 @@ const extension = {
 const reserved = new Set(['explorer', 'sql-console', 'data-import', 'apps', 'work']);
 export const manifestSchema = z
     .discriminatedUnion('type', [
-        z.strictObject({ ...application, type: z.literal('datasource'), driver, workspace }),
+        z.strictObject({ ...application, type: z.literal('datasource'), driver, workspace: workspace.extend({ standalone: z.boolean().optional() }) }),
         z.strictObject({
             ...application,
             ...extension,
@@ -203,6 +203,10 @@ export const manifestSchema = z
                 ? m.type === 'datasource' && m.driver.fields[0]?.kind !== 'directory' && m.driver.fields[0]?.kind !== 'remote' && !m.backend
                 : m.type === 'connection' || m.driver.fields[0]?.kind === 'directory' || (m.driver.fields[0]?.kind === 'remote' && !m.backend),
         'Remote data sources require API v2',
+    )
+    .refine(
+        m => m.type !== 'datasource' || !m.workspace.standalone || (m.driver.fields[0]?.kind === 'directory' && !m.backend),
+        'Standalone workspaces require a directory driver without connection-bound backend services',
     )
     .refine(validBackend, 'Invalid backend scope')
     .refine(app => supportsHostVersion(app.minHostVersion), 'Unsupported Dory host version');
@@ -289,6 +293,12 @@ export function remoteFieldsOf(manifest?: Manifest): RemoteField[] | undefined {
 }
 export type AppType = Manifest['type'];
 export type DataSourceAppManifest = Extract<Manifest, { type: 'datasource' }>;
+export function supportsStandalone(manifest: Manifest) {
+    if (manifest.type !== 'datasource' || manifest.driver.fields[0]?.kind !== 'directory' || manifest.backend) return false;
+    // Web Data shipped before the standalone flag. Match both stable identifiers.
+    return manifest.workspace.standalone ?? (manifest.id === 'local.opencli-studio' && manifest.driver.id === 'local-opencli-studio');
+}
+
 export type ConnectionAppManifest = Extract<Manifest, { type: 'connection' }>;
 export type AppView = Manifest['workspace']['views'][number];
 export type CatalogEntry = z.infer<typeof catalogEntrySchema>;
@@ -487,6 +497,7 @@ export type AppSnapshot = {
     jobs?: AppJob[];
 };
 export type AppSession = AppFeatures & {
+    standalone?: true;
     backend?: BackendAvailability;
     sessionId: string;
     connection: PluginConnection;
@@ -532,6 +543,7 @@ export const screenshotRequest = z.strictObject({ appId, sha256: digest, index: 
 export type ScreenshotRequest = z.infer<typeof screenshotRequest>;
 
 export interface AppsClient {
+    openStandalone?(appId: string, viewId: string): Promise<AppSession>;
     saveResultFile?(sessionId: string, input: import('./results.ts').ResultFile): Promise<string | null>;
     revealResultFile?(sessionId: string): Promise<void>;
     backendManage?(appId: string, connectionId: string, input: unknown): Promise<unknown>;
@@ -561,6 +573,7 @@ export interface AppsClient {
     onEvent(callback: (event: AppEvent) => void): () => void;
 }
 export type DesktopAppsBridge = AppsClient & {
+    openStandalone(appId: string, viewId: string): Promise<AppSession>;
     attestSnapshotSource(sessionId: string): Promise<string>;
 };
 export function isPluginConnection(id?: string | null): boolean {

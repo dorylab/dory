@@ -24,16 +24,16 @@ const NativeMemory = createContext<WorkspaceMemory | null>(null);
 // Keep drafts and result rows in RAM only while navigating this connection.
 // The shell outlives individual driver sessions, including in development.
 export function WorkspaceMemoryProvider({ children }: { children: ReactNode }) {
-    const { connectionId, devId } = useParams<{ connectionId?: string; devId?: string }>();
+    const { connectionId, devId, standaloneAppId } = useParams<{ connectionId?: string; devId?: string; standaloneAppId?: string }>();
     const { data: user } = useCurrentOrganizationAccess();
     const installed = usePluginSession();
     const dev = useDevelopment();
     const active = devId ? dev : installed;
     const denied = !!active?.error || !!(active?.session && !hasSnapshotConsole(active.session));
     const scope =
-        !devId && !connectionId
+        !devId && !connectionId && !standaloneAppId
             ? null
-            : JSON.stringify([user?.organizationId, user?.userId, connectionId, devId, dev?.active?.revision, user?.permissions.sql?.read, !!active?.error]);
+            : JSON.stringify([user?.organizationId, user?.userId, connectionId, devId, standaloneAppId, dev?.active?.revision, user?.permissions.sql?.read, !!active?.error]);
     const explorer = useMemo(
         () =>
             scope

@@ -265,7 +265,8 @@ async function exercise() {
     if (hostVersion === '0.40.0') {
         await expect(card.getByRole('button', { name: 'Open', exact: true })).toBeVisible();
     } else {
-        await expect(card.getByRole('img', { name: 'Installed', exact: true })).toBeVisible();
+        await expect(card).toHaveAttribute('data-installed', 'true');
+        await expect(card.getByRole('img', { name: 'Installed', exact: true })).toHaveCount(0);
         await expect(card).not.toContainText('Connection App');
         await expect(card.getByRole('button', { name: 'Open', exact: true })).toHaveCount(0);
     }

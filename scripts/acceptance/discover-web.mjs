@@ -147,7 +147,8 @@ export async function exercise({ appId, page, owner, member, request, apps, auth
     if (process.env.DORY_WEB_TEST_LEGACY_CARD === '1') {
         await openButton.click();
     } else {
-        await expect(card.getByRole('img', { name: 'Installed', exact: true })).toBeVisible();
+        await expect(card).toHaveAttribute('data-installed', 'true');
+        await expect(card.getByRole('img', { name: 'Installed', exact: true })).toHaveCount(0);
         await expect(card).not.toContainText('Connection App');
         await expect(openButton).toHaveCount(0);
         await heading.click();

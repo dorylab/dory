@@ -174,3 +174,23 @@ test('sealed remote credentials stay out of connections and are deleted with the
     store.remove(connection.id);
     assert.deepEqual(read().remotes, {});
 });
+
+test('standalone sessions retain private snapshots and view state without creating connections', t => {
+    const { store, open, directory } = fixture(t);
+    const folder = store.standaloneDirectory(app.appId);
+    writeFileSync(path.join(folder, 'snapshot.json'), 'saved');
+    store.standaloneState(app.appId, 'home', position);
+    assert.deepEqual(open().list(), []);
+    assert.deepEqual(open().standaloneState(app.appId, 'home'), position);
+    assert.deepEqual(open().standaloneState(app.appId, 'history'), {});
+    assert.equal(readFileSync(path.join(open().standaloneDirectory(app.appId), 'snapshot.json'), 'utf8'), 'saved');
+    for (const other of [open('another'), open(owner, 'another')]) {
+        assert.notEqual(other.standaloneDirectory(app.appId), folder);
+        assert.deepEqual(other.standaloneState(app.appId, 'home'), {});
+    }
+    assert.notEqual(store.standaloneDirectory('local.other'), folder);
+    const connection = store.save(app, directory);
+    assert.deepEqual(store.state(connection.id, 'home'), {});
+    store.remove(connection.id);
+    assert.deepEqual(open().standaloneState(app.appId, 'home'), position);
+});

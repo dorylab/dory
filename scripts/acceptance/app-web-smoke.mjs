@@ -368,7 +368,8 @@ async function exercise() {
 
     const { directories } = await request('/directories', 'admin');
     const { handle } = directories.find(d => d.label === 'A');
-    await expect(card.getByRole('img', { name: 'Installed', exact: true })).toBeVisible({ timeout: 25000 });
+    await expect(card).toHaveAttribute('data-installed', 'true', { timeout: 25000 });
+    await expect(card.getByRole('img', { name: 'Installed', exact: true })).toHaveCount(0);
     await expect(card.getByText('Installed', { exact: true })).toHaveCount(0);
     await expect(card.getByRole('button', { name: 'New Connection' })).toHaveCount(0);
     await page.getByRole('tab', { name: 'Data directories' }).click();

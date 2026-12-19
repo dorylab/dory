@@ -223,7 +223,10 @@ const composedMenu = ['Explorer', 'Datasets', 'Versions'];
 const connectionForm = () => page.getByTestId('connection-dialog');
 const connectionName = () => connectionForm().getByPlaceholder('Give your data source a friendly name');
 const driverType = () => connectionForm().getByLabel('Type');
-const installedCheck = card => card.getByRole('img', { name: 'Installed', exact: true });
+async function expectInstalled(card, timeout = 5000) {
+    await expect(card).toHaveAttribute('data-installed', 'true', { timeout });
+    await expect(card.getByRole('img', { name: 'Installed', exact: true })).toHaveCount(0);
+}
 async function checkStudioLogo(container) {
     const icon = container.locator('img[alt="LanceDB"]');
     await expect(icon).toBeVisible();
@@ -308,7 +311,7 @@ async function checkDriverSelection(connection, appId) {
     await form.getByRole('button', { name: 'Back' }).click();
     await checkStudioForm(original);
     await showPicker();
-    await expect(installedCheck(form.getByTestId('app-' + appId))).toBeVisible();
+    await expectInstalled(form.getByTestId('app-' + appId));
     await form.getByTestId('app-details-' + appId).click();
     await form.getByTestId('app-detail').getByRole('button', { name: 'New Connection', exact: true }).click();
     await checkStudioForm(original);
@@ -492,7 +495,7 @@ async function installFromStore({ id, version }) {
     await expect(installing).toContainText(/installing/i);
     await expect(installing).not.toContainText('100%');
     await page.screenshot({ path: path.join(out, 'catalog-installing.png'), animations: 'disabled' });
-    await expect(installedCheck(card)).toBeVisible({ timeout: 50000 });
+    await expectInstalled(card, 50000);
     await expect(card.getByText('Installed', { exact: true })).toHaveCount(0);
     await expect(card.getByRole('button', { name: 'New Connection' })).toHaveCount(0);
     await expect(progress).toHaveCount(0);
@@ -503,7 +506,7 @@ async function installFromStore({ id, version }) {
     await back();
     await expect(installed).toHaveAttribute('aria-selected', 'true');
     assert.equal(new URL(page.url()).searchParams.get('tab'), 'installed');
-    await expect(installedCheck(card)).toBeVisible();
+    await expectInstalled(card);
     await open();
     await detail.getByRole('button', { name: 'New Connection', exact: true }).click();
     console.log('App Center grid, single screenshot, signed media, preview navigation, installation across reload and tab restoration passed');
@@ -679,7 +682,7 @@ async function checkWithoutConnectionList(scroll) {
 async function run() {
     await start();
 
-    await page.getByTestId('guest-sign-in').click({ timeout: 60000 });
+    await page.getByTestId('start-local-workspace').or(page.getByTestId('guest-sign-in')).first().click({ timeout: 60000 });
     await page.waitForURL(/\/[^/]+\/(?:connections|work)$/, { timeout: 60000 });
     const entry = await feed(firstVersion, 1, { sampleGrid: true });
     const root = new URL('/' + new URL(page.url()).pathname.split('/')[1] + '/', page.url());
@@ -863,17 +866,18 @@ async function run() {
     await manage('update');
     assert.equal(await active(), composedVersion);
     await feed(latestVersion, 5);
+    await page.evaluate(() => window.doryApps.catalog());
     await page.reload();
     const card = page.getByTestId('app-' + entry.id);
     const update = card.getByRole('button', { name: 'Update · v' + latestVersion });
     await expect(update).toBeVisible({ timeout: 30000 });
-    await expect(installedCheck(card)).toHaveCount(0);
+    await expect(card.getByRole('img', { name: 'Installed', exact: true })).toHaveCount(0);
     await update.click();
     const confirm = page.getByRole('alertdialog');
     await confirm.getByText('商品图库', { exact: true }).waitFor();
     await confirm.getByRole('button', { name: 'Update', exact: true }).click();
     await expect.poll(active, { timeout: 50000 }).toBe(latestVersion);
-    await installedCheck(card).waitFor();
+    await expectInstalled(card);
     mode = 'composed';
     assert.equal((await listApps()).installed[0].manifest.workspace.mode, mode);
     assert.deepEqual((await listApps()).connections, [connection]);
@@ -929,7 +933,7 @@ async function run() {
     await manage('disable');
     assert.equal((await listApps()).installed[0].enabled, false);
     await expect(card.getByText('Disabled', { exact: true })).toBeVisible();
-    await expect(installedCheck(card)).toHaveCount(0);
+    await expect(card.getByRole('img', { name: 'Installed', exact: true })).toHaveCount(0);
     await manage('enable');
     await manage('uninstall');
     assert.equal((await listApps()).installed.length, 0);
@@ -953,7 +957,7 @@ async function run() {
     await openAppCenter(root);
     const local = page.getByTestId('app-' + entry.id);
     await checkStudioLogo(local);
-    await expect(installedCheck(local)).toBeVisible();
+    await expectInstalled(local);
     await local.getByRole('button', { name: 'More actions', exact: true }).click();
     await page.getByRole('menuitem', { name: 'New Connection', exact: true }).click();
     await checkStudioForm();

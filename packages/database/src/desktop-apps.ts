@@ -11,7 +11,7 @@ type RecordEntry = {
     remoteSecret?: string;
     views: Record<string, ViewState>;
 };
-type Store = { remotes?: Record<string, string>; connections: RecordEntry[]; directories: Record<string, string> };
+type Store = { standaloneViews?: Record<string, ViewState>; remotes?: Record<string, string>; connections: RecordEntry[]; directories: Record<string, string> };
 export function profileKey(id: string) {
     return createHash('sha256').update(id).digest('hex');
 }
@@ -20,7 +20,7 @@ export function profileKey(id: string) {
 export class DesktopAppStore {
     private readonly file: string;
     constructor(
-        root: string,
+        private readonly root: string,
         private readonly userId: string,
         private readonly organizationId: string,
     ) {
@@ -102,6 +102,22 @@ export class DesktopAppStore {
         if (data.remotes) delete data.remotes[item.configRef];
         data.connections = data.connections.filter(c => c !== item);
         this.write(data);
+    }
+    // Independent of the install tree and of user-created connections.
+    standaloneDirectory(appId: string) {
+        const directory = path.join(this.root, 'standalone', profileKey(this.userId), profileKey(this.organizationId), profileKey(appId));
+        mkdirSync(directory, { recursive: true, mode: 0o700 });
+        return directory;
+    }
+    standaloneState(appId: string, viewId: string, next?: ViewState) {
+        const data = this.read();
+        const key = JSON.stringify([appId, viewId]);
+        if (next) {
+            data.standaloneViews ??= {};
+            data.standaloneViews[key] = next;
+            this.write(data);
+        }
+        return data.standaloneViews?.[key] ?? {};
     }
     state(id: string, viewId: string, next?: ViewState) {
         const data = this.read();

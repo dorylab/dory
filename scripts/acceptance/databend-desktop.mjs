@@ -110,7 +110,8 @@ try {
     await page.goto(new URL('apps', root).href, { waitUntil: 'commit' });
     const card = page.getByTestId('app-' + entry.id);
     await card.getByRole('button', { name: 'Install', exact: true }).click();
-    await expect(card.getByRole('img', { name: 'Installed', exact: true })).toBeVisible({ timeout: 60000 });
+    await expect(card).toHaveAttribute('data-installed', 'true', { timeout: 60000 });
+    await expect(card.getByRole('img', { name: 'Installed', exact: true })).toHaveCount(0);
     console.log('Installed the signed-catalog candidate');
     await page.goto(new URL('connections', root).href, { waitUntil: 'commit' });
     await page.getByTestId('add-connection').click();

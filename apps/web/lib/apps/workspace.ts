@@ -2,7 +2,7 @@ import { canOpenSessionView, hasSnapshotConsole, type Manifest, type AppSession,
 import { createSerializer, parseAsBoolean, parseAsInteger, parseAsString } from 'nuqs/server';
 
 import { devPath } from './development';
-import { connectionAppPath } from './navigation';
+import { connectionAppPath, standalonePath } from './navigation';
 
 const serializeTable = createSerializer({ database: parseAsString, table: parseAsString, version: parseAsInteger });
 
@@ -44,11 +44,13 @@ export function viewTarget(organization: string, session: AppSession, id: string
     const root = '/' + encodeURIComponent(organization) + '/' + encodeURIComponent(session.connection.id);
     const pathname = devId
         ? devPath(organization, devId, view.id)
-        : session.manifest.type === 'connection'
-          ? connectionAppPath(organization, session.connection.id, session.manifest, view.id)
-          : 'path' in view
-            ? root + '/apps/' + encodeURIComponent(view.id)
-            : root + (sql ? '/sql-console' : '/explorer');
+        : session.standalone
+          ? standalonePath(organization, session.manifest.id, view.id)
+          : session.manifest.type === 'connection'
+            ? connectionAppPath(organization, session.connection.id, session.manifest, view.id)
+            : 'path' in view
+              ? root + '/apps/' + encodeURIComponent(view.id)
+              : root + (sql ? '/sql-console' : '/explorer');
     return {
         pathname,
         url: serializeTable(pathname, { database: workspaceTable(database) ?? null, table: workspaceTable(table) ?? null, version: sql && table ? (version ?? null) : null }),

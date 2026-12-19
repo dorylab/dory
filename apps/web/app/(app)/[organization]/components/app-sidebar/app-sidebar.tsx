@@ -116,7 +116,7 @@ function PluginNavMain({ organization, devId }: { organization: string; devId?: 
 }
 
 export function AppSidebar({ initialUser = null, organizationId, enterpriseLicense, ...props }: AppSidebarProps) {
-    const params = useParams<{ organization: string; connectionId?: string; devId?: string }>();
+    const params = useParams<{ organization: string; connectionId?: string; devId?: string; standaloneAppId?: string }>();
     const resolvedUser = initialUser ?? null;
     const t = useTranslations('AppSidebar');
     const locale = useLocale();
@@ -312,7 +312,7 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
             <SidebarContent>
                 {params.devId ? (
                     <PluginNavMain organization={organization} devId={params.devId} />
-                ) : isPluginConnection(connectionId) ? (
+                ) : params.standaloneAppId || isPluginConnection(connectionId) ? (
                     <PluginNavMain organization={organization} />
                 ) : (
                     <NavMain items={nativeItems.filter(visible)} moreItems={visibleMoreItems} moreTitle={t('More')} disabled={!connectionId} hasActiveConnection={!!connectionId} />

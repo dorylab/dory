@@ -18,6 +18,10 @@ export function canUseConnectionApp(
     );
 }
 
+export function standalonePath(organization: string, appId: string, viewId: string) {
+    return '/' + encodeURIComponent(organization) + '/apps/run/' + encodeURIComponent(appId) + '/' + encodeURIComponent(viewId);
+}
+
 export function connectionAppPath(organization: string, connectionId: string, manifest: ConnectionAppManifest, viewId = manifest.workspace.defaultView) {
     return '/' + encodeURIComponent(organization) + '/' + encodeURIComponent(connectionId) + '/apps/' + manifest.id + '/' + encodeURIComponent(viewId);
 }
@@ -46,5 +50,5 @@ export function appMenuViews(workspace: Manifest['workspace'], features: AppFeat
 }
 
 export function isAppCenterPath(pathname: string, href: string) {
-    return pathname === href || (pathname.startsWith(`${href}/`) && !pathname.startsWith(`${href}/dev/`));
+    return pathname === href || (pathname.startsWith(`${href}/`) && !pathname.startsWith(`${href}/dev/`) && !pathname.startsWith(`${href}/run/`));
 }

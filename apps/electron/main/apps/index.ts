@@ -7,6 +7,8 @@ import {
     appId,
     authorizeCall,
     canOpenSessionView,
+    supportsStandalone,
+    type PluginConnection,
     resultFileSchema,
     checkedRemote,
     remoteFieldsOf,
@@ -309,7 +311,8 @@ export function registerApps(host: Host) {
             const connection = item.session.connection;
             const installed = manager.get(connection.appId);
             ensure(
-                installed.manifest.version === item.session.manifest.version && store.resolve(connection.id).connection.configVersion === connection.configVersion,
+                installed.manifest.version === item.session.manifest.version &&
+                    (item.session.standalone ? supportsStandalone(installed.manifest) : store.resolve(connection.id).connection.configVersion === connection.configVersion),
                 'SESSION_CLOSED',
             );
             item.expires = Date.now() + lifetime;
@@ -319,7 +322,7 @@ export function registerApps(host: Host) {
             const target = active(id);
             ensure(target.manifest.workspace.views.some(v => v.id === viewId && canOpenSessionView(v, target)));
             if (next !== undefined) ensure(viewStateSchema.safeParse(next).success, 'INVALID_REQUEST');
-            return store.state(target.connection.id, viewId, next);
+            return target.standalone ? store.standaloneState(target.manifest.id, viewId, next) : store.state(target.connection.id, viewId, next);
         };
         function binding(appId: string, location: RemoteLocation) {
             return JSON.stringify([user.userId, user.organizationId, appId, location.endpoint, location.username]);
@@ -351,6 +354,42 @@ export function registerApps(host: Host) {
         const closeConnection = async (id: string) => {
             for (const [sid, item] of sessions) if (item.session.connection.id === id) await close(sid, 'SESSION_CLOSED');
         };
+        async function openDriver(connection: PluginConnection, config: string | { remote: RemoteValues } | RemoteCredentials, page: string | undefined, standalone: boolean) {
+            const target = manager.get(connection.appId);
+            const { manifest, root } = target;
+            ensure(manifest.type === 'datasource' && manifest.driver.id === connection.driverId, 'DRIVER_INCOMPATIBLE');
+            const sessionId = randomUUID();
+            const features = await drivers.open(root, manifest, config, sessionId, '', user.sqlRead, user.sqlWrite);
+            try {
+                check();
+                ensure(
+                    manager.get(connection.appId) === target && (standalone || store.resolve(connection.id).connection.configVersion === connection.configVersion),
+                    'SESSION_CLOSED',
+                );
+                const { origin, release } = resources.mount(root, manifest);
+                const value: AppSession = {
+                    standalone: standalone || undefined,
+                    sessionId,
+                    connection,
+                    manifest,
+                    icon: target.icon,
+                    origin,
+                    ...grantedDriverFeatures(features, user.sqlRead, user.sqlWrite),
+                };
+                if (standalone) {
+                    const view = manifest.workspace.views.find(v => v.id === page);
+                    if (!view || !canOpenSessionView(view, value)) {
+                        release();
+                        throw new Error('FORBIDDEN');
+                    }
+                }
+                sessions.set(sessionId, { session: value, page, controllers: new Map(), release, expires: Date.now() + lifetime });
+                return value;
+            } catch (error) {
+                await close(sessionId);
+                throw error;
+            }
+        }
         const proxy = serviceProxy(event, user, host, check);
         const api: Omit<DesktopAppsBridge, 'onEvent'> = {
             async saveResultFile(sid, input) {
@@ -546,14 +585,25 @@ export function registerApps(host: Host) {
                     throw e;
                 }
             },
+            openStandalone: async (id, page) => {
+                ensure(user.read);
+                const { manifest } = manager.get(appId.parse(id));
+                if (manifest.type !== 'datasource' || !supportsStandalone(manifest) || !manifest.workspace.views.some(view => view.id === page)) throw new Error('FORBIDDEN');
+                // A session identity for SDK and browser storage only. Never register it as a data source.
+                const identity: PluginConnection = {
+                    id: 'standalone_' + profileKey(JSON.stringify([user.userId, user.organizationId, id])),
+                    appId: id,
+                    driverId: manifest.driver.id,
+                    name: manifest.name,
+                    appName: manifest.name,
+                    configVersion: 1,
+                };
+                return openDriver(identity, store.standaloneDirectory(id), page, true);
+            },
             open: async (id, page) => {
                 ensure(user.read);
                 const entry = store.resolve(id);
                 const { connection, directory, sealed } = entry;
-                const target = manager.get(connection.appId);
-                const { manifest, root } = target;
-                ensure(manifest.type === 'datasource' && manifest.driver.id === connection.driverId, 'DRIVER_INCOMPATIBLE');
-                const sessionId = randomUUID();
                 let config: string | { remote: RemoteValues } | RemoteCredentials;
                 if (sealed) {
                     ensure(safeStorage.isEncryptionAvailable(), 'CREDENTIALS_UNAVAILABLE');
@@ -566,18 +616,7 @@ export function registerApps(host: Host) {
                     if (!directory) throw Error('INVALID_DIRECTORY');
                     config = directory;
                 }
-                const features = await drivers.open(root, manifest, config, sessionId, '', user.sqlRead, user.sqlWrite);
-                try {
-                    check();
-                    ensure(manager.get(connection.appId) === target && store.resolve(id).connection.configVersion === connection.configVersion, 'SESSION_CLOSED');
-                    const { origin, release } = resources.mount(root, manifest);
-                    const value = { sessionId, connection, manifest, icon: target.icon, origin, ...grantedDriverFeatures(features, user.sqlRead, user.sqlWrite) };
-                    sessions.set(sessionId, { session: value, page, controllers: new Map(), release, expires: Date.now() + lifetime });
-                    return value;
-                } catch (error) {
-                    await close(sessionId);
-                    throw error;
-                }
+                return openDriver(connection, config, page, false);
             },
             call: async (id, request, call) => {
                 const current = active(id);

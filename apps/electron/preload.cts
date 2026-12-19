@@ -134,6 +134,7 @@ if (process.isMainFrame) {
         removeConnection: id => request('removeConnection', id),
         openExtension: (...args) => request('openExtension', ...args),
         connectionCall: (...args) => request('connectionCall', ...args),
+        openStandalone: (...args) => request('openStandalone', ...args),
         open: (...args) => request('open', ...args),
         call: (...args) => request('call', ...args),
         cancel: (...args) => request('cancel', ...args),
