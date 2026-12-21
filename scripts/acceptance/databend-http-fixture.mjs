@@ -32,6 +32,10 @@ export async function startDatabendFixture() {
                 data: [['1', null, 'NULL']],
             };
         }
+        if (sql === 'SELECT version(), current_role(), current_database()') {
+            observed.add('info');
+            return { schema: schema(['version', 'role', 'database']), data: [['acceptance', 'fixture_role', 'default']] };
+        }
         if (sql === 'SHOW DATABASES') {
             observed.add('databases');
             return { schema: schema(['name']), data: [['default'], ['information_schema']] };
@@ -91,7 +95,7 @@ export async function startDatabendFixture() {
         username,
         password,
         verify() {
-            for (const operation of ['null', 'databases', 'catalog:default', 'catalog:information_schema', 'describe', 'scan', 'execute', 'final'])
+            for (const operation of ['info', 'null', 'databases', 'catalog:default', 'catalog:information_schema', 'describe', 'scan', 'execute', 'final'])
                 assert.ok(observed.has(operation), 'Expected Databend request: ' + operation);
         },
         close: () => new Promise(resolve => server.close(resolve)),

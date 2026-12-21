@@ -1,8 +1,17 @@
-import { canOpenSessionView, hasNativeExplorerEntry, hasSnapshotConsole, type Manifest, type AppSession, type ViewState } from '@getdory/app-protocol';
+import {
+    type AppView,
+    hasRemoteConsole,
+    canOpenSessionView,
+    hasNativeExplorerEntry,
+    hasSnapshotConsole,
+    type Manifest,
+    type AppSession,
+    type ViewState,
+} from '@getdory/app-protocol';
 import { createSerializer, parseAsBoolean, parseAsInteger, parseAsString } from 'nuqs/server';
 
 import { devPath } from './development';
-import { connectionAppPath, standalonePath } from './navigation';
+import { appMenuViews, connectionAppPath, standalonePath } from './navigation';
 
 const serializeTable = createSerializer({ database: parseAsString, table: parseAsString, version: parseAsInteger });
 
@@ -41,6 +50,31 @@ export function restoreViewState(saved: ViewState, table: string | null): ViewSt
 export function viewTarget(organization: string, session: AppSession, id: string, table?: string, devId?: string, version?: number, database?: string) {
     const view = session.manifest.workspace.views.find(v => v.id === id || ('builtin' in v && v.builtin === id));
     if (!view || !canOpenSessionView(view, session)) throw new Error('FORBIDDEN');
+    return menuTarget(organization, session, view, table, devId, version, database);
+}
+
+// Keep only display data while the next page negotiates its own authorized session.
+export function sidebarNavigation(session: AppSession) {
+    const { connection, manifest, icon, standalone } = session;
+    return {
+        connection,
+        manifest,
+        icon,
+        standalone,
+        databases: session.capabilities.includes('catalog.databases'),
+        views: appMenuViews(manifest.workspace, session, hasSnapshotConsole(session) || hasRemoteConsole(session)),
+    };
+}
+
+export function menuTarget(
+    organization: string,
+    session: Pick<AppSession, 'connection' | 'manifest' | 'standalone'>,
+    view: AppView,
+    table?: string,
+    devId?: string,
+    version?: number,
+    database?: string,
+) {
     const sql = 'builtin' in view && view.builtin === 'dory.sql-console';
     const root = '/' + encodeURIComponent(organization) + '/' + encodeURIComponent(session.connection.id);
     const pathname = devId

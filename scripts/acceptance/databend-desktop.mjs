@@ -1,3 +1,4 @@
+import { exerciseWorkbench } from './databend-workbench.mjs';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { once } from 'node:events';
@@ -120,15 +121,30 @@ try {
     await page.getByRole('option', { name: 'Databend' }).click();
     const name = form.getByPlaceholder('Give your data source a friendly name');
     await name.fill('Databend acceptance');
-    await form.locator('#app-remote-endpoint').fill(endpoint);
-    await form.locator('#app-remote-username').fill(username);
-    await form.locator('#app-remote-password').fill(password);
-    await form.locator('#app-remote-database').fill('default');
+    await form.getByLabel('Endpoint URL').fill(endpoint);
+    await form.getByLabel('Username').fill(username);
+    await form.getByLabel('Password').fill(password);
+    await form.getByLabel('Database').fill('default');
     await form.getByTestId('test-connection').click();
     await expect(form.getByRole('status')).toContainText('Data source test succeeded', { timeout: 60000 });
-    await page.screenshot({ path: path.join(screenshots, 'connection.png'), animations: 'disabled', mask: [form.locator('#app-remote-password')] });
+    await page.screenshot({ path: path.join(screenshots, 'connection.png'), animations: 'disabled', mask: [form.getByLabel('Password')] });
     await form.getByTestId('save-connection').click();
+    let checkStudio = !fixture && process.env.DORY_TEST_STUDIO_WRITES === '1';
     const explorerHome = async () => {
+        await page.waitForURL(url => url.pathname.endsWith('/apps/overview'), { timeout: 180000, waitUntil: 'commit' });
+        const studio = page.frameLocator('iframe[title="Databend Studio"]');
+        await expect(studio.getByRole('heading', { name: 'Overview' })).toBeVisible();
+        await expect(studio.getByRole('button', { name: /Stage/ })).toBeVisible();
+        await expect(studio.getByRole('button', { name: /Time Travel/ })).toBeVisible();
+        if (fixture) {
+            await studio.getByRole('button', { name: 'Connection details' }).click();
+            await expect(studio.getByText('fixture_role', { exact: true })).toBeVisible();
+        }
+        if (checkStudio) {
+            await exerciseWorkbench(page);
+            checkStudio = false;
+        }
+        await studio.getByRole('button', { name: /Explorer/ }).click();
         await page.waitForURL(url => url.pathname.endsWith('/explorer'), { timeout: 180000, waitUntil: 'commit' });
         await expect(page.getByRole('link', { name: 'Explorer', exact: true }).first()).toBeVisible();
         await expect(page.getByRole('link', { name: 'Databases', exact: true })).toHaveCount(0);
@@ -161,11 +177,16 @@ try {
         .locator('[data-connection-id="' + record.id + '"]')
         .getByRole('button', { name: 'Edit', exact: true })
         .click();
-    await expect(form.locator('#app-remote-password')).toHaveValue('');
+    await expect(form.getByLabel('Password')).toHaveValue('');
     await name.fill('Databend edited');
+    // Remote API v2 never rehydrates secrets in the connection editor.
+    await form.getByLabel('Endpoint URL').fill(endpoint);
+    await form.getByLabel('Username').fill(username);
+    await form.getByLabel('Password').fill(password);
+    await form.getByLabel('Database').fill('default');
     await form.getByTestId('test-connection').click();
     await expect(form.getByRole('status')).toContainText('Data source test succeeded');
-    await page.screenshot({ path: path.join(screenshots, 'edit.png'), animations: 'disabled' });
+    await page.screenshot({ path: path.join(screenshots, 'edit.png'), animations: 'disabled', mask: [form.getByLabel('Password')] });
     await form.getByTestId('save-connection').click();
     await explorerHome();
     await expect.poll(() => page.evaluate(async id => (await window.doryApps.list()).connections.find(c => c.id === id)?.name, record.id)).toBe('Databend edited');

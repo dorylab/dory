@@ -132,8 +132,13 @@ test('warehouse deadline cancels one query and preserves other sessions in the d
     events.emit('spawn');
     await host.ready;
     t.mock.timers.enable({ apis: ['setTimeout'] });
-    for (const readOnly of [true, false]) {
-        const expected = assert.rejects(host.send('slow', 'executeSql', { sql: 'select 1', readOnly }), readOnly ? /QUERY_TIMEOUT/ : /SQL_OUTCOME_UNKNOWN/);
+    for (const [method, params, error] of [
+        ['executeSql', { sql: 'select 1', readOnly: true }, /QUERY_TIMEOUT/],
+        ['executeSql', { sql: 'delete from t', readOnly: false }, /SQL_OUTCOME_UNKNOWN/],
+        ['invoke', { method: 'sqlRead_history', args: {} }, /QUERY_TIMEOUT/],
+        ['invoke', { method: 'sqlWrite_copy', args: {} }, /SQL_OUTCOME_UNKNOWN/],
+    ]) {
+        const expected = assert.rejects(host.send('slow', method, params), error);
         const query = messages.at(-1);
         t.mock.timers.tick(REMOTE_SQL_TIMEOUT_MS - 1);
         assert.equal(messages.at(-1), query);

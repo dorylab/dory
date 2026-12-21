@@ -26,14 +26,20 @@ export async function ready(browser, source, asset) {
         await page.goto(origin);
         for (const path of source.paths) {
             await page.evaluate(
-                ({ prefix, path }) =>
+                ({ prefix, path, apiVersion }) =>
                     new Promise((resolve, reject) => {
                         const frame = document.createElement('iframe');
                         frame.setAttribute('sandbox', 'allow-scripts');
                         const nonce = crypto.randomUUID();
                         const timer = setTimeout(() => reject(Error('Missing SDK readiness for ' + prefix + path)), 15000);
                         const hello = e => {
-                            if (e.source !== frame.contentWindow || e.origin !== 'null' || e.data?.type !== 'dory:hello' || e.data.apiVersion !== 1 || e.data.nonce !== nonce)
+                            if (
+                                e.source !== frame.contentWindow ||
+                                e.origin !== 'null' ||
+                                e.data?.type !== 'dory:hello' ||
+                                e.data.apiVersion !== apiVersion ||
+                                e.data.nonce !== nonce
+                            )
                                 return;
                             window.removeEventListener('message', hello);
                             const port = e.ports[0];
@@ -49,7 +55,7 @@ export async function ready(browser, source, asset) {
                         frame.src = prefix + path + '#dory-nonce=' + nonce;
                         document.body.appendChild(frame);
                     }),
-                { prefix: source.prefix, path },
+                { prefix: source.prefix, path, apiVersion: source.apiVersion ?? 1 },
             );
         }
         console.log('Verified staged SDK handshake', source.prefix, source.paths.join(', '));

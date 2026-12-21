@@ -1,0 +1,61 @@
+import { randomUUID } from 'node:crypto';
+import { expect } from '@playwright/test';
+
+// Opt in only on disposable instances. The files and both tables are retained for inspection.
+export async function exerciseWorkbench(page) {
+    const frame = page.frameLocator('iframe[title="Databend Studio"]');
+    const button = name => frame.getByRole('button', { name, exact: typeof name === 'string' });
+    const table = 'test_' + randomUUID().replaceAll('-', '');
+    const loaded = () => expect(frame.getByText('Completed', { exact: true })).toBeVisible({ timeout: 60000 });
+    const menu = await page.getByRole('link', { name: 'Overview', exact: true }).elementHandle();
+    await button(/Stage/).click();
+    await expect(button('Browse')).toBeVisible({ timeout: 30000 });
+    expect(await menu.evaluate(node => node.isConnected)).toBe(true);
+    const buffer = Buffer.from('id,label\n' + '1001,London\n'.repeat(360000));
+    await frame.locator('input[type=file]').setInputFiles({ name: table + '.csv', mimeType: 'text/csv', buffer });
+    await button('Upload file').click();
+    await expect(button('Configure table')).toBeEnabled({ timeout: 90000 });
+    await expect(frame.locator('.drop')).toBeHidden();
+    await button('Configure table').click();
+    await expect(frame.getByLabel('Table name')).toHaveValue(table);
+    await button('Review import').click();
+    await expect(frame.getByText('default.' + table, { exact: true })).toBeVisible();
+    await button('Back').click();
+    await expect(frame.getByLabel('Table name')).toHaveValue(table);
+    await button('Review import').click();
+    await button('Import').click();
+    await loaded();
+    await expect(frame.getByText('360000', { exact: true }).first()).toBeVisible();
+    await button('Overview').click();
+    await button(/Stage/).click();
+    // The plugin iframe disallows native form submissions. Both triggers must work inside the sandbox.
+    const browser = frame.getByRole('dialog', { name: 'Browse Stage files' });
+    await button('Browse').click();
+    await browser.getByText('dory/', { exact: true }).click();
+    await expect(browser.getByText('@~/dory/', { exact: true })).toBeVisible();
+    await button('Parent folder').click();
+    await expect(browser.getByText('@~/', { exact: true })).toBeVisible();
+    await button('Cancel').click();
+    await frame.getByLabel('Folder path').fill('/dory/');
+    await frame.getByLabel('Folder path').press('Enter');
+    await expect(browser.getByText('@~/dory/', { exact: true })).toBeVisible();
+    await button('Use this folder').click();
+    await expect(frame.locator('.file').filter({ hasText: table + '.csv' })).toBeVisible();
+    await button('Overview').click();
+    await button(/Time Travel/).click();
+    const tables = frame.getByRole('combobox', { name: 'Table', exact: true });
+    await expect(tables).toBeEnabled({ timeout: 30000 });
+    await tables.click();
+    await frame.getByRole('option', { name: table, exact: true }).click();
+    await button('Restore to new table').click();
+    await expect(frame.getByLabel('Table name')).toHaveValue(table + '_recovered');
+    await frame.getByLabel('Table name').fill(table);
+    await expect(button('Confirm restore')).toBeDisabled();
+    await button('Back').click();
+    await button('Restore to new table').click();
+    await button('Confirm restore').click();
+    await loaded();
+    await button('Overview').click();
+    await expect(frame.getByRole('heading', { name: 'Overview' })).toBeVisible();
+    console.log('Stage browsing, upload over 4 MiB, import and restore to a new table passed');
+}

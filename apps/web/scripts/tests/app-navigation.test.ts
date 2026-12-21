@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { appEntry, getAvailableBuiltinViews, hasSnapshotConsole, manifestSchema, type AppSession, type Features, type Manifest } from '@getdory/app-protocol';
-import { initialWorkspaceTarget, restoreViewState, viewTarget, workspaceEntry, workspaceTable } from '../../lib/apps/workspace';
+import { initialWorkspaceTarget, menuTarget, restoreViewState, sidebarNavigation, viewTarget, workspaceEntry, workspaceTable } from '../../lib/apps/workspace';
 import { allowsConnectionPath, appMenuViews, canUseConnectionApp, connectionAppPath, isAppCenterPath } from '../../lib/apps/navigation';
 import { pageCapability } from '../../lib/organization/feature-navigation';
 import extension from '../../../../tests/fixtures/apps/extension/dory.manifest.json';
@@ -50,6 +50,36 @@ test('full menus keep manifest order while composed menus promote available buil
         appMenuViews(workspace, { ...features, capabilities: ['catalog.list'] }).map(v => v.id),
         ['notes', 'history'],
     );
+});
+
+test('the Overview landing page comes first without promoting optional pages or unavailable tools', () => {
+    const menu: Manifest['workspace'] = {
+        mode: 'composed',
+        defaultView: 'overview',
+        views: [
+            { id: 'explorer', builtin: 'dory.explorer' },
+            { id: 'overview', path: '/', title: 'Overview' },
+            { id: 'stage', path: '/stage/', title: 'Stage' },
+            { id: 'query', builtin: 'dory.sql-console' },
+        ],
+    };
+    const capable: Features = { ...features, capabilities: [...features.capabilities, 'sql.execute'] };
+    assert.deepEqual(appMenuViews(menu, capable, true).map(v => v.id), ['overview', 'query', 'explorer', 'stage']);
+    assert.deepEqual(appMenuViews(menu, capable).map(v => v.id), ['overview', 'explorer', 'stage']);
+    assert.deepEqual(appMenuViews({ ...menu, defaultView: 'stage' }, capable).map(v => v.id), ['explorer', 'overview', 'stage']);
+});
+
+test('sidebar links retain scoped navigation without retaining a live driver session', () => {
+    const active: AppSession = { ...session, manifest: manifestSchema.parse(composed) };
+    const navigation = sidebarNavigation(active);
+    assert.equal('sessionId' in navigation, false);
+    assert.equal('origin' in navigation, false);
+    assert.equal('backend' in navigation, false);
+    for (const view of navigation.views) {
+        assert.deepEqual(menuTarget('team', navigation, view, 'orders', undefined, undefined, 'demo'), viewTarget('team', active, view.id, 'orders', undefined, undefined, 'demo'));
+    }
+    const restricted = sidebarNavigation({ ...active, capabilities: ['catalog.list'] });
+    assert.deepEqual(restricted.views.map(view => view.id), ['notes', 'history']);
 });
 
 test('SQL menu requires an explicit binding, a negotiated capability and permission', () => {

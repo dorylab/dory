@@ -30,7 +30,7 @@ export const version = z
     .regex(/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/);
 // Highest host release understood by this SDK. Keep in sync with the
 // matching Desktop/Web release. Future catalog entries remain readable.
-export const APP_HOST_VERSION = '0.41.0';
+export const APP_HOST_VERSION = '0.42.1';
 export function supportsHostVersion(minimum?: string) {
     if (minimum === undefined) return true;
     if (!version.safeParse(minimum).success) return false;
@@ -350,6 +350,19 @@ export const callSchema = z.discriminatedUnion('method', [
 ]);
 export type DriverCall = z.input<typeof callSchema>;
 export type ParsedCall = z.output<typeof callSchema>;
+// Reserved method namespaces let a driver expose fixed operations without
+// giving a custom view access to the console's arbitrary SQL entry point.
+export function sqlMethodAccess(method: unknown) {
+    if (typeof method !== 'string') return;
+    if (method.startsWith('sqlRead_')) return 'sql.execute';
+    if (method.startsWith('sqlWrite_')) return 'sql.write';
+}
+
+function canInvokeSql(capabilities: AppFeatures['capabilities'], method: string) {
+    const required = sqlMethodAccess(method);
+    return !required || (capabilities.includes('sql.execute') && capabilities.includes(required));
+}
+
 export function authorizeCall(features: AppFeatures, input: unknown, nativeConsole = false): ParsedCall {
     const call = callSchema.parse(input);
     if (call.method === 'executeSql' && !nativeConsole) throw new Error('FORBIDDEN');
@@ -357,7 +370,7 @@ export function authorizeCall(features: AppFeatures, input: unknown, nativeConso
         throw new Error('FORBIDDEN');
     if (
         call.method === 'invoke'
-            ? !features.methods.includes(call.params.method)
+            ? !features.methods.includes(call.params.method) || !canInvokeSql(features.capabilities, call.params.method)
             : !features.capabilities.includes(
                   ({ listDatabases: 'catalog.databases', listTables: 'catalog.list', describeTable: 'schema.read', scan: 'data.scan', executeSql: 'sql.execute' } as const)[
                       call.method
@@ -368,12 +381,10 @@ export function authorizeCall(features: AppFeatures, input: unknown, nativeConso
     return call;
 }
 export function grantedDriverFeatures(features: Features, sqlRead: boolean, sqlWrite = false): Features {
-    return {
-        ...features,
-        capabilities: features.capabilities.filter(cap =>
-            cap === 'sql.write' ? sqlRead && sqlWrite && features.capabilities.includes('sql.execute') : (cap !== 'sql.query' && cap !== 'sql.execute') || sqlRead,
-        ),
-    };
+    const capabilities = features.capabilities.filter(cap =>
+        cap === 'sql.write' ? sqlRead && sqlWrite && features.capabilities.includes('sql.execute') : (cap !== 'sql.query' && cap !== 'sql.execute') || sqlRead,
+    );
+    return { ...features, capabilities, methods: features.methods.filter(method => canInvokeSql(capabilities, method)) };
 }
 export function commonFeatures(declared: Features, actual: Features): Features {
     return { capabilities: declared.capabilities.filter(c => actual.capabilities.includes(c)), methods: declared.methods.filter(m => actual.methods.includes(m)) };

@@ -133,7 +133,7 @@ async function verify() {
     const api = service.api;
     const scope = { organizationId: 'alpha', userId: 'owner' };
     const connection = { id: 'app_' + randomUUID(), appId: entry.id, driverId: entry.driverId, appName: entry.name, name: 'Disposable Databend', configVersion: 1 };
-    const open = (page, sqlWrite, location = remote) => api.open({ ...scope, connection, directory: location, fingerprint: 'test-grant', page, sqlRead: true, sqlWrite });
+    const open = (page, sqlWrite, location = remote) => api.open({ ...scope, connection, remote: location, fingerprint: 'test-grant', page, sqlRead: true, sqlWrite });
     const call = (session, method, params, id = randomUUID()) => api.call(scope, session.sessionId, id, { method, params });
     const sql = (session, statement, database) => call(session, 'executeSql', { sql: statement, database });
     const db = 'dory_accept_' + randomUUID().replaceAll('-', '');
@@ -147,7 +147,9 @@ async function verify() {
             if (state.probe) {
                 const lines = createInterface({ input: process.stdin });
                 const requests = lines[Symbol.asyncIterator]();
-                process.stdout.write(JSON.stringify({ prefix: '/dory-app/' + entry.id + '/' + entry.version, paths: state.probe.paths }) + '\n');
+                process.stdout.write(
+                    JSON.stringify({ prefix: '/dory-app/' + entry.id + '/' + entry.version, paths: state.probe.paths, apiVersion: state.probe.apiVersion }) + '\n',
+                );
                 for await (const line of requests) {
                     const request = JSON.parse(line);
                     if (request.ready) break;
@@ -161,16 +163,25 @@ async function verify() {
             await delay(50);
         }
         assert.equal(await api.asset(entry.id, entry.version, '/driver/index.cjs'), null);
-        await api.test({ organizationId: scope.organizationId, appId: entry.id, directory: remote });
+        await api.test({ organizationId: scope.organizationId, appId: entry.id, remote });
         const writer = await open('dory.sql-console', true);
         const reader = await open('dory.sql-console', false);
-        const plugin = await open('databases', true);
+        const plugin = await open('overview', true);
         await assert.rejects(sql(plugin, 'SELECT 1'), /FORBIDDEN/);
         await assert.rejects(sql(reader, 'CREATE DATABASE ' + db), /SQL_READ_ONLY/);
         await sql(writer, 'CREATE DATABASE ' + db);
         try {
             await sql(writer, 'CREATE TABLE orders (id INT, amount DECIMAL(12,2))', db);
             await sql(writer, 'INSERT INTO orders VALUES (1, 45.25), (2, 60.30)', db);
+            const invoke = (session, method, args) => call(session, 'invoke', { method, args });
+            const source = { database: db, table: 'orders' };
+            const [snapshot] = await invoke(reader, 'sqlRead_snapshots', { ...source, offset: 0 });
+            assert.equal(snapshot.rows, '2');
+            const restore = { ...source, snapshot: snapshot.id, name: 'restored' };
+            await assert.rejects(invoke(reader, 'sqlWrite_restore', restore), /FORBIDDEN/);
+            assert.equal((await invoke(plugin, 'sqlWrite_restore', restore)).status, 'done');
+            assert.equal((await invoke(plugin, 'sqlWrite_restore', restore)).status, 'failed');
+            assert.equal((await sql(reader, 'SELECT count(*) FROM restored', db)).rows[0][0].toString(), '2');
             assert.ok((await call(reader, 'listDatabases', {})).some(item => item.database === db));
             assert.ok((await call(reader, 'listTables', { database: db })).includes('orders'));
             assert.deepEqual(
@@ -186,6 +197,11 @@ async function verify() {
                     ['2', '60.30'],
                 ],
             );
+            await sql(writer, 'INSERT OVERWRITE orders VALUES (2, 61.30), (3, 70.00)', db);
+            const [updated] = await invoke(reader, 'sqlRead_snapshots', { ...source, offset: 0 });
+            const diff = await invoke(reader, 'sqlRead_diff', { ...source, baseline: snapshot.id, snapshot: updated.id, keys: ['id'], offset: 0 });
+            assert.deepEqual(diff.totals, { added: '1', removed: '1', modified: '1' });
+            assert.deepEqual(diff.changes.map(row => row.kind), ['removed', 'modified', 'added']);
             await assert.rejects(api.call({ ...scope, organizationId: 'beta' }, reader.sessionId, randomUUID(), { method: 'listDatabases', params: {} }), /SESSION_CLOSED/);
             // Observe the real server's acknowledgement, including the query ID.
             // Delays alone can cancel a request before the database receives it.

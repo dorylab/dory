@@ -34,7 +34,7 @@ export function ConnectionSwitcher({ user }: { user: User | null }) {
     const canListConnections = Boolean((connectionId || (desktop && open)) && permissions?.connection.read && permissions.workspace.read);
     const connections = useConnections(undefined, canListConnections);
     const apps = useApps();
-    const { session, error: sessionError } = usePluginSession();
+    const { navigation: session, error: sessionError } = usePluginSession();
     const openApp = useOpenAppConnection();
     const connection = canListConnections && connections.data?.find(item => item.connection.id === connectionId);
     const { mutate: connectRoute, mutateAsync: connectSource } = useConnectConnection();

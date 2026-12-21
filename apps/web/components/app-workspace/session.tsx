@@ -9,6 +9,7 @@ import { useParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 
 import { useCurrentOrganizationAccess, useOrganizationContentPath } from '@/app/(app)/[organization]/components/organization-context';
+import { sidebarNavigation } from '@/lib/apps/workspace';
 import { allowsConnectionPath } from '@/lib/apps/navigation';
 import { useAppError, useApps } from '@/lib/apps/client';
 import { Button } from '@/registry/new-york-v4/ui/button';
@@ -37,7 +38,7 @@ export function AppFailure({ error, retry }: { error: unknown; retry: () => void
 }
 
 type SessionState = { scope: string; session?: AppSession; error?: Error };
-const PluginSession = createContext<{ session?: AppSession; error?: Error; retry: () => void } | null>(null);
+const PluginSession = createContext<{ navigation?: ReturnType<typeof sidebarNavigation>; session?: AppSession; error?: Error; retry: () => void } | null>(null);
 
 export function usePluginSession() {
     const value = useContext(PluginSession);
@@ -45,7 +46,7 @@ export function usePluginSession() {
     return value;
 }
 
-// The organization shell survives view changes. Keep one driver session per authorized connection.
+// Authorization is page-specific. Only the sidebar can persist across a page transition.
 export function PluginSessionProvider({ children }: { children: ReactNode }) {
     const {
         connectionId,
@@ -62,6 +63,8 @@ export function PluginSessionProvider({ children }: { children: ReactNode }) {
     const permissions = user?.permissions;
     const [attempt, setAttempt] = useState(0);
     const [state, setState] = useState<SessionState>();
+    const [sidebar, setSidebar] = useState<{ key: string; navigation: ReturnType<typeof sidebarNavigation> }>();
+    const sidebarKey = JSON.stringify([user?.organizationId, user?.userId, connectionId, standaloneAppId, attempt, permissions?.sql?.read]);
     const extensionAppId = extensionViewId ? parent : undefined;
     const extension = !!extensionViewId && !!parent && !!connectionId && !isPluginConnection(connectionId);
     const standaloneView = standaloneAppId ? parent : undefined;
@@ -81,18 +84,7 @@ export function PluginSessionProvider({ children }: { children: ReactNode }) {
         permissions.data.read &&
         (standaloneAppId ? installed && bridge?.openStandalone : isPluginConnection(connectionId) || installed) &&
         allowsConnectionPath(path, connectionId, enabled)
-            ? JSON.stringify([
-                  user.organizationId,
-                  user.userId,
-                  connectionId,
-                  attempt,
-                  installed?.manifest.id,
-                  installed?.manifest.version,
-                  installed?.activationId,
-                  extensionViewId,
-                  backendPage,
-                  standaloneView,
-              ])
+            ? JSON.stringify([sidebarKey, installed?.manifest.id, installed?.manifest.version, installed?.activationId, extensionViewId, backendPage, standaloneView])
             : undefined;
 
     useEffect(() => {
@@ -134,6 +126,7 @@ export function PluginSessionProvider({ children }: { children: ReactNode }) {
                     if (!disposed) fail('FORBIDDEN');
                     return;
                 }
+                setSidebar({ key: sidebarKey, navigation: sidebarNavigation(session) });
                 setState({ scope, session });
             })
             .catch(reason => {
@@ -147,7 +140,7 @@ export function PluginSessionProvider({ children }: { children: ReactNode }) {
             if (id) void bridge.close(id).catch(() => {});
             setState(previous => (previous?.scope === scope ? undefined : previous));
         };
-    }, [connectionId, scope, bridge, standaloneAppId, standaloneView, backendPage, extensionAppId, extensionViewId, installed?.manifest.version]);
+    }, [connectionId, scope, sidebarKey, bridge, standaloneAppId, standaloneView, backendPage, extensionAppId, extensionViewId, installed?.manifest.version]);
 
     const current = state?.scope === scope ? state : undefined;
     const snapshot = apps.data;
@@ -168,7 +161,20 @@ export function PluginSessionProvider({ children }: { children: ReactNode }) {
             ? new Error('FORBIDDEN')
             : undefined) ??
         (connectionId && isPluginConnection(connectionId) && (!scope || (typeof window !== 'undefined' && !bridge)) ? new Error('FORBIDDEN') : undefined);
-    return <PluginSession.Provider value={{ session: error ? undefined : current?.session, error, retry: () => setAttempt(n => n + 1) }}>{children}</PluginSession.Provider>;
+    const menu = sidebar?.key === sidebarKey && scope && !error && !extension ? sidebar.navigation : undefined;
+    // While opening, discard any previous menu if the app or connection was removed, changed or disabled.
+    const outdated =
+        menu &&
+        !current?.session &&
+        snapshot &&
+        ((!menu.standalone && (!record || record.available === false || record.configVersion !== menu.connection.configVersion || record.appId !== menu.manifest.id)) ||
+            !snapshot.installed.some(app => app.enabled && app.manifest.id === menu.manifest.id && app.manifest.version === menu.manifest.version));
+    const navigation = outdated ? undefined : menu;
+    return (
+        <PluginSession.Provider value={{ navigation, session: error ? undefined : current?.session, error, retry: () => setAttempt(n => n + 1) }}>
+            {children}
+        </PluginSession.Provider>
+    );
 }
 
 export function PluginSessionBoundary({ connectionId, viewId, children }: Props) {

@@ -44,8 +44,11 @@ export function allowsConnectionPath(path: string, connectionId: string | undefi
 export function appMenuViews(workspace: Manifest['workspace'], features: AppFeatures, sqlAuthorized = false) {
     const visible = workspace.views.filter(view => canOpenView(view, features, sqlAuthorized));
     if (workspace.mode === 'full') return visible;
-    // The host owns the order of built-ins. Equal ranks keep local pages in manifest order.
-    const rank = (view: AppView) => ('builtin' in view ? BUILTIN_VIEW_ORDER.indexOf(view.builtin) : BUILTIN_VIEW_ORDER.length);
+    // An explicit Overview landing page precedes the built-ins. Keep other plugin menus unchanged.
+    const rank = (view: AppView) => {
+        if ('builtin' in view) return BUILTIN_VIEW_ORDER.indexOf(view.builtin);
+        return view.id === 'overview' && workspace.defaultView === view.id ? -1 : BUILTIN_VIEW_ORDER.length;
+    };
     return visible.sort((a, b) => rank(a) - rank(b));
 }
 
