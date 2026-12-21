@@ -8,6 +8,7 @@ import { chatActions } from './domains/chat';
 import { comparisonActions } from './domains/comparison';
 import { connectionActions } from './domains/connection';
 import { knowledgeActions } from './domains/knowledge';
+import { migrationActions } from './domains/migration';
 import { queryActions } from './domains/query';
 import { reportActions } from './domains/report';
 import { resultSetActions } from './domains/result-set';
@@ -34,6 +35,7 @@ webActionRegistry.registerMany([
     ...aiActions,
     ...artifactActions,
     ...comparisonActions,
+    ...migrationActions,
     ...knowledgeActions,
     ...workActions,
     ...reportActions,

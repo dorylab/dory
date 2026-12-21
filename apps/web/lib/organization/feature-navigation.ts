@@ -8,6 +8,7 @@ const organizationPages: Record<string, OrganizationCapability> = {
     knowledge: 'knowledge.read',
     comparisons: 'comparison.read',
     compare: 'comparison.read',
+    migrations: 'sql.write',
     artifacts: 'artifact.read',
     'agent-runs': 'runHistory.read',
     'query-audit': 'audit.read',

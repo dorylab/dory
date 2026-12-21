@@ -19,7 +19,8 @@ export type ActionDomain =
     | 'knowledge'
     | 'catalog'
     | 'work'
-    | 'report';
+    | 'report'
+    | 'migration';
 export type ActionKind = 'query' | 'command';
 export type ActionRisk = 'read' | 'low' | 'write' | 'destructive';
 export type ActionId = `${ActionDomain}.${string}`;
