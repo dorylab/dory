@@ -3,6 +3,7 @@ import 'server-only';
 import type { DBService } from '@dory/database';
 import { getRuntimeForServer } from '@dory/shared/runtime';
 import { decrypt, encrypt } from '@dory/web-utils/crypto';
+import { refreshMaintenance } from './maintenance';
 import { NotionApiError, readNotionWorkspace, type NotionClientOptions } from './notion-client';
 
 type Store = Pick<DBService, 'knowledge'>;
@@ -40,7 +41,10 @@ export async function withNotionAccess<T>(db: Store, organizationId: string, cre
     try {
         return await read(await decrypt(credential.tokenEncrypted), credential.version);
     } catch (error) {
-        if (error instanceof NotionApiError && error.unauthorized) await store.invalidateCredential(organizationId, credentialId, credential.version);
+        if (error instanceof NotionApiError && error.unauthorized) {
+            await store.invalidateCredential(organizationId, credentialId, credential.version);
+            refreshMaintenance('knowledge');
+        }
         throw error;
     }
 }

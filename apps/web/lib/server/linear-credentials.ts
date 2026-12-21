@@ -3,6 +3,7 @@ import 'server-only';
 import type { DBService } from '@dory/database';
 import { getRuntimeForServer } from '@dory/shared/runtime';
 import { decrypt, encrypt } from '@dory/web-utils/crypto';
+import { refreshMaintenance } from './maintenance';
 import { LinearApiError, readLinearWorkspace, type LinearClientOptions } from './linear-client';
 
 export function linearRuntimeAvailable() {
@@ -56,7 +57,10 @@ export async function withLinearAccess<T>(db: DBService, organizationId: string,
     try {
         return await read(apiKey);
     } catch (error) {
-        if (error instanceof LinearApiError && error.unauthorized) await db.knowledge.linear.invalidateCredential(organizationId, credentialId, credential.version);
+        if (error instanceof LinearApiError && error.unauthorized) {
+            await db.knowledge.linear.invalidateCredential(organizationId, credentialId, credential.version);
+            refreshMaintenance('knowledge');
+        }
         throw error;
     }
 }

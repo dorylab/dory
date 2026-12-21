@@ -47,6 +47,7 @@ import {
 
 import { getOrCreateConnectionPool } from '@/lib/connection/connection-service';
 
+import { refreshMaintenance } from '../maintenance';
 import { getImportConfig } from './config';
 
 type Run = NonNullable<Awaited<ReturnType<DBService['importRuns']['get']>>>;
@@ -64,7 +65,6 @@ export class ImportServiceError extends Error {
 }
 
 export async function createImportRun(db: DBService, input: { organizationId: string; userId: string; connectionId?: string | null }) {
-    getImportRunner(db).wake();
     const config = getImportConfig();
     const expiresAt = new Date(Date.now() + config.artifactRetentionDays * 24 * 60 * 60 * 1000);
     const run = await db.importRuns.create({
@@ -80,15 +80,15 @@ export async function createImportRun(db: DBService, input: { organizationId: st
 }
 
 export async function getImportRun(db: DBService, organizationId: string, runId: string) {
-    getImportRunner(db).wake();
     const run = await db.importRuns.get(organizationId, runId);
     if (!run) throw new ImportServiceError('Import run not found', 404, 'IMPORT_RUN_NOT_FOUND');
+    getImportRunner(db).observe([run]);
     return run;
 }
 
 export async function listImportRuns(db: DBService, input: { organizationId: string; connectionId: string; limit: number; offset: number }): Promise<ImportRunListPage> {
-    getImportRunner(db).wake();
     const page = await db.importRuns.listPage(input);
+    getImportRunner(db).observe(page.rows);
     return {
         items: page.rows.map(run => ({
             id: run.id,
@@ -172,6 +172,7 @@ export async function uploadImportSource(db: DBService, input: { organizationId:
             errorMessage: getImportErrorMessage(error, 'The source file upload failed'),
         });
         await db.importRuns.appendEvent(input.organizationId, input.runId, 'upload.failed', { message: failed.errorMessage });
+        refreshMaintenance('imports');
         await writeManifest(db, failed).catch(() => undefined);
         await writeEventsArtifact(db, failed).catch(() => undefined);
         if (tooLarge && !(error instanceof ImportServiceError)) throw new ImportServiceError('The source file exceeds the configured size limit', 413, 'IMPORT_FILE_TOO_LARGE');
@@ -324,6 +325,7 @@ export async function analyzeImportSource(db: DBService, input: { organizationId
                 errorMessage: null,
             });
             await db.importRuns.appendEvent(input.organizationId, input.runId, 'analysis.canceled', {});
+            refreshMaintenance('imports');
             await writeManifest(db, canceled).catch(() => undefined);
             return canceled;
         }
@@ -477,6 +479,7 @@ export async function cancelImportRun(db: DBService, organizationId: string, run
     if (run.status === 'queued' || run.status === 'ready' || run.status === 'draft') {
         const canceled = await db.importRuns.update(organizationId, runId, { status: 'canceled', phase: 'canceled', cancelRequested: true, completedAt: new Date() });
         await db.importRuns.appendEvent(organizationId, runId, 'run.canceled', {});
+        refreshMaintenance('imports');
         await writeManifest(db, canceled).catch(() => undefined);
         await writeEventsArtifact(db, canceled).catch(() => undefined);
         return canceled;
@@ -495,25 +498,26 @@ export async function listImportRunEvents(db: DBService, organizationId: string,
 
 class ImportRunner {
     private pumping = false;
+    private pumpRequested = false;
     private recovering = false;
-    private initialized = false;
     private readonly controllers = new Map<string, AbortController>();
 
     constructor(private readonly db: DBService) {}
 
-    wake() {
-        if (!this.initialized) {
-            this.initialized = true;
+    async maintain() {
+        await this.recover();
+        await this.cleanupExpired();
+    }
+
+    observe(runs: Run[]) {
+        if (runs.some(run => run.status === 'queued')) this.wake();
+        if (runs.some(run => run.status === 'running' && run.heartbeatAt && run.heartbeatAt.getTime() < Date.now() - 30_000)) {
             void this.recover().catch(() => undefined);
-            void this.cleanupExpired().catch(() => undefined);
-            const timer = setInterval(() => void this.pump().catch(() => undefined), 5_000);
-            timer.unref();
-            const recovery = setInterval(() => void this.recover().catch(() => undefined), 15_000);
-            recovery.unref();
-            const cleanup = setInterval(() => void this.cleanupExpired().catch(() => undefined), 60 * 60 * 1000);
-            cleanup.unref();
         }
-        void this.pump().catch(() => undefined);
+    }
+
+    wake() {
+        void this.pump().catch(() => refreshMaintenance('imports'));
     }
 
     cancel(runId: string) {
@@ -540,13 +544,18 @@ class ImportRunner {
                 await writeEventsArtifact(this.db, recovered).catch(() => undefined);
             }
             await this.pump();
+            if (stale.length) refreshMaintenance('imports');
         } finally {
             this.recovering = false;
         }
     }
 
     private async pump() {
-        if (this.pumping) return;
+        // A submit or completion can race the final, empty claim.
+        if (this.pumping) {
+            this.pumpRequested = true;
+            return;
+        }
         this.pumping = true;
         try {
             const config = getImportConfig();
@@ -559,11 +568,16 @@ class ImportRunner {
                     .catch(() => undefined)
                     .finally(() => {
                         this.controllers.delete(run.id);
-                        void this.pump().catch(() => undefined);
+                        refreshMaintenance('imports');
+                        void this.pump().catch(() => refreshMaintenance('imports'));
                     });
             }
         } finally {
             this.pumping = false;
+            if (this.pumpRequested) {
+                this.pumpRequested = false;
+                this.wake();
+            }
         }
     }
 
@@ -737,6 +751,10 @@ class ImportRunner {
 const globalForImportRunner = globalThis as typeof globalThis & { __doryImportRunner?: ImportRunner };
 const globalForImportAnalysis = globalThis as typeof globalThis & { __doryImportAnalysisControllers?: Map<string, AbortController> };
 
+export async function maintainImports(db: DBService) {
+    await getImportRunner(db).maintain();
+}
+
 function getImportRunner(db: DBService) {
     globalForImportRunner.__doryImportRunner ??= new ImportRunner(db);
     return globalForImportRunner.__doryImportRunner;
@@ -874,6 +892,7 @@ async function markAnalysisFailed(db: DBService, organizationId: string, runId: 
         errorMessage: message,
     });
     await db.importRuns.appendEvent(organizationId, runId, 'analysis.failed', { message, errorCode });
+    refreshMaintenance('imports');
     await writeManifest(db, failed).catch(() => undefined);
     await writeEventsArtifact(db, failed).catch(() => undefined);
 }

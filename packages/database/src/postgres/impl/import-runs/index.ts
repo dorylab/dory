@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, lt, max } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, lt, max, min, sql } from 'drizzle-orm';
 
 import { importRunEvents, importRuns } from '@dory/database/postgres/schemas/import-runs';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
@@ -113,6 +113,23 @@ export class PostgresImportRunsRepository {
                 .where(inArray(importRuns.id, ids));
             return rows.map(row => ({ ...row, status: 'running' as const, phase: 'preparing', startedAt: new Date(), heartbeatAt: new Date() }));
         });
+    }
+
+    async nextMaintenanceAt() {
+        const [[active], [cleanup]] = await Promise.all([
+            this.db
+                .select({ heartbeat: min(importRuns.heartbeatAt), queued: sql<boolean>`bool_or(${importRuns.status} = 'queued')` })
+                .from(importRuns)
+                .where(inArray(importRuns.status, ['queued', 'running'])),
+            this.db
+                .select({ at: min(importRuns.artifactsExpireAt) })
+                .from(importRuns)
+                .where(inArray(importRuns.status, ['completed', 'failed', 'canceled', 'commit_unknown'])),
+        ]);
+        if (active.queued) return Date.now();
+        const recovery = active.heartbeat ? active.heartbeat.getTime() + 30_001 : null;
+        if (!cleanup.at) return recovery;
+        return Math.min(cleanup.at.getTime() + 1, recovery ?? Infinity);
     }
 
     async listStaleRunning(before: Date) {

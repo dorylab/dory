@@ -27,7 +27,7 @@ export function useApps(poll = false) {
         queryKey: [...appsKey, scope?.organizationId, scope?.userId],
         enabled: Boolean(bridge && scope),
         queryFn: bridge ? () => bridge.list() : skipToken,
-        refetchInterval: server && poll ? query => (query.state.data?.jobs?.length || query.state.data?.probe ? 750 : 15000) : false,
+        refetchInterval: server && poll ? query => (!query.state.error && (query.state.data?.jobs?.length || query.state.data?.probe) ? 750 : false) : false,
         refetchIntervalInBackground: true,
         networkMode: 'always',
         // A read started before a navigation can fail the main process pathname check.

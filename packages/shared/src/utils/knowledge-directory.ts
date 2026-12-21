@@ -17,6 +17,7 @@ export type DirectoryData = {
     connectors: {
         id: string;
         provider: Provider;
+        status?: string;
         displayName?: string | null;
         syncedFolders?: { id: string; parent: string; name: string }[] | null;
         repositoryFullName: string | null;

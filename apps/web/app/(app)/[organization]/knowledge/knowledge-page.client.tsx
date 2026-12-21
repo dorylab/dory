@@ -474,7 +474,6 @@ function KnowledgeModelDetail({ organizationSlug, knowledgeModelId, navigation }
     });
     const sources = useQuery({
         queryKey: [...modelKey(knowledgeModelId), 'knowledge-sources'],
-        refetchInterval: section === 'documents' ? 15_000 : false,
         queryFn: () => executeActionClient<{ sources: KnowledgeSourceSummary[] }>('knowledge.listKnowledgeSources', { knowledgeModelId }, { organizationId: organization }),
     });
     const connections = useQuery({

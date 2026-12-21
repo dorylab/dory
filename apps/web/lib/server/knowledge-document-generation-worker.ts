@@ -18,6 +18,7 @@ import { getCloudApiBaseUrl } from '@/lib/cloud/url';
 import { resolveLocalOrganizationAccess } from '@/lib/server/authz/authz.local';
 import { desktopWorkspaceAccess } from '@/lib/server/authz/desktop-workspace';
 import type { OrganizationAccess } from '@/lib/server/authz/types';
+import { refreshMaintenance } from './maintenance';
 import { captureDocumentGenerationRequest, restoreDocumentGenerationRequest } from './knowledge-document-generation-context';
 import { DocumentDraftValidationError } from './knowledge-document-draft';
 import { generateDocumentDraft } from './knowledge-document-generation';
@@ -73,6 +74,7 @@ class DocumentGenerationRunner {
             .finally(() => {
                 this.running = false;
                 if (this.requested) this.wake();
+                else refreshMaintenance('knowledge');
             });
     }
 

@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { createGitHubInstallationUrl, githubAppConfigured, signGitHubConnectorState } from '@/lib/server/github-app';
 import { connectorAccess, desktopBrokerStatus, desktopInstallationUrl, desktopReconnectRepository, desktopReconnectTarget, pickerAccess } from '@/lib/server/github-desktop';
 import { gitHubCatalogue, validateGitHubSelection, listGitHubDirectories, listGitHubRepositories } from '@/lib/server/github-connector';
+import { refreshMaintenance } from '@/lib/server/maintenance';
 import { getKnowledgeConnectorSyncRunner } from '@/lib/server/knowledge-connector-sync';
 import { assertLinearAdmin, assertLinearAvailable } from '@/lib/server/linear-credentials';
 
@@ -125,6 +126,7 @@ export const knowledgeDeleteAction = defineWebAction({
     actors: ['user'],
     handler: async (ctx, input) => {
         await ctx.services.db.knowledge.deleteModel({ organizationId: ctx.organizationId, ...input });
+        refreshMaintenance('knowledge');
         return { id: input.knowledgeModelId };
     },
 });
@@ -254,6 +256,7 @@ const knowledgeListDirectoryAction = defineWebAction({
             z.object({
                 id: entryId,
                 provider: z.enum(['github', 'linear', 'local', 'drive', 'notion']),
+                status: z.string(),
                 repositoryFullName: z.string().nullable(),
                 rootPath: z.string(),
                 displayName: z.string().nullable(),
@@ -882,6 +885,7 @@ export const knowledgeDeleteConnectorAction = defineWebAction({
         if (connector.provider === 'linear') assertLinearAdmin(ctx);
         if (connector.provider === 'notion') assertNotionAdmin(ctx);
         await ctx.services.db.knowledge.deleteConnector({ organizationId: ctx.organizationId, ...input });
+        refreshMaintenance('knowledge');
         return { id: input.connectorId };
     },
 });

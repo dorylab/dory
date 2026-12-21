@@ -1,6 +1,7 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { executeActionClient } from '@/lib/actions/client';
 import { DocumentBrowser, type BrowserWorkspace } from './document-browser';
 import type { DirectoryData } from './document-directory';
@@ -24,11 +25,20 @@ export function KnowledgeDocumentsPanel({
     workspace: BrowserWorkspace;
     children: React.ReactNode;
 }) {
+    const client = useQueryClient();
+    const syncing = (data?: DirectoryData) => data?.connectors.some(c => c.status === 'pending' || c.status === 'syncing');
     const directory = useQuery({
         queryKey: ['knowledge-model', model.id, 'directory'],
         queryFn: () => executeActionClient<DirectoryData>('knowledge.listDirectory', { knowledgeModelId: model.id }, { organizationId: organization }),
-        refetchInterval: 15_000,
+        refetchInterval: query => (!query.state.error && syncing(query.state.data) ? 2000 : false),
     });
+    const previousSync = useRef<string | null>(null);
+    useEffect(() => {
+        if (previousSync.current === model.id && !syncing(directory.data)) {
+            void client.invalidateQueries({ queryKey: ['knowledge-model', model.id, 'knowledge-sources'] });
+        }
+        previousSync.current = syncing(directory.data) ? model.id : null;
+    }, [client, model.id, directory.data]);
     return (
         <DocumentBrowser
             key={model.id}

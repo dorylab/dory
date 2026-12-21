@@ -68,7 +68,7 @@ export function WorkReport({
     const [listState] = useQueryStates(reportListParsers);
     const client = useQueryClient();
     const key = ['work-document', organization, documentId];
-    const query = useQuery({ queryKey: key, queryFn: () => workRequest<Detail>(`/api/work-documents/${encodeURIComponent(documentId)}`), refetchInterval: busy ? 2000 : 15000 });
+    const query = useQuery({ queryKey: key, queryFn: () => workRequest<Detail>(`/api/work-documents/${encodeURIComponent(documentId)}`), refetchInterval: busy ? 2000 : false });
     const updates = useRef<BroadcastChannel | null>(null);
     useEffect(() => {
         if (typeof BroadcastChannel === 'undefined') return;

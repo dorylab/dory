@@ -6,6 +6,7 @@ export class GitHubGrantStore {
     constructor(private readonly db: QueryDatabase) {}
 
     async storePicker(input: Omit<typeof grants.$inferInsert, 'connectorId'>) {
+        await this.clearExpiredPickers();
         await this.db.insert(grants).values(input);
     }
 

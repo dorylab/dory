@@ -138,14 +138,21 @@ test('revocation disables every linked model and rotation requeues each once, ig
 
 test('the first Notion sync runs immediately and the hourly scheduler does not duplicate it', async t => {
     const { db, repo, store, selection, claim } = await fixture(t);
+    assert.equal(await repo.nextMaintenanceAt(['notion']), null);
     const connector = await store.saveSelection(selection);
+    const queued = await repo.nextMaintenanceAt(['notion']);
+    assert.ok(queued !== null && queued <= Date.now());
     const initial = await claim();
+    const lease = await repo.nextMaintenanceAt(['notion']);
+    assert.ok(lease !== null && lease > Date.now() && lease <= Date.now() + 300_001);
     assert.equal(initial.connectorId, connector.id);
     await repo.queueDueConnectors('notion');
     const before = Date.now();
     await repo.applyConnectorSnapshot({ ...initial, files: [page] });
     await repo.finishConnectorSyncJob(initial);
     const { nextSyncAt } = await repo.getConnectorById(connector.id);
+    assert.equal(await repo.nextMaintenanceAt(['drive']), null);
+    assert.equal(await repo.nextMaintenanceAt(['notion']), nextSyncAt.getTime());
     assert.ok(nextSyncAt.getTime() >= before + 3_600_000 && nextSyncAt.getTime() <= Date.now() + 3_600_000);
     await repo.queueDueConnectors('notion');
     assert.equal(await repo.claimConnectorSyncJob(), null);

@@ -3,6 +3,7 @@ import 'server-only';
 import type { DBService } from '@dory/database';
 import { isDesktopRuntime } from '@dory/shared/runtime';
 import type { KnowledgeConnector } from '@dory/database/postgres/schemas';
+import { refreshMaintenance } from './maintenance';
 import { readNotionConnectorSnapshot, NotionApiError } from './notion-client';
 import { withNotionAccess } from './notion-credentials';
 import { requireBackgroundPermission } from './authz/background';
@@ -96,6 +97,7 @@ export class KnowledgeConnectorSyncRunner {
             } while (this.wakeRequested);
         } finally {
             this.running = undefined;
+            refreshMaintenance('knowledge');
         }
     }
 }

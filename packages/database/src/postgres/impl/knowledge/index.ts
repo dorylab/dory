@@ -35,7 +35,7 @@ import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { newEntityId } from '@dory/shared/id';
 import { knowledgeSearchTokens } from '@dory/shared/utils/knowledge-search';
 import { knowledgeSourceDisplayName } from '@dory/shared/utils/knowledge-source-name';
-import { and, asc, desc, eq, getTableColumns, getViewSelectedFields, exists, inArray, isNotNull, isNull, lt, lte, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, getViewSelectedFields, exists, inArray, isNotNull, isNull, lt, lte, min, ne, notInArray, or, sql } from 'drizzle-orm';
 
 import { assertDestination, KnowledgeDirectory, localDocument, lockDirectory } from './directory';
 import { KnowledgeDocumentGenerationStore } from './document-generation';
@@ -1218,6 +1218,35 @@ export class PostgresKnowledgeRepository {
                 .returning();
             return job;
         });
+    }
+
+    async nextMaintenanceAt(providers: ('linear' | 'drive' | 'notion')[]) {
+        const jobs = knowledgeConnectorSyncJobs;
+        const tasks = knowledgeDocumentGenerationTasks;
+        const [[sync], [queued], [running], [documents]] = await Promise.all([
+            this.db
+                .select({ at: min(knowledgeConnectors.nextSyncAt) })
+                .from(knowledgeConnectors)
+                .where(and(inArray(knowledgeConnectors.provider, providers), ne(knowledgeConnectors.status, 'disabled'))),
+            this.db
+                .select({ at: min(jobs.availableAt) })
+                .from(jobs)
+                .innerJoin(knowledgeConnectors, eq(jobs.connectorId, knowledgeConnectors.id))
+                .where(and(eq(jobs.status, 'queued'), notInArray(knowledgeConnectors.status, ['disabled', 'syncing']))),
+            this.db
+                .select({ at: min(jobs.updatedAt) })
+                .from(jobs)
+                .where(eq(jobs.status, 'running')),
+            this.db
+                .select({ at: min(tasks.leaseExpiresAt), queued: sql<boolean>`bool_or(${tasks.status} = 'queued')` })
+                .from(tasks)
+                .where(inArray(tasks.status, ['queued', 'running'])),
+        ]);
+        if (documents.queued) return Date.now();
+        const times = [sync.at?.getTime(), queued.at?.getTime(), running.at ? running.at.getTime() + 5 * 60_000 + 1 : null, documents.at?.getTime()].filter(
+            (time): time is number => time != null,
+        );
+        return times.length ? Math.min(...times) : null;
     }
 
     async recoverConnectorSyncJobs() {

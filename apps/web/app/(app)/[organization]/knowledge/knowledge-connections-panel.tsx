@@ -67,7 +67,7 @@ export function KnowledgeSourcesPanel({
         queryKey: [...prefix, 'knowledge-connectors'],
         queryFn: () =>
             executeActionClient<{ connectors: KnowledgeConnectorView[]; canWrite: boolean; canManageLinear: boolean; canManageNotion: boolean }>('knowledge.listConnectors', { knowledgeModelId }, options),
-        refetchInterval: q => (q.state.data?.connectors.some(c => ['pending', 'syncing'].includes(c.status)) ? 2000 : 15000),
+        refetchInterval: q => (!q.state.error && q.state.data?.connectors.some(c => ['pending', 'syncing'].includes(c.status)) ? 2000 : false),
     });
     const writable = (provider: Provider) =>
         Boolean(connections.data?.canWrite && (provider !== 'linear' || connections.data.canManageLinear) && (provider !== 'notion' || connections.data.canManageNotion));

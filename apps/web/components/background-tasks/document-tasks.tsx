@@ -39,7 +39,7 @@ function DocumentTaskNotifications({ organizationId, userId }: DocumentTasksProp
         queryFn: ({ signal }) => executeActionClient<{ tasks: DocumentGenerationTask[] }>('knowledge.listDocumentGenerationTasks', {}, { organizationId, signal }),
         enabled: Boolean(userId),
         retry: 1,
-        refetchInterval: query => (query.state.error ? false : query.state.data?.tasks.some(task => task.status === 'queued' || task.status === 'running') ? 2000 : 30_000),
+        refetchInterval: query => (query.state.error ? false : query.state.data?.tasks.some(task => task.status === 'queued' || task.status === 'running') ? 2000 : false),
     });
     const tasks = query.data?.tasks ?? emptyTasks;
     const running = tasks.filter(task => task.status === 'queued' || task.status === 'running').length;

@@ -228,6 +228,7 @@ export class KnowledgeDirectory {
                 .select({
                     id: knowledgeConnectors.id,
                     provider: knowledgeConnectors.provider,
+                    status: knowledgeConnectors.status,
                     displayName: knowledgeConnectors.displayName,
                     syncedFolders: knowledgeConnectors.syncedFolders,
                     repositoryFullName: knowledgeConnectors.repositoryFullName,
