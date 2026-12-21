@@ -251,6 +251,18 @@ test('AI provider model options are provider scoped', () => {
     assert.equal(getDefaultAiProviderBaseUrl('openai-compatible'), '');
 });
 
+test('Dory hosted gateways use the GPT-6.2 Sol catalog ID unless a deployment selects another model', async () => {
+    const { resolveModelName } = await import('../../lib/ai/model/presets');
+    for (const providerKey of ['cloudflare', 'cloudflare-gateway']) {
+        const env = { DORY_AI_PROVIDER: providerKey };
+        const status = getGlobalAiProviderStatusFromEnv(env);
+        assert.equal(status.model, 'openai/gpt-6.2-sol');
+        assert.equal(status.modelLabel, 'GPT-6.2 Sol');
+        assert.equal(resolveModelName('chat', { providerKey }), status.model);
+        assert.equal(getGlobalAiProviderStatusFromEnv({ ...env, DORY_AI_MODEL: 'private/analysis' }).model, 'private/analysis');
+    }
+});
+
 test('OpenAI offers GPT-6.3 Astra via Responses without changing the default', async () => {
     const { createOpenAIProvider } = await import('../../lib/ai/model/providers/openai');
     const id = 'gpt-6.3-astra';

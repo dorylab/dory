@@ -43,6 +43,31 @@ test('only the guest-enabled cloud publishes model names, never private routes o
     assert.equal((await GET()).status, 404);
 });
 
+test('the public preview leads with the hosted default when it is available', async t => {
+    Object.assign(process.env, {
+        DORY_RUNTIME: 'web',
+        DORY_GUEST_AI_ENABLED: 'true',
+        DORY_AI_PROVIDER: 'cloudflare',
+        DORY_AI_CF_ACCOUNT_ID: 'account',
+        DORY_AI_CF_GATEWAY: 'gateway',
+        DORY_AI_CF_AIG_TOKEN: 'test-hosted-default',
+    });
+    delete process.env.DORY_AI_MODEL;
+    const row = { task: 'Text Generation', request_formats: ['responses'], tags: ['Function Calling'] };
+    t.mock.method(globalThis, 'fetch', async (input: URL) =>
+        Response.json({
+            success: true,
+            result: input.pathname.endsWith('/search')
+                ? []
+                : [
+                      { ...row, model_id: 'openai/gpt-6.2-astra' },
+                      { ...row, model_id: 'openai/gpt-6.2-sol' },
+                  ],
+        }),
+    );
+    assert.deepEqual(await (await GET()).json(), { models: ['GPT-6.2 Sol', 'GPT-6.2 Astra'] });
+});
+
 test('desktop only requests the public catalog and handles offline or invalid responses', async t => {
     process.env.DORY_CLOUD_API_URL = 'https://cloud.invalid/api';
     const signal = new AbortController().signal;
