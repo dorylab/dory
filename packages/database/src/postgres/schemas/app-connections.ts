@@ -38,6 +38,7 @@ export const appConnections = pgTable(
         driverId: text('driver_id').notNull(),
         name: text('name').notNull(),
         environment: text('environment'),
+        tags: text('tags'),
         handle: text('handle').references(() => appDirectories.handle),
         remote: jsonb('remote').$type<RemoteLocation>(),
         remoteSecret: text('remote_secret'),

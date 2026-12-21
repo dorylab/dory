@@ -24,6 +24,7 @@ import { TLSConnectionForm } from './forms/tls/tls-form';
 import ConnectionForm, { ConnectionMetadataForm } from './forms/connection';
 import { RemoteNetworkSection, remoteNetworkValues, useRemoteNetworkForm } from './forms/network';
 import { AppConnectionFeedback, useAppConnectionForm } from './forms/connection/app-connection';
+import type { DatabaseChoice } from './database-picker';
 import type { AppConnectionRequest } from '../states';
 import IdentityForm from './forms/identity';
 
@@ -36,7 +37,7 @@ import { buildNeonConnectionStringForForm, normalizeNeonIdentityFromConnectionSt
 import { buildSupabaseConnectionStringForForm, normalizeSupabaseIdentityFromConnectionString } from './forms/connection/drivers/supabase';
 import { createTlsDefaultsForConnectionType, normalizeTlsForForm, normalizeTlsForSubmit, TLS_SUPPORTED_CONNECTION_TYPES } from './forms/tls/utils';
 
-const AppPicker = dynamic(() => import('@/components/app-center/app-center').then(module => module.AppPicker), { loading: () => <DelayedLoader /> });
+const DatabasePicker = dynamic(() => import('./database-picker'), { loading: () => <DelayedLoader /> });
 
 type Mode = 'Create' | 'Edit';
 type ConnectionDialogSection = 'general' | 'ssh' | 'tls' | 'metadata';
@@ -174,7 +175,10 @@ function ConnectionSectionNav({
 }
 
 export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connectionItem, onSuccess, appRequest }: ConnectionDialogProps) {
-    const [picking, setPicking] = useState<{ selected: string | null } | null>(null);
+    const [step, setStep] = useState<'choose' | 'change' | 'configure'>(mode === 'Create' && !appRequest ? 'choose' : 'configure');
+    const [search, setSearch] = useState('');
+    const [installableOnly, setInstallableOnly] = useState(false);
+    const picking = step !== 'configure';
     const [savingBuiltin, setSavingBuiltin] = useState(false);
     const [testingBuiltin, setTestingBuiltin] = useState(false);
     const [activeSection, setActiveSection] = useState<ConnectionDialogSection>('general');
@@ -195,7 +199,7 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
     });
 
     const networkForm = useRemoteNetworkForm();
-    const app = useAppConnectionForm(form, appRequest, () => remoteNetworkValues(networkForm));
+    const app = useAppConnectionForm(form, appRequest, () => remoteNetworkValues(networkForm), networkForm.formState.isDirty);
     const { clearNetworkStatus } = app;
     useEffect(() => {
         if (!app.hasNetwork) return;
@@ -392,7 +396,8 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                 connection: {
                     ...NEW_CONNECTION_DEFAULT_VALUES.connection,
                     name: appRequest?.connection?.name ?? '',
-                    environment: appRequest?.connection?.environment ?? NEW_CONNECTION_DEFAULT_VALUES.connection.environment,
+                    environment: normalizeConnectionEnvironmentValue(appRequest?.connection?.environment ?? NEW_CONNECTION_DEFAULT_VALUES.connection.environment),
+                    tags: normalizeConnectionTagColorValue(appRequest?.connection?.tags ?? NEW_CONNECTION_DEFAULT_VALUES.connection.tags),
                 },
                 tls: createTlsDefaultsForConnectionType(NEW_CONNECTION_DEFAULT_VALUES.connection?.type),
             });
@@ -435,16 +440,12 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                   },
               ]
             : []),
-        ...(!isApp || app.managed
-            ? [
-                  {
-                      id: 'metadata' as const,
-                      label: t('Metadata'),
-                      icon: Tags,
-                      hasError: hasSectionError(formErrors, 'metadata'),
-                  },
-              ]
-            : []),
+        {
+            id: 'metadata',
+            label: t('Metadata'),
+            icon: Tags,
+            hasError: hasSectionError(formErrors, 'metadata'),
+        },
     ];
 
     const focusFirstErrorSection = (errors: unknown) => {
@@ -550,7 +551,34 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
         toast.error(t('Fix Form Errors Before Saving'));
     };
 
-    const title = picking ? appsT('title') : editing ? tc('Edit.title') : tc('Create.title');
+    const title = editing ? tc('Edit.title') : tc('Create.title');
+    const busy = submitting || testing || app.busy;
+
+    const pickDatabase = (choice: DatabaseChoice) => {
+        if (busy || editing) return;
+        const nextApp = 'appId' in choice ? choice.appId : undefined;
+        const nextType = 'type' in choice ? choice.type : NEW_CONNECTION_DEFAULT_VALUES.connection.type;
+        if (nextApp !== app.appId || (!nextApp && nextType !== connectionType)) {
+            // Only metadata is portable. Never carry an endpoint, SSH tunnel or credentials into another driver.
+            const { name, environment, description, tags } = form.getValues('connection');
+            app.select(nextApp);
+            reset({
+                ...NEW_CONNECTION_DEFAULT_VALUES,
+                connection: { ...getConnectionDriver(nextType).createDefaults(), name, environment, description, tags },
+                tls: createTlsDefaultsForConnectionType(nextType),
+            });
+            setSavePassword(true);
+            testConnectionMutation.reset();
+        }
+        setActiveSection('general');
+        setInstallableOnly(false);
+        setStep('configure');
+    };
+
+    useEffect(() => {
+        if (step === 'configure' && !editing) form.setFocus('connection.name');
+    }, [step, editing, form]);
+
     const handleSubmitForm: React.FormEventHandler<HTMLFormElement> = event => {
         if (app.appId) {
             event.preventDefault();
@@ -582,33 +610,41 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                 onPointerDownOutside={event => event.preventDefault()}
             >
                 <DialogHeader className="shrink-0 border-b px-5 py-4 pr-12">
-                    <DialogTitle className="flex items-center gap-2">
-                        {picking && (
+                    <div className="flex items-center gap-2">
+                        {!editing && step !== 'choose' && (
                             <Button
                                 type="button"
                                 variant="ghost"
                                 size="icon-sm"
+                                className="-ml-2"
                                 aria-label={appsT('back')}
-                                data-testid={picking.selected ? 'app-back' : undefined}
-                                onClick={() => setPicking(picking.selected ? { selected: null } : null)}
+                                disabled={busy}
+                                onClick={() => setStep(picking ? 'configure' : 'change')}
                             >
                                 <ArrowLeft />
                             </Button>
                         )}
-                        {title}
-                    </DialogTitle>
-                    <DialogDescription className="sr-only">{picking ? appsT('subtitle') : title}</DialogDescription>
+                        <DialogTitle>{title}</DialogTitle>
+                        {!editing && <span className="ml-auto text-xs text-muted-foreground">{picking ? tc('Choose Step') : tc('Configure Step')}</span>}
+                    </div>
+                    <DialogDescription className="sr-only">{picking ? tc('Select Database Type') : title}</DialogDescription>
                 </DialogHeader>
-
                 {picking && (
-                    <AppPicker
-                        selected={picking.selected}
-                        select={selected => setPicking({ selected })}
-                        onPick={id => {
-                            app.select(id);
-                            setPicking(null);
-                        }}
-                    />
+                    <>
+                        <DatabasePicker
+                            search={search}
+                            setSearch={setSearch}
+                            installableOnly={installableOnly}
+                            setInstallableOnly={setInstallableOnly}
+                            current={step === 'change' ? (app.appId ? { appId: app.appId } : { type: connectionType }) : undefined}
+                            onPick={pickDatabase}
+                        />
+                        <DialogFooter className="shrink-0 border-t px-5 py-4">
+                            <Button type="button" variant="outline" onClick={handleClose}>
+                                {t('Cancel')}
+                            </Button>
+                        </DialogFooter>
+                    </>
                 )}
                 <Form {...form}>
                     <form className={cn('flex min-h-0 flex-1 flex-col', picking && 'hidden')} onSubmit={handleSubmitForm}>
@@ -621,13 +657,7 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                                         <section className="space-y-6">
                                             <div className="space-y-3">
                                                 <ConnectionFormGroupLabel icon={Server}>{tc('General')}</ConnectionFormGroupLabel>
-                                                <ConnectionForm
-                                                    form={form}
-                                                    isEditMode={isEditMode}
-                                                    app={app}
-                                                    busy={submitting || testing || app.busy}
-                                                    onBrowseApps={() => setPicking({ selected: null })}
-                                                />
+                                                <ConnectionForm form={form} isEditMode={isEditMode} app={app} busy={busy} onChangeDriver={() => setStep('change')} />
                                             </div>
 
                                             {!hidesIdentityForm ? (
@@ -674,7 +704,7 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                                     {activeSection === 'metadata' ? (
                                         <section className="space-y-3">
                                             <ConnectionFormGroupLabel icon={Tags}>{t('Metadata')}</ConnectionFormGroupLabel>
-                                            <ConnectionMetadataForm form={form} environmentOnly={isApp} />
+                                            <ConnectionMetadataForm form={form} />
                                         </section>
                                     ) : null}
                                 </div>

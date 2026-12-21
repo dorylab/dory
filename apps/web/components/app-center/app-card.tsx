@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useSetAtom } from 'jotai';
-import { Download, History, Info, LoaderCircle, MoreHorizontal, Settings2, ShieldAlert, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { Download, History, Info, LoaderCircle, MoreHorizontal, Settings2, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
@@ -185,6 +185,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
         !onPick && !server && client?.openStandalone && access?.connection.read && access.data.read && installed?.enabled && supportsStandalone(installed.manifest)
             ? installed.manifest
             : undefined;
+    const install = () => (release?.backend ? setConfirm('install') : run('install'));
     const actions = (
         <div className={job ? 'relative w-full' : `relative flex min-w-0 flex-wrap items-center gap-1 empty:hidden ${showDetails ? 'w-auto shrink-0 justify-end' : ''}`}>
             {job ? (
@@ -193,11 +194,27 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                 <LoaderCircle className="size-4 animate-spin" aria-label={t('working')} />
             ) : !installed ? (
                 compatible &&
-                (canManage ? (
-                    <InstallButton compact={Boolean(showDetails)} retry={retry} onInstall={() => (release?.backend ? setConfirm('install') : run('install'))} />
+                !item.driverConflict &&
+                (canManage && (!onPick || canCreate) ? (
+                    onPick ? (
+                        <Button type="button" size="sm" onClick={install}>
+                            <Download />
+                            {t(retry ? 'retry' : 'installAndUse')}
+                        </Button>
+                    ) : (
+                        <InstallButton compact={Boolean(showDetails)} retry={retry} onInstall={install} />
+                    )
                 ) : (
-                    server && <span className="text-xs text-muted-foreground">{t('adminInstall')}</span>
+                    <span className="text-xs text-muted-foreground">{t(server && !canManage ? 'adminInstall' : 'denied')}</span>
                 ))
+            ) : onPick ? (
+                canConnect ? (
+                    <Button type="button" size="sm" onClick={createConnection}>
+                        {t('newConnection')}
+                    </Button>
+                ) : (
+                    <span className="text-xs text-muted-foreground">{t(installed.enabled ? 'denied' : 'disabled')}</span>
+                )
             ) : (
                 <>
                     {standalone && (
@@ -260,7 +277,8 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
 
     const feedback = (
         <>
-            {!compatible && release && <p className="text-sm text-muted-foreground">{t('noBuild', { platform: apps.platform, arch: apps.arch })}</p>}
+            {item.driverConflict && <p className="text-sm text-muted-foreground">{t('driverConflict')}</p>}
+            {!compatible && release && (!onPick || !installed) && <p className="text-sm text-muted-foreground">{t('noBuild', { platform: apps.platform, arch: apps.arch })}</p>}
             {nativeBlocked && <p className="text-sm text-muted-foreground">{t('nativeTrustRequired')}</p>}
             {error && !pending && !job ? (
                 <p className="text-sm text-destructive" role="alert">
@@ -315,6 +333,33 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
         </AlertDialog>
     );
 
+    if (onPick && showDetails) {
+        return (
+            <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-card px-4 py-3" data-testid={`app-${id}`}>
+                <button
+                    type="button"
+                    data-app-id={id}
+                    data-testid={`app-details-${id}`}
+                    onClick={showDetails}
+                    className="flex min-w-0 flex-1 basis-48 cursor-pointer items-center gap-3 rounded-md text-left focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                    <DatabaseTypeIcon type={driver} icon={installed?.icon ?? media?.icon} className="size-7 shrink-0 rounded-md" fallbackLabel={driver} />
+                    <span className="min-w-0">
+                        <span className="flex items-center gap-1.5 text-sm font-medium">
+                            <span className="truncate">{driver}</span>
+                            <Info className="size-3.5 shrink-0 text-muted-foreground" />
+                        </span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                            {name} · {publisher}
+                        </span>
+                    </span>
+                </button>
+                <div className={job ? 'w-full max-w-60' : 'max-w-full'}>{actions}</div>
+                <div className="w-full empty:hidden">{feedback}</div>
+                {confirmation}
+            </div>
+        );
+    }
     if (showDetails) {
         return (
             <Card
@@ -348,17 +393,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                 </p>
                 {feedback}
                 <div className="mt-auto flex min-h-8 min-w-0 flex-wrap items-center justify-end gap-2">
-                    {!job && (
-                        <div className="mr-auto flex min-h-5 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                            <span>v{version}</span>
-                            {native && (
-                                <span className="relative inline-flex items-center gap-1" title={t(server ? 'serverNativeWarning' : 'nativeWarning')}>
-                                    <ShieldAlert className="size-3.5" />
-                                    {t('native')}
-                                </span>
-                            )}
-                        </div>
-                    )}
+                    {!job && <span className="mr-auto text-xs text-muted-foreground">v{version}</span>}
                     {actions}
                 </div>
                 {confirmation}
@@ -404,12 +439,6 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                     </div>
                 )}
                 {details?.apiVersion === 2 && <p className="text-sm text-muted-foreground">{t('remoteWarning')}</p>}
-                {native && (
-                    <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
-                        <ShieldAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-                        {t(server ? 'serverNativeWarning' : 'nativeWarning')}
-                    </p>
-                )}
                 {feedback}
             </div>
             {release && <AppScreenshots key={release.sha256} name={name} appId={release.id} sha256={release.sha256} images={appScreenshots(item)} />}
@@ -433,7 +462,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                         {details?.backend && <BackendPermissions backend={details.backend} previous={update ? manifest?.backend : undefined} />}
                     </DetailSection>
                 )}
-                {installed?.enabled && manifest?.backend && client?.backendManage && access && (
+                {!onPick && installed?.enabled && manifest?.backend && client?.backendManage && access && (
                     <DetailSection id="settings" icon={Settings2} title={backend('settings')}>
                         <BackendSettings manifest={manifest} apps={apps} client={client} />
                     </DetailSection>

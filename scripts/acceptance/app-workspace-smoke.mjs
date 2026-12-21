@@ -239,26 +239,44 @@ async function checkStudioForm(original) {
     await expect(driverType()).toContainText('LanceDB');
     await expect(page.locator('[role="dialog"][data-state="open"]')).toHaveCount(1);
     if (original) assert.ok(await form.evaluate((node, initial) => node === initial, original), 'The original data source dialog must stay mounted');
-    await expect(form.getByRole('navigation').getByRole('button')).toHaveText(['General']);
+    await expect(form.getByRole('navigation').getByRole('button')).toHaveText(['General', 'Metadata']);
     await expect(form.locator('#app-connection-directory')).toBeEnabled();
     await expect(form.getByText(/^(Authentication|Connection URL|Database File)$/)).toHaveCount(0);
     const footer = form.locator('[data-slot="dialog-footer"]');
     await expect(footer.getByRole('button')).toHaveText(['Test', 'Cancel', 'Create']);
+}
+async function selectMetadata(form) {
+    await form.getByRole('button', { name: 'Metadata', exact: true }).click();
+    await form.getByRole('combobox').click();
+    await page.getByRole('option', { name: 'Staging', exact: true }).click();
+    await form.getByRole('radio', { name: 'Blue' }).click();
+    await form.getByRole('button', { name: 'General', exact: true }).click();
 }
 async function closeForm() {
     await connectionForm().locator('[data-slot="dialog-footer"]').getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(connectionForm()).toBeHidden();
 }
 async function showPicker() {
-    await driverType().click();
-    await page.getByRole('option', { name: 'Add from App Center' }).click();
-    await expect(connectionForm().getByRole('heading', { name: 'App Center' })).toBeVisible();
+    await connectionForm().getByTestId('change-database').click();
+    await expect(connectionForm().getByTestId('database-picker')).toBeVisible();
 }
 async function checkDriverSelection(connection, appId) {
     await checkStudioLogo(page.getByTestId('app-' + appId));
     await sidebarLink('Data Sources').click();
     const source = page.locator(`[data-connection-id="${connection.id}"]`);
     await checkStudioLogo(source);
+    await expect(source.getByText('Staging', { exact: true })).toBeVisible();
+    await expect(source.getByRole('img', { name: 'Blue' })).toBeVisible();
+    await page.getByRole('button', { name: 'Filter', exact: true }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Staging', exact: true }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Blue', exact: true }).click();
+    await expect(source).toBeVisible();
+    await page.getByRole('menuitemcheckbox', { name: 'Blue', exact: true }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Red', exact: true }).click();
+    await expect(source).toHaveCount(0);
+    await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(source).toBeVisible();
     await page.screenshot({ path: path.join(out, 'source-card.png') });
     const form = connectionForm();
     await source.getByRole('button', { name: 'More actions' }).click();
@@ -266,25 +284,28 @@ async function checkDriverSelection(connection, appId) {
     await expect(form.getByRole('heading', { name: 'Edit Data Source' })).toBeVisible();
     await expect(connectionName()).toHaveValue(connection.name);
     await expect(driverType()).toBeDisabled();
+    await form.getByRole('button', { name: 'Metadata', exact: true }).click();
+    await expect(form.getByRole('combobox')).toContainText('Staging');
+    await expect(form.getByRole('radio', { name: 'Blue' })).toHaveAttribute('aria-checked', 'true');
+    await form.getByRole('button', { name: 'General', exact: true }).click();
     await checkStudioLogo(driverType());
     await expect(form.getByTestId('save-connection')).toHaveText('Save changes');
     await closeForm();
     await page.getByTestId('add-connection').click();
     const original = await form.evaluateHandle(node => node);
-    await connectionName().fill('Sample catalog');
+    const options = form.getByTestId('database-picker');
     const chooseSQLite = async () => {
-        await driverType().click();
-        await page.getByRole('option', { name: 'SQLite' }).click();
+        await options.getByRole('button', { name: 'SQLite', exact: true }).click();
         await expect(form.getByText('Existing database file', { exact: true })).toBeVisible();
         await expect(form.locator('#app-connection-directory')).toHaveCount(0);
     };
     await chooseSQLite();
-    await driverType().click();
-    const options = page.getByRole('listbox');
-    const studioOption = options.getByRole('option', { name: 'LanceDB' });
+    await connectionName().fill('Sample catalog');
+    await showPicker();
+    const studioOption = options.getByRole('button', { name: 'LanceDB', exact: true });
     await checkStudioLogo(studioOption);
-    await expect(options.getByText('App Center', { exact: true })).toHaveCount(0);
-    const labels = await options.getByRole('option').allTextContents();
+    await expect(options.getByTestId('app-' + appId)).toHaveCount(0);
+    const labels = await options.getByRole('button').allTextContents();
     assert.deepEqual(
         labels.filter(name => ['DuckDB', 'LanceDB', 'SQLite'].includes(name)),
         ['DuckDB', 'LanceDB', 'SQLite'],
@@ -300,8 +321,9 @@ async function checkDriverSelection(connection, appId) {
     await expect(form.getByTestId('save-connection')).toBeEnabled();
     await expect(form.getByLabel('Database directory')).toHaveValue(path.basename(directory));
     await page.screenshot({ path: path.join(out, 'source-form.png') });
+    await showPicker();
     await chooseSQLite();
-    await driverType().click();
+    await showPicker();
     await studioOption.click();
     await checkStudioForm(original);
     await expect(form.getByLabel('Database directory')).toHaveValue('');
@@ -311,7 +333,7 @@ async function checkDriverSelection(connection, appId) {
     await form.getByRole('button', { name: 'Back' }).click();
     await checkStudioForm(original);
     await showPicker();
-    await expectInstalled(form.getByTestId('app-' + appId));
+    await expect(studioOption).toHaveAttribute('aria-pressed', 'true');
     await form.getByTestId('app-details-' + appId).click();
     await form.getByTestId('app-detail').getByRole('button', { name: 'New Connection', exact: true }).click();
     await checkStudioForm(original);
@@ -325,17 +347,26 @@ async function reinstallFromForm(appId) {
     await page.getByTestId('add-connection').click();
     const form = connectionForm();
     const original = await form.evaluateHandle(node => node);
+    await form.getByRole('button', { name: 'SQLite', exact: true }).click();
     await connectionName().fill('Install from picker');
-    await driverType().click();
-    await expect(page.getByRole('option', { name: 'LanceDB' })).toHaveCount(0);
-    await page.getByRole('option', { name: 'Add from App Center' }).click();
+    await showPicker();
+    await expect(form.getByRole('button', { name: 'LanceDB', exact: true })).toHaveCount(0);
+    await expect(form.getByText(/native code/i)).toHaveCount(0);
+    await form.getByRole('tab', { name: 'Installable', exact: true }).click();
+    await form.getByRole('searchbox').fill('LanceDB Studio');
     const originalUrl = page.url();
     await form.getByTestId('app-details-' + appId).click();
     const detail = form.getByTestId('app-detail');
     await checkStudioLogo(detail);
     await expect(detail.getByTestId('app-screenshot-3')).toHaveCount(1);
     await expect(page).toHaveURL(originalUrl);
-    await detail.getByRole('button', { name: 'Install', exact: true }).click();
+    await form.getByTestId('app-back').click();
+    await expect(form.getByRole('searchbox')).toHaveValue('LanceDB Studio');
+    await page.screenshot({ path: path.join(out, 'source-install.png'), animations: 'disabled' });
+    await form
+        .getByTestId('app-' + appId)
+        .getByRole('button', { name: 'Install and use', exact: true })
+        .click();
     await acceptBackendInstall();
     await form.locator('#app-connection-directory').waitFor({ timeout: 50000 });
     await checkStudioForm(original);
@@ -394,7 +425,8 @@ async function installFromStore({ id, version }) {
     await back();
 
     await feed(version, 2, { exerciseRetry: true });
-    await page.reload();
+    // Reloading alone keeps the verified first catalog until its TTL expires.
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
     await checkStudioLogo(card);
     await expect(card).not.toContainText('Data Source App');
     await expect(grid.getByTestId(/^app-details-/)).toHaveCount(1);
@@ -715,6 +747,7 @@ async function run() {
     await checkStudioForm();
     await connectionName().fill('商品图库');
     await form.locator('#app-connection-directory').click();
+    await selectMetadata(form);
     await form.getByTestId('test-connection').click();
     await expect(form.getByRole('status')).toContainText('Data source test succeeded', { timeout: 30000 });
     await form.getByTestId('save-connection').click();

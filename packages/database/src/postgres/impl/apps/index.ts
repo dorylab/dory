@@ -8,8 +8,8 @@ import { appRemoteSources, appConnections, appDirectories, appViewStates, organi
 
 type Directory = typeof appDirectories.$inferSelect;
 type Connection = typeof appConnections.$inferSelect;
-type SavedConnection = Omit<Connection, 'id' | 'configVersion' | 'remote' | 'remoteSecret'> &
-    Partial<Pick<Connection, 'remote' | 'remoteSecret'>> & { id?: string; configVersion?: number };
+type SavedConnection = Omit<Connection, 'id' | 'configVersion' | 'remote' | 'remoteSecret' | 'tags'> &
+    Partial<Pick<Connection, 'remote' | 'remoteSecret' | 'tags'>> & { id?: string; configVersion?: number };
 const inOrganization = (organizationId: string, id: string) => and(eq(appConnections.organizationId, organizationId), eq(appConnections.id, id));
 
 type AppScope = { organizationId: string; connectionId: string; appId: string };

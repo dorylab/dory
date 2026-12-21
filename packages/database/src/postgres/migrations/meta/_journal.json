@@ -526,6 +526,13 @@
             "when": 1797552006000,
             "tag": "0076_notion_knowledge_connector",
             "breakpoints": true
+        },
+        {
+            "idx": 75,
+            "version": "7",
+            "when": 1797552007000,
+            "tag": "0077_app_connection_tags",
+            "breakpoints": true
         }
     ]
 }

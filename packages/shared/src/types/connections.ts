@@ -13,6 +13,8 @@ export type ConnectionType =
     | 'snowflake'
     | 'supabase'
     | 'sqlserver';
+// Display colors are separate from the organization tags used in access policies.
+export const connectionTagColors = ['red', 'orange', 'amber', 'green', 'blue', 'purple', 'gray'] as const;
 export type ConnectionStatus = 'Connected' | 'Error' | 'Disconnected';
 export type ConnectionCheckStatus = 'unknown' | 'ok' | 'error';
 export type ConnectionIdentityStatus = 'active' | 'disabled';

@@ -16,8 +16,7 @@ export async function exercise({ page, owner, member, request, apps, auth, origi
     await page.goto('/' + org.slug + '/connections');
     await page.getByTestId('add-connection').click();
     const form = page.getByTestId('connection-dialog');
-    await form.getByLabel('Type').click();
-    await page.getByRole('option', { name: 'Databend' }).click();
+    await form.getByRole('button', { name: 'Databend', exact: true }).click();
     await form.getByPlaceholder('Give your data source a friendly name').fill('Databend acceptance');
     await form.locator('#app-directory-label').click();
     await page.getByRole('option', { name: label, exact: true }).click();

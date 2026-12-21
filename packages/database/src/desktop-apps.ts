@@ -1,7 +1,19 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { connectionTagColors } from '@dory/shared/types/connections';
+import { sourceEnvironments } from '@dory/shared/types/source-scope';
 import type { PluginConnection, RemoteLocation, ViewState } from '@getdory/app-protocol';
+
+type Metadata = Pick<PluginConnection, 'environment' | 'tags'>;
+
+function connectionMetadata(input: Metadata, previous?: Metadata): Metadata {
+    const environment = input.environment === undefined ? previous?.environment : input.environment;
+    const tags = input.tags === undefined ? previous?.tags : input.tags;
+    if (environment != null && !sourceEnvironments.some(value => value === environment)) throw new Error('INVALID_REQUEST');
+    if (tags != null && !connectionTagColors.some(value => value === tags)) throw new Error('INVALID_REQUEST');
+    return { ...(environment != null && { environment }), ...(tags != null && { tags }) };
+}
 
 type RecordEntry = {
     userId: string;
@@ -58,6 +70,17 @@ export class DesktopAppStore {
         if (typeof directory !== 'string' || (!path.isAbsolute(directory) && !/^store:[a-f0-9]{64}$/.test(directory))) throw new Error('INVALID_DIRECTORY');
         return { connection: item.connection, directory };
     }
+    // Keep the original binding and any private credentials in the main process.
+    updateMetadata(input: Pick<PluginConnection, 'id' | 'configVersion' | 'appId' | 'name' | 'environment' | 'tags'>) {
+        const data = this.read();
+        const item = this.find(data, input.id);
+        if (item.connection.appId !== input.appId) throw new Error('FORBIDDEN');
+        if (item.connection.configVersion !== input.configVersion) throw new Error('CONFLICT');
+        const { environment, tags } = connectionMetadata(input, item.connection);
+        item.connection = { ...item.connection, name: input.name.trim(), environment, tags, configVersion: input.configVersion + 1 };
+        this.write(data);
+        return item.connection;
+    }
     save(
         input: Omit<PluginConnection, 'id' | 'configVersion'>,
         source: string | { sealed: string } | { location: RemoteLocation; encrypted: string },
@@ -77,6 +100,7 @@ export class DesktopAppStore {
             appName,
             driverId,
             name,
+            ...connectionMetadata(input, item?.connection),
             ...(typeof source !== 'string' && 'location' in source ? { remote: source.location } : {}),
             id: item?.connection.id ?? 'app_' + randomUUID(),
             configVersion: (item?.connection.configVersion ?? 0) + 1,

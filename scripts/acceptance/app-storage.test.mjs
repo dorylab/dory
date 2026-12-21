@@ -194,3 +194,29 @@ test('standalone sessions retain private snapshots and view state without creati
     store.remove(connection.id);
     assert.deepEqual(open().standaloneState(app.appId, 'home'), position);
 });
+
+test('metadata edits preserve directory, private bindings and view state across restarts', t => {
+    const { store, directory, open } = fixture(t);
+    const saved = store.save({ ...app, environment: 'dev', tags: 'blue' }, directory);
+    const { id } = saved;
+    store.state(id, 'notes', position);
+    const edited = open().updateMetadata({ ...saved, environment: 'prod', tags: 'green' });
+    assert.equal(edited.configVersion, 2);
+    assert.equal(open().list()[0].environment, 'prod');
+    assert.equal(open().list()[0].tags, 'green');
+    assert.equal(open().resolve(id).directory, directory);
+    assert.deepEqual(open().state(id, 'notes'), position);
+    assert.throws(() => store.updateMetadata(saved), /CONFLICT/);
+    assert.throws(() => store.updateMetadata({ ...edited, appId: 'other.app' }), /FORBIDDEN/);
+    assert.throws(() => store.updateMetadata({ ...edited, tags: 'invalid' }), /INVALID_REQUEST/);
+    assert.throws(() => store.updateMetadata({ ...edited, environment: 'invalid' }), /INVALID_REQUEST/);
+    assert.throws(() => open('other').updateMetadata(edited), /CONNECTION_MISSING/);
+    const cleared = store.updateMetadata({ ...edited, environment: null, tags: null });
+    assert.equal(cleared.environment, undefined);
+    assert.equal(cleared.tags, undefined);
+    assert.equal(open().list()[0].tags, undefined);
+    const remote = store.save(app, { sealed: 'secret' });
+    store.updateMetadata({ ...remote, tags: 'purple' });
+    assert.equal(open().resolve(remote.id).sealed, 'secret');
+    assert.doesNotMatch(JSON.stringify(open().list()), /secret/);
+});

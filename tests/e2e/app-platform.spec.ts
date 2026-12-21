@@ -15,10 +15,11 @@ test('self-hosted workspaces keep native apps disabled by default', async ({ pag
     expect(await page.evaluate(() => 'doryApps' in window)).toBe(false);
     await page.getByTestId('add-connection').click();
     const dialog = page.getByTestId('connection-dialog');
-    await dialog.getByLabel(en.Connections.ConnectionContent.Type).click();
-    await expect(page.getByRole('option', { name: 'SQLite' })).toBeVisible();
-    await expect(page.getByRole('option', { name: en.AppCenter.fromCenter })).toHaveCount(0);
-    await page.keyboard.press('Escape');
+    await expect(dialog.getByTestId('database-picker')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'SQLite', exact: true })).toBeVisible();
+    await expect(dialog.getByRole('tab')).toHaveCount(0);
+    await expect(dialog.getByTestId('test-connection')).toBeHidden();
+    await expect(dialog.getByTestId('save-connection')).toBeHidden();
     await dialog.getByRole('button', { name: en.Connections.Cancel, exact: true }).click();
     await expect(dialog).toBeHidden();
     const contextResponse = await page.request.get('/api/desktop/app-context', { headers: { 'x-dory-runtime-secret': 'untrusted' } });

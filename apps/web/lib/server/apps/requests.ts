@@ -1,6 +1,7 @@
 import { getExternalRequestOrigin } from '../request-origin';
 import { z } from 'zod';
 import { appId, screenshotRequest, remoteDraft, remoteNetworkSchema, remoteValues, callSchema, viewStateSchema } from '@getdory/app-protocol';
+import { connectionTagColors } from '@dory/shared/types/connections';
 import { sourceEnvironments } from '@dory/shared/types/source-scope';
 
 const token = z.string().min(1).max(160);
@@ -47,6 +48,7 @@ export const requests = {
                     remote: remoteDraft.optional(),
                     id: id.optional(),
                     environment: z.enum(sourceEnvironments).nullable().optional(),
+                    tags: z.enum(connectionTagColors).nullable().optional(),
                 })
                 .refine(v => Boolean(v.handle) !== Boolean(v.remote)),
         }),
