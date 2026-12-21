@@ -99,6 +99,12 @@ async function authorizeScopedAction(ctx: ActionContext<WebActionServices>, acti
         } else if (!input.comparisonId) forbidden();
         return;
     }
+    if (action.startsWith('migration.')) {
+        if (!input.source || !input.target || !allowed.includes(input.source.connectionId) || !allowed.includes(input.target.connectionId)) forbidden();
+        const writable = allowedSources(ctx, 'write');
+        if (writable && !writable.includes(input.target.connectionId)) forbidden();
+        return;
+    }
     if (
         [
             'knowledge.get',

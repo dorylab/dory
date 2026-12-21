@@ -31,6 +31,7 @@ import {
     Database,
     FileChartColumnIncreasing,
     GitCompareArrows,
+    ArrowRightLeft,
     SquareCode,
     Search,
     Star,
@@ -246,6 +247,22 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
         },
     ];
     const visibleMoreItems = connectionId ? [] : moreItems.filter(visible);
+    const databaseGroups = connectionId
+        ? []
+        : [
+              {
+                  title: t('DatabaseManagement'),
+                  icon: Database,
+                  items: [
+                      {
+                          title: t('DatabaseMigration'),
+                          url: `/${organization}/migrations`,
+                          icon: ArrowRightLeft,
+                          requiresConnection: false,
+                      },
+                  ].filter(visible),
+              },
+          ].filter(group => group.items.length > 0);
 
     React.useEffect(() => {
         if (!window.updateBridge) return;
@@ -315,7 +332,14 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
                 ) : params.standaloneAppId || isPluginConnection(connectionId) ? (
                     <PluginNavMain organization={organization} />
                 ) : (
-                    <NavMain items={nativeItems.filter(visible)} moreItems={visibleMoreItems} moreTitle={t('More')} disabled={!connectionId} hasActiveConnection={!!connectionId} />
+                    <NavMain
+                        items={nativeItems.filter(visible)}
+                        groups={databaseGroups}
+                        moreItems={visibleMoreItems}
+                        moreTitle={t('More')}
+                        disabled={!connectionId}
+                        hasActiveConnection={!!connectionId}
+                    />
                 )}
                 <div className="mt-auto space-y-2">
                     {showStarNotification ? (

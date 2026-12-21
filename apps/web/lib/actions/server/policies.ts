@@ -55,6 +55,10 @@ const operationRequirements: Partial<Record<ActionId, ActionPermissionRequiremen
         { resource: 'comparison', action: 'write' },
         { resource: 'data', action: 'read' },
     ],
+    'migration.execute': [
+        { resource: 'sql', action: 'write' },
+        { resource: 'data', action: 'read' },
+    ],
 };
 
 export function actionRequirements(id: ActionId, permissions: ActionPermissionRequirement[]) {

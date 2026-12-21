@@ -53,7 +53,7 @@ function getDefaultDesktopAuthMode(action: Pick<ActionDefinition<unknown, unknow
         return 'local-workspace';
     }
 
-    if (['connection', 'tab', 'savedQuery', 'schema', 'table', 'resultSet', 'artifact', 'comparison', 'knowledge', 'catalog', 'work', 'report'].includes(action.domain)) {
+    if (['connection', 'tab', 'savedQuery', 'schema', 'table', 'resultSet', 'artifact', 'comparison', 'knowledge', 'catalog', 'work', 'report', 'migration'].includes(action.domain)) {
         return 'local-workspace';
     }
 
