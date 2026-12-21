@@ -19,6 +19,8 @@ export async function publicHostedModelNames(): Promise<string[]> {
 
     // A null base omits private gateway defaults. Never load workspace overrides.
     const catalog = await cloudflareWorkModels(null);
+    // Feature the deployment default only if the public catalog already includes it.
+    catalog.sort((a, b) => Number(b.id === system.model) - Number(a.id === system.model));
     // Give different model families a place in the collapsed preview.
     const families = new Set<string>();
     const preview: string[] = [];

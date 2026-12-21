@@ -133,12 +133,13 @@ export function getDefaultAiProviderModel(provider: OrganizationAiProviderType):
 
 // Gateways and local agents accept deployment-specific IDs. Keep their server
 // fallbacks separate from the empty input shown for a new manual configuration.
+const CLOUDFLARE_DEFAULT_MODEL = 'openai/gpt-6.2-sol';
 const MANUAL_RUNTIME_DEFAULTS: Record<string, string> = {
     'azure-openai': 'gpt-4o-mini',
     openrouter: 'openai/gpt-4o-mini',
     'openai-compatible': 'gpt-4o-mini',
-    cloudflare: 'gpt-4o-mini',
-    'cloudflare-gateway': 'gpt-4o-mini',
+    cloudflare: CLOUDFLARE_DEFAULT_MODEL,
+    'cloudflare-gateway': CLOUDFLARE_DEFAULT_MODEL,
 };
 
 export function getRuntimeAiProviderModel(provider: string, variant: 'default' | 'fast' = 'default'): string {
