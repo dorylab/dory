@@ -340,9 +340,30 @@ test('server connections follow source permissions, isolate view state and revok
             assert.equal(await db.remoteCredential('b', ref, appId, resource.grantId), undefined);
             const saved = (await handleAppRequest(owner, { action: 'saveConnection', input: { ...input, handle: ref } })) as PluginConnection;
             assert.ok(!JSON.stringify(await handleAppRequest(owner, { action: 'open', id: saved.id })).includes(secret));
-            await handleAppRequest(admin, { ...create, handle: ref, version: 1 });
+            const network = { tls: { caCertificateContent: randomUUID() } };
+            await assert.rejects(handleAppRequest(admin, { ...create, network }), /INVALID_REQUEST/);
+            const httpManifest = manifestSchema.parse({
+                ...manifest,
+                apiVersion: 2,
+                driver: { ...manifest.driver, httpEndpoint: 'uri', fields: [{ key: 'uri', kind: 'text', label: 'Endpoint', required: true }] },
+            });
+            host.list = async () => ({ installed: [{ manifest: httpManifest, enabled: true }], platform: 'linux', arch: 'x64' });
+            host.test = async request => {
+                assert.deepEqual(request.remote, remote);
+                assert.deepEqual(request.network, network);
+            };
+            const open = host.open;
+            host.open = async request => {
+                assert.deepEqual(request.network, network);
+                return open(request);
+            };
+            const updated = { ...create, handle: ref, version: 1, network };
+            assert.ok(requests.directories.safeParse(updated).success);
+            await handleAppRequest(admin, updated);
             assert.equal(session, null);
-            await handleAppRequest(owner, { action: 'open', id: saved.id });
+            const openedRemote = await handleAppRequest(owner, { action: 'open', id: saved.id });
+            assert.ok(!JSON.stringify(openedRemote).includes(network.tls.caCertificateContent));
+            host.open = open;
             await handleAppRequest(admin, { ...create, handle: ref, organizationId: null, version: 2, remote: undefined });
             assert.equal(session, null);
             await assert.rejects(handleAppRequest(owner, { action: 'open', id: saved.id }), /INVALID_DIRECTORY/);

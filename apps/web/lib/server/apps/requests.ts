@@ -1,6 +1,6 @@
 import { getExternalRequestOrigin } from '../request-origin';
 import { z } from 'zod';
-import { appId, screenshotRequest, remoteDraft, remoteValues, callSchema, viewStateSchema } from '@getdory/app-protocol';
+import { appId, screenshotRequest, remoteDraft, remoteNetworkSchema, remoteValues, callSchema, viewStateSchema } from '@getdory/app-protocol';
 import { sourceEnvironments } from '@dory/shared/types/source-scope';
 
 const token = z.string().min(1).max(160);
@@ -71,7 +71,7 @@ export const requests = {
     directories: z.discriminatedUnion('action', [
         z.strictObject({ action: z.literal('list'), appId }),
         z.strictObject({ action: z.literal('admin') }),
-        z.strictObject({ action: z.literal('testRemote'), appId, remote: remoteValues }),
+        z.strictObject({ action: z.literal('testRemote'), appId, remote: remoteValues, network: remoteNetworkSchema.optional() }),
         z.strictObject({
             action: z.literal('assignRemote'),
             appId,
@@ -80,6 +80,7 @@ export const requests = {
             version: z.int().nonnegative(),
             handle: remoteHandle.optional(),
             remote: remoteValues.optional(),
+            network: remoteNetworkSchema.optional(),
         }),
         z.strictObject({ action: z.literal('assign'), handle, label: name.regex(/^[^/\\]+$/), appId, organizationId: organizationId.nullable(), version: z.int().nonnegative() }),
     ]),

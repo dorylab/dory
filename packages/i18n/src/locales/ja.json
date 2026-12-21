@@ -821,7 +821,19 @@
             "Please upload": "秘密鍵ファイルをアップロードしてください",
             "Please enter your password": "パスワードを入力してください",
             "SSH Tunnel": "SSH トンネル",
-            "TLS/SSL": "TLS/SSL"
+            "TLS/SSL": "TLS/SSL",
+            "SSH Host Key Fingerprint": "SSH ホスト鍵フィンガープリント",
+            "TLS mode": "モード",
+            "HTTPS with CA": "HTTPS + CA 証明書",
+            "Mutual TLS": "相互 TLS",
+            "CA certificate": "CA 証明書",
+            "Client certificate": "クライアント証明書",
+            "Client private key": "クライアント秘密鍵",
+            "Paste PEM": "PEM 形式の内容を貼り付け",
+            "HTTPS required": "https:// のエンドポイントを使用してください。Dory はサーバー証明書とホスト名を検証します。",
+            "Endpoint TLS hint": "https:// は既定の信頼済み証明書で TLS を使用します。http:// は平文で通信します。",
+            "Remote edit hint": "接続を編集するときは、認証情報と必要な SSH および TLS 設定を再入力してください。",
+            "Endpoint protocol": "エンドポイントのプロトコル"
         },
         "Api": {
             "AddFailed": "データソースの作成に失敗しました",

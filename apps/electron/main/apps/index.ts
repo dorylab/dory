@@ -10,7 +10,9 @@ import {
     supportsStandalone,
     type PluginConnection,
     resultFileSchema,
-    checkedRemote,
+    checkedRemoteConnection,
+    type RemoteConnectionConfig,
+    type RemoteNetwork,
     remoteFieldsOf,
     type RemoteValues,
     grantedDriverFeatures,
@@ -333,7 +335,7 @@ export function registerApps(host: Host) {
             ensure(key === binding(entry.connection.appId, entry.connection.remote) && typeof password === 'string', 'CREDENTIALS_UNAVAILABLE');
             return password as string;
         }
-        const test = async (id: string, config: string | RemoteDraft, remoteOrId?: RemoteValues | string, idToEdit?: string) => {
+        const test = async (id: string, config: string | RemoteDraft, remoteOrId?: RemoteValues | string, idToEdit?: string, network?: RemoteNetwork) => {
             ensure(user.read && (user.create || user.edit));
             const target = manager.get(id);
             const fields = remoteFieldsOf(target.manifest);
@@ -342,7 +344,7 @@ export function registerApps(host: Host) {
             const previous = connectionId ? store.resolve(connectionId) : undefined;
             if (previous) ensure(user.edit && previous.connection.appId === id);
             const resolved = fields
-                ? checkedRemote(fields, remoteOrId)
+                ? checkedRemoteConnection(target.manifest, remoteOrId, network)
                 : typeof config === 'string'
                   ? selection(config)
                   : remotePassword(config, previous?.connection.remote, previous ? () => readPassword(previous) : undefined);
@@ -354,7 +356,7 @@ export function registerApps(host: Host) {
         const closeConnection = async (id: string) => {
             for (const [sid, item] of sessions) if (item.session.connection.id === id) await close(sid, 'SESSION_CLOSED');
         };
-        async function openDriver(connection: PluginConnection, config: string | { remote: RemoteValues } | RemoteCredentials, page: string | undefined, standalone: boolean) {
+        async function openDriver(connection: PluginConnection, config: string | RemoteConnectionConfig | RemoteCredentials, page: string | undefined, standalone: boolean) {
             const target = manager.get(connection.appId);
             const { manifest, root } = target;
             ensure(manifest.type === 'datasource' && manifest.driver.id === connection.driverId, 'DRIVER_INCOMPATIBLE');
@@ -517,14 +519,14 @@ export function registerApps(host: Host) {
                 selections.set(handle, { directory, expires: Date.now() + 10 * 60 * 1000 });
                 return { handle, label: path.basename(directory) };
             },
-            testConnection: async (id, config, connectionId) => {
-                await test(id, config, connectionId);
+            testConnection: async (id, config, remoteOrId, network) => {
+                await test(id, config, remoteOrId, undefined, network);
             },
             saveConnection: async (input: SaveConnection) => {
                 ensure(input?.id ? user.edit : user.create);
                 ensure(typeof input?.name === 'string' && input.name.trim() && input.name.length <= 120, 'INVALID_REQUEST');
                 const { target, resolved, version } =
-                    input.handle === undefined ? await test(input.appId, input.remote, input.id) : await test(input.appId, input.handle, input.remote, input.id);
+                    input.handle === undefined ? await test(input.appId, input.remote, input.id) : await test(input.appId, input.handle, input.remote, input.id, input.network);
                 if (input.id) await closeConnection(input.id);
                 check();
                 if (target.manifest.type !== 'datasource' || manager.get(input.appId) !== target) throw new Error('DRIVER_UNAVAILABLE');
@@ -604,12 +606,12 @@ export function registerApps(host: Host) {
                 ensure(user.read);
                 const entry = store.resolve(id);
                 const { connection, directory, sealed } = entry;
-                let config: string | { remote: RemoteValues } | RemoteCredentials;
+                let config: string | RemoteConnectionConfig | RemoteCredentials;
                 if (sealed) {
                     ensure(safeStorage.isEncryptionAvailable(), 'CREDENTIALS_UNAVAILABLE');
                     const data = JSON.parse(safeStorage.decryptString(Buffer.from(sealed, 'base64')));
                     ensure(data.appId === connection.appId && data.userId === user.userId && data.organizationId === user.organizationId);
-                    config = { remote: data.remote };
+                    config = checkedRemoteConnection(manager.get(connection.appId).manifest, data.remote, data.network);
                 } else if (connection.remote) {
                     config = { ...connection.remote, password: readPassword(entry) };
                 } else {

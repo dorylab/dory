@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import {
     checkedRemote,
+    checkedRemoteConnection,
     remoteFieldsOf,
     localizedViewTitle,
     authorizeCall,
@@ -212,5 +213,20 @@ test('standalone workspaces require directory storage and an explicit flag or bo
         assert.equal(supportsStandalone(manifestSchema.parse({ ...data, id: base.id })), false);
         assert.equal(supportsStandalone(manifestSchema.parse({ ...data, driver: base.driver })), false);
         assert.equal(supportsStandalone(manifestSchema.parse({ ...data, workspace: { ...workspace, standalone: false } })), false);
+    }
+});
+
+test('managed networking requires a declared HTTP endpoint and accepts certificate contents only', () => {
+    const remote = { endpoint: 'https://bend.fixture.invalid' };
+    const fields = [{ key: 'endpoint', label: 'Endpoint', kind: 'text', required: true }];
+    const app = { ...base, apiVersion: 2, driver: { ...base.driver, fields } };
+    const network = { tls: { caCertificateContent: 'pem' } };
+    assert.throws(() => checkedRemoteConnection(manifestSchema.parse(app), remote, network), /INVALID_REQUEST/);
+    assert.throws(() => manifestSchema.parse({ ...app, driver: { ...app.driver, httpEndpoint: 'missing' } }));
+    const manifest = manifestSchema.parse({ ...app, driver: { ...app.driver, httpEndpoint: 'endpoint' } });
+    assert.deepEqual(checkedRemoteConnection(manifest, remote), { remote });
+    assert.deepEqual(checkedRemoteConnection(manifest, remote, network), { remote, network });
+    for (const tls of [{ caCertificatePath: '/tmp/ca' }, { clientPrivateKeyContent: 'key' }, { rejectUnauthorized: false }]) {
+        assert.throws(() => checkedRemoteConnection(manifest, remote, { tls }), /INVALID_REQUEST/);
     }
 });

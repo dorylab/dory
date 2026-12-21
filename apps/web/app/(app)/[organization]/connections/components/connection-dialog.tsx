@@ -22,7 +22,8 @@ import { DelayedLoader } from '@/components/ui/delayed-loader';
 import SSHConnectionForm from './forms/ssh/ssh-form';
 import { TLSConnectionForm } from './forms/tls/tls-form';
 import ConnectionForm, { ConnectionMetadataForm } from './forms/connection';
-import { useAppConnectionForm } from './forms/connection/app-connection';
+import { RemoteNetworkSection, remoteNetworkValues, useRemoteNetworkForm } from './forms/network';
+import { AppConnectionFeedback, useAppConnectionForm } from './forms/connection/app-connection';
 import type { AppConnectionRequest } from '../states';
 import IdentityForm from './forms/identity';
 
@@ -193,7 +194,13 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
         defaultValues: NEW_CONNECTION_DEFAULT_VALUES,
     });
 
-    const app = useAppConnectionForm(form, appRequest);
+    const networkForm = useRemoteNetworkForm();
+    const app = useAppConnectionForm(form, appRequest, () => remoteNetworkValues(networkForm));
+    const { clearNetworkStatus } = app;
+    useEffect(() => {
+        if (!app.hasNetwork) return;
+        return networkForm.subscribe({ formState: { values: true }, callback: clearNetworkStatus });
+    }, [app.hasNetwork, networkForm, clearNetworkStatus]);
     const submitting = savingBuiltin || app.saving;
     const testing = testingBuiltin || app.testing;
     const { control, handleSubmit, reset } = form;
@@ -209,12 +216,16 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
     const isMotherDuck = isDuckDb && duckDbMode === 'motherduck';
     const isApp = Boolean(app.appId);
     const hidesIdentityForm = isApp || isSqlite || isNeon || isSupabase || isDuckDb || isCloudflareD1;
-    const hidesSshForm = isApp || isSqlite || isNeon || isSupabase || isDuckDb || isCloudflareD1 || isSnowflake;
-    const hidesTlsForm = isApp || !TLS_SUPPORTED_CONNECTION_TYPES.has(connectionType);
+    const hidesSshForm = isApp ? !app.hasNetwork : isSqlite || isNeon || isSupabase || isDuckDb || isCloudflareD1 || isSnowflake;
+    const hidesTlsForm = isApp ? !app.hasNetwork : !TLS_SUPPORTED_CONNECTION_TYPES.has(connectionType);
 
     const isEditMode = mode === 'Edit' && Boolean(connectionItem?.connection?.id);
     const editing = isEditMode || app.editing;
     const isCreatingLocalDatabase = !isApp && !isEditMode && localDatabaseSource === 'new' && (isSqlite || (isDuckDb && !isMotherDuck));
+
+    useEffect(() => {
+        networkForm.reset();
+    }, [app.appId, networkForm]);
 
     const resetDialogState = () => {
         setTestingBuiltin(false);
@@ -628,7 +639,11 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                                         </section>
                                     ) : null}
 
-                                    {activeSection === 'ssh' && !hidesSshForm ? (
+                                    {app.hasNetwork && (activeSection === 'ssh' || activeSection === 'tls') ? (
+                                        <RemoteNetworkSection form={networkForm} section={activeSection} disabled={app.busy} />
+                                    ) : null}
+
+                                    {activeSection === 'ssh' && !hidesSshForm && !isApp ? (
                                         <section className="space-y-5">
                                             <div className="flex items-center justify-between gap-3">
                                                 <ConnectionFormSectionHeader icon={Shield}>{tc('SSH Tunnel')}</ConnectionFormSectionHeader>
@@ -649,7 +664,7 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                                         </section>
                                     ) : null}
 
-                                    {activeSection === 'tls' && !hidesTlsForm ? (
+                                    {activeSection === 'tls' && !hidesTlsForm && !isApp ? (
                                         <section className="space-y-5">
                                             <ConnectionFormSectionHeader icon={Lock}>{tc('TLS/SSL')}</ConnectionFormSectionHeader>
                                             <TLSConnectionForm form={form} connectionType={connectionType} />
@@ -665,6 +680,12 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                                 </div>
                             </ScrollArea>
                         </div>
+
+                        {app.hasNetwork && (app.tested || app.error) && (
+                            <div className="px-5 py-2">
+                                <AppConnectionFeedback app={app} />
+                            </div>
+                        )}
 
                         <DialogFooter className="flex shrink-0 border-t bg-card px-5 py-4 lg:justify-between">
                             <div className="flex items-center gap-3">

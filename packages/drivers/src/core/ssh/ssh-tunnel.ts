@@ -1,4 +1,6 @@
+/// <reference path="./ssh2-no-cpu-features.d.ts" />
 import net from 'node:net';
+import { createHash } from 'node:crypto';
 
 export type SshOptions = {
     enabled?: boolean;
@@ -10,6 +12,7 @@ export type SshOptions = {
     privateKey?: string | null;
     passphrase?: string | null;
     targetHostOverride?: string;
+    fingerprint?: string;
 };
 
 export interface SshTunnel {
@@ -23,6 +26,7 @@ export async function createSshTunnel(
     targetPort: number,
     ssh: SshOptions,
     options?: {
+        signal?: AbortSignal;
         messages?: {
             disabled?: string;
             missingHost?: string;
@@ -69,20 +73,45 @@ export async function createSshTunnel(
         connectionOptions.agent = agentSock;
     }
 
-    await new Promise<void>((resolve, reject) => {
-        client.once('ready', () => resolve());
-        client.once('error', reject);
-        client.connect(connectionOptions);
-    }).catch(err => {
-        client.removeAllListeners();
-        client.end();
-        throw err;
-    });
+    let hostRejected = false;
+    if (ssh.fingerprint) {
+        connectionOptions.hostVerifier = (key: Buffer) => {
+            const fingerprint = 'SHA256:' + createHash('sha256').update(key).digest('base64').replace(/=$/, '');
+            hostRejected = fingerprint !== ssh.fingerprint?.trim().replace(/=$/, '');
+            return !hostRejected;
+        };
+    }
+    const signal = options?.signal;
+    const abort = () => client.destroy();
+    signal?.addEventListener('abort', abort, { once: true });
+    try {
+        await new Promise<void>((resolve, reject) => {
+            signal?.throwIfAborted();
+            client.once('ready', resolve);
+            client.once('error', reject);
+            client.once('close', () => reject(new Error('NETWORK_UNREACHABLE')));
+            client.connect(connectionOptions);
+        });
+        signal?.throwIfAborted();
+    } catch (error) {
+        client.destroy();
+        signal?.throwIfAborted();
+        if (hostRejected) throw new Error('AUTH_FAILED');
+        throw error;
+    } finally {
+        signal?.removeEventListener('abort', abort);
+    }
 
+    const sockets = new Set<net.Socket>();
     const server = net.createServer(socket => {
+        sockets.add(socket);
+        // A client can disconnect while the SSH server is still opening the channel.
+        socket.once('error', () => socket.destroy());
+        socket.once('close', () => sockets.delete(socket));
         client.forwardOut(socket.localAddress ?? '127.0.0.1', socket.localPort ?? 0, targetHost, targetPort, (err: Error | null, upstream: net.Socket) => {
-            if (err) {
-                socket.destroy(err);
+            if (err || socket.destroyed) {
+                socket.destroy();
+                upstream?.destroy();
                 return;
             }
 
@@ -126,12 +155,11 @@ export async function createSshTunnel(
         localHost: address.address,
         localPort: address.port,
         async close() {
-            await new Promise<void>(resolve => {
-                server.close(() => resolve());
-            }).catch(() => undefined);
+            const closed = new Promise<void>(resolve => server.close(() => resolve()));
+            for (const socket of sockets) socket.destroy();
+            client.destroy();
+            await closed;
             server.removeAllListeners();
-            client.removeAllListeners?.();
-            client.end();
         },
     };
 }

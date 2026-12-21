@@ -13,6 +13,7 @@
         "./core": "./src/core/index.ts",
         "./core/driver-types": "./src/core/registry/driver-types.ts",
         "./core/tls": "./src/core/tls.ts",
+        "./core/ssh": "./src/core/ssh/ssh-tunnel.ts",
         "./database": "./src/database/index.ts",
         "./database/register": "./src/database/register.ts",
         "./database/clickhouse/privileges": "./src/database/clickhouse/capabilities/privileges.ts",

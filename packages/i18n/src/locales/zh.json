@@ -824,7 +824,19 @@
             "Please enter your password": "请输入你的密码",
             "Refresh Connection": "刷新数据源",
             "SSH Tunnel": "SSH 隧道",
-            "TLS/SSL": "TLS/SSL"
+            "TLS/SSL": "TLS/SSL",
+            "SSH Host Key Fingerprint": "SSH 主机密钥指纹",
+            "TLS mode": "模式",
+            "HTTPS with CA": "HTTPS + CA 证书",
+            "Mutual TLS": "双向 TLS",
+            "CA certificate": "CA 证书",
+            "Client certificate": "客户端证书",
+            "Client private key": "客户端私钥",
+            "Paste PEM": "粘贴 PEM 格式的内容",
+            "HTTPS required": "请使用 https:// 端点。Dory 会验证服务器证书和主机名。",
+            "Endpoint TLS hint": "https:// 端点使用默认信任的证书验证 TLS 连接，http:// 端点使用明文 HTTP。",
+            "Remote edit hint": "编辑此连接时，请重新填写凭据以及所需的 SSH 和 TLS 设置。",
+            "Endpoint protocol": "使用端点协议"
         },
         "Api": {
             "AddFailed": "新增数据源失败",

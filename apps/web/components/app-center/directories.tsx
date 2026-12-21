@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { remoteFieldsOf, type RemoteValues, type DirectoryOverview, type InstalledApp, type ManagedDirectory } from '@getdory/app-protocol';
 import { FolderLock, RotateCw } from 'lucide-react';
@@ -14,6 +14,7 @@ import { Label } from '@/registry/new-york-v4/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { Dialog, DialogContent, DialogTitle, DialogHeader, DialogFooter, DialogDescription } from '@/registry/new-york-v4/ui/dialog';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
+import { RemoteNetworkSection, remoteNetworkValues, useRemoteNetworkForm } from '@/app/(app)/[organization]/connections/components/forms/network';
 import { RemoteFields } from './remote-fields';
 
 type EditorProps = {
@@ -41,8 +42,12 @@ function DirectoryEditor({ directory, organizations, installed, remote, close }:
     const [appId, setAppId] = useState(directory.appId ?? (drivers.length === 1 ? drivers[0].manifest.id : ''));
     const [organizationId, setOrganizationId] = useState(directory.organizationId);
     const [values, setValues] = useState<RemoteValues>({});
-    const test = useMutation({ mutationFn: () => server!.testRemote(appId, values), gcTime: 0 });
-    const fields = remoteFieldsOf(drivers.find(a => a.manifest.id === appId)?.manifest);
+    const manifest = drivers.find(a => a.manifest.id === appId)?.manifest;
+    const fields = remoteFieldsOf(manifest);
+    const networkForm = useRemoteNetworkForm();
+    const hasNetwork = manifest?.type === 'datasource' && !!manifest.driver.httpEndpoint;
+    const network = () => (hasNetwork ? remoteNetworkValues(networkForm) : undefined);
+    const test = useMutation({ mutationFn: () => server!.testRemote(appId, values, network()), gcTime: 0 });
     const revoke = !organizationId;
     const changesOwner = directory.organizationId && (directory.organizationId !== organizationId || directory.appId !== appId);
     const save = useMutation({
@@ -56,6 +61,7 @@ function DirectoryEditor({ directory, organizations, installed, remote, close }:
                       label: label.trim(),
                       organizationId,
                       remote: revoke ? undefined : values,
+                      network: revoke ? undefined : network(),
                   })
                 : server!.assign({ handle: directory.handle, version: directory.version, appId: revoke ? directory.appId! : appId, label: label.trim(), organizationId }),
         onSuccess: async () => {
@@ -63,6 +69,18 @@ function DirectoryEditor({ directory, organizations, installed, remote, close }:
             close();
         },
     });
+    const resetTest = test.reset;
+    const resetSave = save.reset;
+    useEffect(() => {
+        if (!hasNetwork) return;
+        return networkForm.subscribe({
+            formState: { values: true },
+            callback: () => {
+                resetTest();
+                resetSave();
+            },
+        });
+    }, [hasNetwork, networkForm, resetTest, resetSave]);
     return (
         <Dialog
             open
@@ -86,6 +104,7 @@ function DirectoryEditor({ directory, organizations, installed, remote, close }:
                         onValueChange={id => {
                             setAppId(id);
                             setValues({});
+                            networkForm.reset();
                             test.reset();
                         }}
                         disabled={!directory.available || (remote && !!directory.handle)}
@@ -130,6 +149,18 @@ function DirectoryEditor({ directory, organizations, installed, remote, close }:
                             }}
                             disabled={test.isPending || save.isPending}
                         />
+                        {organizationId && hasNetwork && (
+                            <>
+                                <details className="space-y-3 rounded-md border p-3">
+                                    <summary className="cursor-pointer text-sm font-medium">{tc('ConnectionContent.SSH Tunnel')}</summary>
+                                    <RemoteNetworkSection form={networkForm} section="ssh" disabled={test.isPending || save.isPending} />
+                                </details>
+                                <details className="space-y-3 rounded-md border p-3">
+                                    <summary className="cursor-pointer text-sm font-medium">{tc('ConnectionContent.TLS/SSL')}</summary>
+                                    <RemoteNetworkSection form={networkForm} section="tls" disabled={test.isPending || save.isPending} />
+                                </details>
+                            </>
+                        )}
                         <Button variant="outline" disabled={test.isPending || save.isPending} onClick={() => test.mutate()}>
                             {t(test.isSuccess ? 'remoteOK' : 'remoteTest')}
                         </Button>

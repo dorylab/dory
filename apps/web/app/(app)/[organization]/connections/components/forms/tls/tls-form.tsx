@@ -4,7 +4,9 @@ import { type FieldValues, type UseFormReturn } from 'react-hook-form';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/registry/new-york-v4/ui/form';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
+import { useTranslations } from 'next-intl';
 import { CertificateField } from '@/app/(app)/[organization]/connections/components/forms/tls/certificate-field';
+import { CertificateField as PemCertificateField } from './certificate-field';
 
 const TLS_MODE_OPTIONS = {
     default: [
@@ -27,15 +29,39 @@ const TLS_MODE_OPTIONS = {
     ],
 };
 
-export function TLSConnectionForm({ form, connectionType }: { form: UseFormReturn<FieldValues>; connectionType?: string }) {
+export function TLSConnectionForm({
+    form,
+    connectionType,
+    profile,
+    disabled,
+}: {
+    form: UseFormReturn<FieldValues>;
+    connectionType?: string;
+    profile?: 'remote-http';
+    disabled?: boolean;
+}) {
+    const t = useTranslations('Connections.ConnectionContent');
     const mode = form.watch('tls.mode') ?? 'disable';
-    const modeOptions = connectionType === 'sqlserver' ? TLS_MODE_OPTIONS.sqlserver : connectionType === 'clickhouse' ? TLS_MODE_OPTIONS.clickhouse : TLS_MODE_OPTIONS.default;
+    const modeOptions =
+        profile === 'remote-http'
+            ? [
+                  { value: 'disable', label: t('Endpoint protocol') },
+                  { value: 'require', label: 'HTTPS' },
+                  { value: 'verify-ca', label: t('HTTPS with CA') },
+                  { value: 'verify-identity', label: t('Mutual TLS') },
+              ]
+            : connectionType === 'sqlserver'
+              ? TLS_MODE_OPTIONS.sqlserver
+              : connectionType === 'clickhouse'
+                ? TLS_MODE_OPTIONS.clickhouse
+                : TLS_MODE_OPTIONS.default;
     const enabled = mode !== 'disable';
-    const isClickhouse = connectionType === 'clickhouse';
+    const isClickhouse = connectionType === 'clickhouse' || profile === 'remote-http';
     const showCaCertificate = enabled && (!isClickhouse || mode === 'verify-ca' || mode === 'verify-identity');
     const showClientCertificate = enabled && (!isClickhouse || mode === 'verify-identity');
     const showAdvancedFields = enabled && !isClickhouse;
     const showCertificateFields = showCaCertificate || showClientCertificate;
+    const Certificate = profile === 'remote-http' ? PemCertificateField : CertificateField;
 
     return (
         <div className="space-y-5">
@@ -44,8 +70,8 @@ export function TLSConnectionForm({ form, connectionType }: { form: UseFormRetur
                 name="tls.mode"
                 render={({ field }) => (
                     <FormItem className="grid gap-2 md:grid-cols-[12rem_minmax(0,1fr)] md:items-center">
-                        <FormLabel className="text-sm font-medium">Mode</FormLabel>
-                        <Select value={field.value ?? 'disable'} onValueChange={field.onChange}>
+                        <FormLabel className="text-sm font-medium">{t('TLS mode')}</FormLabel>
+                        <Select value={field.value ?? 'disable'} onValueChange={field.onChange} disabled={disabled}>
                             <FormControl>
                                 <SelectTrigger className="w-full md:max-w-80" aria-label="TLS mode">
                                     <SelectValue />
@@ -64,54 +90,58 @@ export function TLSConnectionForm({ form, connectionType }: { form: UseFormRetur
                 )}
             />
 
+            {profile === 'remote-http' && <p className="text-sm text-muted-foreground">{t(enabled ? 'HTTPS required' : 'Endpoint TLS hint')}</p>}
             {enabled ? (
                 <>
                     {showCertificateFields ? (
                         <div className="space-y-4 border-t pt-5">
                             {showCaCertificate ? (
-                                <CertificateField
+                                <Certificate
+                                    browse={profile === 'remote-http'}
                                     form={form}
-                                    label="CA certificate"
+                                    label={t('CA certificate')}
                                     sourceName="tls.caCertificateSource"
                                     pathName="tls.caCertificatePath"
                                     contentName="tls.caCertificateContent"
                                     hasContentName="tls.hasCaCertificateContent"
-                                    placeholder="Paste PEM-formatted CA certificate"
+                                    placeholder={t('Paste PEM')}
                                 />
                             ) : null}
                             {showClientCertificate ? (
                                 <>
-                                    <CertificateField
+                                    <Certificate
+                                        browse={profile === 'remote-http'}
                                         form={form}
-                                        label="Client certificate"
+                                        label={t('Client certificate')}
                                         sourceName="tls.clientCertificateSource"
                                         pathName="tls.clientCertificatePath"
                                         contentName="tls.clientCertificateContent"
                                         hasContentName="tls.hasClientCertificateContent"
-                                        placeholder="Paste PEM-formatted client certificate"
+                                        placeholder={t('Paste PEM')}
                                     />
-                                    <CertificateField
+                                    <Certificate
+                                        browse={profile === 'remote-http'}
                                         form={form}
-                                        label="Client private key"
+                                        label={t('Client private key')}
                                         sourceName="tls.clientPrivateKeySource"
                                         pathName="tls.clientPrivateKeyPath"
                                         contentName="tls.clientPrivateKeyContent"
                                         hasContentName="tls.hasClientPrivateKeyContent"
-                                        placeholder="Paste PEM-formatted client private key"
+                                        placeholder={t('Paste PEM')}
                                     />
                                 </>
                             ) : null}
                         </div>
                     ) : null}
 
-                    {showAdvancedFields ? (
+                    {showAdvancedFields || (profile === 'remote-http' && showClientCertificate) ? (
                         <div className="grid gap-4 border-t pt-5 md:grid-cols-2">
                             <FormField
                                 control={form.control}
                                 name="tls.clientPrivateKeyPassphrase"
                                 render={({ field }) => (
                                     <FormItem className="flex flex-col gap-2">
-                                        <FormLabel>Private key passphrase</FormLabel>
+                                        <FormLabel>{t('Private Key Passphrase')}</FormLabel>
                                         <FormControl>
                                             <Input type="password" autoComplete="new-password" placeholder="Optional" {...field} value={field.value ?? ''} />
                                         </FormControl>
@@ -122,19 +152,21 @@ export function TLSConnectionForm({ form, connectionType }: { form: UseFormRetur
                                     </FormItem>
                                 )}
                             />
-                            <FormField
-                                control={form.control}
-                                name="tls.serverName"
-                                render={({ field }) => (
-                                    <FormItem className="flex flex-col gap-2">
-                                        <FormLabel>Server name</FormLabel>
-                                        <FormControl>
-                                            <Input placeholder="db.example.com" {...field} value={field.value ?? ''} />
-                                        </FormControl>
-                                        <FormMessage />
-                                    </FormItem>
-                                )}
-                            />
+                            {showAdvancedFields && (
+                                <FormField
+                                    control={form.control}
+                                    name="tls.serverName"
+                                    render={({ field }) => (
+                                        <FormItem className="flex flex-col gap-2">
+                                            <FormLabel>Server name</FormLabel>
+                                            <FormControl>
+                                                <Input placeholder="db.example.com" {...field} value={field.value ?? ''} />
+                                            </FormControl>
+                                            <FormMessage />
+                                        </FormItem>
+                                    )}
+                                />
+                            )}
                         </div>
                     ) : null}
 

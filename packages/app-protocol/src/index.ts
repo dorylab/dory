@@ -30,7 +30,7 @@ export const version = z
     .regex(/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/);
 // Highest host release understood by this SDK. Keep in sync with the
 // matching Desktop/Web release. Future catalog entries remain readable.
-export const APP_HOST_VERSION = '0.42.1';
+export const APP_HOST_VERSION = '0.42.2';
 export function supportsHostVersion(minimum?: string) {
     if (minimum === undefined) return true;
     if (!version.safeParse(minimum).success) return false;
@@ -84,6 +84,42 @@ export type RemoteField = z.infer<typeof remoteField>;
 export const remoteValues = z.record(remoteKey, z.string().max(65536)).refine(v => Object.keys(v).length <= 32);
 export type RemoteValues = z.infer<typeof remoteValues>;
 export type RemoteConfig = { remote: RemoteValues; preview?: boolean };
+const pem = z.string().trim().min(1).max(65536);
+const sshAuth = {
+    host: z
+        .string()
+        .trim()
+        .min(1)
+        .max(253)
+        .regex(/^[^\s/\\]+$/),
+    port: z.int().min(1).max(65535),
+    username: title,
+    fingerprint: z
+        .string()
+        .trim()
+        .regex(/^SHA256:[a-zA-Z0-9+/]{43}=?$/),
+};
+export const remoteNetworkSchema = z.strictObject({
+    ssh: z
+        .discriminatedUnion('authMethod', [
+            z.strictObject({ ...sshAuth, authMethod: z.literal('password'), password: z.string().min(1).max(65536) }),
+            z.strictObject({ ...sshAuth, authMethod: z.literal('private_key'), privateKey: pem, passphrase: z.string().max(65536).optional() }),
+        ])
+        .optional(),
+    tls: z
+        .strictObject({
+            caCertificateContent: pem.optional(),
+            clientCertificateContent: pem.optional(),
+            clientPrivateKeyContent: pem.optional(),
+            clientPrivateKeyPassphrase: z.string().max(65536).optional(),
+        })
+        .refine(tls => !!tls.clientCertificateContent === !!tls.clientPrivateKeyContent && (!tls.clientPrivateKeyPassphrase || !!tls.clientPrivateKeyContent))
+        .optional(),
+});
+export type RemoteNetwork = z.infer<typeof remoteNetworkSchema>;
+export type RemoteConnectionConfig = RemoteConfig & { network?: RemoteNetwork };
+export type DriverNetwork = { fetch: (url: string, init?: RequestInit) => Promise<Response> };
+
 export function checkedRemote(fields: RemoteField[], input: unknown): RemoteConfig {
     const values = remoteValues.safeParse(input);
     if (!values.success || !fields.length) throw Error('INVALID_REQUEST');
@@ -100,6 +136,15 @@ export function checkedRemote(fields: RemoteField[], input: unknown): RemoteConf
         remote[f.key] = v;
     }
     return { remote };
+}
+export function checkedRemoteConnection(manifest: Manifest, input: unknown, network?: unknown): RemoteConnectionConfig {
+    const fields = remoteFieldsOf(manifest);
+    if (!fields) throw Error('INVALID_REQUEST');
+    const config = checkedRemote(fields, input);
+    if (network === undefined) return config;
+    const parsed = remoteNetworkSchema.safeParse(network);
+    if (manifest.type !== 'datasource' || !manifest.driver.httpEndpoint || !parsed.success) throw Error('INVALID_REQUEST');
+    return { ...config, network: parsed.data };
 }
 const remoteFields = z
     .array(remoteField)
@@ -142,6 +187,7 @@ const driver = featureSet
             z.tuple([z.strictObject({ key: z.literal('remote'), kind: z.literal('remote'), required: z.literal(true) })]),
             remoteFields,
         ]),
+        httpEndpoint: remoteKey.optional(),
     })
     .refine(
         driver => !driver.browserSites || (driver.capabilities.includes('data.scan') && driver.methods.includes('browserSession') && driver.methods.includes('collectWithBrowser')),
@@ -217,6 +263,13 @@ export const manifestSchema = z
     .refine(
         m => m.type !== 'datasource' || !m.workspace.standalone || (m.driver.fields[0]?.kind === 'directory' && !m.backend),
         'Standalone workspaces require a directory driver without connection-bound backend services',
+    )
+    .refine(
+        m =>
+            m.type !== 'datasource' ||
+            m.driver.httpEndpoint === undefined ||
+            (m.apiVersion === REMOTE_API_VERSION && m.driver.fields.some(f => f.kind === 'text' && f.required && f.key === m.driver.httpEndpoint)),
+        'The HTTP endpoint must be a required text field of a remote driver',
     )
     .refine(validBackend, 'Invalid backend scope')
     .refine(app => supportsHostVersion(app.minHostVersion), 'Unsupported Dory host version');
@@ -452,8 +505,8 @@ export interface DriverConnection {
 }
 export interface AppDriver<Config extends DriverConfig | RemoteConfig = DriverConfig> {
     hello(): MaybeAsync<Features & { protocolVersion: typeof DRIVER_PROTOCOL_VERSION }>;
-    test(config: Config, signal: AbortSignal): MaybeAsync<void>;
-    open(config: Config, signal: AbortSignal): MaybeAsync<DriverConnection>;
+    test(config: Config, signal: AbortSignal, network?: DriverNetwork): MaybeAsync<void>;
+    open(config: Config, signal: AbortSignal, network?: DriverNetwork): MaybeAsync<DriverConnection>;
 }
 
 export type AppInstallSource = 'catalog' | 'local';
@@ -545,7 +598,7 @@ export type ManagedDirectory = DirectorySelection & {
 export type DirectoryOverview = { directories: ManagedDirectory[]; organizations: { id: string; name: string }[] };
 export type DirectoryAssignment = Pick<ManagedDirectory, 'handle' | 'label' | 'organizationId' | 'version'> & { appId: string };
 export type SaveConnection = { appId: string; name: string; id?: string; environment?: string | null } & (
-    | { handle: string; remote?: RemoteValues }
+    | { handle: string; remote?: RemoteValues; network?: RemoteNetwork }
     | { handle?: never; remote: RemoteDraft }
 );
 const extensionId = z.string().regex(/^ext_[a-f0-9-]{36}$/);
@@ -582,7 +635,7 @@ export interface AppsClient {
     cancelImport?(token: string): Promise<void>;
     setNativeTrust?(enabled: boolean): Promise<void>;
     chooseDirectory(): Promise<DirectorySelection | null>;
-    testConnection(appId: string, config: string | RemoteDraft, remoteOrId?: RemoteValues | string): Promise<void>;
+    testConnection(appId: string, config: string | RemoteDraft, remoteOrId?: RemoteValues | string, network?: RemoteNetwork): Promise<void>;
     saveConnection(input: SaveConnection): Promise<PluginConnection>;
     removeConnection(id: string): Promise<void>;
     open(id: string, viewId?: string): Promise<AppSession>;

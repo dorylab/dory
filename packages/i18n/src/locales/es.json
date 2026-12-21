@@ -821,7 +821,19 @@
             "Please upload": "Sube tu archivo de clave privada",
             "Please enter your password": "Introduce tu contraseña",
             "SSH Tunnel": "Túnel SSH",
-            "TLS/SSL": "TLS/SSL"
+            "TLS/SSL": "TLS/SSL",
+            "SSH Host Key Fingerprint": "Huella de la clave del servidor SSH",
+            "TLS mode": "Modo",
+            "HTTPS with CA": "HTTPS + certificado de CA",
+            "Mutual TLS": "TLS mutuo",
+            "CA certificate": "Certificado de CA",
+            "Client certificate": "Certificado de cliente",
+            "Client private key": "Clave privada del cliente",
+            "Paste PEM": "Pega el contenido en formato PEM",
+            "HTTPS required": "Usa una dirección https://. Dory verifica el certificado y el nombre del servidor.",
+            "Endpoint TLS hint": "https:// usa TLS con los certificados de confianza predeterminados. http:// usa HTTP sin cifrado.",
+            "Remote edit hint": "Al editar la conexión, vuelve a introducir las credenciales y los ajustes de SSH y TLS necesarios.",
+            "Endpoint protocol": "Protocolo del servidor"
         },
         "Api": {
             "AddFailed": "No se pudo crear la fuente de datos",

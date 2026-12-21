@@ -22,8 +22,9 @@ import {
 } from '@getdory/app-protocol';
 
 import { checkedCall, checkSize, errorCode } from './wire.js';
+import { openNetwork } from './network.js';
 
-const sessions = new Map<string, { connection: DriverConnection; features: Features }>();
+const sessions = new Map<string, { connection: DriverConnection; features: Features; closeNetwork?: () => Promise<void> }>();
 const active = new Map<string, { sessionId: string; controller: AbortController }>();
 let driver: AppDriver<RemoteConfig | DriverConfig>;
 let supported: Features;
@@ -67,12 +68,15 @@ async function dispatch({ sessionId, method, params, context }: DriverRequest, s
     if (method === 'open' || method === 'test') {
         const config = await connectionConfig(params);
         signal.throwIfAborted();
-        if (method === 'test') {
-            await driver.test(config, signal);
-            return;
-        }
-        const connection = await driver.open(config, signal);
+        const network = 'httpEndpoint' in params ? await openNetwork(params.httpEndpoint, params.network, signal) : undefined;
+        const driverNetwork = network && { fetch: network.fetch };
+        let connection: DriverConnection | undefined;
         try {
+            if (method === 'test') {
+                await driver.test(config, signal, driverNetwork);
+                return;
+            }
+            connection = await driver.open(config, signal, driverNetwork);
             const features = commonFeatures(supported, parseFeatures(await connection.capabilities()));
             if (
                 (features.capabilities.includes('catalog.list') && !connection.listTables) ||
@@ -86,11 +90,13 @@ async function dispatch({ sessionId, method, params, context }: DriverRequest, s
                 throw new Error('DRIVER_INCOMPATIBLE');
             signal.throwIfAborted();
             if (sessions.has(sessionId)) throw new Error('INVALID_REQUEST');
-            sessions.set(sessionId, { connection, features });
+            sessions.set(sessionId, { connection, features, closeNetwork: network?.close });
             return;
         } catch (error) {
-            await connection.close();
+            await connection?.close?.();
             throw error;
+        } finally {
+            if (!connection || sessions.get(sessionId)?.connection !== connection) await network?.close();
         }
     }
     const session = sessions.get(sessionId);
@@ -103,7 +109,11 @@ async function dispatch({ sessionId, method, params, context }: DriverRequest, s
         for (const request of active.values()) {
             if (request.sessionId === sessionId && request.controller.signal !== signal) request.controller.abort();
         }
-        await connection.close();
+        try {
+            await connection.close();
+        } finally {
+            await session.closeNetwork?.();
+        }
         return;
     }
     if (method === 'executeSql') {

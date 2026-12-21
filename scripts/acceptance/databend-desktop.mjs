@@ -8,6 +8,7 @@ import { expect as assertions } from '@playwright/test';
 import { _electron } from 'playwright';
 import { catalogSchema } from '@getdory/app-protocol';
 import { developmentHost } from './development-host.mjs';
+import { startTransportFixture } from '../../packages/app-host/tests/fixtures/network.mjs';
 import { startDatabendFixture } from './databend-http-fixture.mjs';
 
 // Build Electron and the Darwin app first. All host state lives in a disposable profile.
@@ -16,10 +17,11 @@ import { startDatabendFixture } from './databend-http-fixture.mjs';
 const expect = assertions.configure({ timeout: 60000 });
 const base = path.resolve('.tmp');
 const [directory, mode] = process.argv.slice(2);
-assert.ok(directory && (!mode || mode === '--fixture'), 'Provide a release directory and optionally --fixture');
+assert.ok(directory && (!mode || mode === '--fixture' || mode === '--transport'), 'Provide a release directory and optionally --fixture or --transport');
 const release = path.resolve(directory);
-const fixture = mode === '--fixture' ? await startDatabendFixture() : undefined;
-const endpoint = fixture?.endpoint ?? process.env.DATABEND_TEST_ENDPOINT;
+const fixture = mode ? await startDatabendFixture() : undefined;
+const transport = mode === '--transport' ? await startTransportFixture(fixture.handler) : undefined;
+const endpoint = transport ? 'https://127.0.0.1:' + transport.mutualPort : (fixture?.endpoint ?? process.env.DATABEND_TEST_ENDPOINT);
 assert.ok(endpoint && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(endpoint).hostname));
 const username = fixture?.username ?? process.env.DATABEND_TEST_USER;
 const password = fixture?.password ?? process.env.DATABEND_TEST_PASSWORD;
@@ -119,12 +121,32 @@ try {
     const form = page.getByTestId('connection-dialog');
     await form.getByLabel('Type').click();
     await page.getByRole('option', { name: 'Databend' }).click();
+    async function configureNetwork() {
+        if (!transport) return;
+        const section = name => form.getByRole('button', { name, exact: true }).click();
+        await section('SSH Tunnel');
+        await form.getByRole('switch').click();
+        await form.getByLabel('SSH Host', { exact: true }).fill(transport.ssh.sshHost);
+        await form.getByLabel('SSH Port').fill(transport.ssh.sshPort);
+        await form.getByLabel('SSH User').fill(transport.ssh.sshUsername);
+        await form.getByLabel('SSH Password').fill(transport.bastionPassword);
+        await form.getByLabel('SSH host key fingerprint').fill(transport.ssh.sshFingerprint);
+        await section('TLS/SSL');
+        await form.getByLabel('TLS mode').click();
+        await page.getByRole('option', { name: 'Mutual TLS' }).click();
+        await page.screenshot({ path: path.join(screenshots, 'tls.png'), animations: 'disabled' });
+        await form.getByLabel('CA certificate', { exact: true }).fill(transport.ca);
+        await form.getByLabel('Client certificate', { exact: true }).fill(transport.clientCertificate);
+        await form.getByLabel('Client private key', { exact: true }).fill(transport.clientKey);
+        await section('General');
+    }
     const name = form.getByPlaceholder('Give your data source a friendly name');
     await name.fill('Databend acceptance');
     await form.getByLabel('Endpoint URL').fill(endpoint);
     await form.getByLabel('Username').fill(username);
     await form.getByLabel('Password').fill(password);
     await form.getByLabel('Database').fill('default');
+    await configureNetwork();
     await form.getByTestId('test-connection').click();
     await expect(form.getByRole('status')).toContainText('Data source test succeeded', { timeout: 60000 });
     await page.screenshot({ path: path.join(screenshots, 'connection.png'), animations: 'disabled', mask: [form.getByLabel('Password')] });
@@ -184,6 +206,7 @@ try {
     await form.getByLabel('Username').fill(username);
     await form.getByLabel('Password').fill(password);
     await form.getByLabel('Database').fill('default');
+    await configureNetwork();
     await form.getByTestId('test-connection').click();
     await expect(form.getByRole('status')).toContainText('Data source test succeeded');
     await page.screenshot({ path: path.join(screenshots, 'edit.png'), animations: 'disabled', mask: [form.getByLabel('Password')] });
@@ -204,9 +227,14 @@ try {
         await browser.getByText('Structure', { exact: true }).click();
         await expect(browser.getByText('table_name', { exact: true }).first()).toBeVisible();
         fixture.verify();
+        if (transport) assert.ok(transport.channels.length >= 4);
     }
     await page.screenshot({ path: path.join(screenshots, 'explorer.png'), animations: 'disabled' });
-    console.log(fixture ? 'Loopback HTTP fixture.' : 'Live Databend.', 'Passed Desktop connection test, create, native Explorer, SQL Console and edit. Screenshots:', screenshots);
+    console.log(
+        transport ? 'SSH and mutual TLS.' : fixture ? 'Loopback HTTP fixture.' : 'Live Databend.',
+        'Passed Desktop connection test, create, native Explorer, SQL Console and edit. Screenshots:',
+        screenshots,
+    );
 } catch (error) {
     if (page) {
         console.error(
@@ -230,5 +258,6 @@ try {
     }
     if (profile && path.basename(profile) === profileId) await rm(profile, { recursive: true, force: true });
     await rm(scratch, { recursive: true, force: true });
+    await transport?.close();
     await fixture?.close();
 }

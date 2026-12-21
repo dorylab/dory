@@ -91,6 +91,7 @@ export async function startDatabendFixture() {
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     return {
+        handler: server.listeners('request')[0],
         endpoint: 'http://127.0.0.1:' + server.address().port,
         username,
         password,

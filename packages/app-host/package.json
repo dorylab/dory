@@ -32,6 +32,7 @@
         "@duckdb/node-api": "^1.5.2-r.1",
         "@getdory/app-protocol": "1.0.0",
         "tar": "^7.5.21",
+        "undici": "^7.30.5",
         "zod": "^4.6.7"
     },
     "devDependencies": {

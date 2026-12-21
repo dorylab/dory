@@ -43,3 +43,9 @@ node --import tsx scripts/acceptance/remote-datasources.mjs ../elasticsearch-stu
 ```
 
 The script approves the supplied local code in a temporary App Host, acknowledges the install probe programmatically and uses disposable Elasticsearch 8.17.4/9.0.1 and MongoDB 7/8 containers. Use only trusted packages. Set `DORY_TEST_MILLION=1` to seed one million documents per Elasticsearch version and check 10,200 distinct hits across pages. Test actual cloud networking, Web administrator/member flows and Desktop key storage separately before production rollout.
+
+## Shared SSH and TLS
+
+For an HTTP driver, set `driver.httpEndpoint` to the key of its required endpoint URL field and set `minHostVersion` to `0.42.2` or later. Call the third argument's `network.fetch(url, options)` in both `test` and `open`. Save that function for subsequent driver requests. Requests use the configured endpoint's origin, and redirects are rejected. The host manages the SSH tunnel and TLS context for the connection.
+
+Dory Desktop exposes SSH Tunnel and TLS/SSL in the connection form. In self-hosted Web the platform administrator sets these options on the remote source assignment. HTTPS uses standard certificate trust by default. TLS settings accept PEM text for an optional CA or a client certificate and private key. SSH uses password or private key authentication with the bastion's SHA256 host-key fingerprint. These settings are stored with the encrypted connection and are not passed in the driver's `config.remote`.

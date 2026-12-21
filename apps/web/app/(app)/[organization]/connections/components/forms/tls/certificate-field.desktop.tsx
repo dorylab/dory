@@ -15,6 +15,7 @@ export type CertificateFieldProps = {
     contentName: string;
     hasContentName: string;
     placeholder: string;
+    browse?: boolean;
 };
 
 function hasText(value: unknown) {

@@ -1,4 +1,14 @@
-import type { RemoteValues, AppsClient, AppEvent, DirectoryAssignment, DirectoryOverview, DirectorySelection, LocalCandidate, LocalImportKind } from '@getdory/app-protocol';
+import type {
+    RemoteValues,
+    RemoteNetwork,
+    AppsClient,
+    AppEvent,
+    DirectoryAssignment,
+    DirectoryOverview,
+    DirectorySelection,
+    LocalCandidate,
+    LocalImportKind,
+} from '@getdory/app-protocol';
 import { importFiles, uploadBatches } from './import-upload';
 
 export type AppPreview = { id: string; name: string; driverId: string; viewId: string; icon?: string };
@@ -9,8 +19,8 @@ export interface ServerAppsClient extends AppsClient {
     preview(organizationId: string): Promise<AppPreview[]>;
     directories(appId: string): Promise<DirectorySelection[]>;
     overview(): Promise<DirectoryOverview>;
-    testRemote(appId: string, remote: RemoteValues): Promise<void>;
-    assignRemote(input: Omit<DirectoryAssignment, 'handle'> & { handle?: string; remote?: RemoteValues }): Promise<void>;
+    testRemote(appId: string, remote: RemoteValues, network?: RemoteNetwork): Promise<void>;
+    assignRemote(input: Omit<DirectoryAssignment, 'handle'> & { handle?: string; remote?: RemoteValues; network?: RemoteNetwork }): Promise<void>;
     assign(input: DirectoryAssignment): Promise<void>;
     probe(token: string, success: boolean): Promise<void>;
 }
@@ -135,7 +145,7 @@ export function serverAppsClient(organizationId: string, userId: string, platfor
         preview: organizationId => post('/connections', 'preview', { organizationId }),
         directories: appId => post('/directories', 'list', { appId }),
         overview: () => post('/directories', 'admin'),
-        testRemote: (appId, remote) => post('/directories', 'testRemote', { appId, remote }),
+        testRemote: (appId, remote, network) => post('/directories', 'testRemote', { appId, remote, network }),
         assignRemote: input => post('/directories', 'assignRemote', input),
         assign: input => post('/directories', 'assign', input),
         chooseDirectory: async () => {

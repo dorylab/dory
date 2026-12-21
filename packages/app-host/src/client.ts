@@ -7,6 +7,7 @@ import { connect, type Socket } from 'node:net';
 import { deserialize, serialize } from 'node:v8';
 import type {
     RemoteValues,
+    RemoteNetwork,
     RemoteCredentials,
     AppAction,
     AppSession,
@@ -22,7 +23,7 @@ import type {
 export type Scope = { userId: string; organizationId: string };
 export type ImportActor = Scope & { loginId: string };
 export type SessionFilter = Partial<Scope> & { connectionId?: string; appId?: string };
-export type DriverTarget = { directory: string | RemoteCredentials; remote?: never } | { remote: RemoteValues; directory?: never };
+export type DriverTarget = { directory: string | RemoteCredentials; remote?: never; network?: never } | { remote: RemoteValues; network?: RemoteNetwork; directory?: never };
 export type OpenRequest = Scope & DriverTarget & { connection: PluginConnection; fingerprint: string; sqlRead: boolean; sqlWrite?: boolean; page?: string };
 export type ServerSession = AppSession & { fingerprint: string; page?: string };
 export interface AppHost {

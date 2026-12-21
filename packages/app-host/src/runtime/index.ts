@@ -1,9 +1,9 @@
 import { driverConfig } from '../storage.js';
 import { randomUUID } from 'node:crypto';
 import {
-    checkedRemote,
+    checkedRemoteConnection,
     remoteFieldsOf,
-    type RemoteConfig,
+    type RemoteConnectionConfig,
     type RemoteCredentials,
     commonFeatures,
     featureSet,
@@ -25,9 +25,13 @@ import { checkedCall } from './wire.js';
 type Shared = { appId: string; host: DriverHost; refs: number };
 type Session = { shared: Shared; lifetime: AbortController; features?: Features; requests: Map<string, AbortController> };
 
-function config(manifest: Manifest, source: string | RemoteConfig | RemoteCredentials) {
+function config(manifest: Manifest, source: string | RemoteConnectionConfig | RemoteCredentials) {
     const fields = remoteFieldsOf(manifest);
-    if (fields && typeof source !== 'string' && 'remote' in source) return checkedRemote(fields, source.remote);
+    if (fields && typeof source !== 'string' && 'remote' in source) {
+        const config = checkedRemoteConnection(manifest, source.remote, source.network);
+        const endpoint = manifest.type === 'datasource' ? manifest.driver.httpEndpoint : undefined;
+        return { ...config, ...(endpoint && { httpEndpoint: config.remote[endpoint] }) };
+    }
     if (!fields && (typeof source === 'string' || !('remote' in source))) return driverConfig(manifest, source);
     throw Error('DRIVER_INCOMPATIBLE');
 }
@@ -78,7 +82,7 @@ export class DriverRuntime {
         }
     }
 
-    async test(root: string, manifest: Manifest, source: string | RemoteConfig | RemoteCredentials, scope = ''): Promise<void> {
+    async test(root: string, manifest: Manifest, source: string | RemoteConnectionConfig | RemoteCredentials, scope = ''): Promise<void> {
         const shared = this.acquire(root, manifest, scope);
         try {
             await shared.host.ready;
@@ -91,7 +95,7 @@ export class DriverRuntime {
     async open(
         root: string,
         manifest: Manifest,
-        source: string | RemoteConfig | RemoteCredentials,
+        source: string | RemoteConnectionConfig | RemoteCredentials,
         sessionId: string,
         scope = '',
         sqlRead = false,

@@ -2,8 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
     authorizeCall,
     canOpenSessionView,
-    checkedRemote,
-    remoteFieldsOf,
+    checkedRemoteConnection,
+    type RemoteNetwork,
     type RemoteValues,
     isRemoteConsolePage,
     type AppSession,
@@ -177,16 +177,17 @@ async function source(ctx: AppContext, grant: Directory): Promise<DriverTarget> 
     requireAccess(org);
     const sealed = await ctx.db.remoteCredential(org, grant.handle, grant.appId, grant.grantId);
     requireAccess(sealed, 'SESSION_CLOSED');
-    return { remote: JSON.parse(resourceVault(grant.handle, grant.appId, org).decrypt(sealed)) as RemoteValues };
+    const saved = JSON.parse(resourceVault(grant.handle, grant.appId, org).decrypt(sealed));
+    // Existing assignments encrypted the driver's field map directly.
+    return saved.remote && typeof saved.remote === 'object' ? { remote: saved.remote, network: saved.network } : { remote: saved };
 }
-async function testRemote(ctx: AppContext, appId: string, values: RemoteValues, organizationId: string) {
+async function testRemote(ctx: AppContext, appId: string, values: RemoteValues, organizationId: string, network?: RemoteNetwork) {
     requireAccess(ctx.admin);
     const app = (await ctx.host.list()).installed.find(a => a.enabled && a.manifest.id === appId);
-    const fields = remoteFieldsOf(app?.manifest);
-    requireAccess(fields, 'DRIVER_INCOMPATIBLE');
-    const config = checkedRemote(fields, values);
-    await ctx.host.test({ organizationId, appId, remote: config.remote });
-    return config.remote;
+    requireAccess(app, 'DRIVER_INCOMPATIBLE');
+    const config = checkedRemoteConnection(app.manifest, values, network);
+    await ctx.host.test({ organizationId, appId, ...config });
+    return config;
 }
 async function assignRemote(ctx: AppContext, input: Extract<AppRequest, { action: 'assignRemote' }>) {
     requireAccess(ctx.admin);
@@ -197,7 +198,8 @@ async function assignRemote(ctx: AppContext, input: Extract<AppRequest, { action
     if (organizationId) {
         requireAccess(input.remote && (await ctx.db.organizations()).some(item => item.id === organizationId), 'INVALID_REQUEST');
         const secrets = resourceVault(handle, appId, organizationId);
-        credential = secrets.encrypt(JSON.stringify(await testRemote(ctx, appId, input.remote, organizationId)));
+        const config = await testRemote(ctx, appId, input.remote, organizationId, input.network);
+        credential = secrets.encrypt(JSON.stringify(config.network ? config : config.remote));
     }
     const affected = await ctx.db.assign({ handle, label, organizationId, appId, version }, credential);
     requireAccess(affected, 'CONFLICT');
@@ -353,7 +355,7 @@ export async function handleAppRequest(ctx: AppContext, input: AppRequest): Prom
         case 'assignRemote':
             return assignRemote(ctx, input);
         case 'testRemote':
-            await testRemote(ctx, input.appId, input.remote, organizationId);
+            await testRemote(ctx, input.appId, input.remote, organizationId, input.network);
             return;
         case 'admin':
             return overview(ctx);

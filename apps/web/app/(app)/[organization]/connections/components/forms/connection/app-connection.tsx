@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { remoteDraft, type RemoteDraft, remoteFieldsOf, type RemoteValues, type DirectorySelection, type SaveConnection } from '@getdory/app-protocol';
+import { remoteDraft, type RemoteDraft, remoteFieldsOf, type RemoteNetwork, type RemoteValues, type DirectorySelection, type SaveConnection } from '@getdory/app-protocol';
 import { useTranslations } from 'next-intl';
 import { useWatch, type FieldValues, type UseFormReturn } from 'react-hook-form';
 
@@ -19,7 +19,7 @@ import RequiredMark from '../../require-mark';
 const emptyRemote = { endpoint: '', username: '', password: '', database: '', warehouse: '', role: '' };
 type RemoteField = keyof typeof emptyRemote;
 // Keep desktop directory handles out of the built-in connection schema and HTTP payloads.
-export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?: AppConnectionRequest) {
+export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?: AppConnectionRequest, getNetwork?: () => RemoteNetwork | undefined) {
     const [appId, setAppId] = useState(request?.appId);
     const [selection, setSelection] = useState<DirectorySelection | undefined>(request?.connection?.directory);
     const [remote, setRemote] = useState({ ...emptyRemote, ...request?.connection?.remote });
@@ -39,6 +39,8 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
     const fields = remoteFieldsOf(installed?.manifest);
     const [values, setValues] = useState<RemoteValues>({});
     const localRemote = !!fields && !server;
+    const hasNetwork = localRemote && !!driver?.httpEndpoint;
+    const network = () => (hasNetwork ? getNetwork?.() : undefined);
     const isRemote = driver?.fields[0].kind === 'remote';
     const allowed =
         permissions?.data.read &&
@@ -53,12 +55,12 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
     const openConnection = useOpenAppConnection();
     const test = useMutation({
         mutationFn: ({ appId, config }: { appId: string; config: string | RemoteDraft }) =>
-            bridge!.testConnection(appId, config, localRemote ? values : isRemote ? connection?.id : undefined),
+            bridge!.testConnection(appId, config, localRemote ? values : isRemote ? connection?.id : undefined, network()),
         gcTime: 0,
         networkMode: 'always',
     });
     const save = useMutation({
-        mutationFn: (input: SaveConnection) => bridge!.saveConnection(localRemote ? { ...input, handle: '', remote: values } : input),
+        mutationFn: (input: SaveConnection) => bridge!.saveConnection(localRemote ? { ...input, handle: '', remote: values, network: network() } : input),
         gcTime: 0,
         networkMode: 'always',
         onSuccess: () => client.invalidateQueries({ queryKey: appsKey }),
@@ -67,6 +69,12 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
         mutationFn: () => bridge!.chooseDirectory(),
         networkMode: 'always',
     });
+    const resetTest = test.reset;
+    const resetSave = save.reset;
+    const clearNetworkStatus = useCallback(() => {
+        resetTest();
+        resetSave();
+    }, [resetTest, resetSave]);
     const busy = choose.isPending || test.isPending || save.isPending;
     const error = directories.error ?? choose.error ?? test.error ?? save.error;
     const available = allowed && apps.isSuccess && installed?.enabled && driver;
@@ -107,6 +115,8 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
 
     return {
         appId,
+        hasNetwork,
+        clearNetworkStatus,
         managed: Boolean(server),
         fields,
         values,
@@ -203,7 +213,10 @@ export function AppConnectionFields({ app }: { app: AppConnectionForm }) {
                     </div>
                 ))}
             {app.fields && !app.managed ? (
-                <RemoteFields fields={app.fields} values={app.values} change={app.change} disabled={app.busy} />
+                <>
+                    {app.editing && app.hasNetwork && <p className="text-sm text-muted-foreground">{tc('ConnectionContent.Remote edit hint')}</p>}
+                    <RemoteFields fields={app.fields} values={app.values} change={app.change} disabled={app.busy} />
+                </>
             ) : (
                 field?.kind !== 'remote' &&
                 manifest?.type === 'datasource' && (
@@ -276,15 +289,24 @@ export function AppConnectionFields({ app }: { app: AppConnectionForm }) {
                     </div>
                 )
             )}
-            {app.error ? (
-                <p role="alert" className="text-sm text-destructive">
-                    {app.error}
-                </p>
-            ) : app.tested && manifest ? (
-                <p role="status" className="text-sm">
-                    {tc('Connection test success', { version: manifest.version })}
-                </p>
-            ) : null}
+            {!app.hasNetwork && <AppConnectionFeedback app={app} />}
         </>
+    );
+}
+
+export function AppConnectionFeedback({ app }: { app: AppConnectionForm }) {
+    const t = useTranslations('Connections');
+    if (app.error) {
+        return (
+            <p role="alert" className="text-sm text-destructive">
+                {app.error}
+            </p>
+        );
+    }
+    if (!app.tested || !app.installed) return null;
+    return (
+        <p role="status" className="text-sm">
+            {t('Connection test success', { version: app.installed.manifest.version })}
+        </p>
     );
 }
