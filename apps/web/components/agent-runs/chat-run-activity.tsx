@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import Link from 'next/link';
+import { ChatLink } from '@/components/work-documents/chat-link';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Database, Wrench } from 'lucide-react';
@@ -13,8 +13,10 @@ import { canonicalChatToolName, chatToolActivityState, type ChatToolActivity } f
 import { type AgentRunEventLike, type AgentRunWorkLike } from '@/lib/agent-runs/summary';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import type { SqlResultBodyProps } from '@/components/@dory/ui/ai/sql-result/type';
-import { MessageResponse } from '@/components/ai-elements/message';
+import { WorkAnswerMarkdown } from '@/components/work-documents/work-answer-markdown';
 import { workRequest } from '@/lib/work-documents/client';
+import { AppliedKnowledgeList } from '@/components/knowledge-citations';
+import { appliedFromEvents } from '@/lib/agent-runs/applied-knowledge';
 import { ChatToolActivityList, getChatToolActivityTitle, type ChatMessageToolRow } from './chat-tool-activity';
 
 type Activity = {
@@ -231,7 +233,7 @@ export function ChatRunActivity({
     for (const entry of progress) {
         if (entry.kind === 'text') {
             if (entry.phase === 'final') finalText = entry.text;
-            else if (entry.text) localItems.push({ id: entry.id, kind: 'content', content: <MessageResponse>{entry.text}</MessageResponse> });
+            else if (entry.text) localItems.push({ id: entry.id, kind: 'content', content: <WorkAnswerMarkdown>{entry.text}</WorkAnswerMarkdown> });
         } else {
             const name = canonicalChatToolName(entry.toolName ?? '');
             const sourceId = events.find(event => event.eventId === entry.eventId)?.inputSummary?.toolCallId;
@@ -299,17 +301,18 @@ export function ChatRunActivity({
             {showLinks && ended && data && hasProcess && (
                 <div className="mb-3 flex flex-wrap gap-2">
                     <Button asChild size="sm" variant="outline">
-                        <Link href={data.runHref}>{t('Chat.ViewRun')}</Link>
+                        <ChatLink href={data.runHref}>{t('Chat.ViewRun')}</ChatLink>
                     </Button>
                     {data.workspaceHref && (
                         <Button asChild size="sm" variant="ghost">
-                            <Link href={data.workspaceHref}>{t('Chat.OpenWorkspace')}</Link>
+                            <ChatLink href={data.workspaceHref}>{t('Chat.OpenWorkspace')}</ChatLink>
                         </Button>
                     )}
                 </div>
             )}
             {ended && incomplete && <p className="mb-3 text-sm text-muted-foreground">{t('Chat.Incomplete')}</p>}
             {finalText && !hasCompletion && !(inlineResults && fromMessages) ? renderFinalText(finalText) : answer}
+            {ended && !interrupted && <AppliedKnowledgeList citations={appliedFromEvents(events, workId).filter(item => item.requestId === requestId)} showQuery />}
             {finalText && responseError && !hasCompletion && (
                 <p role="alert" className="text-sm text-destructive">
                     {responseError}

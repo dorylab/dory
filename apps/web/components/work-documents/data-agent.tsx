@@ -8,6 +8,7 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/registry/new-york-v4/ui/alert-dialog';
 import { Popover, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
 import { Chat, useChat } from '@ai-sdk/react';
+import type { SqlHandoffPreview } from '@dory/shared/types/sql-handoff';
 import type { AgentWorkSummary } from '@dory/shared/types/agent-work';
 import type { AnalysisScope, WorkDocumentSummary, WorkDocumentView } from '@dory/shared/types/work-document';
 import type { WorkProject } from '@dory/shared/types/work-project';
@@ -39,6 +40,9 @@ import MessageRenderer from '@/app/(app)/[organization]/[connectionId]/chatbot/t
 import { useOrganizationId, useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import { AgentComposer } from './agent-composer';
 import { AgentMessageReports } from './agent-message-reports';
+import { KnowledgeProposalCard } from './knowledge-proposal-card';
+import { WorkSqlContext, WorkSqlMessage } from './sql-handoff';
+import { isHandoffBound, SqlHandoffHistoryCard, useSqlHandoffHistory, type PendingSqlHandoff } from './sql-handoff-history';
 import { AgentArtifactPreview, AgentQueryPreview } from './agent-resource-preview';
 import { AgentResources } from './agent-resources';
 import { AgentReportLayout } from './agent-report-layout';
@@ -127,6 +131,11 @@ export function DataAgent() {
     const [handoffDraft, setHandoffDraft] = useState<ChatSubmission | null>(null);
     useEffect(() => {
         if (!state.handoff) return;
+        if (state.chat) {
+            setHandoffDraft({ text: '', files: [], sqlHandoffId: state.handoff });
+            void setState({ handoff: null });
+            return;
+        }
         const key = `report-handoff:${organization}:${state.handoff}`;
         try {
             const value = JSON.parse(sessionStorage.getItem(key) ?? 'null');
@@ -136,7 +145,7 @@ export function DataAgent() {
             /* An unavailable local draft does not prevent opening Work. */
         }
         void setState({ handoff: null });
-    }, [state.handoff, organization, setState]);
+    }, [state.handoff, state.chat, organization, setState]);
     const [newId, setNewId] = useState(() => crypto.randomUUID());
     const [busy, setBusy] = useState(false);
     const chats = useRef(new Map<string, Chat<UIMessage>>());
@@ -309,7 +318,7 @@ export function DataAgent() {
     // Opening a newly created draft must not unmount the streaming conversation.
     const loading = (chatId !== newId && history.isPending) || (Boolean(state.document) && !state.chat && openDocument.isPending);
     const error = options.error ?? history.error ?? openDocument.error;
-    return (
+    const workspace = (
         <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background text-foreground md:flex-row md:rounded-xl" data-testid="data-agent">
             <AgentSessionSidebar
                 works={visibleWorks}
@@ -574,6 +583,23 @@ export function DataAgent() {
             {sharing && currentWork ? <WorkShareDialog key={chatId} work={currentWork} onClose={() => setSharing(false)} /> : null}
         </div>
     );
+    return (
+        <WorkSqlContext.Provider
+            value={{
+                chatId,
+                disabled: !canEdit || editingReport || busy || !!handoffDraft?.sqlHandoffId,
+                attach: preview => {
+                    if (activeChatId.current !== preview.chatId) return;
+                    setHandoffDraft({ sqlHandoffId: preview.handoffId, text: '', files: [] });
+                    if (resourcesOpen) void navigatePanel('closed');
+                    setMobilePanel('chat');
+                },
+                remove: () => setHandoffDraft(null),
+            }}
+        >
+            {workspace}
+        </WorkSqlContext.Provider>
+    );
 }
 
 function resetsProjectContext(message?: UIMessage) {
@@ -716,6 +742,8 @@ function AgentConversation({
         );
     }
     const { messages, sendMessage, status, error, stop, setMessages, clearError } = useChat({ chat: chats.get(chatId)! });
+    const [pendingSql, setPendingSql] = useState<PendingSqlHandoff | null>(null);
+    const sqlChanges = useSqlHandoffHistory(messages, chatId, viewer?.user.id, project, pendingSql);
     useEffect(() => {
         onMessages(messages);
     }, [messages, onMessages]);
@@ -723,6 +751,8 @@ function AgentConversation({
         const latest = messages.at(-1);
         if (status === 'streaming' && latest?.role === 'assistant' && latest.parts.some(part => part.type === 'text' && part.text.length > 0)) {
             acceptSubmission.current?.(true);
+            acceptSubmission.current = null;
+            setPendingSql(null);
         }
     }, [messages, status]);
     const busy = status === 'submitted' || status === 'streaming';
@@ -745,12 +775,17 @@ function AgentConversation({
                     mentionSpans: message.mentionSpans,
                     outputIntent: message.outputIntent ?? 'answer',
                     sourceMessageId: message.sourceMessageId,
+                    sqlHandoffId: message.sqlHandoffId,
                 };
                 onStarted();
                 const accepted = new Promise<boolean>(resolve => {
                     acceptSubmission.current = resolve;
                 });
                 const messageId = message.id ?? crypto.randomUUID();
+                if (message.sqlHandoffId && viewer?.user.id) {
+                    const preview = client.getQueryData<SqlHandoffPreview>(['sql-handoff', organizationId, chatId, message.sqlHandoffId]);
+                    if (preview && preview.projectId === (project?.id ?? null)) setPendingSql({ messageId, userId: viewer.user.id, preview });
+                }
                 let rejected = false;
                 void sendMessage(
                     {
@@ -777,24 +812,31 @@ function AgentConversation({
                     .catch(() => {
                         rejected = true;
                     })
-                    .finally(() => {
+                    .finally(async () => {
                         const failure = chats.get(chatId)?.error;
+                        let sent = !failure && !rejected;
+                        if (!sent && message.sqlHandoffId && acceptSubmission.current) {
+                            sent = await isHandoffBound(client, organizationId, chatId, messageId, message.sqlHandoffId).catch(() => false);
+                            if (!sent) setMessages(previous => discardRejectedChatTurn(previous, messageId));
+                        }
+                        setPendingSql(null);
                         if (failure) void client.invalidateQueries({ queryKey: ['data-agent', organization] });
                         const consentError = isAiConsentError(failure);
                         if (failure && (consentError || isAiSetupError(failure))) {
                             // A retired selection does not imply that the workspace has no default model.
                             if ((consentError || !canSwitch) && handleError(failure)) clearError();
-                            setMessages(previous => discardRejectedChatTurn(previous, messageId));
+                            if (!message.sqlHandoffId) setMessages(previous => discardRejectedChatTurn(previous, messageId));
                             if (!consentError) void client.invalidateQueries({ queryKey: ['work-models', organization] });
                         }
-                        if (!failure && !rejected) sessionCreated.current = true;
-                        acceptSubmission.current?.(!failure && !rejected);
+                        if (sent) sessionCreated.current = true;
+                        acceptSubmission.current?.(sent);
                         acceptSubmission.current = null;
                         sendLock.current = false;
                         onBusy(false);
                     });
                 return accepted;
             } catch (error) {
+                setPendingSql(null);
                 sendLock.current = false;
                 onBusy(false);
                 throw error;
@@ -822,6 +864,7 @@ function AgentConversation({
             client,
             organization,
             organizationId,
+            viewer?.user.id,
             setMessages,
         ],
     );
@@ -882,37 +925,43 @@ function AgentConversation({
                                             {t('Projects.HistoryReset')}
                                         </div>
                                     )}
-                                <MessageRenderer
-                                    sessionId={chatId}
-                                    onChartUpdated={(toolCallId, entry) =>
-                                        setMessages(previous =>
-                                            previous.map(item =>
-                                                item.id === message.id
-                                                    ? {
-                                                          ...item,
-                                                          metadata: {
-                                                              ...(item.metadata as Record<string, unknown> | undefined),
-                                                              chartOverrides: {
-                                                                  ...((item.metadata as { chartOverrides?: Record<string, unknown> } | undefined)?.chartOverrides ?? {}),
-                                                                  [toolCallId]: entry,
+                                <WorkSqlMessage.Provider value={message.id}>
+                                    <MessageRenderer
+                                        sessionId={chatId}
+                                        onChartUpdated={(toolCallId, entry) =>
+                                            setMessages(previous =>
+                                                previous.map(item =>
+                                                    item.id === message.id
+                                                        ? {
+                                                              ...item,
+                                                              metadata: {
+                                                                  ...(item.metadata as Record<string, unknown> | undefined),
+                                                                  chartOverrides: {
+                                                                      ...((item.metadata as { chartOverrides?: Record<string, unknown> } | undefined)?.chartOverrides ?? {}),
+                                                                      [toolCallId]: entry,
+                                                                  },
                                                               },
-                                                          },
-                                                      }
-                                                    : item,
-                                            ),
-                                        )
-                                    }
-                                    message={message}
-                                    messageIndex={index}
-                                    messages={messages}
-                                    status={status}
-                                    showRunLinks={false}
-                                    onSelectSuggestion={text => void submit({ text, files: [] })}
-                                    suggestionsDisabled={busy || blocked || !ready}
-                                    onOpenReport={onOpenReport}
-                                    onContinue={messageId => void submit({ text: t('ContinueUnfinished'), files: [] }, messageId)}
-                                    onCopySql={sql => navigator.clipboard.writeText(sql)}
-                                />
+                                                          }
+                                                        : item,
+                                                ),
+                                            )
+                                        }
+                                        message={message}
+                                        userAttachment={sqlChanges.has(message.id) ? <SqlHandoffHistoryCard key="sql-handoff" card={sqlChanges.get(message.id)} /> : null}
+                                        messageIndex={index}
+                                        messages={messages}
+                                        status={status}
+                                        showRunLinks={false}
+                                        onSelectSuggestion={text => void submit({ text, files: [] })}
+                                        suggestionsDisabled={busy || blocked || !ready}
+                                        onOpenReport={onOpenReport}
+                                        onContinue={messageId => void submit({ text: t('ContinueUnfinished'), files: [] }, messageId)}
+                                        onCopySql={sql => navigator.clipboard.writeText(sql)}
+                                    />
+                                </WorkSqlMessage.Provider>
+                                {message.role === 'assistant' && (!busy || index < messages.length - 1) && (
+                                    <MessageProposal message={message} previous={messages[index - 1]} chatId={chatId} />
+                                )}
                                 <AgentMessageReports message={message} messages={messages} reports={reports} busy={busy} onOpen={onOpenReport} />
                             </div>
                         ))}
@@ -959,4 +1008,12 @@ function AgentConversation({
             </div>
         </div>
     );
+}
+
+function MessageProposal({ message, previous, chatId }: { message: UIMessage; previous?: UIMessage; chatId: string }) {
+    if (previous?.role !== 'user') return null;
+    const replyTo = (message.metadata as { userMessageId?: unknown } | undefined)?.userMessageId;
+    if (replyTo && replyTo !== previous.id) return null;
+    const handoffId = (previous.metadata as { sqlHandoffId?: unknown } | undefined)?.sqlHandoffId;
+    return typeof handoffId === 'string' ? <KnowledgeProposalCard messageId={previous.id} chatId={chatId} handoffId={handoffId} /> : null;
 }

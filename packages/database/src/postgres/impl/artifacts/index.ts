@@ -352,6 +352,32 @@ export class PostgresArtifactsRepository {
         return rows.map(row => this.toSummary(row));
     }
 
+    /** Preserve the distinction between a revoked artifact and one removed by result retention. Never read rows. */
+    async handoffAvailability(input: { organizationId: string; userId: string; allowedIds: string[] | null; artifactIds: string[] }) {
+        this.assertInited();
+        if (!input.artifactIds.length) return [];
+        const canRead = artifactScope(input.userId, input.allowedIds) ?? sql`true`;
+        return this.db
+            .select({
+                id: artifacts.id,
+                connectionId: artifacts.connectionId,
+                resultSetId: artifacts.sourceResultSetId,
+                hasResult: sql<boolean>`${resultSets.id} is not null`,
+                database: sql<string | null>`coalesce(${resultSets.sourceDatabaseName}, ${workQuerySessions.database})`,
+                readable: sql<boolean>`(${canRead}) and ${artifacts.type} = 'result_set' and ${resultSets.attachmentSource} is null
+                    and (${resultSets.id} is null or ${resultSets.connectionId} = ${artifacts.connectionId})`,
+                available: sql<boolean>`${artifacts.status} = 'ready' and ${resultSets.id} is not null
+                    and ${resultSets.status} = 'success' and ${resultSets.dataAvailability} = 'full'
+                    and (${resultSets.pinnedAt} is not null
+                        or ((${artifacts.expiresAt} is null or ${artifacts.expiresAt} > now()) and (${resultSets.expiresAt} is null or ${resultSets.expiresAt} > now()))
+                        or ${reportArtifactReference(input.organizationId, artifacts.id)})`,
+            })
+            .from(artifacts)
+            .leftJoin(resultSets, and(eq(resultSets.organizationId, artifacts.organizationId), eq(resultSets.id, artifacts.sourceResultSetId)))
+            .leftJoin(workQuerySessions, and(eq(workQuerySessions.workId, resultSets.workId), eq(workQuerySessions.sessionId, resultSets.sessionId)))
+            .where(and(eq(artifacts.organizationId, input.organizationId), inArray(artifacts.id, input.artifactIds)));
+    }
+
     async get(input: { organizationId: string; artifactId: string; allowedIds?: string[] | null; userId?: string; chatId?: string | null }): Promise<ArtifactDetail> {
         this.assertInited();
         const [row] = await this.db

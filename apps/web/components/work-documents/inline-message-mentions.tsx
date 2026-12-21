@@ -1,5 +1,6 @@
 'use client';
 
+import { ChatMention, ChatText } from './chat-link';
 import { Fragment } from 'react';
 
 import { chatContextSchema, referenceKey } from '@/lib/chat-context/types';
@@ -24,24 +25,28 @@ export function inlineMessageMentions(text: string, metadata: unknown) {
                 const reference = byKey.get(span.referenceKey)!;
                 return (
                     <Fragment key={index}>
-                        {before}
-                        <span
-                            className="mx-0.5 inline-flex max-w-full items-center gap-1 rounded-md border bg-muted px-1.5 py-0.5 align-middle text-sm"
-                            title={
-                                reference.kind === 'table'
-                                    ? [reference.connectionId, reference.database, reference.schema, reference.table].filter(Boolean).join(' / ')
-                                    : reference.title
-                            }
-                            data-testid="message-mention"
-                        >
-                            <ResourceIcon reference={reference} />
-                            <span className="max-w-64 truncate">{reference.title}</span>
-                            {reference.kind === 'report' && reference.revision && <span className="text-xs text-muted-foreground">v{reference.version ?? reference.revision}</span>}
-                        </span>
+                        <ChatText text={before} />
+                        <ChatMention reference={reference}>
+                            <span
+                                className="mx-0.5 inline-flex max-w-full items-center gap-1 rounded-md border bg-muted px-1.5 py-0.5 align-middle text-sm"
+                                title={
+                                    reference.kind === 'table'
+                                        ? [reference.connectionId, reference.database, reference.schema, reference.table].filter(Boolean).join(' / ')
+                                        : reference.title
+                                }
+                                data-testid="message-mention"
+                            >
+                                <ResourceIcon reference={reference} />
+                                <span className="max-w-64 truncate">{reference.title}</span>
+                                {reference.kind === 'report' && reference.revision && (
+                                    <span className="text-xs text-muted-foreground">v{reference.version ?? reference.revision}</span>
+                                )}
+                            </span>
+                        </ChatMention>
                     </Fragment>
                 );
             })}
-            {text.slice(mentionSpans[mentionSpans.length - 1].end)}
+            <ChatText text={text.slice(mentionSpans[mentionSpans.length - 1].end)} />
         </span>
     );
 }

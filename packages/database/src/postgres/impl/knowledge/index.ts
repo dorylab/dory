@@ -33,18 +33,23 @@ import { isPluginConnection } from '@getdory/app-protocol';
 import type { PostgresDBClient } from '@dory/shared';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { newEntityId } from '@dory/shared/id';
+import { defaultKnowledgeRules } from '@dory/shared/utils/knowledge-rules';
 import { knowledgeSearchTokens } from '@dory/shared/utils/knowledge-search';
 import { knowledgeSourceDisplayName } from '@dory/shared/utils/knowledge-source-name';
 import { and, asc, desc, eq, getTableColumns, getViewSelectedFields, exists, inArray, isNotNull, isNull, lt, lte, min, ne, notInArray, or, sql } from 'drizzle-orm';
 
 import { assertDestination, KnowledgeDirectory, localDocument, lockDirectory } from './directory';
 import { KnowledgeDocumentGenerationStore } from './document-generation';
-import { authorizedKnowledgeModel, searchDocuments, searchKnowledgeCatalog, type KnowledgeCatalogInput } from './search';
+import { authorizedKnowledgeModel, availableDocument, searchDocuments, searchKnowledgeCatalog, type KnowledgeCatalogInput } from './search';
 import { GitHubGrantStore } from './github-grants';
 import { NotionKnowledgeStore } from './notion';
 import { LinearKnowledgeStore } from './linear';
 
-export const KNOWLEDGE_SOURCE_MAX_BYTES = 10_000_000;
+import { validateKnowledgeSource } from './validation';
+import { KnowledgeWritebackStore } from './writeback';
+import { createSourceVersion, amendSourceVersion, assertSourceLink } from './source-versions';
+
+export { KNOWLEDGE_SOURCE_MAX_BYTES, validateKnowledgeSource } from './validation';
 export const LINEAR_SYNC_INTERVAL_MS = 3600_000;
 
 // Keep the GitHub snapshot wire names while treating paths as provider-stable IDs
@@ -80,18 +85,6 @@ export type KnowledgeModelDetail = {
     updatedAt: Date;
 };
 
-export function validateKnowledgeSource(fileName: string, contentText: string) {
-    const normalizedName = fileName.trim();
-    if (!normalizedName || normalizedName.includes('/') || normalizedName.includes('\\') || normalizedName.includes('\0')) throw new Error('Enter a valid file name.');
-    const extension = normalizedName.split('.').pop()?.toLowerCase();
-    const format: KnowledgeSourceFormat | undefined =
-        extension === 'md' || extension === 'markdown' ? 'markdown' : extension === 'yaml' || extension === 'yml' ? 'yaml' : extension === 'txt' ? 'text' : undefined;
-    if (!format) throw new Error('Only Markdown, YAML, and TXT files are supported.');
-    const byteSize = Buffer.byteLength(contentText, 'utf8');
-    if (byteSize > KNOWLEDGE_SOURCE_MAX_BYTES) throw new Error('Knowledge source files must be 10 MB or smaller.');
-    return { fileName: normalizedName, format, contentText, byteSize };
-}
-
 async function recordDocumentUse(db: Pick<PostgresDBClient, 'select' | 'update'>, knowledgeModelId: string, userId: string, sourceIds: string[]) {
     await db
         .update(knowledgeDocumentBatches)
@@ -123,6 +116,10 @@ async function lockQuerySource(tx: QueryDatabase, organizationId: string, connec
 
 export class PostgresKnowledgeRepository {
     private db!: KnowledgeDatabase;
+
+    get writeback() {
+        return new KnowledgeWritebackStore(this.db);
+    }
 
     get directory() {
         return new KnowledgeDirectory(this.db);
@@ -294,15 +291,8 @@ export class PostgresKnowledgeRepository {
             .returning({ id: knowledgeModels.id });
         const knowledgeModelId = model!.id;
         await tx.insert(knowledgeModelSources).values(connectionIds.map(connectionId => ({ knowledgeModelId, connectionId })));
-        const rules = validateKnowledgeSource(
-            'RULES.md',
-            input.analysisRules ??
-                [
-                    '- 分析指标时优先查阅本知识库 Markdown 文档中的口径。如果多个口径都适用且会影响结论，先向用户确认。',
-                    '- 编写 SQL 前先查找相关的已验证查询，复用时核对数据源、时间范围和筛选条件。',
-                ].join('\n'),
-        );
-        await tx.insert(knowledgeSources).values({ organizationId: input.organizationId, knowledgeModelId, systemRole: 'analysis_rules', ...rules });
+        const rules = validateKnowledgeSource('RULES.md', input.analysisRules ?? defaultKnowledgeRules);
+        await createSourceVersion(tx, { organizationId: input.organizationId, knowledgeModelId, systemRole: 'analysis_rules', ...rules }, { origin: 'created' });
         return knowledgeModelId;
     }
 
@@ -325,9 +315,9 @@ export class PostgresKnowledgeRepository {
             .orderBy(knowledgeModels.id, knowledgeModelSources.connectionId);
     }
 
-    async getAnalysisRules(organizationId: string, knowledgeModelId: string): Promise<{ id: string; contentText: string } | null> {
+    async getAnalysisRules(organizationId: string, knowledgeModelId: string): Promise<{ id: string; contentText: string; currentRevision: number | null } | null> {
         const [document] = await this.db
-            .select({ id: knowledgeSources.id, contentText: knowledgeSources.contentText })
+            .select({ id: knowledgeSources.id, contentText: knowledgeSources.contentText, currentRevision: knowledgeSources.currentRevision })
             .from(knowledgeSources)
             .where(
                 and(
@@ -516,6 +506,7 @@ export class PostgresKnowledgeRepository {
                 organizationId: knowledgeSources.organizationId,
                 knowledgeModelId: knowledgeSources.knowledgeModelId,
                 connectionId: knowledgeSources.connectionId,
+                currentRevision: knowledgeSources.currentRevision,
                 folderId: knowledgeSources.folderId,
                 projectId: knowledgeConnectorItems.projectId,
                 projectName: knowledgeConnectorItems.projectName,
@@ -570,6 +561,7 @@ export class PostgresKnowledgeRepository {
                 organizationId: knowledgeSources.organizationId,
                 knowledgeModelId: knowledgeSources.knowledgeModelId,
                 connectionId: knowledgeSources.connectionId,
+                currentRevision: knowledgeSources.currentRevision,
                 folderId: knowledgeSources.folderId,
                 projectId: knowledgeConnectorItems.projectId,
                 projectName: knowledgeConnectorItems.projectName,
@@ -593,7 +585,14 @@ export class PostgresKnowledgeRepository {
             .from(knowledgeSources)
             .leftJoin(knowledgeConnectorItems, eq(knowledgeConnectorItems.knowledgeSourceId, knowledgeSources.id))
             .leftJoin(knowledgeConnectors, eq(knowledgeConnectors.id, knowledgeConnectorItems.connectorId))
-            .where(and(eq(knowledgeSources.id, input.id), eq(knowledgeSources.organizationId, input.organizationId), eq(knowledgeSources.knowledgeModelId, input.knowledgeModelId)))
+            .where(
+                and(
+                    eq(knowledgeSources.id, input.id),
+                    eq(knowledgeSources.organizationId, input.organizationId),
+                    eq(knowledgeSources.knowledgeModelId, input.knowledgeModelId),
+                    availableDocument(this.db),
+                ),
+            )
             .limit(1);
         if (!source) throw new Error('Knowledge source not found.');
         return { ...source, fileName: knowledgeSourceDisplayName(source) };
@@ -640,6 +639,7 @@ export class PostgresKnowledgeRepository {
                               eq(knowledgeSources.organizationId, input.organizationId),
                               eq(knowledgeSources.knowledgeModelId, input.knowledgeModelId),
                               inArray(knowledgeSources.id, input.documentIds),
+                              availableDocument(this.db),
                           ),
                       )
                 : [],
@@ -731,9 +731,9 @@ export class PostgresKnowledgeRepository {
                     const value = validateKnowledgeSource(doc.fileName, doc.contentText);
                     if (value.format !== 'markdown') throw new Error('Choose a Markdown file name.');
                     await assertDestination(tx, knowledgeModelId, folder.id, value.fileName);
-                    const [file] = await tx
-                        .insert(knowledgeSources)
-                        .values({
+                    const file = await createSourceVersion(
+                        tx,
+                        {
                             ...value,
                             organizationId,
                             knowledgeModelId,
@@ -742,9 +742,10 @@ export class PostgresKnowledgeRepository {
                             folderId: folder.id,
                             generationBatchId: input.batchId,
                             schemaEvidence: { ...doc.evidence, connectionId },
-                        })
-                        .returning({ id: knowledgeSources.id });
-                    documents.push({ id: file.id, folderId: folder.id });
+                        },
+                        { origin: 'generated', createdBy },
+                    );
+                    documents.push({ id: file.sourceId, folderId: folder.id });
                 }
             }
             if (!documents.length) throw new Error('Select a document.');
@@ -789,19 +790,25 @@ export class PostgresKnowledgeRepository {
             const folderId = input.folderId ?? null;
             if (folderId && value.format !== 'markdown') throw new Error('Choose a Markdown document for this folder.');
             await assertDestination(tx, model.id, folderId, value.fileName);
-            const [source] = await tx
-                .insert(knowledgeSources)
-                .values({
-                    organizationId: input.organizationId,
-                    knowledgeModelId: model.id,
-                    folderId,
-                    connectionId: input.connectionId || null,
-                    createdBy: input.createdBy || null,
-                    ...value,
-                })
-                .returning({ id: knowledgeSources.id });
+            const record = {
+                organizationId: input.organizationId,
+                knowledgeModelId: model.id,
+                folderId,
+                connectionId: input.connectionId || null,
+                createdBy: input.createdBy || null,
+                ...value,
+            };
+            let sourceId: string;
+            if (value.format === 'markdown') {
+                const version = await createSourceVersion(tx, record, { origin: 'created', createdBy: input.createdBy });
+                sourceId = version.sourceId;
+            } else {
+                await assertSourceLink(tx, record, record.connectionId);
+                const [source] = await tx.insert(knowledgeSources).values(record).returning({ id: knowledgeSources.id });
+                sourceId = source!.id;
+            }
             await tx.update(knowledgeModels).set({ updatedAt: new Date() }).where(eq(knowledgeModels.id, model.id));
-            return source.id;
+            return sourceId;
         });
         return this.getKnowledgeSource({ ...input, id });
     }
@@ -810,6 +817,8 @@ export class PostgresKnowledgeRepository {
         organizationId: string;
         knowledgeModelId: string;
         id: string;
+        expectedRevision?: number;
+        updatedBy?: string | null;
         contentText: string;
         connectionId?: string | null;
         folderId?: string | null;
@@ -826,10 +835,7 @@ export class PostgresKnowledgeRepository {
                 if (input.folderId && value.format !== 'markdown') throw new Error('Choose a Markdown document for this folder.');
                 await assertDestination(tx, model.id, input.folderId, existing.fileName, existing.id);
             }
-            await tx
-                .update(knowledgeSources)
-                .set({ contentText: value.contentText, byteSize: value.byteSize, format: value.format, connectionId: input.connectionId || null, folderId: input.folderId })
-                .where(eq(knowledgeSources.id, existing.id));
+            await amendSourceVersion(tx, { ...input, sourceId: input.id }, input, { origin: 'manual', createdBy: input.updatedBy });
             await tx.update(knowledgeModels).set({ updatedAt: new Date() }).where(eq(knowledgeModels.id, model.id));
         });
         return this.getKnowledgeSource(input);
@@ -1527,7 +1533,9 @@ export class PostgresKnowledgeRepository {
                     ...(input.rootName ? { displayName: input.rootName } : {}),
                     lastCommitSha: input.commitSha ?? null,
                     ...(connector.provider === 'local' ? { configRevision: connector.configRevision + 1, syncSelection: input.localSelection } : {}),
-                    ...(connector.provider === 'linear' || connector.provider === 'drive' || connector.provider === 'notion' ? { nextSyncAt: new Date(Date.now() + LINEAR_SYNC_INTERVAL_MS) } : {}),
+                    ...(connector.provider === 'linear' || connector.provider === 'drive' || connector.provider === 'notion'
+                        ? { nextSyncAt: new Date(Date.now() + LINEAR_SYNC_INTERVAL_MS) }
+                        : {}),
                     lastSyncedAt: new Date(),
                     lastError: null,
                     updatedAt: new Date(),
@@ -1902,17 +1910,15 @@ export class PostgresKnowledgeRepository {
                         folderId: input.folderId,
                     });
                 } else {
-                    await tx
-                        .insert(savedQueries)
-                        .values({
-                            id,
-                            organizationId,
-                            connectionId,
-                            title: input.title.trim(),
-                            sqlText: input.sql.trim(),
-                            description: input.description?.trim() || null,
-                            snapshotContext: snapshotContext(connectionId, input.context),
-                        });
+                    await tx.insert(savedQueries).values({
+                        id,
+                        organizationId,
+                        connectionId,
+                        title: input.title.trim(),
+                        sqlText: input.sql.trim(),
+                        description: input.description?.trim() || null,
+                        snapshotContext: snapshotContext(connectionId, input.context),
+                    });
                 }
             }
             const savedQueryId = id;

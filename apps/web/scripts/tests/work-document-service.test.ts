@@ -49,6 +49,114 @@ test('report tools preserve human edits, validate and retain evidence, reject in
             await assert.rejects(validateAnalysisScope(db, owner, { connectionIds: [], knowledgeMode: 'manual' }), /Select a knowledge/i);
             await assert.rejects(validateAnalysisScope(db, { ...owner, userId: 'outsider' }, { connectionIds: [], connectionMode: 'auto' }), /denied/);
         });
+        await t.test('a Work query and Report preserve only the definition actually applied, even after a new version is saved', async () => {
+            const { createChatAnalysis } = await import('@/lib/server/chat-analysis');
+            const { resolveSemanticModelContext } = await import('@/lib/server/semantic-model-context');
+            const { destroyDriverPool } = await import('@dory/drivers/core');
+            const { ensureConnectionPoolForUser } = await import('@/lib/connection/utils');
+            const connectionId = 'authors';
+            const path = join(directory, 'authors.sqlite');
+            await writeFile(path, '');
+            await database.insert(schema.connections).values({ id: connectionId, organizationId: owner.organizationId, type: 'sqlite', engine: 'sqlite', name: 'Authors', path });
+            const base = await db.knowledge.createModel({ organizationId: owner.organizationId, name: 'Repository metrics', connectionIds: [connectionId] });
+            const modelScope = { organizationId: owner.organizationId, knowledgeModelId: base.id };
+            const source = await db.knowledge.createKnowledgeSource({
+                ...modelScope,
+                fileName: 'PR authors.md',
+                contentText: 'Count distinct author_id across the entire interval.',
+                connectionId,
+                createdBy: owner.userId,
+            });
+            const analysisScope = { connectionIds: [connectionId], knowledgeMode: 'manual' as const, knowledgeModelId: base.id };
+            const { reviewSources, firstReadRef } = await resolveSemanticModelContext(db, {
+                organizationId: owner.organizationId,
+                scope: analysisScope,
+                question: 'How many PR authors?',
+                review: true,
+            });
+            assert.equal(reviewSources?.length, 1, 'the default RULES.md has no business definition');
+            assert.ok(firstReadRef && firstReadRef.endsWith(source.id));
+            const { entry } = await ensureConnectionPoolForUser(owner.userId, owner.organizationId, connectionId);
+            try {
+                const chatId = 'authors-work';
+                const requestId = 'authors-turn';
+                await db.chat.createGlobalSession({ ...owner, id: chatId, connectionId: null });
+                const work = await db.works.startChatTurn({
+                    ...owner,
+                    requestId,
+                    externalSessionId: 'chat:' + chatId,
+                    metadata: { source: 'internal_chat', chatId, analysisScope, progressCheckpoints: true },
+                });
+                const analysis = createChatAnalysis({
+                    progressCheckpoints: true,
+                    db,
+                    ...owner,
+                    requestId,
+                    chatId,
+                    connectionId: null,
+                    analysisScope,
+                    locale: 'en',
+                    requestOrigin: 'https://dory.test',
+                    signal: new AbortController().signal,
+                    resolveWork: async () => work,
+                });
+                const read = await analysis.readInitialKnowledge(firstReadRef);
+                assert.equal(read.state, 'output-available');
+                const sql = 'SELECT COUNT(DISTINCT author_id) AS authors FROM (SELECT 101 AS author_id UNION ALL SELECT 101 UNION ALL SELECT 202)';
+                const runWithoutClaim = (toolCallId: string, decision: Record<string, unknown> = {}) =>
+                    analysis.tools.sqlRunner!.execute!({ sql, connectionId, database: 'main', ...decision }, { ...call, toolCallId });
+                const unrelated = (await runWithoutClaim('unrelated', { usedKnowledgeRefs: [], knowledgeNotUsedReason: 'Exploring the schema' })) as {
+                    sessionId?: string;
+                    appliedKnowledge?: unknown[];
+                };
+                assert.ok(unrelated.sessionId);
+                assert.equal(unrelated.appliedKnowledge?.length ?? 0, 0);
+                const prompt = (await runWithoutClaim('authors-omitted', { usedKnowledgeRefs: [] })) as { code?: string; candidates?: unknown[] };
+                assert.equal(prompt.code, 'KNOWLEDGE_USAGE_REQUIRED');
+                assert.deepEqual(prompt.candidates, [{ ref: firstReadRef, sourceVersion: 1 }]);
+                assert.equal((await db.works.listEvents({ ...owner, workId: work.workId })).filter(row => row.toolName === 'dory_run_readonly_sql').length, 1);
+                const retry = (await runWithoutClaim('authors-omitted-retry')) as { sessionId?: string; appliedKnowledge?: unknown[] };
+                assert.ok(retry.sessionId, JSON.stringify(retry));
+                assert.equal(retry.appliedKnowledge?.length ?? 0, 0);
+                const output = (await analysis.tools.sqlRunner!.execute!(
+                    {
+                        sql,
+                        connectionId,
+                        database: 'main',
+                        usedKnowledgeRefs: [{ ref: firstReadRef, sourceVersion: 1, reason: 'Count each author only once' }],
+                    },
+                    { ...call, toolCallId: 'authors-query' },
+                )) as { result: unknown[]; artifacts: Array<{ artifactId: string; resultSetId: string }>; appliedKnowledge: Array<{ sourceVersion: number; resultSetId: string }> };
+                assert.equal(output.appliedKnowledge?.[0]?.sourceVersion, 1, JSON.stringify(output));
+                const artifact = output.artifacts[0]!;
+                assert.equal(output.appliedKnowledge[0]!.resultSetId, artifact.resultSetId);
+                await db.knowledge.updateKnowledgeSource({ ...modelScope, id: source.id, contentText: 'Use a weekly breakdown.', expectedRevision: 1, updatedBy: owner.userId });
+                const doc = await db.workDocuments.create({
+                    ...owner,
+                    chatId,
+                    creationKey: 'authors-report',
+                    scope: analysisScope,
+                    title: 'Authors',
+                    content: { markdown: '', visuals: [], evidence: [], knowledge: [] },
+                });
+                const saved = await saveWorkDraft(db, {
+                    ...owner,
+                    documentId: doc.id,
+                    expectedRevision: doc.revision,
+                    draft: { title: 'Authors', markdown: '[Source](dory://evidence/' + artifact.artifactId + ')', visuals: [], status: 'ready' },
+                    source: 'user',
+                    scope: analysisScope,
+                });
+                assert.equal(saved.content.evidence[0]?.appliedKnowledge?.[0]?.sourceVersion, 1);
+                assert.deepEqual(
+                    saved.content.knowledge.map(row => row.ref),
+                    [firstReadRef],
+                );
+                await db.workDocuments.archive({ ...owner, documentId: doc.id, archived: true });
+            } finally {
+                await destroyDriverPool(entry.config.id);
+            }
+        });
         await t.test('results and reports require a same-project reference even when both projects use the same database', async () => {
             const { loadProjectHistory } = await import('@/lib/server/work-project-context');
             const access = await resolveOrganizationAccess(owner.organizationId, owner.userId);

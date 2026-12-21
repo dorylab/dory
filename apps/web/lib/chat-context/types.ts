@@ -16,6 +16,7 @@ export const chatContextSchema = z.object({
         .optional(),
     outputIntent: z.enum(['answer', 'report']).default('answer'),
     sourceMessageId: name.optional(),
+    sqlHandoffId: name.optional(),
 });
 export type ChatReference = z.infer<typeof chatReferenceSchema>;
 export type ChatContext = z.infer<typeof chatContextSchema>;

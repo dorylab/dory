@@ -13,7 +13,7 @@ export const UpdateWorkspaceContext = createContext<{
     onTabs: (tabs: { tabId: string; title: string; sql: string }[]) => void;
     onRunStart: (tabId: string) => void;
     onEdit: (tabId: string, sql: string) => void;
-    onExecution: (payload: QueryExecutePayload, editorSql: string) => void;
+    onExecution: (payload: QueryExecutePayload, editorSql: string, executedSql?: string) => void;
     renderPanel: (controls: UpdatePanelControls) => ReactNode;
 } | null>(null);
 export const useReportUpdates = () => useContext(UpdateWorkspaceContext);

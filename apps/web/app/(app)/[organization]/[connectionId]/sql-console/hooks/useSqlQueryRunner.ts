@@ -236,14 +236,8 @@ export function useSqlQueryRunner({
                     ...p,
                     [tabId]: finalStatus,
                 }));
-                if (
-                    report &&
-                    finalPayload.session.status === 'success' &&
-                    !controller.signal.aborted &&
-                    abortControllersRef.current[tabId] === controller &&
-                    sqlText === sql.trim()
-                )
-                    report.onExecution(finalPayload, sql);
+                if (report && finalPayload.session.status === 'success' && !controller.signal.aborted && abortControllersRef.current[tabId] === controller && sql.includes(sqlText))
+                    report.onExecution(finalPayload, sql, sqlText === sql.trim() ? sql : sqlText);
                 notifyQueryHistoryUpdated(queryConnectionId);
             } catch (e: unknown) {
                 console.error('[SQLConsoleClient.runQuery] error:', e);

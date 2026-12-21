@@ -86,6 +86,10 @@ contextBridge.exposeInMainWorld('logBridge', {
 });
 
 if (process.isMainFrame) {
+    contextBridge.exposeInMainWorld('chatLinkBridge', {
+        open: (url: string, target: 'preview' | 'external') => ipcRenderer.invoke('chat-link:open', url, target),
+    });
+
     type Operations = Required<Omit<DesktopAppsBridge, 'onEvent'>>;
     function backend(channel: string): NonNullable<DesktopAppsBridge['backendCall']> {
         return async (sid, id, call, onEvent) => {

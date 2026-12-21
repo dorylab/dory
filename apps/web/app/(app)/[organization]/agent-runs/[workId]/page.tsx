@@ -19,7 +19,7 @@ import { AgentRunEvidence } from '@/components/agent-runs/agent-run-evidence';
 import { AgentRunStatusBadge } from '@/components/agent-runs/agent-run-status-badge';
 import { FindingDetails } from '@/components/agent-runs/finding-details';
 import { FindingVerificationButton } from '@/components/agent-runs/finding-verification-button';
-import { MessageResponse } from '@/components/ai-elements/message';
+import { WorkAnswerMarkdown } from '@/components/work-documents/work-answer-markdown';
 
 function unique(values: string[]) {
     return [...new Set(values.filter(Boolean))];
@@ -394,7 +394,7 @@ export default async function AgentRunDetailPage({
                                                 })}
                                             </ul>
                                         ))}
-                                    <MessageResponse>{getChatResponseText(response.parts)}</MessageResponse>
+                                    <WorkAnswerMarkdown>{getChatResponseText(response.parts)}</WorkAnswerMarkdown>
                                 </div>
                             </details>
                         ))}

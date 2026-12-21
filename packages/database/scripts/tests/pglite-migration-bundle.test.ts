@@ -3,6 +3,8 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { PGlite } from '@electric-sql/pglite';
+import { sql } from 'drizzle-orm';
 import { PGlite as Pg17 } from 'pglite-pg17';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 
@@ -72,6 +74,52 @@ test('the real PGlite startup upgrades an existing workspace without losing repo
         assert.equal((await db.select().from(reportWorkingDrafts).limit(1))[0]?.id, before.id, 'restarting does not recreate the draft');
     } finally {
         if (!legacyClosed) await legacy.close();
+        await resetPgliteClient();
+        if (previousPath === undefined) delete process.env.PGLITE_DB_PATH;
+        else process.env.PGLITE_DB_PATH = previousPath;
+        await rm(directory, { recursive: true, force: true });
+    }
+});
+
+test('a failed writeback upgrade keeps the original workspace and retries a single baseline in place', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'dory-writeback-upgrade-'));
+    const previousPath = process.env.PGLITE_DB_PATH;
+    const dataDir = path.join(directory, 'database');
+    process.env.PGLITE_DB_PATH = dataDir;
+    try {
+        const upgradeIndex = migrations.findIndex(migration => migration.sql.some(statement => statement.includes('CREATE TABLE knowledge_source_versions')));
+        assert.ok(upgradeIndex > 0);
+        const legacy = await PGlite.create(dataDir);
+        try {
+            await legacy.exec('CREATE SCHEMA drizzle; CREATE TABLE drizzle.drizzle_migrations (id serial PRIMARY KEY, hash text NOT NULL, created_at bigint);');
+            for (const migration of migrations.slice(0, upgradeIndex)) {
+                await legacy.exec(migration.sql.join('\n'));
+                await legacy.query('INSERT INTO drizzle.drizzle_migrations (hash, created_at) VALUES ($1, $2)', [migration.hash, migration.folderMillis]);
+            }
+            await legacy.exec(`
+                INSERT INTO knowledge_models(id,organization_id,name) VALUES ('kb','org','Original');
+                INSERT INTO knowledge_sources(id,organization_id,knowledge_model_id,file_name,format,content_text,byte_size)
+                    VALUES ('doc','org','kb','Test.md','markdown','original',8);
+                CREATE TABLE knowledge_source_versions (sentinel integer);
+            `);
+        } finally {
+            await legacy.close();
+        }
+
+        await assert.rejects(migratePgliteDB(), /CREATE TABLE knowledge_source_versions/);
+        assert.equal(
+            (await readdir(directory)).some(name => name.includes('.broken-')),
+            false,
+        );
+        const db = await getPgliteClient();
+        assert.equal((await db.execute(sql`SELECT content_text FROM knowledge_sources WHERE id='doc'`)).rows[0]?.content_text, 'original');
+        await db.execute(sql`DROP TABLE knowledge_source_versions`);
+        await migratePgliteDB();
+        await migratePgliteDB();
+        assert.deepEqual((await db.execute(sql`SELECT content_text,revision FROM knowledge_source_versions WHERE source_id='doc'`)).rows, [
+            { content_text: 'original', revision: 1 },
+        ]);
+    } finally {
         await resetPgliteClient();
         if (previousPath === undefined) delete process.env.PGLITE_DB_PATH;
         else process.env.PGLITE_DB_PATH = previousPath;

@@ -18,6 +18,7 @@ import { applyReportTextPatch } from '@/lib/work-documents/report-patch';
 import { analysisScopeSchema, workDraftSchema, workPatchSchema } from '@/lib/work-documents/schema';
 import { canonicalValue } from '@/lib/work-documents/workspace-presentation';
 
+import { appliedFromEvents } from '@/lib/agent-runs/applied-knowledge';
 import { assertProjectReport, projectKnowledgeAllowed } from './work-project-context';
 import { reportChatChartAxes, resolveReportChatCharts } from './report-chat-charts';
 
@@ -276,6 +277,14 @@ export async function saveWorkDraft(
             400,
         );
     }
+    const runUsages = new Map<string, Promise<ReturnType<typeof appliedFromEvents>>>();
+    function loadUsages(workId: string) {
+        const existing = runUsages.get(workId);
+        if (existing) return existing;
+        const load = db.works.listEvents({ organizationId: input.organizationId, userId: input.userId, workId }).then(events => appliedFromEvents(events, workId));
+        runUsages.set(workId, load);
+        return load;
+    }
     const evidence: WorkEvidence[] = await Promise.all(
         ids.map(async artifactId => {
             const saved = existing.content.evidence.find(item => item.artifactId === artifactId);
@@ -304,8 +313,16 @@ export async function saveWorkDraft(
             if (result.dataAvailability === 'none' || ((result.rowCount ?? 0) > 0 && !result.rows.length))
                 throw new DatabaseError('Evidence data is no longer available. Re-run the query.', 409);
             const rows = result.rows;
+            const resultId = artifact.resultSet.id;
+            const appliedKnowledge =
+                artifact.workId && scope.knowledgeMode !== 'none' && !attachment
+                    ? (await loadUsages(artifact.workId)).filter(
+                          item => item.artifactId === artifactId && item.resultSetId === resultId && projectKnowledgeAllowed(scope, item.ref),
+                      )
+                    : [];
             return {
                 artifactId,
+                ...(appliedKnowledge.length ? { appliedKnowledge } : {}),
                 attachmentSource: attachment ?? undefined,
                 title: artifact.title,
                 connectionId: artifact.connectionId,
@@ -388,22 +405,11 @@ export async function saveWorkDraft(
         if (visual.metric && (!source?.columns.includes(visual.metric.column) || !source.rows[visual.metric.rowIndex]))
             throw new DatabaseError('Metric cell does not exist in its evidence.', 400);
     }
-    const knowledge = [...existing.content.knowledge];
-    if (input.runId) {
-        const assets = await db.works.listAgentAssetUsage({ ...input, workId: input.runId });
-        for (const asset of assets) {
-            if (
-                asset.assetKind === 'artifact' ||
-                !projectKnowledgeAllowed(scope, asset.assetRef) ||
-                knowledge.some(item => item.ref === asset.assetRef && item.revision === asset.revision)
-            )
-                continue;
-            knowledge.push({
-                ref: asset.assetRef,
-                title: String(asset.assetSnapshot.title ?? asset.assetRef),
-                revision: asset.revision,
-                content: JSON.stringify(asset.assetSnapshot).slice(0, 20000),
-            });
+    // A read elsewhere in this Work is not evidence that a query adopted the definition.
+    const knowledge: WorkDocumentContent['knowledge'] = existing.content.knowledge.filter(item => !item.sourceVersion);
+    for (const item of evidence.flatMap(row => row.appliedKnowledge ?? [])) {
+        if (!knowledge.some(previous => previous.ref === item.ref && previous.sourceVersion === item.sourceVersion)) {
+            knowledge.push({ ref: item.ref, title: item.title, revision: item.revision, sourceVersion: item.sourceVersion, content: JSON.stringify({ deepLink: item.deepLink }) });
         }
     }
     const content: WorkDocumentContent = {

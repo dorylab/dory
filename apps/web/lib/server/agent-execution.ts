@@ -2,6 +2,8 @@ import type { ActionContext, ActionDefinition, ActionId, ActionProjection } from
 import { lanceInput } from '@dory/app-host/lance-agent';
 import { checkLanceScope, executeLanceRead } from './apps/lance-agent';
 import { DEFAULT_ACTION_PROJECTION_BY_ACTOR, hasActionScope, toActionError } from '@dory/actions';
+import { checkKnowledgeClaims, bindKnowledgeToResults, knowledgeDecisionPrompt } from './applied-knowledge';
+import { usedKnowledgeRefs } from '@/lib/agent-runs/applied-knowledge';
 import type { WorkEventCreateInput, WorkSqlSnapshotPayload } from '@dory/database/postgres/impl/works';
 import { normalizeLocale } from '@dory/i18n/locale-storage';
 import type { Locale } from '@dory/i18n/routing';
@@ -165,6 +167,7 @@ const readonlySqlInputSchema = z
     .object({
         connectionId: z.string().min(1),
         sql: z.string().min(1),
+        usedKnowledgeRefs,
         reason: z.string().optional(),
         workspaceMode: z.enum(['none', 'create_tab', 'append_to_tab', 'replace_tab']).default('none'),
         targetTabId: z.string().min(1).optional(),
@@ -835,6 +838,7 @@ function summarizeMcpOutput(output: unknown) {
     const value = toRecord(output);
     const workspaceAction = toRecord(value.workspaceAction);
     return {
+        ...(Array.isArray(value.appliedKnowledge) ? { appliedKnowledge: value.appliedKnowledge } : {}),
         artifactIds: Array.isArray(value.artifacts) ? value.artifacts.map(artifact => toRecord(artifact).artifactId) : [],
         rowCount: value.rowCount ?? null,
         tabId: value.tabId ?? workspaceAction.tabId ?? null,
@@ -1068,6 +1072,14 @@ async function applySqlWorkspaceAction(
 
 async function runReadonlySqlFacade(ctx: ActionContext<WebActionServices>, rawInput: unknown, work: ResolvedMcpWork) {
     const input = readonlySqlInputSchema.parse(rawInput);
+    const checked = await checkKnowledgeClaims(ctx.services.db, {
+        organizationId: ctx.organizationId,
+        userId: ctx.userId,
+        connectionId: input.connectionId,
+        claims: input.usedKnowledgeRefs,
+        turn: ctx.services.agentTurn,
+        knowledgeAccess: ctx.services.knowledgeAccess ?? resolveKnowledgeAccess(work.knowledgeScope ?? {}, authorizedKnowledgeSources(ctx)),
+    });
     const output = await executeInternal<ReadonlySqlExecutionOutput>(ctx, 'query.readOnlyExecute', {
         connectionId: input.connectionId,
         database: input.database,
@@ -1098,6 +1110,7 @@ async function runReadonlySqlFacade(ctx: ActionContext<WebActionServices>, rawIn
         output.session.tabId = tabId;
     }
     const savedArtifacts = (await ctx.services.db.works.saveSqlSnapshot(work.workId, output)) ?? [];
+    const appliedKnowledge = bindKnowledgeToResults(checked, output, savedArtifacts);
     const namer = createSqlNamer(ctx, input.database);
     const tabNaming = await namer.tab(tabId, input.connectionId, work.workId);
     if (tabNaming && 'tabName' in workspaceAction) workspaceAction.tabName = tabNaming.title;
@@ -1120,6 +1133,7 @@ async function runReadonlySqlFacade(ctx: ActionContext<WebActionServices>, rawIn
             sessionId: output.session.sessionId,
             resultSetIds: output.queryResultSets.map(set => ({ sessionId: set.sessionId, setIndex: set.setIndex })),
             artifacts: savedArtifacts,
+            ...(appliedKnowledge.length ? { appliedKnowledge } : {}),
             workspaceAction,
         },
         work,
@@ -1785,6 +1799,7 @@ async function readAgentAssetFacade(ctx: ActionContext<WebActionServices>, rawIn
                         knowledgeModelId: getString(asset.knowledgeModelId),
                         knowledgeModelName: getString(asset.knowledgeModelName),
                         trustLevel: getString(asset.trustLevel),
+                        ...(typeof asset.sourceVersion === 'number' ? { sourceVersion: asset.sourceVersion } : {}),
                     },
                 },
                 {
@@ -1804,6 +1819,7 @@ async function readAgentAssetFacade(ctx: ActionContext<WebActionServices>, rawIn
                         ...(rulesLoaded ? { rulesLoaded: true } : {}),
                         ref: getString(asset.ref),
                         revision: getString(asset.revision),
+                        ...(typeof asset.sourceVersion === 'number' ? { sourceVersion: asset.sourceVersion } : {}),
                         ...(ctx.services.agentTurn
                             ? { title: getString(asset.title), deepLink: getString(asset.deepLink), summary: getString(asset.summary)?.slice(0, 1000) }
                             : {}),
@@ -2136,7 +2152,9 @@ export function structuredMcpFacadeError(error: unknown) {
     };
 }
 
-export function getAgentExecutionTools(locale?: Locale): McpFacadeTool[] {
+export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowledgeUse?: boolean }): McpFacadeTool[] {
+    // The tool set belongs to a single Work request. Never loop when a provider keeps omitting the optional field.
+    let prompted = false;
     const tools: McpFacadeTool[] = [
         ...webActionRegistry
             .list()
@@ -2435,7 +2453,7 @@ export function getAgentExecutionTools(locale?: Locale): McpFacadeTool[] {
         {
             name: 'dory_run_readonly_sql',
             title: 'Run read-only SQL',
-            description: `Run read-only SQL against a Dory connection, update the existing Agent Run workspace tab, and persist a result snapshot. Returns Artifact IDs; retain them and cite the relevant ones in dory_finish_work findings.evidenceArtifactIds. Requires an existing workId. ${WORK_CONTEXT_INSTRUCTION}`,
+            description: `Run read-only SQL against a Dory connection, update the existing Agent Run workspace tab, and persist a result snapshot. Returns Artifact IDs; retain them and cite the relevant ones in dory_finish_work findings.evidenceArtifactIds. Declare each versioned business definition actually applied in usedKnowledgeRefs. Requires an existing workId. ${WORK_CONTEXT_INSTRUCTION}`,
             inputSchema: readonlySqlInputSchema,
             outputSchema: readonlySqlOutputSchema,
             annotations: {
@@ -2578,6 +2596,28 @@ export function getAgentExecutionTools(locale?: Locale): McpFacadeTool[] {
                     }
                     if ((current.metadata?.chatTurn as { summarySaved?: boolean } | undefined)?.summarySaved && definition.name !== 'dory_finish_work') {
                         throw new McpFacadeError('TURN_FINALIZED', 'The analysis is already finalized. Start a new turn for additional work.');
+                    }
+                    if (
+                        options?.promptKnowledgeUse &&
+                        !prompted &&
+                        ctx.services.agentTurn &&
+                        definition.name === 'dory_run_readonly_sql' &&
+                        (input.usedKnowledgeRefs === undefined ||
+                            (Array.isArray(input.usedKnowledgeRefs) && !input.usedKnowledgeRefs.length && !getString(input.knowledgeNotUsedReason))) &&
+                        typeof input.connectionId === 'string'
+                    ) {
+                        const prompt = await knowledgeDecisionPrompt(ctx.services.db, {
+                            organizationId: ctx.organizationId,
+                            userId: ctx.userId,
+                            connectionId: input.connectionId,
+                            knowledgeAccess,
+                            turn: ctx.services.agentTurn,
+                        });
+                        // Parallel tool calls can finish validation in either order.
+                        if (prompt && !prompted) {
+                            prompted = true;
+                            return prompt;
+                        }
                     }
                     ctx = { ...ctx, requestId, services: { ...ctx.services, agentTurn: { workId, requestId, responseMessageId: `msg_${requestId}` } } };
                 }

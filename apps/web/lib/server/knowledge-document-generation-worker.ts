@@ -33,7 +33,7 @@ export async function documentGenerationExecutionContext(db: DBService, organiza
     return captureDocumentGenerationRequest(req);
 }
 
-async function taskAccess(db: DBService, organizationId: string, userId: string, req?: NextRequest): Promise<OrganizationAccess | null> {
+export async function taskAccess(db: DBService, organizationId: string, userId: string, req?: NextRequest): Promise<OrganizationAccess | null> {
     if (!shouldProxyAuthRequest()) return resolveLocalOrganizationAccess(organizationId, userId);
     if (!req) {
         const local = await db.organizations.resolveAnonymousAccess(organizationId, userId);

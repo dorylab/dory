@@ -22,6 +22,7 @@ import {
     Upload,
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { KnowledgeHistoryDialog } from '@/components/knowledge-history-dialog';
 import { parseAsString, useQueryStates } from 'nuqs';
 import { useRouter } from 'next/navigation';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
@@ -99,6 +100,7 @@ type Destination = {
     folderExpanded?: boolean;
 };
 const locationParsers = {
+    sourceVersion: parseAsString,
     generationTask: generationTaskParser,
     folder: parseAsString,
     file: parseAsString,
@@ -130,7 +132,9 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
     const router = useRouter();
     const [localAction, setSourceAction] = useState<{ provider?: Provider; connectorId?: string } | null>(null);
     const index = useMemo(() => buildDocumentDirectory(guide, data, sources, rootName), [data, sources, guide, rootName]);
-    const [{ folder: location, file, query: queryId, manageSource, modelAction, generationTask }, setLocation] = useQueryStates(locationParsers, { history: 'push' });
+    const [{ folder: location, file, sourceVersion, query: queryId, manageSource, modelAction, generationTask }, setLocation] = useQueryStates(locationParsers, {
+        history: 'push',
+    });
     const taskText = useTranslations('Knowledge.Tasks');
     const generation = useQuery({
         queryKey: documentTaskKey(organization, generationTask ?? ''),
@@ -749,6 +753,7 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                 source={doc.source}
                 organization={organization}
                 knowledgeModelId={modelId}
+                onHistory={revision => void setLocation({ file: doc.id, sourceVersion: String(revision) })}
                 onEdit={writable ? () => setEditingId(doc.id) : undefined}
             />
         );
@@ -813,6 +818,16 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
     );
     return (
         <div data-knowledge-workspace className="grid h-full min-w-0 grid-rows-[minmax(0,1fr)] bg-background text-foreground md:grid-cols-[minmax(14rem,22%)_minmax(0,1fr)]">
+            {file && sourceVersion !== null && (
+                <KnowledgeHistoryDialog
+                    key={file + ':' + sourceVersion}
+                    organization={organization}
+                    knowledgeModelId={modelId}
+                    sourceId={file}
+                    revision={Number(sourceVersion)}
+                    onClose={() => void setLocation({ sourceVersion: null }, { history: 'replace' })}
+                />
+            )}
             <aside className="hidden min-w-0 flex-col border-e bg-muted/20 md:flex">{sidebar()}</aside>
             <div className="flex min-w-0 flex-col">
                 <header className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-x-2 border-b px-3 py-1 sm:px-5 md:flex-nowrap md:py-0">

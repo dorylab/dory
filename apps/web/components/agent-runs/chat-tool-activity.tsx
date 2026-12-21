@@ -1,11 +1,13 @@
 'use client';
 
+import { ChatLink } from '@/components/work-documents/chat-link';
 import { useState, type ReactNode } from 'react';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 
 import { chatToolActivityState, mergeChatToolActivities, type ChatMessageTool, type ChatToolActivity, type ChatToolState } from '@/lib/agent-runs/chat-tool-activity';
+import { AppliedKnowledgeList } from '@/components/knowledge-citations';
 import { querySnapshotOptions } from '@/lib/agent-runs/query-snapshot';
 import { getAgentActivityTitleKey, type AgentRunEventLike } from '@/lib/agent-runs/summary';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
@@ -13,6 +15,7 @@ import { SqlResultBody, SqlStatementBlock } from '@/components/@dory/ui/ai/sql-r
 import type { SqlResultBodyProps } from '@/components/@dory/ui/ai/sql-result/type';
 import { Tool, ToolContent, ToolHeader } from '@/components/ai-elements/tool';
 
+import { EditWorkQuery } from '@/components/work-documents/sql-handoff';
 import { ChatToolError } from './chat-tool-error';
 
 export type ChatMessageToolRow = ChatMessageTool & {
@@ -58,6 +61,12 @@ export function SavedSqlDetail({ workId, sessionId, open, onCopySql, onManualExe
     return (
         <div className="space-y-3">
             <SqlStatementBlock sql={data.session.sqlText} onCopy={onCopySql} />
+            <AppliedKnowledgeList
+                citations={snapshot?.appliedKnowledge?.filter(
+                    item => item.sessionId === sessionId && data.queryResultSets.some(set => set.setIndex === item.setIndex && set.resultSetId === item.resultSetId),
+                )}
+            />
+            <EditWorkQuery workId={workId} sessionId={sessionId} open={open} />
             <SqlResultBody
                 embedded
                 onManualExecute={onManualExecute ?? (() => undefined)}
@@ -107,9 +116,9 @@ function RecordedToolDetail({ activity, open, workId, ...actions }: SqlActions &
                     return (
                         <li key={item.eventId ?? index}>
                             {source.deepLink ? (
-                                <a className="underline underline-offset-4" href={text(source.deepLink)}>
+                                <ChatLink className="underline underline-offset-4" href={text(source.deepLink)}>
                                     {title}
-                                </a>
+                                </ChatLink>
                             ) : (
                                 <p>{title}</p>
                             )}
@@ -132,9 +141,9 @@ function RecordedToolDetail({ activity, open, workId, ...actions }: SqlActions &
                 ) : null}
                 {candidates.map((asset, index) => (
                     <div key={text(asset.ref) || index} className="space-y-1">
-                        <a className="font-medium underline underline-offset-4" href={text(asset.deepLink) || undefined}>
+                        <ChatLink className="font-medium underline underline-offset-4" href={text(asset.deepLink) || undefined}>
                             {text(asset.title) || text(asset.ref)}
-                        </a>
+                        </ChatLink>
                         {asset.summary ? <p className="text-muted-foreground">{text(asset.summary)}</p> : null}
                     </div>
                 ))}
@@ -144,9 +153,9 @@ function RecordedToolDetail({ activity, open, workId, ...actions }: SqlActions &
     if (activity.toolName === 'read_asset') {
         return (
             <div className="space-y-2">
-                <a className="underline underline-offset-4" href={text(output.deepLink) || undefined}>
+                <ChatLink className="underline underline-offset-4" href={text(output.deepLink) || undefined}>
                     {text(output.title) || text(output.ref) || text(input.ref)}
-                </a>
+                </ChatLink>
                 {output.revision ? <p className="text-muted-foreground">{t('Chat.SourceRevision', { revision: text(output.revision).slice(0, 12) })}</p> : null}
                 {output.summary ? <p>{text(output.summary)}</p> : null}
             </div>
@@ -220,6 +229,7 @@ function ChatToolActivityRow({ activity, workId, ended, ...actions }: SqlActions
     const interrupted = ended && (state === 'input-available' || state === 'input-streaming');
     const noResults = state === 'output-available' && activity.toolName === 'search_assets' && (message?.noResults || activity.events.at(-1)?.outputSummary?.resultCount === 0);
     const title = getChatToolActivityTitle(activity, t);
+    const querySession = activity.events.at(-1)?.outputSummary?.sessionId ?? record(message?.output).sessionId;
     const messageHasDetails = message && message.content != null && (state === message.state || ['output-available', 'output-error', 'output-denied'].includes(message.state));
     const label = interrupted
         ? 'Interrupted'
@@ -248,6 +258,9 @@ function ChatToolActivityRow({ activity, workId, ended, ...actions }: SqlActions
                         message.content
                     ) : (
                         <RecordedToolDetail activity={activity} workId={workId} open={open} {...actions} />
+                    )}
+                    {messageHasDetails && !interrupted && activity.toolName === 'sqlRunner' && workId && typeof querySession === 'string' && (
+                        <EditWorkQuery workId={workId} sessionId={querySession} open={open} />
                     )}
                     <details className="text-xs text-muted-foreground">
                         <summary className="cursor-pointer">{t('Timeline.ShowRawDetails')}</summary>

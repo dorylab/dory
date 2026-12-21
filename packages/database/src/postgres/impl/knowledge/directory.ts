@@ -4,6 +4,7 @@ import { and, asc, eq, isNull, isNotNull, or, sql } from 'drizzle-orm';
 import { knowledgeConnectorItems, knowledgeConnectors, knowledgeFolders, knowledgeModels, knowledgeSources, knowledgeVerifiedQueries } from '../../schemas/knowledge';
 
 import { buildDocumentDirectory, QUERY_FOLDER, ROOT, type NavigationHit } from '@dory/shared/utils/knowledge-directory';
+import { amendSourceVersion } from './source-versions';
 import { knowledgeSourceDisplayName } from '@dory/shared/utils/knowledge-source-name';
 
 type Scope = { organizationId: string; knowledgeModelId: string };
@@ -59,6 +60,7 @@ export async function localDocument(tx: Tx, modelId: string, id: string) {
         .select({
             id: knowledgeSources.id,
             systemRole: knowledgeSources.systemRole,
+            connectionId: knowledgeSources.connectionId,
             fileName: knowledgeSources.fileName,
             folderId: knowledgeSources.folderId,
             format: knowledgeSources.format,
@@ -241,7 +243,7 @@ export class KnowledgeDirectory {
         return { folders, connectors };
     }
 
-    async change(scope: Scope, change: Change, canWrite: boolean) {
+    async change(scope: Scope & { userId?: string }, change: Change, canWrite: boolean) {
         if (!canWrite) throw new Error('Workspace write permission is required.');
         return this.db.transaction(async tx => {
             await lockDirectory(tx, scope);
@@ -261,7 +263,11 @@ export class KnowledgeDirectory {
                 if (!/\.(md|markdown)$/i.test(fileName)) throw new Error('Use a Markdown file extension (.md or .markdown).');
                 const folderId = change.operation === 'move' ? change.parentId : source.folderId;
                 await assertDestination(tx, modelId, folderId, fileName, source.id);
-                await tx.update(knowledgeSources).set({ fileName, folderId }).where(eq(knowledgeSources.id, source.id));
+                if (fileName !== source.fileName) {
+                    await amendSourceVersion(tx, { ...scope, sourceId: source.id }, { fileName }, { origin: 'renamed', createdBy: scope.userId });
+                } else if (folderId !== source.folderId) {
+                    await tx.update(knowledgeSources).set({ folderId }).where(eq(knowledgeSources.id, source.id));
+                }
                 id = source.id;
             } else {
                 const folders = await tx.select().from(knowledgeFolders).where(eq(knowledgeFolders.knowledgeModelId, modelId));

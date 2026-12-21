@@ -1,5 +1,8 @@
 'use client';
 
+import { ChatLink } from '@/components/work-documents/chat-link';
+import { WorkAnswerMarkdown } from '@/components/work-documents/work-answer-markdown';
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
@@ -35,6 +38,7 @@ import type { KnowledgeConnectorView } from './linear-connector-dialog';
 
 type DataSource = { connectionId: string; name: string; type: string; engine: string };
 export type KnowledgeSourceSummary = {
+    currentRevision?: number | null;
     systemRole?: 'analysis_rules' | null;
     id: string;
     organizationId: string;
@@ -284,36 +288,58 @@ export function UploadSourcesDialog({
 }
 
 export function SourceViewer({
+    previewHref,
     source: initialSource,
     organization,
     knowledgeModelId,
     onClose,
     onEdit,
+    onHistory,
     title: requestedTitle,
 }: {
+    previewHref?: string;
     source: KnowledgeSourceSummary | Pick<KnowledgeSourceSummary, 'id' | 'fileName'>;
     organization: string;
     knowledgeModelId: string;
     onClose?: () => void;
     onEdit?: () => void;
+    onHistory?: (revision: number) => void;
     title?: string;
 }) {
     const t = useTranslations('Knowledge.KnowledgeSources');
     const docs = useTranslations('Knowledge.Documents');
+    const history = useTranslations('KnowledgeHistory');
+    const links = useTranslations('ChatLinks');
     const summary = 'updatedAt' in initialSource ? initialSource : undefined;
     const detail = useQuery({
-        queryKey: [...knowledgeSourcesKey(knowledgeModelId), initialSource.id, summary?.updatedAt, 'viewer'],
+        queryKey: [...knowledgeSourcesKey(knowledgeModelId), initialSource.id, organization, summary?.updatedAt, 'viewer'],
         queryFn: () =>
-            executeActionClient<KnowledgeSource>('knowledge.getKnowledgeSource', { knowledgeModelId, id: initialSource.id, viewed: true }, { organizationId: organization }),
+            executeActionClient<KnowledgeSource>(
+                'knowledge.getKnowledgeSource',
+                { knowledgeModelId, id: initialSource.id, viewed: !previewHref },
+                { organizationId: organization },
+            ),
         refetchOnMount: 'always',
         retry: false,
     });
 
-    const source = detail.data ?? summary;
+    const source = previewHref && (detail.isFetching || detail.isError) ? undefined : (detail.data ?? summary);
     const title = requestedTitle ?? knowledgeSourceDisplayName(source ?? initialSource);
     const rules = source?.systemRole === 'analysis_rules';
     const actions = (
         <>
+            {previewHref && detail.isSuccess && !detail.isFetching && (
+                <Button size="sm" variant="outline" asChild>
+                    <Link prefetch={false} href={previewHref}>
+                        {links('Knowledge')}
+                    </Link>
+                </Button>
+            )}
+            {onHistory && source?.currentRevision && !source.connectorId && (
+                <Button variant="outline" size="sm" onClick={() => onHistory(source.currentRevision!)}>
+                    {history('Title')} · v{source.currentRevision}
+                </Button>
+            )}
             {onEdit && source && !source.connectorId && source.format === 'markdown' && (
                 <Button variant="outline" size="sm" onClick={onEdit}>
                     <Pencil />
@@ -322,9 +348,15 @@ export function SourceViewer({
             )}
             {source?.sourceUrl ? (
                 <Button variant="outline" size="sm" asChild>
-                    <a href={source.sourceUrl} target="_blank" rel="noopener noreferrer">
-                        <ExternalLink /> {t('OpenOriginal')}
-                    </a>
+                    {previewHref ? (
+                        <ChatLink href={source.sourceUrl}>
+                            <ExternalLink /> {t('OpenOriginal')}
+                        </ChatLink>
+                    ) : (
+                        <a href={source.sourceUrl} target="_blank" rel="noopener noreferrer">
+                            <ExternalLink /> {t('OpenOriginal')}
+                        </a>
+                    )}
                 </Button>
             ) : null}
         </>
@@ -339,10 +371,11 @@ export function SourceViewer({
                             ? 'GitHub'
                             : source.connectorProvider === 'linear'
                               ? 'Linear'
-                              : source.connectorProvider === 'notion' ? 'Notion'
-                              : source.connectorProvider === 'drive'
-                                ? 'Google Drive'
-                                : t('ViewerLocalSource')}
+                              : source.connectorProvider === 'notion'
+                                ? 'Notion'
+                                : source.connectorProvider === 'drive'
+                                  ? 'Google Drive'
+                                  : t('ViewerLocalSource')}
                     </span>
                     <span aria-hidden="true">·</span>
                     <time dateTime={source.updatedAt}>{new Date(source.updatedAt).toLocaleString()}</time>
@@ -366,7 +399,11 @@ export function SourceViewer({
                 ) : !detail.data?.contentText ? (
                     <p className="text-sm text-muted-foreground">{t('ViewerEmpty')}</p>
                 ) : detail.data.format === 'markdown' ? (
-                    <MarkdownViewer mode="static">{detail.data.contentText}</MarkdownViewer>
+                    previewHref ? (
+                        <WorkAnswerMarkdown>{detail.data.contentText}</WorkAnswerMarkdown>
+                    ) : (
+                        <MarkdownViewer mode="static">{detail.data.contentText}</MarkdownViewer>
+                    )
                 ) : (
                     <pre className="whitespace-pre-wrap break-words font-mono text-sm">{detail.data.contentText}</pre>
                 )}
@@ -442,9 +479,10 @@ export function SourceEditor({
         queryFn: () => executeActionClient<KnowledgeSource>('knowledge.getKnowledgeSource', { knowledgeModelId, id: source!.id }, { organizationId: organization }),
         enabled: Boolean(source && open),
     });
-    const [draft, setContentText] = useState<string>();
+    const [draft, setDraft] = useState<{ value: string; revision?: number }>();
+    const setContentText = (value: string) => setDraft(previous => ({ value, revision: previous?.revision ?? detail.data?.currentRevision ?? undefined }));
     const [newDocumentConnectionId, setNewDocumentConnectionId] = useState<string | null>(null);
-    const contentText = draft ?? detail.data?.contentText ?? '';
+    const contentText = draft?.value ?? detail.data?.contentText ?? '';
     const [template, setTemplate] = useState<DocumentTemplate>('blank');
     const [replacement, setReplacement] = useState<DocumentTemplate | null>(null);
     const rules = source?.systemRole === 'analysis_rules';
@@ -469,7 +507,13 @@ export function SourceEditor({
             executeActionClient<KnowledgeSource>(
                 source ? 'knowledge.updateKnowledgeSource' : 'knowledge.createKnowledgeSource',
                 source
-                    ? { knowledgeModelId, id: source.id, contentText, connectionId: detail.data?.connectionId ?? null }
+                    ? {
+                          knowledgeModelId,
+                          id: source.id,
+                          contentText,
+                          expectedRevision: draft?.revision ?? detail.data?.currentRevision ?? undefined,
+                          connectionId: detail.data?.connectionId ?? null,
+                      }
                     : {
                           knowledgeModelId,
                           folderId,
@@ -482,13 +526,15 @@ export function SourceEditor({
         onSuccess: updated => {
             const key = knowledgeSourcesKey(knowledgeModelId);
             queryClient.setQueryData([...key, updated.id], updated);
-            queryClient.setQueryData([...key, updated.id, updated.updatedAt, 'viewer'], updated);
+            queryClient.setQueryData([...key, updated.id, organization, updated.updatedAt, 'viewer'], updated);
             const { contentText: _body, remoteRevision: _revision, ...summary } = updated;
             queryClient.setQueryData<{ sources: KnowledgeSourceSummary[] }>(
                 key,
                 previous => previous && { sources: [summary, ...previous.sources.filter(item => item.id !== updated.id)] },
             );
             void queryClient.invalidateQueries({ queryKey: ['knowledge-model', knowledgeModelId] });
+            void queryClient.invalidateQueries({ queryKey: ['knowledge-history', organization, knowledgeModelId, updated.id] });
+            void queryClient.invalidateQueries({ queryKey: ['knowledge-directory-search'] });
             toast.success(t('Saved'));
         },
         onError: error => toast.error(error instanceof Error ? error.message : t('SaveFailed')),

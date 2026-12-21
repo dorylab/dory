@@ -24,6 +24,7 @@ export type RunReportGeneration =
 export type RunReportStatus = { status: 'idle' | 'running' } | { status: 'failed'; error: string } | { status: 'ready'; documentId: string };
 
 export type WorkEvidence = {
+    appliedKnowledge?: import('./knowledge-citation').AppliedKnowledge[];
     snapshotId?: string;
     sourceDatabaseName?: string | null;
     sourceSchemaName?: string | null;
@@ -97,7 +98,7 @@ export type WorkDocumentContent = {
     evidenceGroups?: ReportEvidenceGroup[];
     /** Editor-only acknowledgement; stripped before content is persisted. */
     reviewedEvidenceGroupIds?: string[];
-    knowledge: Array<{ ref: string; title: string; revision: string; content: string }>;
+    knowledge: Array<{ ref: string; title: string; revision: string; content: string; sourceVersion?: number }>;
 };
 export type WorkDocumentView = {
     id: string;

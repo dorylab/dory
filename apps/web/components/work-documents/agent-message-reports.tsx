@@ -1,5 +1,6 @@
 'use client';
 
+import { ChatReportButton } from '@/components/work-documents/chat-link';
 import { useEffect } from 'react';
 import type { UIMessage } from 'ai';
 import type { WorkDocumentSummary } from '@dory/shared/types/work-document';
@@ -109,10 +110,11 @@ export function AgentMessageReports({
                 const preview = revision && revision !== document.revision ? undefined : reportPreview(document);
                 const version = metadata?.reportVersion ?? fixed?.version ?? (revision === undefined || revision === document.revision ? document.version : undefined);
                 return (
-                    <button
+                    <ChatReportButton
                         key={document.id}
                         type="button"
-                        onClick={() => onOpen(document.id, revision ?? document.revision)}
+                        onOpen={onOpen}
+                        report={{ id: document.id, revision: revision ?? document.revision }}
                         className="group flex w-full max-w-2xl cursor-pointer items-start gap-3 rounded-xl border border-border/70 bg-card p-4 text-left text-card-foreground shadow-xs transition-colors hover:border-primary/30 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:gap-4 sm:p-5"
                     >
                         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground transition-colors group-hover:text-primary">
@@ -153,7 +155,7 @@ export function AgentMessageReports({
                                 </span>
                             </span>
                         </span>
-                    </button>
+                    </ChatReportButton>
                 );
             })}
         </div>

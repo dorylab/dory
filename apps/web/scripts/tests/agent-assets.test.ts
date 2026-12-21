@@ -338,3 +338,100 @@ test('Copilot searches referenced SQL context and keeps independent metric quest
     assert.match(search.mock.calls[0]!.arguments[0].query, /recognized_revenue/);
     assert.equal(search.mock.calls[1]!.arguments[0].query, 'How many accounts signed up?');
 });
+
+test('only the requested, read, current version can be adopted by a successful query result', async () => {
+    const { checkKnowledgeClaims, bindKnowledgeToResults, knowledgeDecisionPrompt } = await import('@/lib/server/applied-knowledge');
+    const { appliedFromEvents } = await import('@/lib/agent-runs/applied-knowledge');
+    const db = dbMock();
+    const source = await db.knowledge.getKnowledgeSource();
+    let currentRevision = 2;
+    db.knowledge.getKnowledgeSource = async () => ({ ...source, currentRevision });
+    const owner = { organizationId: 'org-1', userId: 'u1' };
+    const turn = { workId: 'w1', requestId: 'r1', responseMessageId: 'msg_r1' };
+    const ref = knowledgeSourceAgentAssetRef('kn-1', 'source-1');
+    const { citation } = await readAgentAsset(db, { ...owner, ref });
+    assert.equal(citation.sourceVersion, 2);
+    assert.match(citation.markdown, /v2.*sourceVersion=2/);
+    const read = { toolName: 'dory_read_asset', status: 'success', inputSummary: { requestId: turn.requestId }, outputSummary: citation };
+    db.works = { listEvents: async () => [read] };
+    const claim = { ref, sourceVersion: 2, reason: 'Unique PR authors over the whole interval.', setIndex: 1 };
+    const input = { ...owner, turn, claims: [claim], connectionId: 'conn-1', knowledgeAccess: { disabled: false, connectionIds: ['conn-1'] } };
+    assert.deepEqual(await checkKnowledgeClaims(db, { ...input, claims: [] }), []);
+    assert.equal(await knowledgeDecisionPrompt(db, { ...input, connectionId: 'other' }), null);
+    assert.equal(await knowledgeDecisionPrompt(db, { ...input, turn: { ...turn, requestId: 'other' } }), null);
+    assert.equal(await knowledgeDecisionPrompt(db, { ...input, knowledgeAccess: { disabled: true, connectionIds: null } }), null);
+    assert.deepEqual((await knowledgeDecisionPrompt(db, input))?.candidates, [{ ref, sourceVersion: 2 }]);
+    await assert.rejects(checkKnowledgeClaims(db, { ...input, turn: { ...turn, requestId: 'other' } }));
+    await assert.rejects(checkKnowledgeClaims(db, { ...input, connectionId: 'other' }));
+    await assert.rejects(checkKnowledgeClaims(db, { ...input, knowledgeAccess: { disabled: true, connectionIds: null } }));
+    await assert.rejects(checkKnowledgeClaims(db, { ...input, claims: [{ ...claim, ref: ref + '-unread' }] }));
+    const checked = await checkKnowledgeClaims(db, input);
+    const queryResultSets = [0, 1].map(setIndex => ({ sessionId: 'sql1', setIndex, sqlText: 'select ' + setIndex, status: 'success' }));
+    const session = { sessionId: 'sql1', sqlText: 'select 0; select 1', status: 'success' };
+    const artifacts = [0, 1].map(i => ({ artifactId: 'a' + i, resultSetId: 'rs' + i }));
+    const applied = bindKnowledgeToResults(checked, { session, queryResultSets }, artifacts);
+    assert.equal(applied.length, 1);
+    assert.equal(applied[0]?.resultSetId, 'rs1');
+    assert.equal(applied[0]?.messageId, turn.responseMessageId);
+    assert.equal(applied[0]?.sourceVersion, 2);
+    assert.deepEqual(bindKnowledgeToResults(checked, { session: { ...session, status: 'error' }, queryResultSets }, artifacts), []);
+    assert.deepEqual(
+        bindKnowledgeToResults(
+            checked.map(item => ({ ...item, setIndex: undefined })),
+            { session, queryResultSets },
+            artifacts,
+        ),
+        [],
+    );
+    const query = { ...read, toolName: 'dory_run_readonly_sql', outputSummary: { sessionId: 'sql1', artifactIds: ['a0', 'a1'], appliedKnowledge: applied } };
+    assert.deepEqual(appliedFromEvents([read], turn.workId), []);
+    assert.deepEqual(appliedFromEvents([read, query], turn.workId), applied);
+    assert.deepEqual(appliedFromEvents([{ ...query, inputSummary: { requestId: 'other' } }], turn.workId), []);
+    assert.deepEqual(appliedFromEvents([query], 'w2'), []);
+    currentRevision = 3;
+    const restored = await readAgentAsset(db, { ...owner, ref });
+    assert.equal(citation.revision, restored.citation.revision, 'a restore can have the same hash');
+    assert.notEqual(restored.citation.deepLink, citation.deepLink);
+    assert.equal(await knowledgeDecisionPrompt(db, input), null);
+    await assert.rejects(checkKnowledgeClaims(db, input));
+});
+
+test('Work asks for declarations on current custom rules, never the default template or failed reads', async () => {
+    const { knowledgeDecisionPrompt } = await import('@/lib/server/applied-knowledge');
+    const { defaultKnowledgeRules } = await import('@dory/shared/utils/knowledge-rules');
+    const db = dbMock();
+    const source = await db.knowledge.getKnowledgeSource();
+    const turn = { workId: 'w1', requestId: 'r1', responseMessageId: 'msg_r1' };
+    const ref = knowledgeSourceAgentAssetRef('kn-1', 'source-1');
+    const input = { organizationId: 'org-1', userId: 'u1', turn, connectionId: 'conn-1', knowledgeAccess: { disabled: false, connectionIds: ['conn-1'] } };
+    for (const contentText of [defaultKnowledgeRules, 'Use UTC for all PR activity.']) {
+        db.knowledge.getKnowledgeSource = async () => ({ ...source, systemRole: 'analysis_rules', contentText, currentRevision: 3 });
+        const { citation } = await readAgentAsset(db, { ...input, ref });
+        const read = { toolName: 'knowledge_rules_loaded', status: 'success', inputSummary: { requestId: turn.requestId }, outputSummary: citation };
+        db.works = { listEvents: async () => [read] };
+        assert.deepEqual((await knowledgeDecisionPrompt(db, input))?.candidates, contentText === defaultKnowledgeRules ? undefined : [{ ref, sourceVersion: 3 }]);
+        read.status = 'error';
+        assert.equal(await knowledgeDecisionPrompt(db, input), null);
+    }
+});
+
+test('versioned document definitions participate in ambiguity review without granting read access', async () => {
+    const { resolveSemanticModelContext } = await import('@/lib/server/semantic-model-context');
+    const db = dbMock();
+    const [source] = await db.knowledge.listKnowledgeSources();
+    db.knowledge.listAnalysisRuleCandidates = async () => [];
+    db.knowledge.listKnowledgeSources = async () => [source, { ...source, id: 'doc2' }].map(row => ({ ...row, currentRevision: 2 }));
+    db.knowledge.getKnowledgeSource = async ({ id }: { id: string }) => ({
+        ...source,
+        id,
+        currentRevision: 2,
+        contentText: id === 'doc2' ? 'Daily PR authors' : 'Unique authors across the period',
+    });
+    const input = { organizationId: 'org-1', question: 'How many PR authors?', scope: { connectionIds: ['conn-1'] }, review: true };
+    const result = await resolveSemanticModelContext(db, input);
+    assert.equal(result.reviewSources?.length, 2);
+    assert.equal(new Set(result.reviewSources?.map(item => item.id)).size, 2);
+    assert.match(result.reviewSources![0]!.deepLink, /sourceVersion=2/);
+    assert.equal(result.models.length, 0);
+    assert.equal((await resolveSemanticModelContext(db, { ...input, allowedConnectionIds: [] })).reviewSources?.length ?? 0, 0);
+});

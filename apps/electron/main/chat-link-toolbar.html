@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+        <title>Dory</title>
+        <style>
+            :root { color-scheme: light dark; font: 13px system-ui, sans-serif; }
+            body { margin: 0; background: Canvas; color: CanvasText; }
+            nav { height: 48px; box-sizing: border-box; padding: 7px 12px; border-bottom: 1px solid color-mix(in srgb, CanvasText 14%, transparent); display: flex; align-items: center; gap: 4px; }
+            button { font: inherit; display: flex; align-items: center; gap: 6px; color: inherit; background: transparent; border: 0; border-radius: 6px; padding: 8px; }
+            button:hover:enabled { background: color-mix(in srgb, CanvasText 8%, transparent); cursor: pointer; }
+            button:disabled { opacity: 0.35; }
+            svg { width: 16px; height: 16px; stroke-width: 1.8; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+            #origin { flex: 1; margin-inline: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; font-weight: 500; }
+            #failed { text-align: center; margin: 30vh auto 0; padding: 0 24px; }
+        </style>
+    </head>
+    <body>
+        <nav>
+            <button id="back" disabled><svg viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M5 12h14"/></svg></button>
+            <button id="forward" disabled><svg viewBox="0 0 24 24"><path d="m12 5 7 7-7 7M19 12H5"/></svg></button>
+            <button id="reload"><svg viewBox="0 0 24 24"><path d="M21 3v6h-6M21 9a9 9 0 1 0 0 6"/></svg></button>
+            <div id="origin" dir="ltr"></div>
+            <button id="external"><span></span><svg viewBox="0 0 24 24"><path d="M14 3h7v7M21 3 10 14M10 4H4v16h16v-6"/></svg></button>
+        </nav>
+        <p id="failed" role="alert" hidden></p>
+    </body>
+</html>

@@ -318,7 +318,8 @@ export function ResourceMentionEditor(props: Props) {
         }
     }, [editor, props.draft]);
     useEffect(() => {
-        editor?.setEditable(!props.disabled);
+        // Locking the composer for a send must not count as a draft edit and reset its retry ID.
+        editor?.setEditable(!props.disabled, false);
     }, [editor, props.disabled]);
     useEffect(() => {
         const timer = setTimeout(() => setSearch(mention?.query ?? null), mention?.query === '' ? 0 : 180);

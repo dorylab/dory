@@ -1,9 +1,18 @@
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { test } from './fixtures';
 import { createWorkbenchConnection, mockWorkbenchApis } from './helpers/workbench';
+import type { SqlHandoffPreview, SqlHandoffHistoryEntry } from '@dory/shared/types/sql-handoff';
 import type { ReportUpdateItem } from '@dory/shared/types/report-updates';
 
 test('Report uses the linked data source, hands failed SQL to AI, and updates across tabs', async ({ page }) => {
+    await exerciseReport(page, 'update');
+});
+
+test('Report hands a verified revision to its original conversation and restores the sent SQL after a lost response', async ({ page }) => {
+    await exerciseReport(page, 'handoff');
+});
+
+async function exerciseReport(page: Page, mode: 'update' | 'handoff') {
     test.setTimeout(180000);
     const connection = createWorkbenchConnection({ id: 'report-finance' }),
         unrelated = createWorkbenchConnection(),
@@ -57,7 +66,27 @@ test('Report uses the linked data source, hands failed SQL to AI, and updates ac
         draftRevision = 1,
         version = 1,
         commits = 0;
+    let preview: SqlHandoffPreview | undefined;
+    let submissions = 0;
+    const turns: { id: string; metadata?: { sqlHandoffId?: string } }[] = [];
+    const session = { id: 'original-chat', type: 'global', title: 'Original question', connectionId: null, scope: { connectionIds: [connectionId] } };
     await mockWorkbenchApis(page, { initialConnections: [unrelated, connection] });
+    if (mode === 'handoff') {
+        await page.route('**/api/data-agent', route =>
+            route.fulfill({ json: { connections: [{ id: connectionId, name: 'Finance', type: 'postgres' }], models: [], sessions: [session] } }),
+        );
+        await page.route('**/api/chat/session/original-chat', route =>
+            route.fulfill({ json: { code: 0, data: { session, messages: [{ id: 'answer', role: 'assistant', parts: [{ type: 'text', text: 'Initial result' }] }, ...turns] } } }),
+        );
+        await page.route('**/api/work-documents?*', route => route.fulfill({ json: { documents: [] } }));
+        await page.route('**/api/chat', route => {
+            submissions++;
+            const turn = route.request().postDataJSON().messages.at(-1);
+            expect(turn.metadata.sqlHandoffId).toBe(preview?.handoffId);
+            turns.push(turn);
+            return route.abort();
+        });
+    }
     await page.route('**/api/works/' + workId + '/events', route => route.fulfill({ json: { code: 0 } }));
     await page.route('**/api/works/' + workId + '/snapshot', route =>
         route.fulfill({
@@ -77,6 +106,66 @@ test('Report uses the linked data source, hands failed SQL to AI, and updates ac
         const { actionId, input } = route.request().postDataJSON(),
             reply = (data: unknown) => route.fulfill({ json: { ok: true, data } });
         switch (actionId) {
+            case 'work.prepareSqlHandoff': {
+                expect(input.source).toBe('report');
+                expect(input.workId).toBe(workId);
+                expect(input.report).toMatchObject({ documentId, revision: 1 });
+                expect(items).toHaveLength(1);
+                const [result] = items[0].results;
+                expect(input.items).toEqual([{ sourceArtifactId: 'old', result, executedSql: originalSql + ' ORDER BY year' }]);
+                preview = {
+                    handoffId: 'handoff-sql',
+                    chatId: session.id,
+                    chatTitle: session.title,
+                    projectId: null,
+                    evidence: {
+                        source: 'report',
+                        workId,
+                        report: input.report,
+                        items: [
+                            {
+                                original: { ...result, sql: originalSql, resultSetId: 'old-set', sessionId: 'original' },
+                                sourceArtifactId: 'old',
+                                title: tab.tabName,
+                                result,
+                                artifactId: 'new',
+                                executedAt: new Date().toISOString(),
+                                columns: ['year', 'amount'],
+                            },
+                        ],
+                    },
+                };
+                return reply(preview);
+            }
+            case 'work.getSqlHandoff':
+                expect(input).toEqual({ chatId: session.id, handoffId: preview?.handoffId });
+                return reply(preview);
+            case 'work.listSqlHandoffHistory': {
+                if (!preview) throw new Error('Expected prepared report handoff');
+                const { title, sourceArtifactId, artifactId, result, original } = preview.evidence.items[0];
+                expect(input).toEqual({ chatId: session.id, messageIds: [turns[0].id] });
+                return reply([
+                    {
+                        messageId: turns[0].id,
+                        available: true,
+                        handoffId: preview.handoffId,
+                        source: 'report',
+                        items: [
+                            {
+                                title,
+                                sourceArtifactId,
+                                artifactId,
+                                resultSetId: result.resultSetId,
+                                setIndex: result.setIndex,
+                                rowCount: result.rowCount,
+                                originalSql: original.sql,
+                                revisedSql: result.sql,
+                                resultAvailable: true,
+                            },
+                        ],
+                    },
+                ] satisfies SqlHandoffHistoryEntry[]);
+            }
             case 'report.updates.get':
                 return reply({
                     document: { id: documentId, title: '百度最近 3 年财报怎么样', content, revision: input.revision },
@@ -249,6 +338,52 @@ test('Report uses the linked data source, hands failed SQL to AI, and updates ac
     await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getValue())).toBe(originalSql);
     const update = panel.getByRole('button', { name: 'AI update report' });
     await expect(update).toBeDisabled();
+    if (mode === 'handoff') {
+        const handoff = panel.getByRole('button', { name: 'Hand off to Agent' });
+        await edit(originalSql + ' ORDER BY year');
+        await expect(handoff).toBeDisabled();
+        await page.getByTestId('run-query').click();
+        await expect(handoff).toBeEnabled();
+        await expect(panel.getByRole('checkbox')).toBeChecked();
+        await panel.getByRole('checkbox').click();
+        await expect(handoff).toBeDisabled();
+        await panel.getByRole('checkbox').click();
+        await handoff.click();
+        await expect(page).toHaveURL(/\/work\?chat=original-chat/, { timeout: 45000 });
+        const composer = page.getByTestId('agent-composer');
+        const attachment = composer.getByTestId('sql-handoff-attachment');
+        await expect(attachment).toContainText('Original question');
+        await attachment.locator('summary').first().click();
+        await expect(attachment).toContainText('ORDER BY year');
+        await expect(attachment).toContainText('Result 1 · 9 rows');
+        await composer.getByRole('textbox').fill('Sort by year to compare annual figures');
+        await attachment.getByRole('button', { name: 'Remove SQL changes' }).click();
+        await expect(attachment).toHaveCount(0);
+        await expect(composer.getByRole('textbox')).toHaveText('Sort by year to compare annual figures');
+        expect(submissions).toBe(0);
+        await page.goto('/' + org + '/work?chat=original-chat&handoff=handoff-sql');
+        await expect(attachment.getByRole('button', { name: 'Remove SQL changes' })).toBeEnabled();
+        await composer.getByRole('textbox').fill('Sort the report by year');
+        await composer.getByRole('button', { name: 'Send', exact: true }).click();
+        await expect.poll(() => submissions).toBe(1);
+        const history = page.getByTestId('sql-handoff-history');
+        const toggle = history.getByRole('button', { name: 'SQL changes (1)' });
+        await expect(page.getByText('Sort the report by year', { exact: true }).locator('..').getByTestId('sql-handoff-history')).toHaveCount(1);
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        await toggle.click();
+        await expect(history).toContainText('ORDER BY year');
+        // The request failed after the message was bound. Do not offer to send the same correction twice.
+        await expect(attachment).toHaveCount(0);
+        await expect(composer.getByRole('textbox')).toHaveText('');
+        await page.reload();
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        await toggle.click();
+        await expect(history.locator('[data-variant="removed"]')).toHaveText(originalSql);
+        await expect(history.locator('[data-variant="added"]')).toHaveText(originalSql + ' ORDER BY year');
+        expect(submissions).toBe(1);
+        expect(commits).toBe(0);
+        return;
+    }
     const results = page.getByTestId('result-table').filter({ visible: true });
     await results.getByRole('tab', { name: 'Charts', exact: true }).click();
     await expect(results.locator('.recharts-wrapper')).toBeVisible();
@@ -274,7 +409,7 @@ test('Report uses the linked data source, hands failed SQL to AI, and updates ac
     await page.getByRole('button', { name: 'Report updates' }).click();
     await edit(originalSql + ' ORDER BY year');
     await expect(panel.getByText('Run required')).toBeVisible();
-    await expect(panel.locator('pre')).toContainText('− ' + originalSql);
+    await expect(panel.locator('[data-slot="code-block-line"][data-variant="removed"]')).toHaveText(originalSql);
     await edit(originalSql);
     await expect(panel.getByText('No SQL changes')).toBeVisible();
     await edit(originalSql + ' ORDER BY year');
@@ -306,7 +441,7 @@ test('Report uses the linked data source, hands failed SQL to AI, and updates ac
     await expect(panel).toHaveCount(0);
     await page.goto(href);
     await expect(panel.locator('section')).toHaveCount(2);
-    await expect(panel.locator('pre').last()).toContainText('+ ' + batchSql);
+    await expect(panel.locator('[data-slot="code-block-line"][data-variant="added"]').last()).toHaveText(batchSql);
     await update.click();
     await expect(panel.getByRole('alert')).toContainText('AI temporarily unavailable');
     await expect(panel.locator('section')).toHaveCount(2);
@@ -319,4 +454,4 @@ test('Report uses the linked data source, hands failed SQL to AI, and updates ac
     await panel.getByRole('button', { name: 'Switch to the latest version' }).click();
     await expect(page).toHaveURL(/revision=2/);
     await expect(panel.getByText('You are viewing a previous version.')).toHaveCount(0);
-});
+}

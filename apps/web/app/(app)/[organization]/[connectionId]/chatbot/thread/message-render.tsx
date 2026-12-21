@@ -1,5 +1,7 @@
 'use client';
 
+import { ChatLink, ChatReportContext, ChatMention, ChatText } from '@/components/work-documents/chat-link';
+import { WorkAnswerMarkdown } from '@/components/work-documents/work-answer-markdown';
 import { ReactNode } from 'react';
 import Image from 'next/image';
 import { Button } from '@/registry/new-york-v4/ui/button';
@@ -24,9 +26,9 @@ import { ChatCompletionCard } from '@/components/agent-runs/chat-completion';
 import { ChatAnswer } from '@/components/agent-runs/chat-answer';
 import { ChatAnalysisProcess, ChatRunActivity, ChatTimeline } from '@/components/agent-runs/chat-run-activity';
 import { type ChatMessageToolRow } from '@/components/agent-runs/chat-tool-activity';
-import { Message, MessageContent, MessageResponse } from '@/components/ai-elements/message';
+import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
-import { Source, Sources, SourcesContent, SourcesTrigger } from '@/components/ai-elements/sources';
+import { Sources, SourcesContent, SourcesTrigger } from '@/components/ai-elements/sources';
 import { inlineMessageMentions } from '@/components/work-documents/inline-message-mentions';
 
 import type { CopilotActionExecutor } from '../copilot/action-bridge';
@@ -62,6 +64,7 @@ type MessageRendererProps = {
     sessionId?: string | null;
     onChartUpdated?: (toolCallId: string, entry: ChartOverride) => void;
     message: UIMessage;
+    userAttachment?: ReactNode;
     messageIndex: number;
     messages: UIMessage[];
     status: string;
@@ -80,6 +83,7 @@ type MessageRendererProps = {
 
 const MessageRenderer = ({
     message,
+    userAttachment,
     sessionId,
     onChartUpdated,
     messageIndex,
@@ -99,7 +103,15 @@ const MessageRenderer = ({
     const composerT = useTranslations('ChatComposer');
     const runsT = useTranslations('AgentRuns');
     const metadata = message.metadata as
-        | { agentRunId?: string; requestId?: string; summarySave?: { status: string; error?: string }; responseStatus?: string; analysisDurationMs?: number }
+        | {
+              reportDocumentId?: string;
+              reportRevision?: number;
+              agentRunId?: string;
+              requestId?: string;
+              summarySave?: { status: string; error?: string };
+              responseStatus?: string;
+              analysisDurationMs?: number;
+          }
         | undefined;
     const completion = getChatCompletion(message);
     const assistantMessage = message.role === 'assistant';
@@ -234,7 +246,7 @@ const MessageRenderer = ({
         if (message.role === 'user') {
             return (
                 <div key={key} className="max-w-full whitespace-pre-wrap break-words leading-7 text-foreground [overflow-wrap:anywhere]">
-                    {displayText}
+                    <ChatText text={displayText} />
                 </div>
             );
         }
@@ -259,7 +271,9 @@ const MessageRenderer = ({
                 <SourcesTrigger count={sourceParts.length} />
                 {sourceParts.map((part: any, i: number) => (
                     <SourcesContent key={`${message.id}-source-${i}`}>
-                        <Source href={part.url} title={part.title ?? part.url} />
+                        <ChatLink className="font-medium underline" href={part.url}>
+                            {part.title ?? part.url}
+                        </ChatLink>
                     </SourcesContent>
                 ))}
             </Sources>
@@ -357,7 +371,7 @@ const MessageRenderer = ({
         if (output?.control) return null;
         if (toolName === 'publishProgress') {
             const text = part.input?.text;
-            return output?.published && !output.duplicate && typeof text === 'string' && text.trim() ? <MessageResponse key={key}>{text}</MessageResponse> : null;
+            return output?.published && !output.duplicate && typeof text === 'string' && text.trim() ? <WorkAnswerMarkdown key={key}>{text}</WorkAnswerMarkdown> : null;
         }
         if (toolName === 'finishAnalysis' && output?.ok === true && typeof output.finalAnswer === 'string') {
             renderToolStateCard({ part, key });
@@ -428,15 +442,9 @@ const MessageRenderer = ({
         if (part.type === 'reasoning-file') {
             if (typeof part.url !== 'string' || !part.url) return null;
             return (
-                <a
-                    key={`${message.id}-reasoning-file-${index}`}
-                    className="text-sm text-muted-foreground underline underline-offset-4"
-                    href={part.url}
-                    rel="noreferrer"
-                    target="_blank"
-                >
+                <ChatLink key={`${message.id}-reasoning-file-${index}`} className="text-sm text-muted-foreground underline underline-offset-4" href={part.url}>
                     {part.mediaType || 'Reasoning attachment'}
-                </a>
+                </ChatLink>
             );
         }
 
@@ -505,14 +513,15 @@ const MessageRenderer = ({
             contentItems.push(
                 <div key="references" className="mb-2 flex flex-wrap gap-1">
                     {references.data.map(reference => (
-                        <span
-                            key={referenceKey(reference)}
-                            title={reference.kind === 'table' ? `${reference.connectionId} / ${reference.database} / ${reference.table}` : reference.kind}
-                            className="rounded-md border px-2 py-1 text-xs"
-                        >
-                            @{reference.title}
-                            {reference.kind === 'report' && reference.revision ? ` · v${reference.revision}` : ''}
-                        </span>
+                        <ChatMention key={referenceKey(reference)} reference={reference}>
+                            <span
+                                title={reference.kind === 'table' ? `${reference.connectionId} / ${reference.database} / ${reference.table}` : reference.kind}
+                                className="rounded-md border px-2 py-1 text-xs"
+                            >
+                                @{reference.title}
+                                {reference.kind === 'report' && reference.revision ? ` · v${reference.revision}` : ''}
+                            </span>
+                        </ChatMention>
                     ))}
                 </div>,
             );
@@ -607,76 +616,85 @@ const MessageRenderer = ({
         );
     }
 
+    if (message.role === 'user' && userAttachment) contentItems.push(userAttachment);
+
     if (contentItems.length === 0 && processItems.length === 0 && toolRows.length === 0 && !hasProcess) return null;
 
+    const report = metadata?.reportDocumentId
+        ? { id: metadata.reportDocumentId, revision: metadata.reportRevision }
+        : completion?.report?.documentId
+          ? { id: completion.report.documentId, revision: completion.report.revision }
+          : undefined;
     const isAssistant = message.role === 'assistant';
 
     return (
         <div key={message.id} className="w-full space-y-1.5">
-            <Message from={message.role} className={isAssistant ? 'w-full' : undefined}>
-                <MessageContent className={isAssistant ? 'w-full max-w-none bg-transparent' : undefined}>
-                    {isAssistant && metadata?.agentRunId && metadata.requestId ? (
-                        <ChatRunActivity
-                            showLinks={showRunLinks}
-                            summarySave={metadata.summarySave}
-                            durationMs={metadata.analysisDurationMs}
-                            workId={metadata.agentRunId}
-                            requestId={metadata.requestId}
-                            streaming={isLatestAssistant && isStreaming}
-                            tools={toolRows}
-                            timeline={timeline}
-                            answer={contentItems}
-                            renderFinalText={text => renderTextPart(text, `${message.id}-final-progress`)}
-                            inlineResults={hasInlineCharts}
-                            hasCompletion={Boolean(completion)}
-                            responseError={getAssistantResponseError(message)}
-                            failed={
-                                completion
-                                    ? completion.status !== 'completed'
-                                    : Boolean(getAssistantResponseError(message)) ||
-                                      (isLatestAssistant && status === 'error') ||
-                                      metadata.summarySave?.status === 'failed' ||
-                                      metadata.responseStatus === 'aborted' ||
-                                      metadata.responseStatus === 'failed'
-                            }
-                            onCopySql={onCopySql}
-                            onManualExecute={onManualExecute}
-                        >
-                            {processItems}
-                        </ChatRunActivity>
-                    ) : processItems.length || toolRows.length ? (
-                        <ChatAnalysisProcess
-                            streaming={isLatestAssistant && isStreaming}
-                            failed={Boolean(getAssistantResponseError(message)) || metadata?.responseStatus === 'aborted' || metadata?.responseStatus === 'failed'}
-                            renderTimeline={
-                                hasInlineCharts
-                                    ? expanded => (
-                                          <ChatTimeline
-                                              items={timeline}
-                                              tools={toolRows}
-                                              events={[]}
-                                              ended={!isLatestAssistant || !isStreaming}
-                                              collapsed={!expanded}
-                                              onCopySql={onCopySql}
-                                              onManualExecute={onManualExecute}
-                                          />
-                                      )
-                                    : undefined
-                            }
-                        >
-                            <ChatTimeline
-                                items={timeline}
+            <ChatReportContext.Provider value={report}>
+                <Message from={message.role} className={isAssistant ? 'w-full' : undefined}>
+                    <MessageContent className={isAssistant ? 'w-full max-w-none bg-transparent' : undefined}>
+                        {isAssistant && metadata?.agentRunId && metadata.requestId ? (
+                            <ChatRunActivity
+                                showLinks={showRunLinks}
+                                summarySave={metadata.summarySave}
+                                durationMs={metadata.analysisDurationMs}
+                                workId={metadata.agentRunId}
+                                requestId={metadata.requestId}
+                                streaming={isLatestAssistant && isStreaming}
                                 tools={toolRows}
-                                events={[]}
-                                ended={!isLatestAssistant || !isStreaming}
+                                timeline={timeline}
+                                answer={contentItems}
+                                renderFinalText={text => renderTextPart(text, `${message.id}-final-progress`)}
+                                inlineResults={hasInlineCharts}
+                                hasCompletion={Boolean(completion)}
+                                responseError={getAssistantResponseError(message)}
+                                failed={
+                                    completion
+                                        ? completion.status !== 'completed'
+                                        : Boolean(getAssistantResponseError(message)) ||
+                                          (isLatestAssistant && status === 'error') ||
+                                          metadata.summarySave?.status === 'failed' ||
+                                          metadata.responseStatus === 'aborted' ||
+                                          metadata.responseStatus === 'failed'
+                                }
                                 onCopySql={onCopySql}
                                 onManualExecute={onManualExecute}
-                            />
-                        </ChatAnalysisProcess>
-                    ) : null}
-                    {!(isAssistant && metadata?.agentRunId && metadata.requestId) && contentItems}
-                </MessageContent>
-            </Message>
+                            >
+                                {processItems}
+                            </ChatRunActivity>
+                        ) : processItems.length || toolRows.length ? (
+                            <ChatAnalysisProcess
+                                streaming={isLatestAssistant && isStreaming}
+                                failed={Boolean(getAssistantResponseError(message)) || metadata?.responseStatus === 'aborted' || metadata?.responseStatus === 'failed'}
+                                renderTimeline={
+                                    hasInlineCharts
+                                        ? expanded => (
+                                              <ChatTimeline
+                                                  items={timeline}
+                                                  tools={toolRows}
+                                                  events={[]}
+                                                  ended={!isLatestAssistant || !isStreaming}
+                                                  collapsed={!expanded}
+                                                  onCopySql={onCopySql}
+                                                  onManualExecute={onManualExecute}
+                                              />
+                                          )
+                                        : undefined
+                                }
+                            >
+                                <ChatTimeline
+                                    items={timeline}
+                                    tools={toolRows}
+                                    events={[]}
+                                    ended={!isLatestAssistant || !isStreaming}
+                                    onCopySql={onCopySql}
+                                    onManualExecute={onManualExecute}
+                                />
+                            </ChatAnalysisProcess>
+                        ) : null}
+                        {!(isAssistant && metadata?.agentRunId && metadata.requestId) && contentItems}
+                    </MessageContent>
+                </Message>
+            </ChatReportContext.Provider>
         </div>
     );
 };

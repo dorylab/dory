@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const knowledgeDataSourceSchema = z.object({ connectionId: z.string(), name: z.string(), type: z.string(), engine: z.string() });
 export const knowledgeSourceSummarySchema = z.object({
+    currentRevision: z.number().int().positive().nullish(),
     systemRole: z.literal('analysis_rules').nullable(),
     id: z.string(),
     organizationId: z.string(),

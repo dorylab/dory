@@ -217,7 +217,16 @@ export interface ChatRepository {
 
     archiveSession(params: { organizationId: string; sessionId: string; userId: string }): Promise<void>;
 
-    appendMessage(params: { organizationId: string; sessionId: string; userId: string; message: ChatMessageInsert }): Promise<ChatMessageRecord>;
+    appendMessage(params: {
+        organizationId: string;
+        sessionId: string;
+        userId: string;
+        message: ChatMessageInsert;
+        updateExistingAssistant?: boolean;
+        sqlHandoffId?: string;
+        sqlHandoffContext?: Record<string, unknown>;
+        finishSqlHandoff?: { id: string; messageId: string; skip: boolean };
+    }): Promise<ChatMessageRecord>;
 
     listMessages(params: { organizationId: string; sessionId: string; userId: string; limit?: number }): Promise<ChatMessageRecord[]>;
 }

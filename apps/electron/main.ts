@@ -2,6 +2,7 @@ import { app, dialog, ipcMain, protocol, shell, Menu, type MenuItemConstructorOp
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_ID, DISTRIBUTION, PROTOCOL, isDev } from './main/constants.js';
+import { registerChatLinks } from './main/chat-link-browser.js';
 import { ensureDirectoryExists } from './main/filesystem.js';
 import { createMainI18n } from './main/i18n.js';
 import { getStoredLocale, registerLocaleIpc } from './main/locale.js';
@@ -374,6 +375,7 @@ if (!gotLock) {
     log('[electron] appPath:', app.getAppPath());
     const { locale, t } = createMainI18n();
     log('[electron] locale:', locale);
+    registerChatLinks({ window: getMainWindow, url: serverManager.getAppUrl });
     const apps = registerApps({
       root: path.join(resolveDesktopDataPaths(getUserDataPath()).root, 'apps'),
       window: getMainWindow,

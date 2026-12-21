@@ -9,6 +9,7 @@ import { useTranslations } from 'next-intl';
 import { createSerializer, parseAsInteger, parseAsString } from 'nuqs';
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
 import { executeActionClient } from '@/lib/actions/client';
+import { AppliedKnowledgeList } from '@/components/knowledge-citations';
 import { reportEvidenceGroupText } from '@/lib/work-documents/evidence-groups';
 import { hasCompleteReportSnapshot, hasQueryLimit } from '@/lib/work-documents/evidence-preview';
 import { formatWorkValue } from '@/lib/work-documents/render';
@@ -103,6 +104,7 @@ function EvidenceData({
                         </p>
                     )}
                 </div>
+                <AppliedKnowledgeList citations={evidence.appliedKnowledge} />
                 <div className="space-y-2" data-testid="report-source-query">
                     <div className="flex items-center justify-between gap-2">
                         <h4 className="text-sm font-medium">{t('SourceQuery')}</h4>
@@ -407,7 +409,9 @@ export function ReportEvidencePanel({
                                             {item.explanation && <span className="text-sm font-normal">{item.explanation}</span>}
                                         </>
                                     ) : (
-                                        <span className="text-xs text-muted-foreground">{saved && query.isPending ? <DelayedLoader variant="inline" /> : t(saved ? 'Restricted' : 'PendingSnapshot')}</span>
+                                        <span className="text-xs text-muted-foreground">
+                                            {saved && query.isPending ? <DelayedLoader variant="inline" /> : t(saved ? 'Restricted' : 'PendingSnapshot')}
+                                        </span>
                                     )}
                                 </Button>
                             );

@@ -21,7 +21,7 @@ async function openAnalysis(
     page: Page,
     failed = false,
     legacy = false,
-    options: { serverOnly?: boolean; noMatches?: boolean; replyAfterFailure?: boolean; interleaved?: boolean; reportFailure?: 'legacy' | 'current' } = {},
+    options: { serverOnly?: boolean; sourceUrl?: string; noMatches?: boolean; replyAfterFailure?: boolean; interleaved?: boolean; reportFailure?: 'legacy' | 'current' } = {},
 ) {
     await mockWorkbenchApis(page, { initialConnections: [connection] });
     await page.route('**/api/actions/execute', async route => {
@@ -64,7 +64,10 @@ async function openAnalysis(
                                       },
                                   }),
                             parts: options.serverOnly
-                                ? [{ type: 'text', text: answer }]
+                                ? [
+                                      { type: 'text', text: answer },
+                                      ...(options.sourceUrl ? [{ type: 'source-url', sourceId: 'net-sales', title: 'Revenue policy', url: options.sourceUrl }] : []),
+                                  ]
                                 : [
                                       { type: 'text', text: 'I will read the business definition before analyzing the results.' },
                                       { type: 'reasoning', text: 'Check the approved net revenue definition.' },
@@ -420,6 +423,70 @@ test('historical chats fold tool steps above the final text without requiring a 
     await process.locator('summary').first().click();
     await expandActionGroups(page);
     await expect(page.getByText('Read Knowledge source', { exact: true })).toBeVisible();
+});
+
+test('chatbot previews saved sources and streaming links without leaving the conversation', async ({ page, context }) => {
+    const sourceUrl = 'https://finance.example.test/revenue';
+    await page.route(sourceUrl, route => route.fulfill({ contentType: 'text/html', body: '<p>Net sales after refunds</p>' }));
+    await openAnalysis(page, false, true, { serverOnly: true, sourceUrl });
+    await expect(page.getByText(answer, { exact: true })).toBeVisible();
+    const original = page.url();
+    const prompt = 'Show the run for this analysis';
+    const input = page.getByRole('textbox').last();
+    await input.fill(prompt);
+    await page.getByRole('button', { name: /Used 1 sources/ }).click();
+    const source = page.getByRole('link', { name: 'Revenue policy' });
+    await source.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.frameLocator('iframe').getByText('Net sales after refunds')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(source).toBeFocused();
+    await expect(input).toHaveText(prompt);
+    await expect(page).toHaveURL(original);
+
+    // Hold the response open until the user closes the preview. A buffered
+    // fixture would only exercise the completed message renderer.
+    await page.evaluate(() => {
+        const originalFetch = window.fetch.bind(window);
+        window.fetch = async (input, init) => {
+            const url = input instanceof Request ? input.url : input;
+            if (new URL(url, location.origin).pathname !== '/api/chat' || init?.method !== 'POST') return originalFetch(input, init);
+            const encoder = new TextEncoder();
+            const stream = new ReadableStream({
+                start(controller) {
+                    const send = (chunk: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`));
+                    send({ type: 'start', messageId: 'open-turn' });
+                    send({ type: 'start-step' });
+                    send({ type: 'text-start', id: 'progress' });
+                    send({ type: 'text-delta', id: 'progress', delta: 'Inspect [Monthly run](dory://agent-runs/run-1) for details.' });
+                    window.addEventListener(
+                        'finish-chat-reply',
+                        () => {
+                            send({ type: 'text-delta', id: 'progress', delta: ' Review complete.' });
+                            send({ type: 'text-end', id: 'progress' });
+                            send({ type: 'finish-step' });
+                            send({ type: 'finish', finishReason: 'stop' });
+                            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+                            controller.close();
+                        },
+                        { once: true },
+                    );
+                },
+            });
+            return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' } });
+        };
+    });
+    await input.press('Enter');
+    const run = page.getByRole('link', { name: 'Monthly run' });
+    await run.click();
+    await expect(dialog.getByRole('link', { name: 'View run' })).toHaveAttribute('href', /agent-runs\/run-1$/);
+    await page.keyboard.press('Escape');
+    await expect(run).toBeFocused();
+    await page.evaluate(() => window.dispatchEvent(new Event('finish-chat-reply')));
+    await expect(page.getByText('Review complete.', { exact: false })).toBeVisible();
+    await expect(page.getByText(answer, { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(original);
+    expect(context.pages()).toHaveLength(1);
 });
 
 test('running steps remain visible and collapse automatically when the answer finishes', async ({ page }) => {

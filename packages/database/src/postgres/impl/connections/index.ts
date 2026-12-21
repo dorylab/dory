@@ -71,6 +71,16 @@ export class PostgresConnectionsRepository {
         }
     }
 
+    /** Check a saved source selection without loading connection settings or credentials. */
+    async listActiveIds(organizationId: string, ids: string[]): Promise<string[]> {
+        if (!ids.length) return [];
+        const rows = await this.db
+            .select({ id: connections.id })
+            .from(connections)
+            .where(and(eq(connections.organizationId, organizationId), inArray(connections.id, ids), isNull(connections.deletedAt)));
+        return rows.map(row => row.id);
+    }
+
     /* -------------------- List: returns ConnectionListItem[] -------------------- */
 
     async list(organizationId: string): Promise<ConnectionListItem[]> {

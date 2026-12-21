@@ -1,6 +1,7 @@
+import { isDefaultKnowledgeRules } from '@dory/shared/utils/knowledge-rules';
 import { resolveKnowledgeAnalysisRules } from './knowledge-analysis-rules';
 import 'server-only';
-import { searchAgentAssets, type AgentAssetSummary } from './agent-assets';
+import { searchAgentAssets, readAgentAsset, type AgentAssetSummary } from './agent-assets';
 import { resolveKnowledgeAccess, type KnowledgeScope } from './knowledge-access';
 
 import type { DBService } from '@dory/database';
@@ -8,6 +9,7 @@ export type SemanticModelUsage = {
     id: string;
     name: string;
     modelRevision: string;
+    sourceVersion?: number;
     rulesRef: string;
     deepLink: string;
 };
@@ -15,7 +17,7 @@ export type SemanticModelUsage = {
 export type SemanticModelContextResult = {
     context: string | null;
     models: SemanticModelUsage[];
-    candidates?: (Pick<AgentAssetSummary, 'title' | 'ref' | 'kind' | 'rulesRef' | 'revision' | 'connectionIds'> & { excerpt: string })[];
+    candidates?: (Pick<AgentAssetSummary, 'title' | 'ref' | 'kind' | 'rulesRef' | 'revision' | 'connectionIds' | 'sourceVersion'> & { excerpt: string })[];
     firstReadRef?: string;
     reviewSources?: import('./knowledge-definition-review').DefinitionSource[];
 };
@@ -56,7 +58,7 @@ export async function resolveSemanticModelContext(
     const access = resolveKnowledgeAccess(input.scope, input.allowedConnectionIds ?? null);
     const reuse = input.reuseEvidence && presentationOnly(input.question ?? '');
     const scoped = Boolean(access.modelIds?.length || input.scope.connectionIds?.length);
-    const rules = await resolveKnowledgeAnalysisRules(db.knowledge, input.organizationId, access, !reuse && scoped, !reuse && scoped && input.review);
+    const rules: SemanticModelContextResult = await resolveKnowledgeAnalysisRules(db.knowledge, input.organizationId, access, !reuse && scoped, !reuse && scoped && input.review);
     if (access.disabled || !input.question?.trim() || reuse || access.connectionIds?.length === 0) return rules;
     const referencesWorkbench =
         /\b(?:this|these|current|selected|above)\s+(?:sql|quer(?:y|ies)|results?|tables?|columns?)\b|(?:这|该|当前|选中|上述|本次)(?:条|个|张|些|份|次|段|的)*\s*(?:sql|查询|结果|表|字段)|(?:この|現在の)(?:クエリ|結果|テーブル)|(?:esta|estos) (?:consulta|resultados)/iu.test(
@@ -74,20 +76,34 @@ export async function resolveSemanticModelContext(
             limit: 6,
         });
         if (!result.assets.length) return rules;
-        const candidates = result.assets.map(({ title, ref, kind, rulesRef, summary, revision, connectionIds }) => ({
+        const candidates = result.assets.map(({ title, ref, kind, rulesRef, summary, revision, connectionIds, sourceVersion }) => ({
             title,
             ref,
             kind,
             rulesRef,
             revision,
+            ...(sourceVersion ? { sourceVersion } : {}),
             connectionIds,
             excerpt: summary.slice(0, 350),
         }));
+        const reviewSources = [...(rules.reviewSources ?? [])];
+        if (input.review) {
+            // Compare complete, versioned definitions only. A search snippet is not a read.
+            const documents = candidates.filter(c => c.sourceVersion && c.kind === 'knowledge_source' && !rules.models.some(m => m.rulesRef === c.ref));
+            await appendDocumentDefinitions(
+                db,
+                input.organizationId,
+                access,
+                reviewSources,
+                documents.map(d => d.ref),
+            );
+        }
         const top = result.assets.find(asset => !rules.models.some(model => model.rulesRef === asset.ref));
         const firstReadRef = top?.rulesRef && !rules.models.some(model => model.rulesRef === top.rulesRef) ? top.rulesRef : top?.ref;
         return {
             ...rules,
             candidates,
+            ...(input.review ? { reviewSources } : {}),
             firstReadRef,
             context: [
                 rules.context,
@@ -133,10 +149,40 @@ export async function recordSemanticModelUsage(
                 inputSummary: { knowledgeModelId: model.id, ...(input.requestId ? { requestId: input.requestId } : {}) },
                 outputSummary: {
                     modelRevision: model.modelRevision,
+                    ref: model.rulesRef,
+                    revision: model.modelRevision,
+                    ...(model.sourceVersion ? { sourceVersion: model.sourceVersion } : {}),
                     title: model.name + ' · RULES.md',
                     deepLink: model.deepLink,
                 },
             },
         );
+    }
+}
+
+export async function appendDocumentDefinitions(
+    db: DBService,
+    organizationId: string,
+    knowledgeAccess: ReturnType<typeof resolveKnowledgeAccess>,
+    sources: NonNullable<SemanticModelContextResult['reviewSources']>,
+    refs: string[],
+) {
+    for (const ref of [...new Set(refs)].slice(0, 6)) {
+        if (!/^dory:\/\/knowledge\/[^/]+\/sources\//.test(ref) || sources.some(s => s.id === ref)) continue;
+        const result = await readAgentAsset(db, { organizationId, ref, knowledgeAccess, maxChars: 8000 }).catch(() => null);
+        if (!result?.asset.sourceVersion || !('text' in result.content) || result.content.nextCursor !== null) continue;
+        if (
+            'source' in result.content &&
+            result.content.source?.systemRole === 'analysis_rules' &&
+            (isDefaultKnowledgeRules(result.content.text) || sources.some(s => s.id === result.asset.knowledgeModelId))
+        )
+            continue;
+        sources.push({
+            id: ref,
+            name: result.asset.title,
+            rules: result.content.text,
+            revision: result.asset.revision + '@' + result.asset.sourceVersion,
+            deepLink: result.asset.deepLink,
+        });
     }
 }

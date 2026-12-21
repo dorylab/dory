@@ -1420,6 +1420,7 @@ test('Agent references, attachments and per-turn reports survive history without
     const card = page.getByTestId('message-reports').getByRole('button', { name: /Revenue analysis.*Report generated/ });
     await expect(card).toBeVisible();
     await card.click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Open in report' }).click();
     await expect(page.getByTestId('work-report')).toBeVisible();
     await page.getByRole('button', { name: 'Close resources', exact: true }).click();
     await page.reload();
@@ -1798,6 +1799,7 @@ test('one report generation displays v1 across cards, completion and history des
         await expect(page.getByTestId('message-reports')).not.toContainText('v5');
         const entry = page.getByTestId(i === 0 ? 'message-reports' : 'chat-completion');
         await entry.getByRole('button').click();
+        await page.getByRole('dialog').getByRole('button', { name: 'Open in report' }).click();
         await expect(page.getByTestId('work-markdown').getByRole('heading', { level: 1, name: document.title, exact: true })).toBeVisible();
         await expect(page.getByRole('button', { name: 'Restore this version', exact: true })).toHaveCount(0);
         await page.getByRole('button', { name: 'Close resources', exact: true }).click();

@@ -1,5 +1,6 @@
 'use client';
 
+import { ChatReportButton } from '@/components/work-documents/chat-link';
 import { useParams } from 'next/navigation';
 import type { ChatCompletion } from '@dory/shared/types/chat-completion';
 import type { WorkDocumentView } from '@dory/shared/types/work-document';
@@ -62,12 +63,13 @@ export function ChatCompletionCard({
             )}
             <div className="flex flex-wrap gap-2">
                 {completion.report?.documentId && onOpenReport && (
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => onOpenReport(completion.report!.documentId, completion.report!.saved ? completion.report!.revision : undefined)}
-                    >
-                        {t('viewReport')}
+                    <Button asChild size="sm" variant="outline">
+                        <ChatReportButton
+                            onOpen={onOpenReport}
+                            report={{ id: completion.report.documentId, revision: completion.report.saved ? completion.report.revision : undefined }}
+                        >
+                            {t('viewReport')}
+                        </ChatReportButton>
                     </Button>
                 )}
                 {completion.canContinue && onContinue && (

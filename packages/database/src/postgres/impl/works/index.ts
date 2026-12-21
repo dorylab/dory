@@ -1554,6 +1554,7 @@ export class PostgresWorksRepository {
                 },
                 sql: {
                     text: resultSet.sqlText || session.sqlText,
+                    sessionSqlHash: createHash('sha256').update(session.sqlText.trim()).digest('hex'),
                     dialect: session.database ?? null,
                     operation: getString(resultSet.sqlOp) ?? 'unknown',
                 },

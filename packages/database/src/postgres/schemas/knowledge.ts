@@ -279,7 +279,9 @@ export const knowledgeSources = pgTable(
         knowledgeModelId: text('knowledge_model_id')
             .notNull()
             .references(() => knowledgeModels.id, { onDelete: 'cascade' }),
-        connectionId: text('connection_id').references(() => connections.id, { onDelete: 'set null' }),
+        // Retain the source id when a native or installed connection is removed.
+        connectionId: text('connection_id'),
+        currentRevision: integer('current_revision'),
         folderId: text('folder_id').references(() => knowledgeFolders.id),
         generationBatchId: text('generation_batch_id').references(() => knowledgeDocumentBatches.id),
         schemaEvidence: jsonb('schema_evidence').$type<SchemaEvidence & { connectionId: string }>(),

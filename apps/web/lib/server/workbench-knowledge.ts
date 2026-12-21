@@ -78,8 +78,8 @@ export async function loadWorkbenchKnowledge(scope: WorkbenchKnowledgeScope, que
                   ? content.text
                   : '';
             if (!text || text.length > remaining || ('nextCursor' in content && content.nextCursor)) return null;
-            const { title, revision, deepLink } = result.citation;
-            evidence.push({ citation: { ref, title, revision, deepLink }, text, relatedRefs: result.relatedRefs.slice(0, 6) });
+            const { title, revision, deepLink, sourceVersion } = result.citation;
+            evidence.push({ citation: { ref, title, revision, deepLink, ...(sourceVersion ? { sourceVersion } : {}) }, text, relatedRefs: result.relatedRefs.slice(0, 6) });
             remaining -= text.length;
             reads.set(ref, result.relatedRefs);
             return result.relatedRefs;

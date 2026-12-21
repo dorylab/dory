@@ -1,3 +1,4 @@
+import { ChatLink } from '@/components/work-documents/chat-link';
 import { useTranslations } from 'next-intl';
 
 import { ChatToolError } from '@/components/agent-runs/chat-tool-error';
@@ -141,9 +142,9 @@ export function DoryToolContent({ part, state, input, output, errorText }: DoryT
                 <p className="text-sm text-muted-foreground">{assets.length ? t('Chat.KnowledgeResults', { count: assets.length }) : t('Timeline.Titles.knowledgeNotFound')}</p>
                 {assets.map(asset => (
                     <div key={asset.ref} className="rounded-md border border-border p-3 text-sm">
-                        <a className="font-medium underline underline-offset-4" href={asset.deepLink}>
+                        <ChatLink className="font-medium underline underline-offset-4" href={asset.deepLink}>
                             {asset.title}
-                        </a>
+                        </ChatLink>
                         {asset.summary ? <p className="mt-1 text-muted-foreground">{asset.summary}</p> : null}
                     </div>
                 ))}
@@ -156,9 +157,9 @@ export function DoryToolContent({ part, state, input, output, errorText }: DoryT
         const contentText = typeof sourceContent === 'string' ? sourceContent : (sourceContent?.definition ?? sourceContent?.expression ?? sourceContent?.text);
         return (
             <div className="space-y-2 text-sm">
-                <a className="font-medium underline underline-offset-4" href={asset.deepLink}>
+                <ChatLink className="font-medium underline underline-offset-4" href={asset.deepLink}>
                     {asset.title}
-                </a>
+                </ChatLink>
                 <p className="text-muted-foreground">{t('Chat.SourceRevision', { revision: asset.revision.slice(0, 12) })}</p>
                 {asset.summary ? <p>{asset.summary}</p> : null}
                 {typeof contentText === 'string' ? <p className="whitespace-pre-wrap">{contentText}</p> : null}

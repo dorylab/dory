@@ -33,6 +33,31 @@ function digest(value: SQLWrapper) {
     return sql<string>`encode(sha256(convert_to(${value}, 'UTF8')), 'hex')`;
 }
 
+// Deleted connections leave a scope tombstone. Do not expose such documents
+// through direct references, generation context, or search until relinked.
+export function availableDocument(db: Pick<PostgresDBClient, 'select'>) {
+    return or(
+        isNull(sources.connectionId),
+        exists(
+            db
+                .select({ id: links.connectionId })
+                .from(links)
+                .leftJoin(connections, eq(connections.id, links.nativeConnectionId))
+                .leftJoin(knowledgeAppSources, eq(knowledgeAppSources.id, links.appConnectionId))
+                .where(
+                    and(
+                        eq(links.knowledgeModelId, sources.knowledgeModelId),
+                        eq(links.connectionId, sources.connectionId),
+                        or(
+                            and(eq(connections.organizationId, sources.organizationId), isNull(connections.deletedAt)),
+                            eq(knowledgeAppSources.organizationId, sources.organizationId),
+                        ),
+                    ),
+                ),
+        ),
+    );
+}
+
 export async function searchDocuments(db: Pick<PostgresDBClient, 'select'>, organizationId: string, modelIds: string[], connectionIds: string[] | null, terms: string[]) {
     const path = sql`case when ${connectors.provider} <> 'linear' then ${items.remotePath} end`;
     const rows = await db
@@ -40,6 +65,7 @@ export async function searchDocuments(db: Pick<PostgresDBClient, 'select'>, orga
             id: sources.id,
             knowledgeModelId: sources.knowledgeModelId,
             connectionId: sources.connectionId,
+            currentRevision: sources.currentRevision,
             fileName: sources.fileName,
             format: sources.format,
             updatedAt: sources.updatedAt,
@@ -59,6 +85,7 @@ export async function searchDocuments(db: Pick<PostgresDBClient, 'select'>, orga
             and(
                 eq(sources.organizationId, organizationId),
                 inArray(sources.knowledgeModelId, modelIds),
+                availableDocument(db),
                 connectionIds ? or(isNull(sources.connectionId), inArray(sources.connectionId, connectionIds)) : undefined,
                 matches(terms, sources.fileName, items.remoteTitle, path, sources.format, connectors.provider, sources.contentText),
             ),

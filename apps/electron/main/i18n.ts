@@ -5,6 +5,11 @@ type MessageKey =
     | 'browser.detail'
     | 'browser.cancel'
     | 'browser.allow'
+    | 'chatLink.back'
+    | 'chatLink.forward'
+    | 'chatLink.reload'
+    | 'chatLink.external'
+    | 'chatLink.failed'
     | 'menu.checkForUpdates'
     | 'menu.updateChannel'
     | 'menu.updateChannelStable'
@@ -52,6 +57,11 @@ const MESSAGES: Record<MainLocale, Record<MessageKey, string>> = {
         'browser.detail': '驱动可以读取登录后的内容并代你操作。站点数据会保留至手动清除。允许访问以下来源',
         'browser.cancel': '取消',
         'browser.allow': '允许本次会话',
+        'chatLink.back': '后退',
+        'chatLink.forward': '前进',
+        'chatLink.reload': '重新加载',
+        'chatLink.external': '在浏览器中打开',
+        'chatLink.failed': '无法预览此页面。请重试或在浏览器中打开。',
         'menu.checkForUpdates': '检查更新',
         'menu.updateChannel': '更新通道',
         'menu.updateChannelStable': '正式版',
@@ -98,6 +108,11 @@ const MESSAGES: Record<MainLocale, Record<MessageKey, string>> = {
         'browser.detail': 'ドライバーはログイン後の内容を読み取り、代理で操作できます。サイトデータは消去するまで保存されます。許可する接続先',
         'browser.cancel': 'キャンセル',
         'browser.allow': 'このセッションで許可',
+        'chatLink.back': '戻る',
+        'chatLink.forward': '進む',
+        'chatLink.reload': '再読み込み',
+        'chatLink.external': 'ブラウザで開く',
+        'chatLink.failed': 'ページをプレビューできません。再試行するか、ブラウザで開いてください。',
         'menu.checkForUpdates': 'アップデートを確認',
         'menu.updateChannel': '更新チャンネル',
         'menu.updateChannelStable': '安定版',
@@ -144,6 +159,11 @@ const MESSAGES: Record<MainLocale, Record<MessageKey, string>> = {
         'browser.detail': 'El controlador puede leer contenido privado y actuar en tu nombre. Los datos del sitio se conservan hasta que los borres. Orígenes permitidos',
         'browser.cancel': 'Cancelar',
         'browser.allow': 'Permitir durante esta sesión',
+        'chatLink.back': 'Atrás',
+        'chatLink.forward': 'Adelante',
+        'chatLink.reload': 'Recargar',
+        'chatLink.external': 'Abrir en el navegador',
+        'chatLink.failed': 'No se pudo mostrar la vista previa. Inténtalo de nuevo o abre la página en el navegador.',
         'menu.checkForUpdates': 'Buscar actualizaciones',
         'menu.updateChannel': 'Canal de actualizaciones',
         'menu.updateChannelStable': 'Estable',
@@ -190,6 +210,11 @@ const MESSAGES: Record<MainLocale, Record<MessageKey, string>> = {
         'browser.detail': 'The driver can read signed-in content and act on your behalf. Site data persists until cleared. Allowed origins',
         'browser.cancel': 'Cancel',
         'browser.allow': 'Allow for this session',
+        'chatLink.back': 'Back',
+        'chatLink.forward': 'Forward',
+        'chatLink.reload': 'Reload',
+        'chatLink.external': 'Open in browser',
+        'chatLink.failed': 'This page could not be previewed. Try again or open it in your browser.',
         'menu.checkForUpdates': 'Check for Updates',
         'menu.updateChannel': 'Update Channel',
         'menu.updateChannelStable': 'Stable',

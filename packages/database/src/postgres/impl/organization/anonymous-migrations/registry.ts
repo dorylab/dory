@@ -84,7 +84,16 @@ const sourceScopedResources = [
         reason: 'Agent identities, credentials, authorization requests and leased jobs belong to the issuing workspace.',
     },
     {
-        tables: ['organizationAiProviders', 'workProviderModels', 'retrievalProviderModels', 'knowledgeDriveAuthorizations', 'knowledgeDriveGrants', 'knowledgeGitHubGrants', 'knowledgeLinearCredentials', 'knowledgeNotionCredentials'],
+        tables: [
+            'organizationAiProviders',
+            'workProviderModels',
+            'retrievalProviderModels',
+            'knowledgeDriveAuthorizations',
+            'knowledgeDriveGrants',
+            'knowledgeGitHubGrants',
+            'knowledgeLinearCredentials',
+            'knowledgeNotionCredentials',
+        ],
         reason: 'Provider configuration and external grants retain their original authorization scope.',
     },
     {
@@ -96,7 +105,7 @@ const sourceScopedResources = [
         reason: 'Personal project settings reference data sources and knowledge bases in the original workspace.',
     },
     {
-        tables: ['knowledgeModels', 'knowledgeSources', 'knowledgeConnectors', 'knowledgeDocumentGenerationTasks'],
+        tables: ['knowledgeModels', 'knowledgeSources', 'knowledgeSourceVersions', 'sqlHandoffs', 'knowledgeConnectors', 'knowledgeDocumentGenerationTasks'],
         reason: 'Knowledge content, connector credentials and generation tasks resolve against their original knowledge model.',
     },
     {

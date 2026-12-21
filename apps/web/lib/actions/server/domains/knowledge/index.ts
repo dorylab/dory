@@ -15,6 +15,8 @@ import { assertLinearAdmin, assertLinearAvailable } from '@/lib/server/linear-cr
 
 import { defineWebAction } from '../../define-web-action';
 import { readKnowledge, writeKnowledge } from '../../policies';
+import { knowledgeProposalActions } from './proposals';
+import { knowledgeHistoryActions } from './history';
 import { documentGenerationTaskActions } from './document-generation-tasks';
 import { documentGenerationActions } from './document-generation';
 import { folderConnectorActions } from './folder-connectors';
@@ -364,6 +366,7 @@ export const knowledgeUpdateKnowledgeSourceAction = defineWebAction({
     requiresConfirmation: false,
     inputSchema: modelIdInput.extend({
         id: z.string().min(1),
+        expectedRevision: z.number().int().positive().optional(),
         contentText: z.string().max(10_000_000),
         folderId: folderId.optional(),
         connectionId: z.string().nullable().optional(),
@@ -372,7 +375,7 @@ export const knowledgeUpdateKnowledgeSourceAction = defineWebAction({
     permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
-    handler: (ctx, input) => ctx.services.db.knowledge.updateKnowledgeSource({ organizationId: ctx.organizationId, ...input }),
+    handler: (ctx, input) => ctx.services.db.knowledge.updateKnowledgeSource({ organizationId: ctx.organizationId, ...input, updatedBy: ctx.userId }),
 });
 
 export const knowledgeDeleteKnowledgeSourceAction = defineWebAction({
@@ -893,6 +896,7 @@ export const knowledgeDeleteConnectorAction = defineWebAction({
 export const knowledgeActions = [
     ...unifiedQueryActions,
     ...documentGenerationActions,
+    ...knowledgeProposalActions,
     ...documentGenerationTaskActions,
     ...linearKnowledgeActions,
     ...notionKnowledgeActions,
@@ -913,6 +917,7 @@ export const knowledgeActions = [
     knowledgeQueryEntries,
     knowledgeSearchDirectory,
     knowledgeChangeDirectoryAction,
+    ...knowledgeHistoryActions,
     knowledgeListKnowledgeSourcesAction,
     knowledgeGetKnowledgeSourceAction,
     knowledgeCreateKnowledgeSourceAction,

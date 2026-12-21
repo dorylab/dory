@@ -1,5 +1,8 @@
 'use client';
 
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { buildArtifactWorkspacePath } from '@/lib/artifacts/workspace-url';
 import dynamic from 'next/dynamic';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Skeleton } from '@/registry/new-york-v4/ui/skeleton';
@@ -33,25 +36,38 @@ export function AgentQueryPreview({ workId, sessionId }: { workId: string; sessi
     );
 }
 
-export function AgentArtifactPreview({ artifactId, page, onPageChange }: { artifactId: string; page: number; onPageChange: (page: number) => void }) {
+export function AgentArtifactPreview({
+    artifactId,
+    page,
+    onPageChange,
+    showOriginal = false,
+}: {
+    showOriginal?: boolean;
+    artifactId: string;
+    page: number;
+    onPageChange: (page: number) => void;
+}) {
+    const { organization } = useParams<{ organization: string }>();
+    const links = useTranslations('ChatLinks');
     const organizationId = useOrganizationId();
     const t = useTranslations('WorkDocuments.Resources');
     const artifactsT = useTranslations('Artifacts');
     const viewerT = useTranslations('Artifacts.Viewer');
     const runsT = useTranslations('AgentRuns');
     const detail = useQuery({
+        refetchOnMount: showOriginal ? 'always' : true,
         queryKey: ['artifact', organizationId, artifactId],
         queryFn: ({ signal }) => executeActionClient<ArtifactDetail>('artifact.get', { artifactId }, { organizationId, signal }),
     });
     const artifact = detail.data;
     const resultSetId = artifact?.sourceResultSetId;
     const rows = useQuery({
+        refetchOnMount: showOriginal ? 'always' : true,
         queryKey: ['agent-artifact-preview-rows', organizationId, artifactId, resultSetId, page],
-        enabled: Boolean(resultSetId && artifact?.status === 'ready'),
+        enabled: Boolean(resultSetId && artifact?.status === 'ready' && (!showOriginal || (detail.isSuccess && !detail.isFetching))),
         queryFn: ({ signal }) => executeActionClient<RowsOutput>('resultSet.rows.read', { resultSetId, offset: page * PAGE_SIZE, limit: PAGE_SIZE }, { organizationId, signal }),
     });
-    if (detail.isPending)
-        return <DelayedLoader className="p-5" label={t('Loading')} />;
+    if (detail.isPending || (showOriginal && detail.isFetching)) return <DelayedLoader className="p-5" label={t('Loading')} />;
     if (detail.isError)
         return (
             <div role="alert" className="space-y-3 p-5">
@@ -61,7 +77,12 @@ export function AgentArtifactPreview({ artifactId, page, onPageChange }: { artif
                 </Button>
             </div>
         );
-    if (!artifact) return null;
+    if (!artifact || (showOriginal && (artifact.id !== artifactId || artifact.status === 'unavailable')))
+        return (
+            <p role="alert" className="p-5 text-sm text-muted-foreground">
+                {links('Unavailable')}
+            </p>
+        );
     const data = rows.data;
     const rowCount = data?.rowCount ?? artifact.rowCount ?? 0;
     const pages = Math.max(1, Math.ceil(rowCount / PAGE_SIZE));
@@ -75,6 +96,22 @@ export function AgentArtifactPreview({ artifactId, page, onPageChange }: { artif
                         .filter(Boolean)
                         .join(' · ')}
                 </p>
+                {showOriginal && (
+                    <div className="flex flex-wrap gap-2">
+                        <Button size="sm" variant="outline" asChild>
+                            <Link prefetch={false} href={'/' + encodeURIComponent(organization) + '/artifacts/' + encodeURIComponent(artifactId)}>
+                                {links('Artifact')}
+                            </Link>
+                        </Button>
+                        {artifact.workspaceTarget && (
+                            <Button size="sm" variant="outline" asChild>
+                                <Link prefetch={false} href={buildArtifactWorkspacePath(organization, artifactId, artifact.workspaceTarget.connectionId)}>
+                                    {links('Workspace')}
+                                </Link>
+                            </Button>
+                        )}
+                    </div>
+                )}
             </header>
             {artifact.status === 'unavailable' ? (
                 <p role="status" className="text-muted-foreground">
@@ -99,7 +136,7 @@ export function AgentArtifactPreview({ artifactId, page, onPageChange }: { artif
                 </div>
             ) : null}
             {resultSetId && artifact.status === 'ready' ? (
-                rows.isPending ? (
+                rows.isPending || (showOriginal && rows.isFetching) ? (
                     <DelayedLoader label={viewerT('LoadingRows')} />
                 ) : rows.isError ? (
                     <div role="alert" className="space-y-3">

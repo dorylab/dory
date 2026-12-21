@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { FileUIPart } from 'ai';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 import type { Editor } from '@tiptap/core';
@@ -25,6 +25,7 @@ import { useMutation } from '@tanstack/react-query';
 import { storedAttachmentId } from '@/lib/chat-context/attachments';
 import { useRecentReferences } from '@/lib/chat-context/use-recent-references';
 import { mentionLabel, referenceInScope } from '@/lib/chat-context/mentions';
+import { SqlHandoffAttachment, useSqlHandoffPreview, WorkSqlContext } from './sql-handoff';
 import { ResourceMentionEditor } from './resource-mention-editor';
 
 export function AgentComposer({
@@ -71,7 +72,12 @@ export function AgentComposer({
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState('');
     const [mentionSpans, setMentionSpans] = useState<MentionSpan[]>([]);
-    const dirty = Boolean(text.trim() || references.length || files.length || report || reading);
+    const sqlT = useTranslations('SqlHandoff');
+    const handoff = useContext(WorkSqlContext);
+    const sqlHandoffId = restoreDraft?.sqlHandoffId;
+    const preview = useSqlHandoffPreview(chatId, sqlHandoffId);
+    const handoffInvalid = Boolean(sqlHandoffId && (!preview.data || preview.error || preview.isFetching));
+    const dirty = Boolean(sqlHandoffId || text.trim() || references.length || files.length || report || reading);
     useEffect(() => {
         if (!onDraftChange || !dirty) return;
         onDraftChange(true);
@@ -101,6 +107,11 @@ export function AgentComposer({
         if (!restoreDraft || restoreDraft === restoredDraft.current) return;
         restoredDraft.current = restoreDraft;
         attemptId.current = restoreDraft.id ?? null;
+        // A SQL attachment should never replace an explanation or files already in the composer.
+        if (restoreDraft.sqlHandoffId) {
+            editorRef.current?.commands.focus('end');
+            return;
+        }
         let restoredText = restoreDraft.text;
         const spans = [...(restoreDraft.mentionSpans ?? [])];
         if (!restoreDraft.mentionSpans) {
@@ -186,7 +197,17 @@ export function AgentComposer({
         }
     };
     const submit = async () => {
-        if (invalidReferences || sending.current || busy || disabled || !ready || reading || upload.isPending || (!text.trim() && !files.length && !references.length && !report))
+        if (
+            handoffInvalid ||
+            invalidReferences ||
+            sending.current ||
+            busy ||
+            disabled ||
+            !ready ||
+            reading ||
+            upload.isPending ||
+            (!text.trim() && !files.length && !references.length && !report && !sqlHandoffId)
+        )
             return;
         sending.current = true;
         setSubmitting(true);
@@ -194,7 +215,8 @@ export function AgentComposer({
         attemptId.current ??= crypto.randomUUID();
         const draft = {
             id: attemptId.current,
-            text: text.trim() ? text : report ? t('ReportPrompt') : t('AttachmentPrompt'),
+            text: text.trim() ? text : report ? t('ReportPrompt') : sqlHandoffId ? sqlT('Prompt') : t('AttachmentPrompt'),
+            sqlHandoffId,
             files,
             references,
             mentionSpans,
@@ -212,6 +234,7 @@ export function AgentComposer({
             const result = await onSubmit({ ...draft, files: uploaded });
             if (result !== false) {
                 if (result === true) recents.record(references);
+                if (sqlHandoffId) handoff?.remove();
                 attemptId.current = null;
                 onTextChange('');
                 setFiles([]);
@@ -237,6 +260,17 @@ export function AgentComposer({
             data-testid="agent-composer"
         >
             {children}
+            {sqlHandoffId && (
+                <SqlHandoffAttachment
+                    preview={preview.data}
+                    error={preview.error}
+                    disabled={locked || busy}
+                    onRemove={() => {
+                        attemptId.current = null;
+                        handoff?.remove();
+                    }}
+                />
+            )}
             <input ref={fileInput} type="file" multiple accept={attachmentAccept} hidden onChange={event => void addFiles(event.target.files)} />
             <input ref={folderInput} type="file" multiple hidden {...{ webkitdirectory: '' }} onChange={event => void addFiles(event.target.files)} />
             {(report || files.length > 0) && (
@@ -378,7 +412,7 @@ export function AgentComposer({
                         size="icon"
                         className="rounded-full"
                         aria-label={t('Send')}
-                        disabled={invalidReferences || locked || !ready || (!text.trim() && !files.length && !references.length && !report)}
+                        disabled={handoffInvalid || invalidReferences || locked || !ready || (!text.trim() && !files.length && !references.length && !report && !sqlHandoffId)}
                     >
                         {reading || upload.isPending ? <DelayedLoader variant="inline" /> : <ArrowUp className="size-4" />}
                     </Button>

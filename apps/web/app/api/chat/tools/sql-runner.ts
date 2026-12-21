@@ -1,3 +1,4 @@
+import { usedKnowledgeRefs } from '@/lib/agent-runs/applied-knowledge';
 import { Locale } from '@dory/i18n/routing';
 import { tool } from 'ai';
 import { z } from 'zod';
@@ -5,6 +6,7 @@ import { z } from 'zod';
 import { translateApi } from '@/app/api/utils/i18n';
 
 type RecordedSqlResult = {
+    appliedKnowledge?: unknown[];
     result: Array<Record<string, unknown>>;
     columns: Array<{ name: string; type?: string | null }>;
     rowCount: number;
@@ -19,7 +21,10 @@ type RecordedSqlResult = {
 type CreateSqlRunnerOptions = {
     defaultDatabase?: string | null;
     locale?: Locale;
-    executeSql: (input: { sql: string; database?: string | null; maxRows: number }, toolCallId: string) => Promise<RecordedSqlResult>;
+    executeSql: (
+        input: { sql: string; database?: string | null; maxRows: number; usedKnowledgeRefs?: z.infer<typeof usedKnowledgeRefs> },
+        toolCallId: string,
+    ) => Promise<RecordedSqlResult>;
 };
 
 const MAX_SQL_RESULT_ROWS = 100;
@@ -28,13 +33,13 @@ export function createSqlRunnerTool({ defaultDatabase, locale, executeSql }: Cre
     const t = (key: string, values?: Record<string, unknown>) => translateApi(key, values, locale);
     return tool({
         description: t('Api.Chat.SqlRunner.Description'),
-        inputSchema: z.object({ sql: z.string().min(1), database: z.string().optional() }),
-        execute: async ({ sql, database }, { toolCallId }) => {
+        inputSchema: z.object({ sql: z.string().min(1), usedKnowledgeRefs, database: z.string().optional() }),
+        execute: async ({ sql, database, usedKnowledgeRefs }, { toolCallId }) => {
             const targetDatabase = sanitizeDatabase(database) ?? sanitizeDatabase(defaultDatabase);
             const performanceError = await validateSqlPerformance({ sql, database: targetDatabase, t });
             if (performanceError) return performanceError;
             try {
-                const result = await executeSql({ sql, database: targetDatabase, maxRows: MAX_SQL_RESULT_ROWS }, toolCallId);
+                const result = await executeSql({ sql, ...(usedKnowledgeRefs ? { usedKnowledgeRefs } : {}), database: targetDatabase, maxRows: MAX_SQL_RESULT_ROWS }, toolCallId);
                 return {
                     type: 'sql-result' as const,
                     ok: true as const,
@@ -49,6 +54,7 @@ export function createSqlRunnerTool({ defaultDatabase, locale, executeSql }: Cre
                     durationMs: result.executionTimeMs,
                     workId: result.work.workId,
                     sessionId: result.sessionId,
+                    ...(result.appliedKnowledge ? { appliedKnowledge: result.appliedKnowledge } : {}),
                     artifactIds: result.artifacts.map(artifact => artifact.artifactId),
                     workspaceUrl: result.workspaceUrl,
                 } satisfies SqlResultOk;
@@ -69,6 +75,7 @@ type SqlResultBase = {
 };
 
 export type SqlResultOk = SqlResultBase & {
+    appliedKnowledge?: unknown[];
     ok: true;
     rowCount: number;
     sampleRowCount: number;

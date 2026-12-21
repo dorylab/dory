@@ -23,6 +23,7 @@ export type AgentAssetSummary = {
     updatedAt: string;
     revision: string;
     deepLink: string;
+    sourceVersion?: number;
     sourceUrl?: string | null;
 };
 
@@ -268,6 +269,7 @@ export async function searchAgentAssets(db: DBService, input: SearchAgentAssetsI
                     connectionIds: source.connectionId ? [source.connectionId] : base.connectionIds,
                     updatedAt: source.updatedAt,
                     revision: source.revision,
+                    sourceVersion: source.currentRevision,
                     tab: source.format === 'markdown' ? 'documents' : 'sources',
                     parameter: source.format === 'markdown' ? 'file' : 'source',
                     id: source.id,
@@ -368,7 +370,8 @@ export async function readAgentAsset(db: DBService, input: ReadAgentAssetInput) 
     }
 
     const source = await db.knowledge.getKnowledgeSource({ organizationId: input.organizationId, knowledgeModelId: model.id, id: parsed.sourceId }).catch(unavailable);
-    const connectionIds = source.connectionId ? [source.connectionId] : model.dataSources.map(item => item.connectionId);
+    if (source.connectionId && !modelConnections.includes(source.connectionId)) unavailable();
+    const connectionIds = source.connectionId ? [source.connectionId] : modelConnections;
     if (!isConnectionAllowed(connectionIds, access.connectionIds)) unavailable();
     const asset = knowledgeSummary(input, model, {
         ref: input.ref,
@@ -378,6 +381,7 @@ export async function readAgentAsset(db: DBService, input: ReadAgentAssetInput) 
         connectionIds: connectionIds.filter(id => !access.connectionIds || access.connectionIds.includes(id)),
         updatedAt: source.updatedAt,
         revision: assetRevision({ id: source.id, contentText: source.contentText }),
+        sourceVersion: source.currentRevision,
         tab: source.format === 'markdown' ? 'documents' : 'sources',
         parameter: source.format === 'markdown' ? 'file' : 'source',
         id: source.id,
@@ -442,7 +446,8 @@ function citation(asset: AgentAssetSummary) {
         .trim();
     const href = asset.deepLink.replace(/[()<>\s]/g, char => '%' + char.charCodeAt(0).toString(16).padStart(2, '0'));
     return {
-        markdown: `[${title} · ${asset.revision.slice(0, 12)}](${href})`,
+        markdown: `[${title} · ${asset.sourceVersion ? `v${asset.sourceVersion}` : asset.revision.slice(0, 12)}](${href})`,
+        ...(asset.sourceVersion ? { sourceVersion: asset.sourceVersion } : {}),
         ref: asset.ref,
         title: asset.title,
         revision: asset.revision,
@@ -463,6 +468,7 @@ function knowledgeSummary(
         connectionIds: string[];
         updatedAt: Date | string;
         revision: string;
+        sourceVersion?: number | null;
         tab: string;
         parameter: string;
         id: string;
@@ -480,9 +486,10 @@ function knowledgeSummary(
         trustLevel: value.trustLevel,
         updatedAt: iso(value.updatedAt),
         revision: value.revision,
+        ...(value.sourceVersion ? { sourceVersion: value.sourceVersion } : {}),
         deepLink: makeDeepLink(
             input.workspaceOrigin,
-            `/${pathPart(input.organizationId)}/knowledge/${pathPart(model.id)}?tab=${pathPart(value.tab)}&${pathPart(value.parameter)}=${pathPart(value.id)}`,
+            `/${pathPart(input.organizationId)}/knowledge/${pathPart(model.id)}?tab=${pathPart(value.tab)}&${pathPart(value.parameter)}=${pathPart(value.id)}${value.sourceVersion ? `&sourceVersion=${value.sourceVersion}` : ''}`,
         ),
     };
 }

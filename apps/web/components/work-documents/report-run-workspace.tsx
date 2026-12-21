@@ -3,12 +3,17 @@ import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { AiSetupNotice } from '@/components/ai-setup-notice';
 import { ReportVersionRemoved } from './report-version-removed';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQueryStates, parseAsString } from 'nuqs';
-import { diffLines } from 'diff';
+import { createSerializer, useQueryStates, parseAsString } from 'nuqs';
+import type { SqlHandoffPreview } from '@dory/shared/types/sql-handoff';
+import { Checkbox } from '@/registry/new-york-v4/ui/checkbox';
+import { useHandoffError } from './sql-handoff';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
+import { reportHandoffChoices } from '@/lib/work-documents/sql-handoff';
+import { SqlRevision } from './sql-revision';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MoreHorizontal } from 'lucide-react';
 import type { ReportEvidenceReference } from '@dory/shared/types/report-workspace';
 import type { ReportResultPointer, ReportUpdateContext, ReportUpdateItem } from '@dory/shared/types/report-updates';
@@ -26,6 +31,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { UpdateWorkspaceContext, type UpdatePanelControls } from './report-update-context';
 import { useReportUpdateQueue } from './use-report-update-queue';
 
+const returnToWork = createSerializer({ chat: parseAsString, project: parseAsString, handoff: parseAsString });
 type Props = {
     organization: string;
     workId: string;
@@ -122,6 +128,37 @@ function Workspace({
     const readOnly = props.historical || data.latestRevision !== reference.revision;
     const queue = useReportUpdateQueue(data, workId, org, readOnly);
     const { state, change, items } = queue;
+    const handoffT = useTranslations('SqlHandoff');
+    const errorMessage = useHandoffError();
+    const [checks, setChecks] = useState<Record<string, boolean>>({});
+    const [sources, setSources] = useState<Record<string, string>>({});
+    const options = items.flatMap(item => reportHandoffChoices(item, data.bindings, sources));
+    const selected = options.flatMap(({ sourceArtifactId, result, executedSql }) =>
+        sourceArtifactId && (checks[result.resultSetId] ?? options.length === 1) ? [{ sourceArtifactId, result, executedSql }] : [],
+    );
+    const handoff = useMutation({
+        mutationFn: async () => {
+            if (!(await beforeClose.current()) || state.current !== items) throw new Error('SQL_HANDOFF_STALE');
+            return executeActionClient<SqlHandoffPreview>(
+                'work.prepareSqlHandoff',
+                {
+                    source: 'report',
+                    workId,
+                    report: { documentId: reference.documentId, revision: reference.revision, componentId: reference.componentId },
+                    items: selected,
+                },
+                { organizationId: org },
+            );
+        },
+        onSuccess: preview => {
+            if (state.current !== items) {
+                queue.setError(handoffT('Stale'));
+                return;
+            }
+            client.setQueryData(['sql-handoff', org, preview.chatId, preview.handoffId], preview);
+            router.push(returnToWork('/' + encodeURIComponent(organization) + '/work', { chat: preview.chatId, project: preview.projectId, handoff: preview.handoffId }));
+        },
+    });
     const saveTabs = useRef<(() => Promise<void>) | null>(null);
     const tabs = useRef(new Map<string, { title: string; originalSql: string | null; sourceTabId: string }>());
     const initialized = useRef(false);
@@ -129,24 +166,22 @@ function Workspace({
     const reportHref = reportWorkspaceReturnPath(organization, reference, props.historical);
     const reportTitle = data.document.title;
     const initial = data.bindings[reference.artifactId];
-    const chartFor = (visualId?: string) => {
-        const visual = data.document.content.visuals.find(v => v.id === visualId && v.type === 'chart');
-        if (visual?.chartSpec) return visual.chartSpec;
-        const chart = visual?.chart,
-            y = chart?.yKey ?? chart?.yKeys?.[0]?.key;
-        if (chart && y) return { version: 1 as const, chartType: chart.type === 'area' ? ('line' as const) : chart.type, xKey: chart.xKey, yKey: 'sum:' + y, groupKey: '__none__' };
-    };
-    const initialTarget = useMemo(
-        () =>
-            initial
-                ? {
-                      ...initial,
-                      title: data.document.content.evidence.find(e => e.artifactId === reference.artifactId)?.title ?? t('Result'),
-                      chart: chartFor(reference.componentId),
-                  }
-                : undefined,
-        [initial, data.document.content, reference.componentId, reference.artifactId, t],
-    );
+    const initialTarget = useMemo(() => {
+        if (!initial) return undefined;
+        const chartFor = (visualId?: string) => {
+            const visual = data.document.content.visuals.find(v => v.id === visualId && v.type === 'chart');
+            if (visual?.chartSpec) return visual.chartSpec;
+            const chart = visual?.chart,
+                y = chart?.yKey ?? chart?.yKeys?.[0]?.key;
+            if (chart && y)
+                return { version: 1 as const, chartType: chart.type === 'area' ? ('line' as const) : chart.type, xKey: chart.xKey, yKey: 'sum:' + y, groupKey: '__none__' };
+        };
+        return {
+            ...initial,
+            title: data.document.content.evidence.find(e => e.artifactId === reference.artifactId)?.title ?? t('Result'),
+            chart: chartFor(reference.componentId),
+        };
+    }, [initial, data.document.content, reference.componentId, reference.artifactId, t]);
     const evidence = data.document.content.evidence;
     const referenceConnection = evidence.find(item => item.artifactId === reference.artifactId)?.connectionId;
     const evidenceConnections = evidence.flatMap(item => {
@@ -312,7 +347,53 @@ function Workspace({
                             {item.originalSql === null && t('NewTab') + ' · '}
                             {updateReady(item) ? t('Ran', { n: item.results.reduce((total, result) => total + result.rowCount, 0) }) : t('Pending')}
                         </p>
-                        <SqlDiff before={item.originalSql ?? ''} after={item.sql} />
+                        <SqlRevision before={item.originalSql ?? ''} after={item.sql} />
+                        {!readOnly &&
+                            options
+                                .filter(option => option.result.tabId === item.tabId)
+                                .map(({ result, sourceArtifactId, candidates }) => (
+                                    <div key={result.resultSetId} className="grid min-w-0 gap-2">
+                                        <label className="flex min-w-0 items-start gap-2 text-xs">
+                                            <Checkbox
+                                                checked={selected.some(option => option.result.resultSetId === result.resultSetId)}
+                                                disabled={!sourceArtifactId || handoff.isPending}
+                                                onCheckedChange={value => setChecks(previous => ({ ...previous, [result.resultSetId]: value === true }))}
+                                            />
+                                            <span className="min-w-0">
+                                                {handoffT('Result', { index: result.setIndex + 1, count: result.rowCount })}
+                                                <span className="mt-1 block break-words text-muted-foreground">
+                                                    {data.document.content.evidence.find(e => e.artifactId === sourceArtifactId)?.title}
+                                                </span>
+                                                <code className="mt-1 block max-h-24 overflow-auto whitespace-pre-wrap break-all">{result.sql}</code>
+                                            </span>
+                                        </label>
+                                        {candidates.length > 1 && (
+                                            <>
+                                                <Select
+                                                    disabled={handoff.isPending}
+                                                    value={sourceArtifactId ?? ''}
+                                                    onValueChange={value => setSources(previous => ({ ...previous, [result.resultSetId]: value }))}
+                                                >
+                                                    <SelectTrigger className="w-full" aria-label={handoffT('ChooseOriginal')}>
+                                                        <SelectValue placeholder={handoffT('ChooseOriginal')} />
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        {candidates.map(([id, source]) => (
+                                                            <SelectItem key={id} value={id}>
+                                                                {data.document.content.evidence.find(e => e.artifactId === id)?.title} ·{' '}
+                                                                {handoffT('Result', { index: source.setIndex + 1, count: source.rowCount })}
+                                                            </SelectItem>
+                                                        ))}
+                                                    </SelectContent>
+                                                </Select>
+                                                {sourceArtifactId && <SqlRevision before={data.bindings[sourceArtifactId].sql} after={result.sql} />}
+                                            </>
+                                        )}
+                                    </div>
+                                ))}
+                        {!readOnly && !!item.results.length && !options.some(option => option.result.tabId === item.tabId) && (
+                            <p className="text-xs text-muted-foreground">{handoffT('Unmatched')}</p>
+                        )}
                     </section>
                 ))}
             </div>
@@ -355,7 +436,19 @@ function Workspace({
                         )}
                     </p>
                 )}
-                <Button className="w-full" disabled={!items.length || !items.every(updateReady) || readOnly || queue.busy} onClick={() => void submit()}>
+                {!readOnly && items.length > 0 && (
+                    <>
+                        {handoff.error && (
+                            <p role="alert" className="text-xs text-destructive">
+                                {errorMessage(handoff.error)}
+                            </p>
+                        )}
+                        <Button variant="outline" className="w-full" disabled={!selected.length || handoff.isPending || queue.busy} onClick={() => handoff.mutate()}>
+                            {handoff.isPending ? handoffT('Checking') : handoffT('Return')}
+                        </Button>
+                    </>
+                )}
+                <Button className="w-full" disabled={!items.length || !items.every(updateReady) || readOnly || queue.busy || handoff.isPending} onClick={() => void submit()}>
                     {queue.busy ? t('Updating') : t('Commit')}
                 </Button>
             </footer>
@@ -373,7 +466,7 @@ function Workspace({
                 onRunStart: tabId => {
                     change(state.current.map(item => (item.tabId === tabId ? { ...item, results: [], executedSql: undefined } : item)));
                 },
-                onExecution: (payload, sql) => {
+                onExecution: (payload, sql, executedSql = sql) => {
                     const snapshot = normalizeSqlConsoleResultSnapshot(payload);
                     const { tabId, connectionId } = payload.session;
                     if (!snapshot || !tabId || !connectionId || snapshot.session.status !== 'success') return;
@@ -394,7 +487,7 @@ function Workspace({
                             : [],
                     );
                     if (!results.length || results.length !== snapshot.session.resultSetCount) return;
-                    change(state.current.map(item => (item.tabId === tabId && item.sql === sql ? { ...item, executedSql: sql, results, needsReview: false } : item)));
+                    change(state.current.map(item => (item.tabId === tabId && item.sql === sql ? { ...item, executedSql, results, needsReview: false } : item)));
                 },
             }}
         >
@@ -411,31 +504,5 @@ function Workspace({
                 </SqlConsoleLayout>
             </div>
         </UpdateWorkspaceContext>
-    );
-}
-
-function SqlDiff({ before, after }: { before: string; after: string }) {
-    const changes = useMemo(
-        () =>
-            diffLines(before, after, { timeout: 40 }) ?? [
-                { removed: true, added: false, value: before },
-                { added: true, removed: false, value: after },
-            ],
-        [before, after],
-    );
-    return (
-        <pre className="max-h-64 overflow-auto rounded bg-muted p-2 text-xs">
-            {changes
-                .filter(change => change.added || change.removed)
-                .map((change, index) => (
-                    <span key={index} className={change.added ? 'block text-primary' : 'block text-destructive'}>
-                        {change.value
-                            .replace(/\n$/, '')
-                            .split('\n')
-                            .map(line => (change.added ? '+ ' : '− ') + line)
-                            .join('\n')}
-                    </span>
-                ))}
-        </pre>
     );
 }

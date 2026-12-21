@@ -32,7 +32,7 @@ export async function authorizeSourceAction(ctx: ActionContext<WebActionServices
     const register = snapshotRegistration.has(action);
     if (!personal && !register && !snapshotLibrary.has(action)) return;
     const input = (raw ?? {}) as { connectionId?: string; sourceConnectionId?: string; connectionIds?: string[] };
-    const id = personal ? input.connectionId?.trim() || ctx.currentConnectionId?.trim() : input.sourceConnectionId ?? input.connectionId;
+    const id = personal ? input.connectionId?.trim() || ctx.currentConnectionId?.trim() : (input.sourceConnectionId ?? input.connectionId);
     const ids = new Set((input.connectionIds ?? []).filter(isPluginConnection));
     if (id && isPluginConnection(id)) ids.add(id);
     if (!ids.size) return;
@@ -49,6 +49,11 @@ async function authorizeScopedAction(ctx: ActionContext<WebActionServices>, acti
     if (!allowed) return;
     if (
         [
+            // Handoff handlers resolve the original execution and verify each persisted data source.
+            'work.runHandoffSql',
+            'work.prepareSqlHandoff',
+            'work.getSqlHandoff',
+            'work.listSqlHandoffHistory',
             'connection.list',
             'catalog.search',
             'catalog.read',
@@ -57,6 +62,15 @@ async function authorizeScopedAction(ctx: ActionContext<WebActionServices>, acti
             'report.update',
             'knowledge.list',
             'knowledge.navigation',
+            // Proposal handlers check the persisted handoff, project and current source grants.
+            'knowledge.listVersions',
+            'knowledge.getVersion',
+            'knowledge.restoreVersion',
+            'knowledge.getProposal',
+            'knowledge.previewProposal',
+            'knowledge.confirmProposal',
+            'knowledge.retryProposal',
+            'knowledge.dismissProposal',
             'knowledge.listDocumentGenerationTasks',
             'knowledge.getDocumentGenerationTask',
             'comparison.list',
@@ -80,6 +94,12 @@ async function authorizeScopedAction(ctx: ActionContext<WebActionServices>, acti
         target?: { connectionId: string };
         plan?: { source: { connectionId: string } };
     };
+    if ((action === 'knowledge.getKnowledgeSource' || action === 'knowledge.updateKnowledgeSource') && input.id && input.knowledgeModelId) {
+        const source = await ctx.services.db.knowledge.getKnowledgeSource({ organizationId: ctx.organizationId, knowledgeModelId: input.knowledgeModelId, id: input.id });
+        const links = await knowledgeVersionSources(ctx, input.knowledgeModelId);
+        if ((source.connectionId && !links.has(source.connectionId)) || (input.connectionId && !links.has(input.connectionId))) forbidden();
+        return;
+    }
     if (action.startsWith('artifact.')) {
         const artifactId = input.artifactId ?? input.sourceArtifactId;
         if (!artifactId) forbidden();
@@ -149,4 +169,14 @@ async function authorizeScopedAction(ctx: ActionContext<WebActionServices>, acti
     }
     if (!id || !allowed.includes(id)) forbidden();
     if (['schema.renameTable', 'table.commitUpdates'].includes(action) && (!ctx.access.permissions.sql.write || !allowedSources(ctx, 'write')?.includes(id))) forbidden();
+}
+
+// History may be narrower than the current document. Check each immutable
+// edition (including the saved SQL connection) against today's allowed links.
+export async function knowledgeVersionSources(ctx: ActionContext<WebActionServices>, knowledgeModelId: string) {
+    const model = await ctx.services.db.knowledge.getModel({ organizationId: ctx.organizationId, knowledgeModelId, forAnalysis: true });
+    const allowed = allowedSources(ctx);
+    const ids = model.dataSources.map(source => source.connectionId);
+    if (allowed && (!ids.length || ids.some(id => !allowed.includes(id)))) forbidden();
+    return new Map(model.dataSources.map(source => [source.connectionId, source.name]));
 }

@@ -5,6 +5,7 @@ import { getKnowledgeConnectorSyncRunner } from './knowledge-connector-sync';
 import { notionConfigured } from './notion-credentials';
 import { linearConfigured } from './linear-credentials';
 import { getDocumentGenerationRunner } from './knowledge-document-generation-worker';
+import { wakeProposals } from './knowledge-proposal-worker';
 import { startMaintenance, stopMaintenance } from './maintenance';
 
 export function startKnowledgeConnectorWorker() {
@@ -13,10 +14,15 @@ export function startKnowledgeConnectorWorker() {
     if (notionConfigured()) providers.push('notion');
     startMaintenance(
         'knowledge',
-        async () => (await getDBService()).knowledge.nextMaintenanceAt(providers),
+        async () => {
+            const { knowledge } = await getDBService();
+            const times = (await Promise.all([knowledge.nextMaintenanceAt(providers), knowledge.writeback.nextMaintenanceAt()])).filter((time): time is number => time !== null);
+            return times.length ? Math.min(...times) : null;
+        },
         async () => {
             const db = await getDBService();
             getDocumentGenerationRunner(db).wake();
+            wakeProposals(db);
             await db.knowledge.recoverConnectorSyncJobs();
             await db.knowledge.clearExpiredDriveAuthorizations();
             await db.knowledge.githubGrants.clearExpiredPickers();

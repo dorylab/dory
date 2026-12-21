@@ -7,11 +7,10 @@ import {
   CollapsibleTrigger,
 } from "@/registry/new-york-v4/ui/collapsible";
 import { cn } from "@dory/web-utils";
-import { doryStreamdownPlugins } from "@/components/ai-elements/dory-streamdown";
 import { BrainIcon, ChevronDownIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { createContext, memo, useContext, useEffect, useState } from "react";
-import { Streamdown } from "streamdown";
+import { WorkAnswerMarkdown } from "@/components/work-documents/work-answer-markdown";
 import { Shimmer } from "./shimmer";
 
 interface ReasoningContextValue {
@@ -178,7 +177,7 @@ export const ReasoningContent = memo(
       )}
       {...props}
     >
-      <Streamdown plugins={doryStreamdownPlugins}>{children}</Streamdown>
+      <WorkAnswerMarkdown>{children}</WorkAnswerMarkdown>
     </CollapsibleContent>
   )
 );

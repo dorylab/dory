@@ -32,10 +32,10 @@ export async function migratePgliteDB() {
         await runPgliteMigrations(db);
     } catch (err) {
         // Rebuilding from a partial recovery snapshot would discard knowledge memberships.
-        // Preserve the original database when the unified-query migration rolls back.
-        const queryMigration = migrations.find(m => m.sql.some(statement => statement.includes('CREATE TABLE saved_query_collections')));
+        // Either knowledge migration must fail closed so a retry can use the original data.
+        const protectedMigrations = migrations.filter(m => m.sql.some(statement => /CREATE TABLE (saved_query_collections|knowledge_source_versions)\b/.test(statement)));
         const failedQuery = err instanceof Error && 'query' in err ? err.query : null;
-        if (typeof failedQuery === 'string' && queryMigration?.sql.some(statement => statement.trim() === failedQuery.trim())) throw err;
+        if (typeof failedQuery === 'string' && protectedMigrations.some(m => m.sql.some(statement => statement.trim() === failedQuery.trim()))) throw err;
         console.warn(translateDatabase('Database.Errors.PgliteMigrationFailed'), {
             error: err,
             message: err instanceof Error ? err.message : String(err),

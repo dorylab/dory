@@ -4,7 +4,7 @@ import { reportWorkspaceRunId, reportUpdateResults } from '@dory/shared/types/re
 import type { ReportUpdateContext, ReportResultPointer } from '@dory/shared/types/report-updates';
 import type { ReportWorkingDraft } from '@dory/shared/types/report-workspace';
 import type { WorkEvidence, WorkDocumentView } from '@dory/shared/types/work-document';
-import { isAnalysisDatabaseAllowed } from '@dory/shared/utils/analysis-scope';
+import { verifiedResult } from '@/lib/server/verified-sql-result';
 import { z } from 'zod';
 import { editableReport, reportOutline } from '@/lib/work-documents/report-core';
 import { recoverTabUpdates, sameReportSql, updateReady } from '@/lib/work-documents/report-updates';
@@ -143,55 +143,14 @@ const save = defineWebAction({
         if (new Set(input.items.map(item => item.tabId)).size !== input.items.length) throw new DatabaseError('Duplicate SQL tab.', 400);
         const known = new Set((draft.state.updates ?? []).flatMap(reportUpdateResults).map(result => JSON.stringify(result)));
         for (const result of input.items.flatMap(item => item.results)) {
-            if (!known.has(JSON.stringify(result))) await verifiedResult(ctx, current, input.workId, result);
+            if (!known.has(JSON.stringify(result))) await verifiedResult(ctx.services.db, owner(ctx), ctx.access.permissions.connection.read, current, input.workId, result);
         }
         const next = await ctx.services.db.workDocuments.saveWorkingDraft({ ...target, ...input, state: { ...draft.state, updates: input.items } });
         return { draftRevision: next.revision };
     },
 });
-async function verifiedResult(ctx: Context, document: Pick<WorkDocumentView, 'id' | 'scope' | 'content'>, workId: string, result: ReportResultPointer) {
-    const db = ctx.services.db;
-    const artifact = await db.artifacts.get({ ...owner(ctx), artifactId: 'artifact_' + result.resultSetId });
-    const origin = artifact.workspaceTarget,
-        set = artifact.resultSet;
-    if (
-        !set ||
-        set.id !== result.resultSetId ||
-        !origin ||
-        origin.connectionId !== result.connectionId ||
-        origin.tabId !== result.tabId ||
-        origin.sessionId !== result.sessionId ||
-        origin.setIndex !== result.setIndex ||
-        (origin.mode === 'agent' ? origin.workId !== workId : artifact.createdByActorId !== ctx.userId && !document.content.evidence.some(e => e.artifactId === artifact.id))
-    )
-        throw new DatabaseError('The result does not belong to this workspace.', 403);
-    if (
-        origin.mode === 'sql' &&
-        !document.content.evidence.some(e => e.artifactId === artifact.id) &&
-        !(await db.tabState.loadTabState(result.tabId, ctx.userId, origin.connectionId, workId))
-    )
-        throw new DatabaseError('The result tab belongs to another workspace.', 403);
-    if (
-        !ctx.access.permissions.connection.read ||
-        !document.scope.connectionIds.includes(origin.connectionId) ||
-        !isAnalysisDatabaseAllowed(document.scope, origin.connectionId, set.sourceDatabaseName) ||
-        !(await db.connections.getById(ctx.organizationId, origin.connectionId))
-    )
-        throw new DatabaseError('The result source is outside the report scope.', 403);
-    if (
-        set.status !== 'success' ||
-        set.limited ||
-        set.dataAvailability !== 'full' ||
-        (set.sql ?? '').trim() !== result.sql.trim() ||
-        (set.sourceDatabaseName ?? null) !== result.database
-    )
-        throw new DatabaseError('The result is unavailable or no longer matches the query.', 409);
-    const session = await db.resultSets.getQuerySession({ ...owner(ctx), sessionId: origin.sessionId });
-    if (session?.status !== 'success') throw new DatabaseError('The execution did not complete successfully.', 409);
-    return { artifact, origin, set };
-}
 async function verifiedEvidence(ctx: Context, document: Pick<WorkDocumentView, 'id' | 'scope' | 'content'>, workId: string, result: ReportResultPointer): Promise<WorkEvidence> {
-    const { artifact, origin, set } = await verifiedResult(ctx, document, workId, result);
+    const { artifact, origin, set } = await verifiedResult(ctx.services.db, owner(ctx), ctx.access.permissions.connection.read, document, workId, result);
     const rows = await ctx.services.db.resultSets.readRows({ ...owner(ctx), resultSetId: set.id, limit: REPORT_SNAPSHOT_ROW_LIMIT });
     if (rows.dataAvailability !== 'full') throw new DatabaseError('Run the query again to restore the complete result.', 409);
     return {

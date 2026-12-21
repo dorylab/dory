@@ -51,3 +51,12 @@ test('invalid model output and unverified citations cannot authorize SQL', async
         await assert.rejects(reviewKnowledgeDefinitions({ ...input, generate: async () => raw }));
     }
 });
+
+test('a spurious single alternative gets one retry and never authorizes a choice by itself', async () => {
+    let calls = 0;
+    const one = JSON.stringify({ ...ask, options: ask.options.slice(0, 1) });
+    const result = await reviewKnowledgeDefinitions({ ...input, generate: async () => (++calls === 1 ? one : '{"kind":"clear"}') });
+    assert.equal(calls, 2);
+    assert.equal(result, null);
+    await assert.rejects(reviewKnowledgeDefinitions({ ...input, generate: async () => one }), /Could not verify/);
+});

@@ -26,6 +26,7 @@ const recordedSqlSchema = z.object({
     executionTimeMs: z.number(),
     sessionId: z.string(),
     artifacts: z.array(z.object({ artifactId: z.string() })),
+    appliedKnowledge: z.array(z.unknown()).optional(),
     work: z.object({ workId: z.string() }),
     workspaceUrl: z.string(),
 });
@@ -46,7 +47,7 @@ export function createChatAnalysis(options: {
     progressCheckpoints?: boolean;
     resolveWork: () => ReturnType<DBService['works']['startChatTurn']>;
 }) {
-    const definitions = getAgentExecutionTools(options.locale);
+    const definitions = getAgentExecutionTools(options.locale, { promptKnowledgeUse: options.progressCheckpoints });
     const selectedIds = options.analysisScope?.connectionIds;
     const scopedConnection = selectedIds ? null : options.connectionId;
     let contextPromise: Promise<ActionContext<WebActionServices>> | undefined;
@@ -220,7 +221,8 @@ export function createChatAnalysis(options: {
     if (!sqlDisabled && (selectedIds?.length || options.progressCheckpoints)) {
         const sql = definitions.find(item => item.name === 'dory_run_readonly_sql')!;
         tools.sqlRunner = tool({
-            description: 'Execute a read-only query on one explicitly selected data source. Never join different connections. Returns saved Artifact IDs for reports.',
+            description:
+                'Execute a read-only query on one explicitly selected data source. Never join different connections. Returns saved Artifact IDs for reports. After reading a versioned definition, always pass usedKnowledgeRefs. Include only definitions applied in this query, or pass [] if none applied.',
             inputSchema:
                 sql.inputSchema instanceof z.ZodObject
                     ? sql.inputSchema.omit({ workId: true, externalSessionId: true, requestId: true, ...(scopedConnection ? { connectionId: true as const } : {}) })

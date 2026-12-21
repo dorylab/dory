@@ -34,6 +34,9 @@ type McpBridgeState = {
 
 interface Window {
   authBridge?: AuthBridge;
+  chatLinkBridge?: {
+    open: (url: string, target: 'preview' | 'external') => Promise<void>;
+  };
   localeBridge?: {
     getLocale: () => Promise<'en-US' | 'zh-CN' | 'ja-JP' | 'es-ES'>;
     setLocale: (locale: 'en-US' | 'zh-CN' | 'ja-JP' | 'es-ES') => Promise<'en-US' | 'zh-CN' | 'ja-JP' | 'es-ES'>;

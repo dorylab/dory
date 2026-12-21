@@ -1099,5 +1099,24 @@
     "bps": true,
     "folderMillis": 1797552007000,
     "hash": "e56921faa8097f90ebf18bb8975c3148a96387486167532d34169b6677f817bf"
+  },
+  {
+    "sql": [
+      "-- A missing connection must never turn a source-scoped definition into a global one.\n-- The source can belong to either connections or knowledge_app_sources. Keep the\n-- id for history, and require a live model-source binding for analysis and writes.\nALTER TABLE knowledge_sources\n    DROP CONSTRAINT knowledge_sources_connection_id_fkey,\n    ADD COLUMN current_revision integer;\n",
+      "\nCREATE TABLE sql_handoffs (\n    id text PRIMARY KEY,\n    organization_id text NOT NULL,\n    user_id text NOT NULL,\n    chat_id text NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,\n    project_id text,\n    evidence jsonb NOT NULL,\n    expires_at timestamptz NOT NULL,\n    message_id text REFERENCES chat_messages(id) ON DELETE CASCADE,\n    created_at timestamptz NOT NULL DEFAULT now()\n);\n",
+      "\nCREATE UNIQUE INDEX sql_handoffs_message ON sql_handoffs(message_id);\n",
+      "\nCREATE INDEX sql_handoffs_chat ON sql_handoffs(chat_id);\n",
+      "\nCREATE INDEX sql_handoffs_expiry ON sql_handoffs(expires_at) WHERE message_id IS NULL;\n",
+      "\nCREATE TABLE knowledge_proposal_tasks (\n    id text PRIMARY KEY REFERENCES sql_handoffs(id) ON DELETE CASCADE,\n    context jsonb NOT NULL,\n    status text NOT NULL DEFAULT 'waiting',\n    lease_token text,\n    lease_expires_at timestamptz,\n    error text,\n    attempts integer NOT NULL DEFAULT 0,\n    created_at timestamptz NOT NULL DEFAULT now(),\n    updated_at timestamptz NOT NULL DEFAULT now(),\n    CONSTRAINT knowledge_proposal_task_status CHECK (status IN ('waiting','queued','running','ready','skipped','failed'))\n);\n",
+      "\nCREATE INDEX knowledge_proposal_queue ON knowledge_proposal_tasks(status,lease_expires_at,created_at);\n",
+      "\nCREATE TABLE knowledge_proposals (\n    id text PRIMARY KEY,\n    handoff_id text NOT NULL REFERENCES knowledge_proposal_tasks(id) ON DELETE CASCADE,\n    position integer NOT NULL,\n    status text NOT NULL DEFAULT 'pending',\n    payload jsonb NOT NULL,\n    knowledge_model_id text,\n    source_id text,\n    source_version integer,\n    CONSTRAINT knowledge_proposal_status CHECK (status IN ('pending','dismissed','saved'))\n);\n",
+      "\nCREATE UNIQUE INDEX knowledge_proposals_position ON knowledge_proposals(handoff_id,position);\n",
+      "\nCREATE TABLE knowledge_source_versions (\n    source_id text NOT NULL REFERENCES knowledge_sources(id) ON DELETE CASCADE,\n    revision integer NOT NULL,\n    organization_id text NOT NULL,\n    knowledge_model_id text NOT NULL,\n    file_name text NOT NULL,\n    connection_id text,\n    content_text text NOT NULL,\n    sql_example jsonb,\n    origin text NOT NULL,\n    reason text,\n    proposal_id text,\n    restored_from integer,\n    request_id text,\n    fingerprint text,\n    created_by text,\n    created_at timestamptz NOT NULL DEFAULT now(),\n    PRIMARY KEY (source_id,revision),\n    CONSTRAINT knowledge_version_revision CHECK (revision > 0)\n);\n",
+      "\nCREATE UNIQUE INDEX knowledge_version_request ON knowledge_source_versions(organization_id,created_by,request_id) WHERE request_id IS NOT NULL;\n",
+      "\n-- Baseline only locally maintained Markdown. Imported connector items keep their\n-- provider-managed revision and are never edited via a knowledge proposal.\nWITH baseline AS (\n    UPDATE knowledge_sources AS s SET current_revision = 1\n    WHERE s.format = 'markdown'\n      AND NOT EXISTS (SELECT 1 FROM knowledge_connector_items c WHERE c.knowledge_source_id = s.id)\n    RETURNING s.*\n)\nINSERT INTO knowledge_source_versions(source_id,revision,organization_id,knowledge_model_id,file_name,connection_id,content_text,origin,created_at)\nSELECT id, 1, organization_id, knowledge_model_id, file_name, connection_id, content_text, 'baseline', updated_at FROM baseline;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1797552008000,
+    "hash": "28633335fede0f3c2ab4e97fff8b39c53a37f0f29fbe62d0b94d25ac64fb83f4"
   }
 ]

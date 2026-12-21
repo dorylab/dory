@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { bindSqlHandoff, releaseSqlHandoff } from '../knowledge/handoffs';
 import { historyOwner } from '../organization/history-access';
 import { translateDatabase } from '@dory/database/i18n';
 import { getClient } from '@dory/database/postgres/client';
@@ -412,6 +414,9 @@ export class PostgresChatRepository implements ChatRepository {
         userId: string;
         message: ChatMessageInsert;
         updateExistingAssistant?: boolean;
+        sqlHandoffId?: string;
+        sqlHandoffContext?: Record<string, unknown>;
+        finishSqlHandoff?: { id: string; messageId: string; skip: boolean };
     }): Promise<ChatMessageRecord> {
         this.assertInited();
 
@@ -431,6 +436,33 @@ export class PostgresChatRepository implements ChatRepository {
                 .select()
                 .from(chatMessages)
                 .where(and(eq(chatMessages.id, messageId), eq(chatMessages.sessionId, params.sessionId), eq(chatMessages.organizationId, params.organizationId)));
+            const handoff = params.sqlHandoffId
+                ? {
+                      id: params.sqlHandoffId,
+                      organizationId: params.organizationId,
+                      userId: params.userId,
+                      chatId: params.sessionId,
+                      context: params.sqlHandoffContext,
+                      messageId,
+                  }
+                : null;
+            if (handoff && params.message.role !== 'user') throw new DatabaseError('A SQL handoff requires a user message.', 400);
+            if (existing && handoff) {
+                if (existing.role !== 'user' || existing.userId !== params.userId || !isDeepStrictEqual(existing.parts, JSON.parse(JSON.stringify(params.message.parts)))) {
+                    throw new DatabaseError('The original handoff message changed.', 409);
+                }
+                await bindSqlHandoff(tx, { ...handoff, replay: true });
+            }
+            if (params.finishSqlHandoff) {
+                if (
+                    params.message.role !== 'assistant' ||
+                    params.message.metadata?.userMessageId !== params.finishSqlHandoff.messageId ||
+                    (existing && (existing.role !== 'assistant' || existing.metadata?.requestId !== params.message.metadata?.requestId))
+                ) {
+                    throw new DatabaseError('SQL handoff response does not match this turn.', 409);
+                }
+                await releaseSqlHandoff(tx, { ...params.finishSqlHandoff, organizationId: params.organizationId, userId: params.userId, chatId: params.sessionId });
+            }
             if (existing) {
                 if (
                     params.updateExistingAssistant &&
@@ -485,6 +517,7 @@ export class PostgresChatRepository implements ChatRepository {
                 .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), historyOwner(chatSessions, params.userId)));
 
             if (!inserted) throw new DatabaseError(translateDatabase('Database.Errors.ChatInsertMessageFailed'), 500);
+            if (handoff) await bindSqlHandoff(tx, { ...handoff, replay: false });
             return inserted as ChatMessageRecord;
         });
     }

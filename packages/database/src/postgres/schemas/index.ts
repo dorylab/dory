@@ -30,6 +30,8 @@ import * as exportRunsSchema from './export-runs';
 import * as artifactsSchema from './artifacts';
 import * as findingsSchema from './findings';
 import * as knowledgeSchema from './knowledge';
+import * as writebackSchema from './knowledge-writeback';
+export * from './knowledge-writeback';
 export * from './work-documents';
 export * from './work-projects';
 
@@ -88,6 +90,7 @@ export const schema = {
     ...artifactsSchema,
     ...findingsSchema,
     ...knowledgeSchema,
+    ...writebackSchema,
 };
 
 export type DBSchema = typeof schema;

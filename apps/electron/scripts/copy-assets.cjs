@@ -3,6 +3,10 @@ const path = require('node:path');
 
 const assets = [
   {
+    src: path.join(__dirname, '../main/chat-link-toolbar.html'),
+    dest: path.join(__dirname, '../dist-electron/main/chat-link-toolbar.html'),
+  },
+  {
     src: path.join(__dirname, '../main/loading.html'),
     dest: path.join(__dirname, '../dist-electron/main/loading.html'),
   },
