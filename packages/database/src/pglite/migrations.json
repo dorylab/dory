@@ -1091,5 +1091,13 @@
     "bps": true,
     "folderMillis": 1797552006000,
     "hash": "b1646e95cd3d5350f9732c8ff667d0d0f9b43da50f7232b1313aab562ea3d647"
+  },
+  {
+    "sql": [
+      "ALTER TABLE app_connections ADD COLUMN IF NOT EXISTS tags text;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1797552007000,
+    "hash": "e56921faa8097f90ebf18bb8975c3148a96387486167532d34169b6677f817bf"
   }
 ]

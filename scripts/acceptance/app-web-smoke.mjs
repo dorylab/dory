@@ -342,11 +342,38 @@ async function exercise() {
     await expect(guide.locator('a').first()).toHaveAttribute('href', 'https://getdory.dev/docs/apps');
     await expect(page.getByText('Local projects', { exact: true })).toHaveCount(0);
     await page.goto('/' + org.slug + '/apps');
-    async function install(release) {
+    async function openPicker(target, organization) {
+        await target.goto('/' + organization.slug + '/connections');
+        await target.getByTestId('add-connection').click();
+        const dialog = target.getByTestId('connection-dialog');
+        await dialog.getByRole('searchbox').fill(entry.driverName);
+        return dialog;
+    }
+    async function install(release, fromPicker = false) {
         acknowledged = false;
         const { id, version } = release;
         const card = page.getByTestId('app-' + id);
-        await card.getByRole('button', { name: 'Install', exact: true }).click();
+        if (fromPicker) {
+            const viewer = await member.context.newPage();
+            await viewer.addLocatorHandler(viewer.getByTestId('release-album'), locator => locator.getByRole('button', { name: 'Close', exact: true }).click());
+            const readonly = (await openPicker(viewer, member.org)).getByTestId('app-' + id);
+            await expect(readonly).toContainText('Requires platform admin installation');
+            await expect(readonly.getByRole('button', { name: 'Install and use', exact: true })).toHaveCount(0);
+            await viewer.close();
+
+            const form = await openPicker(page, org);
+            const installButton = card.getByRole('button', { name: 'Install and use', exact: true });
+            if (release.backend) {
+                await installButton.click();
+                await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+                await expect(installButton).toBeEnabled();
+                assert.equal((await request('', 'list')).jobs?.length ?? 0, 0);
+            }
+            await installButton.click();
+            await expect(form.getByTestId('database-picker')).toBeVisible();
+        } else {
+            await card.getByRole('button', { name: 'Install', exact: true }).click();
+        }
         if (release.backend) await page.getByRole('alertdialog').getByRole('button', { name: 'Install', exact: true }).click();
         await expect
             .poll(
@@ -359,10 +386,20 @@ async function exercise() {
             )
             .toBe(version);
         assert.ok(acknowledged, 'Expected a real browser SDK readiness probe');
+        if (fromPicker) {
+            const form = page.getByTestId('connection-dialog');
+            await expect(form.getByTestId('change-database')).toContainText(entry.driverName, { timeout: 30000 });
+            await expect(form.locator('#app-directory-label')).toBeDisabled();
+            await expect(form.locator('#app-directory-hint')).toContainText('Ask a platform administrator');
+            await expect(form.getByTestId('save-connection')).toBeDisabled();
+            await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+            await page.goto('/' + org.slug + '/apps');
+            console.log('Member catalog visibility, admin installation and unassigned database guidance passed');
+        }
         console.log('Signed server installation and sandboxed probe passed', id);
         return card;
     }
-    const card = await install(entry);
+    const card = await install(entry, !databend && !discover);
     if (databend) return databend.exercise({ page, owner, member, request, apps, auth, origin, appId });
     if (discover) await install(extension);
 
@@ -390,12 +427,19 @@ async function exercise() {
     await form.locator('#app-directory-label').click();
     await page.getByRole('option', { name: 'Test products', exact: true }).click();
     await form.getByPlaceholder('Give your data source a friendly name').fill('Product gallery');
+    await form.getByRole('button', { name: 'Metadata', exact: true }).click();
+    await form.getByRole('combobox').click();
+    await page.getByRole('option', { name: 'Staging', exact: true }).click();
+    await form.getByRole('radio', { name: 'Blue', exact: true }).click();
+    await form.getByRole('button', { name: 'General', exact: true }).click();
     await form.getByTestId('test-connection').click();
     await expect(form.getByText(/Data source test succeeded/)).toBeVisible({ timeout: 30000 });
     await form.getByTestId('save-connection').click();
     await page.waitForURL(/\/app_[^/]+\/apps\/(datasets|sql)/);
-    const { id } = (await request('', 'list')).connections.find(c => c.name === 'Product gallery');
+    const { id, environment: sourceEnvironment, tags } = (await request('', 'list')).connections.find(c => c.name === 'Product gallery');
     assert.ok(id.startsWith('app_'));
+    assert.equal(sourceEnvironment, 'staging');
+    assert.equal(tags, 'blue');
     console.log('Managed directory editor, database selector and shared connection form passed');
     if (retrieval) {
         await page.goto('/' + org.slug + '/' + id + '/apps/datasets');

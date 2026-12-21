@@ -13,13 +13,14 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Select, SelectContent, SelectItem, SelectValue, SelectTrigger } from '@/registry/new-york-v4/ui/select';
 import { Label } from '@/registry/new-york-v4/ui/label';
+import { normalizeConnectionEnvironmentValue, normalizeConnectionTagColorValue } from '../../../constants';
 import type { AppConnectionRequest } from '../../../states';
 import RequiredMark from '../../require-mark';
 
 const emptyRemote = { endpoint: '', username: '', password: '', database: '', warehouse: '', role: '' };
 type RemoteField = keyof typeof emptyRemote;
 // Keep desktop directory handles out of the built-in connection schema and HTTP payloads.
-export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?: AppConnectionRequest, getNetwork?: () => RemoteNetwork | undefined) {
+export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?: AppConnectionRequest, getNetwork?: () => RemoteNetwork | undefined, networkDirty = false) {
     const [appId, setAppId] = useState(request?.appId);
     const [selection, setSelection] = useState<DirectorySelection | undefined>(request?.connection?.directory);
     const [remote, setRemote] = useState({ ...emptyRemote, ...request?.connection?.remote });
@@ -60,7 +61,7 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
         networkMode: 'always',
     });
     const save = useMutation({
-        mutationFn: (input: SaveConnection) => bridge!.saveConnection(localRemote ? { ...input, handle: '', remote: values, network: network() } : input),
+        mutationFn: (input: SaveConnection) => bridge!.saveConnection(hasNetwork && 'handle' in input && input.handle !== undefined ? { ...input, network: network() } : input),
         gcTime: 0,
         networkMode: 'always',
         onSuccess: () => client.invalidateQueries({ queryKey: appsKey }),
@@ -91,6 +92,8 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
     const ready = Boolean(
         available && !busy && (isRemote ? remoteReady : localRemote || (selection && (!server || directories.data?.some(item => item.handle === selection.handle)))),
     );
+    const keepBinding = connection && !server && !isRemote && !selection && !(hasNetwork && networkDirty) && !Object.keys(values).length ? connection : undefined;
+    const canSave = Boolean(available && !busy && (keepBinding || ready));
     const validName = name.trim().length > 0 && name.trim().length <= 120;
 
     function select(id?: string) {
@@ -130,7 +133,6 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
         pick,
         select,
         installed,
-        apps: !connection && apps.data?.capabilities?.canBindDirectory === false ? [] : (apps.data?.installed ?? []),
         loading: apps.isLoading,
         unavailable: available ? null : apps.error ? errorLabel(apps.error) : t(!allowed ? 'denied' : !installed ? 'missing' : !driver ? 'incompatible' : 'disabled'),
         error: error ? errorLabel(error) : null,
@@ -140,7 +142,7 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
         saving: save.isPending,
         tested: test.isSuccess,
         canTest: ready,
-        canSave: ready && validName,
+        canSave: canSave && validName,
         selection,
         remote,
         changeRemote(field: RemoteField, value: string) {
@@ -158,22 +160,27 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
             test.mutate({ appId, config: isRemote ? parsed.data! : (selection?.handle ?? '') });
         },
         save(onSaved: () => void) {
-            if (!ready || !appId || !validName) return;
-            save.mutate(
-                {
-                    appId,
-                    id: connection?.id,
-                    ...(isRemote ? { remote: parsed.data! } : { handle: selection?.handle ?? '' }),
-                    name: name.trim(),
-                    ...(server ? { environment: form.getValues('connection.environment') || null } : {}),
+            if (!canSave || !appId || !validName) return;
+            const metadata = {
+                appId,
+                id: connection?.id,
+                name: name.trim(),
+                environment: normalizeConnectionEnvironmentValue(form.getValues('connection.environment')) || null,
+                tags: normalizeConnectionTagColorValue(form.getValues('connection.tags')) || null,
+            };
+            const input: SaveConnection = keepBinding
+                ? { ...metadata, metadataOnly: true, id: keepBinding.id, configVersion: keepBinding.configVersion }
+                : isRemote
+                  ? { ...metadata, remote: parsed.data! }
+                  : localRemote
+                    ? { ...metadata, handle: '', remote: values }
+                    : { ...metadata, handle: selection!.handle };
+            save.mutate(input, {
+                onSuccess: record => {
+                    onSaved();
+                    openConnection(record, installed);
                 },
-                {
-                    onSuccess: record => {
-                        onSaved();
-                        openConnection(record, installed);
-                    },
-                },
-            );
+            });
         },
     };
 }
@@ -223,7 +230,7 @@ export function AppConnectionFields({ app }: { app: AppConnectionForm }) {
                     <div className="space-y-2">
                         <Label htmlFor="app-directory-label">
                             {t(app.managed ? 'databaseName' : 'directory')}
-                            <RequiredMark />
+                            {(app.managed || !app.editing) && <RequiredMark />}
                         </Label>
                         {!app.managed && app.directories.length > 0 && (
                             <Select
@@ -275,7 +282,7 @@ export function AppConnectionFields({ app }: { app: AppConnectionForm }) {
                                     id="app-directory-label"
                                     readOnly
                                     value={app.selection?.label ?? ''}
-                                    placeholder={t(app.editing ? 'reselect' : 'chooseDirectory')}
+                                    placeholder={t(app.editing ? 'keepDirectory' : 'chooseDirectory')}
                                     aria-describedby="app-directory-hint"
                                 />
                                 <Button type="button" variant="outline" id="app-connection-directory" disabled={app.busy} onClick={app.choose}>
@@ -284,7 +291,15 @@ export function AppConnectionFields({ app }: { app: AppConnectionForm }) {
                             </div>
                         )}
                         <p id="app-directory-hint" className="text-xs text-muted-foreground">
-                            {t(app.fields ? 'remoteSelect' : app.managed ? 'managedHint' : 'existingOnly')}
+                            {t(
+                                app.managed && !app.loadingDirectories && !app.error && !app.directories.length
+                                    ? 'requestAssignment'
+                                    : app.fields
+                                      ? 'remoteSelect'
+                                      : app.managed
+                                        ? 'managedHint'
+                                        : 'existingOnly',
+                            )}
                         </p>
                     </div>
                 )

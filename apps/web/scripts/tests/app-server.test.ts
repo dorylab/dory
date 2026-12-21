@@ -73,6 +73,9 @@ test('only verified email or explicit ID permits platform management and app rou
         assert.equal(isSameOrigin(request('null')), false);
         assert.equal(isSameOrigin(request('https://dory.example', 'cross-site')), false);
         assert.equal(requests.connections.safeParse({ action: 'testConnection', appId, handle: '../../etc' }).success, false);
+        const save = { action: 'saveConnection', input: { appId, name: 'Sample', handle: 'a'.repeat(64), tags: 'blue', environment: 'dev' } };
+        assert.equal(requests.connections.safeParse(save).success, true);
+        assert.equal(requests.connections.safeParse({ ...save, input: { ...save.input, tags: 'invalid' } }).success, false);
         assert.equal(requests.imports.safeParse({ action: 'startImport', kind: 'folder', path: '/home/app' }).success, false);
         assert.equal(requests.imports.safeParse({ action: 'approveImport', token: randomUUID() }).success, false);
         assert.equal(requests.imports.safeParse({ action: 'setNativeTrust', enabled: 'true' }).success, false);
@@ -264,9 +267,12 @@ test('server connections follow source permissions, isolate view state and revok
         assert.equal(writes.filter(write => write.status === 'fulfilled').length, 1);
         const conflict = writes.find(write => write.status === 'rejected');
         assert.match(String(conflict?.reason), /CONFLICT/);
-        const input = { name: 'Inventory', appId, handle, environment: 'prod' as const };
+        const input = { name: 'Inventory', appId, handle, environment: 'prod' as const, tags: 'blue' as const };
         const connection = (await handleAppRequest(owner, { action: 'saveConnection', input })) as PluginConnection;
         const id = connection.id;
+        assert.equal(connection.tags, 'blue');
+        assert.equal((await list(owner)).connections[0].tags, 'blue');
+        assert.equal((await list(owner)).connections[0].environment, 'prod');
         assert.equal((await list(member)).connections.length, 0);
         assert.equal((await list(admin)).connections.length, 0);
         await assert.rejects(handleAppRequest(admin, { action: 'open', id }), /FORBIDDEN/);
@@ -308,9 +314,12 @@ test('server connections follow source permissions, isolate view state and revok
         assert.equal((await list(owner)).connections[0].available, false);
         await handleAppRequest(admin, { ...grant, version: 3 });
         await assert.rejects(handleAppRequest(owner, { action: 'open', id }), /INVALID_DIRECTORY/);
-        const rebound = (await handleAppRequest(owner, { action: 'saveConnection', input: { ...input, id } })) as PluginConnection;
+        const rebound = (await handleAppRequest(owner, { action: 'saveConnection', input: { ...input, id, environment: 'staging', tags: null } })) as PluginConnection;
         assert.equal(rebound.id, id);
         assert.equal(rebound.configVersion, 2);
+        assert.equal(rebound.tags, null);
+        assert.equal((await list(owner)).connections[0].environment, 'staging');
+        assert.equal((await list(owner)).connections[0].tags, null);
         await handleAppRequest(owner, { action: 'open', id });
         await handleAppRequest(owner, { action: 'removeConnection', id });
         assert.equal(session, null);

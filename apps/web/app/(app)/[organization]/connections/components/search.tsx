@@ -5,7 +5,7 @@ import { Input } from '@/registry/new-york-v4/ui/input';
 import { Search } from '@/components/animate-ui/icons/search';
 import { useEffect, useId, useMemo } from 'react';
 import { connectionEnvironmentFilterAtom, connectionSearchQueryAtom, connectionTagFilterAtom, connectionsAtom, searchResultAtom } from '../states';
-import { normalizeConnectionEnvironmentValue, normalizeConnectionTagColorValue } from '../constants';
+import { matchesConnectionMetadata } from '../constants';
 
 const options: IFuseOptions<any> = {
     keys: [
@@ -40,13 +40,7 @@ export function ConnectionSearch() {
 
     useEffect(() => {
         const searchMatches = trimmedSearchQuery ? fuse.search(trimmedSearchQuery).map(item => item.item) : (connections ?? []);
-        const nextResults = searchMatches.filter(item => {
-            const environment = normalizeConnectionEnvironmentValue(item.connection.environment);
-            const tag = normalizeConnectionTagColorValue(item.connection.tags);
-            const matchesEnvironment = environmentFilters.length === 0 || environmentFilters.includes(environment);
-            const matchesTag = tagFilters.length === 0 || tagFilters.includes(tag);
-            return matchesEnvironment && matchesTag;
-        });
+        const nextResults = searchMatches.filter(item => matchesConnectionMetadata(item.connection, environmentFilters, tagFilters));
 
         setSearchResult(nextResults);
     }, [connections, environmentFilters, fuse, setSearchResult, tagFilters, trimmedSearchQuery]);

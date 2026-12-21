@@ -539,6 +539,7 @@ export type PluginConnection = {
     canUpdate?: boolean;
     canDelete?: boolean;
     environment?: string | null;
+    tags?: string | null;
 };
 export type AppJob = {
     appId: string;
@@ -597,10 +598,11 @@ export type ManagedDirectory = DirectorySelection & {
 };
 export type DirectoryOverview = { directories: ManagedDirectory[]; organizations: { id: string; name: string }[] };
 export type DirectoryAssignment = Pick<ManagedDirectory, 'handle' | 'label' | 'organizationId' | 'version'> & { appId: string };
-export type SaveConnection = { appId: string; name: string; id?: string; environment?: string | null } & (
-    | { handle: string; remote?: RemoteValues; network?: RemoteNetwork }
-    | { handle?: never; remote: RemoteDraft }
-);
+export type SaveConnection = Pick<PluginConnection, 'appId' | 'name' | 'environment' | 'tags'> & { id?: string } & (
+        | { metadataOnly: true; id: string; configVersion: number }
+        | { handle: string; remote?: RemoteValues; network?: RemoteNetwork }
+        | { handle?: never; remote: RemoteDraft }
+    );
 const extensionId = z.string().regex(/^ext_[a-f0-9-]{36}$/);
 const requestId = z.string().min(1).max(128);
 export const extensionRequest = z.discriminatedUnion('action', [

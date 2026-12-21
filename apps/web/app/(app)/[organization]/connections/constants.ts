@@ -1,7 +1,9 @@
+import type { connectionTagColors } from '@dory/shared/types/connections';
+import type { sourceEnvironments } from '@dory/shared/types/source-scope';
 import { createClickhouseConnectionDefaults } from './components/forms/connection/drivers/clickhouse';
 
-export type ConnectionEnvironmentValue = '' | 'dev' | 'staging' | 'prod' | 'personal' | 'shared';
-export type ConnectionTagColorValue = '' | 'red' | 'orange' | 'amber' | 'green' | 'blue' | 'purple' | 'gray';
+export type ConnectionEnvironmentValue = '' | (typeof sourceEnvironments)[number];
+export type ConnectionTagColorValue = '' | (typeof connectionTagColors)[number];
 
 export type ConnectionMetadataOption<TValue extends string> = {
     value: TValue;
@@ -96,6 +98,13 @@ export function normalizeConnectionTagColorValue(value: unknown): ConnectionTagC
     const normalized = value.trim().toLowerCase();
     if (normalized.includes(',')) return '';
     return CONNECTION_TAG_COLOR_VALUES.has(normalized as ConnectionTagColorValue) ? (normalized as ConnectionTagColorValue) : '';
+}
+
+export function matchesConnectionMetadata(connection: { environment?: unknown; tags?: unknown }, environments: ConnectionEnvironmentValue[], tags: ConnectionTagColorValue[]) {
+    return (
+        (!environments.length || environments.includes(normalizeConnectionEnvironmentValue(connection.environment))) &&
+        (!tags.length || tags.includes(normalizeConnectionTagColorValue(connection.tags)))
+    );
 }
 
 export function getConnectionEnvironmentOption(value: unknown) {

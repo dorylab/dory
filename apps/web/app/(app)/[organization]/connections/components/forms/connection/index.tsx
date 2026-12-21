@@ -1,10 +1,10 @@
 import { type FieldValues, UseFormReturn, useWatch } from 'react-hook-form';
-import { useAppsEnabled } from '@/lib/apps/transport';
-import { Check, CircleOff, Code2, FlaskConical, Plus, Rocket, User, Users } from 'lucide-react';
+import { Check, CircleOff, Code2, FlaskConical, Rocket, User, Users } from 'lucide-react';
 import { cn } from '@dory/web-utils';
 import { FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/registry/new-york-v4/ui/form';
+import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
-import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { useTranslations } from 'next-intl';
 import { isMysqlFamilyConnectionType } from '@dory/drivers/types';
 import { AppConnectionFields, type AppConnectionForm } from './app-connection';
@@ -43,22 +43,17 @@ type ConnectionFormProps = {
     form: UseFormReturn<FieldValues>;
     isEditMode: boolean;
     app: AppConnectionForm;
-    onBrowseApps: () => void;
+    onChangeDriver: () => void;
     busy: boolean;
 };
 
-export default function ConnectionForm({ form, isEditMode, app, onBrowseApps, busy }: ConnectionFormProps) {
+export default function ConnectionForm({ form, isEditMode, app, onChangeDriver, busy }: ConnectionFormProps) {
     const { control } = form;
     const t = useTranslations('Connections.ConnectionContent');
-    const appsT = useTranslations('AppCenter');
-    const canBrowseApps = useAppsEnabled() && !isEditMode && !app.editing;
     const options: TypeOption[] = [...CONNECTION_TYPE_OPTIONS];
-    if (canBrowseApps || app.appId) {
-        for (const { manifest, enabled, icon } of app.apps) {
-            if (manifest.type !== 'datasource' || (!enabled && manifest.id !== app.appId)) continue;
-            options.push({ value: 'app:' + manifest.id, label: manifest.driver.name, icon });
-        }
-        if (options.length > CONNECTION_TYPE_OPTIONS.length) options.sort((a, b) => a.label.localeCompare(b.label));
+    const manifest = app.installed?.manifest;
+    if (app.appId) {
+        options.push({ value: 'app:' + app.appId, label: manifest?.type === 'datasource' ? manifest.driver.name : app.appId, icon: app.installed?.icon });
     }
     const connectionType = useWatch({
         control,
@@ -68,17 +63,9 @@ export default function ConnectionForm({ form, isEditMode, app, onBrowseApps, bu
     const DriverFields = driver.FormComponent;
 
     const handleTypeChange = (nextType: string, onChange: (value: string) => void) => {
-        if (nextType === 'app:') return onBrowseApps();
-        // Radix's native select briefly emits an empty value while a newly installed option registers.
-        if (!options.some(option => option.value === nextType)) return;
-        if (nextType.startsWith('app:')) return app.select(nextType.slice(4));
-        if (app.appId) {
-            app.select(undefined);
-            // Return to the previous built-in draft without resetting its fields.
-            if (nextType === connectionType) return;
-        }
+        if (!isEditMode || !CONNECTION_TYPE_OPTIONS.some(option => option.value === nextType)) return;
         // Explicitly relabel a saved MySQL endpoint without replacing its custom port, database or TLS settings.
-        if (isEditMode && isMysqlFamilyConnectionType(connectionType) && isMysqlFamilyConnectionType(nextType)) {
+        if (isMysqlFamilyConnectionType(connectionType) && isMysqlFamilyConnectionType(nextType)) {
             onChange(nextType);
             form.clearErrors('connection.type');
             return;
@@ -170,35 +157,44 @@ export default function ConnectionForm({ form, isEditMode, app, onBrowseApps, bu
                                 {t('Type')}
                                 <RequiredMark />
                             </FormLabel>
-                            <Select
-                                disabled={busy || app.editing}
-                                value={app.appId ? 'app:' + app.appId : field.value}
-                                onValueChange={value => handleTypeChange(value, field.onChange)}
-                            >
+                            {!isEditMode && !app.editing ? (
                                 <FormControl>
-                                    <SelectTrigger className="w-full min-w-0">
-                                        <SelectValue placeholder={t('Select Database Type')} />
-                                    </SelectTrigger>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        disabled={busy}
+                                        className="w-full min-w-0 justify-between font-normal"
+                                        onClick={onChangeDriver}
+                                        data-testid="change-database"
+                                    >
+                                        <ConnectionTypeOptionLabel
+                                            value={app.appId ? 'app:' + app.appId : field.value}
+                                            label={manifest?.type === 'datasource' ? manifest.driver.name : (app.appId ?? driver.label)}
+                                            icon={app.installed?.icon}
+                                        />
+                                        <span className="text-xs text-muted-foreground">{t('Change Database')}</span>
+                                    </Button>
                                 </FormControl>
-                                <SelectContent>
-                                    {options.map(option => (
-                                        <SelectItem key={option.value} value={option.value} textValue={option.label}>
-                                            <ConnectionTypeOptionLabel {...option} />
-                                        </SelectItem>
-                                    ))}
-                                    {canBrowseApps && (
-                                        <>
-                                            <SelectSeparator />
-                                            <SelectItem value="app:">
-                                                <span className="flex size-5 shrink-0 items-center justify-center">
-                                                    <Plus className="size-4" />
-                                                </span>
-                                                {appsT('fromCenter')}
+                            ) : (
+                                <Select
+                                    disabled={busy || app.editing}
+                                    value={app.appId ? 'app:' + app.appId : field.value}
+                                    onValueChange={value => handleTypeChange(value, field.onChange)}
+                                >
+                                    <FormControl>
+                                        <SelectTrigger className="w-full min-w-0">
+                                            <SelectValue placeholder={t('Select Database Type')} />
+                                        </SelectTrigger>
+                                    </FormControl>
+                                    <SelectContent>
+                                        {options.map(option => (
+                                            <SelectItem key={option.value} value={option.value} textValue={option.label}>
+                                                <ConnectionTypeOptionLabel {...option} />
                                             </SelectItem>
-                                        </>
-                                    )}
-                                </SelectContent>
-                            </Select>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            )}
                             <FormMessage />
                         </FormItem>
                     )}
@@ -218,8 +214,7 @@ export default function ConnectionForm({ form, isEditMode, app, onBrowseApps, bu
     );
 }
 
-export function ConnectionMetadataForm(props: { environmentOnly?: boolean; form: UseFormReturn<FieldValues> }) {
-    const { form } = props;
+export function ConnectionMetadataForm({ form }: { form: UseFormReturn<FieldValues> }) {
     const tc = useTranslations('Connections');
 
     return (
@@ -266,56 +261,54 @@ export function ConnectionMetadataForm(props: { environmentOnly?: boolean; form:
                 }}
             />
 
-            {!props.environmentOnly && (
-                <FormField
-                    control={form.control}
-                    name="connection.tags"
-                    render={({ field }) => {
-                        const tagValue = normalizeConnectionTagColorValue(field.value);
+            <FormField
+                control={form.control}
+                name="connection.tags"
+                render={({ field }) => {
+                    const tagValue = normalizeConnectionTagColorValue(field.value);
 
-                        return (
-                            <FormItem className="space-y-2">
-                                <FormLabel>{tc('Tag')}</FormLabel>
-                                <FormControl>
-                                    <div role="radiogroup" aria-label={tc('Tag')} className="flex min-h-9 min-w-0 flex-wrap items-center gap-2">
-                                        {CONNECTION_TAG_COLOR_OPTIONS.map(option => {
-                                            const selected = tagValue === option.value;
-                                            const isEmptyOption = option.value === '';
+                    return (
+                        <FormItem className="space-y-2">
+                            <FormLabel>{tc('Tag')}</FormLabel>
+                            <FormControl>
+                                <div role="radiogroup" aria-label={tc('Tag')} className="flex min-h-9 min-w-0 flex-wrap items-center gap-2">
+                                    {CONNECTION_TAG_COLOR_OPTIONS.map(option => {
+                                        const selected = tagValue === option.value;
+                                        const isEmptyOption = option.value === '';
 
-                                            return (
-                                                <button
-                                                    key={option.value || 'none'}
-                                                    type="button"
-                                                    role="radio"
-                                                    aria-checked={selected}
-                                                    aria-label={tc(option.translationKey)}
-                                                    title={tc(option.translationKey)}
-                                                    className={cn(
-                                                        'inline-flex h-7 cursor-pointer items-center justify-center rounded-full border text-xs transition-[color,box-shadow,background-color,border-color] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-                                                        isEmptyOption ? 'px-2.5' : 'w-7 px-0',
-                                                        selected ? option.selectedClassName : 'border-border bg-background text-muted-foreground hover:bg-muted',
-                                                    )}
-                                                    onClick={() => field.onChange(option.value)}
-                                                >
-                                                    {isEmptyOption ? (
-                                                        <span className="font-medium">{tc(option.translationKey)}</span>
-                                                    ) : (
-                                                        <span className="relative flex h-4 w-4 items-center justify-center">
-                                                            <span className={cn('absolute inset-0 rounded-full', option.swatchClassName)} />
-                                                            {selected ? <Check className="relative h-3 w-3 text-white drop-shadow-sm" /> : null}
-                                                        </span>
-                                                    )}
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                </FormControl>
-                                <FormMessage />
-                            </FormItem>
-                        );
-                    }}
-                />
-            )}
+                                        return (
+                                            <button
+                                                key={option.value || 'none'}
+                                                type="button"
+                                                role="radio"
+                                                aria-checked={selected}
+                                                aria-label={tc(option.translationKey)}
+                                                title={tc(option.translationKey)}
+                                                className={cn(
+                                                    'inline-flex h-7 cursor-pointer items-center justify-center rounded-full border text-xs transition-[color,box-shadow,background-color,border-color] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                                                    isEmptyOption ? 'px-2.5' : 'w-7 px-0',
+                                                    selected ? option.selectedClassName : 'border-border bg-background text-muted-foreground hover:bg-muted',
+                                                )}
+                                                onClick={() => field.onChange(option.value)}
+                                            >
+                                                {isEmptyOption ? (
+                                                    <span className="font-medium">{tc(option.translationKey)}</span>
+                                                ) : (
+                                                    <span className="relative flex h-4 w-4 items-center justify-center">
+                                                        <span className={cn('absolute inset-0 rounded-full', option.swatchClassName)} />
+                                                        {selected ? <Check className="relative h-3 w-3 text-white drop-shadow-sm" /> : null}
+                                                    </span>
+                                                )}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </FormControl>
+                            <FormMessage />
+                        </FormItem>
+                    );
+                }}
+            />
         </div>
     );
 }

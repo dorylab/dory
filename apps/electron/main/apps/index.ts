@@ -525,6 +525,16 @@ export function registerApps(host: Host) {
             saveConnection: async (input: SaveConnection) => {
                 ensure(input?.id ? user.edit : user.create);
                 ensure(typeof input?.name === 'string' && input.name.trim() && input.name.length <= 120, 'INVALID_REQUEST');
+                if ('metadataOnly' in input) {
+                    ensure(input.metadataOnly === true && input.id && user.edit && user.read);
+                    const target = manager.get(input.appId);
+                    ensure(target.manifest.type === 'datasource', 'DRIVER_UNAVAILABLE');
+                    check();
+                    const record = store.updateMetadata(input);
+                    await closeConnection(input.id);
+                    notify({ type: 'changed' });
+                    return record;
+                }
                 const { target, resolved, version } =
                     input.handle === undefined ? await test(input.appId, input.remote, input.id) : await test(input.appId, input.handle, input.remote, input.id, input.network);
                 if (input.id) await closeConnection(input.id);
@@ -544,7 +554,12 @@ export function registerApps(host: Host) {
                     const encrypted = safeStorage.encryptString(JSON.stringify([binding(input.appId, location), password])).toString('base64');
                     return { location, encrypted };
                 };
-                const record = store.save({ appId: input.appId, appName: name, driverId: driver.id, name: input.name.trim() }, stored(), input.id, version);
+                const record = store.save(
+                    { appId: input.appId, appName: name, driverId: driver.id, name: input.name.trim(), environment: input.environment, tags: input.tags },
+                    stored(),
+                    input.id,
+                    version,
+                );
                 if (input.handle) selections.delete(input.handle);
                 notify({ type: 'changed' });
                 return record;

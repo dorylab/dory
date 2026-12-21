@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { catalogEntrySchema, manifestSchema, type AppJob, type AppSnapshot } from '@getdory/app-protocol';
-import { appScreenshots, applyJobEvent, catalogListings, installStatus, isUpdateAvailable } from '../../lib/apps/catalog';
+import { appScreenshots, applyJobEvent, catalogListings, datasourceListings, installStatus, isUpdateAvailable } from '../../lib/apps/catalog';
 import extension from '../../../../tests/fixtures/apps/extension/dory.manifest.json';
 import notes from '../../../../tests/fixtures/apps/memory/dory.manifest.json';
 
@@ -54,6 +54,7 @@ test('only a build matching the OS, CPU and Dory App API can be installed', () =
         { ...release, platform: 'linux' },
         { ...release, arch: 'x64' },
         { ...release, apiVersion: 3 },
+        { ...release, minHostVersion: '999.0.0' },
     ];
     for (const other of unsupported) {
         assert.equal(catalogListings(snapshot, [other], false)[0].compatible, false);
@@ -112,6 +113,10 @@ test('the catalog offers datasource and connection apps with separate permission
     const feature = catalogEntrySchema.parse({ ...common, id, name, publisher, apiVersion, type, target, permissions });
     const listings = catalogListings(snapshot, [release, feature], false);
     assert.equal(listings.length, 2);
+    assert.deepEqual(
+        datasourceListings(listings).map(source => source.item.id),
+        [manifest.id],
+    );
     assert.ok(listings.every(item => item.compatible));
     const source = listings[0].release;
     assert.equal(source?.type, 'datasource');
@@ -120,4 +125,48 @@ test('the catalog offers datasource and connection apps with separate permission
     assert.equal(connection?.type, 'connection');
     assert.deepEqual(connection.target.drivers, ['duckdb']);
     assert.deepEqual(connection.permissions, ['schema.read', 'data.read', 'data.aggregate', 'views.manage', 'workspace.openSqlConsole']);
+});
+
+test('database picker merges by app ID, honors the installed driver and keeps offline drivers', () => {
+    assert.equal(release.type, 'datasource');
+    const candidate = { ...release, driverName: 'Updated name' };
+    const offline = datasourceListings(catalogListings(snapshot, [], false));
+    assert.equal(offline.length, 1);
+    const merged = datasourceListings(catalogListings(snapshot, [candidate], false));
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].label, manifest.driver.name);
+    assert.equal(merged[0].item.installed, installed);
+    const clean = { ...snapshot, installed: [] };
+    const [remote] = datasourceListings(catalogListings(clean, [candidate], false));
+    assert.equal(remote.label, candidate.driverName);
+    assert.equal(remote.appName, candidate.name);
+    assert.equal(remote.driverId, candidate.driverId);
+    assert.deepEqual(datasourceListings(catalogListings(clean, [{ ...candidate, driverId: 'MySQL' }], false)), []);
+    assert.deepEqual(datasourceListings(catalogListings(clean, [{ ...release, minHostVersion: '999.0.0' }], false)), []);
+});
+
+test('a disabled driver reserves its ID even when a different app uses different casing', () => {
+    assert.equal(release.type, 'datasource');
+    const local = { ...installed, enabled: false };
+    const other = { ...release, id: 'another.studio', driverId: release.driverId.toUpperCase() };
+    const items = datasourceListings(catalogListings({ ...snapshot, installed: [local] }, [other], false));
+    assert.equal(items[0].item.installed?.enabled, false);
+    assert.equal(items[1].item.driverConflict, true);
+});
+
+test('managed Linux catalogs expose the same compatible drivers to platform admins and members', () => {
+    for (const arch of ['arm64', 'x64', 'ia32']) {
+        for (const canManageApps of [false, true]) {
+            const platform = 'linux';
+            const server: AppSnapshot = {
+                platform,
+                arch,
+                installed: [],
+                connections: [],
+                capabilities: { runtime: 'server', platform, arch, canManageApps, canManageDirectories: canManageApps, directoryMode: 'managed' },
+            };
+            const items = datasourceListings(catalogListings(server, [{ ...release, platform, arch }], false));
+            assert.equal(items.length, arch === 'ia32' ? 0 : 1);
+        }
+    }
 });

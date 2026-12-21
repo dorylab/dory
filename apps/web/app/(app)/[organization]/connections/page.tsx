@@ -12,6 +12,7 @@ import { ConnectionsEmptyState } from './components/empty-state';
 
 import ConnectionList from './components/connection-list';
 import { ConnectionFilters } from './components/filters';
+import { matchesConnectionMetadata } from './constants';
 import { ConnectionSearch } from './components/search';
 
 import {
@@ -64,9 +65,13 @@ export default function ConnectionsPage() {
     const hasConnections = Boolean(connectionsRes.data?.length || appConnections.length);
     const filtersActive = environmentFilters.length > 0 || tagFilters.length > 0;
     const searchActive = trimmedSearchQuery.length > 0 || filtersActive;
-    const matchingApps = filtersActive
-        ? []
-        : appConnections.filter(connection => [connection.name, connection.appName, connection.driverId].some(value => value.toLowerCase().includes(trimmedSearchQuery.toLowerCase())));
+    const matchingApps = appConnections.filter(
+        connection =>
+            matchesConnectionMetadata(connection, environmentFilters, tagFilters) &&
+            [connection.name, connection.appName, connection.driverId, connection.environment, connection.tags].some(value =>
+                value?.toLowerCase().includes(trimmedSearchQuery.toLowerCase()),
+            ),
+    );
     const hasMatches = connectionItems.length > 0 || matchingApps.length > 0;
     const showSearchEmpty = searchActive && hasConnections && !hasMatches;
     const showEmptyState = !isLoading && !hasMatches;
@@ -151,7 +156,9 @@ export default function ConnectionsPage() {
                 {apps.error && (
                     <div role="alert" className="mb-4 flex items-center gap-2 text-sm text-muted-foreground">
                         {errorLabel(apps.error)}
-                        <Button size="sm" variant="outline" disabled={apps.isFetching} onClick={() => void apps.refetch()}>{appsT('retry')}</Button>
+                        <Button size="sm" variant="outline" disabled={apps.isFetching} onClick={() => void apps.refetch()}>
+                            {appsT('retry')}
+                        </Button>
                     </div>
                 )}
                 {hasMatches ? (
@@ -164,11 +171,7 @@ export default function ConnectionsPage() {
                         onDeleteRequest={onDelete}
                     >
                         {matchingApps.map(connection => (
-                            <AppConnectionCard
-                                key={connection.id}
-                                connection={connection}
-                                installed={apps.data?.installed.find(app => app.manifest.id === connection.appId)}
-                            />
+                            <AppConnectionCard key={connection.id} connection={connection} installed={apps.data?.installed.find(app => app.manifest.id === connection.appId)} />
                         ))}
                     </ConnectionList>
                 ) : (

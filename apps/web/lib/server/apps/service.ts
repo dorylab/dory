@@ -55,7 +55,7 @@ export async function permissions(ctx: AppContext, organizationId = ctx.scope.or
 type Rights = ReturnType<typeof appPermissions>;
 
 function describe(row: Connection, directory: Directory | undefined, rights: Rights): PluginConnection {
-    const { id, appName, appId, driverId, configVersion, name, environment } = row;
+    const { id, appName, appId, driverId, configVersion, name, environment, tags } = row;
     const canUpdate = rights.canUpdate(id);
     return {
         id,
@@ -65,6 +65,7 @@ function describe(row: Connection, directory: Directory | undefined, rights: Rig
         configVersion,
         name,
         environment,
+        tags,
         canUpdate,
         canDelete: rights.canDelete(id),
         available: !!row.remote || !!directory,
@@ -245,7 +246,7 @@ async function saveConnection(ctx: AppContext, input: Extract<AppRequest, { acti
         db,
         host,
     } = ctx;
-    const { id, appId, handle, name, environment } = input;
+    const { id, appId, handle, name, environment, tags } = input;
     requireAccess(id ? rights.canUpdate(id) : rights.create);
     const current = id ? await db.get(organizationId, id) : undefined;
     if (id) requireAccess(current && current.appId === appId);
@@ -267,6 +268,7 @@ async function saveConnection(ctx: AppContext, input: Extract<AppRequest, { acti
         driverId: app.manifest.driver.id,
         name,
         environment: environment === undefined ? (current?.environment ?? null) : environment,
+        tags: tags === undefined ? (current?.tags ?? null) : tags,
         organizationId,
         handle: handle ?? null,
         grantId,

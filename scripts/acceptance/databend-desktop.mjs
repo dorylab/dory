@@ -100,27 +100,61 @@ try {
     );
     const bytes = JSON.stringify({ schemaVersion: 2, revision: 1, apps: [entry] });
     await app.evaluate(
-        ({ protocol }, { bytes, signature, catalogUrl, url, file }) => {
+        ({ app, protocol }, { bytes, signature, catalogUrl, url, file, exercisePicker }) => {
+            let attempt = 0;
             protocol.handle('https', request => {
                 if (request.url === catalogUrl) return new Response(bytes);
                 if (request.url === catalogUrl + '.sig') return new Response(signature);
-                if (request.url === url) return new Response(process.getBuiltinModule('node:fs').readFileSync(file));
+                if (request.url === url) {
+                    const serve = () => new Response(process.getBuiltinModule('node:fs').readFileSync(file));
+                    if (exercisePicker && ++attempt === 1) return new Response(null, { status: 503 });
+                    if (exercisePicker && attempt === 2) return new Promise(resolve => app.once('test:resume-download', () => resolve(serve())));
+                    return serve();
+                }
                 return new Response(null, { status: 404 });
             });
         },
-        { bytes, signature: sign(null, Buffer.from(bytes), privateKey).toString('base64'), catalogUrl, url: entry.url, file },
+        { bytes, signature: sign(null, Buffer.from(bytes), privateKey).toString('base64'), catalogUrl, url: entry.url, file, exercisePicker: Boolean(fixture) },
     );
-    await page.goto(new URL('apps', root).href, { waitUntil: 'commit' });
-    const card = page.getByTestId('app-' + entry.id);
-    await card.getByRole('button', { name: 'Install', exact: true }).click();
-    await expect(card).toHaveAttribute('data-installed', 'true', { timeout: 60000 });
-    await expect(card.getByRole('img', { name: 'Installed', exact: true })).toHaveCount(0);
-    console.log('Installed the signed-catalog candidate');
-    await page.goto(new URL('connections', root).href, { waitUntil: 'commit' });
-    await page.getByTestId('add-connection').click();
     const form = page.getByTestId('connection-dialog');
-    await form.getByLabel('Type').click();
-    await page.getByRole('option', { name: 'Databend' }).click();
+    const openPicker = async () => {
+        await page.goto(new URL('connections', root).href, { waitUntil: 'commit' });
+        await page.getByTestId('add-connection').click();
+    };
+    if (fixture) {
+        await openPicker();
+        const card = form.getByTestId('app-' + entry.id);
+        const install = card.getByRole('button', { name: 'Install and use', exact: true });
+        const search = form.getByRole('searchbox');
+        await search.fill('Databend Studio');
+        await install.click();
+        await expect(card.getByRole('alert')).toBeVisible();
+        await expect(search).toHaveValue('Databend Studio');
+        await card.getByRole('button', { name: 'Retry', exact: true }).click();
+        await expect(card.getByRole('status')).toBeVisible();
+        await search.clear();
+        await form.getByRole('button', { name: 'SQLite', exact: true }).click();
+        await expect.poll(() => app.evaluate(({ app }) => app.listenerCount('test:resume-download'))).toBe(1);
+        await app.evaluate(({ app }) => app.emit('test:resume-download'));
+        await expect.poll(() => page.evaluate(async () => (await window.doryApps.list()).jobs?.length)).toBe(0);
+        await expect(form.getByTestId('change-database')).toContainText('SQLite');
+        await form.getByTestId('change-database').click();
+        await expect(form.getByRole('button', { name: 'Databend', exact: true })).toBeVisible({ timeout: 10000 });
+        await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await page.evaluate(id => window.doryApps.manage('uninstall', id), entry.id);
+        await openPicker();
+        await install.click();
+        await expect(form.getByTestId('change-database')).toContainText('Databend');
+        console.log('Picker failure, retry, switching during download and automatic configuration passed');
+    } else {
+        await page.goto(new URL('apps', root).href, { waitUntil: 'commit' });
+        const card = page.getByTestId('app-' + entry.id);
+        await card.getByRole('button', { name: 'Install', exact: true }).click();
+        await expect(card).toHaveAttribute('data-installed', 'true', { timeout: 60000 });
+        await expect(card.getByRole('img', { name: 'Installed', exact: true })).toHaveCount(0);
+        await openPicker();
+        await form.getByRole('button', { name: 'Databend', exact: true }).click();
+    }
     async function configureNetwork() {
         if (!transport) return;
         const section = name => form.getByRole('button', { name, exact: true }).click();

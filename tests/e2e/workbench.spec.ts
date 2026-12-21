@@ -29,6 +29,7 @@ test('can create a connection from the connections page', async ({ page, appErro
 
     await page.getByRole('button', { name: /add data source/i }).click();
     const dialog = page.getByTestId('connection-dialog');
+    await dialog.getByRole('button', { name: 'ClickHouse', exact: true }).click();
     await dialog.getByLabel(/Data source name/i).fill('E2E ClickHouse');
     await page.getByLabel(/Host/i).fill('localhost');
     await page.getByLabel(/HTTP Port/i).fill('8123');
@@ -123,7 +124,10 @@ test('keeps query results visible after switching SQL tabs', async ({ page, appE
 
     await page.getByRole('button', { name: /Add tab/i }).click();
     await expect(firstSqlTab).toHaveAttribute('aria-selected', 'false');
-    const inactive = page.locator('[aria-hidden="true"]').filter({ has: page.getByTestId('result-table-content') }).last();
+    const inactive = page
+        .locator('[aria-hidden="true"]')
+        .filter({ has: page.getByTestId('result-table-content') })
+        .last();
     await expect(inactive).toHaveCSS('opacity', '0');
     await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getValue())).toBe('');
     await firstSqlTab.click();

@@ -7,6 +7,7 @@ import { Box, Database, Edit2, EllipsisVertical, FolderOpen, Trash2 } from 'luci
 import { useTranslations } from 'next-intl';
 
 import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
+import { getConnectionEnvironmentOption, getConnectionTagColorOption } from '@/app/(app)/[organization]/connections/constants';
 import { DatabaseTypeIcon } from '@/app/(app)/[organization]/connections/components/database-type-icon';
 import { connectionOpenAtom } from '@/app/(app)/[organization]/connections/states';
 import { DataSourceCard } from '@/components/data-source/data-source-card';
@@ -22,6 +23,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/registry/new-york-v4/ui/alert-dialog';
+import { Badge } from '@/registry/new-york-v4/ui/badge';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
@@ -46,6 +48,8 @@ export function AppConnectionCard({ connection, installed }: { connection: Plugi
         networkMode: 'always',
         onSuccess: () => client.invalidateQueries({ queryKey: appsKey }),
     });
+    const environment = getConnectionEnvironmentOption(connection.environment);
+    const tag = getConnectionTagColorOption(connection.tags);
     const caption = installed?.enabled
         ? connection.available === false
             ? t('mountMissing')
@@ -67,8 +71,25 @@ export function AppConnectionCard({ connection, installed }: { connection: Plugi
                     </TooltipTrigger>
                     <TooltipContent>{driverName}</TooltipContent>
                 </Tooltip>
-                <span className="min-h-9 truncate py-1.5 text-base font-medium" title={connection.name}>
-                    {connection.name}
+                <span className="flex min-h-9 min-w-0 items-center gap-2">
+                    <span className="truncate text-base font-medium" title={connection.name}>
+                        {connection.name}
+                    </span>
+                    {tag && (
+                        <span role="img" aria-label={tc(tag.translationKey)} title={tc(tag.translationKey)} className={`size-2.5 shrink-0 rounded-full ${tag.swatchClassName}`} />
+                    )}
+                    {environment && (
+                        <Badge
+                            variant="outline"
+                            className={
+                                environment.value === 'prod'
+                                    ? 'shrink-0 border-red-500/30 bg-red-500/10 px-1.5 text-[10px] text-red-700 dark:text-red-300'
+                                    : 'shrink-0 px-1.5 text-[10px]'
+                            }
+                        >
+                            {tc(environment.translationKey)}
+                        </Badge>
+                    )}
                 </span>
                 <Box className="mx-auto size-3.5 text-muted-foreground" />
                 <span className="min-h-6 truncate text-sm text-muted-foreground">{connection.appName}</span>
