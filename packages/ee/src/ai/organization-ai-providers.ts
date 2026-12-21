@@ -3,6 +3,7 @@ import type { DBService } from '@dory/database';
 import { getLicenseForServer, isBillingEnabledForServer, isDesktopBillingHandoffAvailableForServer, type DoryLicense } from '@dory/shared/runtime';
 import {
     AI_PROVIDER_OPTIONS,
+    getAiProviderModelOptions,
     getRuntimeAiProviderModel,
     isAiProviderAvailable,
     isAiProviderApiKeyRequired,
@@ -86,6 +87,9 @@ function formatGlobalAiProviderLabel(value: string): string {
 }
 
 function formatGlobalAiModelLabel(value: string): string {
+    if (value.startsWith('openai/')) {
+        return getAiProviderModelOptions('openai').find(option => `openai/${option.value}` === value)?.label ?? value;
+    }
     if (value.toLowerCase().startsWith('gpt-')) {
         return `GPT-${value.slice(4)}`;
     }
