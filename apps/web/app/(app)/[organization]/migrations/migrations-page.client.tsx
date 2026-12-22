@@ -2,13 +2,13 @@
 
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { useQuery } from '@tanstack/react-query';
+import { useQueryStates } from 'nuqs';
 import { toast } from 'sonner';
 import { ArrowRightLeft, Loader2 } from 'lucide-react';
-
-import { executeActionClient } from '@/lib/actions/client';
-import type { ConnectionListItem } from '@dory/shared/types/connections';
 import { cn } from '@dory/web-utils';
+
+import { migrationDialect } from '@/lib/migration/dialect';
+import { executeActionClient } from '@/lib/actions/client';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Label } from '@/registry/new-york-v4/ui/label';
@@ -19,6 +19,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/registry/new-york-v4/ui/table';
 import { useDatabases } from '@/hooks/use-databases';
 import { useTables } from '@/hooks/use-tables';
+
+import { useOrganizationId } from '../components/organization-context';
+import { useConnections } from '../connections/hooks/use-connections';
+import { toolSourceParams } from '../connections/tool-source';
 
 type MigrationScope = 'instance' | 'database' | 'table';
 type ScopeRow = { sourceDatabase: string; targetDatabase: string; table: string; status: 'success' | 'failed'; rowsMigrated: number; error: string | null };
@@ -35,14 +39,16 @@ type MigrationResult = {
     error: string | null;
 };
 
-type ConnectionOption = { id: string; name: string };
-const EMPTY_CONNECTIONS: ConnectionOption[] = [];
+export function MigrationPage() {
+    const [{ sourceConnectionId }] = useQueryStates(toolSourceParams);
+    return <MigrationForm key={sourceConnectionId} sourceId={sourceConnectionId} />;
+}
 
-export function MigrationPage({ organization }: { organization: string }) {
+function MigrationForm({ sourceId }: { sourceId: string | null }) {
     const t = useTranslations('DatabaseMigration');
-
-    const [sourceConnectionId, setSourceConnectionId] = useState('');
-    const [targetConnectionId, setTargetConnectionId] = useState('');
+    const connectionsT = useTranslations('Connections');
+    const [selectedSource, setSelectedSource] = useState<string | null>(null);
+    const [selectedTarget, setSelectedTarget] = useState('');
     const [scope, setScope] = useState<MigrationScope>('database');
     const [sourceDatabase, setSourceDatabase] = useState('');
     const [targetDatabase, setTargetDatabase] = useState('');
@@ -55,24 +61,19 @@ export function MigrationPage({ organization }: { organization: string }) {
     const [running, setRunning] = useState(false);
     const [result, setResult] = useState<MigrationResult | null>(null);
 
-    const connectionsQuery = useQuery({
-        queryKey: ['migration', 'connections', organization],
-        queryFn: async () => {
-            const response = await executeActionClient<{ connections: ConnectionListItem[] }>('connection.list', {}, { organizationId: organization });
-            return (response.connections ?? []).map(item => ({
-                id: item.connection.id,
-                name: item.connection.name,
-            })) as ConnectionOption[];
-        },
-    });
-
-    const connections = connectionsQuery.data ?? EMPTY_CONNECTIONS;
+    const organizationId = useOrganizationId();
+    const connectionsQuery = useConnections(organizationId);
+    const sourceOptions = useMemo(
+        () => (connectionsQuery.data ?? []).map(({ connection }) => ({ ...connection, dialect: migrationDialect(connection.type) })).filter(item => item.dialect),
+        [connectionsQuery.data],
+    );
+    const source = sourceOptions.find(item => item.id === (selectedSource ?? sourceId));
+    const sourceConnectionId = source?.id ?? '';
+    const targetOptions = sourceOptions.filter(item => !source || (item.id !== source.id && item.dialect === source.dialect));
+    const targetConnectionId = targetOptions.find(item => item.id === selectedTarget)?.id ?? '';
     const sourceDatabases = useDatabases(sourceConnectionId || undefined);
     const targetDatabases = useDatabases(targetConnectionId || undefined);
     const tables = useTables(sourceDatabase, sourceConnectionId || undefined);
-
-    const sourceOptions = useMemo(() => connections, [connections]);
-    const targetOptions = useMemo(() => connections.filter(c => c.id !== sourceConnectionId), [connections, sourceConnectionId]);
 
     const sourceReady = Boolean(sourceConnectionId);
     const targetReady = Boolean(targetConnectionId);
@@ -86,7 +87,6 @@ export function MigrationPage({ organization }: { organization: string }) {
 
     const validate = (): string | null => {
         if (!sourceConnectionId || !targetConnectionId) return t('SelectConnection');
-        if (sourceConnectionId === targetConnectionId) return t('SameConnectionError');
         if (scope !== 'instance' && !sourceDatabase) return t('SourceDatabase');
         if (scope === 'table' && selectedTables.length === 0) return t('Tables');
         if (!targetDatabase && scope !== 'instance') return t('TargetDatabase');
@@ -113,7 +113,7 @@ export function MigrationPage({ organization }: { organization: string }) {
                 dropExisting,
                 batchSize,
             };
-            const output = await executeActionClient<MigrationResult>('migration.execute', input);
+            const output = await executeActionClient<MigrationResult>('migration.execute', input, { organizationId });
             setResult(output);
             if (output.success) toast.success(t('Success'));
             else if (output.tablesSucceeded > 0) toast.warning(t('PartialFailure'));
@@ -137,10 +137,13 @@ export function MigrationPage({ organization }: { organization: string }) {
                     <p className="mt-1 text-sm text-muted-foreground">{t('Description')}</p>
                 </div>
 
-                {(connectionsQuery.isSuccess && connections.length < 2) && (
+                {(sourceId || selectedSource) && !source && !connectionsQuery.isPending && (
+                    <p role="alert" className="mb-4 text-sm text-destructive">{connectionsT('SourceUnavailable')}</p>
+                )}
+                {connectionsQuery.isSuccess && (sourceOptions.length < 2 || !targetOptions.length) && (
                     <Alert className="mb-6">
                         <AlertTitle>{t('Title')}</AlertTitle>
-                        <AlertDescription>{t('NeedConnections')}</AlertDescription>
+                        <AlertDescription>{source ? connectionsT('NoMigrationTarget') : t('NeedConnections')}</AlertDescription>
                     </Alert>
                 )}
 
@@ -148,8 +151,22 @@ export function MigrationPage({ organization }: { organization: string }) {
                     <section className="grid grid-cols-1 gap-4 rounded-xl border bg-card p-5 md:grid-cols-2">
                         <div className="space-y-2">
                             <Label>{t('SourceConnection')}</Label>
-                            <Select value={sourceConnectionId} onValueChange={value => { setSourceConnectionId(value); setSourceDatabase(''); setSelectedTables([]); setResult(null); }}>
-                                <SelectTrigger className="w-full"><SelectValue placeholder={t('SelectConnection')} /></SelectTrigger>
+                            <Select
+                                value={sourceConnectionId}
+                                onValueChange={value => {
+                                    setSelectedSource(value);
+                                    setSourceDatabase('');
+                                    setSelectedDatabases([]);
+                                    setSelectedTables([]);
+                                    const next = sourceOptions.find(item => item.id === value);
+                                    if (!sourceOptions.some(item => item.id === selectedTarget && item.id !== value && item.dialect === next?.dialect)) {
+                                        setSelectedTarget('');
+                                        setTargetDatabase('');
+                                    }
+                                    setResult(null);
+                                }}
+                            >
+                                <SelectTrigger data-testid="migration-source" className="w-full"><SelectValue placeholder={t('SelectConnection')} /></SelectTrigger>
                                 <SelectContent>
                                     {sourceOptions.map(item => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
                                 </SelectContent>
@@ -157,8 +174,8 @@ export function MigrationPage({ organization }: { organization: string }) {
                         </div>
                         <div className="space-y-2">
                             <Label>{t('TargetConnection')}</Label>
-                            <Select value={targetConnectionId} onValueChange={value => { setTargetConnectionId(value); setTargetDatabase(''); setResult(null); }}>
-                                <SelectTrigger className="w-full"><SelectValue placeholder={t('SelectConnection')} /></SelectTrigger>
+                            <Select disabled={!targetOptions.length} value={targetConnectionId} onValueChange={value => { setSelectedTarget(value); setTargetDatabase(''); setResult(null); }}>
+                                <SelectTrigger data-testid="migration-target" className="w-full"><SelectValue placeholder={t('SelectConnection')} /></SelectTrigger>
                                 <SelectContent>
                                     {targetOptions.map(item => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
                                 </SelectContent>
@@ -272,7 +289,7 @@ export function MigrationPage({ organization }: { organization: string }) {
                     </section>
 
                     <div className="flex justify-end">
-                        <Button onClick={run} disabled={running || connections.length < 2}>
+                        <Button onClick={run} disabled={running || !sourceReady || !targetReady}>
                             {running && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                             {running ? t('Running') : t('Start')}
                         </Button>

@@ -186,6 +186,74 @@ async function actionResponse(route: Route, data: unknown) {
     });
 }
 
+test('Data Tools and both connection menus open the correct form and scope the source', async ({ page, appErrors }) => {
+    const connections = [
+        connection('conn_prod', 'Production', 'app_prod', 'prod'),
+        connection('conn_staging', 'Staging', 'app_staging', 'staging'),
+        connection('conn_sqlite', 'SQLite QA', 'app_qa', 'qa', 'sqlite'),
+        connection('conn_doris', 'Warehouse', 'warehouse', 'qa', 'doris'),
+    ];
+    await page.route('**/api/actions/execute', route => {
+        const { actionId } = route.request().postDataJSON();
+        if (actionId === 'connection.list') return actionResponse(route, { connections });
+        if (actionId === 'schema.listDatabases') return actionResponse(route, { databases: [] });
+        return route.continue();
+    });
+    await page.goto('/');
+    await openDataSources(page);
+    const url = page.url();
+    const card = page.locator('[data-connection-id="conn_prod"]');
+    await page.getByRole('button', { name: 'Data Tools', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'Comparisons', exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Migration', exact: true }).click();
+    await expect(page.getByTestId('migration-source')).toBeVisible();
+    await expect(page.getByTestId('migration-source')).not.toContainText('Production');
+    await page.goto(url);
+    await page.locator('[data-connection-id="conn_doris"]').click({ button: 'right' });
+    const compare = page.getByRole('menuitem', { name: 'Compare with…' });
+    await expect(compare).toBeDisabled();
+    await compare.hover();
+    await expect(page.getByRole('tooltip')).toContainText('does not support schema comparison');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await card.click({ button: 'right' });
+    await expect(compare).toBeEnabled();
+    const items = await page.getByRole('menuitem').allTextContents();
+    await compare.click();
+    await expect(page.getByTestId('source-connection')).toContainText('Production');
+    await expect(page.locator('#source-database')).toHaveValue('app_prod');
+    await page.goto(url);
+    await card.getByRole('button', { name: 'More actions' }).click();
+    await expect(page.getByRole('menuitem')).toHaveText(items);
+    await page.getByRole('menuitem', { name: 'Migrate to…' }).click();
+    await expect(page.getByTestId('migration-source')).toHaveText('Production');
+    await page.getByTestId('migration-target').click();
+    await expect(page.getByRole('option')).toHaveText(['Staging']);
+    await page.keyboard.press('Escape');
+    await page.getByTestId('migration-source').click();
+    await page.getByRole('option', { name: 'SQLite QA' }).click();
+    await expect(page.getByTestId('migration-target')).toBeDisabled();
+    await expect(page.getByText('Add another connection with the same database dialect to migrate.')).toBeVisible();
+    await page.goto(url.replace(/connections$/, 'migrations?sourceConnectionId=removed'));
+    await expect(page.getByText('The source is unavailable. Choose another connection.')).toBeVisible();
+
+    const access = await (await page.request.get('/api/organization/access')).json();
+    access.data.access.permissions.comparison.write = false;
+    access.data.access.permissions.sql.write = false;
+    await page.route('**/api/organization/access*', route => route.fulfill({ json: access }));
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.goto(url);
+    await page.getByRole('button', { name: 'Data Tools', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'Comparisons', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Migration', exact: true })).toHaveCount(0);
+    await card.getByRole('button', { name: 'More actions' }).press('Enter');
+    await expect(page.getByRole('menuitem', { name: 'Open SQL Console' })).toBeVisible();
+    await expect(compare).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: 'Migrate to…' })).toHaveCount(0);
+    await expectAppHealthy(appErrors);
+});
+
 test('saved Comparisons support create, AI recovery, immutable Run history, Diff views, editing, and themes', async ({ page, appErrors }) => {
     const connections = [
         connection('conn_prod', 'Production', 'app_prod', 'prod'),
@@ -313,7 +381,7 @@ test('saved Comparisons support create, AI recovery, immutable Run history, Diff
     expect(removedRoute.status()).toBe(404);
 
     await page.goto(`/${organization}/comparisons`);
-    await expect(page.getByRole('heading', { name: 'Database Comparisons' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Database Comparison', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: /Production vs Staging/ })).toBeVisible();
     await page.getByText('Production', { exact: true }).hover();
     await expect(page.getByText('localhost:5432', { exact: true })).toBeVisible();

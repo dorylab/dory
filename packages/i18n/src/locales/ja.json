@@ -1017,7 +1017,15 @@
                 "Gray": "Gray"
             }
         },
-        "Metadata": "メタデータ"
+        "Metadata": "メタデータ",
+        "OpenConsole": "SQL コンソールを開く",
+        "CompareWith": "比較する…",
+        "MigrateTo": "移行先を選択…",
+        "EditConnection": "接続を編集",
+        "CompareUnsupported": "このデータソースはスキーマ比較に対応していません。",
+        "MigrationUnsupported": "このデータソースは移行に対応していません。",
+        "SourceUnavailable": "移行元または比較元が利用できません。別の接続を選択してください。",
+        "NoMigrationTarget": "同じデータベース方言の接続を移行先として追加してください。"
     },
     "SQLConsoleSidebar": {
         "Sampling": "サンプリング中…",
@@ -5284,15 +5292,15 @@
         "DataSources": "データソース",
         "Knowledge": "ナレッジ",
         "Artifacts": "成果物",
-        "More": "その他…",
+        "More": "その他",
         "NoDataSourceSelected": "データソース未選択",
         "WorkspaceTitle": "ワークスペース",
         "WorkspaceDataSourcesCount": "{count} 件のデータソース",
         "WorkspaceDataSourcesCountPlural": "{count} 件のデータソース",
         "AgentRuns": "エージェント実行",
         "SchemaCompare": "比較",
-        "DatabaseManagement": "データベース管理",
-        "DatabaseMigration": "データベース移行",
+        "DataTools": "データツール",
+        "Migration": "移行",
         "SQLConsole": "SQL コンソール",
         "Explorer": "エクスプローラー",
         "Import": "データインポート",
@@ -6292,7 +6300,7 @@
         }
     },
     "DatabaseMigration": {
-        "Eyebrow": "データベースツール",
+        "Eyebrow": "データツール",
         "Title": "データベース移行",
         "Description": "2つのデータソース間でスキーマとデータをコピーします。インスタンス、データベース、テーブルの範囲を選択できます。",
         "SourceConnection": "ソース接続",
@@ -6347,7 +6355,7 @@
         "Loading": "比較を読み込み中…",
         "List": {
             "Eyebrow": "データベースの進化",
-            "Title": "データベース Comparisons",
+            "Title": "データベース比較",
             "Description": "継続的に確認したいデータベース間のスキーマ変更を管理します。",
             "New": "新しい Comparison",
             "LastChecked": "最終チェック {date}",

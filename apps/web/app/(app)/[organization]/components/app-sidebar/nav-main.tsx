@@ -3,7 +3,7 @@
 import { useEffect, useState, type ComponentType } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { ChevronRight, MoreHorizontal } from 'lucide-react';
+import { ChevronRight, Ellipsis } from 'lucide-react';
 import { cn } from '@dory/web-utils';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/registry/new-york-v4/ui/collapsible';
 import {
@@ -45,7 +45,7 @@ function getIsActive(item: NavItem, pathname: string, disabled: boolean, hasActi
 
 function CollapsibleNavGroup({
     title,
-    icon: Icon = MoreHorizontal,
+    icon: Icon = Ellipsis,
     items,
     disabled,
     hasActiveConnection,
@@ -77,7 +77,7 @@ function CollapsibleNavGroup({
                     </SidebarMenuButton>
                 </CollapsibleTrigger>
                 <CollapsibleContent>
-                    <SidebarMenuSub>
+                    <SidebarMenuSub className="mr-0 pr-0">
                         {items.map(item => {
                             const IconComp = item.icon;
                             const itemDisabled = getIsDisabled(item, disabled, hasActiveConnection);

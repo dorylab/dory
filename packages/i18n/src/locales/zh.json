@@ -1021,7 +1021,15 @@
                 "Gray": "灰色"
             }
         },
-        "Metadata": "元数据"
+        "Metadata": "元数据",
+        "OpenConsole": "打开 SQL 控制台",
+        "CompareWith": "对比…",
+        "MigrateTo": "迁移到…",
+        "EditConnection": "编辑连接",
+        "CompareUnsupported": "此数据源不支持结构对比。",
+        "MigrationUnsupported": "此数据源不支持迁移。",
+        "SourceUnavailable": "源连接不可用，请重新选择。",
+        "NoMigrationTarget": "请添加另一个使用相同数据库方言的连接作为迁移目标。"
     },
     "SQLConsoleSidebar": {
         "Sampling": "正在采样…",
@@ -5290,15 +5298,15 @@
         "DataSources": "数据源",
         "Knowledge": "知识库",
         "Artifacts": "产物",
-        "More": "更多…",
+        "More": "更多",
         "NoDataSourceSelected": "未选择数据源",
         "WorkspaceTitle": "工作区",
         "WorkspaceDataSourcesCount": "{count} 个数据源",
         "WorkspaceDataSourcesCountPlural": "{count} 个数据源",
-        "AgentRuns": "Agent 运行",
-        "SchemaCompare": "对比",
-        "DatabaseManagement": "数据库管理",
-        "DatabaseMigration": "数据库迁移",
+        "AgentRuns": "Agent 运行记录",
+        "SchemaCompare": "数据对比",
+        "DataTools": "数据工具",
+        "Migration": "数据迁移",
         "SQLConsole": "SQL 控制台",
         "Explorer": "资源浏览",
         "Import": "数据导入",
@@ -6298,7 +6306,7 @@
         }
     },
     "DatabaseMigration": {
-        "Eyebrow": "数据库工具",
+        "Eyebrow": "数据工具",
         "Title": "数据库迁移",
         "Description": "在两个数据源之间复制表结构和数据。支持实例级、数据库级、表级三种范围。",
         "SourceConnection": "源连接",
@@ -6353,7 +6361,7 @@
         "Loading": "正在加载对比…",
         "List": {
             "Eyebrow": "数据库演进",
-            "Title": "数据库 Comparisons",
+            "Title": "数据库对比",
             "Description": "管理你长期关注的数据库关系，并持续理解 Schema 变化。",
             "New": "新建 Comparison",
             "LastChecked": "上次检查：{date}",

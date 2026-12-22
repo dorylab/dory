@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
 import { ArrowRight, Save } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { useQueryStates } from 'nuqs';
 import { toast } from 'sonner';
-
 import {
     DEFAULT_SCHEMA_COMPARISON_OBJECT_TYPES,
     getSchemaComparisonCapabilities,
@@ -28,6 +28,8 @@ import { Input } from '@/registry/new-york-v4/ui/input';
 import { Label } from '@/registry/new-york-v4/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
+
+import { toolSourceParams } from '../../connections/tool-source';
 
 type EndpointDraft = {
     connectionId: string;
@@ -131,14 +133,25 @@ function EndpointEditor({
     );
 }
 
-export function ComparisonForm({ organization, comparison = null }: { organization: string; comparison?: ComparisonClient | null }) {
+type ComparisonFormProps = { organization: string; comparison?: ComparisonClient | null };
+
+export function ComparisonForm(props: ComparisonFormProps) {
+    const [{ sourceConnectionId }] = useQueryStates(toolSourceParams);
+    const sourceId = props.comparison ? null : sourceConnectionId;
+    return <ComparisonEditor key={sourceId} {...props} sourceId={sourceId} />;
+}
+
+function ComparisonEditor({ organization, comparison = null, sourceId }: ComparisonFormProps & { sourceId: string | null }) {
+    const connectionsT = useTranslations('Connections');
     const t = useTranslations('SchemaCompare');
     const router = useRouter();
     const organizationId = useOrganizationId();
     const connectionsQuery = useConnections(organizationId);
     const supportedConnections = useMemo(() => (connectionsQuery.data ?? []).filter(item => supportsSchemaComparison(item.connection.type)), [connectionsQuery.data]);
     const [name, setName] = useState(comparison?.name ?? '');
-    const [source, setSource] = useState<EndpointDraft>(() => initialEndpoint(comparison, 'source'));
+    const [sourceDraft, setSource] = useState<EndpointDraft | null>(() => (comparison ? initialEndpoint(comparison, 'source') : null));
+    const preset = supportedConnections.find(item => item.connection.id === sourceId);
+    const source = sourceDraft ?? defaultEndpoint(preset);
     const [target, setTarget] = useState<EndpointDraft>(() => initialEndpoint(comparison, 'target'));
     const [schemaFilter, setSchemaFilter] = useState((comparison?.schemaFilter ?? []).join(', '));
     const [objectTypes, setObjectTypes] = useState<SchemaComparisonObjectType[]>(comparison?.objectTypes.length ? comparison.objectTypes : DEFAULT_SCHEMA_COMPARISON_OBJECT_TYPES);
@@ -221,6 +234,11 @@ export function ComparisonForm({ organization, comparison = null }: { organizati
                 <Input id="comparison-name" value={name} onChange={event => setName(event.target.value)} placeholder={t('Create.NamePlaceholder')} maxLength={160} autoFocus />
             </div>
 
+            {sourceId && !preset && !sourceDraft?.connectionId && !connectionsQuery.isPending && (
+                <p role="alert" className="text-sm text-destructive">
+                    {connectionsT('SourceUnavailable')}
+                </p>
+            )}
             <section className="grid items-start gap-4 lg:grid-cols-[1fr_auto_1fr]">
                 <EndpointEditor label={t('Source')} testId="source" value={source} connections={supportedConnections} onChange={updateSource} />
                 <div className="hidden h-full items-center justify-center px-2 lg:flex">

@@ -1,22 +1,30 @@
 'use client';
 
+import { useState } from 'react';
+import { useParams, useRouter } from 'next/navigation';
+import { supportsSchemaComparison } from '@dory/schema-compare';
+import { ConnectionCheckStatus, ConnectionListItem } from '@dory/shared/types/connections';
+import { ArrowRightLeft, GitCompareArrows, SquareCode, BrainCircuit, Copy, Edit2, EllipsisVertical, FolderOpen, Server, Trash2, User } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+
+import { migrationDialect } from '@/lib/migration/dialect';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/registry/new-york-v4/ui/context-menu';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { DataSourceCard } from '@/components/data-source/data-source-card';
 import { OverflowTooltip } from '@/components/overflow-tooltip';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
 import { Button } from '@/registry/new-york-v4/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/registry/new-york-v4/ui/tooltip';
-import { ConnectionCheckStatus, ConnectionListItem } from '@dory/shared/types/connections';
-import { BrainCircuit, Copy, Edit2, EllipsisVertical, FolderOpen, Server, Trash2, User } from 'lucide-react';
-import { useState } from 'react';
-import { useTranslations } from 'next-intl';
 import { useHasMounted } from '@/hooks/use-has-mounted';
 import { getConnectionLocationLabel } from '@/lib/connection/display';
+import { AddDataSourceToKnowledgeModelDialog } from '@/components/knowledge/add-data-source-dialog';
+
+import { useOrganizationPermissions } from '../../components/organization-context';
+import { serializeToolSource } from '../tool-source';
 import { DatabaseTypeIcon, getDatabaseTypeMeta } from './database-type-icon';
 import { FileTypeIcon, getFileTypeLabel } from './file-type-icon';
 import { getConnectionEnvironmentOption } from '../constants';
-import { AddDataSourceToKnowledgeModelDialog } from '@/components/knowledge/add-data-source-dialog';
 
 type Props = {
     connectionItem: ConnectionListItem;
@@ -58,6 +66,9 @@ function getLocalFilesMeta(connection: ConnectionListItem['connection']) {
 
 export default function ConnectionCard({ connectionItem, id, connectLoading, errorMessage, onEdit, onConnect, onDuplicateRequest, onDeleteRequest }: Props) {
     const t = useTranslations('Connections');
+    const router = useRouter();
+    const { organization } = useParams<{ organization: string }>();
+    const permissions = useOrganizationPermissions();
     const knowledgeT = useTranslations('Knowledge');
     const hasMounted = useHasMounted();
     const [knowledgeDialogOpen, setKnowledgeDialogOpen] = useState(false);
@@ -109,147 +120,196 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
             statusIndicatorContent
         );
 
+    const openTool = (path: 'comparisons/new' | 'migrations') => {
+        router.push(serializeToolSource(`/${encodeURIComponent(organization)}/${path}`, { sourceConnectionId: id }));
+    };
+
+    function renderActions(Item: typeof DropdownMenuItem | typeof ContextMenuItem, Separator: typeof DropdownMenuSeparator | typeof ContextMenuSeparator) {
+        const tool = (label: string, icon: React.ReactNode, supported: boolean, reason: string, select: () => void) => {
+            if (supported)
+                return (
+                    <Item onSelect={select}>
+                        {icon}
+                        {label}
+                    </Item>
+                );
+            // Keep unavailable items focusable so keyboard users can read the reason.
+            return (
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <Item aria-disabled="true" className="cursor-not-allowed opacity-50" onSelect={event => event.preventDefault()}>
+                            {icon}
+                            {label}
+                        </Item>
+                    </TooltipTrigger>
+                    <TooltipContent side="right">{reason}</TooltipContent>
+                </Tooltip>
+            );
+        };
+        const compare = permissions?.comparison.read && permissions.comparison.write;
+        const migrate = permissions?.sql.write;
+        return (
+            <>
+                {permissions?.sql.read && (
+                    <Item disabled={connectLoading} onSelect={() => onConnect(connectionItem, true)}>
+                        <SquareCode />
+                        {t('OpenConsole')}
+                    </Item>
+                )}
+                {(compare || migrate) && (
+                    <>
+                        {permissions?.sql.read && <Separator />}
+                        {compare &&
+                            tool(t('CompareWith'), <GitCompareArrows />, supportsSchemaComparison(connection.type), t('CompareUnsupported'), () => openTool('comparisons/new'))}
+                        {migrate && tool(t('MigrateTo'), <ArrowRightLeft />, Boolean(migrationDialect(connection.type)), t('MigrationUnsupported'), () => openTool('migrations'))}
+                        <Separator />
+                    </>
+                )}
+                <Item onSelect={() => setKnowledgeDialogOpen(true)}>
+                    <BrainCircuit />
+                    {knowledgeT('AddToKnowledgeModel')}
+                </Item>
+                <Item onSelect={() => onEdit(connectionItem)}>
+                    <Edit2 />
+                    {t('EditConnection')}
+                </Item>
+                {!isLocalFiles && (
+                    <Item onSelect={() => onDuplicateRequest?.(connectionItem)}>
+                        <Copy />
+                        {t('Duplicate')}
+                    </Item>
+                )}
+                <Separator />
+                <Item variant="destructive" onSelect={() => onDeleteRequest?.(connectionItem)}>
+                    <Trash2 />
+                    {t('Delete')}
+                </Item>
+            </>
+        );
+    }
+
     return (
-        <DataSourceCard
-            data-testid="connection-card"
-            data-connection-id={id}
-            className="cursor-pointer"
-            onClick={() => {
-                if (!connectLoading) {
-                    onConnect(connectionItem, true);
-                }
-            }}
-        >
-            <div className="mb-1.5 grid grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
-                <div className="flex h-9 w-9 items-center justify-center">
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            {isLocalFiles ? (
-                                <div className="text-muted-foreground flex h-9 w-9 items-center justify-center">
-                                    <FileTypeIcon sourceType={localFilesMeta?.sourceType} />
+        <ContextMenu>
+            <ContextMenuTrigger asChild>
+                <DataSourceCard
+                    data-testid="connection-card"
+                    data-connection-id={id}
+                    className="cursor-pointer"
+                    onClick={() => {
+                        if (!connectLoading) {
+                            onConnect(connectionItem, true);
+                        }
+                    }}
+                >
+                    <div className="mb-1.5 grid grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
+                        <div className="flex h-9 w-9 items-center justify-center">
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    {isLocalFiles ? (
+                                        <div className="text-muted-foreground flex h-9 w-9 items-center justify-center">
+                                            <FileTypeIcon sourceType={localFilesMeta?.sourceType} />
+                                        </div>
+                                    ) : (
+                                        <div className="flex h-9 w-9 items-center justify-center">
+                                            <DatabaseTypeIcon type={connection.type} />
+                                        </div>
+                                    )}
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                    <p>{connectionTypeLabel}</p>
+                                </TooltipContent>
+                            </Tooltip>
+                        </div>
+                        <div className="flex min-h-6 min-w-0 items-center gap-2">
+                            <OverflowTooltip text={connectionItem?.connection?.name} className="block min-w-0 max-w-full truncate text-base font-medium" />
+                            {isProdEnvironment ? (
+                                <Badge variant="outline" className="shrink-0 border-red-500/30 bg-red-500/10 px-1.5 text-[10px] font-medium text-red-700 dark:text-red-300">
+                                    {t(environmentOption.translationKey)}
+                                </Badge>
+                            ) : null}
+                        </div>
+                        <div className="flex h-9 w-9 items-center justify-center">
+                            {connectLoading ? (
+                                <div className="flex h-9 w-9 items-center justify-center text-xs text-muted-foreground">
+                                    <DelayedLoader variant="inline" className="h-3.5 w-3.5" />
                                 </div>
                             ) : (
-                                <div className="flex h-9 w-9 items-center justify-center">
-                                    <DatabaseTypeIcon type={connection.type} />
-                                </div>
+                                statusIndicator
                             )}
-                        </TooltipTrigger>
-                        <TooltipContent>
-                            <p>{connectionTypeLabel}</p>
-                        </TooltipContent>
-                    </Tooltip>
-                </div>
-                <div className="flex min-h-6 min-w-0 items-center gap-2">
-                    <OverflowTooltip text={connectionItem?.connection?.name} className="block min-w-0 max-w-full truncate text-base font-medium" />
-                    {isProdEnvironment ? (
-                        <Badge variant="outline" className="shrink-0 border-red-500/30 bg-red-500/10 px-1.5 text-[10px] font-medium text-red-700 dark:text-red-300">
-                            {t(environmentOption.translationKey)}
-                        </Badge>
-                    ) : null}
-                </div>
-                <div className="flex h-9 w-9 items-center justify-center">
-                    {connectLoading ? (
-                        <div className="flex h-9 w-9 items-center justify-center text-xs text-muted-foreground">
-                            <DelayedLoader variant="inline" className="h-3.5 w-3.5" />
+                        </div>
+                    </div>
+
+                    {isLocalFiles ? (
+                        <div className="mb-1 grid min-h-6 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
+                            <FolderOpen className="mx-auto h-3.5 w-3.5 text-muted-foreground" />
+                            <span className="text-muted-foreground text-sm">{t('Empty.openFiles')}</span>
                         </div>
                     ) : (
-                        statusIndicator
-                    )}
-                </div>
-            </div>
-
-            {isLocalFiles ? (
-                <div className="mb-1 grid min-h-6 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
-                    <FolderOpen className="mx-auto h-3.5 w-3.5 text-muted-foreground" />
-                    <span className="text-muted-foreground text-sm">{t('Empty.openFiles')}</span>
-                </div>
-            ) : (
-                <div className="mb-1 grid min-h-6 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
-                    {identityUsername ? (
-                        <>
-                            <User className="mx-auto h-3.5 w-3.5 text-muted-foreground" />
-                            <OverflowTooltip text={identityUsername} className="block min-w-0 max-w-full truncate text-sm text-muted-foreground" />
-                        </>
-                    ) : null}
-                </div>
-            )}
-
-            <div className="grid min-h-6 grid-cols-[2.25rem_minmax(0,1fr)] items-center gap-x-1">
-                <Server className="mx-auto h-3.5 w-3.5 text-muted-foreground" />
-                <OverflowTooltip text={locationLabel} className="block min-w-0 max-w-full truncate text-sm text-muted-foreground" />
-            </div>
-
-            <div className="-mb-0.5 mt-2 grid min-h-9 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
-                <div className="flex h-9 w-9 items-center justify-center">
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-xs"
-                                className="h-9 w-9 cursor-pointer text-muted-foreground hover:bg-muted-foreground/10 hover:text-foreground"
-                                onClick={e => {
-                                    e.stopPropagation();
-                                    onEdit(connectionItem);
-                                }}
-                                aria-label={t('Edit')}
-                            >
-                                <Edit2 className="h-5 w-5" />
-                            </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                            <p>{t('Edit')}</p>
-                        </TooltipContent>
-                    </Tooltip>
-                </div>
-                <span aria-hidden="true" />
-                <div className="flex h-9 w-9 items-center justify-center">
-                    <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-xs"
-                                className="h-9 w-9 cursor-pointer text-muted-foreground hover:bg-muted-foreground/10 hover:text-foreground"
-                                onClick={e => {
-                                    e.stopPropagation();
-                                }}
-                                aria-label={t('More actions')}
-                            >
-                                <EllipsisVertical className="h-5 w-5" />
-                            </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" side="bottom" onClick={e => e.stopPropagation()}>
-                            <DropdownMenuItem onSelect={() => setKnowledgeDialogOpen(true)}>
-                                <BrainCircuit className="h-4 w-4" />
-                                {knowledgeT('AddToKnowledgeModel')}
-                            </DropdownMenuItem>
-                            {!isLocalFiles ? (
-                                <DropdownMenuItem
-                                    onClick={e => {
-                                        e.stopPropagation();
-                                        onDuplicateRequest?.(connectionItem);
-                                    }}
-                                >
-                                    <Copy className="h-4 w-4" />
-                                    {t('Duplicate')}
-                                </DropdownMenuItem>
+                        <div className="mb-1 grid min-h-6 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
+                            {identityUsername ? (
+                                <>
+                                    <User className="mx-auto h-3.5 w-3.5 text-muted-foreground" />
+                                    <OverflowTooltip text={identityUsername} className="block min-w-0 max-w-full truncate text-sm text-muted-foreground" />
+                                </>
                             ) : null}
-                            <DropdownMenuItem
-                                variant="destructive"
-                                onClick={e => {
-                                    e.stopPropagation();
-                                    onDeleteRequest?.(connectionItem);
-                                }}
-                            >
-                                <Trash2 className="h-4 w-4" />
-                                {t('Delete')}
-                            </DropdownMenuItem>
-                        </DropdownMenuContent>
-                    </DropdownMenu>
-                    <AddDataSourceToKnowledgeModelDialog open={knowledgeDialogOpen} onOpenChange={setKnowledgeDialogOpen} connectionId={id} />
-                </div>
-            </div>
-        </DataSourceCard>
+                        </div>
+                    )}
+
+                    <div className="grid min-h-6 grid-cols-[2.25rem_minmax(0,1fr)] items-center gap-x-1">
+                        <Server className="mx-auto h-3.5 w-3.5 text-muted-foreground" />
+                        <OverflowTooltip text={locationLabel} className="block min-w-0 max-w-full truncate text-sm text-muted-foreground" />
+                    </div>
+
+                    <div className="-mb-0.5 mt-2 grid min-h-9 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
+                        <div className="flex h-9 w-9 items-center justify-center">
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-xs"
+                                        className="h-9 w-9 cursor-pointer text-muted-foreground hover:bg-muted-foreground/10 hover:text-foreground"
+                                        onClick={e => {
+                                            e.stopPropagation();
+                                            onEdit(connectionItem);
+                                        }}
+                                        aria-label={t('Edit')}
+                                    >
+                                        <Edit2 className="h-5 w-5" />
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                    <p>{t('Edit')}</p>
+                                </TooltipContent>
+                            </Tooltip>
+                        </div>
+                        <span aria-hidden="true" />
+                        <div className="flex h-9 w-9 items-center justify-center">
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-xs"
+                                        className="h-9 w-9 cursor-pointer text-muted-foreground hover:bg-muted-foreground/10 hover:text-foreground"
+                                        onClick={e => {
+                                            e.stopPropagation();
+                                        }}
+                                        aria-label={t('More actions')}
+                                    >
+                                        <EllipsisVertical className="h-5 w-5" />
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" side="bottom" onClick={e => e.stopPropagation()}>
+                                    {renderActions(DropdownMenuItem, DropdownMenuSeparator)}
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                            <AddDataSourceToKnowledgeModelDialog open={knowledgeDialogOpen} onOpenChange={setKnowledgeDialogOpen} connectionId={id} />
+                        </div>
+                    </div>
+                </DataSourceCard>
+            </ContextMenuTrigger>
+            <ContextMenuContent>{renderActions(ContextMenuItem, ContextMenuSeparator)}</ContextMenuContent>
+        </ContextMenu>
     );
 }

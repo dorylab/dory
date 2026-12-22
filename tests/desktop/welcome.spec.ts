@@ -131,6 +131,29 @@ test('welcome stays light on a dark system and respects reduced motion in a comp
     await expect(startButton).toHaveCSS('background-color', background);
 });
 
+test('local workspace opens Data Tools with the selected connection', async ({ page, cloud }) => {
+    cloud.unavailable = true;
+    await page.goto('/');
+    await start(page);
+    const home = page.url();
+    const source = createWorkbenchConnection();
+    await mockWorkbenchApis(page, { initialConnections: [source], mockSqlConsole: true });
+    await page.reload();
+    await page.getByRole('button', { name: 'Data Tools', exact: true }).click();
+    const label = page.getByRole('link', { name: 'Comparisons', exact: true }).locator('span');
+    await expect(label).toBeVisible();
+    expect(await label.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    const card = page.getByTestId('connection-card').filter({ hasText: source.connection.name });
+    await card.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Compare with…' }).click();
+    await expect(page.getByTestId('source-connection')).toContainText(source.connection.name);
+    await page.goto(home);
+    await card.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Migrate to…' }).click();
+    await expect(page.getByTestId('migration-source')).toHaveText(source.connection.name);
+    await expect(page.getByTestId('migration-target')).toBeDisabled();
+});
+
 test('local settings open over the workspace and reload as a standalone page', async ({ page, cloud }, testInfo) => {
     cloud.unavailable = true;
     await page.addInitScript(() => {

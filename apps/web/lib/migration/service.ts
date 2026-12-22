@@ -1,4 +1,5 @@
 import { ensureConnectionPoolForUser } from '@/lib/connection/utils';
+import { migrationDialect, type Dialect } from './dialect';
 import type { MigrationConfig, MigrationResult, MigrationTableResult } from './types';
 
 const SYSTEM_DATABASES = new Set([
@@ -12,20 +13,6 @@ const SYSTEM_DATABASES = new Set([
     'system',
     'main',
 ]);
-
-type Dialect = 'mysql' | 'postgres' | 'sqlite' | 'duckdb' | 'clickhouse' | 'snowflake' | 'sqlserver';
-
-function detectDialect(type: string): Dialect {
-    const value = (type || '').toLowerCase();
-    if (value.includes('mysql') || value.includes('mariadb')) return 'mysql';
-    if (value.includes('postgres') || value.includes('neon') || value.includes('supabase')) return 'postgres';
-    if (value.includes('sqlite')) return 'sqlite';
-    if (value.includes('duckdb')) return 'duckdb';
-    if (value.includes('clickhouse')) return 'clickhouse';
-    if (value.includes('snowflake')) return 'snowflake';
-    if (value.includes('sqlserver') || value.includes('mssql')) return 'sqlserver';
-    return 'mysql';
-}
 
 function quoteIdentifier(name: string, dialect: Dialect): string {
     const value = String(name);
@@ -65,8 +52,8 @@ export async function executeMigration(userId: string, organizationId: string, c
 
     const source = sourcePool.entry.instance;
     const target = targetPool.entry.instance;
-    const sourceDialect = detectDialect((source as { config?: { type?: string } }).config?.type ?? '');
-    const targetDialect = detectDialect((target as { config?: { type?: string } }).config?.type ?? '');
+    const sourceDialect = migrationDialect((source as { config?: { type?: string } }).config?.type ?? '') ?? 'mysql';
+    const targetDialect = migrationDialect((target as { config?: { type?: string } }).config?.type ?? '') ?? 'mysql';
 
     if (sourceDialect !== targetDialect) {
         result.error = `Cross-dialect migration is not supported (${sourceDialect} -> ${targetDialect}).`;

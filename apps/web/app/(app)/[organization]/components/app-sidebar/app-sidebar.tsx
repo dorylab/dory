@@ -29,6 +29,9 @@ import {
     BrainCircuit,
     Compass,
     Database,
+    FileChartColumn,
+    History,
+    Wrench,
     FileChartColumnIncreasing,
     GitCompareArrows,
     ArrowRightLeft,
@@ -161,7 +164,7 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
     const organizationItems = [
         { title: t('DataSources'), url: dataSourcesUrl, icon: Database, requiresConnection: false },
         { title: t('Chatbot'), url: `/${organization}/work`, icon: Bot, requiresConnection: false },
-        { title: t('Reports'), url: `/${organization}/reports`, icon: FileChartColumnIncreasing, requiresConnection: false },
+        { title: t('Reports'), url: `/${organization}/reports`, icon: FileChartColumn, requiresConnection: false },
         { title: t('Knowledge'), url: `/${organization}/knowledge`, matchPrefix: `/${organization}/knowledge`, icon: BrainCircuit, requiresConnection: false },
     ];
     const apps = useApps();
@@ -232,13 +235,7 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
           ]
         : organizationItems;
     const moreItems = [
-        { title: t('AgentRuns'), url: `/${organization}/agent-runs`, icon: Bot, requiresConnection: false },
-        {
-            title: t('SchemaCompare'),
-            url: `/${organization}/comparisons`,
-            icon: GitCompareArrows,
-            requiresConnection: false,
-        },
+        { title: t('AgentRuns'), url: `/${organization}/agent-runs`, icon: History, requiresConnection: false },
         {
             title: t('Artifacts'),
             url: `/${organization}/artifacts`,
@@ -247,17 +244,23 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
         },
     ];
     const visibleMoreItems = connectionId ? [] : moreItems.filter(visible);
-    const databaseGroups = connectionId
+    const toolGroups = connectionId
         ? []
         : [
               {
-                  title: t('DatabaseManagement'),
-                  icon: Database,
+                  title: t('DataTools'),
+                  icon: Wrench,
                   items: [
                       {
-                          title: t('DatabaseMigration'),
+                          title: t('Migration'),
                           url: `/${organization}/migrations`,
                           icon: ArrowRightLeft,
+                          requiresConnection: false,
+                      },
+                      {
+                          title: t('SchemaCompare'),
+                          url: `/${organization}/comparisons`,
+                          icon: GitCompareArrows,
                           requiresConnection: false,
                       },
                   ].filter(visible),
@@ -334,7 +337,7 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
                 ) : (
                     <NavMain
                         items={nativeItems.filter(visible)}
-                        groups={databaseGroups}
+                        groups={toolGroups}
                         moreItems={visibleMoreItems}
                         moreTitle={t('More')}
                         disabled={!connectionId}

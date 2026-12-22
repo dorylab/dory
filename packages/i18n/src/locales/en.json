@@ -1017,7 +1017,15 @@
                 "Gray": "Gray"
             }
         },
-        "Metadata": "Metadata"
+        "Metadata": "Metadata",
+        "OpenConsole": "Open SQL Console",
+        "CompareWith": "Compare with…",
+        "MigrateTo": "Migrate to…",
+        "EditConnection": "Edit Connection",
+        "CompareUnsupported": "This data source does not support schema comparison.",
+        "MigrationUnsupported": "This data source does not support migration.",
+        "SourceUnavailable": "The source is unavailable. Choose another connection.",
+        "NoMigrationTarget": "Add another connection with the same database dialect to migrate."
     },
     "SQLConsoleSidebar": {
         "Sampling": "Sampling…",
@@ -4851,7 +4859,7 @@
             "Body": "Markdown content",
             "EditNamed": "Edit {name}"
         },
-        "Title": "Knowledge base",
+        "Title": "Knowledge Base",
         "Subtitle": "Give agents consistent business meaning across your data.",
         "WorkspaceSearch": "Search knowledge bases, files or queries",
         "MoreResults": "More results",
@@ -5284,17 +5292,17 @@
         "SwitchWorkspace": "Switch team",
         "SwitchOrganization": "Teams",
         "DataSources": "Data Sources",
-        "Knowledge": "Knowledge base",
+        "Knowledge": "Knowledge",
         "Artifacts": "Artifacts",
-        "More": "More...",
+        "More": "More",
         "NoDataSourceSelected": "No data source selected",
         "WorkspaceTitle": "Workspace",
         "WorkspaceDataSourcesCount": "{count} data source",
         "WorkspaceDataSourcesCountPlural": "{count} data sources",
         "AgentRuns": "Agent Runs",
         "SchemaCompare": "Comparisons",
-        "DatabaseManagement": "Database Management",
-        "DatabaseMigration": "Database Migration",
+        "DataTools": "Data Tools",
+        "Migration": "Migration",
         "SQLConsole": "SQL Console",
         "Explorer": "Explorer",
         "Import": "Data import",
@@ -6294,7 +6302,7 @@
         }
     },
     "DatabaseMigration": {
-        "Eyebrow": "Database tools",
+        "Eyebrow": "Data Tools",
         "Title": "Database Migration",
         "Description": "Copy schema and data between two data sources. Choose an instance, database, or table scope.",
         "SourceConnection": "Source connection",
@@ -6349,7 +6357,7 @@
         "Loading": "Loading comparison…",
         "List": {
             "Eyebrow": "Database evolution",
-            "Title": "Database Comparisons",
+            "Title": "Database Comparison",
             "Description": "Keep track of the database relationships whose schema changes matter to you.",
             "New": "New Comparison",
             "LastChecked": "Last checked {date}",

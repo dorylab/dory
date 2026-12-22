@@ -1017,7 +1017,15 @@
                 "Gray": "Gris"
             }
         },
-        "Metadata": "Metadatos"
+        "Metadata": "Metadatos",
+        "OpenConsole": "Abrir consola SQL",
+        "CompareWith": "Comparar con…",
+        "MigrateTo": "Migrar a…",
+        "EditConnection": "Editar conexión",
+        "CompareUnsupported": "Esta fuente no admite la comparación de esquemas.",
+        "MigrationUnsupported": "Esta fuente no admite la migración.",
+        "SourceUnavailable": "El origen no está disponible. Elige otra conexión.",
+        "NoMigrationTarget": "Añade otra conexión con el mismo dialecto para migrar."
     },
     "SQLConsoleSidebar": {
         "Sampling": "Muestreando…",
@@ -5280,15 +5288,15 @@
         "DataSources": "Fuentes de datos",
         "Knowledge": "Conocimiento",
         "Artifacts": "Artefactos",
-        "More": "Más…",
+        "More": "Más",
         "NoDataSourceSelected": "Sin fuente de datos seleccionada",
         "WorkspaceTitle": "Espacio de trabajo",
         "WorkspaceDataSourcesCount": "{count} fuente de datos",
         "WorkspaceDataSourcesCountPlural": "{count} fuentes de datos",
         "AgentRuns": "Ejecuciones de agente",
         "SchemaCompare": "Comparaciones",
-        "DatabaseManagement": "Gestión de bases de datos",
-        "DatabaseMigration": "Migración de bases de datos",
+        "DataTools": "Herramientas",
+        "Migration": "Migración",
         "SQLConsole": "Consola SQL",
         "Explorer": "Explorador",
         "Import": "Importación de datos",
@@ -6286,7 +6294,7 @@
         }
     },
     "DatabaseMigration": {
-        "Eyebrow": "Herramientas de base de datos",
+        "Eyebrow": "Herramientas",
         "Title": "Migración de bases de datos",
         "Description": "Copia el esquema y los datos entre dos fuentes. Elige el ámbito de instancia, base de datos o tabla.",
         "SourceConnection": "Conexión de origen",
@@ -6341,7 +6349,7 @@
         "Loading": "Cargando comparación…",
         "List": {
             "Eyebrow": "Evolución de bases de datos",
-            "Title": "Comparaciones de bases de datos",
+            "Title": "Comparación de bases de datos",
             "Description": "Sigue las relaciones entre bases de datos cuyos cambios de esquema te importan.",
             "New": "Nueva comparación",
             "LastChecked": "Última comprobación {date}",
