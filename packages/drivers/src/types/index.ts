@@ -5,8 +5,10 @@ import type { DriverType } from '../core/registry/driver-types';
 import type { DriverQueryParams } from '../core/base/params/types';
 
 import type { QueryInsightsFilters, QueryInsightsRow, QueryInsightsSummary, QueryTimelinePoint } from './monitoring';
+import type { QueryPlanAPI } from './query-plan';
 import type { TableIndexInfo, TablePropertiesRow, TableStats } from './table-info';
 export * from './monitoring';
+export * from './query-plan';
 export * from './postgres-family';
 export * from './mysql-family';
 export * from './privilege-utils';
@@ -519,6 +521,7 @@ export type DriverTableProfile = {
 export type ConnectionCapabilities = {
     metadata?: ConnectionMetadataAPI;
     queryInsights?: QueryInsightsAPI;
+    queryPlan?: QueryPlanAPI;
     tableInfo?: GetTableInfoAPI;
     tableMutations?: TableMutationAPI;
     dataReader?: DriverDataReader;

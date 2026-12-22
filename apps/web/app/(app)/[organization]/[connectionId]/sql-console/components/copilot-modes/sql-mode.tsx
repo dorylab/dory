@@ -2,7 +2,11 @@
 
 import { useDriverQueries } from '../saved-queries/use-driver-queries';
 import { useDatabaseAtom, useSqlSource } from '@/components/app-workspace/sql-source';
-import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
+import { useOrganizationId, useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
+import { useQueryState } from 'nuqs';
+import { GitFork } from 'lucide-react';
+import { Button } from '@/registry/new-york-v4/ui/button';
+import { ExecutionPlanPanel, useExecutionPlan } from './execution-plan';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAtom, useAtomValue } from 'jotai';
 import { usePathname, useSearchParams } from 'next/navigation';
@@ -79,6 +83,29 @@ export function SqlMode({
     const routeConnectionId = useRouteConnectionId();
     const connectionId = source?.connectionId ?? plugin?.connectionId ?? routeConnectionId ?? currentConnection?.connection?.id ?? null;
     const currentRouteConnection = source ? source.connection?.connection : currentConnection?.connection?.id === connectionId ? currentConnection.connection : null;
+    const organizationId = useOrganizationId();
+    const [identityId] = useQueryState('identityId');
+    const planText = useTranslations('ExecutionPlan');
+    const plan = useExecutionPlan(JSON.stringify([organizationId, connectionId, identityId, activeDatabase, activeTabId, workspaceActive]));
+    const canExplain = Boolean(
+        !plugin &&
+        !source &&
+        connectionId &&
+        currentRouteConnection?.type === 'mysql' &&
+        activeTab?.tabType === 'sql' &&
+        (!activeTab.connectionId || activeTab.connectionId === connectionId) &&
+        permissions?.sql.read &&
+        permissions.data.read &&
+        permissions.connection.read &&
+        permissions.workspace.read,
+    );
+    const planState = canExplain && workspaceActive ? plan.state : null;
+    const handleExplain = () => {
+        if (!canExplain || !workspaceActive || !connectionId || !activeTab) return;
+        const input = editorRef.current?.getPlanInput(activeTab.tabId);
+        if (!input) return;
+        void plan.start({ ...input, connectionId, organizationId, database: activeDatabase || undefined, identityId: identityId ?? undefined });
+    };
     const limitDialect: SelectLimitDialect = currentRouteConnection?.type === 'sqlserver' ? 'sqlserver' : currentRouteConnection?.type === 'oracle' ? 'oracle' : 'default';
     const editorResultLayoutScopeKey = useMemo(
         () =>
@@ -92,6 +119,7 @@ export function SqlMode({
     const editorLayout = useSqlEditorLayout(editorResultLayoutScopeKey);
     const handleRunQuery = () => {
         if (!activeTab || isRunning || !canRunSql) return;
+        if (planState) plan.close();
         const options = limitDialect === 'sqlserver' || limitDialect === 'oracle' || !hasSqlLimit ? { limit: queryLimit } : undefined;
         runQuery(activeTab, options);
     };
@@ -219,6 +247,14 @@ export function SqlMode({
                                         onLimitChange={handleLimitChange}
                                     />
                                 }
+                                primaryActions={
+                                    canExplain && (
+                                        <Button variant="outline" size="sm" disabled={!workspaceActive || isRunning || planState?.status === 'running'} onClick={handleExplain}>
+                                            <GitFork className="size-4" />
+                                            {planText('Title')}
+                                        </Button>
+                                    )
+                                }
                                 actions={<SqlSaveAction saved={isSaved} disabled={!canSave} onSave={requestSave} />}
                             />
                         }
@@ -247,8 +283,8 @@ export function SqlMode({
                                         return (
                                             <div
                                                 key={tab.tabId}
-                                                aria-hidden={!isActiveResult}
-                                                inert={!isActiveResult}
+                                                aria-hidden={!isActiveResult || Boolean(planState)}
+                                                inert={!isActiveResult || Boolean(planState)}
                                                 className={[
                                                     'absolute inset-0 flex h-full min-h-0 flex-col',
                                                     isActiveResult ? 'z-10 opacity-100' : 'z-0 opacity-0 pointer-events-none',
@@ -263,6 +299,7 @@ export function SqlMode({
                                             </div>
                                         );
                                     })}
+                                {planState && <ExecutionPlanPanel state={planState} onCancel={plan.cancel} onClose={plan.close} />}
                             </>
                         }
                     />

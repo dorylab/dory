@@ -160,7 +160,7 @@ async function authorizeScopedAction(ctx: ActionContext<WebActionServices>, acti
             action.startsWith('schema.') ||
             action.startsWith('table.') ||
             action.startsWith('savedQuery.') ||
-            ['query.execute', 'query.readOnlyExecute', 'query.cancel', 'connection.connect', 'tab.list', 'tab.create', 'tab.save', 'tab.delete'].includes(action)
+            ['query.execute', 'query.readOnlyExecute', 'query.explain', 'query.cancel', 'connection.connect', 'tab.list', 'tab.create', 'tab.save', 'tab.delete'].includes(action)
         )
     ) {
         // Id-addressed resources need their own persisted provenance before they can

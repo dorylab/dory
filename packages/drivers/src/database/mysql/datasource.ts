@@ -6,6 +6,7 @@ import { isTlsNegotiationError, isTlsPreferMode, withTlsDisabledOptions } from '
 import { buildTableUpdateStatements, TableMutationConflictError } from '@dory/drivers/table-mutations';
 import { createMysqlMetadataCapability, type MysqlMetadataAPI } from './capabilities/metadata';
 import { createMysqlTableInfoCapability } from './capabilities/table-info';
+import { explainMySqlQuery, explainMySqlQueryTable } from './capabilities/query-plan';
 import { MySqlDialect } from './dialect';
 import { MySqlImportWriter } from './import-writer';
 import { cancelMySqlQuery, createMySqlPool, executeMySqlCommand, executeMySqlQuery, executeMySqlQueryRowStream, pingMySql, resolveMysqlPort } from './runtime';
@@ -21,6 +22,18 @@ export class MySqlDatasource extends BaseConnection {
         super(config);
         this.capabilities.metadata = createMysqlMetadataCapability(this);
         this.capabilities.tableInfo = createMysqlTableInfoCapability(this);
+        if (config.type === 'mysql') {
+            this.capabilities.queryPlan = {
+                explain: input => {
+                    this.assertReady();
+                    return explainMySqlQuery(this.resolvePool(input.database), input);
+                },
+                explainTable: input => {
+                    this.assertReady();
+                    return explainMySqlQueryTable(this.resolvePool(input.database), input);
+                },
+            };
+        }
         // A MySQL protocol endpoint does not imply MySQL's transactional writes.
         if (config.type === 'doris' || config.type === 'starrocks') {
             delete this.capabilities.tableInfo.rename;
