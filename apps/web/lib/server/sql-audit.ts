@@ -249,7 +249,7 @@ function patchDriverReadQueryMethod(instance: BaseConnection) {
                     databaseName: queryContext.database ?? store.databaseName ?? this.config.database ?? null,
                     queryId: queryContext.queryId ?? store.queryId ?? null,
                     status: 'error',
-                    errorMessage: error instanceof Error ? error.message : String(error ?? 'SQL execution failed'),
+                    errorMessage: store.extraJson?.workWriteBatchId ? 'Work write failed' : error instanceof Error ? error.message : String(error ?? 'SQL execution failed'),
                     durationMs: Math.round(performance.now() - started),
                     extraJson: {
                         auditMethod: 'readQuery',
@@ -300,7 +300,7 @@ async function executeAuditedDriverMethod(instance: BaseConnection, original: (.
             databaseName: queryContext.database ?? store.databaseName ?? instance.config.database ?? null,
             queryId: queryContext.queryId ?? store.queryId ?? null,
             status: 'error',
-            errorMessage: error instanceof Error ? error.message : String(error ?? 'SQL execution failed'),
+            errorMessage: store.extraJson?.workWriteBatchId ? 'Work write failed' : error instanceof Error ? error.message : String(error ?? 'SQL execution failed'),
             durationMs,
             extraJson: {
                 auditMethod: method,
@@ -388,6 +388,22 @@ function isQueryContext(value: unknown): value is DriverQueryContext & { params?
     return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
 
+// Import writers own their connections and do not go through the patched query methods.
+export async function auditWorkImport<T extends { affected: number }>(instance: BaseConnection, sqlText: string, write: () => Promise<T>) {
+    const context = getCurrentSqlAuditContext();
+    if (!context) throw new Error('Missing import audit context.');
+    const started = performance.now();
+    const audit = { context, instance, sqlText, databaseName: context.databaseName, queryId: context.queryId, extraJson: { ...context.extraJson, auditMethod: 'import' } };
+    try {
+        const result = await write();
+        await insertSqlAudit({ ...audit, status: 'success', durationMs: Math.round(performance.now() - started), result: { rowCount: result.affected } });
+        return result;
+    } catch (error) {
+        await insertSqlAudit({ ...audit, status: 'error', durationMs: Math.round(performance.now() - started), errorMessage: 'Work import failed' });
+        throw error;
+    }
+}
+
 async function insertSqlAudit(input: {
     context: SqlAuditContext;
     instance?: BaseConnection;
@@ -402,7 +418,7 @@ async function insertSqlAudit(input: {
 }) {
     try {
         const stats = input.result?.statistics ?? {};
-        const rowCount = resolveRowCount(input.result);
+        const rowCount = input.context.extraJson?.workWriteBatchId && input.instance?.config.type === 'clickhouse' ? null : resolveRowCount(input.result);
         const sqlOp = parseSqlOp(input.sqlText);
         const isWrite = isWriteOperation(sqlOp);
         const snapshot = await resolveSqlAuditConnectionSnapshot(input.context, input.instance);

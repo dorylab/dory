@@ -1118,5 +1118,15 @@
     "bps": true,
     "folderMillis": 1797552008000,
     "hash": "28633335fede0f3c2ab4e97fff8b39c53a37f0f29fbe62d0b94d25ac64fb83f4"
+  },
+  {
+    "sql": [
+      "CREATE TABLE \"work_write_policies\" (\n    \"organization_id\" text PRIMARY KEY,\n    \"writable\" boolean NOT NULL DEFAULT false,\n    \"allow_full\" boolean NOT NULL DEFAULT false,\n    \"revision\" text NOT NULL\n);\n",
+      "\nCREATE TABLE \"work_write_sessions\" (\n    \"session_id\" text PRIMARY KEY REFERENCES \"chat_sessions\"(\"id\") ON DELETE CASCADE,\n    \"organization_id\" text NOT NULL,\n    \"user_id\" text NOT NULL,\n    \"mode\" text NOT NULL,\n    \"revision\" text NOT NULL,\n    \"policy_revision\" text NOT NULL,\n    \"targets\" jsonb NOT NULL,\n    \"scope\" jsonb,\n    \"request_id\" text,\n    \"expanded\" boolean NOT NULL DEFAULT false\n);\n",
+      "\nCREATE TABLE \"work_write_batches\" (\n    \"id\" text PRIMARY KEY,\n    \"session_id\" text NOT NULL REFERENCES \"work_write_sessions\"(\"session_id\") ON DELETE CASCADE,\n    \"request_id\" text NOT NULL,\n    \"message_id\" text NOT NULL,\n    \"work_id\" text NOT NULL,\n    \"revision\" text NOT NULL,\n    \"target\" text NOT NULL,\n    \"connection_id\" text NOT NULL,\n    \"connection\" text NOT NULL,\n    \"database_name\" text NOT NULL,\n    \"steps\" jsonb NOT NULL,\n    \"status\" text NOT NULL,\n    \"updated_at\" timestamptz NOT NULL DEFAULT now(),\n    UNIQUE(\"session_id\", \"message_id\", \"connection_id\", \"database_name\")\n);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1797552009000,
+    "hash": "638bd3c85e96a5013aa4409610e8430b170e66eddf88f36b092cf563af98e0ab"
   }
 ]

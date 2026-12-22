@@ -44,6 +44,7 @@ export type ColumnMeta = {
 };
 
 export type DriverQueryContext = {
+    prepared?: boolean;
     database?: string;
     schema?: string;
     queryId?: string;

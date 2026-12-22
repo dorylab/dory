@@ -358,11 +358,11 @@ async function exercise() {
             await viewer.addLocatorHandler(viewer.getByTestId('release-album'), locator => locator.getByRole('button', { name: 'Close', exact: true }).click());
             const readonly = (await openPicker(viewer, member.org)).getByTestId('app-' + id);
             await expect(readonly).toContainText('Requires platform admin installation');
-            await expect(readonly.getByRole('button', { name: 'Install and use', exact: true })).toHaveCount(0);
+            await expect(readonly.getByRole('button', { name: 'Install', exact: true })).toHaveCount(0);
             await viewer.close();
 
             const form = await openPicker(page, org);
-            await card.getByRole('button', { name: 'Install and use', exact: true }).click();
+            await card.getByRole('button', { name: 'Install', exact: true }).click();
             await expect(page.getByRole('alertdialog')).toHaveCount(0);
             await expect(form.getByTestId('database-picker')).toBeVisible();
         } else {
@@ -382,6 +382,10 @@ async function exercise() {
         assert.ok(acknowledged, 'Expected a real browser SDK readiness probe');
         if (fromPicker) {
             const form = page.getByTestId('connection-dialog');
+            const installed = form.getByTestId('database-app:' + id);
+            await expect(installed).toBeVisible({ timeout: 30000 });
+            await expect(form.getByRole('searchbox')).toHaveValue(entry.driverName);
+            await installed.click();
             await expect(form.getByTestId('change-database')).toContainText(entry.driverName, { timeout: 30000 });
             await expect(form.locator('#app-directory-label')).toBeDisabled();
             await expect(form.locator('#app-directory-hint')).toContainText('Ask a platform administrator');

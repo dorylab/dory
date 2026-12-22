@@ -83,3 +83,22 @@ test('keeps the picker and search usable in a narrow Chinese dark theme dialog',
     await expect(dialog.getByTestId('change-database')).toContainText('PostgreSQL');
     await expectAppHealthy(appErrors);
 });
+
+test('opens the database picker and searches built-in drivers offline after loading Data Sources', async ({ page, context }) => {
+    await page.goto('/');
+    await openDataSources(page);
+    const add = page.getByTestId('add-connection');
+    await expect(add).toBeEnabled();
+    await context.setOffline(true);
+    try {
+        await add.click();
+        const dialog = page.getByTestId('connection-dialog');
+        await expect(dialog.getByTestId('database-picker')).toBeVisible();
+        await expect(dialog.locator('[data-slot="skeleton"]')).toHaveCount(0);
+        await dialog.getByRole('searchbox').fill('sqlite');
+        await expect(dialog.getByRole('button', { name: 'SQLite', exact: true })).toBeVisible();
+        await expect(dialog.getByRole('button', { name: 'DuckDB', exact: true })).toHaveCount(0);
+    } finally {
+        await context.setOffline(false);
+    }
+});

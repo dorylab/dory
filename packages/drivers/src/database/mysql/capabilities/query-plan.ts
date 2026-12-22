@@ -1,6 +1,15 @@
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 
-import { QueryPlanError, type QueryPlanNode, type QueryPlanResult, type QueryPlanTable } from '../../../types/query-plan';
+import {
+    MYSQL_EXPLAIN_COLUMNS,
+    MYSQL_EXPLAIN_TABLE_MAX_BYTES,
+    MYSQL_EXPLAIN_TABLE_MAX_ROWS,
+    QueryPlanError,
+    type MySqlExplainTableResult,
+    type QueryPlanInput,
+    type QueryPlanNode,
+    type QueryPlanResult,
+} from '../../../types/query-plan';
 import { quoteMysqlQualifiedTable } from '../runtime';
 
 const MAX_PLAN_BYTES = 256 * 1024;
@@ -90,7 +99,23 @@ function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
     });
 }
 
-export async function explainMySqlQuery(pool: Pool, input: { sql: string; tables: QueryPlanTable[]; signal: AbortSignal }): Promise<QueryPlanResult> {
+export function parseMySqlExplainTable(packets: readonly Record<string, unknown>[]): MySqlExplainTableResult {
+    const rows: MySqlExplainTableResult['rows'] = [];
+    let bytes = Buffer.byteLength(JSON.stringify({ rows, truncated: false }));
+    for (const packet of packets.slice(0, MYSQL_EXPLAIN_TABLE_MAX_ROWS)) {
+        const row = MYSQL_EXPLAIN_COLUMNS.map(column => {
+            const value = packet[column];
+            if (value === null || typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))) return value;
+            throw new QueryPlanError('InvalidPlan');
+        });
+        bytes += Buffer.byteLength(JSON.stringify(row)) + (rows.length ? 1 : 0);
+        if (bytes > MYSQL_EXPLAIN_TABLE_MAX_BYTES) break;
+        rows.push(row);
+    }
+    return { rows, truncated: rows.length < packets.length };
+}
+
+async function runMySqlExplain(pool: Pool, input: QueryPlanInput, format: 'JSON' | 'TRADITIONAL'): Promise<RowDataPacket[]> {
     const deadline = AbortSignal.timeout(8_000);
     const signal = AbortSignal.any([input.signal, deadline]);
     signal.throwIfAborted();
@@ -149,9 +174,8 @@ export async function explainMySqlQuery(pool: Pool, input: { sql: string; tables
             await check();
         }
         signal.throwIfAborted();
-        const [[row]] = await abortable(connection.execute<(RowDataPacket & { EXPLAIN?: unknown })[]>({ sql: `EXPLAIN FORMAT=JSON\n${input.sql}`, timeout: 6_000 }), signal);
-        if (typeof row?.EXPLAIN !== 'string') throw new QueryPlanError('InvalidPlan');
-        return parseMySqlQueryPlan(row.EXPLAIN);
+        const [rows] = await abortable(connection.execute<RowDataPacket[]>({ sql: `EXPLAIN FORMAT=${format}\n${input.sql}`, timeout: 6_000, rowsAsArray: false }, []), signal);
+        return rows;
     } catch (error) {
         if (deadline.aborted || (error && typeof error === 'object' && 'code' in error && ['PROTOCOL_SEQUENCE_TIMEOUT', 'ER_LOCK_WAIT_TIMEOUT'].includes(String(error.code)))) {
             throw new QueryPlanError('Timeout');
@@ -161,4 +185,14 @@ export async function explainMySqlQuery(pool: Pool, input: { sql: string; tables
         signal.removeEventListener('abort', stop);
         stop();
     }
+}
+
+export async function explainMySqlQuery(pool: Pool, input: QueryPlanInput): Promise<QueryPlanResult> {
+    const [row] = await runMySqlExplain(pool, input, 'JSON');
+    if (typeof row?.EXPLAIN !== 'string') throw new QueryPlanError('InvalidPlan');
+    return parseMySqlQueryPlan(row.EXPLAIN);
+}
+
+export async function explainMySqlQueryTable(pool: Pool, input: QueryPlanInput): Promise<MySqlExplainTableResult> {
+    return parseMySqlExplainTable(await runMySqlExplain(pool, input, 'TRADITIONAL'));
 }

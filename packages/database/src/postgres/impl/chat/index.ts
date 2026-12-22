@@ -1,3 +1,4 @@
+import { WorkWriteRepository } from './work-writes';
 import { isDeepStrictEqual } from 'node:util';
 import { bindSqlHandoff, releaseSqlHandoff } from '../knowledge/handoffs';
 import { historyOwner } from '../organization/history-access';
@@ -27,6 +28,10 @@ type DBLike = PostgresDBClient;
 
 export class PostgresChatRepository implements ChatRepository {
     private db!: PostgresDBClient;
+
+    get writes() {
+        return new WorkWriteRepository(this.db);
+    }
 
     private deriveTitleFromParts(parts: ChatMessageInsert['parts']) {
         if (!Array.isArray(parts)) return null;

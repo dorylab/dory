@@ -34,7 +34,7 @@ import {
 } from '@getdory/app-protocol';
 import { app, safeStorage, dialog, shell, ipcMain, net, session, type IpcMainInvokeEvent, type BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { realpath, stat } from 'node:fs/promises';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
@@ -180,6 +180,7 @@ export function registerApps(host: Host) {
         if (!manager) {
             const instance = new AppManager(path.join(host.root, 'profiles', profileKey(user)), {
                 trust,
+                bundledCatalog: app.isPackaged ? async () => JSON.parse(await readFile(new URL('./catalog-snapshot.json', import.meta.url), 'utf8')) : undefined,
                 fetchScreenshot,
                 fetchAsset: (url, signal) => net.fetch(url, { signal, credentials: 'omit', cache: 'no-store' }),
                 notify: event => {

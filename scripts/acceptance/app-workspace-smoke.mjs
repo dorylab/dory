@@ -365,9 +365,13 @@ async function reinstallFromForm(appId) {
     await page.screenshot({ path: path.join(out, 'source-install.png'), animations: 'disabled' });
     await form
         .getByTestId('app-' + appId)
-        .getByRole('button', { name: 'Install and use', exact: true })
+        .getByRole('button', { name: 'Install', exact: true })
         .click();
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(form.getByTestId('app-' + appId)).toHaveCount(0, { timeout: 50000 });
+    await expect(form.getByRole('searchbox')).toHaveValue('LanceDB Studio');
+    await form.getByRole('tab', { name: 'All', exact: true }).click();
+    await form.getByTestId('database-app:' + appId).click();
     await form.locator('#app-connection-directory').waitFor({ timeout: 50000 });
     await checkStudioForm(original);
     await checkStudioLogo(driverType());

@@ -6,7 +6,7 @@ import { isTlsNegotiationError, isTlsPreferMode, withTlsDisabledOptions } from '
 import { buildTableUpdateStatements, TableMutationConflictError } from '@dory/drivers/table-mutations';
 import { createMysqlMetadataCapability, type MysqlMetadataAPI } from './capabilities/metadata';
 import { createMysqlTableInfoCapability } from './capabilities/table-info';
-import { explainMySqlQuery } from './capabilities/query-plan';
+import { explainMySqlQuery, explainMySqlQueryTable } from './capabilities/query-plan';
 import { openMySqlTableComparisonSnapshot } from './capabilities/table-comparison';
 import { MySqlDialect } from './dialect';
 import { MySqlImportWriter } from './import-writer';
@@ -29,6 +29,10 @@ export class MySqlDatasource extends BaseConnection {
                     this.assertReady();
                     return explainMySqlQuery(this.resolvePool(input.database), input);
                 },
+                explainTable: input => {
+                    this.assertReady();
+                    return explainMySqlQueryTable(this.resolvePool(input.database), input);
+                },
             };
             this.capabilities.tableComparison = {
                 openSnapshot: ({ database, table }, signal) => {
@@ -47,7 +51,7 @@ export class MySqlDatasource extends BaseConnection {
             atomicity: 'atomic',
             commitUpdates: input => this.commitUpdates(input),
         };
-        this.capabilities.dataWriter = new MySqlImportWriter(database => this.resolvePool(database));
+        this.capabilities.dataWriter = new MySqlImportWriter(database => this.resolvePool(database), config.type === 'mariadb');
     }
 
     protected async _init(): Promise<void> {

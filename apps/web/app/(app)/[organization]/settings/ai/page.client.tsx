@@ -4,6 +4,7 @@ import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { useSettingsModal } from '../settings-viewport';
 import type { RetrievalProviderModel } from '@dory/database/postgres/schemas/organization-ai-providers';
 import { RetrievalModelSettings, newRetrievalModel, type RetrievalTestResult } from './retrieval-model-settings';
+import { WorkWriteSettings } from '@/components/work-documents/write-permissions';
 import { Switch } from '@/registry/new-york-v4/ui/switch';
 import { useGuestAi } from '@/components/guest-ai';
 import { GUEST_WORK_CONFIG_ID } from '@/lib/work-documents/model-selection';
@@ -1363,6 +1364,7 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
     return (
         <>
             <div className="space-y-6">
+                {canManageAiSettings && <WorkWriteSettings />}
                 {providersQuery.isError ? (
                     <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
                         {providersQuery.error instanceof Error ? providersQuery.error.message : t('LoadFailed')}

@@ -45,7 +45,7 @@ type ClaimResponse = {
         provider: string;
         model: string;
         prompt: string;
-        agentTurn?: { workId: string; requestId: string };
+        agentTurn?: { workId: string; requestId: string; writeGrant?: string };
         progressSupported?: boolean;
     };
 };
@@ -61,7 +61,7 @@ export type CodexDoryMcpConfig = {
     auth: { type: 'bearer-env'; envVar: string; token: string };
     enabledTools: string[];
     toolTimeoutSec: number;
-    agentTurn?: { workId: string; requestId: string };
+    agentTurn?: { workId: string; requestId: string; writeGrant?: string };
 };
 
 type RunCodexAgent = (modelId: string, prompt: string, config: CodexDoryMcpConfig, onProgress?: (entry: ChatProgressEntry) => void) => Promise<CommandResult>;
@@ -107,9 +107,10 @@ export function buildCodexDoryMcpArgs(config: CodexDoryMcpConfig): string[] {
         '-c',
         `mcp_servers.dory.tool_timeout_sec=${config.toolTimeoutSec}`,
         '-c',
-        `mcp_servers.dory.enabled_tools=${toTomlStringArray(config.enabledTools)}`,
+        `mcp_servers.dory.enabled_tools=${toTomlStringArray(config.agentTurn?.writeGrant ? [...config.enabledTools, 'dory_work_write'] : config.enabledTools)}`,
         '-c',
         `mcp_servers.dory.bearer_token_env_var=${toTomlString(config.auth.envVar)}`,
+        ...(config.agentTurn?.writeGrant ? ['-c', 'mcp_servers.dory.env_http_headers={ "x-dory-work-write-grant" = "DORY_WRITE_GRANT" }'] : []),
         ...(config.agentTurn
             ? [
                   '-c',
@@ -122,6 +123,7 @@ export function buildCodexDoryMcpArgs(config: CodexDoryMcpConfig): string[] {
 export function buildCodexDoryMcpEnv(config: CodexDoryMcpConfig): Record<string, string> {
     return {
         [config.auth.envVar]: config.auth.token,
+        ...(config.agentTurn?.writeGrant ? { DORY_WRITE_GRANT: config.agentTurn.writeGrant } : {}),
     };
 }
 

@@ -1,10 +1,16 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
+import { isDesktopRuntime } from '@dory/shared/runtime';
+import { Import } from 'lucide-react';
+import { useOrganizationId, useOrganizationPermissions } from '../components/organization-context';
+import { ConnectionImportDialog } from './components/connection-import/dialog';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 
+import { useAppCatalogResources } from '@/components/app-center/use-app-catalog';
+import { useServerApps } from '@/lib/apps/transport';
 import { AppConnectionCard } from '@/components/app-center/app-connection-card';
 import { useApps, useAppError } from '@/lib/apps/client';
 import { Button } from '@/registry/new-york-v4/ui/button';
@@ -33,8 +39,15 @@ import { LocalFilesDialog } from './components/local-files-dialog';
 import type { ConnectionListItem } from '@dory/shared/types/connections';
 import { currentConnectionAtom } from '@/shared/stores/app.store';
 
+const subscribeDesktop = () => () => {};
+const getImportBridge = () => (isDesktopRuntime() ? window.electron?.connectionImport : undefined);
+
 export default function ConnectionsPage() {
     const t = useTranslations('Connections');
+    const bridge = useSyncExternalStore(subscribeDesktop, getImportBridge, () => undefined);
+    const permissions = useOrganizationPermissions();
+    const organizationId = useOrganizationId();
+    const [importOpen, setImportOpen] = useState(false);
     const [localFilesOpen, setLocalFilesOpen] = useState(false);
     const [localFilesMode, setLocalFilesMode] = useState<'create' | 'edit'>('create');
     const [localFilesConnection, setLocalFilesConnection] = useState<ConnectionListItem | null>(null);
@@ -55,6 +68,8 @@ export default function ConnectionsPage() {
 
     const connectionsRes = useConnections();
     const apps = useApps();
+    const serverApps = useServerApps();
+    useAppCatalogResources(apps, Boolean(serverApps));
     const appsT = useTranslations('AppCenter');
     const errorLabel = useAppError();
     const isLoading = connectionsRes.isLoading || apps.isLoading;
@@ -75,6 +90,12 @@ export default function ConnectionsPage() {
     const hasMatches = connectionItems.length > 0 || matchingApps.length > 0;
     const showSearchEmpty = searchActive && hasConnections && !hasMatches;
     const showEmptyState = !isLoading && !hasMatches;
+    const importButton = bridge && permissions?.connection.create && (
+        <Button variant="outline" disabled={isLoading || connectionsRes.isError} onClick={() => setImportOpen(true)} data-testid="import-connections">
+            <Import className="size-4" />
+            {t('Import.sources')}
+        </Button>
+    );
     const handleNewConnection = () => {
         setStatus('New');
         setCurrentConnection(null);
@@ -136,13 +157,14 @@ export default function ConnectionsPage() {
                     {/* <p className="text-sm text-muted-eground">{t('description')}</p> */}
                 </header>
 
-                <div className="relative mb-6 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+                <div className="relative mb-6 flex flex-col items-start justify-between gap-4 xl:flex-row xl:items-center">
                     <div className="flex w-full flex-col gap-3 sm:max-w-[520px] sm:flex-row sm:items-center">
                         <ConnectionSearch />
                         <ConnectionFilters />
                     </div>
                     {!showEmptyState && (
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap gap-2">
+                            {importButton}
                             <Button className="cursor-pointer" variant="secondary" disabled={isLoading} onClick={openLocalFilesCreate}>
                                 {t('Empty.openFiles')}
                             </Button>
@@ -179,6 +201,7 @@ export default function ConnectionsPage() {
                         <ConnectionsEmptyState
                             searchQuery={searchQuery}
                             showSearchEmpty={showSearchEmpty}
+                            importButton={importButton}
                             onAddConnection={handleNewConnection}
                             onAddLocalFiles={openLocalFilesCreate}
                         />
@@ -186,6 +209,9 @@ export default function ConnectionsPage() {
                 )}
             </div>
 
+            {importOpen && bridge && permissions?.connection.create && (
+                <ConnectionImportDialog key={organizationId} bridge={bridge} existing={connectionsRes.data ?? []} onClose={() => setImportOpen(false)} onEdit={onEdit} />
+            )}
             <DeleteDialog
                 open={deleteOpen}
                 onCancel={() => setDeleteOpen(false)}

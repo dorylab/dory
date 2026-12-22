@@ -61,6 +61,8 @@ export function prepareChatHistory(messages: UIMessage[]): UIMessage[] {
                         : [part];
                 })
                 .filter(part => {
+                    // The approval and its result are persisted separately from the model history.
+                    if (part.type === 'tool-workWrite' || (part.type === 'dynamic-tool' && part.toolName === 'workWrite')) return false;
                     if (part.type !== 'dynamic-tool' && !part.type.startsWith('tool-')) return true;
                     // Failed JSON generation has rawInput but no valid input. Replaying
                     // it poisons the next provider request instead of allowing a retry.

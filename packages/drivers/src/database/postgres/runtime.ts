@@ -232,7 +232,7 @@ async function applySessionContext(client: PgClientLike, config: BaseConfig, con
     }
 
     if (statementTimeoutMs) {
-        await client.query('SET statement_timeout TO $1', [statementTimeoutMs]);
+        await client.query("SELECT set_config('statement_timeout', $1, false)", [statementTimeoutMs]);
     }
 }
 
@@ -291,7 +291,7 @@ export async function executePostgresQuery<Row>(pool: Pool, config: BaseConfig, 
         };
     } finally {
         options?.untrackQuery?.();
-        client.release();
+        client.release(Boolean(options?.context?.statementTimeoutMs));
     }
 }
 

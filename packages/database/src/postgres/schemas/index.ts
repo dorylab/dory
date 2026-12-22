@@ -1,3 +1,5 @@
+import * as workWriteSchema from './work-writes';
+export * from './work-writes';
 import * as appBackendSchema from './app-backend';
 export * from './app-backend';
 import * as appConnectionsSchema from './app-connections';
@@ -61,6 +63,7 @@ export * from './findings';
 export * from './knowledge';
 
 export const schema = {
+    ...workWriteSchema,
     ...workDocumentsSchema,
     ...workProjectsSchema,
     ...tabsSchema,

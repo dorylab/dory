@@ -385,6 +385,7 @@ const ChatBotComp = ({
                         tabId,
                         copilotEnvelope,
                         chatId: chatIdForRequest,
+                        writeChoice: message.writeChoice,
                         references: message.references,
                         mentionSpans: message.mentionSpans,
                         outputIntent: message.outputIntent,

@@ -23,6 +23,12 @@ export function sanitizeConnectionSyncPayload(payload: Record<string, unknown>) 
     }
     sanitizedPayload.identity = sanitizeIdentity(sanitizedPayload.identity);
 
+    if (payload.ssh && typeof payload.ssh === 'object') {
+        const ssh = { ...payload.ssh } as Record<string, unknown>;
+        for (const key of ['password', 'privateKey', 'passphrase']) delete ssh[key];
+        sanitizedPayload.ssh = ssh;
+    }
+
     if (tls && typeof tls === 'object' && !Array.isArray(tls)) {
         const sanitizedTls = { ...(tls as Record<string, unknown>) };
         for (const key of TLS_SECRET_KEYS) {

@@ -803,6 +803,7 @@ function AgentConversation({
                         body: {
                             chatId,
                             analysisScope: selection,
+                            writeChoice: message.writeChoice,
                             projectId: project?.id ?? null,
                             projectRevision: project?.revision,
                             documentId,

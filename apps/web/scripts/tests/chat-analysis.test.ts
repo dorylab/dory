@@ -1599,3 +1599,262 @@ test('Chat and external MCP use the same Knowledge scope independently of the SQ
         await f.close();
     }
 });
+
+test('Work writes protect a single approval, preserve partial results and do not replay an uncertain submit', async t => {
+    const f = await fixture();
+    t.after(f.close);
+    const { workWriteService } = await import('@/lib/server/work-writes');
+    const { NextRequest } = await import('next/server');
+    const { setSqlAuditWriteOverrideForTests } = await import('@/lib/server/sql-audit');
+    const { registerDatabaseDrivers } = await import('@dory/drivers/database/register');
+    const { getDriver } = await import('@dory/drivers/core');
+    const { writeFile } = await import('node:fs/promises');
+    const dir = await mkdtemp(join(tmpdir(), 'dory-work-write-'));
+    const path = join(dir, 'write.sqlite');
+    await writeFile(path, '');
+    registerDatabaseDrivers();
+    const port = process.env.DORY_TEST_WORK_MYSQL_PORT;
+    const database = port ? 'demo' : 'main';
+    const table = 'customers_' + Date.now();
+    const Driver = await getDriver(port ? 'mysql' : 'sqlite');
+    assert.ok(Driver);
+    const driver = new Driver(
+        port
+            ? { type: 'mysql', id: 'connection', host: '127.0.0.1', port, database, username: 'root', password: 'dory_work_test' }
+            : { type: 'sqlite', id: 'connection', host: '', path },
+    );
+    await driver.init();
+    t.after(async () => {
+        setSqlAuditWriteOverrideForTests(null);
+        await driver.close();
+        await rm(dir, { recursive: true, force: true });
+    });
+    const audit: string[] = [];
+    setSqlAuditWriteOverrideForTests(row => {
+        audit.push(JSON.stringify(row));
+    });
+    const { patchDriverInstanceForSqlAudit } = await import('@/lib/server/sql-audit');
+    patchDriverInstanceForSqlAudit(driver);
+    await driver.query('CREATE TABLE ' + table + ' (id INTEGER, name VARCHAR(64))');
+    const count = async () => Number((await driver.query<{ n: number }>('SELECT COUNT(*) AS n FROM ' + table)).rows[0].n);
+    const owner = { ...scope, sessionId: 'chat' };
+    const ctx = { ...owner, db: f.db, req: new NextRequest('http://localhost/api/chat') };
+    const repo = f.chat.writes;
+    assert.equal((await repo.policy('org')).writable, false);
+    const policy = await repo.setPolicy('org', { writable: true, allowFull: true });
+    const turn = await f.start('turn');
+    const access = await repo.save({ ...owner, revision: 'rev', policyRevision: policy.revision, mode: 'ask', targets: ['key'], requestId: 'turn' });
+    assert.equal(await repo.session({ ...owner, userId: 'other' }), undefined);
+    assert.equal(await repo.session({ ...owner, organizationId: 'other' }), undefined);
+    const service = workWriteService(async () => {
+        const session = await repo.session(owner);
+        return {
+            state: { mode: session.mode, revision: session.revision, writable: true, allowFull: true, batches: [] },
+            requestId: 'turn',
+            changed: false,
+            targets: [{ key: 'key', driver, connectionId: 'connection', connection: 'test', database, identityId: null }],
+        };
+    });
+    const propose = async (messageId: string, extra: object[] = []) => {
+        const tool = await service.createWorkWriteTool(ctx, { messageId, workId: turn.workId, requestId: 'turn' });
+        assert.ok(tool);
+        const input = {
+            connectionId: 'connection',
+            database,
+            operations: [{ kind: 'insert', table, columns: ['id', 'name'], rows: Array.from({ length: 100 }, (_, i) => [i, 'sensitive-value']) }, ...extra],
+        };
+        if (messageId !== 'one') return tool.execute(input);
+        const { generateText } = await import('ai');
+        const result = await generateText({
+            prompt: 'Insert 100 rows in customers',
+            tools: { workWrite: tool.definition },
+            maxRetries: 0,
+            model: new MockLanguageModelV4({
+                doGenerate: async () => ({
+                    content: [{ type: 'tool-call', toolName: 'workWrite', toolCallId: 'call1', input: JSON.stringify(input) }],
+                    finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+                    usage,
+                    warnings: [],
+                }),
+            }),
+        });
+        return result.staticToolResults[0].output;
+    };
+    const pending = async () => (await repo.list(owner, 'rev')).find(b => b.status === 'pending')!.id;
+    const importTable = 'contacts_' + Date.now();
+    await driver.query('CREATE TABLE ' + importTable + ' (name VARCHAR(64) NOT NULL, email VARCHAR(128) UNIQUE)');
+    const makeImport = async (messageId: string, single = true) => {
+        const tool = await service.createWorkWriteTool(
+            ctx,
+            { messageId, workId: turn.workId, requestId: 'turn' },
+            undefined,
+            '往' + importTable + '表里面随机导入201条数据',
+            single,
+        );
+        assert.ok(tool?.importOnly);
+        return tool;
+    };
+    const args = { table: importTable, count: 201 };
+    const imported = async () => Number((await driver.query<{ n: number }>('SELECT COUNT(DISTINCT email) AS n FROM ' + importTable)).rows[0].n);
+    assert.equal((await (await makeImport('wrong-size')).execute({ ...args, count: 200 })).status, 'denied');
+    assert.equal((await (await makeImport('wrong-table')).execute({ ...args, table })).status, 'denied');
+    assert.equal((await (await makeImport('ambiguous', false)).execute(args)).status, 'denied');
+    const refused = await makeImport('refused');
+    await refused.execute(args);
+    const refusedId = await pending();
+    await service.decideWrite(ctx, refusedId, false);
+    await assert.rejects(service.decideWrite(ctx, refusedId, true));
+    assert.equal(await imported(), 0);
+    const generated = await makeImport('generated');
+    assert.equal((await generated.execute(args)).status, 'pending');
+    const proposal = (await repo.list(owner, 'rev')).find(b => b.status === 'pending')!;
+    assert.equal(proposal.steps[0].estimate, 201);
+    assert.equal(proposal.steps[0].params.length, 402);
+    const firstEmail = proposal.steps[0].params[1];
+    assert.equal(await imported(), 0);
+    await service.decideWrite(ctx, proposal.id, true);
+    await assert.rejects(service.decideWrite(ctx, proposal.id, true));
+    assert.equal(await imported(), 201);
+    assert.ok((await driver.query<{ email: string }>('SELECT email FROM ' + importTable)).rows.some(row => row.email === firstEmail));
+    assert.ok(audit.some(row => row.includes('import') && row.includes(importTable)));
+    assert.ok(audit.every(row => !row.includes(String(firstEmail))));
+    assert.equal((await (await makeImport('changed')).execute(args)).status, 'pending');
+    const changed = await pending();
+    await driver.query('ALTER TABLE ' + importTable + ' ADD COLUMN note VARCHAR(32)');
+    assert.equal((await service.decideWrite(ctx, changed, true)).status, 'failed');
+    assert.equal(await imported(), 201);
+    assert.equal((await propose('reject')).status, 'pending');
+    assert.equal(await count(), 0);
+    const rejected = await pending();
+    await service.decideWrite(ctx, rejected, false);
+    await assert.rejects(service.decideWrite(ctx, rejected, true));
+    assert.equal(await count(), 0);
+    assert.equal((await propose('expire')).status, 'pending');
+    const expired = await pending();
+    await f.database
+        .update(schema.workWriteBatches)
+        .set({ updatedAt: new Date(Date.now() - 16 * 60_000) })
+        .where(eq(schema.workWriteBatches.id, expired));
+    await assert.rejects(service.decideWrite(ctx, expired, true));
+    assert.equal((await repo.list(owner, 'rev')).find(b => b.id === expired)?.status, 'expired');
+    assert.equal(await count(), 0);
+    assert.equal((await propose('one')).status, 'pending');
+    const id = await pending();
+    const both = await Promise.allSettled([service.decideWrite(ctx, id, true), service.decideWrite(ctx, id, true)]);
+    assert.equal(both.filter(result => result.status === 'fulfilled').length, 1);
+    assert.equal(await count(), 100);
+    assert.equal((await propose('one')).status, 'duplicate');
+    assert.equal(await count(), 100);
+    assert.ok(audit.some(value => value.includes('INSERT INTO')));
+    assert.ok(audit.every(value => !value.includes('sensitive-value')));
+    assert.equal((await propose('stale')).status, 'pending');
+    const stale = await pending();
+    await repo.save({ ...access, mode: 'full', revision: 'full' }, 'rev');
+    await assert.rejects(service.decideWrite(ctx, stale, true));
+    assert.equal(await count(), 100);
+    const automatic = await makeImport('automatic');
+    const concurrent = await Promise.all([automatic.execute(args), automatic.execute(args)]);
+    assert.ok(concurrent.every(result => result.status === 'success'));
+    assert.match(automatic.writeAnswer() ?? '', /201/);
+    assert.equal(await imported(), 402);
+    assert.equal((await (await makeImport('automatic')).execute(args)).status, 'duplicate');
+    assert.equal(await imported(), 402);
+    const index = { kind: 'createIndex', index: 'customer_name', table, columns: ['name'] };
+    assert.equal((await propose('partial', [index, index])).status, 'failed');
+    assert.equal(await count(), 200);
+    const partial = (await repo.list(owner, 'full')).find(row => row.status === 'failed');
+    assert.deepEqual(
+        partial?.steps.map(s => s.status),
+        ['success', 'success', 'failed'],
+    );
+    assert.equal(partial?.steps[0].affected, 100);
+    assert.deepEqual(partial?.steps[0].params, []);
+    const run = driver.queryWithContext.bind(driver);
+    driver.queryWithContext = async (sql, options) => {
+        await run(sql, options);
+        throw new Error('Connection lost after commit.');
+    };
+    assert.equal((await propose('timeout', [index])).status, 'unknown');
+    assert.equal((await propose('timeout')).status, 'duplicate');
+    assert.equal(await count(), 300);
+    const events = await f.works.listEvents({ ...scope, workId: turn.workId });
+    assert.ok(events.some(event => event.toolName === 'workWrite'));
+    assert.ok(!JSON.stringify(events).includes('sensitive-value'));
+    await repo.setPolicy('org', { writable: false, allowFull: false });
+    await repo.setPolicy('org', { writable: true, allowFull: true });
+    assert.equal((await repo.session(owner)).mode, 'read');
+    assert.equal(await service.createWorkWriteTool(ctx, { messageId: 'again', workId: turn.workId, requestId: 'turn' }), null);
+});
+
+test('Work full access follows the verified target set and local grants expire with their own turn', async () => {
+    const { effectiveWriteMode } = await import('@/lib/server/work-write-access');
+    const { bindWriteTurn, bridgeWriteTurn, resolveWriteTurn } = await import('@/lib/server/work-write-turn');
+    const original = { writable: true, allowFull: true, mode: 'full' as const, granted: ['a', 'b'], targets: ['a'], incomplete: false };
+    assert.equal(effectiveWriteMode(original), 'full');
+    assert.equal(effectiveWriteMode({ ...original, targets: ['a', 'c'] }), 'ask');
+    assert.equal(effectiveWriteMode({ ...original, incomplete: true }), 'ask');
+    assert.equal(effectiveWriteMode({ ...original, allowFull: false }), 'ask');
+    assert.equal(effectiveWriteMode({ ...original, writable: false }), 'read');
+    const turn = { ...scope, requestId: 't', workId: 'w' };
+    const abort = new AbortController();
+    const tool = { description: 'test', execute: async () => ({}) };
+    bindWriteTurn(turn, tool, abort.signal);
+    const grant = bridgeWriteTurn(scope, turn)?.writeGrant;
+    assert.ok(grant);
+    assert.equal(resolveWriteTurn(turn, null), undefined);
+    assert.equal(resolveWriteTurn({ ...turn, userId: 'other' }, grant), undefined);
+    assert.equal(resolveWriteTurn(turn, grant), tool);
+    abort.abort();
+    assert.equal(resolveWriteTurn(turn, grant), undefined);
+});
+
+test('Work random imports require a direct request and an exact count', async () => {
+    const { randomImportRequest, requestedInsertCount } = await import('@/lib/server/work-import');
+    const sample = '往customers表里面随机导入100条数据';
+    assert.deepEqual(randomImportRequest(sample), { table: 'customers', count: 100 });
+    assert.deepEqual(randomImportRequest('Insert 100 random rows into customers'), { table: 'customers', count: 100 });
+    for (const text of ['不要' + sample, '帮我写 SQL ' + sample, sample + '，只生成 SQL', '示例：' + sample, 'import customers.csv']) assert.equal(randomImportRequest(text), null);
+    assert.equal(requestedInsertCount('往customers表里面随机导入100条数据，请用真实名字'), 100);
+});
+
+test('Direct Work writes bind one explicit operation to its table, schema, values and condition', async () => {
+    const { directWorkChange } = await import('@/lib/server/work-change');
+    const requests = [
+        ['向 contacts 表插入一条记录，code 为 7，name 为 Amy', { kind: 'insert', columns: ['code', 'name'], rows: [[7, 'Amy']] }],
+        ['将 contacts 表中 code 等于 7 的 name 修改为 Amy', { kind: 'update', where: [{ column: 'code', value: 7 }], set: [{ column: 'name', value: 'Amy' }] }],
+        ['删除 contacts 表中 code = 7 的行', { kind: 'delete', where: [{ column: 'code', value: 7 }] }],
+        [
+            '创建 contacts 表，包含 code INT 和 name VARCHAR(40)',
+            {
+                kind: 'createTable',
+                columns: [
+                    { name: 'code', type: 'integer' },
+                    { name: 'name', type: 'varchar', length: 40 },
+                ],
+            },
+        ],
+        ['给 contacts 表添加 note 列，类型为 TEXT', { kind: 'addColumn', column: { name: 'note', type: 'text' } }],
+        ['把 contacts 表中的 name 字段改名为 label', { kind: 'renameColumn', column: 'name', to: 'label' }],
+        ['将 contacts 表 name 列扩长到 VARCHAR(100)', { kind: 'widenColumn', column: 'name', length: 100 }],
+        ['给 contacts 表的 name 列创建索引 by_name', { kind: 'createIndex', columns: ['name'], index: 'by_name' }],
+        ['把 contacts 表中的 by_name 索引重命名为 by_label', { kind: 'renameIndex', index: 'by_name', to: 'by_label' }],
+    ] as const;
+    for (const [text, op] of requests) {
+        const change = directWorkChange(text);
+        assert.ok(change, text);
+        const parsed = change.schema.parse({ ...op, table: 'contacts' });
+        for (const schema of ['', null]) assert.deepEqual(change.schema.parse({ ...op, table: 'contacts', schema }), parsed);
+        assert.equal(change.schema.safeParse({ ...op, table: 'contacts', schema: 'elsewhere' }).success, false);
+        assert.equal(change.matches(parsed, 'demo'), true);
+        assert.equal(change.matches({ ...parsed, schema: 'demo' }, 'demo'), true);
+        assert.equal(change.matches({ ...parsed, schema: 'elsewhere' }, 'demo'), false);
+        assert.equal(change.matches({ ...parsed, table: 'wrong' }, 'demo'), false);
+        assert.equal(directWorkChange('不要' + text), null);
+        assert.equal(directWorkChange(text + '，只给 SQL'), null);
+    }
+    const update = directWorkChange(requests[1][0])!;
+    assert.equal(update.matches({ kind: 'update', table: 'contacts', where: [{ column: 'code', value: 8 }], set: [{ column: 'name', value: 'Amy' }] }, 'demo'), false);
+    assert.equal(update.matches({ kind: 'update', table: 'contacts', where: [{ column: 'code', value: 7 }], set: [{ column: 'name', value: 'my' }] }, 'demo'), false);
+    assert.equal(directWorkChange('删除 contacts 表中的所有数据'), null);
+    assert.equal(directWorkChange('删除 contacts 表中 code = 7 且 active = 0 的记录'), null);
+});

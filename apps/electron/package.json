@@ -24,6 +24,7 @@
     "devDependencies": {
         "@dory/app-host": "0.1.0",
         "@dory/database": "0.1.0",
+        "@dory/shared": "0.1.0",
         "@electron/notarize": "^3.1.1",
         "@getdory/app-protocol": "1.0.0",
         "@types/node": "^25.5.2",
@@ -31,6 +32,7 @@
         "electron": "42.11.16",
         "electron-builder": "^26.16.1",
         "esbuild": "0.28.1",
+        "tsx": "^4.23.1",
         "typescript": "^6.0.2",
         "ws": "8.23.1"
     },
@@ -38,6 +40,7 @@
         "dotenv": "^17.4.1",
         "electron-log": "^5.4.3",
         "electron-store": "^11.0.2",
-        "electron-updater": "^6.8.3"
+        "electron-updater": "^6.8.3",
+        "fast-xml-parser": "^5.8.0"
     }
 }

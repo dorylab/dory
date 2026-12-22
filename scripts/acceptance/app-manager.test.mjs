@@ -119,6 +119,62 @@ for (const version of ['v2', 'v3']) {
     });
 }
 
+test('desktop packaging seeds the first offline launch and never overrides a newer verified catalog', async t => {
+    const { root, dir, deps, files, publish } = await environment(t);
+    const output = path.join(dir, 'dist-electron/main/apps');
+    await mkdir(output, { recursive: true });
+    await writeFile(path.join(output, 'trust.json'), JSON.stringify(trust));
+    const { sha256 } = JSON.parse(files.get(trust.url)).apps[0];
+    const mediaUrl = new URL('catalog-media.json', trust.url).href;
+    const raw = Buffer.from(JSON.stringify({ schemaVersion: 2, revision: 1, apps: [{ id, sha256, icon: icon.toString('base64'), screenshots: [] }] }));
+    files.set(mediaUrl, raw);
+    files.set(mediaUrl + '.sig', sign(null, raw, privateKey).toString('base64'));
+    const requests = [];
+    t.mock.method(globalThis, 'fetch', async url => {
+        requests.push(url);
+        return deps.fetchAsset(url);
+    });
+    const { default: config } = await import('../../apps/electron/electron-builder.mjs');
+    const context = { packager: { info: { appDir: dir } } };
+    await Promise.all([config.beforePack(context), config.beforePack(context)]);
+    assert.deepEqual(requests.sort(), [trust.url, trust.url + '.sig', mediaUrl, mediaUrl + '.sig'].sort());
+    const snapshot = JSON.parse(await readFile(path.join(output, 'catalog-snapshot.json'), 'utf8'));
+    const start = async (
+        seed,
+        fetchAsset = async () => {
+            throw new Error('offline');
+        },
+    ) => {
+        const host = new AppManager(root, { ...deps, bundledCatalog: async () => seed, fetchAsset });
+        await host.init();
+        return host;
+    };
+    const corrupted = await start({ ...snapshot, proof: { ...snapshot.proof, signature: 'invalid' } });
+    assert.equal(await corrupted.catalogSnapshot('cached'), null);
+    const badIcons = await start({ ...snapshot, media: { ...snapshot.media, signature: 'invalid' } });
+    assert.equal((await badIcons.catalogSnapshot('cached')).revision, 1);
+    assert.deepEqual(await badIcons.catalogMedia(1), []);
+    const first = await start(snapshot);
+    assert.equal((await first.catalogSnapshot('cached')).revision, 1);
+    assert.equal((await first.catalogMedia(1))[0].icon, 'data:image/png;base64,' + icon.toString('base64'));
+    await assert.rejects(first.catalogSnapshot('auto'), /CATALOG_UNAVAILABLE/);
+    assert.equal((await first.catalogSnapshot('cached')).entries[0].id, id);
+    await publish(2, '1.1.0');
+    const online = await start(snapshot, deps.fetchAsset);
+    assert.equal((await online.catalogSnapshot('auto')).revision, 2);
+    const restart = await start(snapshot);
+    assert.equal((await restart.catalogSnapshot('cached')).revision, 2);
+    await publish(3, '1.2.0');
+    const upgrade = await start({
+        url: trust.url,
+        proof: { data: files.get(trust.url).toString('base64'), signature: files.get(trust.url + '.sig') },
+    });
+    assert.equal((await upgrade.catalogSnapshot('cached')).revision, 3);
+    await rm(path.join(root, 'catalog-cache'), { recursive: true });
+    const lostCache = await start(snapshot);
+    assert.equal(await lostCache.catalogSnapshot('cached'), null);
+});
+
 test('signed media is optional, bounded and tied to the chosen catalog package', async t => {
     const { files, manager, root } = await environment(t);
     const mediaUrl = new URL('catalog-media.json', trust.url).href;

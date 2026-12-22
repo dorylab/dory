@@ -1,3 +1,4 @@
+import type { ConnectionImportBridge } from '@dory/shared/types/connection-import';
 import type { DesktopDevBridge } from '@dory/app-host/dev-services';
 import type { DesktopAppsBridge, AppEvent, DevEvent } from '@getdory/app-protocol';
 import { contextBridge, ipcRenderer } from 'electron';
@@ -5,6 +6,16 @@ import { contextBridge, ipcRenderer } from 'electron';
 ipcRenderer.send('log:renderer', 'info', '[preload] loaded');
 
 contextBridge.exposeInMainWorld('electron', {
+    ...(['darwin', 'win32'].includes(process.platform) && {
+        connectionImport: {
+            discover: () => ipcRenderer.invoke('connection-import', 'discover'),
+            chooseLocation: (id, source, file) => ipcRenderer.invoke('connection-import', 'chooseLocation', id, source, file),
+            preview: (id, sources) => ipcRenderer.invoke('connection-import', 'preview', id, sources),
+            chooseFile: (session, id, field) => ipcRenderer.invoke('connection-import', 'chooseFile', session, id, field),
+            commit: (id, decisions, include) => ipcRenderer.invoke('connection-import', 'commit', id, decisions, include),
+            cancel: id => ipcRenderer.invoke('connection-import', 'cancel', id),
+        } satisfies ConnectionImportBridge,
+    }),
     platform: process.platform,
     isPackaged: process.env.NODE_ENV === 'production' || process.env.ELECTRON_IS_PACKAGED === 'true',
     selectSqliteFile: () => ipcRenderer.invoke('filesystem:select-sqlite-file') as Promise<string | null>,

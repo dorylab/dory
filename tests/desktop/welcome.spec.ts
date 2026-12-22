@@ -1,6 +1,10 @@
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { exerciseWorkWritePermissions } from '../e2e/helpers/work-write-permissions';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { expect, test as base, type Page } from '@playwright/test';
+import { _electron, expect, test as base, type Page } from '@playwright/test';
 import { createWorkbenchConnection, mockWorkbenchApis } from '../e2e/helpers/workbench';
 import en from '../../packages/i18n/src/locales/en.json';
 import zh from '../../packages/i18n/src/locales/zh.json';
@@ -673,4 +677,228 @@ test('Dory AI synchronizes the personal setting across windows without resuming 
     await send.click();
     await expect(notice).toContainText(en.GuestAi.off);
     expect(submitted).toEqual([]);
+});
+
+test('offline Work starts read-only with full access disabled', async ({ page, cloud }) => {
+    cloud.unavailable = true;
+    await page.goto('/');
+    await start(page);
+    const response = await page.request.get('/api/organization/ai-providers/write-policy');
+    expect(await response.json()).toMatchObject({ writable: false, allowFull: false });
+    await page.goto(new URL(page.url()).pathname.replace(/connections$/, 'work'));
+    const control = page.getByTestId('agent-composer').getByRole('combobox', { name: /AI permissions/ });
+    await expect(control).toBeDisabled();
+    await expect(control).toHaveText('Read only');
+    await exerciseWorkWritePermissions(page);
+});
+
+test('desktop import reviews multiple sources before saving to the local workspace', async ({ page, cloud }) => {
+    cloud.unavailable = true;
+    const name = 'Import fixture ' + Date.now();
+    const candidates = [
+        { id: 'one', source: 'tableplus', username: 'reader', name },
+        { id: 'two', source: 'dbeaver', username: '', name: name + ' alternate' },
+    ].map(row => ({
+        ...row,
+        type: 'postgres',
+        driver: 'PostgreSQL',
+        host: 'import.example',
+        database: 'orders',
+        port: 5432,
+        tls: { mode: 'disable' },
+        options: {},
+        requiredFiles: [],
+    }));
+    await page.addInitScript(rows => {
+        let attempts = 0;
+        Object.defineProperty(window, 'electron', {
+            configurable: true,
+            value: {
+                platform: 'darwin',
+                connectionImport: {
+                    discover: async () => ({ id: 'session', organization: 'local', sources: rows.map(row => ({ source: row.source, count: 1, state: 'ready' })) }),
+                    preview: async () => rows,
+                    cancel: async () => {},
+                    commit: async (_session: string, choices: { id: string }[], include: boolean) => {
+                        if (choices.length !== 1 || choices[0].id !== 'one' || include || 'credentials' in choices[0]) throw new Error('Unexpected selection');
+                        if (++attempts === 1) return [{ id: 'one', status: 'failed', issue: 'failed' }];
+                        const response = await fetch('/api/actions/execute', {
+                            method: 'POST',
+                            headers: { 'content-type': 'application/json' },
+                            body: JSON.stringify({
+                                actionId: 'connection.create',
+                                input: {
+                                    payload: {
+                                        connection: { type: 'postgres', name: rows[0].name, host: rows[0].host, port: 5432, database: 'orders' },
+                                        identities: [{ name: 'Default', isDefault: true, username: 'reader' }],
+                                    },
+                                },
+                            }),
+                        });
+                        const result = await response.json();
+                        return [{ id: 'one', status: 'created', connectionId: result.data.connection.id, issue: 'missingPassword' }];
+                    },
+                },
+            },
+        });
+    }, candidates);
+    await page.goto('/');
+    await start(page);
+    const access = await page.request.get('/api/desktop/app-context');
+    expect(await access.json()).toMatchObject({ create: true, loginId: expect.any(String) });
+    await page.getByTestId('import-connections').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText('TablePlus', { exact: true }).click();
+    await dialog.getByText('DBeaver', { exact: true }).click();
+    await expect(dialog.getByRole('checkbox', { name: /Include passwords/ })).toBeChecked();
+    await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+    await dialog.getByText('Edit settings').last().click();
+    await dialog.getByLabel('Database password (optional)').last().fill('test-only');
+    await dialog.getByRole('checkbox', { name: /Include passwords/ }).click();
+    await expect(dialog.locator('input[type=password]')).toHaveCount(0);
+    await dialog.getByLabel('Username', { exact: true }).last().fill('reader');
+    await expect(dialog.getByText('Possible duplicate')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Import 1 connection' }).click();
+    try {
+        await expect(dialog.getByText('0 added · 1 skipped · 1 failed')).toBeVisible();
+        await dialog.getByRole('button', { name: 'Retry' }).click();
+        await expect(dialog.getByText('1 added · 1 skipped · 0 failed')).toBeVisible();
+        await dialog.getByRole('button', { name: 'Done' }).click();
+        await expect(page.getByTestId('connection-card').filter({ hasText: name })).toHaveCount(1);
+    } finally {
+        const { connections } = await action(page, 'connection.list');
+        const created = connections.find((item: { connection: { name: string } }) => item.connection.name === name);
+        if (created) {
+            const deleted = await page.request.post('/api/actions/execute', {
+                data: { actionId: 'connection.delete', confirmationToken: 'connection.delete', input: { id: created.connection.id } },
+            });
+            expect((await deleted.json()).ok).toBe(true);
+        }
+    }
+});
+
+test('native Electron import scans an isolated profile and saves through the desktop bridge', async ({ page, cloud }) => {
+    test.skip(process.env.DORY_TEST_ELECTRON_IMPORT !== '1' || !['darwin', 'win32'].includes(process.platform), 'Requires compiled Electron on macOS or Windows');
+    cloud.unavailable = true;
+    await page.goto('/');
+    await start(page);
+    const name = 'Native import fixture ' + Date.now();
+    const home = await mkdtemp(join(tmpdir(), 'dory-electron-test-'));
+    try {
+        const dir = join(home, 'com.tinyapp.TablePlus', 'Data');
+        await mkdir(dir, { recursive: true });
+        await writeFile(
+            join(dir, 'Connections.json'),
+            JSON.stringify([
+                {
+                    Driver: 'PostgreSQL',
+                    ConnectionName: name,
+                    DatabaseHost: 'test-' + Date.now() + '.example',
+                    DatabaseUser: 'reader',
+                    DatabaseName: 'orders',
+                    SSLMode: 'verify-full',
+                },
+            ]),
+        );
+        const app = await _electron.launch({
+            args: [resolve('tests/desktop/fixtures/connection-import.mjs')],
+            env: { ...process.env, DORY_IMPORT_TEST_HOME: home },
+            timeout: 20000,
+        });
+        try {
+            const native = await app.firstWindow({ timeout: 15000 });
+            native.setDefaultTimeout(12000);
+            await native.context().addCookies(await page.context().cookies(page.url()));
+            await native.context().addCookies([{ name: 'locale', value: 'en', url: page.url() }]);
+            await native.goto(page.url());
+            await native.getByTestId('release-album').getByRole('button', { name: en.ReleaseAlbum.Close, exact: true }).click();
+            await native.getByTestId('import-connections').click();
+            const dialog = native.getByRole('dialog');
+            await expect(dialog.getByText('TablePlus', { exact: true })).toBeVisible({ timeout: 10000 });
+            await native.evaluate(() => window.history.replaceState(window.history.state, '', '#import'));
+            await dialog.getByText('TablePlus', { exact: true }).click();
+            await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+            await expect(dialog.getByText(name)).toBeVisible();
+            await dialog.getByText('Edit settings').click();
+            await dialog.getByLabel('Database password (optional)').fill('fixture-only');
+            await dialog.getByRole('button', { name: 'Import 1 connection' }).click();
+            await expect(dialog.getByText('1 added · 0 skipped · 0 failed')).toBeVisible();
+            await expect(dialog.getByText('TablePlus · Added', { exact: true })).toBeVisible();
+            await dialog.getByRole('button', { name: 'Done' }).click();
+            await expect(native.getByTestId('connection-card').filter({ hasText: name })).toHaveCount(1);
+            await native.getByTestId('import-connections').click();
+            await dialog.getByText('TablePlus', { exact: true }).click();
+            await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+            await expect(dialog.getByText('Possible duplicate')).toBeVisible();
+            await expect(dialog.getByRole('button', { name: 'Import 0 connections' })).toBeDisabled();
+            await dialog.getByRole('button', { name: 'Cancel' }).click();
+        } finally {
+            await app.close();
+        }
+    } finally {
+        await rm(home, { recursive: true, force: true });
+        const { connections } = await action(page, 'connection.list');
+        const created = connections.find((item: { connection: { name: string } }) => item.connection.name === name);
+        if (created) {
+            const deleted = await page.request.post('/api/actions/execute', {
+                data: { actionId: 'connection.delete', confirmationToken: 'connection.delete', input: { id: created.connection.id } },
+            });
+            expect((await deleted.json()).ok).toBe(true);
+            expect(created.tls.mode).toBe('verify-identity');
+        }
+    }
+});
+
+test('DBeaver credential preview distinguishes preferences from usernames without submitting', async ({ page, cloud }) => {
+    cloud.unavailable = true;
+    await page.addInitScript(() => {
+        const rows = Array.from({ length: 6 }, (_, i) => ({
+            id: 'test-' + i,
+            name: 'Fixture ' + i,
+            source: 'dbeaver',
+            type: i < 3 ? 'mysql' : 'clickhouse',
+            driver: i < 3 ? 'MySQL' : 'ClickHouse',
+            username: '',
+            host: 'db-' + i + '.example',
+            port: i < 3 ? 3306 : 8123,
+            database: '',
+            tls: { mode: 'disable' },
+            options: {},
+            requiredFiles: [],
+            dbeaverAuth: 'saveEnabled',
+        }));
+        Object.defineProperty(window, 'electron', {
+            configurable: true,
+            value: {
+                platform: 'darwin',
+                connectionImport: {
+                    discover: async () => ({ id: 'preview', organization: 'local', sources: [{ source: 'dbeaver', count: 6, state: 'ready' }] }),
+                    preview: async () => rows,
+                    cancel: async () => {
+                        document.body.dataset.previewClosed = 'true';
+                    },
+                    commit: async () => {
+                        document.body.dataset.unexpectedImport = 'true';
+                        throw new Error('Unexpected import');
+                    },
+                },
+            },
+        });
+    });
+    await page.goto('/');
+    await start(page);
+    await page.getByTestId('import-connections').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('button', { name: 'DBeaver data-sources.json' })).toBeVisible();
+    await dialog.getByText('DBeaver', { exact: true }).click();
+    await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(dialog.getByText(/password saving enabled for 6 connections/)).toBeVisible();
+    await expect(dialog.getByText('Enter a username', { exact: true })).toHaveCount(6);
+    await expect(dialog.getByRole('button', { name: 'Import 0 connections' })).toBeDisabled();
+    await dialog.getByText('Edit settings', { exact: true }).first().click();
+    await dialog.getByRole('textbox', { name: 'Username', exact: true }).fill('fixture', { timeout: 8000 });
+    await expect(dialog.getByRole('button', { name: 'Import 1 connection' })).toBeEnabled();
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.locator('body')).toHaveAttribute('data-preview-closed', 'true');
+    await expect(page.locator('body')).not.toHaveAttribute('data-unexpected-import', 'true');
 });

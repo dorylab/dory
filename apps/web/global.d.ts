@@ -66,6 +66,7 @@ interface Window {
     isPackaged: boolean;
     selectSqliteFile?: () => Promise<string | null>;
     selectDatabaseDirectory?: () => Promise<string | null>;
+    connectionImport?: import('@dory/shared/types/connection-import').ConnectionImportBridge;
     selectLocalFile?: () => Promise<string | null>;
   };
 }

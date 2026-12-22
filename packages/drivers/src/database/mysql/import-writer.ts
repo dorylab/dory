@@ -20,7 +20,10 @@ export class MySqlImportWriter implements DataWriter {
     readonly dialect = 'mysql' as const;
     readonly allowedTypes = IMPORT_COLUMN_TYPES;
 
-    constructor(private readonly resolvePool: (database?: string | null) => Pool) {}
+    constructor(
+        private readonly resolvePool: (database?: string | null) => Pool,
+        private readonly mariaDb = false,
+    ) {}
 
     async inspectTarget(target: ImportTarget) {
         const database = target.database?.trim();
@@ -55,7 +58,8 @@ export class MySqlImportWriter implements DataWriter {
                 databaseType: column.COLUMN_TYPE,
                 importType: mysqlImportType(column.DATA_TYPE, column.COLUMN_TYPE),
                 nullable: column.IS_NULLABLE === 'YES',
-                hasDefault: column.COLUMN_DEFAULT !== null || /auto_increment|generated/i.test(column.EXTRA),
+                // MariaDB returns the SQL token NULL unquoted and quotes a string literal 'NULL'.
+                hasDefault: (column.COLUMN_DEFAULT !== null && !(this.mariaDb && column.COLUMN_DEFAULT === 'NULL')) || /auto_increment|generated/i.test(column.EXTRA),
             })),
             capabilities,
         );

@@ -1,5 +1,5 @@
 import { ActionError } from '@dory/actions';
-import { QueryPlanError, QUERY_PLAN_KINDS } from '@dory/drivers/types';
+import { MYSQL_EXPLAIN_COLUMNS, MYSQL_EXPLAIN_TABLE_MAX_BYTES, MYSQL_EXPLAIN_TABLE_MAX_ROWS, QueryPlanError, QUERY_PLAN_KINDS } from '@dory/drivers/types';
 import { z } from 'zod';
 
 import { ensureConnectionPoolForUser } from '@/lib/connection/utils';
@@ -15,10 +15,11 @@ const inputSchema = z
         database: z.string().min(1).max(64).optional(),
         sql: z.string().min(1).max(16_384),
         cursor: z.number().int().nonnegative().max(16_384).optional(),
+        format: z.enum(['json', 'traditional']).optional(),
     })
     .strict()
     .refine(input => input.cursor === undefined || input.cursor <= input.sql.length);
-const outputSchema = z.object({
+const jsonOutputSchema = z.object({
     rawJson: z.string().max(256 * 1024),
     truncated: z.boolean(),
     nodes: z
@@ -42,6 +43,11 @@ const outputSchema = z.object({
         )
         .max(300),
 });
+const tableOutputSchema = z.strictObject({
+    rows: z.array(z.array(z.union([z.string().max(MYSQL_EXPLAIN_TABLE_MAX_BYTES), z.number(), z.null()])).length(MYSQL_EXPLAIN_COLUMNS.length)).max(MYSQL_EXPLAIN_TABLE_MAX_ROWS),
+    truncated: z.boolean(),
+});
+const outputSchema = z.union([jsonOutputSchema, tableOutputSchema]);
 
 const active = new Set<string>();
 function failed(reason: string, status = 400) {
@@ -64,10 +70,11 @@ export const queryExplainAction = defineWebAction({
         inputSummary: raw => {
             const parsed = inputSchema.safeParse(raw);
             if (!parsed.success) return null;
-            const { connectionId, identityId, database, sql } = parsed.data;
-            return { connectionId, identityId, database, sqlLength: sql.length };
+            const { connectionId, identityId, database, sql, format = 'json' } = parsed.data;
+            return { connectionId, identityId, database, format, sqlLength: sql.length };
         },
-        outputSummary: result => ({ nodeCount: result.nodes.length, truncated: result.truncated }),
+        outputSummary: result =>
+            'rows' in result ? { rowCount: result.rows.length, truncated: result.truncated } : { nodeCount: result.nodes.length, truncated: result.truncated },
     },
     handler: async (ctx, input) => {
         const key = JSON.stringify([ctx.organizationId, ctx.userId]);
@@ -86,7 +93,8 @@ export const queryExplainAction = defineWebAction({
             if (resolved.id !== identity.id || resolved.enabled === false || resolved.status === 'disabled') throw failed('IdentityUnavailable');
             const capability = entry.instance.capabilities.queryPlan;
             if (!capability) throw failed('UnsupportedServer');
-            return await capability.explain({ ...planned, database: input.database, signal });
+            const request = { ...planned, database: input.database, signal };
+            return await (input.format === 'traditional' ? capability.explainTable(request) : capability.explain(request));
         } catch (error) {
             if (signal.aborted) throw failed('Canceled', 499);
             if (error instanceof ActionError) throw error;

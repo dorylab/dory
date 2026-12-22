@@ -12,7 +12,10 @@ type Owner = { organizationId: string; userId: string };
 
 /** Each context has its own run so a reset also isolates checkpoints, findings, tools and evidence. */
 export function projectHistory(history: ChatMessageRecord[], scope: AnalysisScope, requestId: string) {
-    const previous = history.findLast(item => item.role === 'user')?.metadata?.projectScope as AnalysisScope | undefined;
+    const previous = history
+        .slice()
+        .reverse()
+        .find(item => item.role === 'user')?.metadata?.projectScope as AnalysisScope | undefined;
     const reuse = previous?.projectContextId && previous.projectId === scope.projectId && isWorkScopeCompatible(previous, scope);
     const contextId = reuse ? previous.projectContextId! : requestId;
     const start = reuse ? history.findIndex(item => item.role === 'user' && item.metadata?.projectContextId === contextId) : -1;
