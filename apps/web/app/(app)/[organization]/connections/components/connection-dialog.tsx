@@ -605,7 +605,10 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
     return (
         <Dialog open={open} onOpenChange={handleOpenChange}>
             <DialogContent
-                className="flex max-h-[95vh] w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl"
+                className={cn(
+                    'flex max-h-[95vh] w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 data-[state=open]:animate-none! sm:max-w-4xl',
+                    !editing && 'h-[min(86vh,42.5rem)]',
+                )}
                 data-testid="connection-dialog"
                 onPointerDownOutside={event => event.preventDefault()}
             >
@@ -631,14 +634,16 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                 </DialogHeader>
                 {picking && (
                     <>
-                        <DatabasePicker
-                            search={search}
-                            setSearch={setSearch}
-                            installableOnly={installableOnly}
-                            setInstallableOnly={setInstallableOnly}
-                            current={step === 'change' ? (app.appId ? { appId: app.appId } : { type: connectionType }) : undefined}
-                            onPick={pickDatabase}
-                        />
+                        <div className="min-h-0 flex-1">
+                            <DatabasePicker
+                                search={search}
+                                setSearch={setSearch}
+                                installableOnly={installableOnly}
+                                setInstallableOnly={setInstallableOnly}
+                                current={step === 'change' ? (app.appId ? { appId: app.appId } : { type: connectionType }) : undefined}
+                                onPick={pickDatabase}
+                            />
+                        </div>
                         <DialogFooter className="shrink-0 border-t px-5 py-4">
                             <Button type="button" variant="outline" onClick={handleClose}>
                                 {t('Cancel')}
@@ -648,10 +653,10 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                 )}
                 <Form {...form}>
                     <form className={cn('flex min-h-0 flex-1 flex-col', picking && 'hidden')} onSubmit={handleSubmitForm}>
-                        <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[196px_minmax(0,1fr)]">
+                        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[196px_minmax(0,1fr)] md:grid-rows-1">
                             <ConnectionSectionNav sections={sectionItems} activeSection={activeSection} onSelect={setActiveSection} />
 
-                            <ScrollArea className="h-[62vh] min-h-0 md:h-[70vh]">
+                            <ScrollArea className={cn('min-h-0', editing && 'h-[62vh] md:h-[70vh]')}>
                                 <div className="space-y-6 p-5">
                                     {activeSection === 'general' ? (
                                         <section className="space-y-6">

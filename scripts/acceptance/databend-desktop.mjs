@@ -131,7 +131,7 @@ try {
         await expect(card.getByRole('alert')).toBeVisible();
         await expect(search).toHaveValue('Databend Studio');
         await card.getByRole('button', { name: 'Retry', exact: true }).click();
-        await expect(card.getByRole('status')).toBeVisible();
+        await expect(form.getByTestId('app-progress-' + entry.id)).toBeVisible();
         await search.clear();
         await form.getByRole('button', { name: 'SQLite', exact: true }).click();
         await expect.poll(() => app.evaluate(({ app }) => app.listenerCount('test:resume-download'))).toBe(1);

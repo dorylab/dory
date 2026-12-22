@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, Info, Search } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
-import { AppCard } from '@/components/app-center/app-card';
+import { AppCard, Installation } from '@/components/app-center/app-card';
 import { useAppCatalog } from '@/components/app-center/use-app-catalog';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { datasourceListings, type AppListing } from '@/lib/apps/catalog';
@@ -29,6 +29,8 @@ type PickerProps = {
     setInstallableOnly: (value: boolean) => void;
 };
 
+const gridClass = 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,11.5rem),1fr))] gap-2.5';
+
 type Option = { label: string; choice: DatabaseChoice; item?: AppListing };
 type InstallIntent = { id: string; scope: string; accepted?: boolean };
 
@@ -46,6 +48,8 @@ export default function DatabasePicker({ current, onPick, search, setSearch, ins
     const [detail, setDetail] = useState<string>();
     const back = useRef<HTMLButtonElement>(null);
     const [intent, setIntent] = useState<InstallIntent>();
+    const [started, setStarted] = useState(false);
+    const job = snapshot?.jobs?.find(job => job.appId === intent?.id);
     const input = useRef<HTMLInputElement>(null);
     const viewport = useRef<HTMLDivElement>(null);
     const scopeKey = JSON.stringify(scope);
@@ -58,14 +62,18 @@ export default function DatabasePicker({ current, onPick, search, setSearch, ins
             setIntent(undefined);
             return;
         }
-        if (!intent.accepted || snapshot?.jobs?.some(job => job.appId === intent.id)) return;
+        if (job) {
+            setStarted(true);
+            return;
+        }
+        if (!intent.accepted) return;
         if (actions(intent.id).error || apps.isError) {
             setIntent(undefined);
         } else if (snapshot?.installed.some(app => app.enabled && app.manifest.type === 'datasource' && app.manifest.id === intent.id)) {
             setIntent(undefined);
             onPick({ appId: intent.id });
         }
-    }, [intent, scopeKey, canCreate, canManage, snapshot, actions, apps.isError, onPick]);
+    }, [intent, job, scopeKey, canCreate, canManage, snapshot, actions, apps.isError, onPick]);
 
     useEffect(() => {
         if (detail) back.current?.focus();
@@ -91,6 +99,11 @@ export default function DatabasePicker({ current, onPick, search, setSearch, ins
     const selected = sources.find(({ item }) => item.id === detail)?.item;
     const showFilters = enabled && sources.some(({ item }) => !item.installed && !item.driverConflict);
 
+    function cancelInstall(id: string) {
+        setIntent(current => (current?.id === id ? undefined : current));
+        actions(id).run('cancel');
+    }
+
     function renderApp(item: AppListing, expanded = false) {
         if (!snapshot) return null;
         const id = item.id;
@@ -107,14 +120,14 @@ export default function DatabasePicker({ current, onPick, search, setSearch, ins
                 run={action => {
                     if (action === 'install') {
                         const target = { id, scope: scopeKey };
+                        setStarted(false);
                         setIntent(target);
                         void manage({ action, id }).then(
                             () => setIntent(current => (current === target ? { ...target, accepted: true } : current)),
                             () => setIntent(current => (current === target ? undefined : current)),
                         );
                     } else if (action === 'cancel') {
-                        setIntent(current => (current?.id === id ? undefined : current));
-                        controls.run(action);
+                        cancelInstall(id);
                     }
                 }}
             />
@@ -123,7 +136,7 @@ export default function DatabasePicker({ current, onPick, search, setSearch, ins
 
     if (selected) {
         return (
-            <div className="h-[min(70vh,34rem)] min-h-0 space-y-4 overflow-auto p-5">
+            <div className="h-full min-h-0 space-y-4 overflow-auto p-5">
                 <Button ref={back} type="button" variant="ghost" size="sm" data-testid="app-back" onClick={() => setDetail(undefined)}>
                     <ArrowLeft />
                     {appsT('back')}
@@ -133,8 +146,11 @@ export default function DatabasePicker({ current, onPick, search, setSearch, ins
         );
     }
 
+    const installing = intent && sources.find(({ item }) => item.id === intent.id);
+    const pending = intent && actions(intent.id).pending;
+
     return (
-        <div className="flex h-[min(70vh,34rem)] min-h-0 flex-col" data-testid="database-picker">
+        <div className="flex h-full min-h-0 flex-col" data-testid="database-picker">
             <div className="flex shrink-0 flex-wrap items-center gap-3 px-5 pt-5">
                 <div className="relative min-w-0 flex-1 basis-60">
                     <Search aria-hidden className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -169,11 +185,10 @@ export default function DatabasePicker({ current, onPick, search, setSearch, ins
                 )}
             </div>
             <div ref={viewport} className="min-h-0 space-y-5 overflow-y-auto p-5">
-                {showAvailable && (
-                    <section className="space-y-2.5">
-                        <h3 className="text-sm font-medium text-muted-foreground">{t('Ready to Use')}</h3>
-                        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,11.5rem),1fr))] gap-2.5">
-                            {available.map(({ label, choice, item }) => {
+                {(showAvailable || other.length > 0) && (
+                    <div className={gridClass}>
+                        {showAvailable &&
+                            available.map(({ label, choice, item }) => {
                                 const builtin = 'type' in choice;
                                 const active = current && (builtin ? 'type' in current && current.type === choice.type : 'appId' in current && current.appId === choice.appId);
                                 const source = item && duplicateLabels.has(label) ? item.installed?.manifest.name : undefined;
@@ -226,14 +241,8 @@ export default function DatabasePicker({ current, onPick, search, setSearch, ins
                                     </div>
                                 );
                             })}
-                        </div>
-                    </section>
-                )}
-                {other.length > 0 && (
-                    <section className="space-y-2.5">
-                        <h3 className="text-sm font-medium text-muted-foreground">{appsT('title')}</h3>
                         {other.map(item => renderApp(item))}
-                    </section>
+                    </div>
                 )}
                 {enabled && failure && (
                     <div role="alert" className="flex items-center justify-between gap-2 rounded-lg bg-muted/50 p-3 text-sm">
@@ -250,6 +259,15 @@ export default function DatabasePicker({ current, onPick, search, setSearch, ins
                     </p>
                 )}
             </div>
+            {installing && (job || pending === 'install') && (
+                <div className="mx-5 mt-auto mb-3 flex shrink-0 items-center gap-4 rounded-lg border bg-popover px-4 py-2 text-popover-foreground shadow-md">
+                    <span className="max-w-1/3 shrink-0 truncate text-sm font-medium">{installing.label}</span>
+                    <Installation
+                        job={job ?? { appId: installing.item.id, action: 'install', phase: started ? 'finishing' : 'preparing', received: 0, total: 0 }}
+                        cancel={canManage && pending !== 'cancel' ? () => cancelInstall(installing.item.id) : undefined}
+                    />
+                </div>
+            )}
         </div>
     );
 }

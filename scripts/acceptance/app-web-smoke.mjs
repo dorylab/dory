@@ -362,19 +362,13 @@ async function exercise() {
             await viewer.close();
 
             const form = await openPicker(page, org);
-            const installButton = card.getByRole('button', { name: 'Install and use', exact: true });
-            if (release.backend) {
-                await installButton.click();
-                await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel', exact: true }).click();
-                await expect(installButton).toBeEnabled();
-                assert.equal((await request('', 'list')).jobs?.length ?? 0, 0);
-            }
-            await installButton.click();
+            await card.getByRole('button', { name: 'Install and use', exact: true }).click();
+            await expect(page.getByRole('alertdialog')).toHaveCount(0);
             await expect(form.getByTestId('database-picker')).toBeVisible();
         } else {
             await card.getByRole('button', { name: 'Install', exact: true }).click();
         }
-        if (release.backend) await page.getByRole('alertdialog').getByRole('button', { name: 'Install', exact: true }).click();
+        if (!fromPicker && release.backend) await page.getByRole('alertdialog').getByRole('button', { name: 'Install', exact: true }).click();
         await expect
             .poll(
                 async () => {

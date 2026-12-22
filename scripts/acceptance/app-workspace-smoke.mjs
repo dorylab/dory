@@ -367,7 +367,7 @@ async function reinstallFromForm(appId) {
         .getByTestId('app-' + appId)
         .getByRole('button', { name: 'Install and use', exact: true })
         .click();
-    await acceptBackendInstall();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
     await form.locator('#app-connection-directory').waitFor({ timeout: 50000 });
     await checkStudioForm(original);
     await checkStudioLogo(driverType());

@@ -91,7 +91,7 @@ function InstallButton({ compact, retry, onInstall }: { compact: boolean; retry:
     );
 }
 
-function Installation({ job, cancel }: { job: AppJob; cancel?: () => void }) {
+export function Installation({ job, cancel }: { job: AppJob; cancel?: () => void }) {
     const t = useTranslations('AppCenter');
     const tc = useTranslations('Connections');
     const status = installStatus(job);
@@ -185,7 +185,8 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
         !onPick && !server && client?.openStandalone && access?.connection.read && access.data.read && installed?.enabled && supportsStandalone(installed.manifest)
             ? installed.manifest
             : undefined;
-    const install = () => (release?.backend ? setConfirm('install') : run('install'));
+    const install = () => (release?.backend && !onPick ? setConfirm('install') : run('install'));
+    const installLabel = t(retry ? 'retry' : 'installAndUse');
     const actions = (
         <div className={job ? 'relative w-full' : `relative flex min-w-0 flex-wrap items-center gap-1 empty:hidden ${showDetails ? 'w-auto shrink-0 justify-end' : ''}`}>
             {job ? (
@@ -197,9 +198,17 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                 !item.driverConflict &&
                 (canManage && (!onPick || canCreate) ? (
                     onPick ? (
-                        <Button type="button" size="sm" onClick={install}>
+                        <Button
+                            type="button"
+                            variant={showDetails ? 'ghost' : 'default'}
+                            size={showDetails ? 'icon-sm' : 'sm'}
+                            className={showDetails ? 'mr-1 text-muted-foreground hover:text-primary' : undefined}
+                            aria-label={installLabel}
+                            title={installLabel}
+                            onClick={install}
+                        >
                             <Download />
-                            {t(retry ? 'retry' : 'installAndUse')}
+                            {!showDetails && installLabel}
                         </Button>
                     ) : (
                         <InstallButton compact={Boolean(showDetails)} retry={retry} onInstall={install} />
@@ -334,29 +343,30 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
     );
 
     if (onPick && showDetails) {
+        const downloadable = !installed && compatible && !item.driverConflict && canManage && canCreate;
         return (
-            <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-card px-4 py-3" data-testid={`app-${id}`}>
-                <button
-                    type="button"
-                    data-app-id={id}
-                    data-testid={`app-details-${id}`}
-                    onClick={showDetails}
-                    className="flex min-w-0 flex-1 basis-48 cursor-pointer items-center gap-3 rounded-md text-left focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                    <DatabaseTypeIcon type={driver} icon={installed?.icon ?? media?.icon} className="size-7 shrink-0 rounded-md" fallbackLabel={driver} />
-                    <span className="min-w-0">
-                        <span className="flex items-center gap-1.5 text-sm font-medium">
-                            <span className="truncate">{driver}</span>
-                            <Info className="size-3.5 shrink-0 text-muted-foreground" />
+            <div className="min-w-0 rounded-lg border bg-card transition-colors hover:border-primary/40 hover:bg-muted/50" data-testid={`app-${id}`}>
+                <div className="flex items-center">
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        data-app-id={id}
+                        data-testid={`app-details-${id}`}
+                        onClick={showDetails}
+                        title={`${name} · ${publisher}`}
+                        className="h-14 min-w-0 flex-1 justify-start gap-3 pr-1 pl-3 hover:bg-transparent"
+                    >
+                        <span className="grid size-6 shrink-0 place-items-center">
+                            <DatabaseTypeIcon type={driver} icon={installed?.icon ?? media?.icon} className="rounded-md" fallbackLabel={driver} />
                         </span>
-                        <span className="block truncate text-xs text-muted-foreground">
-                            {name} · {publisher}
-                        </span>
-                    </span>
-                </button>
-                <div className={job ? 'w-full max-w-60' : 'max-w-full'}>{actions}</div>
-                <div className="w-full empty:hidden">{feedback}</div>
-                {confirmation}
+                        <span className="truncate">{driver}</span>
+                    </Button>
+                    {job || pending ? <LoaderCircle className="mr-3 size-4 shrink-0 animate-spin text-primary" aria-label={t('working')} /> : downloadable ? actions : null}
+                </div>
+                <div className="px-3 pb-2 empty:hidden">
+                    {!job && !pending && !downloadable && actions}
+                    {feedback}
+                </div>
             </div>
         );
     }
