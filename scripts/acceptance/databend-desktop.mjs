@@ -124,7 +124,7 @@ try {
     if (fixture) {
         await openPicker();
         const card = form.getByTestId('app-' + entry.id);
-        const install = card.getByRole('button', { name: 'Install and use', exact: true });
+        const install = card.getByRole('button', { name: 'Install', exact: true });
         const search = form.getByRole('searchbox');
         await search.fill('Databend Studio');
         await install.click();
@@ -144,8 +144,12 @@ try {
         await page.evaluate(id => window.doryApps.manage('uninstall', id), entry.id);
         await openPicker();
         await install.click();
+        const installed = form.getByTestId('database-app:' + entry.id);
+        await expect(installed).toBeVisible();
+        await expect(form.getByTestId('change-database')).toBeHidden();
+        await installed.click();
         await expect(form.getByTestId('change-database')).toContainText('Databend');
-        console.log('Picker failure, retry, switching during download and automatic configuration passed');
+        console.log('Picker failure, retry, switching during download and explicit selection after install passed');
     } else {
         await page.goto(new URL('apps', root).href, { waitUntil: 'commit' });
         const card = page.getByTestId('app-' + entry.id);

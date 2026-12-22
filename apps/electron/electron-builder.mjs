@@ -1,3 +1,8 @@
+import { bundleCatalog } from './scripts/bundle-catalog.mjs';
+
+// Multiple architectures share the same signed, platform-independent snapshot.
+let catalogBuild;
+
 function readEnv(name) {
     const value = process.env[name];
     if (typeof value !== 'string') return null;
@@ -91,6 +96,10 @@ const config = {
             },
         ],
         writeUpdateInfo: false,
+    },
+    beforePack: async ({ packager }) => {
+        catalogBuild ??= bundleCatalog(packager.info.appDir);
+        await catalogBuild;
     },
     afterSign: './scripts/notarize.js',
     afterAllArtifactBuild: './scripts/notarize-artifacts.js',

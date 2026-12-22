@@ -9,6 +9,7 @@ import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenuButto
 import { useAppsEnabled, useServerApps } from '@/lib/apps/transport';
 import { isPluginConnection, localizedViewTitle } from '@getdory/app-protocol';
 import { canUseConnectionApp, connectionAppPath } from '@/lib/apps/navigation';
+import { useAppCatalogResources } from '@/components/app-center/use-app-catalog';
 import { useAppEvents, useApps } from '@/lib/apps/client';
 import { menuTarget, sidebarNavigation } from '@/lib/apps/workspace';
 import { useDevelopment } from '@/components/app-development/host';
@@ -168,6 +169,7 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
         { title: t('Knowledge'), url: `/${organization}/knowledge`, matchPrefix: `/${organization}/knowledge`, icon: BrainCircuit, requiresConnection: false },
     ];
     const apps = useApps();
+    useAppCatalogResources(apps, Boolean(showAppCenter && !server));
     const scope = access.isSuccess ? access.data : undefined;
     const extensions =
         connectionId && showAppCenter && scope && permissions?.workspace.read && permissions.connection.read && permissions.data.read && currentRouteConnection

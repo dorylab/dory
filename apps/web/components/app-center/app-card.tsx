@@ -186,7 +186,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
             ? installed.manifest
             : undefined;
     const install = () => (release?.backend && !onPick ? setConfirm('install') : run('install'));
-    const installLabel = t(retry ? 'retry' : 'installAndUse');
+    const installLabel = t(retry ? 'retry' : showDetails ? 'install' : 'installAndUse');
     const actions = (
         <div className={job ? 'relative w-full' : `relative flex min-w-0 flex-wrap items-center gap-1 empty:hidden ${showDetails ? 'w-auto shrink-0 justify-end' : ''}`}>
             {job ? (

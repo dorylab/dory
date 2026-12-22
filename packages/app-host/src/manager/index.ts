@@ -47,6 +47,7 @@ type Task = { controller: AbortController; state?: AppJob; native?: boolean };
 const installErrors = new Set(['VERIFICATION_FAILED', 'INCOMPATIBLE', 'CATALOG_UNAVAILABLE', 'APP_HEALTH_FAILED', 'NATIVE_TRUST_REQUIRED', 'SESSION_CLOSED']);
 type Dependencies = {
     trust: Trust;
+    bundledCatalog?: () => Promise<{ url: string; proof: CatalogProof; media?: CatalogProof }>;
     target?: Target;
     fetchAsset: FetchAsset;
     fetchScreenshot?: (url: string, limit: number) => Promise<Buffer>;
@@ -239,21 +240,45 @@ export class AppManager {
     }
     private async restoreCatalog() {
         const { trust, target } = this.deps;
-        const listing = await this.cache.read('catalog', ({ proof, url, savedAt }) => {
+        const decode = (proof: CatalogProof, url: string) => {
             const fallback = trust.url === 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v3.json' && url === new URL('catalog-v2.json', trust.url).href;
             if (url !== trust.url && !fallback) throw new Error('VERIFICATION_FAILED');
-            const catalog = decodeCatalog(proof, trust);
+            return decodeCatalog(proof, trust);
+        };
+        const listing = await this.cache.read('catalog', ({ proof, url, savedAt }) => {
+            const catalog = decode(proof, url);
             if (catalog.revision !== this.revision) throw new Error('VERIFICATION_FAILED');
             return { proof, url, catalog, savedAt };
         });
-        if (!listing) return;
-        const media = await this.cache.read('media', ({ proof, url }) => {
-            if (url !== listing.url) throw new Error('VERIFICATION_FAILED');
-            return decodeMedia(proof, trust, listing.catalog, target).filter(row => !row.id.startsWith('local.'));
-        });
-        this.listing = listing;
-        this.savedAt = listing.savedAt;
-        this.media = media;
+        const bundled = await this.deps
+            .bundledCatalog?.()
+            .then(({ proof, url, media }) => ({ proof, url, media, catalog: decode(proof, url) }))
+            .catch(() => undefined);
+        // Never roll back a revision seen on this profile, even if its disk cache was lost.
+        if (bundled && bundled.catalog.revision >= this.revision && (!listing || bundled.catalog.revision > this.revision)) {
+            this.listing = { proof: bundled.proof, url: bundled.url, catalog: bundled.catalog };
+            this.revision = bundled.catalog.revision;
+            // Leave savedAt at zero so the first online session revalidates the packaged copy.
+        } else if (listing) {
+            this.listing = listing;
+            this.savedAt = listing.savedAt;
+        }
+        if (!this.listing) return;
+        const current = this.listing;
+        const icons = (proof: CatalogProof) => decodeMedia(proof, trust, current.catalog, target).filter(row => !row.id.startsWith('local.'));
+        if (current === listing) {
+            this.media = await this.cache.read('media', ({ proof, url }) => {
+                if (url !== current.url) throw new Error('VERIFICATION_FAILED');
+                return icons(proof);
+            });
+        }
+        if (!this.media && bundled?.media && bundled.url === current.url && bundled.catalog.revision === this.revision) {
+            try {
+                this.media = icons(bundled.media);
+            } catch {
+                // Media is optional and can be fetched separately from the signed catalog.
+            }
+        }
     }
     private async refreshCatalog() {
         const listing = await readCatalog(this.deps.fetchAsset, this.deps.trust);

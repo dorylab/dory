@@ -32,7 +32,7 @@ type PickerProps = {
 const gridClass = 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,11.5rem),1fr))] gap-2.5';
 
 type Option = { label: string; choice: DatabaseChoice; item?: AppListing };
-type InstallIntent = { id: string; scope: string; accepted?: boolean };
+type InstallIntent = { id: string; scope: string; pickAfterInstall: boolean; accepted?: boolean };
 
 export default function DatabasePicker({ current, onPick, search, setSearch, installableOnly, setInstallableOnly }: PickerProps) {
     const t = useTranslations('Connections.ConnectionContent');
@@ -71,7 +71,7 @@ export default function DatabasePicker({ current, onPick, search, setSearch, ins
             setIntent(undefined);
         } else if (snapshot?.installed.some(app => app.enabled && app.manifest.type === 'datasource' && app.manifest.id === intent.id)) {
             setIntent(undefined);
-            onPick({ appId: intent.id });
+            if (intent.pickAfterInstall) onPick({ appId: intent.id });
         }
     }, [intent, job, scopeKey, canCreate, canManage, snapshot, actions, apps.isError, onPick]);
 
@@ -119,7 +119,7 @@ export default function DatabasePicker({ current, onPick, search, setSearch, ins
                 error={controls.error}
                 run={action => {
                     if (action === 'install') {
-                        const target = { id, scope: scopeKey };
+                        const target = { id, scope: scopeKey, pickAfterInstall: expanded };
                         setStarted(false);
                         setIntent(target);
                         void manage({ action, id }).then(
@@ -252,7 +252,7 @@ export default function DatabasePicker({ current, onPick, search, setSearch, ins
                         </Button>
                     </div>
                 )}
-                {enabled && refreshing && <DelayedLoader className="py-2" />}
+                {enabled && refreshing && !showAvailable && !other.length && <DelayedLoader className="py-2" />}
                 {!showAvailable && !other.length && !(enabled && (refreshing || failure)) && (
                     <p role="status" className="py-10 text-center text-sm text-muted-foreground">
                         {t('No Databases Found')}

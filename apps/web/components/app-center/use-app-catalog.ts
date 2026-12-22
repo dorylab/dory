@@ -8,10 +8,9 @@ import { appsKey, type useApps, useInstallFailures } from '@/lib/apps/client';
 
 type Request = { id: string; action: AppAction; nativeApproved?: boolean };
 
-export function useAppCatalog(apps: ReturnType<typeof useApps>, active: boolean, installedOnly = false) {
+export function useAppCatalogResources(apps: ReturnType<typeof useApps>, active: boolean, poll = false) {
     const access = useCurrentOrganizationAccess();
     const bridge = useAppsClient();
-    const failures = useInstallFailures(access.data?.userId);
     const client = useQueryClient();
     const scope = [access.data?.organizationId, access.data?.userId];
     const catalogKey = ['app-catalog', ...scope];
@@ -38,7 +37,7 @@ export function useAppCatalog(apps: ReturnType<typeof useApps>, active: boolean,
         enabled,
         staleTime: query => Math.max(0, CATALOG_TTL - (query.state.data?.ageMs ?? 0)),
         refetchInterval: query =>
-            query.state.data && !query.state.error ? Math.max(1000, CATALOG_TTL - query.state.data.ageMs - (Date.now() - query.state.dataUpdatedAt)) : false,
+            poll && query.state.data && !query.state.error ? Math.max(1000, CATALOG_TTL - query.state.data.ageMs - (Date.now() - query.state.dataUpdatedAt)) : false,
     });
     const revision = catalog.data?.revision;
     const media = useQuery({
@@ -48,6 +47,25 @@ export function useAppCatalog(apps: ReturnType<typeof useApps>, active: boolean,
         enabled: enabled && Boolean(catalog.data?.entries.length),
         staleTime: query => (query.state.data?.length ? Infinity : CATALOG_TTL),
     });
+
+    const refreshing = apps.isLoading || catalog.isFetching || media.isFetching;
+    const failure = apps.error ?? (active ? catalog.error : null);
+    const retry = () => {
+        void apps.refetch();
+        if (!apps.isSuccess || !enabled) return;
+        void client
+            .fetchQuery({ ...cacheOptions, queryKey: catalogKey, staleTime: 0, queryFn: () => loadCatalog(true) })
+            .then(next => client.fetchQuery({ ...cacheOptions, queryKey: mediaKey(next.revision), staleTime: 0, queryFn: () => bridge!.catalogMedia(next.revision, true) }))
+            .catch(() => {}); // Query errors are rendered below.
+    };
+
+    return { access, bridge, scope, catalog, media, refreshing, failure, retry };
+}
+
+export function useAppCatalog(apps: ReturnType<typeof useApps>, active: boolean, installedOnly = false) {
+    const { access, bridge, scope, catalog, media, refreshing, failure, retry } = useAppCatalogResources(apps, active, true);
+    const failures = useInstallFailures(access.data?.userId);
+    const client = useQueryClient();
 
     // Keep the mutation observer above the grid/detail switch, including in the connection picker.
     const mutationKey = ['app-action', ...scope];
@@ -62,17 +80,6 @@ export function useAppCatalog(apps: ReturnType<typeof useApps>, active: boolean,
         select: ({ state }) => ({ request: state.variables as Request, pending: state.status === 'pending', error: state.error }),
     });
     const latest = new Map(requests.map(state => [state.request.id, state]));
-    const refreshing = apps.isLoading || catalog.isFetching || media.isFetching;
-    const failure = apps.error ?? (active ? catalog.error : null);
-    const retry = () => {
-        void apps.refetch();
-        if (!apps.isSuccess || !enabled) return;
-        void client
-            .fetchQuery({ ...cacheOptions, queryKey: catalogKey, staleTime: 0, queryFn: () => loadCatalog(true) })
-            .then(next => client.fetchQuery({ ...cacheOptions, queryKey: mediaKey(next.revision), staleTime: 0, queryFn: () => bridge!.catalogMedia(next.revision, true) }))
-            .catch(() => {}); // Query errors are rendered below.
-    };
-
     const snapshot = apps.data;
     const listings = snapshot ? catalogListings(snapshot, catalog.data?.entries ?? [], installedOnly, media.data) : [];
 

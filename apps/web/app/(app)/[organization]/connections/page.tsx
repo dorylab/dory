@@ -5,6 +5,8 @@ import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 
+import { useAppCatalogResources } from '@/components/app-center/use-app-catalog';
+import { useServerApps } from '@/lib/apps/transport';
 import { AppConnectionCard } from '@/components/app-center/app-connection-card';
 import { useApps, useAppError } from '@/lib/apps/client';
 import { Button } from '@/registry/new-york-v4/ui/button';
@@ -55,6 +57,8 @@ export default function ConnectionsPage() {
 
     const connectionsRes = useConnections();
     const apps = useApps();
+    const serverApps = useServerApps();
+    useAppCatalogResources(apps, Boolean(serverApps));
     const appsT = useTranslations('AppCenter');
     const errorLabel = useAppError();
     const isLoading = connectionsRes.isLoading || apps.isLoading;

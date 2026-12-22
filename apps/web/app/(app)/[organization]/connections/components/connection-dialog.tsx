@@ -2,7 +2,6 @@
 
 import * as React from 'react';
 import { useEffect, useState } from 'react';
-import dynamic from 'next/dynamic';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { type FieldErrors, type FieldValues, type Resolver, useForm, useWatch } from 'react-hook-form';
 import { ArrowLeft, FlaskConical, KeyRound, Lock, Server, Shield, Tags, TriangleAlert, type LucideIcon } from 'lucide-react';
@@ -24,7 +23,7 @@ import { TLSConnectionForm } from './forms/tls/tls-form';
 import ConnectionForm, { ConnectionMetadataForm } from './forms/connection';
 import { RemoteNetworkSection, remoteNetworkValues, useRemoteNetworkForm } from './forms/network';
 import { AppConnectionFeedback, useAppConnectionForm } from './forms/connection/app-connection';
-import type { DatabaseChoice } from './database-picker';
+import DatabasePicker, { type DatabaseChoice } from './database-picker';
 import type { AppConnectionRequest } from '../states';
 import IdentityForm from './forms/identity';
 
@@ -36,8 +35,6 @@ import { getConnectionDriver } from './forms/connection/drivers';
 import { buildNeonConnectionStringForForm, normalizeNeonIdentityFromConnectionString } from './forms/connection/drivers/neon';
 import { buildSupabaseConnectionStringForForm, normalizeSupabaseIdentityFromConnectionString } from './forms/connection/drivers/supabase';
 import { createTlsDefaultsForConnectionType, normalizeTlsForForm, normalizeTlsForSubmit, TLS_SUPPORTED_CONNECTION_TYPES } from './forms/tls/utils';
-
-const DatabasePicker = dynamic(() => import('./database-picker'), { loading: () => <DelayedLoader /> });
 
 type Mode = 'Create' | 'Edit';
 type ConnectionDialogSection = 'general' | 'ssh' | 'tls' | 'metadata';
