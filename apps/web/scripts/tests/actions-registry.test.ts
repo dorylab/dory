@@ -93,6 +93,20 @@ function testAction(overrides: Partial<Parameters<typeof defineAction>[0]> = {})
     } as any);
 }
 
+test('execution plan is user-only and requires SQL, data and source read access', async () => {
+    const input = { connectionId: 'dev', sql: 'SELECT 1' };
+    const member = roleContext('member', 'user', ['read']);
+    member.runtime = 'web';
+    const readable = { ...member, access: { ...member.access, sourceScope: { read: ['dev'], write: [] } } };
+    await assertAllowed('query.explain', readable, input);
+    await assertDenied('query.explain', readable, /Data source access denied/, { ...input, connectionId: 'other' });
+    await assertDenied('query.explain', roleContext('owner', 'agent', ['read']), /Actor type/, input);
+    for (const resource of ['sql', 'data'] as const) {
+        const permissions = { ...readable.access.permissions, [resource]: { ...readable.access.permissions[resource], read: false } };
+        await assertDenied('query.explain', { ...readable, access: { ...readable.access, permissions } }, new RegExp(`Missing permission ${resource}:read`), input);
+    }
+});
+
 test('analysis actions enforce the device data source and the Web role independently', async () => {
     for (const id of ['ai.tableSummary', 'ai.resultInsights'] as const) {
         const web = roleContext('member');
