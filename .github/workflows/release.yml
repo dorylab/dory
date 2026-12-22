@@ -31,6 +31,8 @@ jobs:
   release:
     runs-on: macos-latest
     environment: stable
+    outputs:
+      commit_sha: ${{ steps.release_commit.outputs.sha }}
 
     env:
       GH_TOKEN: ${{ github.token }}
@@ -118,6 +120,7 @@ jobs:
           to_ref: HEAD
 
       - name: Commit version, notes, and tag
+        id: release_commit
         run: |
           VERSION="${{ steps.version.outputs.version }}"
           # Attribute the version commit to the maintainer who dispatched the release.
@@ -128,6 +131,7 @@ jobs:
           git tag "v$VERSION"
           git push origin "HEAD:${{ github.ref_name }}"
           git push origin "v$VERSION"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         run: |
@@ -166,3 +170,11 @@ jobs:
             --ref "${{ github.ref_name }}" \
             -f release_channel=stable \
             -f release_tag="$TAG"
+
+  deploy_web:
+    needs: release
+    uses: ./.github/workflows/vercel.yml
+    with:
+      project: dory
+      commit_sha: ${{ needs.release.outputs.commit_sha }}
+    secrets: inherit

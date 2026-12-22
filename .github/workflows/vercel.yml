@@ -1,0 +1,98 @@
+name: Deploy Vercel
+run-name: Deploy ${{ inputs.project }} from ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: 'Vercel project to deploy from the selected branch or tag.'
+        required: true
+        type: choice
+        options:
+          - dory
+          - dory-beta
+  workflow_call:
+    inputs:
+      project:
+        required: true
+        type: string
+      commit_sha:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vercel-${{ inputs.project }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && (inputs.project == 'dory' || inputs.project == 'dory-beta')
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.project == 'dory-beta' && 'beta' || 'stable' }}
+    steps:
+      - name: Checkout deployment commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.commit_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@53.2.0
+
+      - name: Deploy production project
+        if: inputs.project == 'dory'
+        shell: bash
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: dory
+        run: |
+          : "${VERCEL_ORG_ID:?Missing VERCEL_ORG_ID}" "${VERCEL_TOKEN:?Missing VERCEL_TOKEN}"
+          url="$(vercel deploy --prod --yes --force --with-cache --format=json --token "$VERCEL_TOKEN" \
+            | jq -er '(.deployment // .) | select(.readyState == "READY") | .url')"
+          echo "Deployed $VERCEL_PROJECT_ID at $url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Deploy beta web
+        if: inputs.project == 'dory-beta'
+        shell: bash
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: dory-beta
+          APP_DOMAIN: ${{ vars.APP_DOMAIN || 'beta-app.getdory.dev' }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+          DS_SECRET_KEY: ${{ secrets.DS_SECRET_KEY }}
+          BETTER_AUTH_URL: ${{ secrets.BETTER_AUTH_URL }}
+          TRUSTED_ORIGINS: ${{ secrets.TRUSTED_ORIGINS }}
+          NEXT_PUBLIC_DORY_CLOUD_API_URL: ${{ secrets.NEXT_PUBLIC_DORY_CLOUD_API_URL }}
+        run: |
+          : "${VERCEL_ORG_ID:?Missing VERCEL_ORG_ID}" "${VERCEL_TOKEN:?Missing VERCEL_TOKEN}"
+          : "${DATABASE_URL:?Missing DATABASE_URL}" "${BETTER_AUTH_SECRET:?Missing BETTER_AUTH_SECRET}" "${DS_SECRET_KEY:?Missing DS_SECRET_KEY}"
+          BETTER_AUTH_URL="${BETTER_AUTH_URL:-https://$APP_DOMAIN}"
+          BETTER_AUTH_URL="${BETTER_AUTH_URL%/}"
+          TRUSTED_ORIGINS="${TRUSTED_ORIGINS:-$BETTER_AUTH_URL}"
+          NEXT_PUBLIC_DORY_CLOUD_API_URL="${NEXT_PUBLIC_DORY_CLOUD_API_URL:-$BETTER_AUTH_URL/api}"
+          NEXT_PUBLIC_DORY_CLOUD_API_URL="${NEXT_PUBLIC_DORY_CLOUD_API_URL%/}"
+          DORY_CLOUD_API_URL="$NEXT_PUBLIC_DORY_CLOUD_API_URL"
+          DB_TYPE=postgres
+          DORY_RUNTIME=web
+          NEXT_PUBLIC_DORY_RUNTIME=web
+
+          args=()
+          for key in DB_TYPE DATABASE_URL BETTER_AUTH_SECRET BETTER_AUTH_URL TRUSTED_ORIGINS DS_SECRET_KEY \
+                     DORY_RUNTIME NEXT_PUBLIC_DORY_RUNTIME DORY_CLOUD_API_URL NEXT_PUBLIC_DORY_CLOUD_API_URL; do
+            args+=(--build-env "$key=${!key}" --env "$key=${!key}")
+          done
+          url="$(vercel deploy --prod --yes --force --with-cache --format=json --token "$VERCEL_TOKEN" "${args[@]}" \
+            | jq -er '(.deployment // .) | select(.readyState == "READY") | .url')"
+          vercel alias set "$url" "$APP_DOMAIN" --scope "$VERCEL_ORG_ID" --token "$VERCEL_TOKEN"
+          echo "Deployed beta at https://$APP_DOMAIN" >> "$GITHUB_STEP_SUMMARY"

@@ -35,11 +35,13 @@ jobs:
   beta:
     runs-on: ubuntu-latest
     environment: beta
+    outputs:
+      commit_sha: ${{ steps.beta_meta.outputs.commit_sha }}
+      release_tag: ${{ steps.release_meta.outputs.tag }}
 
     env:
       GH_TOKEN: ${{ github.token }}
       APP_DOMAIN: ${{ vars.APP_DOMAIN || 'beta-app.getdory.dev' }}
-      VERCEL_PROJECT_NAME: ${{ vars.VERCEL_PROJECT_NAME || 'dory-beta' }}
 
     steps:
       - name: Checkout
@@ -211,152 +213,56 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: yarn workspace web run drizzle:migrate
 
-      - name: Install Vercel CLI
-        if: ${{ inputs.deploy_web }}
-        run: npm install --global vercel@53.2.0
-
-      - name: Resolve or create beta Vercel project
-        if: ${{ inputs.deploy_web }}
-        id: vercel_project
+      - name: Summarize beta release
         shell: bash
         env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID_BETA: ${{ vars.VERCEL_PROJECT_ID || vars.VERCEL_PROJECT_ID_BETA }}
+          GIT_REF: ${{ inputs.git_ref }}
+          COMMIT_SHA: ${{ steps.beta_meta.outputs.commit_sha }}
+          RELEASE_TAG: ${{ steps.release_meta.outputs.tag }}
         run: |
-          PROJECT_NAME="$VERCEL_PROJECT_NAME"
-          PROJECT_ID="$VERCEL_PROJECT_ID_BETA"
+          {
+            echo "## Beta Release"
+            echo ""
+            echo "- Git ref: \`$GIT_REF\`"
+            echo "- Commit SHA: \`$COMMIT_SHA\`"
+            echo "- Neon branch: \`${{ steps.beta_meta.outputs.neon_branch }}\`"
+            if [ -n "$RELEASE_TAG" ]; then
+              echo "- Release URL: https://github.com/${{ github.repository }}/releases/tag/$RELEASE_TAG"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
-          get_project_id() {
-            vercel project list --format=json --token "$VERCEL_TOKEN" --scope "$VERCEL_ORG_ID" \
-              | PROJECT_NAME="$PROJECT_NAME" node -e "const fs=require('fs'); const input=JSON.parse(fs.readFileSync(0,'utf8')); const list=Array.isArray(input)?input:(Array.isArray(input.projects)?input.projects:Array.isArray(input.value)?input.value:[]); const project=list.find((item)=>item?.name===process.env.PROJECT_NAME); process.stdout.write(project?.id ?? project?.projectId ?? '');"
-          }
+  deploy_web:
+    needs: beta
+    if: inputs.deploy_web
+    uses: ./.github/workflows/vercel.yml
+    with:
+      project: dory-beta
+      commit_sha: ${{ needs.beta.outputs.commit_sha }}
+    secrets: inherit
 
-          if [ -z "$PROJECT_ID" ]; then
-            PROJECT_ID="$(get_project_id)"
-          fi
-
-          if [ -z "$PROJECT_ID" ]; then
-            vercel project add "$PROJECT_NAME" --token "$VERCEL_TOKEN" --scope "$VERCEL_ORG_ID"
-            PROJECT_ID="$(get_project_id)"
-          fi
-
-          if [ -z "$PROJECT_ID" ]; then
-            echo "Failed to resolve Vercel project id for $PROJECT_NAME" >&2
-            exit 1
-          fi
-
-          echo "project_name=$PROJECT_NAME" >> "$GITHUB_OUTPUT"
-          echo "project_id=$PROJECT_ID" >> "$GITHUB_OUTPUT"
-          echo "VERCEL_PROJECT_ID=$PROJECT_ID" >> "$GITHUB_ENV"
-          echo "VERCEL_ORG_ID=$VERCEL_ORG_ID" >> "$GITHUB_ENV"
-
-      - name: Configure beta Vercel project settings
-        if: ${{ inputs.deploy_web }}
-        shell: bash
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ steps.vercel_project.outputs.project_id }}
-        run: |
-          curl --fail --silent --show-error \
-            --request PATCH \
-            --url "https://api.vercel.com/v9/projects/${VERCEL_PROJECT_ID}?teamId=${VERCEL_ORG_ID}" \
-            --header "Authorization: Bearer ${VERCEL_TOKEN}" \
-            --header "Content-Type: application/json" \
-            --data '{
-              "rootDirectory": "apps/web",
-              "sourceFilesOutsideRootDirectory": true,
-              "resourceConfig": {
-                "buildMachineType": "standard"
-              }
-            }' >/dev/null
-
-      - name: Link beta Vercel project
-        if: ${{ inputs.deploy_web }}
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID_BETA: ${{ steps.vercel_project.outputs.project_id }}
-          VERCEL_PROJECT_ID: ${{ steps.vercel_project.outputs.project_id }}
-        run: vercel link --yes --project "$VERCEL_PROJECT_ID_BETA" --scope "$VERCEL_ORG_ID" --token "$VERCEL_TOKEN"
-
-      - name: Register beta domain
-        if: ${{ inputs.deploy_web }}
-        shell: bash
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_NAME_BETA: ${{ steps.vercel_project.outputs.project_name }}
-        run: |
-          if ! vercel domains add "$APP_DOMAIN" "$VERCEL_PROJECT_NAME_BETA" --token "$VERCEL_TOKEN" --scope "$VERCEL_ORG_ID"; then
-            echo "Domain registration skipped; continuing with alias promotion."
-          fi
-
-      - name: Deploy beta web to Vercel
-        if: ${{ inputs.deploy_web }}
-        id: deploy_web
-        shell: bash
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ steps.vercel_project.outputs.project_id }}
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
-          DS_SECRET_KEY: ${{ secrets.DS_SECRET_KEY }}
-          AUTH_URL: ${{ steps.beta_meta.outputs.auth_url }}
-          TRUSTED_ORIGINS: ${{ steps.beta_meta.outputs.trusted_origins }}
-          CLOUD_API_URL: ${{ steps.beta_meta.outputs.cloud_api_url }}
-        run: |
-          DEPLOYMENT_JSON="$(
-            vercel deploy --prod --yes --force --format=json \
-              --token "$VERCEL_TOKEN" \
-              --scope "$VERCEL_ORG_ID" \
-              --build-env DORY_RUNTIME=web \
-              --build-env DB_TYPE=postgres \
-              --build-env DATABASE_URL="$DATABASE_URL" \
-              --build-env BETTER_AUTH_SECRET="$BETTER_AUTH_SECRET" \
-              --build-env BETTER_AUTH_URL="$AUTH_URL" \
-              --build-env TRUSTED_ORIGINS="$TRUSTED_ORIGINS" \
-              --build-env DS_SECRET_KEY="$DS_SECRET_KEY" \
-              --build-env DORY_CLOUD_API_URL="$CLOUD_API_URL" \
-              --build-env NEXT_PUBLIC_DORY_RUNTIME=web \
-              --build-env NEXT_PUBLIC_DORY_CLOUD_API_URL="$CLOUD_API_URL" \
-              --env DORY_RUNTIME=web \
-              --env DB_TYPE=postgres \
-              --env DATABASE_URL="$DATABASE_URL" \
-              --env BETTER_AUTH_SECRET="$BETTER_AUTH_SECRET" \
-              --env BETTER_AUTH_URL="$AUTH_URL" \
-              --env TRUSTED_ORIGINS="$TRUSTED_ORIGINS" \
-              --env DS_SECRET_KEY="$DS_SECRET_KEY" \
-              --env DORY_CLOUD_API_URL="$CLOUD_API_URL" \
-              --env NEXT_PUBLIC_DORY_RUNTIME=web \
-              --env NEXT_PUBLIC_DORY_CLOUD_API_URL="$CLOUD_API_URL"
-          )"
-
-          DEPLOYMENT_URL="$(printf '%s' "$DEPLOYMENT_JSON" | node -e "const fs=require('fs'); const input=JSON.parse(fs.readFileSync(0,'utf8')); const url=input?.url ?? input?.deployment?.url ?? input?.inspectUrl ?? ''; process.stdout.write(url.startsWith('http') ? url : (url ? 'https://' + url : ''));" )"
-
-          if [ -z "$DEPLOYMENT_URL" ]; then
-            echo "Failed to resolve deployment URL from Vercel response" >&2
-            printf '%s\n' "$DEPLOYMENT_JSON"
-            exit 1
-          fi
-
-          vercel alias set "$DEPLOYMENT_URL" "$APP_DOMAIN" --token "$VERCEL_TOKEN" --scope "$VERCEL_ORG_ID"
-
-          echo "deployment_url=$DEPLOYMENT_URL" >> "$GITHUB_OUTPUT"
-          echo "beta_url=https://${APP_DOMAIN}" >> "$GITHUB_OUTPUT"
-
+  desktop:
+    needs: [beta, deploy_web]
+    if: >-
+      !cancelled() && inputs.build_desktop && needs.beta.result == 'success' &&
+      (!inputs.deploy_web || needs.deploy_web.result == 'success')
+    runs-on: ubuntu-latest
+    environment: beta
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
       - name: Trigger beta desktop packaging workflows
-        if: ${{ inputs.build_desktop }}
-        id: desktop_runs
         shell: bash
         env:
           TARGET_REF: ${{ inputs.git_ref }}
-          TARGET_SHA: ${{ steps.beta_meta.outputs.commit_sha }}
-          AUTH_URL: ${{ steps.beta_meta.outputs.auth_url }}
-          RELEASE_TAG: ${{ steps.release_meta.outputs.tag }}
+          TARGET_SHA: ${{ needs.beta.outputs.commit_sha }}
+          AUTH_URL: ${{ secrets.BETTER_AUTH_URL }}
+          APP_DOMAIN: ${{ vars.APP_DOMAIN || 'beta-app.getdory.dev' }}
+          RELEASE_TAG: ${{ needs.beta.outputs.release_tag }}
         run: |
+          AUTH_URL="${AUTH_URL:-https://$APP_DOMAIN}"
+          AUTH_URL="${AUTH_URL%/}"
+
           dispatch_workflow() {
             local workflow_path="$1"
             gh workflow run "$workflow_path" \
@@ -389,39 +295,8 @@ jobs:
           MACOS_RUN_URL="$(wait_for_run_url "macos-package-arm64.yml" || true)"
           WINDOWS_RUN_URL="$(wait_for_run_url "windows-package.yml" || true)"
 
-          echo "macos_run_url=$MACOS_RUN_URL" >> "$GITHUB_OUTPUT"
-          echo "windows_run_url=$WINDOWS_RUN_URL" >> "$GITHUB_OUTPUT"
-
-      - name: Summarize beta release
-        shell: bash
-        env:
-          DEPLOY_WEB: ${{ inputs.deploy_web }}
-          BUILD_DESKTOP: ${{ inputs.build_desktop }}
-          COMMIT_SHA: ${{ steps.beta_meta.outputs.commit_sha }}
-          BETA_URL: ${{ steps.deploy_web.outputs.beta_url }}
-          RELEASE_TAG: ${{ steps.release_meta.outputs.tag }}
-          VERCEL_PROJECT_ID: ${{ steps.vercel_project.outputs.project_id }}
-          MACOS_RUN_URL: ${{ steps.desktop_runs.outputs.macos_run_url }}
-          WINDOWS_RUN_URL: ${{ steps.desktop_runs.outputs.windows_run_url }}
-        run: |
           {
-            echo "## Beta Release"
-            echo ""
-            echo "- Git ref: \`${{ inputs.git_ref }}\`"
-            echo "- Commit SHA: \`$COMMIT_SHA\`"
-            echo "- Neon branch: \`${{ steps.beta_meta.outputs.neon_branch }}\`"
-            if [ "$DEPLOY_WEB" = "true" ]; then
-              echo "- Beta URL: $BETA_URL"
-              echo "- Vercel project id: \`${VERCEL_PROJECT_ID}\`"
-            else
-              echo "- Beta URL: skipped"
-            fi
-            if [ "$BUILD_DESKTOP" = "true" ]; then
-              echo "- Release tag: \`$RELEASE_TAG\`"
-              echo "- Release URL: https://github.com/${{ github.repository }}/releases/tag/$RELEASE_TAG"
-              echo "- macOS arm64 packaging run: ${MACOS_RUN_URL:-pending}"
-              echo "- Windows packaging run: ${WINDOWS_RUN_URL:-pending}"
-            else
-              echo "- Desktop packaging: skipped"
-            fi
+            echo "## Beta desktop packaging"
+            echo "- macOS arm64 packaging run: ${MACOS_RUN_URL:-pending}"
+            echo "- Windows packaging run: ${WINDOWS_RUN_URL:-pending}"
           } >> "$GITHUB_STEP_SUMMARY"
