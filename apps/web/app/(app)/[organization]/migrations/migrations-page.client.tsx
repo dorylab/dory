@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useFormatter, useTranslations } from 'next-intl';
 import { useQueryStates } from 'nuqs';
 import { toast } from 'sonner';
 import { ArrowRightLeft, Loader2 } from 'lucide-react';
@@ -21,8 +21,14 @@ import { useDatabases } from '@/hooks/use-databases';
 import { useTables } from '@/hooks/use-tables';
 
 import { useOrganizationId } from '../components/organization-context';
+import { DATABASE_TYPE_META } from '../connections/components/database-type-icon';
 import { useConnections } from '../connections/hooks/use-connections';
 import { toolSourceParams } from '../connections/tool-source';
+
+const migrationTypes = Object.entries(DATABASE_TYPE_META)
+    .map(([type, { label }]) => ({ label, dialect: migrationDialect(type) }))
+    .filter(item => item.dialect)
+    .sort((a, b) => a.label.localeCompare(b.label, 'en'));
 
 type MigrationScope = 'instance' | 'database' | 'table';
 type ScopeRow = { sourceDatabase: string; targetDatabase: string; table: string; status: 'success' | 'failed'; rowsMigrated: number; error: string | null };
@@ -47,6 +53,7 @@ export function MigrationPage() {
 function MigrationForm({ sourceId }: { sourceId: string | null }) {
     const t = useTranslations('DatabaseMigration');
     const connectionsT = useTranslations('Connections');
+    const format = useFormatter();
     const [selectedSource, setSelectedSource] = useState<string | null>(null);
     const [selectedTarget, setSelectedTarget] = useState('');
     const [scope, setScope] = useState<MigrationScope>('database');
@@ -68,6 +75,7 @@ function MigrationForm({ sourceId }: { sourceId: string | null }) {
         [connectionsQuery.data],
     );
     const source = sourceOptions.find(item => item.id === (selectedSource ?? sourceId));
+    const supportedTypes = migrationTypes.filter(item => !source || item.dialect === source.dialect).map(item => item.label);
     const sourceConnectionId = source?.id ?? '';
     const targetOptions = sourceOptions.filter(item => !source || (item.id !== source.id && item.dialect === source.dialect));
     const targetConnectionId = targetOptions.find(item => item.id === selectedTarget)?.id ?? '';
@@ -180,6 +188,10 @@ function MigrationForm({ sourceId }: { sourceId: string | null }) {
                                     {targetOptions.map(item => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
                                 </SelectContent>
                             </Select>
+                        </div>
+                        <div className="space-y-1 text-sm md:col-span-2" aria-live="polite">
+                            <p className="font-medium">{source ? t('CompatibleTargets') : t('SupportedTypes')}</p>
+                            <p className="leading-relaxed text-muted-foreground">{format.list(supportedTypes, { type: 'unit' })}</p>
                         </div>
                     </section>
 

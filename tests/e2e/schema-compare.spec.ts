@@ -208,6 +208,11 @@ test('Data Tools and both connection menus open the correct form and scope the s
     await page.getByRole('link', { name: 'Migration', exact: true }).click();
     await expect(page.getByTestId('migration-source')).toBeVisible();
     await expect(page.getByTestId('migration-source')).not.toContainText('Production');
+    const databases = page.getByText('Supported databases', { exact: true }).locator('..');
+    await expect(databases).toContainText('Apache Doris');
+    await expect(databases).toContainText('PostgreSQL');
+    await expect(databases).toContainText('SQLite');
+    await expect(databases).not.toContainText('Oracle');
     await page.goto(url);
     await page.locator('[data-connection-id="conn_doris"]').click({ button: 'right' });
     const compare = page.getByRole('menuitem', { name: 'Compare with…' });
@@ -228,12 +233,16 @@ test('Data Tools and both connection menus open the correct form and scope the s
     await expect(page.getByRole('menuitem')).toHaveText(items);
     await page.getByRole('menuitem', { name: 'Migrate to…' }).click();
     await expect(page.getByTestId('migration-source')).toHaveText('Production');
+    const targets = page.getByText('Compatible target databases', { exact: true }).locator('..');
+    await expect(targets).toContainText('Neon, PostgreSQL, Supabase');
     await page.getByTestId('migration-target').click();
     await expect(page.getByRole('option')).toHaveText(['Staging']);
     await page.keyboard.press('Escape');
     await page.getByTestId('migration-source').click();
     await page.getByRole('option', { name: 'SQLite QA' }).click();
     await expect(page.getByTestId('migration-target')).toBeDisabled();
+    await expect(targets).toContainText('SQLite');
+    await expect(targets).not.toContainText('PostgreSQL');
     await expect(page.getByText('Add another connection with the same database dialect to migrate.')).toBeVisible();
     await page.goto(url.replace(/connections$/, 'migrations?sourceConnectionId=removed'));
     await expect(page.getByText('The source is unavailable. Choose another connection.')).toBeVisible();

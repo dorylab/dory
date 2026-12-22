@@ -6341,6 +6341,8 @@
         "Error": "Error",
         "NoResults": "No tables were migrated.",
         "SameConnectionError": "Source and target connections must be different.",
+        "SupportedTypes": "Supported databases",
+        "CompatibleTargets": "Compatible target databases",
         "NeedConnections": "You need at least two data source connections to migrate."
     },
     "SchemaCompare": {
