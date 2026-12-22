@@ -1,6 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useQueryStates } from 'nuqs';
 import { toast } from 'sonner';
@@ -9,6 +11,7 @@ import { cn } from '@dory/web-utils';
 
 import { migrationDialect } from '@/lib/migration/dialect';
 import { executeActionClient } from '@/lib/actions/client';
+import { serializeDataCompareEntry } from '@/lib/data-compare/entry-query';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Label } from '@/registry/new-york-v4/ui/label';
@@ -45,6 +48,7 @@ export function MigrationPage() {
 }
 
 function MigrationForm({ sourceId }: { sourceId: string | null }) {
+    const { organization } = useParams<{ organization: string }>();
     const t = useTranslations('DatabaseMigration');
     const connectionsT = useTranslations('Connections');
     const [selectedSource, setSelectedSource] = useState<string | null>(null);
@@ -59,7 +63,8 @@ function MigrationForm({ sourceId }: { sourceId: string | null }) {
     const [dropExisting, setDropExisting] = useState(false);
     const [batchSize, setBatchSize] = useState(1000);
     const [running, setRunning] = useState(false);
-    const [result, setResult] = useState<MigrationResult | null>(null);
+    const [result, setResult] = useState<(MigrationResult & { sourceConnectionId: string; targetConnectionId: string }) | null>(null);
+    const compareText = useTranslations('DataCompare');
 
     const organizationId = useOrganizationId();
     const connectionsQuery = useConnections(organizationId);
@@ -114,7 +119,7 @@ function MigrationForm({ sourceId }: { sourceId: string | null }) {
                 batchSize,
             };
             const output = await executeActionClient<MigrationResult>('migration.execute', input, { organizationId });
-            setResult(output);
+            setResult({ ...output, sourceConnectionId, targetConnectionId });
             if (output.success) toast.success(t('Success'));
             else if (output.tablesSucceeded > 0) toast.warning(t('PartialFailure'));
             else toast.error(output.error ?? t('Failed'));
@@ -325,6 +330,7 @@ function MigrationForm({ sourceId }: { sourceId: string | null }) {
                                                 <TableHead>{t('Status')}</TableHead>
                                                 <TableHead className="text-right">{t('Rows')}</TableHead>
                                                 <TableHead>{t('Error')}</TableHead>
+                                                <TableHead>{compareText('verify')}</TableHead>
                                             </TableRow>
                                         </TableHeader>
                                         <TableBody>
@@ -338,6 +344,25 @@ function MigrationForm({ sourceId }: { sourceId: string | null }) {
                                                     </TableCell>
                                                     <TableCell className="text-right">{row.rowsMigrated}</TableCell>
                                                     <TableCell className={cn('max-w-[240px] truncate text-xs text-muted-foreground')}>{row.error ?? ''}</TableCell>
+                                                    <TableCell>
+                                                        {row.status === 'success' && (
+                                                            <Button asChild variant="outline" size="sm">
+                                                                <Link
+                                                                    prefetch={false}
+                                                                    href={serializeDataCompareEntry(`/${organization}/data-compare`, {
+                                                                        sourceConnection: result.sourceConnectionId,
+                                                                        sourceDatabase: row.sourceDatabase,
+                                                                        sourceTable: row.table,
+                                                                        targetConnection: result.targetConnectionId,
+                                                                        targetDatabase: row.targetDatabase,
+                                                                        targetTable: row.table,
+                                                                    })}
+                                                                >
+                                                                    {compareText('verify')}
+                                                                </Link>
+                                                            </Button>
+                                                        )}
+                                                    </TableCell>
                                                 </TableRow>
                                             ))}
                                         </TableBody>

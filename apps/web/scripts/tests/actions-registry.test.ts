@@ -93,6 +93,20 @@ function testAction(overrides: Partial<Parameters<typeof defineAction>[0]> = {})
     } as any);
 }
 
+test('table data comparison requires both readable sources and never requires target writes', async () => {
+    const input = { source: { connectionId: 'dev', database: 'app', table: 'orders' }, target: { connectionId: 'prod', database: 'app', table: 'orders' } };
+    const member = roleContext('member', 'user', ['read']);
+    member.runtime = 'web';
+    for (const id of ['comparison.dataPlan', 'comparison.dataRun'] as const) {
+        await assertAllowed(id, { ...member, access: { ...member.access, sourceScope: { read: ['dev', 'prod'], write: [] } } }, input);
+        for (const readable of [['dev'], ['prod']]) {
+            await assertDenied(id, { ...member, access: { ...member.access, sourceScope: { read: readable, write: [] } } }, /Data source access denied/, input);
+        }
+        await assertDenied(id, { ...member, access: { ...member.access, permissions: { ...member.access.permissions, data: { read: false } } } }, /Missing permission data:read/, input);
+        await assertDenied(id, roleContext('owner', 'agent', ['read']), /Actor type/, input);
+    }
+});
+
 test('analysis actions enforce the device data source and the Web role independently', async () => {
     for (const id of ['ai.tableSummary', 'ai.resultInsights'] as const) {
         const web = roleContext('member');

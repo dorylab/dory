@@ -7,8 +7,11 @@ import { comparisonRunCreateAction } from './run-create';
 import { comparisonRunGetAction } from './run-get';
 import { comparisonRunListAction } from './run-list';
 import { comparisonUpdateAction } from './update';
+import { dataComparePlanAction, dataCompareRunAction } from './data-compare';
 
 export const comparisonActions = [
+    dataComparePlanAction,
+    dataCompareRunAction,
     comparisonCreateAction,
     comparisonUpdateAction,
     comparisonListAction,

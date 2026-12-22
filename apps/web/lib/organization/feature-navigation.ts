@@ -13,6 +13,7 @@ const organizationPages: Record<string, OrganizationCapability> = {
     'agent-runs': 'runHistory.read',
     'query-audit': 'audit.read',
     import: 'imports.run',
+    'data-compare': 'data.read',
 };
 const connectionPages: Record<string, OrganizationCapability> = {
     apps: 'data.read',
