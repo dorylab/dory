@@ -6,7 +6,7 @@ import { isTlsNegotiationError, isTlsPreferMode, withTlsDisabledOptions } from '
 import { buildTableUpdateStatements, TableMutationConflictError } from '@dory/drivers/table-mutations';
 import { createMysqlMetadataCapability, type MysqlMetadataAPI } from './capabilities/metadata';
 import { createMysqlTableInfoCapability } from './capabilities/table-info';
-import { explainMySqlQuery } from './capabilities/query-plan';
+import { explainMySqlQuery, explainMySqlQueryTable } from './capabilities/query-plan';
 import { MySqlDialect } from './dialect';
 import { MySqlImportWriter } from './import-writer';
 import { cancelMySqlQuery, createMySqlPool, executeMySqlCommand, executeMySqlQuery, executeMySqlQueryRowStream, pingMySql, resolveMysqlPort } from './runtime';
@@ -27,6 +27,10 @@ export class MySqlDatasource extends BaseConnection {
                 explain: input => {
                     this.assertReady();
                     return explainMySqlQuery(this.resolvePool(input.database), input);
+                },
+                explainTable: input => {
+                    this.assertReady();
+                    return explainMySqlQueryTable(this.resolvePool(input.database), input);
                 },
             };
         }

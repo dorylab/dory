@@ -1,25 +1,32 @@
 'use client';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { CircleCheck, GitFork, Info, LoaderCircle, TriangleAlert, X } from 'lucide-react';
 import { useFormatter, useTranslations } from 'next-intl';
 
-import type { QueryPlanNode, QueryPlanResult } from '@dory/drivers/types';
+import { MYSQL_EXPLAIN_COLUMNS, type MySqlExplainTableResult, type QueryPlanNode, type QueryPlanResult } from '@dory/drivers/types';
 import { executeActionClient } from '@/lib/actions/client';
 import { assessExecutionPlan } from '@/lib/execution-plan-assessment';
 import { Alert, AlertDescription } from '@/registry/new-york-v4/ui/alert';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
 import { Button } from '@/registry/new-york-v4/ui/button';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/registry/new-york-v4/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
 
 type Input = { connectionId: string; organizationId: string; database?: string; identityId?: string; sql: string; cursor?: number };
 type PlanState =
     | { scope: string; status: 'running' | 'canceled' }
-    | { scope: string; status: 'done'; result: QueryPlanResult }
+    | { scope: string; status: 'done'; result: QueryPlanResult; input: Input }
     | { scope: string; status: 'failed'; reason: string };
 
 const reasons = ['InvalidSql', 'SelectOne', 'UnsafeSql', 'UnsupportedServer', 'UnsupportedTable', 'UnsupportedMode', 'InvalidPlan', 'Timeout', 'Busy', 'IdentityUnavailable'];
+
+function planErrorReason(error: unknown) {
+    const details = error && typeof error === 'object' && 'details' in error ? error.details : null;
+    const reason = details && typeof details === 'object' && 'reason' in details ? details.reason : null;
+    return typeof reason === 'string' && reasons.includes(reason) ? reason : 'Failed';
+}
 
 export function useExecutionPlan(scope: string) {
     const active = useRef<AbortController | null>(null);
@@ -61,11 +68,9 @@ export function useExecutionPlan(scope: string) {
         setState({ scope, status: 'running' });
         try {
             const result = await mutateAsync({ ...input, signal: controller.signal });
-            if (active.current === controller) setState({ scope, status: 'done', result });
+            if (active.current === controller) setState({ scope, status: 'done', result, input });
         } catch (error) {
-            const details = error && typeof error === 'object' && 'details' in error ? error.details : null;
-            const reason = details && typeof details === 'object' && 'reason' in details ? details.reason : null;
-            if (active.current === controller) setState({ scope, status: 'failed', reason: typeof reason === 'string' && reasons.includes(reason) ? reason : 'Failed' });
+            if (active.current === controller) setState({ scope, status: 'failed', reason: planErrorReason(error) });
         } finally {
             if (active.current === controller) {
                 active.current = null;
@@ -114,7 +119,7 @@ export function ExecutionPlanPanel({ state, onCancel, onClose }: { state: PlanSt
                     </Alert>
                 </div>
             )}
-            {state.status === 'done' && <PlanDetails result={state.result} />}
+            {state.status === 'done' && <PlanDetails result={state.result} input={state.input} />}
         </section>
     );
 }
@@ -159,11 +164,29 @@ function PlanAssessment({ result, onSelect }: { result: QueryPlanResult; onSelec
     );
 }
 
-function PlanDetails({ result }: { result: QueryPlanResult }) {
+function PlanDetails({ result, input }: { result: QueryPlanResult; input: Input }) {
     const t = useTranslations('ExecutionPlan');
     const format = useFormatter();
     const planId = useId();
+    const [view, setView] = useState(result.nodes.length ? 'tree' : 'json');
     const [selected, setSelected] = useState(result.nodes[0]?.id);
+    const table = useQuery({
+        queryKey: ['execution-plan-table', planId],
+        queryFn: ({ signal }) => {
+            const { organizationId, ...request } = input;
+            return executeActionClient<MySqlExplainTableResult>(
+                'query.explain',
+                { ...request, format: 'traditional' },
+                { organizationId, currentConnectionId: request.connectionId, signal },
+            );
+        },
+        enabled: view === 'table',
+        staleTime: Infinity,
+        gcTime: 0,
+        retry: false,
+        refetchOnMount: false,
+        networkMode: 'always',
+    });
     const current = result.nodes.find(node => node.id === selected) ?? result.nodes[0];
     const tree = useMemo(() => {
         const children = new Map<string | null, QueryPlanNode[]>();
@@ -217,9 +240,10 @@ function PlanDetails({ result }: { result: QueryPlanResult }) {
           ]
         : [];
     return (
-        <Tabs defaultValue={current ? 'tree' : 'json'} className="min-h-0 flex-1 gap-0">
+        <Tabs value={view} onValueChange={setView} activationMode="manual" className="min-h-0 flex-1 gap-0">
             <TabsList className="m-2 w-fit shrink-0">
                 <TabsTrigger value="tree">{t('Tree')}</TabsTrigger>
+                <TabsTrigger value="table">{t('TableView')}</TabsTrigger>
                 <TabsTrigger value="json">{t('Raw')}</TabsTrigger>
             </TabsList>
             <TabsContent value="tree" className="min-h-0 overflow-auto p-3 pt-1">
@@ -248,6 +272,56 @@ function PlanDetails({ result }: { result: QueryPlanResult }) {
                         </dl>
                     </div>
                 )}
+            </TabsContent>
+            <TabsContent value="table" className="min-h-0 min-w-0 overflow-auto p-3 pt-1">
+                <p className="mb-2 text-sm text-muted-foreground">{t('TableNotice')}</p>
+                {table.isFetching ? (
+                    <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                        <LoaderCircle className="size-4 animate-spin" />
+                        {t('Loading')}
+                    </p>
+                ) : table.isError ? (
+                    <div className="space-y-2">
+                        <Alert variant="destructive">
+                            <AlertDescription>{t(`Errors.${planErrorReason(table.error)}`)}</AlertDescription>
+                        </Alert>
+                        <Button variant="outline" size="sm" onClick={() => void table.refetch()}>
+                            {t('TableRetry')}
+                        </Button>
+                    </div>
+                ) : table.data ? (
+                    <>
+                        {table.data.truncated && <p className="mb-2 text-sm text-muted-foreground">{t('TableTruncated')}</p>}
+                        {table.data.rows.length > 0 ? (
+                            <div className="rounded-md border">
+                                <Table aria-label={t('TableView')} className="font-mono text-xs">
+                                    <TableHeader className="bg-muted/50">
+                                        <TableRow>
+                                            {MYSQL_EXPLAIN_COLUMNS.map(column => (
+                                                <TableHead key={column} scope="col">
+                                                    {column}
+                                                </TableHead>
+                                            ))}
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {table.data.rows.map((row, rowIndex) => (
+                                            <TableRow key={rowIndex}>
+                                                {MYSQL_EXPLAIN_COLUMNS.map((column, index) => (
+                                                    <TableCell key={column} className={column === 'Extra' ? 'min-w-56 whitespace-normal break-words' : undefined}>
+                                                        {row[index] === null ? <span className="text-muted-foreground">NULL</span> : row[index]}
+                                                    </TableCell>
+                                                ))}
+                                            </TableRow>
+                                        ))}
+                                    </TableBody>
+                                </Table>
+                            </div>
+                        ) : !table.data.truncated ? (
+                            <p className="text-sm text-muted-foreground">{t('TableEmpty')}</p>
+                        ) : null}
+                    </>
+                ) : null}
             </TabsContent>
             <TabsContent value="json" className="min-h-0 overflow-auto p-3 pt-1">
                 <pre className="rounded-md border bg-muted/40 p-3 font-mono text-xs">{result.rawJson}</pre>

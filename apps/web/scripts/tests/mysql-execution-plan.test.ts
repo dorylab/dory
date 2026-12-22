@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPool, type RowDataPacket } from 'mysql2/promise';
 
-import { explainMySqlQuery, parseMySqlQueryPlan } from '../../../../packages/drivers/src/database/mysql/capabilities/query-plan';
+import { explainMySqlQuery, explainMySqlQueryTable, parseMySqlExplainTable, parseMySqlQueryPlan } from '../../../../packages/drivers/src/database/mysql/capabilities/query-plan';
+import { MYSQL_EXPLAIN_COLUMNS, MYSQL_EXPLAIN_TABLE_MAX_BYTES, MYSQL_EXPLAIN_TABLE_MAX_ROWS } from '../../../../packages/drivers/src/types/query-plan';
 import { assessExecutionPlan } from '../../lib/execution-plan-assessment';
 import { prepareMySqlExplain } from '../../lib/server/mysql-explain-safety';
 
@@ -146,6 +147,31 @@ test('does not infer plan quality from cost, truncated nodes, or unknown row est
     assert.ok(missing.findings.every(finding => finding.rows === undefined));
 });
 
+test('keeps native table column order, zero and NULL, and bounds the response', () => {
+    const packet = {
+        Extra: 'Using filesort',
+        rows: 0,
+        id: 1,
+        select_type: 'SIMPLE',
+        table: 'customers',
+        partitions: null,
+        type: 'ALL',
+        possible_keys: null,
+        key: null,
+        key_len: null,
+        ref: null,
+        filtered: 0,
+    };
+    const row = [1, 'SIMPLE', 'customers', null, 'ALL', null, null, null, null, 0, 0, 'Using filesort'];
+    assert.deepEqual(parseMySqlExplainTable([packet]), { rows: [row], truncated: false });
+    assert.deepEqual(parseMySqlExplainTable([]), { rows: [], truncated: false });
+    assert.throws(() => parseMySqlExplainTable([{ id: 1 }]), { message: 'InvalidPlan' });
+    const capped = parseMySqlExplainTable(Array.from({ length: MYSQL_EXPLAIN_TABLE_MAX_ROWS + 1 }, () => packet));
+    assert.equal(capped.rows.length, MYSQL_EXPLAIN_TABLE_MAX_ROWS);
+    assert.equal(capped.truncated, true);
+    assert.deepEqual(parseMySqlExplainTable([packet, { ...packet, Extra: '你'.repeat(MYSQL_EXPLAIN_TABLE_MAX_BYTES / 2) }]), { rows: [row], truncated: true });
+});
+
 const liveUrl = process.env.DORY_TEST_EXPLAIN_MYSQL_URL;
 test('MySQL 8 returns estimated table scans, indexes and CTE plans without changing sample data', { skip: !liveUrl }, async () => {
     const pool = createPool(liveUrl!);
@@ -161,8 +187,18 @@ test('MySQL 8 returns estimated table scans, indexes and CTE plans without chang
         const joined = await run('SELECT c.name, o.amount FROM customers c JOIN orders o ON o.customer_id = c.id ORDER BY c.name');
         assert.ok(joined.nodes.some(node => node.kind === 'join'));
         assert.ok(joined.nodes.some(node => node.kind === 'sort' && node.filesort));
-        await assert.rejects(run('SELECT * FROM table_not_present'), { message: 'UnsupportedTable' });
-        await assert.rejects(run('SELECT * FROM customers', AbortSignal.abort()), { name: 'AbortError' });
+        const runTable = (sql: string, signal = AbortSignal.timeout(8_000)) => explainMySqlQueryTable(pool, { ...prepareMySqlExplain(sql), signal });
+        const traditional = await runTable('SELECT * FROM customers WHERE id = 1');
+        const [native] = await pool.query<RowDataPacket[]>('EXPLAIN FORMAT=TRADITIONAL SELECT * FROM customers WHERE id = 1');
+        assert.deepEqual(traditional, { rows: native.map(row => MYSQL_EXPLAIN_COLUMNS.map(column => row[column])), truncated: false });
+        assert.equal(traditional.rows[0]?.[MYSQL_EXPLAIN_COLUMNS.indexOf('key')], 'PRIMARY');
+        const joinedTable = await runTable('SELECT c.name, o.amount FROM customers c JOIN orders o ON o.customer_id = c.id ORDER BY c.name');
+        assert.equal(joinedTable.rows.length, 2);
+        assert.ok(joinedTable.rows.some(row => String(row[MYSQL_EXPLAIN_COLUMNS.indexOf('Extra')]).includes('Using filesort')));
+        for (const explain of [run, runTable]) {
+            await assert.rejects(explain('SELECT * FROM table_not_present'), { message: 'UnsupportedTable' });
+            await assert.rejects(explain('SELECT * FROM customers', AbortSignal.abort()), { name: 'AbortError' });
+        }
         const after = await pool.query<RowDataPacket[]>('SELECT COUNT(*) AS n FROM customers');
         assert.equal(before[0][0].n, after[0][0].n);
     } finally {
