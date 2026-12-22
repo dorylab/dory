@@ -10,7 +10,7 @@ import { useTranslations } from 'next-intl';
 import { ArrowUp, AtSign, FileText, Folder, Paperclip, Square, X } from 'lucide-react';
 
 import { Button } from '@/registry/new-york-v4/ui/button';
-import { DelayedLoader } from '@/components/ui/delayed-loader';
+import { Loader } from '@/components/ai-elements/loader';
 import {
     PromptInputActionMenu,
     PromptInputActionMenuContent,
@@ -31,6 +31,7 @@ import { ResourceMentionEditor } from './resource-mention-editor';
 export function AgentComposer({
     text,
     onTextChange,
+    onPreparing,
     onBeforeSubmit,
     onSubmit,
     onStop,
@@ -48,6 +49,7 @@ export function AgentComposer({
 }: {
     text: string;
     onTextChange: (text: string) => void;
+    onPreparing?: (draft: ChatSubmission | null) => void;
     onBeforeSubmit: () => Promise<boolean>;
     onSubmit: (message: ChatSubmission) => Promise<boolean | void> | boolean | void;
     onStop?: () => void;
@@ -223,6 +225,7 @@ export function AgentComposer({
             outputIntent: report ? ('report' as const) : ('answer' as const),
         };
         try {
+            onPreparing?.(draft);
             if (!(await onBeforeSubmit())) return;
             const uploaded = [...files];
             for (let index = 0; index < uploaded.length; index++) {
@@ -231,6 +234,7 @@ export function AgentComposer({
                 if (localFiles.current.delete(previous.url)) URL.revokeObjectURL(previous.url);
                 setFiles([...uploaded]);
             }
+            onPreparing?.(null);
             const result = await onSubmit({ ...draft, files: uploaded });
             if (result !== false) {
                 if (result === true) recents.record(references);
@@ -245,10 +249,13 @@ export function AgentComposer({
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : t('SendFailed'));
         } finally {
+            onPreparing?.(null);
             sending.current = false;
             setSubmitting(false);
         }
     };
+    // Keep the draft and retry ID intact until the server accepts the turn.
+    const showPendingDraft = submitting && Boolean(onPreparing);
     const locked = disabled || reading || submitting;
     return (
         <form
@@ -324,7 +331,7 @@ export function AgentComposer({
                 </div>
             )}
             <ResourceMentionEditor
-                draft={{ text, references, mentionSpans }}
+                draft={showPendingDraft ? { text: '', references: [], mentionSpans: [] } : { text, references, mentionSpans }}
                 onChange={draft => {
                     attemptId.current = null;
                     onTextChange(draft.text);
@@ -414,7 +421,7 @@ export function AgentComposer({
                         aria-label={t('Send')}
                         disabled={handoffInvalid || invalidReferences || locked || !ready || (!text.trim() && !files.length && !references.length && !report && !sqlHandoffId)}
                     >
-                        {reading || upload.isPending ? <DelayedLoader variant="inline" /> : <ArrowUp className="size-4" />}
+                        {reading || submitting ? <Loader aria-hidden /> : <ArrowUp className="size-4" />}
                     </Button>
                 )}
             </div>

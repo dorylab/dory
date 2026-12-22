@@ -15,7 +15,7 @@ import type { WorkProject } from '@dory/shared/types/work-project';
 import { getAnalysisKnowledgeModelIds } from '@dory/shared/utils/analysis-scope';
 import { isWorkScopeCompatible, resolveProjectSelection } from '@dory/shared/utils/work-project';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { UIMessage } from 'ai';
+import { isToolUIPart, type UIMessage } from 'ai';
 import { Folder, ListTree, Sparkles } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { parseAsArrayOf, parseAsInteger, parseAsJson, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs';
@@ -32,6 +32,8 @@ import { GUEST_WORK_CONFIG_ID, workSelectionFields, workSelectionKey, type WorkM
 import { workRequest } from '@/lib/work-documents/client';
 import { databaseSelectionsSchema } from '@/lib/work-documents/schema';
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation';
+import { Loader } from '@/components/ai-elements/loader';
+import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Suggestion } from '@/components/ai-elements/suggestion';
 import { apiFetchSessionDetail } from '@/app/(app)/[organization]/[connectionId]/chatbot/core/api';
 import type { ChatSessionItem } from '@/app/(app)/[organization]/[connectionId]/chatbot/core/types';
@@ -653,6 +655,7 @@ function AgentConversation({
 }) {
     const t = useTranslations('WorkDocuments');
     const chatT = useTranslations('Chatbot');
+    const activityT = useTranslations('AgentRuns.Chat');
     const client = useQueryClient();
     const organizationId = useOrganizationId();
     const { organization } = useParams<{ organization: string }>();
@@ -891,7 +894,21 @@ function AgentConversation({
             }),
         ),
     ];
-    const empty = !messages.length;
+    // Preview the turn during availability checks and uploads without adding it to SDK history.
+    const [preparing, setPreparing] = useState<ChatSubmission | null>(null);
+    const visibleMessages: UIMessage[] =
+        preparing?.id && !messages.some(message => message.id === preparing.id)
+            ? [...messages, { id: preparing.id, role: 'user', parts: [{ type: 'text', text: preparing.text }], metadata: preparing }]
+            : messages;
+    const latest = messages.at(-1);
+    const hasReply =
+        latest?.role === 'assistant' &&
+        latest.parts.some(part => {
+            if (part.type === 'text' || part.type === 'reasoning') return Boolean(part.text.trim());
+            return isToolUIPart(part) || part.type === 'file' || part.type === 'reasoning-file';
+        });
+    const waitingForReply = Boolean(preparing) || status === 'submitted' || (status === 'streaming' && !hasReply);
+    const empty = !visibleMessages.length;
     return (
         <div className={`flex min-h-0 flex-1 flex-col p-4 ${empty ? 'justify-center overflow-y-auto' : ''}`}>
             {empty ? (
@@ -914,7 +931,7 @@ function AgentConversation({
             ) : (
                 <Conversation className="min-h-0 flex-1">
                     <ConversationContent className="mx-auto w-full max-w-5xl gap-2 px-2 pb-6 pt-2 lg:px-4 lg:pt-4">
-                        {messages.map((message, index) => (
+                        {visibleMessages.map((message, index) => (
                             <div key={message.id}>
                                 {message.role === 'user' &&
                                     (resetsProjectContext(message) || (messages[index + 1]?.role === 'assistant' && resetsProjectContext(messages[index + 1]))) && (
@@ -949,11 +966,11 @@ function AgentConversation({
                                         message={message}
                                         userAttachment={sqlChanges.has(message.id) ? <SqlHandoffHistoryCard key="sql-handoff" card={sqlChanges.get(message.id)} /> : null}
                                         messageIndex={index}
-                                        messages={messages}
+                                        messages={visibleMessages}
                                         status={status}
                                         showRunLinks={false}
                                         onSelectSuggestion={text => void submit({ text, files: [] })}
-                                        suggestionsDisabled={busy || blocked || !ready}
+                                        suggestionsDisabled={Boolean(preparing) || busy || blocked || !ready}
                                         onOpenReport={onOpenReport}
                                         onContinue={messageId => void submit({ text: t('ContinueUnfinished'), files: [] }, messageId)}
                                         onCopySql={sql => navigator.clipboard.writeText(sql)}
@@ -965,6 +982,12 @@ function AgentConversation({
                                 <AgentMessageReports message={message} messages={messages} reports={reports} busy={busy} onOpen={onOpenReport} />
                             </div>
                         ))}
+                        {waitingForReply && (
+                            <div role="status" data-testid="work-response-pending" className="flex items-center gap-2 py-3 text-sm text-muted-foreground">
+                                <Loader size={14} aria-hidden />
+                                <Shimmer>{preparing ? t('Loading') : activityT('Analyzing')}</Shimmer>
+                            </div>
+                        )}
                     </ConversationContent>
                     <ConversationScrollButton aria-label={t('LatestMessages')} />
                 </Conversation>
@@ -983,6 +1006,7 @@ function AgentConversation({
                     onDraftChange={onDraftChange}
                     text={text}
                     onTextChange={setText}
+                    onPreparing={setPreparing}
                     onBeforeSubmit={confirmModel}
                     onSubmit={submitConfirmed}
                     onStop={() => void stop()}

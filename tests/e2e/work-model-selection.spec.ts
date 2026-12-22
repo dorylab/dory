@@ -161,3 +161,48 @@ test('the Work API rejects an unknown model before creating a conversation', asy
     const { sessions } = await (await request.get('/api/data-agent')).json();
     expect(sessions.some((session: { id: string }) => session.id === chatId)).toBe(false);
 });
+
+test('Work immediately shows the first message and follow-ups while waiting for a reply', async ({ page }) => {
+    const availability = Promise.withResolvers<void>();
+    const replies = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    let requests = 0;
+    await page.route('**/api/data-agent', route => route.fulfill({ json: { connections: [], models: [], sessions: [] } }));
+    await page.route('**/api/data-agent?view=ai-models', route =>
+        route.fulfill({ json: { userId: 'viewer', organizationId: 'test-org', defaultModelLabel: 'System', aiModelOptions: [] } }),
+    );
+    await page.route('**/api/ai/availability?purpose=work', async route => {
+        await availability.promise;
+        await route.fulfill({ json: { status: 'ready', canManage: true } });
+    });
+    await page.route('**/api/chat', async route => {
+        const index = requests++;
+        await replies[index].promise;
+        const chunks = [
+            { type: 'text-start', id: 'answer' },
+            { type: 'text-delta', id: 'answer', delta: 'Reply ' + index },
+            { type: 'text-end', id: 'answer' },
+        ];
+        await route.fulfill({ contentType: 'text/event-stream', body: chunks.map(chunk => 'data: ' + JSON.stringify(chunk) + '\n\n').join('') + 'data: [DONE]\n\n' });
+    });
+    await page.goto('/');
+    await page.waitForURL(/\/[^/]+\/(work|connections)$/);
+    await page.goto(`/${new URL(page.url()).pathname.split('/')[1]}/work`);
+    const composer = page.getByTestId('agent-composer');
+    const input = composer.getByRole('textbox');
+    const pending = page.getByTestId('work-response-pending');
+    for (const [index, question] of ['First question', 'Follow-up question'].entries()) {
+        await input.fill(question);
+        await composer.getByRole('button', { name: 'Send', exact: true }).click();
+        await expect(input).toHaveText('');
+        await expect(page.getByText(question, { exact: true })).toBeVisible();
+        await expect(pending).toBeVisible();
+        if (!index) availability.resolve();
+        await expect.poll(() => requests).toBe(index + 1);
+        await expect(input).toHaveText('');
+        await expect(pending).toBeVisible();
+        await expect(page.getByText(question, { exact: true })).toHaveCount(1);
+        replies[index].resolve();
+        await expect(page.getByText('Reply ' + index, { exact: true })).toBeVisible();
+        await expect(pending).toHaveCount(0);
+    }
+});
