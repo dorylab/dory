@@ -37,7 +37,7 @@
         "@getdory/app-protocol": "1.0.0",
         "better-sqlite3": "^12.11.1",
         "mssql": "^12.2.1",
-        "mysql2": "^3.23.1",
+        "mysql2": "^3.25.0",
         "oracledb": "^6.10.0",
         "pg": "^8.20.0",
         "pg-copy-streams": "^7.0.0",

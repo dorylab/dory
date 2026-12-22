@@ -47,7 +47,7 @@
         "@electric-sql/pglite-tools": "0.5.1",
         "@modelcontextprotocol/sdk": "^1.32.2",
         "better-sqlite3": "^12.11.1",
-        "mysql2": "^3.23.1",
+        "mysql2": "^3.25.0",
         "nodejs-polars": "^0.25.2",
         "oracledb": "^6.10.0",
         "pg": "^8.20.0",
