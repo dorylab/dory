@@ -10,10 +10,11 @@ type ConnectionsEmptyStateProps = {
     showSearchEmpty: boolean;
     onAddConnection: () => void;
     onAddLocalFiles?: () => void;
+    importButton?: React.ReactNode;
     onLoadDemoData?: () => void;
 };
 
-export function ConnectionsEmptyState({ searchQuery, showSearchEmpty, onAddConnection, onAddLocalFiles, onLoadDemoData }: ConnectionsEmptyStateProps) {
+export function ConnectionsEmptyState({ searchQuery, showSearchEmpty, onAddConnection, onAddLocalFiles, onLoadDemoData, importButton }: ConnectionsEmptyStateProps) {
     const t = useTranslations('Connections');
     const trimmedQuery = searchQuery.trim();
 
@@ -51,6 +52,8 @@ export function ConnectionsEmptyState({ searchQuery, showSearchEmpty, onAddConne
                             </Button>
                         )}
                     </div>
+
+                    {!showSearchEmpty && importButton}
 
                     {/* {!showSearchEmpty && (
             <div className="mx-auto max-w-sm text-center text-xs text-muted-foreground">

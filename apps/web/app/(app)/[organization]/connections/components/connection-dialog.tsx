@@ -349,6 +349,14 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
         const normalizedConnectionValues = normalizeConnectionMetadataValues(connectionValues);
         if (
             isEditMode &&
+            connectionItem &&
+            (connectionItem.connection.type === 'postgres' || connectionItem.connection.type === 'sqlserver') &&
+            normalizedConnectionValues?.type === connectionItem.connection.type
+        ) {
+            return { ...normalizedConnectionValues, options: connectionItem.connection.options };
+        }
+        if (
+            isEditMode &&
             isMysqlFamilyConnectionType(connectionItem?.connection.type) &&
             typeof normalizedConnectionValues?.type === 'string' &&
             isMysqlFamilyConnectionType(normalizedConnectionValues.type)

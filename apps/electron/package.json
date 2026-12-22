@@ -24,6 +24,7 @@
     "devDependencies": {
         "@dory/app-host": "0.1.0",
         "@dory/database": "0.1.0",
+        "@dory/shared": "0.1.0",
         "@electron/notarize": "^3.1.1",
         "@getdory/app-protocol": "1.0.0",
         "@types/node": "^25.5.2",
@@ -39,6 +40,7 @@
         "dotenv": "^17.4.1",
         "electron-log": "^5.4.3",
         "electron-store": "^11.0.2",
-        "electron-updater": "^6.8.3"
+        "electron-updater": "^6.8.3",
+        "fast-xml-parser": "^5.8.0"
     }
 }
