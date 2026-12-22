@@ -31,7 +31,7 @@ export class MySqlDatasource extends BaseConnection {
             atomicity: 'atomic',
             commitUpdates: input => this.commitUpdates(input),
         };
-        this.capabilities.dataWriter = new MySqlImportWriter(database => this.resolvePool(database));
+        this.capabilities.dataWriter = new MySqlImportWriter(database => this.resolvePool(database), config.type === 'mariadb');
     }
 
     protected async _init(): Promise<void> {

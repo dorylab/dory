@@ -99,6 +99,12 @@ test('Codex MCP desktop grant config keeps grant out of args', () => {
     assert.ok(joined.includes('"x-dory-mcp-desktop-grant"'));
     assert.ok(joined.includes(DORY_CODEX_MCP_DESKTOP_GRANT_ENV));
     assert.equal(joined.includes(grant), false);
+    assert.ok(!joined.includes('dory_work_write'));
+    const scoped = { ...config, agentTurn: { requestId: 'request', workId: 'work', writeGrant: 'one-turn-grant' } };
+    const scopedArgs = buildCodexDoryMcpArgs(scoped).join(' ');
+    assert.ok(scopedArgs.includes('dory_work_write'));
+    assert.ok(!scopedArgs.includes('one-turn-grant'));
+    assert.equal(buildCodexDoryMcpEnv(scoped).DORY_WRITE_GRANT, 'one-turn-grant');
     assert.deepEqual(buildCodexDoryMcpEnv(config), {
         [DORY_CODEX_MCP_DESKTOP_GRANT_ENV]: grant,
     });

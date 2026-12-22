@@ -1,3 +1,4 @@
+import { bridgeWriteTurn } from '@/lib/server/work-write-turn';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { NextResponse } from 'next/server';
 import { getDBService } from '@dory/database';
@@ -57,7 +58,10 @@ export async function POST(req: Request) {
                         provider: job.provider,
                         model: job.model,
                         prompt: job.prompt,
-                        agentTurn: await db.works.getChatBridgeTurn({ organizationId: context.organizationId, userId: auth.context.userId, jobId: job.id }),
+                        agentTurn: bridgeWriteTurn(
+                            auth.context,
+                            await db.works.getChatBridgeTurn({ organizationId: context.organizationId, userId: auth.context.userId, jobId: job.id }),
+                        ),
                         createdAt: job.createdAt,
                         expiresAt: job.expiresAt,
                     },

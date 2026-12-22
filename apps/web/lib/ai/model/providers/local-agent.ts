@@ -37,7 +37,7 @@ export type CodexDoryMcpConfig = {
     auth: { type: 'bearer-env'; envVar: string; token: string } | { type: 'desktop-grant-header'; envVar: string; grant: string };
     enabledTools: string[];
     toolTimeoutSec: number;
-    agentTurn?: { workId: string; requestId: string };
+    agentTurn?: { workId: string; requestId: string; writeGrant?: string };
 };
 
 type LocalAgentDoryContext = {
@@ -109,13 +109,16 @@ export function buildCodexDoryMcpArgs(config: CodexDoryMcpConfig): string[] {
         '-c',
         `mcp_servers.dory.tool_timeout_sec=${config.toolTimeoutSec}`,
         '-c',
-        `mcp_servers.dory.enabled_tools=${toTomlStringArray(config.enabledTools)}`,
+        `mcp_servers.dory.enabled_tools=${toTomlStringArray(config.agentTurn?.writeGrant ? [...config.enabledTools, 'dory_work_write'] : config.enabledTools)}`,
     ];
 
     if (config.auth.type === 'bearer-env') {
         args.push('-c', `mcp_servers.dory.bearer_token_env_var=${toTomlString(config.auth.envVar)}`);
     } else {
-        args.push('-c', `mcp_servers.dory.env_http_headers=${toTomlInlineStringMap({ [MCP_DESKTOP_GRANT_HEADER]: config.auth.envVar })}`);
+        args.push(
+            '-c',
+            `mcp_servers.dory.env_http_headers=${toTomlInlineStringMap({ [MCP_DESKTOP_GRANT_HEADER]: config.auth.envVar, ...(config.agentTurn?.writeGrant ? { 'x-dory-work-write-grant': 'DORY_WRITE_GRANT' } : {}) })}`,
+        );
     }
 
     if (config.agentTurn)
@@ -130,7 +133,7 @@ export function buildCodexDoryMcpEnv(config: CodexDoryMcpConfig): Record<string,
     if (config.auth.type === 'bearer-env') {
         return { [config.auth.envVar]: config.auth.token };
     }
-    return { [config.auth.envVar]: config.auth.grant };
+    return { [config.auth.envVar]: config.auth.grant, ...(config.agentTurn?.writeGrant ? { DORY_WRITE_GRANT: config.agentTurn.writeGrant } : {}) };
 }
 
 function getHeader(headers: Record<string, string | undefined> | undefined, name: string): string | null {
@@ -198,7 +201,10 @@ export function resolveLocalAgentDoryContext(
             },
             enabledTools: DORY_CODEX_MCP_ENABLED_TOOLS,
             toolTimeoutSec: DORY_CODEX_MCP_TOOL_TIMEOUT_SEC,
-            agentTurn: workId && requestId ? { workId, requestId } : undefined,
+            agentTurn:
+                workId && requestId
+                    ? { workId, requestId, ...(getHeader(headers, 'x-dory-work-write-grant') ? { writeGrant: getHeader(headers, 'x-dory-work-write-grant')! } : {}) }
+                    : undefined,
         },
         connectionId,
         requestId,

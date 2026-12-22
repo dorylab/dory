@@ -258,3 +258,13 @@ test('Codex bridge carries the chat Run and turn in MCP headers', () => {
     assert.match(args, /http_headers=.*x-dory-agent-work-id.*run-1/);
     assert.match(args, /x-dory-agent-request-id.*turn-2/);
 });
+
+test('only scoped Codex bridge jobs receive the one-turn Work write tool', () => {
+    const config = createConfig();
+    assert.ok(!buildCodexDoryMcpArgs(config).join(' ').includes('dory_work_write'));
+    const scoped = { ...config, agentTurn: { workId: 'work', requestId: 'turn', writeGrant: 'temporary-secret' } };
+    const args = buildCodexDoryMcpArgs(scoped).join(' ');
+    assert.ok(args.includes('dory_work_write'));
+    assert.ok(!args.includes('temporary-secret'));
+    assert.equal(buildCodexDoryMcpEnv(scoped).DORY_WRITE_GRANT, 'temporary-secret');
+});

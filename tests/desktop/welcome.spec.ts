@@ -1,3 +1,4 @@
+import { exerciseWorkWritePermissions } from '../e2e/helpers/work-write-permissions';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { expect, test as base, type Page } from '@playwright/test';
@@ -673,4 +674,17 @@ test('Dory AI synchronizes the personal setting across windows without resuming 
     await send.click();
     await expect(notice).toContainText(en.GuestAi.off);
     expect(submitted).toEqual([]);
+});
+
+test('offline Work starts read-only with full access disabled', async ({ page, cloud }) => {
+    cloud.unavailable = true;
+    await page.goto('/');
+    await start(page);
+    const response = await page.request.get('/api/organization/ai-providers/write-policy');
+    expect(await response.json()).toMatchObject({ writable: false, allowFull: false });
+    await page.goto(new URL(page.url()).pathname.replace(/connections$/, 'work'));
+    const control = page.getByTestId('agent-composer').getByRole('combobox', { name: /AI permissions/ });
+    await expect(control).toBeDisabled();
+    await expect(control).toHaveText('Read only');
+    await exerciseWorkWritePermissions(page);
 });

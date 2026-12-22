@@ -3344,6 +3344,7 @@ __metadata:
     ssh2-no-cpu-features: "npm:^2.0.0"
     tsx: "npm:^4.23.1"
     typescript: "npm:^6.0.2"
+    zod: "npm:^4.6.7"
   languageName: unknown
   linkType: soft
 

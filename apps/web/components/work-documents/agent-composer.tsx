@@ -26,6 +26,7 @@ import { storedAttachmentId } from '@/lib/chat-context/attachments';
 import { useRecentReferences } from '@/lib/chat-context/use-recent-references';
 import { mentionLabel, referenceInScope } from '@/lib/chat-context/mentions';
 import { SqlHandoffAttachment, useSqlHandoffPreview, WorkSqlContext } from './sql-handoff';
+import { useWorkWrites } from './write-permissions';
 import { ResourceMentionEditor } from './resource-mention-editor';
 
 export function AgentComposer({
@@ -66,6 +67,7 @@ export function AgentComposer({
     toolbar?: (locked: boolean) => ReactNode;
 }) {
     const t = useTranslations('ChatComposer');
+    const writes = useWorkWrites(chatId, scope, busy);
     const { organization } = useParams<{ organization: string }>();
     const [references, setReferences] = useState<ChatReference[]>([]);
     const [files, setFiles] = useState<FileUIPart[]>([]);
@@ -207,6 +209,7 @@ export function AgentComposer({
             disabled ||
             !ready ||
             reading ||
+            writes.pending ||
             upload.isPending ||
             (!text.trim() && !files.length && !references.length && !report && !sqlHandoffId)
         )
@@ -235,7 +238,7 @@ export function AgentComposer({
                 setFiles([...uploaded]);
             }
             onPreparing?.(null);
-            const result = await onSubmit({ ...draft, files: uploaded });
+            const result = await onSubmit({ ...draft, files: uploaded, writeChoice: writes.choice });
             if (result !== false) {
                 if (result === true) recents.record(references);
                 if (sqlHandoffId) handoff?.remove();
@@ -256,7 +259,7 @@ export function AgentComposer({
     };
     // Keep the draft and retry ID intact until the server accepts the turn.
     const showPendingDraft = submitting && Boolean(onPreparing);
-    const locked = disabled || reading || submitting;
+    const locked = disabled || reading || submitting || writes.pending;
     return (
         <form
             onSubmit={event => {
@@ -266,6 +269,7 @@ export function AgentComposer({
             className="relative rounded-2xl border bg-background shadow-sm transition-[border-color,box-shadow] focus-within:border-ring dark:bg-muted"
             data-testid="agent-composer"
         >
+            {writes.cards}
             {children}
             {sqlHandoffId && (
                 <SqlHandoffAttachment
@@ -403,6 +407,7 @@ export function AgentComposer({
                             </PromptInputActionMenuItem>
                         </PromptInputActionMenuContent>
                     </PromptInputActionMenu>
+                    {writes.selector}
                 </PromptInputTools>
                 {toolbar?.(locked)}
                 {upload.isPending ? (

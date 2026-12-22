@@ -1,3 +1,4 @@
+import { workImportInput, workWriteInput } from '@dory/drivers/work-writes';
 import type { Readable, Writable } from 'node:stream';
 import { normalizeLocale } from '@dory/i18n/locale-storage';
 import type { Locale } from '@dory/i18n/routing';
@@ -17,6 +18,7 @@ export type DoryMcpServerContext = {
     db: DBService;
     locale?: Locale;
     agentTurn?: { workId: string; requestId: string };
+    workWrite?: { importOnly?: boolean; description: string; execute: (input: unknown) => Promise<unknown> };
     auth: DoryMcpAuthContext;
     requestOrigin?: string | null;
     workspaceOrigin?: string | null;
@@ -32,6 +34,11 @@ export function createDoryMcpServer(context: DoryMcpServerContext) {
         name: 'dory',
         version: SERVER_VERSION,
     });
+    const write = context.workWrite;
+    if (write)
+        server.registerTool('dory_work_write', { description: write.description, inputSchema: write.importOnly ? workImportInput : workWriteInput }, async (input: unknown) => ({
+            content: [{ type: 'text' as const, text: JSON.stringify(await write.execute(input)) }],
+        }));
     const tools = getPublicDoryMcpTools(context.locale);
 
     for (const tool of tools) {

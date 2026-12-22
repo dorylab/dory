@@ -270,11 +270,16 @@ export async function executeMySqlQuery<Row>(pool: Pool, config: BaseConfig, sql
             options.trackQuery(connection.threadId);
         }
 
-        const [rows, fields] = await connection.query({
+        const queryOptions = {
             sql: enforceSelectLimit(compiledSql, DEFAULT_MAX_RESULT_ROWS),
             values,
             timeout: queryTimeoutMs,
-        });
+        };
+        // Work values must never be interpolated, including under NO_BACKSLASH_ESCAPES.
+        const [rows, fields] =
+            options?.context?.prepared && values.length
+                ? await connection.execute({ ...queryOptions, values: values as (string | number | boolean | null)[] })
+                : await connection.query(queryOptions);
 
         if (Array.isArray(rows)) {
             return {

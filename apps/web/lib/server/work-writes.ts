@@ -1,0 +1,256 @@
+import { tool } from 'ai';
+import { directWorkChange } from './work-change';
+import { compileWorkWrites, executeWorkStep, workImportInput, workWriteInput } from '@dory/drivers/work-writes';
+import { newEntityId } from '@dory/shared/id';
+import type { WorkWriteBatchStatus, WorkWriteChoice, WorkWriteStep } from '@dory/shared/types/work-write';
+import { ownerOf, writeAccess, type WriteContext } from './work-write-access';
+import { PartialWriteError } from '@dory/import';
+import { executeWorkImport, planRandomImport, randomImportRequest, requestedInsertCount } from './work-import';
+import { runWithSqlAudit } from './sql-audit';
+
+type Turn = { requestId: string; workId: string; messageId: string };
+type Batch = NonNullable<Awaited<ReturnType<WriteContext['db']['chat']['writes']['claim']>>>;
+const summary = ({ kind, table, status, estimate, affected, warnings, reason }: WorkWriteStep) => ({ kind, table, status, estimate, affected, warnings, reason });
+async function record(ctx: WriteContext, batch: Batch, status: WorkWriteBatchStatus) {
+    await ctx.db.works.recordEvent({
+        ...ownerOf(ctx),
+        eventId: 'write_' + batch.id,
+        workId: batch.workId,
+        connectionId: batch.connectionId,
+        toolName: 'workWrite',
+        status: status === 'running' || status === 'pending' ? 'running' : status === 'success' ? 'success' : 'error',
+        inputSummary: { batchId: batch.id, requestId: batch.requestId, database: batch.database },
+        outputSummary: { status, steps: batch.steps.map(summary) },
+    });
+}
+
+export function writeFailure(error: unknown): 'unknown' | 'failed' {
+    if (error instanceof Error && error.message === 'WORK_METADATA_CHANGED') return 'failed';
+    const code = String((error as { code?: string })?.code ?? '');
+    // A server response indicating a statement error is conclusive. Losing the
+    // response after submit is not, even when the caller stopped waiting.
+    return /^(ER_(?!QUERY_INTERRUPTED|SERVER_SHUTDOWN)|SQLITE_(CONSTRAINT|READONLY|ERROR)|22...$|23...$|42...$)/.test(code) ? 'failed' : 'unknown';
+}
+
+export function workWriteService(resolveAccess: typeof writeAccess = writeAccess) {
+    async function decideWrite(ctx: WriteContext, id: string, approve: boolean, automaticRevision?: string) {
+        const repo = ctx.db.chat.writes;
+        const { state } = await resolveAccess(ctx);
+        if (!state.revision || state.mode === 'read' || (automaticRevision && (automaticRevision !== state.revision || state.mode !== 'full')))
+            throw new Error('Authorization expired.');
+        const batch = await repo.claim(ownerOf(ctx), id, state.revision, approve);
+        if (!batch) throw new Error('Write expired or already processed.');
+        if (!approve) {
+            await record(ctx, batch, 'rejected');
+            return { status: 'rejected' };
+        }
+        let status: WorkWriteBatchStatus = 'success';
+        for (const [index, step] of batch.steps.entries()) {
+            let submitted = false;
+            try {
+                await record(ctx, batch, 'running');
+                step.status = 'running';
+                await repo.progress(id, batch.steps, 'running');
+                const current = await resolveAccess(ctx, { expectedRevision: batch.revision });
+                const target = current.targets.find(item => item.key === batch.target && item.database === batch.database && item.connectionId === batch.connectionId);
+                if (!target || current.state.revision !== batch.revision || current.state.mode === 'read' || ctx.req.signal.aborted) throw new Error('Write access changed.');
+                const queryId = 'write_' + batch.id + '_' + index;
+                submitted = true;
+                const outcome = await runWithSqlAudit(
+                    {
+                        organizationId: ctx.organizationId,
+                        userId: ctx.userId,
+                        source: 'ai_analysis',
+                        connectionId: target.connectionId,
+                        identityId: target.identityId,
+                        databaseName: batch.database,
+                        queryId,
+                        extraJson: { workWriteBatchId: batch.id, workId: batch.workId, requestId: batch.requestId, statementIndex: index },
+                    },
+                    () => (step.append ? executeWorkImport(target.driver, batch.database, step, ctx.req.signal) : executeWorkStep(target.driver, batch.database, step, queryId)),
+                );
+                Object.assign(step, outcome);
+                if (step.kind === 'insert' && step.affected !== undefined && step.affected !== step.estimate) throw new Error('Unexpected affected count');
+                step.status = 'success';
+            } catch (error) {
+                if (error instanceof PartialWriteError) step.affected = error.committedRows;
+                status = submitted ? writeFailure(error) : 'failed';
+                step.status = status;
+                step.reason = !submitted
+                    ? 'access'
+                    : status === 'unknown'
+                      ? 'unknown'
+                      : error instanceof Error && error.message === 'WORK_METADATA_CHANGED'
+                        ? 'metadata'
+                        : 'database';
+                break;
+            }
+            await repo.progress(id, batch.steps, 'running');
+        }
+        await repo.progress(id, batch.steps, status);
+        await record(ctx, batch, status);
+        return { status, steps: batch.steps.map(summary) };
+    }
+
+    async function createWorkWriteTool(ctx: WriteContext, turn: Turn, initial?: WorkWriteChoice, text = '', singleSource = true) {
+        const repo = ctx.db.chat.writes;
+        const previous = await repo.session(ownerOf(ctx));
+        // A stale composer may reduce its own privileges, never silently upgrade them.
+        const reduced = initial?.mode === 'read' || (initial?.mode === 'ask' && previous?.mode === 'full');
+        const choice = !previous || (reduced && previous.mode !== initial?.mode) ? initial : undefined;
+        const { state, targets } = await resolveAccess(ctx, { requestId: turn.requestId, choice });
+        if (state.mode === 'read' || !state.revision) return null;
+        const revision = state.revision;
+        const request = randomImportRequest(text);
+        const expected = requestedInsertCount(text);
+        const destinationTarget = singleSource && targets.length === 1 ? targets[0] : undefined;
+        const change = destinationTarget && !request ? directWorkChange(text) : null;
+        const dialect = destinationTarget?.driver.config.type;
+        const defaultSchema = dialect === 'postgres' ? 'public' : dialect === 'duckdb' ? 'main' : destinationTarget?.database;
+        const submit = async (raw: unknown) => {
+            try {
+                const input = request ? null : workWriteInput.parse(raw);
+                if (
+                    change &&
+                    input &&
+                    (input.operations.length !== 1 ||
+                        !defaultSchema ||
+                        !change.matches(input.operations[0], defaultSchema) ||
+                        input.connectionId !== destinationTarget?.connectionId ||
+                        input.database !== destinationTarget.database)
+                )
+                    return { status: 'denied', instruction: 'The proposal does not match the request. Nothing submitted.' };
+                if (request) {
+                    const args = workImportInput.parse(raw);
+                    if (!destinationTarget || args.table !== request.table || args.count !== request.count)
+                        return { status: 'denied', instruction: 'Target or count mismatch. Nothing submitted.' };
+                }
+                if (
+                    input &&
+                    expected !== undefined &&
+                    (input.operations.some(op => op.kind !== 'insert') || input.operations.reduce((n, op) => n + (op.kind === 'insert' ? op.rows.length : 0), 0) !== expected)
+                )
+                    return { status: 'denied', instruction: 'Supply exactly the requested row count in one proposal. Nothing submitted.' };
+                const current = await resolveAccess(ctx, { expectedRevision: revision });
+                if (current.requestId !== turn.requestId || current.state.mode === 'read' || ctx.req.signal.aborted) throw new Error('Inactive turn.');
+                const target = current.targets.find(t => (input ? t.connectionId === input.connectionId && t.database === input.database : t.key === destinationTarget?.key));
+                if (!target || !current.state.revision)
+                    return { status: 'denied', instruction: 'This database is outside the verified writable scope or unsupported. No write submitted.' };
+                if (change && change.kind !== 'createTable') {
+                    const columns = await target.driver.describeTable(target.database, change.table);
+                    if (!columns.length) return { status: 'unsupported', instruction: 'Table not found. Nothing submitted.' };
+                }
+                const steps = await (request ? planRandomImport(target.driver, target.database, request).then(step => [step]) : compileWorkWrites(target.driver, input)).catch(
+                    () => null,
+                );
+                if (!steps)
+                    return {
+                        status: 'unsupported',
+                        instruction: 'Nothing was submitted. Check identifiers, table metadata, conditions and driver support. Offer SQL for manual review only.',
+                    };
+                const batch = await repo.propose({
+                    sessionId: ctx.sessionId,
+                    ...turn,
+                    id: newEntityId(),
+                    target: target.key,
+                    connectionId: target.connectionId,
+                    connection: target.connection,
+                    database: target.database,
+                    revision: current.state.revision,
+                    steps,
+                    status: 'pending',
+                });
+                if (!batch) return { status: 'duplicate', instruction: 'Already proposed. Do not repeat. Check the Work card.' };
+                await record(ctx, batch, 'pending');
+                if (current.state.mode === 'full') return await decideWrite(ctx, batch.id, true, batch.revision);
+                return { status: 'pending', steps: steps.map(summary), instruction: 'Awaiting the user in Work. No SQL has been executed. End this turn.' };
+            } catch {
+                return { status: 'unavailable', instruction: 'Do not retry. Verify the result in Work. If unsupported, provide review-only SQL for the editor.' };
+            }
+        };
+        // A single proposal owns every chunk of an import. Parallel calls share its result.
+        let pending: ReturnType<typeof submit> | undefined;
+        let result: Awaited<ReturnType<typeof submit>> | undefined;
+        const execute = async (raw: unknown) => {
+            if (!request && !change) return submit(raw);
+            pending ??= submit(raw);
+            result = await pending;
+            return result;
+        };
+        const writeAnswer = () => {
+            if (change) {
+                const label = {
+                    insert: '插入数据',
+                    update: '更新数据',
+                    delete: '删除数据',
+                    createTable: '建表',
+                    addColumn: '添加列',
+                    renameColumn: '重命名列',
+                    widenColumn: '扩长字段',
+                    createIndex: '创建索引',
+                    renameIndex: '重命名索引',
+                }[change.kind];
+                const action = change.table + ' 表的' + label + '操作';
+                if (result?.status === 'pending') return action + '已提交审批，提交时尚未执行。';
+                if (result?.status === 'success') {
+                    const affected = 'steps' in result ? result.steps?.[0]?.affected : undefined;
+                    return action + '已执行。' + (affected === undefined ? '' : '实际影响 ' + affected + ' 行。');
+                }
+                if (result?.status === 'denied' || result?.status === 'unsupported') return '无法核对目标表或操作参数，未提交写入。请检查表结构及请求内容。';
+                return '未确认操作完成，请先核对操作卡和数据库。';
+            }
+            if (!request) return null;
+            const { table, count } = request;
+            const zh = /[一-龥]/.test(text);
+            if (!destinationTarget) return zh ? '请先选择一个可写数据库，再提交随机导入请求。' : 'Select one writable database before importing.';
+            if (!workImportInput.safeParse(request).success) return zh ? '单次随机导入支持 1 至 500 行。' : 'Request between 1 and 500 rows per import.';
+            if (result?.status === 'pending')
+                return zh
+                    ? `已提交向 ${table} 追加 ${count} 行随机数据的申请，等待审批。提交时尚未写入。`
+                    : `Submitted ${count} generated rows for ${table} for approval. No rows were written at submission.`;
+            const affected = result && 'steps' in result ? result.steps?.[0]?.affected : undefined;
+            if (result?.status === 'success' && affected === count)
+                return zh ? `已向 ${table} 插入 ${affected} 行随机数据。` : `Inserted ${affected} generated rows into ${table}.`;
+            if (result?.status === 'unsupported')
+                return zh ? '无法为该表安全生成数据，请检查表结构和必填字段。未提交写入。' : 'Cannot generate data for this schema. No write submitted.';
+            return zh ? '未确认导入完成，请核对审批卡和数据库后再决定是否重试。' : 'Import not confirmed. Check the approval card and database before retrying.';
+        };
+        const connections = [...new Set(targets.map(target => target.connectionId))];
+        const destination = destinationTarget
+            ? ' The only writable destination is ' + JSON.stringify({ connectionId: destinationTarget.connectionId, database: destinationTarget.database }) + '.'
+            : connections.length === 1
+              ? ' The only writable connectionId is ' + JSON.stringify(connections[0]) + '.'
+              : '';
+        const description = request
+            ? 'Append server-generated random test rows to an existing table. Supply only table and count exactly as requested. The server inspects the schema. ' +
+              (state.mode === 'ask' ? 'Requires Work approval.' : 'Executes immediately.')
+            : 'Submit user-requested database changes. One ordered operations array per connection and database. Use schema for PostgreSQL and DuckDB. WHERE is a non-empty list of column/value equalities joined with AND. Never supply SQL fragments.' +
+              destination +
+              (state.mode === 'ask' ? ' Wait for approval in the Work card.' : ' Authorized changes execute immediately.');
+        return {
+            execute,
+            description,
+            importOnly: Boolean(request),
+            writeAnswer,
+            changeDefinition:
+                change && destinationTarget
+                    ? tool({
+                          description:
+                              'Submit exactly one ' +
+                              change.kind +
+                              ' on ' +
+                              change.table +
+                              '. The server binds the selected database, checks the target and enforces permissions. Omit schema. Use integer for INT. Only VARCHAR needs length.',
+                          inputSchema: change.schema,
+                          execute: async (input: unknown) => execute({ connectionId: destinationTarget.connectionId, database: destinationTarget.database, operations: [input] }),
+                      })
+                    : null,
+            mode: state.mode,
+            importDefinition: tool({ description, inputSchema: workImportInput, execute: async input => execute(input) }),
+            definition: tool({ description, inputSchema: workWriteInput, execute: async input => execute(input) }),
+        };
+    }
+
+    return { createWorkWriteTool, decideWrite };
+}
+export const { createWorkWriteTool, decideWrite } = workWriteService();

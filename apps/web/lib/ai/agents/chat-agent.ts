@@ -16,6 +16,7 @@ type BuildDoryChatAgentOptions<TOOLS extends ToolSet> = {
     model: LanguageModel;
     tools: TOOLS;
     hasAttachments?: boolean;
+    singleTool?: 'workImport' | 'workWrite';
     instructions: string;
     temperature?: number;
     maxSteps?: number;
@@ -88,6 +89,7 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
         instructions: options.instructions,
         temperature: options.temperature,
         stopWhen: [
+            ...(options.singleTool ? [isStepCount(1)] : []),
             isStepCount((options.maxSteps ?? 12) + (options.checkpoint ? MAX_PROGRESS_PUBLICATIONS + 3 : 0) + 1),
             ...(options.structuredCompletion ? [] : [stopAfterManualSqlResult<TOOLS>()]),
             ({ steps }) =>
@@ -99,6 +101,10 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
                 ),
         ],
         prepareStep: async ({ stepNumber, steps }) => {
+            if (options.singleTool) {
+                const name = options.singleTool as keyof TOOLS & string;
+                return { activeTools: [name], toolChoice: { type: 'tool' as const, toolName: name } };
+            }
             const checkpoint = await options.checkpoint?.inspect();
             const businessSteps = options.checkpoint ? steps.filter(step => step.toolCalls.some(call => call.toolName !== 'publishProgress')).length : stepNumber;
             const saveAttempted = steps.some(step =>
