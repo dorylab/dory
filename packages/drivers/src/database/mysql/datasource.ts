@@ -6,6 +6,7 @@ import { isTlsNegotiationError, isTlsPreferMode, withTlsDisabledOptions } from '
 import { buildTableUpdateStatements, TableMutationConflictError } from '@dory/drivers/table-mutations';
 import { createMysqlMetadataCapability, type MysqlMetadataAPI } from './capabilities/metadata';
 import { createMysqlTableInfoCapability } from './capabilities/table-info';
+import { explainMySqlQuery } from './capabilities/query-plan';
 import { openMySqlTableComparisonSnapshot } from './capabilities/table-comparison';
 import { MySqlDialect } from './dialect';
 import { MySqlImportWriter } from './import-writer';
@@ -23,6 +24,12 @@ export class MySqlDatasource extends BaseConnection {
         this.capabilities.metadata = createMysqlMetadataCapability(this);
         this.capabilities.tableInfo = createMysqlTableInfoCapability(this);
         if (config.type === 'mysql') {
+            this.capabilities.queryPlan = {
+                explain: input => {
+                    this.assertReady();
+                    return explainMySqlQuery(this.resolvePool(input.database), input);
+                },
+            };
             this.capabilities.tableComparison = {
                 openSnapshot: ({ database, table }, signal) => {
                     this.assertReady();

@@ -61,6 +61,7 @@ interface SQLEditorProps {
 
 export interface SQLEditorHandle {
     getValue: (tabId?: string) => string;
+    getPlanInput: (tabId: string) => { sql: string; cursor?: number } | null;
     getValuesByTabId: () => Record<string, string>;
     flushSave: (tabId?: string) => void;
     applyContentWithUndo: (next: string, tabId?: string) => void;
@@ -140,6 +141,15 @@ const SQLEditor = forwardRef<SQLEditorHandle, SQLEditorProps>(
             editorHandle ?? ref,
             () => ({
                 getValue,
+                getPlanInput: tabId => {
+                    const editor = editorRef.current;
+                    const model = getModel(tabId);
+                    const selection = editor?.getSelection();
+                    if (!model || editor?.getModel() !== model || !selection) return null;
+                    return selection.isEmpty()
+                        ? { sql: model.getValue(), cursor: model.getOffsetAt(selection.getPosition()) }
+                        : { sql: model.getValueInRange(selection) };
+                },
                 getValuesByTabId,
                 flushSave,
                 applyContentWithUndo: (next: string, tabId?: string) => {
