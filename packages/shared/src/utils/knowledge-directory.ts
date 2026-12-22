@@ -26,12 +26,16 @@ export type DirectoryData = {
     }[];
 };
 
-export type DocumentFolder = { id: string; parentId: string | null; name: string; managed: boolean; provider?: Provider };
+export type DocumentFolder = { id: string; parentId: string | null; name: string; managed: boolean; provider?: Provider; syncing?: boolean };
 export type DirectoryDocument<S extends DirectorySource> = { id: string; name: string; parentId: string; source: S | null };
 export const ROOT = 'dory';
 export const QUERY_FOLDER = 'verified-queries';
 export const providers = ['local', 'github', 'linear', 'drive', 'notion'] as const;
 export type Provider = (typeof providers)[number];
+
+export function isConnectorSyncing(connector: DirectoryData['connectors'][number]) {
+    return connector.status === 'pending' || connector.status === 'syncing';
+}
 
 export function storedFolderId(id: string) {
     return id === ROOT ? null : id;
@@ -48,7 +52,7 @@ export function buildDocumentDirectory<S extends DirectorySource>(guide: string 
             connector.provider === 'github'
                 ? [connector.repositoryFullName ?? 'GitHub', connector.rootPath].filter(Boolean).join(' / ')
                 : (connector.displayName ?? connector.linearWorkspaceName ?? 'Linear');
-        const connectionRoot = { id: connector.id, parentId: null, name, managed: true, provider: connector.provider };
+        const connectionRoot = { id: connector.id, parentId: null, name, managed: true, provider: connector.provider, syncing: isConnectorSyncing(connector) };
         folders.set(connector.id, connectionRoot);
         sourceRoots.push(connectionRoot);
         for (const child of connector.syncedFolders ?? []) {

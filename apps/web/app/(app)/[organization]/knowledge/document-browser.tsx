@@ -469,6 +469,7 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                     >
                         <DirectoryFolderIcon folder={folder} open={isOpen} className="size-4 shrink-0 text-muted-foreground" />
                         <FileTreeName title={folder.name}>{folder.name}</FileTreeName>
+                        {folder.syncing && <DelayedLoader variant="inline" label={knowledge('Connections.Syncing')} className="size-3.5 text-muted-foreground" />}
                         <span className="ms-auto rounded-md border px-1.5 text-xs tabular-nums text-muted-foreground">{index.counts.get(folder.id) ?? 0}</span>
                     </button>
                     {data.canWrite && !folder.managed && actions({ ...folder, kind: 'folder' })}
@@ -925,6 +926,13 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                                                     className="flex w-full min-w-0 flex-col items-center gap-1 rounded-lg px-2 py-4"
                                                     onClick={() => (folder.id === QUERY_FOLDER ? selectQueries() : navigate(folder.id))}
                                                 >
+                                                    {folder.syncing && (
+                                                        <DelayedLoader
+                                                            variant="inline"
+                                                            label={knowledge('Connections.Syncing')}
+                                                            className="absolute end-2 top-2 size-4 text-muted-foreground"
+                                                        />
+                                                    )}
                                                     <DirectoryFolderIcon folder={folder} card className="mb-1 size-16 text-muted-foreground" />
                                                     <span className="w-full truncate text-center text-sm font-medium" title={folder.name}>
                                                         {folder.name}

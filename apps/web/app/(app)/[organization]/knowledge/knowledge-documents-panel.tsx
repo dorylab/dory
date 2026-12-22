@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { isConnectorSyncing } from '@dory/shared/utils/knowledge-directory';
 import { executeActionClient } from '@/lib/actions/client';
 import { DocumentBrowser, type BrowserWorkspace } from './document-browser';
 import type { DirectoryData } from './document-directory';
@@ -26,7 +27,7 @@ export function KnowledgeDocumentsPanel({
     children: React.ReactNode;
 }) {
     const client = useQueryClient();
-    const syncing = (data?: DirectoryData) => data?.connectors.some(c => c.status === 'pending' || c.status === 'syncing');
+    const syncing = (data?: DirectoryData) => data?.connectors.some(isConnectorSyncing);
     const directory = useQuery({
         queryKey: ['knowledge-model', model.id, 'directory'],
         queryFn: () => executeActionClient<DirectoryData>('knowledge.listDirectory', { knowledgeModelId: model.id }, { organizationId: organization }),
