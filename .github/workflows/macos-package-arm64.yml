@@ -1,0 +1,38 @@
+name: macos-package-arm64
+
+on:
+    release:
+        types: [published]
+    workflow_dispatch:
+        inputs:
+            release_tag:
+                description: 'Release tag to upload assets to. Leave empty to skip release upload.'
+                required: false
+                type: string
+            distribution:
+                description: 'Build distribution. Auto detects prereleases from the release tag.'
+                type: choice
+                default: auto
+                options: [auto, stable, beta]
+            app_base_url:
+                description: 'Desktop cloud base URL override.'
+                required: false
+                type: string
+            auth_base_url:
+                description: 'Desktop auth base URL override.'
+                required: false
+                type: string
+
+permissions:
+    contents: write
+
+jobs:
+    arm64:
+        uses: ./.github/workflows/macos-package.yml
+        secrets: inherit
+        with:
+            arch: arm64
+            release_tag: ${{ github.event.release.tag_name || inputs.release_tag }}
+            distribution: ${{ inputs.distribution || 'auto' }}
+            app_base_url: ${{ inputs.app_base_url }}
+            auth_base_url: ${{ inputs.auth_base_url }}

@@ -18,7 +18,7 @@ on:
         default: false
         type: boolean
       build_desktop:
-        description: 'Trigger macOS and Windows beta packaging workflows.'
+        description: 'Trigger macOS arm64 and Windows beta packaging workflows.'
         required: false
         default: false
         type: boolean
@@ -383,10 +383,10 @@ jobs:
             return 1
           }
 
-          dispatch_workflow ".github/workflows/macos-package.yml"
+          dispatch_workflow ".github/workflows/macos-package-arm64.yml"
           dispatch_workflow ".github/workflows/windows-package.yml"
 
-          MACOS_RUN_URL="$(wait_for_run_url "macos-package.yml" || true)"
+          MACOS_RUN_URL="$(wait_for_run_url "macos-package-arm64.yml" || true)"
           WINDOWS_RUN_URL="$(wait_for_run_url "windows-package.yml" || true)"
 
           echo "macos_run_url=$MACOS_RUN_URL" >> "$GITHUB_OUTPUT"
@@ -419,7 +419,7 @@ jobs:
             if [ "$BUILD_DESKTOP" = "true" ]; then
               echo "- Release tag: \`$RELEASE_TAG\`"
               echo "- Release URL: https://github.com/${{ github.repository }}/releases/tag/$RELEASE_TAG"
-              echo "- macOS packaging run: ${MACOS_RUN_URL:-pending}"
+              echo "- macOS arm64 packaging run: ${MACOS_RUN_URL:-pending}"
               echo "- Windows packaging run: ${WINDOWS_RUN_URL:-pending}"
             else
               echo "- Desktop packaging: skipped"

@@ -1,105 +1,73 @@
 name: macos-package
 
 on:
-    release:
-        types:
-            - published
-            - prereleased
-    workflow_dispatch:
+    workflow_call:
         inputs:
+            arch:
+                required: true
+                type: string
             release_tag:
-                description: 'Release tag to upload assets to (e.g. v0.2.0). Leave empty to skip release upload.'
-                required: false
                 type: string
             distribution:
-                description: 'Build distribution. Leave empty to infer from release_tag.'
-                required: false
-                type: choice
-                options:
-                    - stable
-                    - beta
+                type: string
+                default: auto
             app_base_url:
-                description: 'Desktop cloud base URL override.'
-                required: false
                 type: string
             auth_base_url:
-                description: 'Desktop auth base URL override.'
-                required: false
                 type: string
 
 permissions:
     contents: write
 
 concurrency:
-    group: macos-package-${{ github.ref }}
+    group: macos-package-${{ inputs.arch }}-${{ inputs.release_tag || github.ref }}
     cancel-in-progress: false
 
 jobs:
     resolve_context:
         runs-on: ubuntu-latest
-
-        env:
-            GH_TOKEN: ${{ github.token }}
-
         outputs:
-            tag: ${{ steps.tag.outputs.tag }}
             distribution: ${{ steps.distribution.outputs.distribution }}
-            environment_name: ${{ steps.distribution.outputs.environment_name }}
+            runner: ${{ inputs.arch == 'arm64' && 'macos-latest' || 'macos-15-intel' }}
 
         steps:
-            - name: Resolve release tag
-              id: tag
-              shell: bash
-              run: |
-                  TAG=""
-                  if [ "${{ github.event_name }}" = "release" ]; then
-                    TAG="${{ github.event.release.tag_name }}"
-                  elif [ -n "${{ inputs.release_tag }}" ]; then
-                    TAG="${{ inputs.release_tag }}"
-                  fi
-                  echo "Resolved release tag: ${TAG:-<empty>}"
-                  echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-
             - name: Resolve distribution
               id: distribution
               shell: bash
               env:
-                  INPUT_DISTRIBUTION: ${{ inputs.distribution }}
-                  RESOLVED_TAG: ${{ steps.tag.outputs.tag }}
+                  GH_TOKEN: ${{ github.token }}
+                  DISTRIBUTION: ${{ inputs.distribution }}
+                  TAG: ${{ inputs.release_tag }}
+                  ARCH: ${{ inputs.arch }}
               run: |
-                  DISTRIBUTION="stable"
-
-                  if [ "${{ github.event_name }}" = "release" ]; then
-                    if [ "${{ github.event.release.prerelease }}" = "true" ]; then
-                      DISTRIBUTION="beta"
+                  if [ "$DISTRIBUTION" = "auto" ]; then
+                    DISTRIBUTION=stable
+                    if [ "$GITHUB_EVENT_NAME" = "release" ]; then
+                      IS_PRERELEASE="${{ github.event.release.prerelease }}"
+                    elif [ -n "$TAG" ]; then
+                      IS_PRERELEASE="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease -q '.isPrerelease')"
+                    else
+                      IS_PRERELEASE=false
                     fi
-                  elif [ -n "$INPUT_DISTRIBUTION" ]; then
-                    DISTRIBUTION="$INPUT_DISTRIBUTION"
-                  elif [ -n "$RESOLVED_TAG" ]; then
-                    IS_PRERELEASE="$(gh release view "$RESOLVED_TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease -q '.isPrerelease')"
-                    echo "Resolved prerelease flag: ${IS_PRERELEASE}"
                     if [ "$IS_PRERELEASE" = "true" ]; then
-                      DISTRIBUTION="beta"
+                      DISTRIBUTION=beta
                     fi
                   fi
 
-                  echo "Resolved distribution: $DISTRIBUTION"
+                  if [ "$ARCH" = "x64" ] && [ "$DISTRIBUTION" = "beta" ]; then
+                    echo "macOS beta builds only support arm64." >&2
+                    exit 1
+                  fi
                   echo "distribution=$DISTRIBUTION" >> "$GITHUB_OUTPUT"
-                  echo "environment_name=$DISTRIBUTION" >> "$GITHUB_OUTPUT"
 
     package:
         needs: resolve_context
-        name: package (${{ matrix.arch }})
-        runs-on: ${{ matrix.runner }}
-        environment: ${{ needs.resolve_context.outputs.environment_name }}
-
-        strategy:
-            matrix:
-                include:
-                    - arch: arm64
-                      runner: macos-latest
-                    - arch: x64
-                      runner: macos-15-intel
+        name: package (${{ inputs.arch }})
+        runs-on: ${{ needs.resolve_context.outputs.runner }}
+        environment: ${{ needs.resolve_context.outputs.distribution }}
+        outputs:
+            artifact_id: ${{ steps.artifact.outputs.artifact-id }}
+            channel: ${{ steps.build_config.outputs.update_channel }}
 
         env:
             GH_TOKEN: ${{ github.token }}
@@ -108,7 +76,7 @@ jobs:
             - name: Checkout
               uses: actions/checkout@v6
               with:
-                  ref: ${{ github.event_name == 'release' && needs.resolve_context.outputs.tag || github.ref }}
+                  ref: ${{ github.event_name == 'release' && inputs.release_tag || github.ref }}
                   fetch-depth: 0
 
             - name: Setup Node
@@ -143,7 +111,7 @@ jobs:
               uses: actions/cache@v5
               with:
                   path: ~/.cache/dory/macos-duckdb
-                  key: macos-duckdb-${{ matrix.runner }}-${{ hashFiles('scripts/build-macos-duckdb.sh', 'yarn.lock') }}
+                  key: macos-duckdb-${{ needs.resolve_context.outputs.runner }}-${{ hashFiles('scripts/build-macos-duckdb.sh', 'yarn.lock') }}
 
             - name: Setup Bun
               uses: oven-sh/setup-bun@v2
@@ -156,7 +124,7 @@ jobs:
             - name: Apply release version to desktop build
               shell: bash
               env:
-                  RELEASE_TAG: ${{ needs.resolve_context.outputs.tag }}
+                  RELEASE_TAG: ${{ inputs.release_tag }}
               run: |
                   RELEASE_VERSION="$(
                     RELEASE_TAG="$RELEASE_TAG" node -e "const fs=require('fs'); const tag=(process.env.RELEASE_TAG || '').trim(); const fallback=JSON.parse(fs.readFileSync('apps/electron/package.json','utf8')).version; const version=tag ? tag.replace(/^v/, '') : fallback; if (!/^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) { console.error('Unsupported release version: ' + version); process.exit(1); } process.stdout.write(version);"
@@ -232,7 +200,7 @@ jobs:
                   GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET=$GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET
                   EOF
 
-            - name: Build Electron app (mac ${{ matrix.arch }})
+            - name: Build Electron app (mac ${{ inputs.arch }})
               env:
                   CSC_LINK: ${{ secrets.APPLE_CERT_BASE64 }}
                   CSC_KEY_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
@@ -244,11 +212,11 @@ jobs:
                   DORY_PROTOCOL_SCHEME: ${{ steps.build_config.outputs.protocol_scheme }}
                   DORY_APP_CATALOG_PUBLIC_KEY: ${{ vars.DORY_APP_CATALOG_V4_PUBLIC_KEY || vars.DORY_APP_CATALOG_PUBLIC_KEY }}
                   DORY_APP_CATALOG_URL: ${{ vars.DORY_APP_CATALOG_V4_PUBLIC_KEY && 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v4.json' || vars.DORY_APP_CATALOG_URL }}
-                  DORY_BUILD_ARCH: ${{ matrix.arch }}
+                  DORY_BUILD_ARCH: ${{ inputs.arch }}
               run: |
                   yarn run electron:standalone
                   yarn workspace dory run compile
-                  yarn workspace dory exec electron-builder --config electron-builder.mjs --mac --${{ matrix.arch }} --publish never
+                  yarn workspace dory exec electron-builder --config electron-builder.mjs --mac --"$DORY_BUILD_ARCH" --publish never
 
             - name: Verify offline Excel in the signed app
               shell: bash
@@ -258,69 +226,103 @@ jobs:
                   node scripts/check-macos-duckdb.mjs "${apps[0]}/Contents/Resources/standalone"
 
             - name: Upload workflow artifact
+              id: artifact
               uses: actions/upload-artifact@v7
               with:
-                  name: ${{ needs.resolve_context.outputs.distribution == 'beta' && format('electron-macos-beta-{0}-dist', matrix.arch) || format('electron-macos-{0}-dist', matrix.arch) }}
+                  name: electron-macos-${{ needs.resolve_context.outputs.distribution == 'beta' && 'beta-' || '' }}${{ inputs.arch }}-dist
                   path: apps/electron/dist/*
                   if-no-files-found: error
 
     publish_release_assets:
-        needs: [resolve_context, package]
-        if: needs.resolve_context.outputs.tag != ''
+        needs: package
+        if: inputs.release_tag != ''
         runs-on: ubuntu-latest
+        # Serialize only publication so the second architecture sees the first one's manifest.
+        concurrency:
+            group: macos-release-assets-${{ inputs.release_tag }}
+            cancel-in-progress: false
         env:
             GH_TOKEN: ${{ github.token }}
+            TAG: ${{ inputs.release_tag }}
+            ARCH: ${{ inputs.arch }}
+            CHANNEL: ${{ needs.package.outputs.channel }}
+        outputs:
+            stable_ready: ${{ steps.merge.outputs.stable_ready }}
         steps:
             - name: Checkout
               uses: actions/checkout@v6
+
+            - name: Download package
+              uses: actions/download-artifact@v5
               with:
-                  ref: ${{ needs.resolve_context.outputs.tag != '' && needs.resolve_context.outputs.tag || github.ref }}
-                  fetch-depth: 0
+                  artifact-ids: ${{ needs.package.outputs.artifact_id }}
+                  merge-multiple: true
+                  path: .tmp/macos-release-assets/dist
+
+            - name: Upload installers and architecture update manifest
+              shell: bash
+              working-directory: .tmp/macos-release-assets
+              run: |
+                  cp "dist/$CHANNEL-mac.yml" "$CHANNEL-$ARCH-mac.yml"
+                  shopt -s nullglob
+                  blockmaps=(dist/*.blockmap)
+                  shopt -u nullglob
+                  gh release upload "$TAG" dist/*.dmg dist/*.zip "${blockmaps[@]}" --clobber
+                  # The architecture manifest signals that its downloads are available.
+                  gh release upload "$TAG" "$CHANNEL-$ARCH-mac.yml" --clobber
+                  if [ "$CHANNEL" = "beta" ]; then
+                    gh release upload "$TAG" dist/beta-mac.yml --clobber
+                  fi
+
+            - name: Check for the other stable package
+              if: env.CHANNEL == 'latest'
+              id: peer
+              shell: bash
+              working-directory: .tmp/macos-release-assets
+              run: |
+                  OTHER=arm64
+                  if [ "$ARCH" = "arm64" ]; then OTHER=x64; fi
+                  MANIFEST="latest-$OTHER-mac.yml"
+                  ASSETS="$(gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')"
+                  for asset in "$MANIFEST" "Dory-${TAG#v}-$OTHER.dmg" "Dory-${TAG#v}-$OTHER.zip"; do
+                    if ! grep -Fxq "$asset" <<< "$ASSETS"; then
+                      echo "Missing $asset. The $OTHER workflow will merge the manifests once it publishes."
+                      exit 0
+                    fi
+                  done
+                  mkdir -p "$ARCH" "$OTHER"
+                  cp dist/latest-mac.yml "$ARCH/latest-mac.yml"
+                  gh release download "$TAG" --pattern "$MANIFEST" --output "$OTHER/latest-mac.yml"
+                  echo "ready=true" >> "$GITHUB_OUTPUT"
 
             - name: Setup Node
+              if: steps.peer.outputs.ready == 'true'
               uses: actions/setup-node@v6
               with:
-                  node-version: lts/*
+                  node-version-file: .nvmrc
 
-            - name: Enable Corepack
-              run: corepack enable
-
-            - name: Install dependencies
-              run: yarn install --immutable
-
-            - name: Download arm64 artifact
-              uses: actions/download-artifact@v5
-              with:
-                  name: ${{ needs.resolve_context.outputs.distribution == 'beta' && 'electron-macos-beta-arm64-dist' || 'electron-macos-arm64-dist' }}
-                  path: .tmp/macos-release-assets/arm64
-
-            - name: Download x64 artifact
-              uses: actions/download-artifact@v5
-              with:
-                  name: ${{ needs.resolve_context.outputs.distribution == 'beta' && 'electron-macos-beta-x64-dist' || 'electron-macos-x64-dist' }}
-                  path: .tmp/macos-release-assets/x64
-
-            - name: Prepare macOS release assets
-              run: node ./scripts/prepare-macos-update-assets.mjs .tmp/macos-release-assets/arm64 .tmp/macos-release-assets/x64 .tmp/macos-release-assets/out
-
-            - name: Upload macOS release assets
+            - name: Merge and upload stable update manifest
+              id: merge
+              if: steps.peer.outputs.ready == 'true'
               shell: bash
               run: |
-                  TAG="${{ needs.resolve_context.outputs.tag }}"
-                  find .tmp/macos-release-assets/out -maxdepth 1 -type f \
-                    \( -name "*.dmg" -o -name "*.zip" -o -name "*.blockmap" -o -name "*.yml" \) \
-                    -print0 | xargs -0 -I {} gh release upload "$TAG" "{}" --clobber
+                  corepack enable
+                  yarn install --immutable
+                  node ./scripts/prepare-macos-update-assets.mjs .tmp/macos-release-assets/arm64 .tmp/macos-release-assets/x64 .tmp/macos-release-assets/out
+                  gh release upload "$TAG" .tmp/macos-release-assets/out/latest-mac.yml --clobber
+                  echo "stable_ready=true" >> "$GITHUB_OUTPUT"
 
     update-homebrew:
-        needs: [resolve_context, package, publish_release_assets]
-        if: needs.resolve_context.outputs.tag != '' && needs.resolve_context.outputs.distribution == 'stable'
+        needs: publish_release_assets
+        if: needs.publish_release_assets.outputs.stable_ready == 'true'
         runs-on: ubuntu-latest
         env:
             GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+            TAG: ${{ inputs.release_tag }}
         steps:
             - name: Dispatch Homebrew tap update
               run: |
                   gh workflow run "update-homebrew.yml" \
                     --repo "${{ github.repository }}" \
                     --ref "${{ github.ref_name }}" \
-                    -f tag="${{ needs.resolve_context.outputs.tag }}"
+                    -f tag="$TAG"

@@ -143,9 +143,13 @@ jobs:
           VERSION="${{ steps.version.outputs.version }}"
           TAG="v$VERSION"
 
-          gh workflow run ".github/workflows/macos-package.yml" \
+          gh workflow run ".github/workflows/macos-package-arm64.yml" \
             --ref "${{ github.ref_name }}" \
             -f distribution=stable \
+            -f release_tag="$TAG"
+
+          gh workflow run ".github/workflows/macos-package-x64.yml" \
+            --ref "${{ github.ref_name }}" \
             -f release_tag="$TAG"
 
           gh workflow run ".github/workflows/windows-package.yml" \
