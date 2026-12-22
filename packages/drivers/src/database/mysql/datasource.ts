@@ -7,6 +7,7 @@ import { buildTableUpdateStatements, TableMutationConflictError } from '@dory/dr
 import { createMysqlMetadataCapability, type MysqlMetadataAPI } from './capabilities/metadata';
 import { createMysqlTableInfoCapability } from './capabilities/table-info';
 import { explainMySqlQuery, explainMySqlQueryTable } from './capabilities/query-plan';
+import { openMySqlTableComparisonSnapshot } from './capabilities/table-comparison';
 import { MySqlDialect } from './dialect';
 import { MySqlImportWriter } from './import-writer';
 import { cancelMySqlQuery, createMySqlPool, executeMySqlCommand, executeMySqlQuery, executeMySqlQueryRowStream, pingMySql, resolveMysqlPort } from './runtime';
@@ -31,6 +32,12 @@ export class MySqlDatasource extends BaseConnection {
                 explainTable: input => {
                     this.assertReady();
                     return explainMySqlQueryTable(this.resolvePool(input.database), input);
+                },
+            };
+            this.capabilities.tableComparison = {
+                openSnapshot: ({ database, table }, signal) => {
+                    this.assertReady();
+                    return openMySqlTableComparisonSnapshot(this.resolvePool(database), database, table, signal);
                 },
             };
         }

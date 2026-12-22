@@ -265,6 +265,12 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
                           icon: GitCompareArrows,
                           requiresConnection: false,
                       },
+                      {
+                          title: t('DataCompare'),
+                          url: `/${organization}/data-compare`,
+                          icon: GitCompareArrows,
+                          requiresConnection: false,
+                      },
                   ].filter(visible),
               },
           ].filter(group => group.items.length > 0);

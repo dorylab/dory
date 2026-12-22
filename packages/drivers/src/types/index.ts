@@ -6,9 +6,11 @@ import type { DriverQueryParams } from '../core/base/params/types';
 
 import type { QueryInsightsFilters, QueryInsightsRow, QueryInsightsSummary, QueryTimelinePoint } from './monitoring';
 import type { QueryPlanAPI } from './query-plan';
+import type { TableComparisonAPI } from './table-comparison';
 import type { TableIndexInfo, TablePropertiesRow, TableStats } from './table-info';
 export * from './monitoring';
 export * from './query-plan';
+export * from './table-comparison';
 export * from './postgres-family';
 export * from './mysql-family';
 export * from './privilege-utils';
@@ -524,6 +526,7 @@ export type ConnectionCapabilities = {
     queryPlan?: QueryPlanAPI;
     tableInfo?: GetTableInfoAPI;
     tableMutations?: TableMutationAPI;
+    tableComparison?: TableComparisonAPI;
     dataReader?: DriverDataReader;
     dataWriter?: DataWriter;
     privileges?: Record<string, unknown>;
