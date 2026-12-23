@@ -271,6 +271,12 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
                           icon: GitCompareArrows,
                           requiresConnection: false,
                       },
+                      {
+                          title: t('InstanceDiagnostics'),
+                          url: `/${organization}/instance-diagnostics`,
+                          icon: FileChartColumnIncreasing,
+                          requiresConnection: false,
+                      },
                   ].filter(visible),
               },
           ].filter(group => group.items.length > 0);
