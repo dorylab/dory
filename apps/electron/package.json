@@ -40,7 +40,7 @@
         "dotenv": "^17.4.1",
         "electron-log": "^5.4.3",
         "electron-store": "^11.0.2",
-        "electron-updater": "^6.8.3",
-        "fast-xml-parser": "^5.8.0"
+        "electron-updater": "^6.8.11",
+        "fast-xml-parser": "^5.12.1"
     }
 }

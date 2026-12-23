@@ -52,7 +52,7 @@
         "oracledb": "^6.10.0",
         "pg": "^8.20.0",
         "pglite-pg17": "npm:@electric-sql/pglite@0.4.6",
-        "snowflake-sdk": "^3.3.0",
+        "snowflake-sdk": "^3.5.0",
         "ssh2-no-cpu-features": "^2.0.0",
         "zod": "^4.6.7"
     },
