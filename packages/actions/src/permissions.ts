@@ -1,4 +1,4 @@
-import type { ActionContext, ActionDefinition, ActionPermissionRequirement, ActionScope } from './types';
+import type { ActionActorType, ActionContext, ActionDefinition, ActionPermissionPolicy, ActionPermissionRequirement, ActionRisk, ActionScope } from './types';
 import { ActionError } from './errors';
 
 const DEFAULT_SCOPE_ALIASES: Partial<Record<ActionScope, ActionScope[]>> = {
@@ -25,11 +25,6 @@ export type ActionPermissionEvaluationOptions = {
     confirmationToken?: string | null;
 };
 
-function hasPermission(ctx: ActionContext, requirement: ActionPermissionRequirement): boolean {
-    const resource = ctx.access.permissions[requirement.resource] as Record<string, boolean> | undefined;
-    return Boolean(ctx.access.isMember && resource?.[requirement.action]);
-}
-
 export function hasActionScope(scopes: readonly ActionScope[], scope: ActionScope, aliases: Partial<Record<ActionScope, ActionScope[]>> = DEFAULT_SCOPE_ALIASES): boolean {
     if (scopes.includes(scope)) return true;
 
@@ -40,31 +35,77 @@ export function hasActionScope(scopes: readonly ActionScope[], scope: ActionScop
     return false;
 }
 
-function hasScope(ctx: ActionContext, scope: ActionScope, aliases?: Partial<Record<ActionScope, ActionScope[]>>): boolean {
-    return hasActionScope(ctx.actor.scopes, scope, {
-        ...DEFAULT_SCOPE_ALIASES,
-        ...(aliases ?? {}),
+type ActionAccessContract = {
+    risk: ActionRisk;
+    exposure: { actors: ActionActorType[] };
+    permission: Omit<ActionPermissionPolicy, 'resource'>;
+};
+
+export function isAgentActor(type: ActionActorType) {
+    return type === 'agent' || type === 'mcp';
+}
+
+export function actionPermissionsForActor(action: ActionAccessContract, type: ActionActorType): ActionPermissionRequirement[] {
+    const permissions = action.permission.organization ?? [];
+    return isAgentActor(type) ? [...permissions, ...(action.permission.agent?.organization ?? [])] : permissions;
+}
+
+export function actionScopesForActor(action: ActionAccessContract, type: ActionActorType): ActionScope[] {
+    const scopes = new Set(action.permission.scopes);
+    if (isAgentActor(type)) {
+        for (const scope of action.permission.agent?.scopes ?? []) scopes.add(scope);
+    }
+    if (action.risk === 'destructive') scopes.add('action:destructive');
+    return [...scopes];
+}
+
+export function actionRequiresConfirmationForActor(action: ActionAccessContract, type: ActionActorType): boolean {
+    if (isAgentActor(type) && action.permission.agent?.requiresConfirmation) return true;
+    return action.permission.confirmation?.required ?? (action.risk === 'destructive' && action.permission.destructive?.requireConfirmation !== false);
+}
+
+export function missingActionPermissions(action: ActionAccessContract, type: ActionActorType, access: ActionContext['access']) {
+    return actionPermissionsForActor(action, type).filter(requirement => {
+        const resource = access.permissions[requirement.resource] as Record<string, boolean> | undefined;
+        return !access.isMember || !resource?.[requirement.action];
     });
 }
 
+export function missingActionScopes(action: ActionAccessContract, type: ActionActorType, scopes: readonly ActionScope[]) {
+    const aliases = { ...DEFAULT_SCOPE_ALIASES, ...action.permission.scopeAliases };
+    return actionScopesForActor(action, type).filter(scope => !hasActionScope(scopes, scope, aliases));
+}
+
+// Catalog and execution use the same preflight. Resource checks still require parsed input and live state.
+export function getActionAvailability(ctx: Pick<ActionContext, 'actor' | 'access'>, action: ActionAccessContract) {
+    const actorAllowed = action.exposure.actors.includes(ctx.actor.type);
+    const missingOrganizationPermissions = missingActionPermissions(action, ctx.actor.type, ctx.access);
+    const missingScopes = missingActionScopes(action, ctx.actor.type, ctx.actor.scopes);
+    return {
+        actorAllowed,
+        missingOrganizationPermissions,
+        missingScopes,
+        runnable: actorAllowed && missingOrganizationPermissions.length === 0 && missingScopes.length === 0,
+    };
+}
+
 export async function assertActionAllowed(ctx: ActionContext<any>, action: ActionDefinition<any, any, any>, input: unknown, options: ActionPermissionEvaluationOptions = {}) {
-    if (action.exposure.actors.length && !action.exposure.actors.includes(ctx.actor.type)) {
+    const availability = getActionAvailability(ctx, action);
+    if (!availability.actorAllowed) {
         throw new ActionError('ACTION_ACTOR_NOT_ALLOWED', `Actor type "${ctx.actor.type}" is not allowed to execute action "${action.id}".`, { status: 403 });
     }
 
-    for (const requirement of action.permission.organization ?? []) {
-        if (!hasPermission(ctx, requirement)) {
-            throw new ActionError('ACTION_FORBIDDEN', `Missing permission ${requirement.resource}:${requirement.action} for action "${action.id}".`, {
-                status: 403,
-                details: requirement,
-            });
-        }
+    const [requirement] = availability.missingOrganizationPermissions;
+    if (requirement) {
+        throw new ActionError('ACTION_FORBIDDEN', `Missing permission ${requirement.resource}:${requirement.action} for action "${action.id}".`, {
+            status: 403,
+            details: requirement,
+        });
     }
 
-    for (const scope of action.permission.scopes ?? []) {
-        if (!hasScope(ctx, scope, action.permission.scopeAliases)) {
-            throw new ActionError('ACTION_SCOPE_MISSING', `Missing action scope "${scope}" for action "${action.id}".`, { status: 403, details: { scope } });
-        }
+    const [scope] = availability.missingScopes;
+    if (scope) {
+        throw new ActionError('ACTION_SCOPE_MISSING', `Missing action scope "${scope}" for action "${action.id}".`, { status: 403, details: { scope } });
     }
 
     if (action.permission.resource) {
@@ -79,13 +120,6 @@ export async function assertActionAllowed(ctx: ActionContext<any>, action: Actio
         }
     }
 
-    if (action.risk === 'destructive' && !hasScope(ctx, 'action:destructive')) {
-        throw new ActionError('ACTION_SCOPE_MISSING', `Destructive action "${action.id}" requires the action:destructive scope.`, {
-            status: 403,
-            details: { scope: 'action:destructive' },
-        });
-    }
-
     if (action.risk === 'write' && action.permission.confirmation?.required === undefined) {
         throw new ActionError('ACTION_CONFIRMATION_POLICY_MISSING', `Write action "${action.id}" must explicitly declare its confirmation policy.`, {
             status: 500,
@@ -93,8 +127,7 @@ export async function assertActionAllowed(ctx: ActionContext<any>, action: Actio
         });
     }
 
-    const requiresConfirmation = action.permission.confirmation?.required ?? (action.risk === 'destructive' && action.permission.destructive?.requireConfirmation !== false);
-    if (requiresConfirmation && !options.confirmationToken) {
+    if (actionRequiresConfirmationForActor(action, ctx.actor.type) && !options.confirmationToken) {
         throw new ActionError('ACTION_CONFIRMATION_REQUIRED', `Action "${action.id}" requires confirmation.`, {
             status: 403,
             details: { actionId: action.id },

@@ -21,11 +21,21 @@ export type WorkWriteBatch = {
     steps: WorkWriteStep[];
     status: WorkWriteBatchStatus;
 };
+export type WorkActionResult = { connectionId: string; name: string; database: string; table: string | null; rowCount: number };
+export type WorkActionApproval = {
+    id: string;
+    actionId: string;
+    status: WorkWriteBatchStatus;
+    input?: Record<string, unknown>;
+    result?: WorkActionResult;
+    reason?: 'access' | 'invalid' | 'unknown' | 'duplicateName' | 'sqliteCreation';
+};
 export type WorkWriteChoice = { mode: WorkWriteMode; targets?: string[]; policyRevision?: string };
 export type WorkWriteState = WorkWritePolicy & {
     mode: WorkWriteMode;
     restricted?: 'workspace' | 'member' | 'scope' | 'expanded';
     batches: WorkWriteBatch[];
+    actions?: WorkActionApproval[];
     saved?: boolean;
     revision?: string;
     targets?: string[];

@@ -66,6 +66,12 @@ export type ActionResourceRef = {
 export type ActionPermissionPolicy<TInput = unknown, TServices = unknown> = {
     organization?: ActionPermissionRequirement[];
     scopes?: ActionScope[];
+    /** Extra checks for both model callers, independent of the interactive UI. */
+    agent?: {
+        organization?: ActionPermissionRequirement[];
+        scopes?: ActionScope[];
+        requiresConfirmation?: boolean;
+    };
     scopeAliases?: Partial<Record<ActionScope, ActionScope[]>>;
     resource?: (ctx: ActionContext<TServices>, input: TInput) => Promise<void> | void;
     confirmation?: {

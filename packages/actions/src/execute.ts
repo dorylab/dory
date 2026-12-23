@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { ActionAuditRecord, ActionContext, ActionDefinition, ActionExecutionEnvelope, ActionExecutionMetadata, ActionId, ActionProjection } from './types';
 import { DEFAULT_ACTION_PROJECTION_BY_ACTOR } from './types';
 import { ActionError, toActionError } from './errors';
-import { assertActionAllowed } from './permissions';
+import { assertActionAllowed, isAgentActor } from './permissions';
 import type { ActionRegistry } from './registry';
 
 export type ExecuteActionOptions = {
@@ -156,6 +156,8 @@ export function resolveActionProjection<TServices>(
     ctx: ActionContext<TServices>,
     requestedProjection?: ActionProjection,
 ): ActionProjection {
+    // A caller-provided projection must never opt out of agent credential redaction.
+    if (isAgentActor(ctx.actor.type)) return DEFAULT_ACTION_PROJECTION_BY_ACTOR[ctx.actor.type];
     if (requestedProjection) return requestedProjection;
     return action.exposure.defaultProjection?.[ctx.actor.type] ?? DEFAULT_ACTION_PROJECTION_BY_ACTOR[ctx.actor.type];
 }

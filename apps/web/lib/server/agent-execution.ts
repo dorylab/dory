@@ -1,7 +1,16 @@
-import type { ActionContext, ActionDefinition, ActionId, ActionProjection } from '@dory/actions';
+import type { ActionContext, ActionDefinition, ActionId } from '@dory/actions';
 import { lanceInput } from '@dory/app-host/lance-agent';
 import { checkLanceScope, executeLanceRead } from './apps/lance-agent';
-import { DEFAULT_ACTION_PROJECTION_BY_ACTOR, hasActionScope, toActionError } from '@dory/actions';
+import {
+    actionPermissionsForActor,
+    actionRequiresConfirmationForActor,
+    actionScopesForActor,
+    DEFAULT_ACTION_PROJECTION_BY_ACTOR,
+    hasActionScope,
+    toActionError,
+} from '@dory/actions';
+import { getAgentActionPolicy } from '@/lib/actions/server/agent-policy';
+import { agentActionAvailability, proposeWorkAction, scopeAgentAction, workActionScope } from './agent-actions';
 import { checkKnowledgeClaims, bindKnowledgeToResults, knowledgeDecisionPrompt } from './applied-knowledge';
 import { usedKnowledgeRefs } from '@/lib/agent-runs/applied-knowledge';
 import type { WorkEventCreateInput, WorkSqlSnapshotPayload } from '@dory/database/postgres/impl/works';
@@ -331,11 +340,14 @@ export const finishWorkInputSchema = z
     })
     .passthrough();
 
-const actionTransportInputSchema = z
-    .object({
-        operation: z.enum(['list', 'describe', 'run']),
-        actionId: z.string().min(1).optional(),
-        input: z.unknown().optional(),
+export const agentActionInputSchema = z.object({
+    operation: z.enum(['catalog', 'list', 'describe', 'run']),
+    search: z.string().max(100).optional().describe('Filter catalog or list by action id, domain or keyword.'),
+    actionId: z.string().min(1).optional(),
+    input: z.record(z.string(), z.unknown()).optional().describe('For run, provide the exact input object from describe.'),
+});
+const actionTransportInputSchema = agentActionInputSchema
+    .extend({
         projection: z.enum(['canonical', 'ui', 'agent', 'mcp', 'automation']).optional(),
         reason: z.string().nullable().optional(),
         workId: z.string().min(1).optional(),
@@ -489,105 +501,37 @@ function toRecord(value: unknown): UnknownRecord {
     return isRecord(value) ? value : {};
 }
 
-function hasOrganizationPermission(ctx: ActionContext<WebActionServices>, action: ActionDefinition<any, any, WebActionServices>) {
-    for (const requirement of action.permission.organization ?? []) {
-        const resource = ctx.access.permissions[requirement.resource] as Record<string, boolean> | undefined;
-        if (!ctx.access.isMember || !resource?.[requirement.action]) return false;
-    }
-    return true;
-}
-
-function hasRequiredScopes(ctx: ActionContext<WebActionServices>, action: ActionDefinition<any, any, WebActionServices>) {
-    for (const scope of action.permission.scopes ?? []) {
-        if (!hasActionScope(ctx.actor.scopes, scope, action.permission.scopeAliases)) return false;
-    }
-    return true;
-}
-
-function missingRequiredScopes(ctx: ActionContext<WebActionServices>, action: ActionDefinition<any, any, WebActionServices>) {
-    return (action.permission.scopes ?? []).filter(scope => !hasActionScope(ctx.actor.scopes, scope, action.permission.scopeAliases));
-}
-
-function missingOrganizationPermissions(ctx: ActionContext<WebActionServices>, action: ActionDefinition<any, any, WebActionServices>) {
-    return (action.permission.organization ?? []).filter(requirement => {
-        const resource = ctx.access.permissions[requirement.resource] as Record<string, boolean> | undefined;
-        return !ctx.access.isMember || !resource?.[requirement.action];
-    });
-}
-
-function isReadAction(action: ActionDefinition<any, any, WebActionServices>) {
-    return action.risk === 'read' || action.risk === 'low';
-}
-
-function isWriteAction(action: ActionDefinition<any, any, WebActionServices>) {
-    return action.risk === 'write' || action.risk === 'destructive';
-}
-
-function isActionForTransport(action: ActionDefinition<any, any, WebActionServices>, access: ActionTransportAccess) {
-    return access === 'read' ? isReadAction(action) : isWriteAction(action);
-}
-
-function actionRequiresConfirmation(action: ActionDefinition<any, any, WebActionServices>) {
-    return action.permission.confirmation?.required ?? (action.risk === 'destructive' && action.permission.destructive?.requireConfirmation !== false) ?? false;
-}
-
-function isActionVisibleInMcpCatalog(ctx: ActionContext<WebActionServices>, action: ActionDefinition<any, any, WebActionServices>, access: ActionTransportAccess) {
-    return action.exposure.actors.includes('mcp') && isActionForTransport(action, access) && hasRequiredScopes(ctx, action) && hasOrganizationPermission(ctx, action);
-}
-
-function isActionDescribableInMcpCatalog(action: ActionDefinition<any, any, WebActionServices>, access: ActionTransportAccess) {
-    return action.exposure.actors.includes('mcp') && isActionForTransport(action, access);
-}
-
-function assertActionRunnableByMcp(action: ActionDefinition<any, any, WebActionServices>, access: ActionTransportAccess) {
-    if (!action.exposure.actors.includes('mcp')) {
-        throw new McpFacadeError('ACTION_NOT_AVAILABLE', `Action "${action.id}" is not available to MCP.`, { status: 403, details: { actionId: action.id } });
-    }
-    if (!isActionForTransport(action, access)) {
-        throw new McpFacadeError('ACTION_NOT_AVAILABLE', `Action "${action.id}" is not available through dory_${access}.`, {
-            status: 403,
-            details: { actionId: action.id, access },
-        });
-    }
-}
-
-function actionSchemaToJsonSchema(schema: z.ZodTypeAny) {
+function actionSchemaToJsonSchema(schema: z.ZodTypeAny, io: 'input' | 'output' = 'output') {
     try {
-        return z.toJSONSchema(schema);
+        return z.toJSONSchema(schema, { io, unrepresentable: 'any' });
     } catch {
         return null;
     }
 }
 
-function actionProjectionSchema(action: ActionDefinition<any, any, WebActionServices>, projection: ActionProjection = DEFAULT_ACTION_PROJECTION_BY_ACTOR.mcp) {
-    return action.exposure.projections?.[projection]?.schema ?? action.outputSchema;
-}
-
-function actionMetadata(action: ActionDefinition<any, any, WebActionServices>, projection: ActionProjection = DEFAULT_ACTION_PROJECTION_BY_ACTOR.mcp) {
+function actionMetadata(ctx: ActionContext<WebActionServices>, action: ActionDefinition<any, any, WebActionServices>, detailed: boolean) {
+    const projection = DEFAULT_ACTION_PROJECTION_BY_ACTOR[ctx.actor.type];
+    const policy = getAgentActionPolicy(action);
+    const requiresConfirmation = actionRequiresConfirmationForActor(action, ctx.actor.type) || (!!ctx.services.agentTurn && policy.access === 'write');
     return {
         id: action.id,
-        version: action.version,
         domain: action.domain,
-        kind: action.kind,
         risk: action.risk,
-        effects: action.effects ?? [],
-        actors: action.exposure.actors,
-        defaultProjection: action.exposure.defaultProjection ?? {},
-        scopes: action.permission.scopes ?? [],
-        organizationPermissions: action.permission.organization ?? [],
-        requiresConfirmation: action.permission.confirmation?.required ?? (action.risk === 'destructive' && action.permission.destructive?.requireConfirmation !== false) ?? false,
-        inputSchema: actionSchemaToJsonSchema(action.inputSchema),
-        outputSchema: actionSchemaToJsonSchema(actionProjectionSchema(action, projection)),
-    };
-}
-
-function actionAvailability(ctx: ActionContext<WebActionServices>, action: ActionDefinition<any, any, WebActionServices>) {
-    const missingScopes = missingRequiredScopes(ctx, action);
-    const missingPermissions = missingOrganizationPermissions(ctx, action);
-    return {
-        runnable: action.exposure.actors.includes('mcp') && missingScopes.length === 0 && missingPermissions.length === 0,
-        missingScopes,
-        missingOrganizationPermissions: missingPermissions,
+        requiresConfirmation,
+        ...(detailed
+            ? {
+                  version: action.version,
+                  kind: action.kind,
+                  effects: action.effects ?? [],
+                  actors: action.exposure.actors,
+                  defaultProjection: action.exposure.defaultProjection ?? {},
+                  scopes: actionScopesForActor(action, ctx.actor.type),
+                  organizationPermissions: actionPermissionsForActor(action, ctx.actor.type),
+                  description: action.exposure.mcp?.description ?? action.inputSchema.description,
+                  inputSchema: actionSchemaToJsonSchema(action.inputSchema, 'input'),
+                  outputSchema: actionSchemaToJsonSchema(action.exposure.projections?.[projection]?.schema ?? action.outputSchema),
+              }
+            : {}),
     };
 }
 
@@ -1551,32 +1495,64 @@ async function createWorkFacade(ctx: ActionContext<WebActionServices>, rawInput:
 async function actionTransportFacade(ctx: ActionContext<WebActionServices>, rawInput: unknown, access: ActionTransportAccess) {
     const input = actionTransportInputSchema.parse(rawInput);
 
-    if (input.operation === 'list') {
+    const inspect = input.operation !== 'run';
+    const policy = inspect && access === 'write' ? await ctx.services.db.chat?.writes?.policy(ctx.organizationId) : undefined;
+    if (input.operation === 'list' || input.operation === 'catalog') {
+        const search = input.search?.trim().toLowerCase();
         const actions = webActionRegistry
             .list()
-            .filter(action => isActionVisibleInMcpCatalog(ctx, action, access))
-            .map(action => actionMetadata(action))
+            .filter(
+                action =>
+                    getAgentActionPolicy(action).access === access &&
+                    (!search ||
+                        action.id.toLowerCase().includes(search) ||
+                        action.exposure.mcp?.description?.toLowerCase().includes(search) ||
+                        action.inputSchema.description?.toLowerCase().includes(search)),
+            )
+            .flatMap(action => {
+                const availability = agentActionAvailability(ctx, action, policy?.writable);
+                if (input.operation === 'list' && !availability.runnable) return [];
+                return [
+                    {
+                        ...actionMetadata(ctx, action, input.operation === 'list' && !ctx.services.agentTurn),
+                        ...(input.operation === 'catalog' ? { runnable: availability.runnable, mode: availability.mode } : {}),
+                    },
+                ];
+            })
             .sort((a, b) => a.id.localeCompare(b.id));
         return { actions };
     }
 
     const actionId = requireString(input.actionId, 'actionId') as ActionId;
     const action = webActionRegistry.get(actionId);
-    if (!action) {
-        throw new McpFacadeError('ACTION_NOT_FOUND', `Unknown action: ${actionId}`, { status: 404, details: { actionId } });
-    }
-
+    if (!action) throw new McpFacadeError('ACTION_NOT_FOUND', `Unknown action: ${actionId}`, { status: 404, details: { actionId } });
+    const binding = getAgentActionPolicy(action);
+    if (binding.access !== access) throw new McpFacadeError('ACTION_NOT_AVAILABLE', `Use dory_${binding.access} for ${action.id}.`, { status: 403 });
     if (input.operation === 'describe') {
-        if (!isActionDescribableInMcpCatalog(action, access)) {
-            throw new McpFacadeError('ACTION_NOT_AVAILABLE', `Action "${action.id}" is not available through dory_${access}.`, {
-                status: 403,
-                details: { actionId: action.id, access },
-            });
-        }
-        return { action: actionMetadata(action, input.projection), availability: actionAvailability(ctx, action) };
+        return { action: actionMetadata(ctx, action, true), availability: agentActionAvailability(ctx, action, policy?.writable) };
     }
-
-    assertActionRunnableByMcp(action, access);
+    if (binding.mode !== 'execute' || !action.exposure.actors.includes(ctx.actor.type)) {
+        throw new McpFacadeError('ACTION_NOT_AVAILABLE', binding.reason ?? 'Use the interactive app for this action.', { status: 403 });
+    }
+    ctx = scopeAgentAction(ctx, action, toRecord(input.input));
+    if (access === 'write' && ctx.services.agentTurn && action.id !== 'query.change') {
+        const pending = await proposeWorkAction(ctx, action, input.input ?? {});
+        if (ctx.services.agentEventId)
+            await ctx.services.db.works.recordEvent({
+                organizationId: ctx.organizationId,
+                userId: ctx.userId,
+                workId: ctx.services.agentTurn.workId,
+                eventId: ctx.services.agentEventId,
+                toolName: 'dory_write',
+                actionId: action.id,
+                status: 'success',
+                inputSummary: { actionId: action.id },
+                outputSummary: { status: 'pending', id: pending.id },
+            });
+        return pending;
+    }
+    if (access === 'write' && !ctx.services.agentTurn && ctx.actor.type !== 'mcp')
+        throw new McpFacadeError('TURN_REQUIRED', 'Write requests require an active Work turn.', { status: 403 });
     if (access === 'read' && TRACKED_KNOWLEDGE_ACTION_IDS.has(action.id)) {
         const actionInput = toRecord(input.input);
         const work = await resolveOptionalMcpWork(ctx, {
@@ -1586,7 +1562,7 @@ async function actionTransportFacade(ctx: ActionContext<WebActionServices>, rawI
         const startedAt = performance.now();
         try {
             const result = await executeAction(withWorkKnowledge(ctx, work), action.id, input.input ?? {}, {
-                projection: input.projection,
+                projection: DEFAULT_ACTION_PROJECTION_BY_ACTOR[ctx.actor.type],
                 reason: input.reason,
             });
             const assetType = USED_KNOWLEDGE_ASSET_BY_ACTION[action.id as keyof typeof USED_KNOWLEDGE_ASSET_BY_ACTION];
@@ -1657,14 +1633,19 @@ async function actionTransportFacade(ctx: ActionContext<WebActionServices>, rawI
     const workInput = {
         ...input,
         connectionId: action.domain === 'catalog' ? null : getString(actionInput.connectionId),
-        workId: getString(actionInput.workId) ?? input.workId,
+        workId: ctx.services.agentTurn?.workId ?? getString(actionInput.workId) ?? input.workId,
     };
     const work = action.domain === 'savedQuery' ? await resolveMcpWork(ctx, workInput) : await resolveOptionalMcpWork(ctx, workInput);
     const startedAt = performance.now();
     try {
         const result = await executeAction(withWorkKnowledge(ctx, work), action.id, input.input ?? {}, {
-            projection: input.projection,
-            confirmationToken: access === 'write' && actionRequiresConfirmation(action) ? MCP_CLIENT_APPROVED_CONFIRMATION_TOKEN : null,
+            projection: DEFAULT_ACTION_PROJECTION_BY_ACTOR[ctx.actor.type],
+            confirmationToken:
+                access === 'write' && actionRequiresConfirmationForActor(action, ctx.actor.type)
+                    ? ctx.services.agentTurn
+                        ? 'work-write-policy'
+                        : MCP_CLIENT_APPROVED_CONFIRMATION_TOKEN
+                    : null,
             reason: input.reason,
         });
         const output = { ok: true, actionId: action.id, data: result.data, execution: result.execution };
@@ -2249,7 +2230,7 @@ export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowle
             name: 'dory_read',
             title: 'Read Dory Actions',
             description:
-                'List, describe, or run read-only or low-risk Dory Actions by actionId. Knowledge search and detail reads can run without a workId and are then recorded as Agent audit activity; pass an existing workId to include them in that Run activity timeline. Search returns summaries and selected assets must be read explicitly before use.',
+                'Discover Dory read operations. catalog includes unavailable actions, list filters to permitted actions, describe returns schemas and restrictions, run takes actionId and input. Use search to filter by domain. Knowledge search and detail reads can run without a workId and are then recorded as Agent audit activity; pass an existing workId to include them in that Run activity timeline. Search returns summaries and selected assets must be read explicitly before use.',
             inputSchema: actionTransportInputSchema,
             outputSchema: unknownObjectOutputSchema,
             annotations: {
@@ -2263,7 +2244,7 @@ export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowle
             name: 'dory_write',
             title: 'Write Dory Actions',
             description:
-                'List, describe, or run write-capable Dory Actions by actionId. Use this for configuration actions such as connection.create, connection.update, and connection.delete; these connection management actions do not require workId. This tool call is treated as MCP-client-approved for destructive Action confirmation.',
+                'Discover and submit Dory changes. catalog includes unavailable actions, list filters to permitted actions, describe returns schemas and restrictions. For run pass actionId and input. Use connection.createLocalSample to create SQLite with optional sample rows, connection.create for existing databases, query.change for structured database changes. Standalone connection.create, connection.update, and connection.delete do not require workId. Only run requested changes after client approval. Bound Work management changes await a separate user decision.',
             inputSchema: actionTransportInputSchema,
             outputSchema: unknownObjectOutputSchema,
             annotations: {
@@ -2560,7 +2541,10 @@ export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowle
                     const reviewStatus = toRecord(current.metadata?.chatTurn).definitionReviewStatus;
                     if (reviewStatus === 'checking' || reviewStatus === 'awaiting_choice')
                         throw new McpFacadeError('DEFINITION_REVIEW_REQUIRED', 'Resolve the business definition in the current chat before running tools.', { status: 409 });
-                    const scope = current.metadata?.analysisScope as AnalysisScope | undefined;
+                    const transport = definition.name === 'dory_read' || definition.name === 'dory_write';
+                    const scope = transport ? workActionScope(current) : (current.metadata?.analysisScope as AnalysisScope | undefined);
+                    if (transport && definition.name === 'dory_write' && input.operation === 'run' && toRecord(current.metadata?.chatTurn).workspaceActions !== true)
+                        throw new McpFacadeError('FORBIDDEN', 'Management actions require an ordinary Work conversation.', { status: 403 });
                     // Resolve Knowledge before narrowing the actor to SQL connections. Bases can have different sources.
                     const knowledgeAccess = resolveKnowledgeAccess(workKnowledgeScope(current), authorizedKnowledgeSources(ctx));
                     ctx = { ...ctx, services: { ...ctx.services, analysisScope: scope, knowledgeAccess } };
@@ -2573,6 +2557,8 @@ export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowle
                         if (
                             ![
                                 'dory_create_work',
+                                'dory_read',
+                                'dory_write',
                                 'dory_publish_progress',
                                 'dory_finish_work',
                                 'dory_list_connections',
@@ -2591,7 +2577,12 @@ export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowle
                             throw new McpFacadeError('SCOPE_MISMATCH', 'Use the dedicated schema, query and asset tools within this analysis scope.', { status: 403 });
                         if (['dory_run_readonly_sql', 'dory_explore_schema', 'dory_get_schema_graph'].includes(definition.name) && !requested)
                             throw new McpFacadeError('CONNECTION_REQUIRED', 'Choose an explicit connectionId from the selected scope.');
-                        ctx = { ...ctx, currentConnectionId: requested, actor: { ...ctx.actor, metadata: { ...ctx.actor.metadata, allowedConnectionIds: allowed } } };
+                        // Generic actions narrow the original token in scopeAgentAction once their domain is known.
+                        ctx = {
+                            ...ctx,
+                            currentConnectionId: requested,
+                            actor: transport ? ctx.actor : { ...ctx.actor, metadata: { ...ctx.actor.metadata, allowedConnectionIds: allowed } },
+                        };
                         Object.assign(input, applyAnalysisDatabase(scope, definition.name, input));
                     }
                     if ((current.metadata?.chatTurn as { summarySaved?: boolean } | undefined)?.summarySaved && definition.name !== 'dory_finish_work') {

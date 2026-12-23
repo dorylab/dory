@@ -6,6 +6,9 @@ import type { AnalysisScope } from '@dory/shared/types/work-document';
 export type WebActionServices = {
     db: DBService;
     analysisScope?: AnalysisScope;
+    agentPreflight?: boolean;
+    approvedDatabaseRevision?: string;
+    workWrite?: (input: unknown) => Promise<unknown>;
     knowledgeAccess?: KnowledgeAccess;
     agentEventId?: string;
     agentToolCallId?: string;

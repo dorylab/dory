@@ -1,7 +1,33 @@
-import type { WorkWriteMode, WorkWriteBatchStatus, WorkWriteStep } from '@dory/shared/types/work-write';
+import type { WorkActionApproval, WorkActionResult, WorkWriteMode, WorkWriteBatchStatus, WorkWriteStep } from '@dory/shared/types/work-write';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 import { boolean, jsonb, pgTable, text, timestamp, unique } from 'drizzle-orm/pg-core';
 import { chatSessions } from './chat';
+import { works } from './works';
+
+// Workspace actions (e.g. creating the first connection) need no pre-existing SQL target.
+export const workActionApprovals = pgTable(
+    'work_action_approvals',
+    {
+        id: text('id').primaryKey(),
+        sessionId: text('session_id')
+            .notNull()
+            .references(() => chatSessions.id, { onDelete: 'cascade' }),
+        organizationId: text('organization_id').notNull(),
+        userId: text('user_id').notNull(),
+        workId: text('work_id')
+            .notNull()
+            .references(() => works.workId, { onDelete: 'cascade' }),
+        requestId: text('request_id').notNull(),
+        actionId: text('action_id').notNull(),
+        fingerprint: text('fingerprint').notNull(),
+        encryptedInput: text('encrypted_input'),
+        status: text('status').$type<WorkWriteBatchStatus>().notNull(),
+        result: jsonb('result').$type<WorkActionResult>(),
+        reason: text('reason').$type<NonNullable<WorkActionApproval['reason']>>(),
+        updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    },
+    t => [unique().on(t.sessionId, t.requestId, t.actionId, t.fingerprint)],
+);
 
 export const workWritePolicies = pgTable('work_write_policies', {
     organizationId: text('organization_id').primaryKey(),

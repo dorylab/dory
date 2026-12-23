@@ -11,7 +11,7 @@ import { z } from 'zod';
 
 import { createWebActionAuditSink } from '@/lib/actions/server/action-audit';
 import type { WebActionServices } from '@/lib/actions/server/types';
-import { finishWorkInputSchema, getAgentExecutionTools } from '@/lib/server/agent-execution';
+import { agentActionInputSchema, finishWorkInputSchema, getAgentExecutionTools } from '@/lib/server/agent-execution';
 import { resolveOrganizationAccess } from '@/lib/server/authz';
 import { applyAnalysisDatabase } from '@/lib/work-documents/analysis-scope';
 import { createChartBuilderTool } from '@/app/api/chat/tools/chart-builder';
@@ -45,8 +45,10 @@ export function createChatAnalysis(options: {
     signal: AbortSignal;
     access?: NonNullable<Awaited<ReturnType<typeof resolveOrganizationAccess>>>;
     progressCheckpoints?: boolean;
+    workspaceActions?: boolean;
     resolveWork: () => ReturnType<DBService['works']['startChatTurn']>;
 }) {
+    let workWrite: WebActionServices['workWrite'];
     const definitions = getAgentExecutionTools(options.locale, { promptKnowledgeUse: options.progressCheckpoints });
     const selectedIds = options.analysisScope?.connectionIds;
     const scopedConnection = selectedIds ? null : options.connectionId;
@@ -91,11 +93,13 @@ export function createChatAnalysis(options: {
         if (selectedIds && ['dory_run_readonly_sql', 'dory_explore_schema', 'dory_get_schema_graph'].includes(name) && !requested)
             throw new Error('Choose an explicit connectionId from the selected scope.');
         const base = await context();
+        const actions = name === 'dory_read' || name === 'dory_write';
         const ctx = {
             ...base,
+            actor: actions ? { ...base.actor, scopes: ['read', 'write'] } : base.actor,
             signal: options.signal,
             currentConnectionId: requested,
-            services: { ...base.services, agentToolCallId: call?.toolCallId, agentActivitySource: 'tool' as const },
+            services: { ...base.services, workWrite, agentToolCallId: call?.toolCallId, agentActivitySource: 'tool' as const },
         };
         if (name === 'dory_artifacts' && selectedIds) {
             const id = record.artifactId;
@@ -137,6 +141,23 @@ export function createChatAnalysis(options: {
     const tools: ToolSet = {};
     const sqlDisabled = options.analysisScope?.connectionMode === 'none';
     const knowledgeDisabled = options.analysisScope?.knowledgeMode === 'none';
+    if (options.workspaceActions ?? options.progressCheckpoints) {
+        for (const name of ['dory_read', 'dory_write'] as const) {
+            const definition = definitions.find(item => item.name === name)!;
+            tools[name] = tool({
+                description: definition.description,
+                inputSchema: agentActionInputSchema,
+                execute: (input, call) => {
+                    let pending = executions.get(call.toolCallId);
+                    if (!pending) {
+                        pending = execute(name, input, call);
+                        executions.set(call.toolCallId, pending);
+                    }
+                    return pending;
+                },
+            });
+        }
+    }
     for (const [name, publicName, description] of [
         [
             'readAttachment',
@@ -362,6 +383,9 @@ export function createChatAnalysis(options: {
     }
     return {
         tools,
+        bindDatabaseWrite(execute: NonNullable<WebActionServices['workWrite']>) {
+            workWrite = execute;
+        },
         async readInitialKnowledge(ref: string) {
             const input = { ref };
             const toolCallId = options.requestId;

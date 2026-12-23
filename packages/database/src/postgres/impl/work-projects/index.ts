@@ -172,9 +172,10 @@ export class PostgresWorkProjectsRepository {
         });
     }
 
-    async delete(input: Target): Promise<void> {
+    async delete(input: Target & { revision?: number }): Promise<void> {
         await this.db.transaction(async tx => {
-            await lockWorkProject(tx, input, 'update');
+            const current = await lockWorkProject(tx, input, 'update');
+            if (input.revision !== undefined && current.revision !== input.revision) throw new DatabaseError('Project settings changed. Reload and try again.', 409);
             // Detach archived and currently hidden conversations too, without returning any content.
             const attached = and(eq(chatSessions.organizationId, input.organizationId), eq(chatSessions.userId, input.userId), eq(chatSessions.projectId, input.projectId));
             const sessions = await tx.select({ id: chatSessions.id }).from(chatSessions).where(attached).for('update');

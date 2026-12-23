@@ -547,6 +547,13 @@
             "when": 1797552009000,
             "tag": "0079_work_writes",
             "breakpoints": true
+        },
+        {
+            "idx": 78,
+            "version": "7",
+            "when": 1797552010000,
+            "tag": "0080_work_action_approvals",
+            "breakpoints": true
         }
     ]
 }

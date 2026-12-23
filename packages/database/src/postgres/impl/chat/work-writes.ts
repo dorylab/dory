@@ -1,5 +1,5 @@
-import { and, desc, eq, lt, ne, sql } from 'drizzle-orm';
-import { workWriteBatches as batches, workWritePolicies as policies, workWriteSessions as sessions } from '@dory/database/postgres/schemas';
+import { and, desc, eq, inArray, lt, ne, sql } from 'drizzle-orm';
+import { workActionApprovals, workWriteBatches as batches, workWritePolicies as policies, workWriteSessions as sessions } from '@dory/database/postgres/schemas';
 import type { PostgresDBClient } from '@dory/shared';
 import type { WorkWritePolicy, WorkWriteStep, WorkWriteBatchStatus } from '@dory/shared/types/work-write';
 import { newEntityId } from '@dory/shared/id';
@@ -24,6 +24,16 @@ export class WorkWriteRepository {
                 .values({ organizationId, ...policy })
                 .onConflictDoUpdate({ target: policies.organizationId, set: policy });
             // Re-enabling a setting must not revive old grants, even in inactive conversations.
+            await tx
+                .update(workActionApprovals)
+                .set({ status: 'expired', encryptedInput: null })
+                .where(
+                    and(
+                        eq(workActionApprovals.organizationId, organizationId),
+                        inArray(workActionApprovals.actionId, ['connection.createLocalSample', 'migration.execute', 'schema.renameTable']),
+                        eq(workActionApprovals.status, 'pending'),
+                    ),
+                );
             await tx
                 .update(sessions)
                 .set({

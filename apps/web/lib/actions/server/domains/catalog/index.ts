@@ -1,3 +1,4 @@
+import { catalogWorkspaceAction } from './workspace';
 import { hasActionScope, type ActionContext } from '@dory/actions';
 import type { WebActionServices } from '../../types';
 import { z } from 'zod';
@@ -136,4 +137,4 @@ export const catalogReadAction = defineWebAction({
     },
 });
 
-export const catalogActions = [catalogSearchAction, catalogReadAction];
+export const catalogActions = [catalogSearchAction, catalogReadAction, catalogWorkspaceAction];

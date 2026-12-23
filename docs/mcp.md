@@ -108,7 +108,7 @@ Use this when you need a stable URL for MCP clients or want a background Dory ru
 | Authentication       | Bearer token in `Authorization`                                  |
 | Long-running process | Yes. Run `dory mcp serve --http` or install the runtime service  |
 
-Create a token. Use `read` for read-only clients. Use `write` only when the MCP client must create, update, or delete Dory resources such as connections.
+Create a token. Use `read` for read-only clients. Grant `write` only to trusted clients that can confirm changes. It can authorize changes to Dory resources and supported database writes when the workspace allows them.
 
 ```sh
 export DORY_MCP_TOKEN="$(
@@ -292,46 +292,39 @@ For deployment review, call `dory_compare_schema` with a saved `comparisonId`, o
 
 Schema Compare is read-only with respect to connected databases. It only reads system catalogs or information schemas and writes Dory Comparison, Run, and ResultSet metadata; it writes Agent Run metadata only when a `workId` is supplied. It does not generate or apply migration SQL.
 
-Use `dory_read` to list, describe, or run read-only and low-risk Dory Actions. Use `dory_write` for write-capable Actions such as `connection.create`, `connection.update`, and `connection.delete`. Before running an Action from an agent, describe it first:
+### Discovering and running actions
+
+Work and MCP share the Dory Action registry. Query both `dory_read` and `dory_write` to discover the read and write portions of the catalog. The following requests use `dory_write`.
+
+1. Find relevant actions, including operations requiring a person.
 
 ```json
-{
-    "operation": "describe",
-    "actionId": "connection.create"
-}
+{ "operation": "catalog", "search": "sqlite" }
 ```
 
-Then run it through `dory_write` when the user has approved the change:
+2. Inspect the input schema, required scopes, organization permissions, confirmation requirements and current restrictions. Use `list` to filter to actions that pass the initial permission check. Dory checks the actual resource again on execution.
+
+```json
+{ "operation": "describe", "actionId": "connection.createLocalSample" }
+```
+
+3. Show the exact change to the user. A standalone MCP client is responsible for obtaining approval before sending a write. With workspace database writes enabled and an unrestricted source grant, a user who can create connections and write SQL can request a new managed SQLite database.
 
 ```json
 {
     "operation": "run",
-    "actionId": "connection.create",
-    "input": {
-        "payload": {
-            "connection": {
-                "type": "postgres",
-                "engine": "postgres",
-                "name": "Local Postgres",
-                "host": "127.0.0.1",
-                "port": 5432,
-                "database": "postgres"
-            },
-            "identities": [
-                {
-                    "name": "Default",
-                    "username": "postgres",
-                    "password": "postgres",
-                    "isDefault": true,
-                    "database": "postgres",
-                    "enabled": true
-                }
-            ]
-        }
-    },
-    "projection": "mcp"
+    "actionId": "connection.createLocalSample",
+    "input": { "name": "Sample orders", "table": "samples", "count": 10 }
 }
 ```
+
+The file lives on the machine running Dory. No path is accepted. Omit both `table` and `count` for an empty database. A completed result includes the connection ID, database, table and verified row count. Use `connection.create` for an existing database.
+
+For existing targets, `query.change` accepts structured operations and requires database write access in the workspace, the role, the source grant and the token. Raw SQL changes are unavailable. Inspect the batch status and completed steps before retrying. Earlier steps may have committed. Agent migrations require an explicit target database and cannot replace existing tables.
+
+A client bound to a Work turn uses that turn's scope. Management writes produce a pending Work approval. Only the signed-in owner can approve or reject it. Structured database writes use the active Work database grant. A pending response means nothing has executed yet.
+
+When `describe` returns `mode: "interactive"`, follow the handoff in `availability.reason`. Use `dory_read` with `catalog.workspace` to locate the relevant page. Credential setup, human certification and local file selection remain in the interactive app.
 
 ## Security Notes
 

@@ -1,3 +1,4 @@
+import { queryChangeAction } from './change';
 import { queryExecuteAction } from './execute';
 import { queryExplainAction } from './explain';
 import { queryReadOnlyExecuteAction } from './read-only-execute';
@@ -8,6 +9,7 @@ import { queryResultSetsListAction } from './result-sets-list';
 import { querySessionGetAction } from './session-get';
 
 export const queryActions = [
+    queryChangeAction,
     queryExecuteAction,
     queryExplainAction,
     queryReadOnlyExecuteAction,

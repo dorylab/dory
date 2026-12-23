@@ -326,9 +326,13 @@ export class PostgresConnectionsRepository {
 
                 return this.getById(organizationId, created.id, tx) as Promise<ConnectionListItem>;
             });
-        } catch (error: any) {
-            const message = String(error?.message ?? '');
-            if (message.includes('uniq_connections_team_name') || message.includes('duplicate key')) {
+        } catch (error) {
+            // Drizzle wraps both node-postgres and PGlite errors with the failed query.
+            const cause = error instanceof Error ? error.cause : null;
+            const duplicateName =
+                cause instanceof Error && 'code' in cause && cause.code === '23505' && 'constraint' in cause && cause.constraint === 'uniq_connections_organization_name';
+            const message = error instanceof Error ? error.message : '';
+            if (duplicateName || message.includes('uniq_connections_team_name') || message.includes('duplicate key')) {
                 throw new ConnectionDuplicateNameError();
             }
             throw error;

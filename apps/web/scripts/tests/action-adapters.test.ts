@@ -211,9 +211,6 @@ test('tab list/save/delete actions forward workspace scope to the tab repository
                 saveTabState: async (payload: any) => {
                     calls.push({ method: 'saveTabState', args: [], payload });
                 },
-                updateTabName: async (payload: any) => {
-                    calls.push({ method: 'updateTabName', args: [], payload });
-                },
                 deleteTabState: async (...args: any[]) => {
                     calls.push({ method: 'deleteTabState', args });
                 },
@@ -240,9 +237,8 @@ test('tab list/save/delete actions forward workspace scope to the tab repository
     assert.deepEqual(calls[1], { method: 'loadAllTab', args: ['user-1', 'conn-1', 'work-1'] });
     assert.equal(calls[2]?.method, 'saveTabState');
     assert.equal(calls[2]?.payload.workId, 'work-1');
-    assert.equal(calls[3]?.method, 'updateTabName');
-    assert.equal(calls[3]?.payload.workId, 'work-1');
-    assert.deepEqual(calls[4], { method: 'deleteTabState', args: ['tab-1', 'user-1', 'conn-1', 'work-1'] });
+    assert.equal(calls[2]?.payload.state.tabName, 'Scoped');
+    assert.deepEqual(calls[3], { method: 'deleteTabState', args: ['tab-1', 'user-1', 'conn-1', 'work-1'] });
 });
 
 test('MCP adapter returns structured tool errors for invalid input and permission denials', async () => {

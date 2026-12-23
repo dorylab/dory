@@ -16,11 +16,13 @@ export function createChatAgentRunLifecycle(options: {
     externalSessionId?: string;
     requestId: string;
     connectionId?: string | null;
+    database?: string | null;
     title?: string | null;
     signal: AbortSignal;
     requireSummary?: boolean;
     reviewDefinitions?: boolean;
     progressCheckpoints?: boolean;
+    workspaceActions?: boolean;
     reportCreationKey?: string;
     reportReadOnly?: boolean;
     reportRequirements?: { requireChart: boolean; chartType?: string; visualTypes?: Array<'chart' | 'metric' | 'table'> };
@@ -79,6 +81,8 @@ export function createChatAgentRunLifecycle(options: {
                     chatId: options.chatId,
                     source: 'internal_chat',
                     progressCheckpoints: options.progressCheckpoints,
+                    workspaceActions: options.workspaceActions,
+                    database: options.database,
                     ...(options.analysisScope ? { analysisScope: options.analysisScope } : {}),
                 },
                 requestId: options.requestId,

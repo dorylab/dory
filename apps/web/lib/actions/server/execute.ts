@@ -16,7 +16,9 @@ export async function executeAction<TOutput = unknown>(
     } catch (error) {
         // Keep actionable domain failures distinguishable from storage failures.
         if (
-            (actionId.startsWith('knowledge.') || ['work.runHandoffSql', 'work.prepareSqlHandoff', 'work.getSqlHandoff'].includes(actionId)) &&
+            (actionId.startsWith('knowledge.') ||
+                actionId.startsWith('work.project.') ||
+                ['work.runHandoffSql', 'work.prepareSqlHandoff', 'work.getSqlHandoff'].includes(actionId)) &&
             error instanceof ActionError &&
             error.cause instanceof DatabaseError &&
             [400, 403, 404, 409, 410].includes(error.cause.code)

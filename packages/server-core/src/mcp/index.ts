@@ -60,7 +60,10 @@ export function createDoryMcpServer(context: DoryMcpServerContext) {
                         requestOrigin: context.requestOrigin ?? null,
                         workspaceOrigin: context.workspaceOrigin ?? null,
                     });
-                    if (context.agentTurn) ctx.services.agentTurn = { ...context.agentTurn, responseMessageId: `msg_${context.agentTurn.requestId}` };
+                    if (context.agentTurn) {
+                        ctx.services.agentTurn = { ...context.agentTurn, responseMessageId: `msg_${context.agentTurn.requestId}` };
+                        if (write && !write.importOnly) ctx.services.workWrite = write.execute;
+                    }
                     return structuredMcpFacadeResult(await tool.execute(ctx, input ?? {}));
                 } catch (error) {
                     return structuredMcpFacadeError(error);

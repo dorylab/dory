@@ -237,3 +237,104 @@ setTimeout(() => { fs.writeFileSync(output, '结果为 42'); process.exit(0); },
         await rm(directory, { recursive: true, force: true });
     }
 });
+
+const claudeHeaders = {
+    [DORY_CODEX_WORK_ID_HEADER]: 'work-1',
+    [DORY_CODEX_CHAT_ID_HEADER]: 'chat-1',
+    'x-dory-local-agent-request-id': 'turn-1',
+    [DORY_CODEX_MCP_ENDPOINT_HEADER]: 'http://127.0.0.1:3000/api/mcp',
+    'x-dory-mcp-desktop-grant': 'fake-desktop-credential',
+    'x-dory-work-write-grant': 'fake-turn-credential',
+};
+
+test('Desktop Claude Code requires a full local Work context before granting tool access', () => {
+    const context = (headers: Record<string, string | undefined>, target?: string) => resolveLocalAgentDoryContext('claude-code-agent', target, { prompt: [], headers }, true);
+    for (const missing of [DORY_CODEX_WORK_ID_HEADER, DORY_CODEX_CHAT_ID_HEADER, 'x-dory-local-agent-request-id', 'x-dory-mcp-desktop-grant', DORY_CODEX_MCP_ENDPOINT_HEADER]) {
+        assert.equal(context({ ...claudeHeaders, [missing]: undefined }).doryMcpConfig, undefined);
+    }
+    for (const endpoint of ['https://example.test/api/mcp', 'http://a:b@localhost/api/mcp', 'http://localhost/api/mcp?auth=1', 'http://localhost/other']) {
+        assert.equal(context({ ...claudeHeaders, [DORY_CODEX_MCP_ENDPOINT_HEADER]: endpoint }).doryMcpAvailable, false);
+    }
+    assert.equal(context({ ...claudeHeaders, [DORY_CODEX_WORK_ID_HEADER]: '${NOT_A_WORK_ID}' }).doryMcpAvailable, false);
+    assert.equal(context(claudeHeaders, 'bridge:remote').doryMcpAvailable, false);
+    const result = context(claudeHeaders);
+    assert.equal(result.doryMcpAvailable, true);
+    assert.deepEqual(result.doryMcpConfig?.agentTurn, { workId: 'work-1', requestId: 'turn-1', writeGrant: 'fake-turn-credential' });
+    const prompt = buildInstruction({ prompt: [] }, result);
+    assert.match(prompt, /mcp__dory__/);
+    assert.match(prompt, /connection.createLocalSample/);
+    assert.doesNotMatch(prompt, /fake-.*credential/);
+});
+
+test('Claude subprocess permits only Work MCP tools with grants in environment references and redacts CLI echoes', async () => {
+    const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const { createLocalAgentProvider } = await import('@/lib/ai/model/providers/local-agent');
+    const directory = await mkdtemp(join(tmpdir(), 'dory-claude-cli-'));
+    const previousPath = process.env.PATH;
+    const previousRuntime = process.env.DORY_RUNTIME;
+    try {
+        await writeFile(
+            join(directory, 'claude'),
+            `#!/usr/bin/env node
+const assert = require('node:assert/strict');
+const args = process.argv.slice(2);
+if (args.includes('--version')) {
+    console.log('fixture');
+    process.exit(0);
+}
+const value = (flag) => args[args.indexOf(flag) + 1];
+const prompt = require('node:fs').readFileSync(0, 'utf8');
+assert.doesNotMatch(prompt + args.join(' '), /fake-.*credential/);
+for (const flag of ['--bare', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands', '--no-chrome'])
+    assert(args.includes(flag));
+assert.equal(value('--tools'), '');
+assert.equal(value('--permission-mode'), 'dontAsk');
+assert.equal(value('--setting-sources'), '');
+if (!args.includes('--mcp-config')) {
+    console.log('No tools');
+    process.exit(0);
+}
+const { mcpServers } = JSON.parse(value('--mcp-config'));
+assert.deepEqual(Object.keys(mcpServers), ['dory']);
+const h = mcpServers.dory.headers;
+assert.equal(h['x-dory-agent-work-id'], 'work-1');
+assert.equal(h['x-dory-agent-request-id'], 'turn-1');
+assert.equal(h['x-dory-mcp-desktop-grant'], '$' + '{DORY_MCP_DESKTOP_GRANT}');
+const allowed = value('--allowedTools').split(',');
+assert(allowed.every((name) => name.startsWith('mcp__dory__dory_')));
+for (const name of ['read', 'write', 'run_readonly_sql']) assert(allowed.includes('mcp__dory__dory_' + name));
+assert(value('--disallowedTools').includes('mcp__dory__dory_update_report'));
+const writable = prompt.includes('write requested');
+assert.equal(allowed.includes('mcp__dory__dory_work_write'), writable);
+assert.equal(h['x-dory-work-write-grant'], writable ? '$' + '{DORY_WRITE_GRANT}' : undefined);
+assert.equal(process.env.DORY_MCP_DESKTOP_GRANT, 'fake-desktop-credential');
+if (writable) assert.equal(process.env.DORY_WRITE_GRANT, 'fake-turn-credential');
+console.error(process.env.DORY_MCP_DESKTOP_GRANT);
+if (prompt.includes('nonzero exit')) process.exit(1);
+console.log(writable ? process.env.DORY_WRITE_GRANT : 'read');
+`,
+            { mode: 0o755 },
+        );
+        process.env.PATH = `${directory}:${previousPath ?? ''}`;
+        process.env.DORY_RUNTIME = 'desktop';
+        const model = createLocalAgentProvider({ providerKey: 'claude-code-agent' }).chatModel('default');
+        const invoke = (message: string, headers?: Record<string, string | undefined>) =>
+            model.doGenerate({ prompt: [{ role: 'user', content: [{ type: 'text', text: message }] }], headers });
+        const noTools = await invoke('plain prompt');
+        assert.deepEqual(noTools.content, [{ type: 'text', text: 'No tools' }]);
+        const read = await invoke('read requested', { ...claudeHeaders, 'x-dory-work-write-grant': undefined });
+        const write = await invoke('write requested', claudeHeaders);
+        assert.deepEqual(read.content, [{ type: 'text', text: 'read' }]);
+        assert.deepEqual(write.content, [{ type: 'text', text: '[redacted]' }]);
+        assert.doesNotMatch(JSON.stringify([read, write]), /fake-.*credential/);
+        await assert.rejects(async () => invoke('nonzero exit', { ...claudeHeaders, 'x-dory-work-write-grant': undefined }), /^Error: \[redacted\]$/);
+    } finally {
+        if (previousPath === undefined) delete process.env.PATH;
+        else process.env.PATH = previousPath;
+        if (previousRuntime === undefined) delete process.env.DORY_RUNTIME;
+        else process.env.DORY_RUNTIME = previousRuntime;
+        await rm(directory, { recursive: true, force: true });
+    }
+});

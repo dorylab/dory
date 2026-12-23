@@ -18,7 +18,7 @@ export async function POST(req: Request) {
     }
 
     const auth = await buildMcpAuthContextForDesktopGrant(req.headers.get(MCP_DESKTOP_GRANT_HEADER), {
-        ignoreExpiration: true,
+        forRefresh: true,
     });
     if (!auth.ok) {
         return NextResponse.json(

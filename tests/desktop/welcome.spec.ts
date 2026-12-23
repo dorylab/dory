@@ -689,6 +689,12 @@ test('offline Work starts read-only with full access disabled', async ({ page, c
     const control = page.getByTestId('agent-composer').getByRole('combobox', { name: /AI permissions/ });
     await expect(control).toBeDisabled();
     await expect(control).toHaveText('Read only');
+    await page.getByTestId('agent-composer').getByRole('button', { name: /Why\?/ }).click();
+    const explanation = page.locator('[data-slot="popover-content"]').filter({ hasText: en.WorkWrites.workspace });
+    await expect(explanation).toContainText(en.WorkWrites.workspaceActions);
+    await explanation.getByRole('link', { name: en.WorkWrites.settings }).click();
+    await expect(page).toHaveURL(/\/settings\/ai$/);
+    await expect(page.getByRole('combobox', { name: en.WorkWrites.settings })).toHaveText(en.WorkWrites.read);
     await exerciseWorkWritePermissions(page);
 });
 

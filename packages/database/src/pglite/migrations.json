@@ -1128,5 +1128,13 @@
     "bps": true,
     "folderMillis": 1797552009000,
     "hash": "638bd3c85e96a5013aa4409610e8430b170e66eddf88f36b092cf563af98e0ab"
+  },
+  {
+    "sql": [
+      "CREATE TABLE \"work_action_approvals\" (\n    \"id\" text PRIMARY KEY,\n    \"session_id\" text NOT NULL REFERENCES \"chat_sessions\"(\"id\") ON DELETE CASCADE,\n    \"organization_id\" text NOT NULL,\n    \"user_id\" text NOT NULL,\n    \"work_id\" text NOT NULL REFERENCES \"works\"(\"work_id\") ON DELETE CASCADE,\n    \"request_id\" text NOT NULL,\n    \"action_id\" text NOT NULL,\n    \"fingerprint\" text NOT NULL,\n    \"encrypted_input\" text,\n    \"status\" text NOT NULL,\n    \"result\" jsonb,\n    \"reason\" text,\n    \"updated_at\" timestamptz NOT NULL DEFAULT now(),\n    UNIQUE(\"session_id\", \"request_id\", \"action_id\", \"fingerprint\")\n);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1797552010000,
+    "hash": "c431a063904f22e2d60772f9a2014b4fa357dddf6d324896309d14b0a197584f"
   }
 ]

@@ -165,7 +165,7 @@ test('streaming validation failures retain actionable field errors instead of re
         onError: formatChatToolError,
     });
     const errors: string[] = [];
-    for await (const chunk of stream) if (chunk.type === 'tool-output-error') errors.push(chunk.errorText);
+    for await (const chunk of stream) if (chunk.type === 'tool-input-error') errors.push(chunk.errorText);
     assert.equal(writes, 0);
     assert.equal(errors.length, 2);
     assert.ok(errors.every(error => error.includes('TOOL_INPUT_INVALID') && !error.includes('AI_SERVICE_UNAVAILABLE')));

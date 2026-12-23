@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { NextRequest } from 'next/server';
 import type { DBService } from '@dory/database';
-import { listWorkWriteDatabases, workWriteCapabilities } from '@dory/drivers/work-writes';
+import { workWriteCapabilities } from '@dory/drivers/work-writes';
 import { newEntityId } from '@dory/shared/id';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 import type { WorkWriteChoice, WorkWriteMode, WorkWriteState } from '@dory/shared/types/work-write';
@@ -10,9 +10,10 @@ import { z } from 'zod';
 import { allowsSource } from './apps/permissions';
 import { resolveOrganizationAccess } from './authz';
 import { ensureConnection } from './ensure-connection';
-import { getSqlAuditConnectionSnapshot } from './sql-audit';
+import { verifiedWriteDatabases } from '@/lib/connection/work-write-target';
 import { validateAnalysisScope } from './work-documents';
 import { resolveWorkProject } from './work-projects';
+import { workActionStatus } from './work-action-approval';
 
 export type WriteContext = { db: DBService; req: NextRequest; organizationId: string; userId: string; sessionId: string };
 export const writeChoice = z.strictObject({
@@ -38,12 +39,8 @@ export function effectiveWriteMode(input: {
 async function inspectConnection(ctx: WriteContext, scope: AnalysisScope, connectionId: string) {
     const driver = await ensureConnection(ctx.req, { organizationId: ctx.organizationId, level: 'write', workTarget: { connectionId, userId: ctx.userId } });
     if ('response' in driver) throw new Error('Data source unavailable.');
-    const snapshot = getSqlAuditConnectionSnapshot(driver);
-    if (!snapshot || snapshot.connectionId !== connectionId || driver.config.id !== connectionId) throw new Error('Unverified write identity.');
     const config = driver.config;
-    if (config.options?.managedBy === 'local-files' || config.options?.readOnly || config.options?.readonly || config.options?.access_mode === 'READ_ONLY') return [];
-    const selected = getAnalysisDatabases(scope, connectionId);
-    const databases = await listWorkWriteDatabases(driver, selected);
+    const { snapshot, databases } = await verifiedWriteDatabases(driver, connectionId, getAnalysisDatabases(scope, connectionId));
     return databases.map(database => {
         const key = createHash('sha256')
             .update(
@@ -179,6 +176,7 @@ export async function writeStatus(ctx: WriteContext, preview?: AnalysisScope) {
     const owner = ownerOf(ctx);
     const chat = owner.sessionId ? await ctx.db.chat.readSession(owner) : null;
     const { state, targets } = await writeAccess(ctx, chat ? {} : { preview });
+    if (chat) state.actions = await workActionStatus(ctx);
     if (state.revision) {
         const batches = await ctx.db.chat.writes.list(owner, state.revision);
         // A draft selection is not a grant. Hide approvals outside the current

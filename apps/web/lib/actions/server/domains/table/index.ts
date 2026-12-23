@@ -1,3 +1,4 @@
+import { tableImportListAction } from './import-list';
 import { tableGetProfileAction } from './profile';
 import { tableGetIndexesAction } from './indexes';
 import { tableGetPropertiesAction } from './properties';
@@ -10,6 +11,7 @@ import { tableExportListAction } from './export-list';
 import { tableExportCancelAction } from './export-cancel';
 
 export const tableActions = [
+    tableImportListAction,
     tableGetProfileAction,
     tableGetIndexesAction,
     tableGetPropertiesAction,

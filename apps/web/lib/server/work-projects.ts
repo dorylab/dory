@@ -7,7 +7,7 @@ import { isWorkScopeCompatible, resolveProjectSelection } from '@dory/shared/uti
 import { z } from 'zod';
 
 import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
-import { listDatabasesOperation } from '@/lib/ai/tools/dory-tool-operations';
+import { type DoryToolOperationContext, listDatabasesOperation } from '@/lib/ai/tools/dory-tool-operations';
 import type { ReferenceOption } from '@/lib/chat-context/mentions';
 import { analysisScopeSchema } from '@/lib/work-documents/schema';
 
@@ -16,27 +16,33 @@ import { validateAnalysisScope } from './work-documents';
 
 type Owner = { organizationId: string; userId: string };
 const resourceId = z.string().trim().min(1).max(512);
-const projectDraft = z.object({
+export const workProjectFields = z.object({
     name: z.string().trim().min(1).max(120),
-    instructions: z.string().trim().max(8000).default(''),
-    connectionIds: z
-        .array(resourceId)
-        .max(12)
-        .transform(ids => [...new Set(ids)]),
-    databasesByConnection: z
-        .record(
-            resourceId,
-            z
-                .array(z.string().min(1))
-                .min(1)
-                .transform(names => [...new Set(names)]),
-        )
-        .default({}),
-    knowledgeModelIds: z.array(resourceId).transform(ids => [...new Set(ids)]),
+    instructions: z.string().trim().max(8000),
+    connectionIds: z.array(resourceId).max(12),
+    databasesByConnection: z.record(resourceId, z.array(z.string().min(1)).min(1)),
+    knowledgeModelIds: z.array(resourceId),
 });
+
+export const projectDraft = workProjectFields
+    .extend({
+        instructions: workProjectFields.shape.instructions.default(''),
+        databasesByConnection: workProjectFields.shape.databasesByConnection.default({}),
+    })
+    .transform(draft => ({
+        ...draft,
+        connectionIds: [...new Set(draft.connectionIds)],
+        knowledgeModelIds: [...new Set(draft.knowledgeModelIds)],
+        databasesByConnection: Object.fromEntries(Object.entries(draft.databasesByConnection).map(([id, names]) => [id, [...new Set(names)]])),
+    }));
 
 async function validateProjectResources(db: DBService, owner: Owner, resolved: AnalysisScope) {
     const scope = await validateAnalysisScope(db, owner, resolved, 'project');
+    await validateProjectDatabases(owner, scope);
+    return scope;
+}
+
+export async function validateProjectDatabases(owner: DoryToolOperationContext, scope: AnalysisScope) {
     await Promise.all(
         Object.entries(scope.databasesByConnection ?? {}).map(async ([connectionId, databasesForConnection]) => {
             const selected = typeof databasesForConnection === 'string' ? [databasesForConnection] : databasesForConnection;
@@ -48,7 +54,6 @@ async function validateProjectResources(db: DBService, owner: Owner, resolved: A
             }
         }),
     );
-    return scope;
 }
 
 export async function resolveWorkProject(db: DBService, owner: Owner, projectId: string, raw: unknown, revision?: number) {

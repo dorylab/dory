@@ -34,6 +34,7 @@ export const MCP_LINK_SCOPES = [...MCP_ALLOWED_SCOPES] as const;
 
 const MCP_DESKTOP_GRANT_TYPE = 'dory_mcp_desktop_grant';
 const MCP_DESKTOP_GRANT_TTL_MS = 12 * 60 * 60 * 1000;
+type DesktopAgentTurn = { workId: string; requestId: string };
 
 export type McpAuthContext = {
     tokenId: string;
@@ -150,6 +151,7 @@ type McpDesktopGrantPayload = {
     organizationId: string;
     scopes: string[];
     access?: OrganizationAccess;
+    agentTurn?: DesktopAgentTurn;
     iat: number;
     exp: number;
 };
@@ -269,6 +271,10 @@ function safeEqual(a: string, b: string) {
     return timingSafeEqual(left, right);
 }
 
+function validDesktopAgentTurn(turn: DesktopAgentTurn) {
+    return turn && typeof turn.workId === 'string' && !!turn.workId.trim() && typeof turn.requestId === 'string' && !!turn.requestId.trim();
+}
+
 function parseGrantPayload(value: unknown): McpDesktopGrantPayload | null {
     const payload = value as Partial<McpDesktopGrantPayload> | null;
     if (!payload || payload.v !== 1 || payload.typ !== MCP_DESKTOP_GRANT_TYPE) return null;
@@ -276,6 +282,7 @@ function parseGrantPayload(value: unknown): McpDesktopGrantPayload | null {
     if (typeof payload.organizationId !== 'string' || !payload.organizationId) return null;
     if (!Array.isArray(payload.scopes) || !payload.scopes.every(scope => typeof scope === 'string' && scope.length > 0)) return null;
     if (typeof payload.access !== 'undefined' && (!payload.access || typeof payload.access !== 'object')) return null;
+    if (payload.agentTurn !== undefined && !validDesktopAgentTurn(payload.agentTurn)) return null;
     if (!Number.isFinite(payload.iat) || !Number.isFinite(payload.exp)) return null;
     return payload as McpDesktopGrantPayload;
 }
@@ -285,6 +292,7 @@ export function issueMcpDesktopGrant({
     organizationId,
     scopes = [...MCP_DEFAULT_SCOPES],
     access,
+    agentTurn,
     now = Date.now(),
     expiresInMs = MCP_DESKTOP_GRANT_TTL_MS,
     secret,
@@ -293,16 +301,20 @@ export function issueMcpDesktopGrant({
     organizationId: string;
     scopes?: string[];
     access?: OrganizationAccess;
+    agentTurn?: DesktopAgentTurn;
     now?: number;
     expiresInMs?: number;
     secret?: string;
 }) {
+    if (agentTurn !== undefined && !validDesktopAgentTurn(agentTurn)) throw new Error('A desktop Work grant requires both workId and requestId.');
     const payload: McpDesktopGrantPayload = {
         v: 1,
         typ: MCP_DESKTOP_GRANT_TYPE,
         userId,
         organizationId,
-        scopes,
+        // A chat process can use the tools for this turn, but cannot claim local bridge jobs.
+        scopes: agentTurn ? scopes.filter(scope => scope !== MCP_LOCAL_AI_SCOPE) : scopes,
+        ...(agentTurn ? { agentTurn: { workId: agentTurn.workId, requestId: agentTurn.requestId } } : {}),
         ...(access ? { access } : {}),
         iat: now,
         exp: now + expiresInMs,
@@ -340,11 +352,11 @@ export function verifyMcpDesktopGrant(
 
 export async function buildMcpAuthContextForDesktopGrant(
     grant: string | null,
-    deps: McpDesktopGrantAccessDeps & { ignoreExpiration?: boolean } = {},
+    deps: McpDesktopGrantAccessDeps & { headers?: Headers; forRefresh?: boolean } = {},
 ): Promise<McpTokenAccessResult> {
     let payload: McpDesktopGrantPayload | null;
     try {
-        payload = verifyMcpDesktopGrant(grant, { now: deps.now, secret: deps.secret, ignoreExpiration: deps.ignoreExpiration });
+        payload = verifyMcpDesktopGrant(grant, { now: deps.now, secret: deps.secret, ignoreExpiration: deps.forRefresh });
     } catch {
         payload = null;
     }
@@ -355,6 +367,14 @@ export async function buildMcpAuthContextForDesktopGrant(
             status: 401,
             message: 'Missing or invalid MCP desktop grant.',
         };
+    }
+
+    // Core uses these headers to enter a Work turn. Without both, it would dispatch as standalone MCP.
+    if (payload.agentTurn) {
+        if (deps.forRefresh) return { ok: false, status: 403, message: 'Desktop Work grants cannot be refreshed.' };
+        if (deps.headers?.get('x-dory-agent-work-id') !== payload.agentTurn.workId || deps.headers.get('x-dory-agent-request-id') !== payload.agentTurn.requestId) {
+            return { ok: false, status: 403, message: 'Desktop grant is restricted to its original Work turn.' };
+        }
     }
 
     const access = await (deps.resolveAccess ?? resolveDefaultMcpTokenAccess)(payload.organizationId, payload.userId);
@@ -391,9 +411,12 @@ export async function authenticateMcpRequest(req: Request): Promise<McpAuthResul
     }
 
     const token = extractBearerToken(req);
+    if (isDesktopRuntime() && req.headers.has(MCP_DESKTOP_GRANT_HEADER) && token?.startsWith(MCP_TOKEN_PREFIX)) {
+        return { ok: false, status: 401, message: 'Send only one MCP credential.' };
+    }
     if (!token || !token.startsWith(MCP_TOKEN_PREFIX)) {
         if (isDesktopRuntime()) {
-            const result = await buildMcpAuthContextForDesktopGrant(req.headers.get(MCP_DESKTOP_GRANT_HEADER));
+            const result = await buildMcpAuthContextForDesktopGrant(req.headers.get(MCP_DESKTOP_GRANT_HEADER), { headers: req.headers });
             if (result.ok) {
                 result.context.requestOrigin = getExternalRequestOrigin(req);
                 result.context.workspaceOrigin = getWorkspaceRequestOrigin(req);

@@ -442,6 +442,8 @@ export class PostgresWorksRepository {
             reportReadOnly: input.metadata?.reportReadOnly,
             reportPublishAllowed: input.metadata?.reportPublishAllowed,
             progressCheckpoints: input.metadata?.progressCheckpoints === true,
+            workspaceActions: input.metadata?.workspaceActions === true,
+            database: typeof input.metadata?.database === 'string' ? input.metadata.database : undefined,
         };
         const [row] = await this.db
             .update(works)

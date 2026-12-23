@@ -1,4 +1,5 @@
 import { WorkWriteRepository } from './work-writes';
+import { WorkActionRepository } from './work-actions';
 import { isDeepStrictEqual } from 'node:util';
 import { bindSqlHandoff, releaseSqlHandoff } from '../knowledge/handoffs';
 import { historyOwner } from '../organization/history-access';
@@ -31,6 +32,10 @@ export class PostgresChatRepository implements ChatRepository {
 
     get writes() {
         return new WorkWriteRepository(this.db);
+    }
+
+    get actions() {
+        return new WorkActionRepository(this.db);
     }
 
     private deriveTitleFromParts(parts: ChatMessageInsert['parts']) {

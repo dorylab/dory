@@ -330,6 +330,26 @@ test('desktop MCP grant auth context rejects invalid grants', async () => {
     assert.equal(result.status, 401);
 });
 
+test('desktop Work grants require the exact signed turn and never authorize local bridge jobs', async () => {
+    const agentTurn = { workId: 'work-1', requestId: 'turn-1' };
+    const secret = 'test-only-grant';
+    const options = { userId: 'owner-user', organizationId: 'org', secret };
+    const deps = { secret, resolveAccess: async () => createAccess() };
+    const { grant } = issueMcpDesktopGrant({ ...options, agentTurn });
+    assert.deepEqual(verifyMcpDesktopGrant(grant, { secret })?.agentTurn, agentTurn);
+    assert.throws(() => issueMcpDesktopGrant({ ...options, agentTurn: { ...agentTurn, workId: '' } }), /workId/);
+    const headers = new Headers({ 'x-dory-agent-work-id': agentTurn.workId, 'x-dory-agent-request-id': agentTurn.requestId });
+    const request = await buildMcpAuthContextForDesktopGrant(grant, { ...deps, headers });
+    assert.ok(request.ok);
+    assert.deepEqual(request.context.scopes, ['read', 'write']);
+    assert.equal((await buildMcpAuthContextForDesktopGrant(grant, deps)).ok, false);
+    assert.equal((await buildMcpAuthContextForDesktopGrant(grant, { ...deps, headers, forRefresh: true })).ok, false);
+    const expired = issueMcpDesktopGrant({ ...options, now: 1, expiresInMs: 10 });
+    const standalone = await buildMcpAuthContextForDesktopGrant(expired.grant, { ...deps, forRefresh: true });
+    assert.ok(standalone.ok);
+    assert.deepEqual(standalone.context.scopes, MCP_DEFAULT_SCOPES);
+});
+
 test('desktop MCP grant organization resolution can resolve the requested route organization slug', async () => {
     const organizationId = await resolveMcpDesktopGrantOrganizationId({
         userId: 'owner-user',

@@ -2,8 +2,19 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 
-import { ActionError, ActionRegistry, assertActionAllowed, buildActionManifest, defineAction, executeAction, listMcpActions } from '@dory/actions';
+import {
+    ActionError,
+    ActionRegistry,
+    actionRequiresConfirmationForActor,
+    assertActionAllowed,
+    buildActionManifest,
+    defineAction,
+    executeAction,
+    getActionAvailability,
+    listMcpActions,
+} from '@dory/actions';
 import type { ActionActorType, ActionAuditRecord, ActionContext, ActionId } from '@dory/actions';
+import type { WebActionServices } from '@/lib/actions/server/types';
 import { getOrganizationPermissionMap } from '@/lib/auth/organization-ac';
 import { z } from 'zod';
 
@@ -17,6 +28,7 @@ require.cache[serverOnlyPath] = {
 } as NodeJS.Module;
 
 const { webActionRegistry } = await import('@/lib/actions/server/registry');
+const { agentActionPolicies, getAgentActionPolicy } = await import('@/lib/actions/server/agent-policy');
 const { getPublicDoryMcpTools } = await import('@/lib/server/mcp/facade-tools');
 
 const permissions = getOrganizationPermissionMap('member');
@@ -154,7 +166,9 @@ test('analysis actions enforce the device data source and the Web role independe
         await assertAllowed(id, device, { connectionId: 'local' });
         await assertDenied(id, device, /Data source access/, { connectionId: 'other' });
         await assertDenied(id, { ...device, currentConnectionId: 'other' }, /Data source access/, { connectionId: 'local' });
-        await assertDenied(id, { ...device, access: { ...device.access, permissions: { ...device.access.permissions, data: { read: false } } } }, /Data source access/, { connectionId: 'local' });
+        await assertDenied(id, { ...device, access: { ...device.access, permissions: { ...device.access.permissions, data: { read: false } } } }, /Data source access/, {
+            connectionId: 'local',
+        });
         await assertDenied(id, { ...device, actor: { ...device.actor, metadata: { allowedConnectionIds: [] } } }, /Data source access/, { connectionId: 'local' });
     }
 });
@@ -580,6 +594,180 @@ test('MCP public catalog exposes only high-level facade tools', () => {
     assert.equal(publicTools.includes('dory_save_tab'), false);
     assert.equal(publicTools.includes('dory_create_saved_query'), false);
     assert.equal(publicTools.includes('dory_generate_table_summary'), false);
+});
+
+test('every web action has a reviewed, consistent policy across both AI channels', () => {
+    assert.deepEqual(Object.keys(agentActionPolicies).sort(), webActionRegistry.ids().sort());
+    assert.equal(getAgentActionPolicy({ id: 'connection.futureAction' }).mode, 'interactive');
+    for (const action of webActionRegistry.list()) {
+        const policy = getAgentActionPolicy(action);
+        if (policy.mode === 'interactive') assert.ok(policy.reason?.trim(), action.id);
+        if (action.risk === 'write' || action.risk === 'destructive') assert.equal(policy.access, 'write', action.id);
+        for (const type of ['agent', 'mcp'] as const) {
+            const owner = getActionAvailability(roleContext('owner', type, ['read', 'write']), action);
+            assert.equal(owner.runnable, policy.mode === 'execute', action.id);
+            if (policy.access === 'write') {
+                assert.equal(getActionAvailability(roleContext('owner', type, ['read']), action).runnable, false, action.id);
+            }
+        }
+    }
+});
+
+test('approval, source permissions and human reviews cannot be bypassed by the generic action transport', async () => {
+    for (const type of ['agent', 'mcp'] as const) {
+        const owner = roleContext('owner', type, ['read', 'write']);
+        for (const id of ['query.execute', 'knowledge.saveNotionToken', 'knowledge.syncLocalFolder', 'work.finding.verify'] as const) {
+            await assertDenied(id, owner, /Actor type/);
+        }
+        for (const id of ['tab.delete', 'savedQuery.update', 'artifact.rename', 'table.export.create', 'comparison.run.aiReview'] as const) {
+            assert.equal(getAgentActionPolicy({ id }).access, 'write');
+            await assertDenied(id, roleContext('owner', type, ['read']), /Missing action scope/);
+        }
+        for (const id of ['connection.create', 'connection.createLocalSample', 'connection.test', 'query.change', 'table.export.create', 'resultSet.export.create'] as const) {
+            const action = webActionRegistry.get(id)!;
+            assert.equal(actionRequiresConfirmationForActor(action, type), true);
+            await assert.rejects(() => assertActionAllowed(owner, action, {}), /requires confirmation/);
+        }
+        await assertAllowed('connection.create', owner, { payload: {} });
+        await assertDenied('connection.test', owner, /connection.connect/, { payload: { connection: { id: 'saved' } } });
+        await assertDenied('connection.test', owner, /connection.connect/, { payload: { identities: [{ id: 'saved' }] } });
+        await assertDenied('connection.test', roleContext('owner', type, ['read']), /connections:write/);
+        await assertDenied('migration.execute', owner, /review replacement/, { target: { connectionId: 'db' }, dropExisting: true });
+        await assertDenied('report.workspace.saveDraft', owner, /Only a person/, { reviewedEvidenceGroupIds: ['review'] });
+        await assertDenied('report.workspace.saveDraft', owner, /Only a person/, { proseReviewed: true });
+        await assertDenied('schema.renameTable', roleContext('owner', type, ['connections:write']), /query:write/);
+        await assertDenied('migration.execute', roleContext('owner', type, ['query:write']), /query:read/);
+        for (const id of ['schema.renameTable', 'migration.execute', 'query.change'] as const) {
+            await assertDenied(id, roleContext('viewer', type, ['write']), /Missing permission/);
+        }
+        const restricted = { ...owner, actor: { ...owner.actor, metadata: { allowedConnectionIds: ['db'] } } };
+        await assertDenied('migration.execute', restricted, /target is required/, { target: { connectionId: 'other' } });
+        await assertDenied('ai.rewrite-sql', restricted, /Data source access/, { input: { meta: { connectionId: 'other' } } });
+        await assertAllowed('ai.rewrite-sql', restricted, { input: { meta: { connectionId: 'db' } } });
+        const disabled = { ...owner, services: { db: { chat: { writes: { policy: async () => ({ writable: false }) } } } } };
+        const grant = {
+            ...restricted,
+            services: {
+                db: { chat: { writes: { policy: async () => ({ writable: true }) } } },
+                analysisScope: { connectionMode: 'manual', connectionIds: ['db'], databasesByConnection: { db: ['selected'] } },
+                agentTurn: { workId: 'work', requestId: 'request', responseMessageId: 'answer' },
+                workWrite: async () => assert.fail('Authorization must not execute any SQL'),
+            },
+        };
+        const target = { connectionId: 'db', database: 'selected' };
+        await assertAllowed('schema.renameTable', grant, target);
+        await assertAllowed('migration.execute', grant, { source: target, target, scope: 'table' });
+        await assertDenied('schema.renameTable', grant, /authorized target/, { ...target, database: 'unselected' });
+        await assertDenied('schema.renameTable', grant, /identity/, { ...target, identityId: 'other' });
+        await assertDenied('migration.execute', grant, /authorized source/, { source: { ...target, database: 'unselected' }, target });
+        await assertDenied('migration.execute', grant, /single database/, { source: target, target, scope: 'instance' });
+        await assertDenied('migration.execute', { ...grant, services: { ...grant.services, workWrite: undefined } }, /grant is required/, { source: target, target });
+        await assertDenied('connection.create', owner, /connection.createLocalSample/, { payload: { createLocalDatabase: true } });
+        await assertDenied('migration.execute', disabled, /read-only/, { source: { connectionId: 'db' }, target: { connectionId: 'db' } });
+        await assertDenied('schema.renameTable', disabled, /read-only/, { connectionId: 'db' });
+        await assertDenied('resultSet.export.create', roleContext('viewer', type, ['read', 'write']), /Missing permission/);
+        const limited = { ...owner, services: { knowledgeAccess: { disabled: false, modelIds: ['selected'], connectionIds: null } } };
+        await assertDenied('knowledge.get', limited, /selected Work scope/, { knowledgeModelId: 'other' });
+        await assertDenied('knowledge.saveQuery', limited, /selected Work scope/, { knowledgeModelId: 'selected', knowledgeModelIds: ['other'] });
+    }
+    assert.equal(actionRequiresConfirmationForActor(webActionRegistry.get('connection.create')!, 'user'), false);
+    assert.equal(actionRequiresConfirmationForActor(webActionRegistry.get('migration.execute')!, 'user'), false);
+});
+
+test('agent and MCP knowledge previews omit UI confirmation tokens and connector credentials', () => {
+    for (const type of ['agent', 'mcp'] as const) {
+        const preview = webActionRegistry.get('knowledge.previewProposal')!.exposure.projections?.[type]?.schema;
+        const connectors = webActionRegistry.get('knowledge.listConnectors')!.exposure.projections?.[type]?.schema;
+        assert.ok(preview && connectors);
+        const proposal = { expectedRevision: 1, duplicateId: null, previousText: null, sql: null, candidates: [] };
+        assert.deepEqual(preview.parse({ ...proposal, token: 'secret' }), proposal);
+        const summary = { id: '1', knowledgeModelId: 'kb', provider: 'linear', status: 'ready', lastSyncedAt: null };
+        assert.deepEqual(connectors.parse({ connectors: [{ ...summary, credentialId: 'secret', lastError: 'secret' }] }), { connectors: [summary] });
+    }
+});
+
+test('Work checks the actual sources of knowledge, report versions, and chat edits in both transports', async () => {
+    const report = (connectionId: string) => ({ scope: { connectionIds: ['db'] }, content: { evidence: [{ connectionId }] } });
+    const db = {
+        works: { getById: async () => ({ metadata: { source: 'internal_chat', chatId: 'chat' } }) },
+        knowledge: {
+            getModel: async ({ knowledgeModelId }: { knowledgeModelId: string }) => ({
+                dataSources: (knowledgeModelId === 'mixed' ? ['db', 'other'] : ['db']).map(connectionId => ({ connectionId })),
+            }),
+            getVerifiedQuery: async ({ id }: { id: string }) => ({ sourceConnectionId: id }),
+        },
+        workDocuments: {
+            get: async () => report('db'),
+            getVersion: async ({ revision }: { revision: number }) => report(revision === 1 ? 'other' : 'db'),
+        },
+    };
+    for (const type of ['agent', 'mcp'] as const) {
+        const owner = roleContext('owner', type, ['read', 'write']);
+        const analysisScope = { connectionMode: 'auto', connectionIds: ['db'] };
+        const scoped = {
+            ...owner,
+            services: { db, analysisScope, agentTurn: { workId: 'work' } },
+            actor: { ...owner.actor, metadata: { allowedConnectionIds: ['db'] } },
+        };
+        const denied = /Data source access/;
+        await assertAllowed('knowledge.create', scoped, { connectionIds: ['db'] });
+        await assertDenied('knowledge.create', scoped, denied, { connectionIds: ['db', 'other'] });
+        await assertDenied('knowledge.addDataSource', scoped, denied, { knowledgeModelId: 'model', connectionId: 'other' });
+        await assertDenied('knowledge.replaceDataSources', scoped, denied, { knowledgeModelId: 'mixed', connectionIds: ['db'] });
+        await assertAllowed('knowledge.saveQuery', scoped, { sourceConnectionId: 'db', knowledgeModelId: 'model' });
+        await assertDenied('knowledge.saveQuery', scoped, denied, { sourceConnectionId: 'db', knowledgeModelIds: ['model', 'mixed'] });
+        await assertDenied('knowledge.saveQuery', scoped, denied, { sourceConnectionId: 'db', edit: {} });
+        await assertAllowed('knowledge.getVerifiedQuery', scoped, { knowledgeModelId: 'model', id: 'db' });
+        await assertDenied('knowledge.getVerifiedQuery', scoped, denied, { knowledgeModelId: 'model', id: 'other' });
+        await assertAllowed('report.evidence.rows', scoped, { documentId: 'report', revision: 2 });
+        await assertDenied('report.evidence.rows', scoped, denied, { documentId: 'report', revision: 1 });
+        await assertDenied('report.workspace.source', scoped, denied, { documentId: 'report', revision: 2, connectionId: 'other' });
+        await assertAllowed('chat.chart.update', scoped, { sessionId: 'chat' });
+        await assertDenied('chat.chart.update', scoped, denied, { sessionId: 'another-chat' });
+        const project = { ...scoped, services: { ...scoped.services, analysisScope: { ...analysisScope, projectId: 'project' } } };
+        const narrowRole = { ...scoped, access: { ...owner.access, sourceScope: { read: ['db'], write: [] } } };
+        const narrowToken = { ...scoped, actor: { ...owner.actor, metadata: { allowedConnectionIds: [] } } };
+        for (const restricted of [project, narrowRole, narrowToken]) {
+            await assertDenied('knowledge.create', restricted, denied, { connectionIds: ['db'] });
+            await assertDenied('report.evidence.rows', restricted, denied, { documentId: 'report', revision: 2 });
+        }
+        await assertDenied('report.get', project, denied, { documentId: 'report' });
+        const work = { ...owner, services: { db, knowledgeAccess: { connectionIds: ['db'], disabled: false } } };
+        await assertDenied('knowledge.get', work, denied, { knowledgeModelId: 'mixed' });
+    }
+});
+
+test('agent and MCP callers cannot request raw connection credentials or the UI projection', async () => {
+    const record = {
+        connection: { id: 'conn', name: 'Warehouse', password: 'sensitive' },
+        identities: [{ id: 'identity', name: 'Default', password: 'sensitive' }],
+        ssh: { host: 'sensitive', privateKey: 'sensitive' },
+        tls: { key: 'sensitive' },
+    };
+    const services = {
+        db: {
+            connections: { getById: async () => record, create: async () => record, update: async () => record, duplicate: async () => record },
+            syncOperations: { enqueue: async () => {} },
+        },
+    };
+    for (const type of ['agent', 'mcp'] as const) {
+        const owner = { ...roleContext('owner', type, ['read', 'write']), services: services as unknown as WebActionServices };
+        for (const projection of ['canonical', 'ui', 'automation'] as const) {
+            const connection = { name: 'Warehouse', type: 'postgres', host: 'localhost' };
+            const cases: [ActionId, unknown][] = [
+                ['connection.get', { id: 'conn' }],
+                ['connection.create', { payload: { connection } }],
+                ['connection.duplicate', { id: 'conn' }],
+                ['connection.update', { id: 'conn', patch: { connection } }],
+            ];
+            for (const [id, input] of cases) {
+                const output = await executeAction(webActionRegistry, owner, id, input, { projection, confirmationToken: 'approved' });
+                assert.equal(output.execution.projection, type);
+                assert.doesNotMatch(JSON.stringify(output.data), /sensitive/);
+                assert.match(JSON.stringify(output.data), /Warehouse/);
+            }
+        }
+    }
 });
 
 test('web registry keeps the shared non-destructive action catalog available internally to Agent and MCP actors', () => {

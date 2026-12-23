@@ -136,6 +136,37 @@ export function buildCodexDoryMcpEnv(config: CodexDoryMcpConfig): Record<string,
     return { [config.auth.envVar]: config.auth.grant, ...(config.agentTurn?.writeGrant ? { DORY_WRITE_GRANT: config.agentTurn.writeGrant } : {}) };
 }
 
+function isDesktopMcpEndpoint(endpoint: string): boolean {
+    try {
+        const url = new URL(endpoint);
+        return ['http:', 'https:'].includes(url.protocol) && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && endpoint === url.origin + '/api/mcp';
+    } catch {
+        return false;
+    }
+}
+
+async function buildClaudeDoryMcpArgs(config: CodexDoryMcpConfig) {
+    const turn = config.agentTurn;
+    if (!turn || config.auth.type !== 'desktop-grant-header' || !isDesktopMcpEndpoint(config.endpoint)) throw new Error('Claude Code requires a local Work turn.');
+
+    // Claude expands environment references in HTTP headers. Keep grants out
+    // of the prompt, process arguments, files and process error messages.
+    const headers = {
+        [MCP_DESKTOP_GRANT_HEADER]: '${DORY_MCP_DESKTOP_GRANT}',
+        'x-dory-agent-work-id': turn.workId,
+        'x-dory-agent-request-id': turn.requestId,
+        ...(turn.writeGrant ? { 'x-dory-work-write-grant': '${DORY_WRITE_GRANT}' } : {}),
+    };
+    const server = { type: 'http', url: config.endpoint, headers };
+    // --allowedTools controls automatic approval only. Exclude all other
+    // Dory tools from discovery as well, including ungated report handlers.
+    const { getPublicDoryMcpTools } = await import('@/lib/server/mcp/facade-tools');
+    const enabled = [...config.enabledTools, ...(turn.writeGrant ? ['dory_work_write'] : [])];
+    const disabled = [...getPublicDoryMcpTools().map(tool => tool.name), 'dory_work_write'].filter(name => !enabled.includes(name));
+    const names = (tools: string[]) => tools.map(tool => 'mcp__dory__' + tool).join(',');
+    return ['--mcp-config', JSON.stringify({ mcpServers: { dory: server } }), '--allowedTools', names(enabled), ...(disabled.length ? ['--disallowedTools', names(disabled)] : [])];
+}
+
 function getHeader(headers: Record<string, string | undefined> | undefined, name: string): string | null {
     const exact = headers?.[name];
     if (typeof exact === 'string' && exact.trim()) return exact.trim();
@@ -157,7 +188,7 @@ export function resolveLocalAgentDoryContext(
     const chatId = getHeader(headers, DORY_CODEX_CHAT_ID_HEADER);
     const workId = getHeader(headers, DORY_CODEX_WORK_ID_HEADER);
 
-    if (providerKey !== 'codex-agent') {
+    if (providerKey === 'claude-code-agent' && (!workId || !requestId || !chatId || shouldUseBridge(target) || !/^[\w-]+$/.test(workId) || !/^[\w-]+$/.test(requestId))) {
         return {
             doryMcpAvailable: false,
             connectionId,
@@ -180,7 +211,7 @@ export function resolveLocalAgentDoryContext(
 
     const endpoint = getHeader(headers, DORY_CODEX_MCP_ENDPOINT_HEADER);
     const grant = getHeader(headers, MCP_DESKTOP_GRANT_HEADER);
-    if (!endpoint || !grant) {
+    if (!endpoint || !grant || !isDesktopMcpEndpoint(endpoint)) {
         return {
             doryMcpAvailable: false,
             connectionId,
@@ -274,11 +305,11 @@ function toolInstructions(options: LanguageModelV4CallOptions, context: LocalAge
         ].filter(Boolean);
 
         return [
-            'Dory MCP tools are available to Codex for this request.',
+            'Dory MCP tools are available for this request. Use the matching mcp__dory__ prefixed name when present.',
             context.workId
                 ? 'The host already created the Run. For Knowledge questions, changed metrics and new SQL, use the supplied candidates or search Knowledge first. Open relevant rules, documents and verified queries with dory_read_asset; follow relatedRefs for applicability and cite the sources actually used. Reuse sufficient verified context for report edits and other follow-ups. Use the existing Run for SQL. Answer ordinary questions directly without dory_finish_work. Call dory_finish_work only when the user explicitly requests saved conclusions or a report. Reports need no extra Findings. If a conclusion save fails, do not retry in this turn: answer with the available analysis and explain that saving failed. After a successful explicit save, repeat finalAnswer verbatim as your reply. Use the requestId above. Do not call the host-only finishAnalysis tool. Always pass the current workId.'
                 : 'For database questions, call dory_create_work once first with the current connectionId, original userQuestion and a stable externalSessionId for this conversation. Reuse that externalSessionId for retries and later turns. Read and apply its semanticContext before planning SQL, then pass the returned work.workId to later Dory tools and dory_finish_work.',
-            'For non-query Dory read operations, use dory_read with the actionId. For create, update, or delete operations such as connection.create, use dory_write with the actionId instead of expecting a separate tool for every action.',
+            'Discover Dory actions with dory_read or dory_write using operation catalog, then describe and run by actionId. For a new SQLite file use connection.createLocalSample with name and optional table and count, even without existing connections. For existing databases use connection.create. In Work a pending operation requires user approval. Stop and explain what is pending.',
             'When the user asks for query results, write read-only SQL and call dory_run_readonly_sql. Answer from the tool result; do not claim a query was run without tool output.',
             'If the schema is unclear, call dory_explore_schema before writing SQL.',
             ...(contextLines.length ? [`Dory request context:\n${contextLines.join('\n')}`] : []),
@@ -356,6 +387,17 @@ function runProcess(
         let stdout = '';
         let stderr = '';
         let settled = false;
+        const secrets = [options.env?.[DORY_CODEX_MCP_DESKTOP_GRANT_ENV], options.env?.DORY_WRITE_GRANT, options.env?.[DORY_CODEX_MCP_TOKEN_ENV]].filter(
+            (value): value is string => !!value,
+        );
+        const redact = (text: string) => secrets.reduce((value, secret) => value.replaceAll(secret, '[redacted]'), text);
+        let forwarded = 0;
+        const forward = (end: number) => {
+            if (options.onStdout && end > forwarded) {
+                options.onStdout(redact(stdout.slice(forwarded, end)));
+                forwarded = end;
+            }
+        };
 
         const timeout = setTimeout(() => {
             child.kill('SIGTERM');
@@ -375,7 +417,7 @@ function runProcess(
             if (error) {
                 reject(error);
             } else {
-                resolve({ stdout, stderr });
+                resolve({ stdout: redact(stdout), stderr: redact(stderr) });
             }
         };
 
@@ -386,7 +428,8 @@ function runProcess(
         child.stdout.on('data', chunk => {
             stdout += String(chunk);
             try {
-                options.onStdout?.(String(chunk));
+                // Redact complete JSONL records even when a grant spans chunks.
+                if (options.onStdout && String(chunk).includes('\n')) forward(stdout.lastIndexOf('\n') + 1);
             } catch (error) {
                 child.kill('SIGTERM');
                 finish(error instanceof Error ? error : new Error(String(error)));
@@ -406,11 +449,18 @@ function runProcess(
         child.on('error', error => finish(error));
         child.on('close', code => {
             if (code === 0) {
+                if (settled) return;
+                try {
+                    forward(stdout.length);
+                } catch (error) {
+                    finish(error instanceof Error ? error : new Error(String(error)));
+                    return;
+                }
                 finish();
                 return;
             }
 
-            finish(new Error(stderr.trim() || `Local AI agent exited with code ${code ?? 'unknown'}.`));
+            finish(new Error(redact(stderr.trim()) || `Local AI agent exited with code ${code ?? 'unknown'}.`));
         });
         child.stdin.end(input);
     });
@@ -470,7 +520,13 @@ export async function runCodexAgent(
     }
 }
 
-async function runClaudeCodeAgent(modelId: string, prompt: string, signal?: AbortSignal, onProgress?: (entry: ChatProgressEntry) => void): Promise<LocalAgentCommandResult> {
+async function runClaudeCodeAgent(
+    modelId: string,
+    prompt: string,
+    signal?: AbortSignal,
+    doryMcpConfig?: CodexDoryMcpConfig | null,
+    onProgress?: (entry: ChatProgressEntry) => void,
+): Promise<LocalAgentCommandResult> {
     const status = await assertLocalAiAgentAvailable('claude-code-agent');
     if (!('path' in status) || !status.path) {
         throw new Error('claude CLI was not found on this device.');
@@ -488,6 +544,13 @@ async function runClaudeCodeAgent(modelId: string, prompt: string, signal?: Abor
         '--bare',
         '--tools',
         '',
+        '--strict-mcp-config',
+        '--disable-slash-commands',
+        '--no-chrome',
+        '--permission-mode',
+        'dontAsk',
+        '--setting-sources',
+        '',
     ];
 
     if (modelId && modelId !== 'default') {
@@ -495,7 +558,18 @@ async function runClaudeCodeAgent(modelId: string, prompt: string, signal?: Abor
     }
 
     try {
-        const result = await runProcess(status.path, args, prompt, { cwd, signal, onStdout: parser?.push });
+        if (doryMcpConfig) args.push(...(await buildClaudeDoryMcpArgs(doryMcpConfig)));
+        const result = await runProcess(status.path, args, prompt, {
+            cwd,
+            signal,
+            onStdout: parser?.push,
+            env: {
+                CLAUDE_CONFIG_DIR: cwd,
+                ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
+                ENABLE_TOOL_SEARCH: 'false',
+                ...(doryMcpConfig ? buildCodexDoryMcpEnv(doryMcpConfig) : {}),
+            },
+        });
         const terminal = parser
             ? (result.stdout
                   .split('\n')
@@ -528,7 +602,7 @@ async function runLocalAgent(
         return runCodexAgent(modelId, prompt, options.abortSignal, context.doryMcpConfig, onProgress);
     }
 
-    return runClaudeCodeAgent(modelId, prompt, options.abortSignal, onProgress);
+    return runClaudeCodeAgent(modelId, prompt, options.abortSignal, context.doryMcpConfig, onProgress);
 }
 
 async function runLocalAgentViaBridge(
@@ -547,8 +621,8 @@ async function runLocalAgentViaBridge(
     const db = await getDBService();
     const bridge = await db.mcp.getLocalAiBridge(organizationId, bridgeId);
     const bridgeSupportsDoryMcpTools = localAiBridgeSupportsDoryMcpTools(bridge?.capabilities);
-    context.doryMcpAvailable = bridgeSupportsDoryMcpTools;
-    context.bridgeMissingDoryMcpTools = !bridgeSupportsDoryMcpTools;
+    context.doryMcpAvailable = providerKey === 'codex-agent' && bridgeSupportsDoryMcpTools;
+    context.bridgeMissingDoryMcpTools = providerKey === 'codex-agent' && !bridgeSupportsDoryMcpTools;
 
     const prompt = buildInstruction(options, context);
     const ownedRun = context.workId ? await db.works.getById({ organizationId, workId: context.workId, userId: bridge?.userId ?? '' }) : null;

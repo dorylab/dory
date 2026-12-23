@@ -40,8 +40,33 @@ jobs:
       - name: Install dependencies
         run: yarn install --immutable
 
+      - name: Verify Agent action coverage and permissions
+        if: matrix.shard == 1
+        working-directory: apps/web
+        env:
+          DS_SECRET_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+        run: >-
+          node --import tsx --test --test-concurrency=2
+          scripts/tests/actions-registry.test.ts
+          scripts/tests/action-adapters.test.ts
+          scripts/tests/action-desktop-auth.test.ts
+          scripts/tests/mcp-facade-tools.test.ts
+          scripts/tests/mcp-agent-actions.test.ts
+          scripts/tests/work-action-approval.test.ts
+          scripts/tests/managed-sqlite.test.ts
+          scripts/tests/chat-analysis.test.ts
+          scripts/tests/mcp-auth-and-sql.test.ts
+          scripts/tests/mcp-desktop-grant.test.ts
+          scripts/tests/work-tool-input.test.ts
+          scripts/tests/local-agent-codex-mcp.test.ts
+          scripts/tests/workspace-catalog.test.ts
+
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
+
+      - name: Verify Work agent discovery and approval with SQLite
+        if: matrix.shard == 1
+        run: npx playwright test --config tests/agent-actions/playwright.config.ts
 
       - name: Run e2e tests
         env:

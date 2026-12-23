@@ -424,13 +424,13 @@ test('dory_read and dory_write split MCP-runnable actions without adding domain-
     const writeListOutput = (await getTool('dory_write').execute(ctx, { operation: 'list' })) as any;
     const writeActionIds = writeListOutput.actions.map((action: any) => action.id);
 
-    assert.ok(readActionIds.includes('connection.test'));
+    assert.equal(readActionIds.includes('connection.test'), false);
     assert.equal(readActionIds.includes('connection.create'), false);
     assert.equal(readActionIds.includes('connection.delete'), false);
     assert.ok(writeActionIds.includes('connection.create'));
     assert.ok(writeActionIds.includes('connection.update'));
     assert.ok(writeActionIds.includes('connection.delete'));
-    assert.equal(writeActionIds.includes('connection.test'), false);
+    assert.ok(writeActionIds.includes('connection.test'));
     assert.equal(
         getPublicDoryMcpTools().some((tool: any) => tool.name === 'dory_create_connection'),
         false,
@@ -448,6 +448,45 @@ test('dory_read and dory_write split MCP-runnable actions without adding domain-
     assert.match(describeOutput.action.inputSchema.properties.payload.description, /Dory connection creation payload/);
     assert.equal(describeOutput.availability.runnable, true);
     assert.deepEqual(describeOutput.availability.missingScopes, []);
+});
+
+test('both Agent catalogs describe every registered operation, including interactive actions and denied writes', async () => {
+    const { webActionRegistry } = await import('@/lib/actions/server/registry');
+    const ctx = createContext({ db: {} } as WebActionServices, ['read', 'write'], {
+        access: { isMember: true, role: 'owner', permissions: getOrganizationPermissionMap('owner') },
+    });
+    const ids: string[] = [];
+    for (const name of ['dory_read', 'dory_write']) {
+        const invoke = (input: Record<string, unknown>) =>
+            getTool(name).execute(ctx, input) as Promise<{
+                actions: { id: string; mode: string; runnable: boolean }[];
+                availability: { runnable: boolean; reason?: string };
+                action: { inputSchema: unknown };
+            }>;
+        const { actions } = await invoke({ operation: 'catalog' });
+        for (const { id, mode, runnable } of actions) {
+            ids.push(id);
+            const detail = await invoke({ operation: 'describe', actionId: id });
+            assert.ok(detail.action.inputSchema, id);
+            assert.equal(detail.availability.runnable, runnable, id);
+            if (mode === 'interactive') {
+                assert.equal(runnable, false, id);
+                assert.ok(detail.availability.reason, id);
+            }
+        }
+        if (name === 'dory_write') {
+            const sqlite = await invoke({ operation: 'catalog', search: 'SQLite' });
+            assert.ok(sqlite.actions.some(a => a.id === 'connection.createLocalSample'));
+            await assert.rejects(invoke({ operation: 'run', actionId: 'query.execute', input: {} }), /query.change|SQL console/);
+        }
+    }
+    assert.deepEqual(
+        ids.sort(),
+        webActionRegistry
+            .list()
+            .map(action => action.id)
+            .sort(),
+    );
 });
 
 test('dory_write describe returns schemas even when the token cannot run the action', async () => {
@@ -1424,15 +1463,16 @@ test('knowledge search returns summaries while successful detail reads record im
     assert.equal(works.knowledgeUsage[0].useCount, 2);
 });
 
-test('generic full knowledge lists are not exposed through dory_read', async () => {
+test('knowledge readers discover registered lists but cannot discover writable operations through dory_read', async () => {
     const ctx = createContext({ db: {} } as unknown as WebActionServices, ['knowledge:read']);
     const output = (await getTool('dory_read').execute(ctx, { operation: 'list' })) as any;
     const actionIds = output.actions.map((action: any) => action.id);
 
-    assert.equal(actionIds.includes('knowledge.get'), false);
+    assert.ok(actionIds.includes('knowledge.get'));
+    assert.ok(!actionIds.includes('knowledge.delete'));
     assert.equal(actionIds.includes('knowledge.listDefinitions'), false);
-    assert.equal(actionIds.includes('knowledge.listVerifiedQueries'), false);
-    assert.equal(actionIds.includes('knowledge.listKnowledgeSources'), false);
+    assert.ok(actionIds.includes('knowledge.listVerifiedQueries'));
+    assert.ok(actionIds.includes('knowledge.listKnowledgeSources'));
     assert.ok(actionIds.includes('knowledge.searchKnowledge'));
     assert.ok(!actionIds.includes('knowledge.getDefinition'));
 });

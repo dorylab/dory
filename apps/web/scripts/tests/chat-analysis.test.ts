@@ -159,6 +159,106 @@ async function fixture(progressCheckpoints = false) {
     };
 }
 
+test('Work SDK and bound MCP share discovery, workspace policy, selected sources, and approval boundaries', async t => {
+    const f = await fixture(true);
+    t.after(f.close);
+    const analysisScope = { connectionMode: 'auto' as const, connectionIds: [] };
+    const requestId = 'agent-actions';
+    const work = await f.works.startChatTurn({
+        ...scope,
+        requestId,
+        externalSessionId: 'chat:chat',
+        metadata: { source: 'internal_chat', chatId: 'chat', progressCheckpoints: true, workspaceActions: true, analysisScope },
+    });
+    const access = { source: 'local' as const, ...scope, organization: { id: 'org' }, isMember: true, role: 'owner' as const, permissions: getOrganizationPermissionMap('owner') };
+    const options = {
+        db: f.db,
+        ...scope,
+        chatId: 'chat',
+        requestId,
+        connectionId: null,
+        analysisScope,
+        progressCheckpoints: true,
+        locale: 'en' as const,
+        requestOrigin: 'https://dory.test',
+        signal: new AbortController().signal,
+        resolveWork: async () => work,
+        access,
+    };
+    const sdk = createChatAnalysis(options);
+    const report = createChatAnalysis({ ...options, workspaceActions: false });
+    assert.equal(report.tools.dory_write, undefined);
+    const invoke = (name: string, input: Record<string, unknown>, scopes = ['read', 'write']) =>
+        getAgentExecutionTools()
+            .find(tool => tool.name === name)!
+            .execute(
+                {
+                    ...scope,
+                    access,
+                    actor: { type: 'mcp', scopes },
+                    services: { db: f.db, agentTurn: { workId: work.workId, requestId, responseMessageId: 'msg_' + requestId } },
+                },
+                input,
+            );
+    for (const name of ['dory_read', 'dory_write']) {
+        const input = { operation: 'catalog' };
+        const internal = await sdk.tools[name]!.execute!(input, call('catalog-' + name));
+        const external = await invoke(name, input);
+        assert.deepEqual(internal, external);
+    }
+    const describe = { operation: 'describe', actionId: 'connection.createLocalSample' };
+    const availability = async () => ((await invoke('dory_write', describe)) as { availability: { runnable: boolean; reason?: string } }).availability;
+    assert.equal((await availability()).runnable, false);
+    assert.match((await availability()).reason ?? '', /read-only/);
+    await f.chat.writes.setPolicy(scope.organizationId, { writable: true, allowFull: false });
+    assert.equal((await availability()).runnable, true);
+    const create = { operation: 'run', actionId: describe.actionId, input: { name: 'Demo', count: 10 } };
+    const blocked = { operation: 'run', actionId: 'query.change', input: { connectionId: 'other', database: 'main' } };
+    await assert.rejects(async () => invoke('dory_write', blocked), /outside the selected/);
+    const change = (await invoke('dory_write', { ...describe, actionId: 'query.change' })) as { availability: { runnable: boolean } };
+    assert.equal(change.availability.runnable, false);
+    const approval = (await invoke('dory_write', create)) as { status: string; id: string };
+    assert.equal(approval.status, 'pending', JSON.stringify(approval));
+    assert.ok(approval.id);
+    const duplicate = await sdk.tools.dory_write!.execute!(create, call('same-approval'));
+    assert.ok(['pending', 'duplicate'].includes((duplicate as { status: string }).status), JSON.stringify(duplicate));
+    const pending = await f.chat.actions.list({ ...scope, sessionId: 'chat' });
+    assert.equal(pending.length, 1);
+    assert.equal(pending[0]?.id, approval.id);
+    await assert.rejects(async () => invoke('dory_write', { ...create, input: { name: 'No access' } }, ['read']), /scope/);
+    const restricted = await f.start('manual', ['connection'], { connection: ['db'] });
+    const { scopeAgentAction, workActionScope } = await import('@/lib/server/agent-actions');
+    const { webActionRegistry } = await import('@/lib/actions/server/registry');
+    const scoped = workActionScope({ connectionId: 'connection', metadata: { chatTurn: { database: 'db' } } });
+    const ctx = {
+        ...scope,
+        access,
+        actor: { type: 'agent' as const, scopes: ['read', 'write'] },
+        services: { db: f.db, analysisScope: scoped, agentTurn: { workId: restricted.workId, requestId: 'manual', responseMessageId: 'msg_manual' } },
+    };
+    const schema = webActionRegistry.get('schema.listTables')!;
+    const scopedInput = { connectionId: 'connection', database: 'db' };
+    assert.deepEqual(scopeAgentAction(ctx, schema, scopedInput).actor.metadata?.allowedConnectionIds, ['connection']);
+    assert.throws(() => scopeAgentAction(ctx, schema, { ...scopedInput, database: 'outside' }), /outside/);
+    assert.throws(() => scopeAgentAction(ctx, schema, { ...scopedInput, identityId: 'other' }), /identity/);
+    assert.throws(() => scopeAgentAction(ctx, schema, { connectionId: 'connection' }), /database/);
+    await assert.rejects(
+        async () =>
+            getAgentExecutionTools()
+                .find(tool => tool.name === 'dory_write')!
+                .execute(
+                    {
+                        ...scope,
+                        access,
+                        actor: { type: 'mcp', scopes: ['read', 'write'] },
+                        services: { db: f.db, agentTurn: { workId: restricted.workId, requestId: 'manual', responseMessageId: 'msg_manual' } },
+                    },
+                    create,
+                ),
+        /ordinary Work|global Work/,
+    );
+});
+
 test('Work persists a scoped config and uses its endpoint even when another config serves the same model', async t => {
     const f = await fixture();
     t.after(f.close);

@@ -1,13 +1,18 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ShieldCheck, ShieldAlert, LockKeyhole } from 'lucide-react';
+import { CircleHelp, ShieldCheck, ShieldAlert, LockKeyhole } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import type { WorkWriteBatch, WorkWriteChoice, WorkWriteMode, WorkWritePolicy, WorkWriteState } from '@dory/shared/types/work-write';
+import { isDesktopRuntime } from '@dory/shared/runtime';
+import type { WorkActionApproval, WorkWriteBatch, WorkWriteChoice, WorkWriteMode, WorkWritePolicy, WorkWriteState } from '@dory/shared/types/work-write';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 import { useOrganizationId, useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
 import { Button } from '@/registry/new-york-v4/ui/button';
+import { buildExplorerDatabasePath, buildExplorerObjectPath } from '@/lib/explorer/build-path';
+import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/registry/new-york-v4/ui/select';
 import { Switch } from '@/registry/new-york-v4/ui/switch';
 
@@ -79,12 +84,13 @@ export function WorkWriteSettings() {
     );
 }
 
-type Action = { action: 'mode'; choice: WorkWriteChoice; revision?: string } | { action: 'decide'; id: string; approve: boolean };
+type Action = { action: 'mode'; choice: WorkWriteChoice; revision?: string } | { action: 'decide' | 'decideAction'; id: string; approve: boolean };
 
 export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy: boolean) {
     const t = useTranslations('WorkWrites');
     const organizationId = useOrganizationId();
     const viewer = useCurrentOrganizationAccess();
+    const { organization } = useParams<{ organization: string }>();
     const client = useQueryClient();
     const sessionId = chatId ?? '';
     const key = JSON.stringify([
@@ -106,7 +112,11 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
         queryFn: () => send({ action: 'status', scope }),
         retry: false,
         enabled: !!viewer.data?.permissions.work.write,
-        refetchInterval: q => (busy || q.state.data?.batches.some(b => b.status === 'running') ? 2500 : q.state.data?.batches.some(b => b.status === 'pending') ? 15000 : false),
+        refetchInterval: q => {
+            const items = [...(q.state.data?.batches ?? []), ...(q.state.data?.actions ?? [])];
+            if (busy || items.some(b => b.status === 'running')) return 2500;
+            return items.some(b => b.status === 'pending') ? 15000 : false;
+        },
         gcTime: 0,
     });
     const invalidate = query.refetch;
@@ -116,7 +126,13 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
     const mutation = useMutation({
         mutationFn: (action: Action) => send(action),
         retry: false,
-        onSuccess: data => client.setQueryData(queryKey, data),
+        onSuccess: (data, action) => {
+            client.setQueryData(queryKey, data);
+            if (action.action === 'decideAction' && action.approve && data.actions?.some(item => item.id === action.id && item.actionId.startsWith('connection.'))) {
+                void client.invalidateQueries({ queryKey: ['connections'] });
+                void client.invalidateQueries({ queryKey: ['workspace-connections', organizationId] });
+            }
+        },
         onSettled: () => client.invalidateQueries({ queryKey: ['work-writes', organizationId] }),
     });
     const state = query.isError ? undefined : query.data;
@@ -130,9 +146,10 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
         else setDraft({ key, choice: next });
     };
     const Icon = mode === 'full' ? ShieldAlert : mode === 'ask' ? ShieldCheck : LockKeyhole;
-    const hint = query.isError ? t('error') : state?.restricted ? t(state.restricted) : t(mode + 'Hint');
+    const restriction = !viewer.data?.permissions.work.write && viewer.isSuccess ? 'member' : state?.restricted;
+    const hint = query.isError ? t('error') : restriction ? t(restriction) : t(mode + 'Hint');
     const selector = (
-        <span title={hint} className="inline-flex min-w-0">
+        <span title={hint} className="inline-flex min-w-0 items-center">
             <Select value={mode} disabled={busy || !state?.writable || mutation.isPending} onValueChange={v => choose(v as WorkWriteMode)}>
                 <SelectTrigger
                     size="sm"
@@ -151,6 +168,25 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
                     ))}
                 </SelectContent>
             </Select>
+            {restriction && restriction !== 'expanded' && (
+                <Popover>
+                    <PopoverTrigger asChild>
+                        <Button type="button" variant="ghost" size="sm" className="gap-1 rounded-full px-2 text-xs text-muted-foreground" aria-label={t('why') + ' · ' + hint}>
+                            <CircleHelp className="size-3.5" />
+                            <span className="hidden sm:inline">{t('why')}</span>
+                        </Button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start" side="top" className="max-w-[85vw] space-y-2 text-sm">
+                        <p>{hint}</p>
+                        <p className="text-muted-foreground">{t('workspaceActions')}</p>
+                        {restriction === 'workspace' && viewer.data?.permissions.aiSettings.manage && (
+                            <Link prefetch={false} href={'/' + encodeURIComponent(organization) + '/settings/ai'} className="inline-flex font-medium underline underline-offset-4">
+                                {t('settings')}
+                            </Link>
+                        )}
+                    </PopoverContent>
+                </Popover>
+            )}
         </span>
     );
     const cards = (
@@ -158,8 +194,16 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
             {(mutation.isError || query.isError || expanded || state?.restricted === 'expanded') && (
                 <p className="px-3 pt-2 text-xs text-destructive">{mutation.isError || query.isError ? t('error') : t('expanded')}</p>
             )}
-            {state?.batches.length ? (
+            {state && (state.actions?.length || state.batches.length) ? (
                 <div className="m-2 max-h-[min(36vh,22rem)] space-y-2 overflow-auto">
+                    {state.actions?.map(item => (
+                        <ActionCard
+                            key={item.id}
+                            item={item}
+                            disabled={busy || mutation.isPending}
+                            decide={approve => mutation.mutate({ action: 'decideAction', id: item.id, approve })}
+                        />
+                    ))}
                     {state.batches.map(batch => (
                         <BatchCard key={batch.id} batch={batch} disabled={mutation.isPending} decide={approve => mutation.mutate({ action: 'decide', id: batch.id, approve })} />
                     ))}
@@ -168,6 +212,63 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
         </div>
     );
     return { cards, selector, choice, pending: mutation.isPending };
+}
+
+function ActionCard({ item, disabled, decide }: { item: WorkActionApproval; disabled: boolean; decide: (approve: boolean) => void }) {
+    const t = useTranslations('WorkWrites');
+    const { organization } = useParams<{ organization: string }>();
+    const { input, result, actionId, status, reason } = item;
+    const sqlite = actionId === 'connection.createLocalSample';
+    const table = typeof input?.table === 'string' ? input.table : input?.count ? 'samples' : null;
+    const target = result && { organization, connectionId: result.connectionId };
+    return (
+        <section className="space-y-2 rounded-xl border bg-background px-3 py-2 text-sm [overflow-wrap:anywhere]" data-testid="work-action-approval">
+            <div className="font-medium">
+                {t(status)} · {sqlite ? t('newSqlite') : actionId}
+            </div>
+            {status === 'pending' && input && (
+                <>
+                    {sqlite ? (
+                        <div>
+                            <p>{t(isDesktopRuntime() ? 'sqliteDesktop' : 'sqliteServer', { name: String(input.name) })}</p>
+                            {table && <p>{t('sqliteRows', { table, count: Number(input.count ?? 0) })}</p>}
+                        </div>
+                    ) : (
+                        <pre dir="ltr" className="max-h-48 overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap break-all">
+                            {JSON.stringify(input, null, 2)}
+                        </pre>
+                    )}
+                    <p className="text-xs text-muted-foreground">{t('actionExpiry')}</p>
+                    <div className="flex flex-wrap justify-end gap-2">
+                        <Button type="button" data-testid="reject-work-action" size="sm" variant="outline" disabled={disabled} onClick={() => decide(false)}>
+                            {t('reject')}
+                        </Button>
+                        <Button type="button" data-testid="approve-work-action" size="sm" disabled={disabled} onClick={() => decide(true)}>
+                            {t('approve', { count: 1 })}
+                        </Button>
+                    </div>
+                </>
+            )}
+            {reason && <p className="text-xs text-destructive">{t('reasons.' + reason)}</p>}
+            {result && target && (
+                <p>
+                    <Link
+                        prefetch={false}
+                        href={
+                            result.table
+                                ? buildExplorerObjectPath(target, { database: result.database, objectKind: 'table', name: result.table })
+                                : buildExplorerDatabasePath(target, result.database)
+                        }
+                        className="font-medium underline underline-offset-4"
+                    >
+                        {result.name} / {result.database}
+                        {result.table && ' / ' + result.table}
+                    </Link>
+                    {result.table && <> · {t('verifiedRows', { count: result.rowCount })}</>}
+                </p>
+            )}
+        </section>
+    );
 }
 
 function BatchCard({ batch, disabled, decide }: { batch: WorkWriteBatch; disabled: boolean; decide: (approve: boolean) => void }) {
