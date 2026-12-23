@@ -4,6 +4,7 @@ import type { ConnectionQueryContext, DriverRowCursor, HealthInfo, QueryResult, 
 import type { DriverQueryParams } from '@dory/drivers/core';
 import { isTlsNegotiationError, isTlsPreferMode, withTlsDisabledOptions } from '@dory/drivers/core/tls';
 import { buildTableUpdateStatements, TableMutationConflictError } from '@dory/drivers/table-mutations';
+import { readMySqlInstanceSnapshot } from './capabilities/instance-diagnostics';
 import { createMysqlMetadataCapability, type MysqlMetadataAPI } from './capabilities/metadata';
 import { createMysqlTableInfoCapability } from './capabilities/table-info';
 import { explainMySqlQuery, explainMySqlQueryTable } from './capabilities/query-plan';
@@ -24,6 +25,12 @@ export class MySqlDatasource extends BaseConnection {
         this.capabilities.metadata = createMysqlMetadataCapability(this);
         this.capabilities.tableInfo = createMysqlTableInfoCapability(this);
         if (config.type === 'mysql') {
+            this.capabilities.instanceDiagnostics = {
+                snapshot: signal => {
+                    this.assertReady();
+                    return readMySqlInstanceSnapshot(this.resolvePool(), signal);
+                },
+            };
             this.capabilities.queryPlan = {
                 explain: input => {
                     this.assertReady();

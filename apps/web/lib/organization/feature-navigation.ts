@@ -14,6 +14,7 @@ const organizationPages: Record<string, OrganizationCapability> = {
     'query-audit': 'audit.read',
     import: 'imports.run',
     'data-compare': 'data.read',
+    'instance-diagnostics': 'monitoring.read',
 };
 const connectionPages: Record<string, OrganizationCapability> = {
     apps: 'data.read',

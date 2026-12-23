@@ -15,6 +15,7 @@ import { schemaGetDatabaseSummaryAction } from './summary';
 import { schemaGetMonitoringSummaryAction } from './monitoring-summary';
 import { schemaRenameTableAction } from './rename-table';
 import { schemaGetGraphAction } from './graph';
+import { schemaInstanceDiagnosticsAction } from './instance-diagnostics';
 
 export const schemaActions = [
     schemaListDatabasesAction,
@@ -32,6 +33,7 @@ export const schemaActions = [
     schemaSearchAction,
     schemaGetDatabaseSummaryAction,
     schemaGetMonitoringSummaryAction,
+    schemaInstanceDiagnosticsAction,
     schemaRenameTableAction,
     schemaGetGraphAction,
 ];

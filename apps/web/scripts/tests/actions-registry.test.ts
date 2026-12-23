@@ -93,6 +93,22 @@ function testAction(overrides: Partial<Parameters<typeof defineAction>[0]> = {})
     } as any);
 }
 
+test('instance diagnostics requires monitoring and source read access and is user-only', async () => {
+    const id = 'schema.getMySqlInstanceDiagnostics';
+    const input = { connectionId: 'dev' };
+    const owner = roleContext('owner', 'user', ['read']);
+    owner.runtime = 'web';
+    const access = { ...owner.access, sourceScope: { read: ['dev'], write: [] } };
+    await assertAllowed(id, { ...owner, access }, input);
+    await assertDenied(id, { ...owner, access }, /Data source access denied/, { connectionId: 'other' });
+    for (const resource of ['monitoring', 'connection'] as const) {
+        const permissions = { ...access.permissions, [resource]: { ...access.permissions[resource], read: false } };
+        await assertDenied(id, { ...owner, access: { ...access, permissions } }, new RegExp(`Missing permission ${resource}:read`), input);
+    }
+    await assertDenied(id, roleContext('owner', 'agent', ['read']), /Actor type/, input);
+    assert.equal(webActionRegistry.get(id)?.inputSchema.safeParse({ ...input, sql: 'SELECT 1' }).success, false);
+});
+
 test('execution plan is user-only and requires SQL, data and source read access', async () => {
     const input = { connectionId: 'dev', sql: 'SELECT 1' };
     const member = roleContext('member', 'user', ['read']);

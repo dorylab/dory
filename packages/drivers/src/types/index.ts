@@ -4,11 +4,13 @@ import type { DataWriter } from '@dory/import';
 import type { DriverType } from '../core/registry/driver-types';
 import type { DriverQueryParams } from '../core/base/params/types';
 
+import type { MySqlInstanceDiagnosticsAPI } from './instance-diagnostics';
 import type { QueryInsightsFilters, QueryInsightsRow, QueryInsightsSummary, QueryTimelinePoint } from './monitoring';
 import type { QueryPlanAPI } from './query-plan';
 import type { TableComparisonAPI } from './table-comparison';
 import type { TableIndexInfo, TablePropertiesRow, TableStats } from './table-info';
 export * from './monitoring';
+export * from './instance-diagnostics';
 export * from './query-plan';
 export * from './table-comparison';
 export * from './postgres-family';
@@ -523,6 +525,7 @@ export type DriverTableProfile = {
 export type ConnectionCapabilities = {
     metadata?: ConnectionMetadataAPI;
     queryInsights?: QueryInsightsAPI;
+    instanceDiagnostics?: MySqlInstanceDiagnosticsAPI;
     queryPlan?: QueryPlanAPI;
     tableInfo?: GetTableInfoAPI;
     tableMutations?: TableMutationAPI;
