@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { requests as appRequests } from '../../lib/server/apps/requests';
 import { serverAppsClient } from '../../lib/apps/http';
 import { importFiles, MAX_BATCH_BYTES, uploadBatches } from '../../lib/apps/import-upload';
 
@@ -157,4 +158,26 @@ test('a lost remote SQL response reports an unknown outcome without replaying th
     });
     await assert.rejects(app.call('session', 'request', { method: 'executeSql', params: { sql: 'INSERT INTO t VALUES (1)' } }), /SQL_OUTCOME_UNKNOWN/);
     assert.equal(call.mock.callCount(), 1);
+});
+
+test('the web connection form sends API v2 fields and network settings directly to the connection endpoint', async t => {
+    const client = serverAppsClient('org-a', 'alice', false);
+    const fields = { url: 'https://db.example.test' };
+    const network = { tls: { caCertificateContent: 'test-ca' } };
+    const appId = 'dory.sample';
+    const actions: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+        assert.equal(url, '/api/apps/connections');
+        const message = appRequests.connections.parse(JSON.parse(String(options.body)));
+        actions.push(message.action);
+        const input = message.action === 'saveConnection' ? message.input : message;
+        assert.ok('fields' in input);
+        assert.deepEqual(input.fields, fields);
+        assert.deepEqual(input.network, network);
+        assert.ok(!('handle' in input));
+        return Response.json({ result: {} });
+    });
+    await client.testConnection(appId, '', fields, network);
+    await client.saveConnection({ appId, name: 'Direct', handle: '', remote: fields, network });
+    assert.deepEqual(actions, ['testConnection', 'saveConnection']);
 });

@@ -164,9 +164,25 @@ export class PostgresAppsRepository {
         return row;
     }
 
-    async save({ id, configVersion, ...data }: SavedConnection) {
+    async save({ id, configVersion, ...data }: SavedConnection, newDirectoryLabel?: string) {
         return this.db.transaction(async tx => {
-            if (data.handle !== null) {
+            // Claim a newly discovered mount and persist its first connection atomically.
+            if (newDirectoryLabel !== undefined) {
+                if (!data.handle || !/^[a-f0-9]{64}$/.test(data.handle)) throw new Error('INVALID_DIRECTORY');
+                const [created] = await tx
+                    .insert(appDirectories)
+                    .values({
+                        handle: data.handle,
+                        label: newDirectoryLabel,
+                        appId: data.appId,
+                        organizationId: data.organizationId,
+                        grantId: data.grantId,
+                        version: 1,
+                    })
+                    .onConflictDoNothing()
+                    .returning();
+                if (!created) return null;
+            } else if (data.handle !== null) {
                 const [grant] = await tx
                     .select()
                     .from(appDirectories)
@@ -189,7 +205,10 @@ export class PostgresAppsRepository {
                 return row;
             }
             const [previous] = await tx.select().from(appConnections).where(inOrganization(data.organizationId, id)).for('update');
-            if (!previous || previous.configVersion !== configVersion || previous.appId !== data.appId || previous.driverId !== data.driverId) return null;
+            if (!previous || previous.configVersion !== configVersion || previous.appId !== data.appId || previous.driverId !== data.driverId) {
+                if (newDirectoryLabel !== undefined) throw new Error('CONFLICT');
+                return null;
+            }
             if (previous.grantId !== data.grantId) await tx.delete(appViewStates).where(eq(appViewStates.connectionId, id));
             const [row] = await tx
                 .update(appConnections)

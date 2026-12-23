@@ -37,7 +37,16 @@ export const requests = {
         z.strictObject({ action: z.literal('setNativeTrust'), enabled: z.boolean() }),
     ]),
     connections: z.discriminatedUnion('action', [
-        z.strictObject({ action: z.literal('testConnection'), appId, handle: z.union([resource, remoteDraft]), id: id.optional() }),
+        z
+            .strictObject({
+                action: z.literal('testConnection'),
+                appId,
+                handle: z.union([resource, remoteDraft]).optional(),
+                id: id.optional(),
+                fields: remoteValues.optional(),
+                network: remoteNetworkSchema.optional(),
+            })
+            .refine(v => (v.fields ? v.handle === undefined && !v.id : v.handle !== undefined && !v.network)),
         z.strictObject({
             action: z.literal('saveConnection'),
             input: z
@@ -46,11 +55,20 @@ export const requests = {
                     name,
                     handle: resource.optional(),
                     remote: remoteDraft.optional(),
+                    fields: remoteValues.optional(),
+                    network: remoteNetworkSchema.optional(),
+                    metadataOnly: z.literal(true).optional(),
+                    configVersion: z.int().positive().optional(),
                     id: id.optional(),
                     environment: z.enum(sourceEnvironments).nullable().optional(),
                     tags: z.enum(connectionTagColors).nullable().optional(),
                 })
-                .refine(v => Boolean(v.handle) !== Boolean(v.remote)),
+                .refine(
+                    v =>
+                        [v.handle, v.remote, v.fields, v.metadataOnly].filter(Boolean).length === 1 &&
+                        (!v.network || !!v.fields) &&
+                        (v.metadataOnly ? !!v.id && !!v.configVersion : !v.configVersion),
+                ),
         }),
         z.strictObject({ action: z.literal('removeConnection'), id }),
         z.strictObject({ action: z.literal('preview'), organizationId }),

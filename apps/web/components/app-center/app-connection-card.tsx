@@ -137,7 +137,7 @@ export function AppConnectionCard({ connection, installed }: { connection: Plugi
                         <DropdownMenuContent align="end">
                             {canUpdate && (
                                 <DropdownMenuItem onSelect={edit}>
-                                    {installed?.manifest.type === 'datasource' && installed.manifest.driver.fields[0].kind === 'remote' ? (
+                                    {installed?.manifest.type === 'datasource' && installed.manifest.driver.fields[0].kind !== 'directory' ? (
                                         <>
                                             <Edit2 />
                                             {tc('Edit')}

@@ -23,15 +23,22 @@ import { Separator } from '@/registry/new-york-v4/ui/separator';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/registry/new-york-v4/ui/sidebar';
-import { DatabaseTypeIcon } from '../../../connections/components/database-type-icon';
+import { ConnectionRow, SourceRow, WorkspaceIcon } from './source-row';
 
 export type DirectoryOrganization = Pick<OrganizationSummary, 'id' | 'slug' | 'name'>;
 
 type Choose = (team: DirectoryOrganization, source?: ConnectionListItem, identityId?: string, page?: string, plugin?: AppPreview) => void;
 
+type CurrentDirectory = {
+    sources?: ConnectionListItem[];
+    permissions?: OrganizationAccessSummary['permissions'];
+    error: Error | null;
+};
+
 type DirectoryProps = {
     user: User | null;
     current: OrganizationAccessSummary['organization'];
+    currentDirectory: CurrentDirectory;
     currentSourceId?: string;
     currentSource?: string | null;
     open: boolean;
@@ -54,6 +61,7 @@ function SourceList({
     team,
     userId,
     active,
+    currentDirectory,
     currentSourceId,
     busy,
     onChoose,
@@ -62,6 +70,7 @@ function SourceList({
     team: DirectoryOrganization;
     userId: string;
     active: boolean;
+    currentDirectory: CurrentDirectory;
     currentSourceId?: string;
     busy: boolean;
     onChoose: Choose;
@@ -75,12 +84,13 @@ function SourceList({
         queryFn: () => server!.preview(team.id),
         enabled: Boolean(server),
         retry: false,
-        refetchOnMount: 'always',
+        staleTime: 30_000,
     });
     const [expanded, setExpanded] = useState<string | null>(null);
     const query = useQuery({
         queryKey: ['organization-source-preview', userId, team.id],
         retry: false,
+        enabled: !active,
         refetchOnMount: 'always',
         queryFn: async ({ signal }) => {
             const access = await getOrganizationAccess(team.id);
@@ -92,86 +102,101 @@ function SourceList({
             return { permissions, sources: result.connections };
         },
     });
-    if (query.isError)
+    const error = active ? currentDirectory.error : query.error;
+    if (error)
         return (
             <p role="alert" className="p-2 text-sm text-muted-foreground">
-                {query.error.message}
+                {error.message}
             </p>
         );
-    if (!query.isFetchedAfterMount || !query.data || query.isFetching) return <DelayedLoader className="h-9" />;
-    const { permissions, sources } = query.data;
+    const { permissions, sources } = (active ? currentDirectory : query.data) ?? {};
+    if (!permissions || (!active && !query.isFetchedAfterMount)) return <DelayedLoader className="h-9" />;
     if (!permissions.connection.read || !permissions.workspace.read) return <p className="p-2 text-sm text-muted-foreground">{t('NoSourceAccess')}</p>;
-    const plugins = permissions.data?.read && preview.isSuccess && preview.isFetchedAfterMount ? preview.data : [];
+    if (!sources) return <DelayedLoader className="h-9" />;
+    const plugins = permissions.data?.read && preview.isSuccess ? preview.data : [];
     const page = permissions.sql?.read ? 'sql-console' : permissions.data?.read ? 'explorer' : permissions.work?.read ? 'chatbot' : undefined;
     return (
         <>
-            {!sources.length && !plugins.length && <p className="p-2 text-sm text-muted-foreground">{labels('No connections yet')}</p>}
-            {plugins.map(plugin => (
-                <Button
-                    key={plugin.id}
-                    variant="ghost"
-                    className="h-9 w-full justify-start px-2 aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground"
-                    disabled={busy}
-                    aria-current={active && currentSourceId === plugin.id ? 'page' : undefined}
-                    onClick={() => onChoose(team, undefined, undefined, undefined, plugin)}
-                >
-                    <span aria-hidden className="grid size-5 shrink-0 place-items-center">
-                        <DatabaseTypeIcon type={plugin.driverId} icon={plugin.icon} className="max-h-5 max-w-5" />
-                    </span>
-                    <span className="flex-1 truncate text-left">{plugin.name}</span>
-                    {active && currentSourceId === plugin.id && <Check className="size-4 shrink-0" />}
-                </Button>
-            ))}
-            {sources.map(source => {
-                const identities = source.identities.filter(identity => identity.enabled !== false && identity.status !== 'disabled');
-                const multiple = identities.length > 1;
-                const isCurrent = active && source.connection.id === currentSourceId;
-                return (
-                    <div key={source.connection.id}>
-                        <Button
-                            variant="ghost"
-                            className="h-9 w-full justify-start px-2 aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground has-[>svg]:px-2"
-                            disabled={busy || !page || (source.identities.length > 0 && !identities.length)}
-                            aria-current={isCurrent ? 'page' : undefined}
-                            aria-expanded={multiple ? expanded === source.connection.id : undefined}
-                            onClick={() =>
-                                multiple ? setExpanded(expanded === source.connection.id ? null : source.connection.id) : onChoose(team, source, identities[0]?.id, page)
-                            }
-                        >
-                            <span aria-hidden="true" className="grid size-5 shrink-0 place-items-center">
-                                <DatabaseTypeIcon type={source.connection.type} className="max-h-5 max-w-5" />
-                            </span>
-                            <span className="flex-1 truncate text-left">{source.connection.name || labels('Unnamed connection')}</span>
-                            {isCurrent && <Check aria-hidden className="size-4 shrink-0" />}
-                            {multiple && <ChevronRight className="size-4 shrink-0" />}
-                        </Button>
-                        {multiple &&
-                            expanded === source.connection.id &&
-                            identities.map(identity => (
-                                <Button
-                                    key={identity.id}
-                                    variant="ghost"
-                                    disabled={busy}
-                                    className="w-full justify-start pl-8"
-                                    onClick={() => onChoose(team, source, identity.id, page)}
-                                >
-                                    {identity.name}
-                                </Button>
-                            ))}
-                    </div>
-                );
-            })}
-            {!sources.length && !plugins.length && active && permissions.connection.create && (
-                <Button variant="ghost" onClick={onCreateConnection}>
-                    <Plus />
-                    {labels('Add Connection')}
-                </Button>
-            )}
+            <Button
+                variant="ghost"
+                disabled={busy}
+                className="h-auto w-full justify-start gap-2 p-2 text-muted-foreground has-[>svg]:px-2"
+                onClick={() => onChoose(team, undefined, undefined, 'connections')}
+            >
+                <WorkspaceIcon />
+                {t('AllSources')}
+            </Button>
+            <Separator className="-mx-1 my-1 w-auto!" />
+            <div>
+                {!sources.length && !plugins.length && <p className="p-2 text-sm text-muted-foreground">{labels('No connections yet')}</p>}
+                {sources.map(source => {
+                    const identities = source.identities.filter(identity => identity.enabled !== false && identity.status !== 'disabled');
+                    const multiple = identities.length > 1;
+                    const isCurrent = active && source.connection.id === currentSourceId;
+                    return (
+                        <div key={source.connection.id}>
+                            <Button
+                                variant="ghost"
+                                className="h-auto min-h-16 w-full justify-start gap-2 p-2 aria-[current=page]:bg-sidebar-accent has-[>svg]:px-2"
+                                disabled={busy || !page || (source.identities.length > 0 && !identities.length)}
+                                aria-label={source.connection.name || labels('Unnamed connection')}
+                                aria-current={isCurrent ? 'page' : undefined}
+                                aria-expanded={multiple ? expanded === source.connection.id : undefined}
+                                onClick={() =>
+                                    multiple ? setExpanded(expanded === source.connection.id ? null : source.connection.id) : onChoose(team, source, identities[0]?.id, page)
+                                }
+                            >
+                                <ConnectionRow connection={source.connection} active={isCurrent} />
+                                {multiple && <ChevronRight className="size-4 shrink-0" />}
+                            </Button>
+                            {multiple &&
+                                expanded === source.connection.id &&
+                                identities.map(identity => (
+                                    <Button
+                                        key={identity.id}
+                                        variant="ghost"
+                                        disabled={busy}
+                                        className="w-full justify-start pl-8"
+                                        onClick={() => onChoose(team, source, identity.id, page)}
+                                    >
+                                        {identity.name}
+                                    </Button>
+                                ))}
+                        </div>
+                    );
+                })}
+                {plugins.map(plugin => (
+                    <Button
+                        key={plugin.id}
+                        variant="ghost"
+                        className="h-auto min-h-16 w-full justify-start gap-2 p-2 aria-[current=page]:bg-sidebar-accent has-[>svg]:px-2"
+                        disabled={busy}
+                        aria-label={plugin.name}
+                        aria-current={active && currentSourceId === plugin.id ? 'page' : undefined}
+                        onClick={() => onChoose(team, undefined, undefined, undefined, plugin)}
+                    >
+                        <SourceRow
+                            type={plugin.driverId}
+                            icon={plugin.icon}
+                            name={plugin.name}
+                            detail={plugin.driverId}
+                            status={active && currentSourceId === plugin.id ? 'ok' : 'unknown'}
+                            active={active && currentSourceId === plugin.id}
+                        />
+                    </Button>
+                ))}
+                {!sources.length && !plugins.length && active && permissions.connection.create && (
+                    <Button variant="ghost" onClick={onCreateConnection}>
+                        <Plus />
+                        {labels('Add Connection')}
+                    </Button>
+                )}
+            </div>
         </>
     );
 }
 
-export function OrganizationDirectory({ user, current, currentSourceId, currentSource, open, busy, onOpenChange, onChoose, onCreateConnection }: DirectoryProps) {
+export function OrganizationDirectory({ user, current, currentDirectory, currentSourceId, currentSource, open, busy, onOpenChange, onChoose, onCreateConnection }: DirectoryProps) {
     const t = useTranslations('TeamNavigation');
     const sidebar = useTranslations('AppSidebar');
     const common = useTranslations('Common');
@@ -186,7 +211,7 @@ export function OrganizationDirectory({ user, current, currentSourceId, currentS
     const popover = useRef<HTMLDivElement>(null);
     const panel = useRef<HTMLElement>(null);
     const anonymous = isAnonymousUser(user);
-    const query = useQuery({ queryKey: ['organization-list', user?.id], queryFn: listOrganizations, enabled: open && Boolean(user) && !anonymous });
+    const query = useQuery({ queryKey: ['organization-list', user?.id], queryFn: listOrganizations, staleTime: 30_000, enabled: open && Boolean(user) && !anonymous });
     const teams = anonymous && current ? [{ id: current.id, name: current.name || current.id, slug: current.slug || current.id }] : (query.data ?? []);
     const matching = teams.filter(team => team.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
     const preview = showPreview ? matching.find(team => team.id === highlighted) : undefined;
@@ -239,9 +264,9 @@ export function OrganizationDirectory({ user, current, currentSourceId, currentS
                         }}
                         className="flex max-h-[var(--radix-popover-content-available-height)] w-auto max-w-[calc(100vw-1rem)] flex-col overflow-y-auto p-0 sm:flex-row"
                     >
-                        <div className="flex min-h-0 w-[22.75rem] max-w-full flex-col">
+                        <div className="flex min-h-0 w-[19rem] max-w-full flex-col">
                             <Command label={t('Search')} value={highlighted} onValueChange={setHighlighted} shouldFilter={false} loop className="h-auto flex-1 rounded-none">
-                                <div className="relative shrink-0">
+                                <div className="relative shrink-0 sm:**:data-[slot=command-input-wrapper]:h-12">
                                     <CommandInput
                                         ref={searchBox}
                                         placeholder={t('SearchPlaceholder')}
@@ -268,7 +293,7 @@ export function OrganizationDirectory({ user, current, currentSourceId, currentS
                                     )}
                                 </div>
                                 <div data-preview={Boolean(preview)} className="flex min-h-48 flex-1 flex-col max-sm:data-[preview=true]:min-h-0">
-                                    <CommandList label={sidebar('SwitchOrganization')} className="max-h-80 p-1.5">
+                                    <CommandList label={sidebar('SwitchOrganization')} className="max-h-80 p-1.5 sm:pt-1.25">
                                         {matching.map(team => (
                                             <div
                                                 key={team.id}
@@ -287,10 +312,12 @@ export function OrganizationDirectory({ user, current, currentSourceId, currentS
                                                     aria-current={team.id === current?.id || undefined}
                                                     disabled={busy}
                                                     onSelect={() => onChoose(team)}
-                                                    className="h-9 rounded-md pr-10"
+                                                    className="min-h-16 rounded-md pr-10 [&>svg:first-child]:size-6"
                                                 >
                                                     <TeamMark teamId={team.id} />
-                                                    <span className="truncate">{team.name}</span>
+                                                    <span className="min-w-0 truncate" title={team.name}>
+                                                        {team.name}
+                                                    </span>
                                                     <DirectoryPlanBadge id={directoryId + '-' + team.id} teamId={team.id} userId={user?.id} />
                                                     {team.id === current?.id && <Check className="ml-auto size-4 shrink-0" />}
                                                 </CommandItem>
@@ -298,7 +325,7 @@ export function OrganizationDirectory({ user, current, currentSourceId, currentS
                                                     variant="ghost"
                                                     size="icon"
                                                     tabIndex={-1}
-                                                    className="absolute inset-y-0 right-0 hover:bg-transparent dark:hover:bg-transparent"
+                                                    className="absolute inset-y-0 right-0 h-full hover:bg-transparent dark:hover:bg-transparent"
                                                     aria-label={t('ShowSources', { name: team.name })}
                                                     aria-expanded={preview?.id === team.id}
                                                     onClick={() => {
@@ -375,21 +402,19 @@ export function OrganizationDirectory({ user, current, currentSourceId, currentS
                                         buttons[(index + (event.key === 'ArrowDown' ? 1 : buttons.length - 1) + buttons.length) % buttons.length]?.focus();
                                     }
                                 }}
-                                className="w-full shrink-0 overflow-y-auto border-t sm:w-64 sm:border-t-0 sm:border-l"
+                                className="w-full shrink-0 overflow-y-auto border-t p-1 sm:w-70 sm:border-t-0 sm:border-l"
                             >
-                                <h3 className="flex h-9 items-center border-b px-3.5 text-xs text-muted-foreground">{sidebar('DataSources')}</h3>
-                                <div className="p-1.5">
-                                    <SourceList
-                                        key={preview.id}
-                                        team={preview}
-                                        userId={user.id}
-                                        active={preview.id === current?.id}
-                                        currentSourceId={currentSourceId}
-                                        busy={busy}
-                                        onChoose={onChoose}
-                                        onCreateConnection={onCreateConnection}
-                                    />
-                                </div>
+                                <SourceList
+                                    key={preview.id}
+                                    team={preview}
+                                    userId={user.id}
+                                    active={preview.id === current?.id}
+                                    currentDirectory={currentDirectory}
+                                    currentSourceId={currentSourceId}
+                                    busy={busy}
+                                    onChoose={onChoose}
+                                    onCreateConnection={onCreateConnection}
+                                />
                             </section>
                         )}
                     </PopoverContent>

@@ -387,12 +387,12 @@ async function exercise() {
             await expect(form.getByRole('searchbox')).toHaveValue(entry.driverName);
             await installed.click();
             await expect(form.getByTestId('change-database')).toContainText(entry.driverName, { timeout: 30000 });
-            await expect(form.locator('#app-directory-label')).toBeDisabled();
-            await expect(form.locator('#app-directory-hint')).toContainText('Ask a platform administrator');
+            await expect(form.locator('#app-directory-label')).toBeEnabled();
+            await expect(form.locator('#app-directory-hint')).toContainText('read-only database');
             await expect(form.getByTestId('save-connection')).toBeDisabled();
             await form.getByRole('button', { name: 'Cancel', exact: true }).click();
             await page.goto('/' + org.slug + '/apps');
-            console.log('Member catalog visibility, admin installation and unassigned database guidance passed');
+            console.log('Member catalog visibility, admin installation and mounted database discovery passed');
         }
         console.log('Signed server installation and sandboxed probe passed', id);
         return card;
@@ -407,23 +407,14 @@ async function exercise() {
     await expect(card.getByRole('img', { name: 'Installed', exact: true })).toHaveCount(0);
     await expect(card.getByText('Installed', { exact: true })).toHaveCount(0);
     await expect(card.getByRole('button', { name: 'New Connection' })).toHaveCount(0);
-    await page.getByRole('tab', { name: 'Data directories' }).click();
-    const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: 'A', exact: true }) });
-    await row.getByRole('button', { name: 'Assign' }).click();
-    const editor = page.getByRole('dialog', { name: 'Manage database' });
-    await editor.getByLabel('Database', { exact: true }).fill('Test products');
-    await editor.getByRole('combobox', { name: 'Organization' }).click();
-    await page.getByRole('option', { name: org.name, exact: true }).click();
-    await editor.getByRole('button', { name: 'Save assignment' }).click();
-    await expect(editor).toBeHidden();
-    await expect(page.getByRole('row').filter({ hasText: 'Test products' })).toContainText(org.name);
-    await page.getByRole('tab', { name: 'All apps' }).click();
-    await card.getByTestId('app-details-' + appId).click();
-    await page.getByTestId('app-detail').getByRole('button', { name: 'New Connection', exact: true }).click();
+    await expect(page.getByRole('tab', { name: /Data directories|Remote data sources/ })).toHaveCount(0);
+    await page.goto('/' + org.slug + '/connections');
+    await page.getByTestId('add-connection').click();
+    await page.getByTestId('database-app:' + appId).click();
     const form = page.getByTestId('connection-dialog');
     await expect(form.locator('#app-connection-directory')).toHaveCount(0);
     await form.locator('#app-directory-label').click();
-    await page.getByRole('option', { name: 'Test products', exact: true }).click();
+    await page.getByRole('option', { name: 'A', exact: true }).click();
     await form.getByPlaceholder('Give your data source a friendly name').fill('Product gallery');
     await form.getByRole('button', { name: 'Metadata', exact: true }).click();
     await form.getByRole('combobox').click();
@@ -438,7 +429,7 @@ async function exercise() {
     assert.ok(id.startsWith('app_'));
     assert.equal(sourceEnvironment, 'staging');
     assert.equal(tags, 'blue');
-    console.log('Managed directory editor, database selector and shared connection form passed');
+    console.log('Direct database selection and shared connection form passed');
     if (retrieval) {
         await page.goto('/' + org.slug + '/' + id + '/apps/datasets');
         const frame = page.frameLocator('iframe[title="LanceDB Studio"]');
@@ -539,7 +530,7 @@ async function exercise() {
     assert.equal(recovered.installed.find(a => a.manifest.id === appId && a.enabled)?.manifest.version, entry.version);
     if (extension) assert.equal(recovered.installed.find(a => a.manifest.id === extension.id && a.enabled)?.manifest.version, extension.version);
     assert.equal(recovered.connections.find(c => c.id === id)?.available, true);
-    assert.equal((await request('/directories', 'list', { appId })).find(d => d.handle === handle)?.label, 'Test products');
+    assert.equal((await request('/directories', 'list', { appId })).find(d => d.handle === handle)?.label, 'A');
     console.log('Restored the app, database grant and shared connection with the catalog offline');
 
     const reader = await member.context.newPage();

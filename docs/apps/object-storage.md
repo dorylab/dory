@@ -33,9 +33,9 @@ Each credentials file contains JSON string fields `accessKeyId` and `secretAcces
 
 Use a prefix containing Lance tables, with no leading or trailing slash. Use an empty prefix for the bucket root. Omit the endpoint for AWS. A custom endpoint must be an HTTPS origin without path, query or trailing slash. HTTP is allowed only for loopback tests. At most 128 profiles can be loaded. Invalid profile configuration hides all managed object stores. A missing or invalid credentials file prevents connecting to that profile.
 
-1. On self-hosted Web, use the administrator's directory assignment screen to grant the profile to the organization and LanceDB Studio. On Desktop, expose profiles only on machines where users with connection creation or edit access may use them.
+1. On self-hosted Web, select the available profile in the LanceDB Studio connection form. Saving binds the profile to the current organization. On Desktop, expose profiles only on machines where users with connection creation or edit access may use them.
 2. Create a LanceDB connection, select the profile and verify the displayed location before testing it. The browser receives location metadata and a handle. A user cannot pass replacement credentials or a destination URL through the form.
-3. Replace credentials at the same path and reconnect to rotate keys. A changed app ID, bucket, prefix, endpoint, region, addressing style or credentials path changes the handle. Reassign the resource and recreate or edit the connection. Revoke the old grant when retiring it.
+3. Replace credentials at the same path and reconnect to rotate keys. A changed app ID, bucket, prefix, endpoint, region, addressing style or credentials path changes the handle. Select the updated profile when creating or editing the connection.
 
 ## Read-only features
 

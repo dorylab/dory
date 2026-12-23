@@ -4,7 +4,7 @@ import path from 'node:path';
 import { storageProfiles } from '@dory/app-host/storage';
 import type { StorageChoice } from '@getdory/app-protocol';
 
-type Candidate = { handle: string; label: string; directory: string; profile?: StorageChoice };
+type Candidate = { handle: string; label: string; directory: string; profile?: StorageChoice; teamScoped?: boolean };
 
 function overlaps(a: string, b: string) {
     return a === b || a.startsWith(b + path.sep) || b.startsWith(a + path.sep);
@@ -15,9 +15,11 @@ function overlaps(a: string, b: string) {
 export async function discoverDirectories(
     base = process.env.DORY_APP_DATA_ROOT,
     storage = process.env.DORY_APPS_STORAGE_DIR?.trim() || 'localdata/apps',
+    teamScoped = false,
 ): Promise<Map<string, Candidate>> {
     const found = new Map<string, Candidate>();
-    for (const profile of storageProfiles()) found.set(profile.handle, { handle: profile.handle, label: profile.label, directory: 'store:' + profile.handle, profile });
+    if (!teamScoped)
+        for (const profile of storageProfiles()) found.set(profile.handle, { handle: profile.handle, label: profile.label, directory: 'store:' + profile.handle, profile });
     if (!base || !path.isAbsolute(base)) return found;
     const root = path.resolve(base);
     const managed = path.resolve(/* turbopackIgnore: true */ storage);
@@ -42,13 +44,24 @@ export async function discoverDirectories(
                 .update(JSON.stringify([directory, identity]))
                 .digest('hex');
             physical.set(identity, handle);
-            found.set(handle, { directory, handle, label: child.name.slice(0, 120) });
+            found.set(handle, { directory, handle, label: child.name.slice(0, 120), teamScoped });
         }
     } catch {
         // A missing mount must not break installation management.
         return new Map([...found].filter(([, v]) => v.profile));
     }
     return found;
+}
+
+// The hidden subtree is excluded from global discovery. Only the authenticated
+// organization can see its own mounts, even before the first connection exists.
+export async function teamDirectories(organizationId: string) {
+    const mounted = await discoverDirectories();
+    const root = process.env.DORY_APP_DATA_ROOT;
+    if (!root || !path.isAbsolute(root) || path.resolve(root) === path.parse(root).root || !/^[a-zA-Z0-9_-]+$/.test(organizationId)) return mounted;
+    const scoped = await discoverDirectories(path.join(root, '.teams', organizationId), undefined, true);
+    for (const [handle, candidate] of scoped) mounted.set(handle, candidate);
+    return mounted;
 }
 
 // Check nested entries before giving a native driver the root. Do not follow

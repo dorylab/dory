@@ -117,7 +117,7 @@ export async function manageBackendPost(req: NextRequest) {
                     const connection = await db.apps.get(organizationId, connectionId);
                     requireAccess(connection?.appId === appId && connection.driverId === manifest.driver.id);
                     if (connection.remote) {
-                        requireAccess(manifest.driver.fields[0].kind === 'remote');
+                        requireAccess('kind' in connection.remote ? manifest.apiVersion === 2 : manifest.driver.fields[0].kind === 'remote');
                     } else {
                         requireAccess(connection.handle);
                         const directory = await db.apps.directory(organizationId, connection.handle);

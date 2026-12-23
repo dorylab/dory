@@ -386,6 +386,30 @@ test('server connections follow source permissions, isolate view state and revok
         assert.equal(session, null);
         assert.deepEqual(await db.list('a'), []);
         assert.equal(manifest.type, 'datasource');
+        // A team-specific mount is available directly in New Data Source. Testing does not claim it.
+        const scopedPath = join(root, '.teams', 'a', 'team-data');
+        await mkdir(scopedPath, { recursive: true });
+        const scopedOwner = { ...owner, host: { ...host, test: async ({ directory }: Parameters<AppHost['test']>[0]) => assert.equal(directory, scopedPath) } };
+        const otherTeam = { ...owner, scope: { ...owner.scope, organizationId: 'b' } };
+        const options = { action: 'list' as const, appId };
+        const mounts = (await handleAppRequest(owner, options)) as { handle: string; label: string }[];
+        const selected = mounts.find(item => item.label === 'team-data')!;
+        assert.ok(selected);
+        assert.ok(!JSON.stringify(mounts).includes(root));
+        assert.deepEqual(await handleAppRequest(otherTeam, options), []);
+        const check = { action: 'testConnection' as const, handle: selected.handle, appId };
+        await handleAppRequest(scopedOwner, check);
+        assert.equal(await db.directory('a', selected.handle), undefined);
+        await assert.rejects(handleAppRequest(otherTeam, check), /FORBIDDEN/);
+        await assert.rejects(handleAppRequest(member, check), /FORBIDDEN/);
+        const localSave = { action: 'saveConnection' as const, input: { appId, name: 'Team database', handle: selected.handle } };
+        const localConnection = (await handleAppRequest(scopedOwner, localSave)) as PluginConnection;
+        assert.equal(localConnection.directory?.handle, selected.handle);
+        assert.equal((await db.directory('a', selected.handle))?.organizationId, 'a');
+        await assert.rejects(handleAppRequest(otherTeam, localSave), /FORBIDDEN/);
+        await handleAppRequest(owner, { action: 'open', id: localConnection.id });
+        await handleAppRequest(owner, { action: 'removeConnection', id: localConnection.id });
+
         const managedManifest = manifestSchema.parse({
             ...manifest,
             apiVersion: 2,
@@ -426,20 +450,55 @@ test('server connections follow source permissions, isolate view state and revok
                 assert.deepEqual(request.network, network);
             };
             const open = host.open;
-            host.open = async request => {
+            const checkNetwork: AppHost['open'] = async request => {
                 assert.deepEqual(request.network, network);
                 return open(request);
             };
+            host.open = checkNetwork;
+            const directTest = requests.connections.parse({ action: 'testConnection', appId, fields: remote, network });
+            await assert.rejects(handleAppRequest(member, directTest), /FORBIDDEN/);
+            await handleAppRequest(owner, directTest);
+            const directSave = requests.connections.parse({ action: 'saveConnection', input: { appId, name: 'Direct', fields: remote, network } });
+            await assert.rejects(handleAppRequest(member, directSave), /FORBIDDEN/);
+            const direct = (await handleAppRequest(owner, directSave)) as PluginConnection;
+            const persisted = await db.get('a', direct.id);
+            assert.equal(persisted.handle, null);
+            assert.ok(persisted.remoteSecret);
+            assert.ok(!JSON.stringify([direct, persisted, await list(owner)]).includes(secret));
+            assert.ok(!JSON.stringify(persisted).includes(network.tls.caCertificateContent));
+            assert.equal(await db.get('b', direct.id), undefined);
+            const rename = requests.connections.parse({
+                action: 'saveConnection',
+                input: { appId, name: 'Direct 2', id: direct.id, metadataOnly: true, configVersion: direct.configVersion },
+            });
+            await handleAppRequest(owner, rename);
+            await assert.rejects(handleAppRequest(owner, rename), /CONFLICT/);
+            assert.equal((await db.get('a', direct.id)).remoteSecret, persisted.remoteSecret);
+            await handleAppRequest(owner, { action: 'open', id: direct.id });
+            await handleAppRequest(owner, { action: 'removeConnection', id: direct.id });
+            assert.equal(await db.get('a', direct.id), undefined);
             const updated = { ...create, handle: ref, version: 1, network };
             assert.ok(requests.directories.safeParse(updated).success);
+            host.open = open;
+            await handleAppRequest(owner, { action: 'open', id: saved.id });
+            host.open = checkNetwork;
             await handleAppRequest(localDeveloper, updated);
             assert.equal(session, null);
             const openedRemote = await handleAppRequest(owner, { action: 'open', id: saved.id });
             assert.ok(!JSON.stringify(openedRemote).includes(network.tls.caCertificateContent));
+            const legacyCopy = (await handleAppRequest(owner, { action: 'saveConnection', input: { ...input, handle: ref } })) as PluginConnection;
+            const converted = (await handleAppRequest(owner, {
+                action: 'saveConnection',
+                input: { appId, id: legacyCopy.id, name: 'Converted', fields: remote, network },
+            })) as PluginConnection;
+            assert.equal((await db.get('a', converted.id)).handle, null);
+            assert.equal((await db.get('a', saved.id)).handle, ref);
             host.open = open;
             await handleAppRequest(localDeveloper, { ...create, handle: ref, organizationId: null, version: 2, remote: undefined });
             assert.equal(session, null);
             await assert.rejects(handleAppRequest(owner, { action: 'open', id: saved.id }), /INVALID_DIRECTORY/);
+            await handleAppRequest(owner, { action: 'open', id: converted.id });
+            await handleAppRequest(owner, { action: 'removeConnection', id: converted.id });
         } finally {
             restore('DS_SECRET_KEY', prev);
         }

@@ -10,16 +10,15 @@ export async function exercise({ page, owner, member, request, apps, auth, origi
     const password = process.env.DORY_TEST_DATABEND_PASSWORD;
     const username = process.env.DORY_TEST_DATABEND_USER;
     assert.ok(endpoint && username && password !== undefined, 'Set DORY_TEST_DATABEND_ENDPOINT, DORY_TEST_DATABEND_USER and DORY_TEST_DATABEND_PASSWORD');
-    // API v2 credentials are assigned by the platform admin, never sent to the team form.
-    const label = 'Databend test instance';
-    await request('/directories', 'assignRemote', { appId, label, organizationId: org.id, version: 0, remote: { endpoint, username, password, database: 'default' } });
     await page.goto('/' + org.slug + '/connections');
     await page.getByTestId('add-connection').click();
     const form = page.getByTestId('connection-dialog');
     await form.getByRole('button', { name: 'Databend', exact: true }).click();
     await form.getByPlaceholder('Give your data source a friendly name').fill('Databend acceptance');
-    await form.locator('#app-directory-label').click();
-    await page.getByRole('option', { name: label, exact: true }).click();
+    await form.getByLabel('Endpoint URL').fill(endpoint);
+    await form.getByLabel('Username').fill(username);
+    await form.getByLabel('Password').fill(password);
+    await form.getByLabel('Database').fill('default');
     await form.getByTestId('test-connection').click();
     await expect(form.getByRole('status')).toContainText('Data source test succeeded', { timeout: 60000 });
     await form.getByTestId('save-connection').click();

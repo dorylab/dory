@@ -92,9 +92,7 @@ type ConnectConnectionResult = {
     lastCheckError?: string | null;
 };
 
-export async function connectConnection(params: ConnectionListItem): Promise<ResponseObject<ConnectConnectionResult>> {
-    const connectionId = params.connection.id;
-    const identityId = (params as ConnectionListItem & { identityId?: string | null }).identityId ?? params.identities.find(identity => identity.isDefault)?.id ?? null;
+export async function connectConnection(connectionId: string, identityId?: string): Promise<ResponseObject<ConnectConnectionResult>> {
     return actionResponse(await executeActionClient<ConnectConnectionResult>('connection.connect', { connectionId, identityId }));
 }
 

@@ -14,12 +14,11 @@ import { useAppError, useApps } from '@/lib/apps/client';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
 import { useAppCatalog } from './use-app-catalog';
-import { DataDirectories } from './directories';
 import { AppCard } from './app-card';
 import { LocalInstall } from './local-install';
 
 export function AppCenter() {
-    const [filter, setFilter] = useQueryState('tab', parseAsStringLiteral(['all', 'installed', 'remote', 'directories', 'development'] as const).withDefault('all'));
+    const [filter, setFilter] = useQueryState('tab', parseAsStringLiteral(['all', 'installed', 'development'] as const).withDefault('all'));
     const [selected, setSelected] = useQueryState('app', parseAsString);
     const select = (id: string | null) => void setSelected(id, { history: id ? 'push' : 'replace' });
     const t = useTranslations('AppCenter');
@@ -28,9 +27,7 @@ export function AppCenter() {
     const devLabels = useTranslations('AppDevelopment');
     const devTab = useAppsEnabled();
     const development = devTab && filter === 'development' && !selected;
-    const adminTab = Boolean(apps.data?.capabilities?.canManageDirectories);
-    const directories = (filter === 'directories' || filter === 'remote') && adminTab && !selected;
-    const { access, bridge, scope, listings: items, actions, refreshing, failure, retry } = useAppCatalog(apps, !directories && !development, !selected && filter === 'installed');
+    const { access, bridge, scope, listings: items, actions, refreshing, failure, retry } = useAppCatalog(apps, !development, !selected && filter === 'installed');
     const listScroll = useRef(0);
     const viewport = useRef<HTMLDivElement>(null);
     const lastCard = useRef<string | null>(null);
@@ -75,20 +72,16 @@ export function AppCenter() {
                         </header>
                         <div className="flex flex-wrap items-center justify-between gap-3">
                             <Tabs
-                                value={((filter === 'directories' || filter === 'remote') && !adminTab) || (filter === 'development' && !devTab) ? 'all' : filter}
-                                onValueChange={value =>
-                                    setFilter(value === 'development' || value === 'remote' || value === 'directories' || value === 'installed' ? value : 'all')
-                                }
+                                value={filter === 'development' && !devTab ? 'all' : filter}
+                                onValueChange={value => setFilter(value === 'development' || value === 'installed' ? value : 'all')}
                             >
                                 <TabsList>
                                     <TabsTrigger value="all">{t('all')}</TabsTrigger>
                                     <TabsTrigger value="installed">{t('installed')}</TabsTrigger>
                                     {devTab && <TabsTrigger value="development">{devLabels('development')}</TabsTrigger>}
-                                    {adminTab && <TabsTrigger value="remote">{t('remoteSources')}</TabsTrigger>}
-                                    {adminTab && <TabsTrigger value="directories">{t('directories')}</TabsTrigger>}
                                 </TabsList>
                             </Tabs>
-                            {!development && !directories && (
+                            {!development && (
                                 <div className="flex flex-wrap items-center gap-2">
                                     {snapshot?.capabilities?.canManageApps && <LocalInstall key={JSON.stringify(scope)} apps={snapshot} />}
                                     <Button type="button" variant="ghost" size="sm" disabled={refreshing} onClick={retry}>
@@ -115,8 +108,6 @@ export function AppCenter() {
                         <DeveloperGuide />
                         <DevelopmentProjects />
                     </>
-                ) : directories && snapshot && access.data ? (
-                    <DataDirectories key={filter} remote={filter === 'remote'} installed={snapshot.installed} userId={access.data.userId} />
                 ) : selected && detail ? (
                     renderApp(detail)
                 ) : !selected && items.length > 0 ? (

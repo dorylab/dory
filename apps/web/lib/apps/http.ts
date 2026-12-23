@@ -1,14 +1,4 @@
-import type {
-    RemoteValues,
-    RemoteNetwork,
-    AppsClient,
-    AppEvent,
-    DirectoryAssignment,
-    DirectoryOverview,
-    DirectorySelection,
-    LocalCandidate,
-    LocalImportKind,
-} from '@getdory/app-protocol';
+import type { AppsClient, AppEvent, DirectorySelection, LocalCandidate, LocalImportKind } from '@getdory/app-protocol';
 import { importFiles, uploadBatches } from './import-upload';
 
 export type AppPreview = { id: string; name: string; driverId: string; viewId: string; icon?: string };
@@ -18,10 +8,6 @@ export interface ServerAppsClient extends AppsClient {
     uploadImport(kind: LocalImportKind, files: File[], signal: AbortSignal, onProgress: (percent: number) => void): Promise<LocalCandidate>;
     preview(organizationId: string): Promise<AppPreview[]>;
     directories(appId: string): Promise<DirectorySelection[]>;
-    overview(): Promise<DirectoryOverview>;
-    testRemote(appId: string, remote: RemoteValues, network?: RemoteNetwork): Promise<void>;
-    assignRemote(input: Omit<DirectoryAssignment, 'handle'> & { handle?: string; remote?: RemoteValues; network?: RemoteNetwork }): Promise<void>;
-    assign(input: DirectoryAssignment): Promise<void>;
     probe(token: string, success: boolean): Promise<void>;
 }
 
@@ -143,15 +129,18 @@ export function serverAppsClient(organizationId: string, userId: string, platfor
         probe: (token, success) => post('/manage', 'probe', { token, success }),
         preview: organizationId => post('/connections', 'preview', { organizationId }),
         directories: appId => post('/directories', 'list', { appId }),
-        overview: () => post('/directories', 'admin'),
-        testRemote: (appId, remote, network) => post('/directories', 'testRemote', { appId, remote, network }),
-        assignRemote: input => post('/directories', 'assignRemote', input),
-        assign: input => post('/directories', 'assign', input),
         chooseDirectory: async () => {
             throw new Error('DIRECTORY_DENIED');
         },
-        testConnection: (appId, handle, id) => post('/connections', 'testConnection', { appId, handle, id }),
-        saveConnection: input => post('/connections', 'saveConnection', { input }),
+        testConnection: (appId, handle, remoteOrId, network) =>
+            post('/connections', 'testConnection', typeof remoteOrId === 'object' ? { appId, fields: remoteOrId, network } : { appId, handle, id: remoteOrId }),
+        saveConnection: input => {
+            if ('handle' in input && input.handle === '' && input.remote) {
+                const { handle: _handle, remote, ...metadata } = input;
+                return post('/connections', 'saveConnection', { input: { ...metadata, fields: remote } });
+            }
+            return post('/connections', 'saveConnection', { input });
+        },
         removeConnection: id => post('/connections', 'removeConnection', { id }),
         openExtension: (connectionId, appId, viewId) => post('/extensions', 'open', { connectionId, appId, viewId }),
         connectionCall: (sessionId, requestId, call) => post('/extensions', 'call', { sessionId, requestId, call }),

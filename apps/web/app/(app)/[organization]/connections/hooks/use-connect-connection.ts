@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
 import posthog from 'posthog-js';
 
+import { useCurrentOrganizationAccess } from '../../components/organization-context';
 import { connectConnection } from '../api';
 import { connectionLoadingAtom, connectionsAtom, searchResultAtom } from '../states';
 import { currentConnectionAtom } from '@/shared/stores/app.store';
@@ -19,7 +20,7 @@ type ConnectParams = {
     payload: ConnectionListItem;
     navigateToConsole?: boolean;
     identityId?: string | null;
-    setCurrentImmediately?: boolean;
+    isCurrentRoute?: () => boolean;
 };
 
 function makeLoadingKey(connectionId: string, identityId?: string | null) {
@@ -63,7 +64,32 @@ function updateConnectionListItem(list: ConnectionListItem[] | undefined, update
     return (list ?? []).map(item => (item.connection.id === updated.connection.id ? { ...item, ...updated } : item));
 }
 
+export function useConnectionCheck() {
+    const client = useQueryClient();
+    const { data: access } = useCurrentOrganizationAccess();
+    const t = useTranslations('Connections');
+
+    return async (payload: ConnectionListItem, identityId?: string | null, onCheck?: () => void) => {
+        const { id, configVersion, updatedAt } = payload.connection;
+        if (!id) throw new Error(t('Missing connection id'));
+        if (!access) throw new Error(t('Connection failed'));
+        const identity = payload.identities.find(item => (identityId ? item.id === identityId : item.isDefault));
+        const selectedId = identityId ?? identity?.id;
+        return client.fetchQuery({
+            queryKey: ['connection-check', access.organizationId, access.userId, id, selectedId, configVersion, updatedAt, identity?.updatedAt],
+            queryFn: () => {
+                onCheck?.();
+                return connectConnection(id, selectedId);
+            },
+            meta: { silentError: true },
+            staleTime: 5 * 60_000,
+            retry: false,
+        });
+    };
+}
+
 export function useConnectConnection() {
+    const check = useConnectionCheck();
     const router = useRouter();
     const queryClient = useQueryClient();
     const pathname = usePathname();
@@ -77,23 +103,15 @@ export function useConnectConnection() {
     const setSearchResult = useSetAtom(searchResultAtom);
 
     return useMutation<ResponseObject<ConnectResponseData>, Error, ConnectParams>({
-        mutationFn: async ({ payload, identityId }) => {
-            if (!payload?.connection?.id) throw new Error(t('Missing connection id'));
-
-            const requestPayload = identityId ? { ...payload, identityId } : payload;
-            return connectConnection(requestPayload as ConnectionListItem & { identityId?: string | null });
-        },
-        onMutate: ({ payload, identityId, setCurrentImmediately }) => {
-            if (!payload?.connection?.id) return;
-            if (setCurrentImmediately ?? true) {
-                setCurrentConnection(payload);
-            }
+        mutationFn: ({ payload, identityId }) => check(payload, identityId),
+        onMutate: ({ payload, identityId }) => {
             setConnectLoadings((prev: Record<string, boolean> = {}) => ({
                 ...prev,
                 [makeLoadingKey(payload.connection.id, identityId)]: true,
             }));
         },
-        onSuccess: (res, { payload, navigateToConsole, setCurrentImmediately }) => {
+        onSuccess: (res, { payload, navigateToConsole, isCurrentRoute }) => {
+            if (isCurrentRoute && !isCurrentRoute()) return;
             const connectedPayload = withConnectedStatus(payload, res.data);
             setCurrentConnection(connectedPayload);
             queryClient.setQueryData<ConnectionListItem[]>(CONNECTIONS_QUERY_KEY, list => updateConnectionListItem(list, connectedPayload));
@@ -107,7 +125,8 @@ export function useConnectConnection() {
                 router.push(`/${organizationId}/${payload.connection.id}/sql-console`);
             }
         },
-        onError: error => {
+        onError: (error, { isCurrentRoute }) => {
+            if (isCurrentRoute && !isCurrentRoute()) return;
             posthog.capture('connection_open_failed', {
                 error: (error as Error)?.message,
             });

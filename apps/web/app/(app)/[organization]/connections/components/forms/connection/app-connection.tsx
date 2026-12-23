@@ -39,8 +39,8 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
     const driver = installed?.manifest.type === 'datasource' ? installed.manifest.driver : undefined;
     const fields = remoteFieldsOf(installed?.manifest);
     const [values, setValues] = useState<RemoteValues>({});
-    const localRemote = !!fields && !server;
-    const hasNetwork = localRemote && !!driver?.httpEndpoint;
+    const driverFields = Boolean(fields);
+    const hasNetwork = driverFields && !!driver?.httpEndpoint;
     const network = () => (hasNetwork ? getNetwork?.() : undefined);
     const isRemote = driver?.fields[0].kind === 'remote';
     const allowed =
@@ -49,14 +49,14 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
         apps.data?.capabilities?.canBindDirectory !== false;
     const directories = useQuery({
         queryKey: ['app-directories', access?.organizationId, access?.userId, 'options', appId],
-        enabled: Boolean(!isRemote && allowed && server && access && appId && installed?.enabled),
+        enabled: Boolean(!driverFields && !isRemote && allowed && server && access && appId && installed?.enabled),
         queryFn: () => server!.directories(appId!),
         retry: false,
     });
     const openConnection = useOpenAppConnection();
     const test = useMutation({
         mutationFn: ({ appId, config }: { appId: string; config: string | RemoteDraft }) =>
-            bridge!.testConnection(appId, config, localRemote ? values : isRemote ? connection?.id : undefined, network()),
+            bridge!.testConnection(appId, config, driverFields ? values : isRemote ? connection?.id : undefined, network()),
         gcTime: 0,
         networkMode: 'always',
     });
@@ -64,7 +64,12 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
         mutationFn: (input: SaveConnection) => bridge!.saveConnection(hasNetwork && 'handle' in input && input.handle !== undefined ? { ...input, network: network() } : input),
         gcTime: 0,
         networkMode: 'always',
-        onSuccess: () => client.invalidateQueries({ queryKey: appsKey }),
+        onSuccess: () =>
+            Promise.all([
+                client.invalidateQueries({ queryKey: appsKey }),
+                client.invalidateQueries({ queryKey: ['app-directories'] }),
+                client.invalidateQueries({ queryKey: ['apps-preview'] }),
+            ]),
     });
     const choose = useMutation({
         mutationFn: () => bridge!.chooseDirectory(),
@@ -90,9 +95,10 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
     const remoteReady =
         parsed.success && (parsed.data.password !== undefined || (parsed.data.endpoint === connection?.remote?.endpoint && parsed.data.username === connection.remote.username));
     const ready = Boolean(
-        available && !busy && (isRemote ? remoteReady : localRemote || (selection && (!server || directories.data?.some(item => item.handle === selection.handle)))),
+        available && !busy && (isRemote ? remoteReady : driverFields || (selection && (!server || directories.data?.some(item => item.handle === selection.handle)))),
     );
-    const keepBinding = connection && !server && !isRemote && !selection && !(hasNetwork && networkDirty) && !Object.keys(values).length ? connection : undefined;
+    const keepBinding =
+        connection && !isRemote && (driverFields || (!server && !selection)) && !(hasNetwork && networkDirty) && !Object.keys(values).length ? connection : undefined;
     const canSave = Boolean(available && !busy && (keepBinding || ready));
     const validName = name.trim().length > 0 && name.trim().length <= 120;
 
@@ -172,7 +178,7 @@ export function useAppConnectionForm(form: UseFormReturn<FieldValues>, request?:
                 ? { ...metadata, metadataOnly: true, id: keepBinding.id, configVersion: keepBinding.configVersion }
                 : isRemote
                   ? { ...metadata, remote: parsed.data! }
-                  : localRemote
+                  : driverFields
                     ? { ...metadata, handle: '', remote: values }
                     : { ...metadata, handle: selection!.handle };
             save.mutate(input, {
@@ -219,9 +225,9 @@ export function AppConnectionFields({ app }: { app: AppConnectionForm }) {
                         />
                     </div>
                 ))}
-            {app.fields && !app.managed ? (
+            {app.fields ? (
                 <>
-                    {app.editing && app.hasNetwork && <p className="text-sm text-muted-foreground">{tc('ConnectionContent.Remote edit hint')}</p>}
+                    {app.editing && <p className="text-sm text-muted-foreground">{tc('ConnectionContent.Remote edit hint')}</p>}
                     <RemoteFields fields={app.fields} values={app.values} change={app.change} disabled={app.busy} />
                 </>
             ) : (
@@ -263,7 +269,7 @@ export function AppConnectionFields({ app }: { app: AppConnectionForm }) {
                                 onValueChange={handle => app.pick(app.directories.find(item => item.handle === handle))}
                             >
                                 <SelectTrigger id="app-directory-label" className="w-full" aria-describedby="app-directory-hint">
-                                    <SelectValue placeholder={t(app.loadingDirectories ? 'working' : app.directories.length ? 'selectDatabase' : 'noAssignment')} />
+                                    <SelectValue placeholder={t(app.loadingDirectories ? 'working' : app.directories.length ? 'selectDatabase' : 'noMountedDatabase')} />
                                 </SelectTrigger>
                                 <SelectContent>
                                     {app.directories.map(item => (
@@ -291,15 +297,7 @@ export function AppConnectionFields({ app }: { app: AppConnectionForm }) {
                             </div>
                         )}
                         <p id="app-directory-hint" className="text-xs text-muted-foreground">
-                            {t(
-                                app.managed && !app.loadingDirectories && !app.error && !app.directories.length
-                                    ? 'requestAssignment'
-                                    : app.fields
-                                      ? 'remoteSelect'
-                                      : app.managed
-                                        ? 'managedHint'
-                                        : 'existingOnly',
-                            )}
+                            {t(app.managed && !app.loadingDirectories && !app.error && !app.directories.length ? 'mountHint' : app.managed ? 'managedHint' : 'existingOnly')}
                         </p>
                     </div>
                 )

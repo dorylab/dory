@@ -40,7 +40,8 @@ export const appConnections = pgTable(
         environment: text('environment'),
         tags: text('tags'),
         handle: text('handle').references(() => appDirectories.handle),
-        remote: jsonb('remote').$type<RemoteLocation>(),
+        // API v2 fields (including network settings) live exclusively in remoteSecret.
+        remote: jsonb('remote').$type<RemoteLocation | { kind: 'fields' }>(),
         remoteSecret: text('remote_secret'),
         grantId: text('grant_id').notNull(),
         configVersion: integer('config_version').notNull(),

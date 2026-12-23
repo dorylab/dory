@@ -2,11 +2,11 @@
 
 import type { ConnectionListItem } from '@dory/shared/types/connections';
 import { isPluginConnection, type PluginConnection } from '@getdory/app-protocol';
-import { Database, Check, ChevronsUpDown, Grip, Plus } from 'lucide-react';
+import { Database, ChevronsUpDown, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { DelayedLoader } from '@/components/ui/delayed-loader';
-import { getConnectionLocationLabel } from '@/lib/connection/display';
+import { ConnectionRow, SourceRow, SourceStatus, WorkspaceIcon } from './source-row';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -39,20 +39,6 @@ type Props = {
     onChoose: (source: ConnectionListItem, identityId?: string) => void;
     onCreate: () => void;
 };
-
-function WorkspaceIcon() {
-    return (
-        <span className="grid size-6 shrink-0 place-items-center rounded-md border bg-background text-muted-foreground">
-            <Grip className="size-4" />
-        </span>
-    );
-}
-
-function SourceStatus({ status }: { status: ConnectionListItem['connection']['lastCheckStatus'] }) {
-    const t = useTranslations('Connections');
-    const color = status === 'ok' ? 'bg-emerald-500' : status === 'error' ? 'bg-red-500' : 'bg-muted-foreground/60';
-    return <span className={`size-2 shrink-0 rounded-full ${color}`} role="img" aria-label={t(status === 'ok' ? 'Connected' : status === 'error' ? 'Disconnected' : 'Unknown')} />;
-}
 
 export function DesktopSourceDirectory({
     sources,
@@ -120,17 +106,13 @@ export function DesktopSourceDirectory({
                                 aria-current={plugin === source ? 'page' : undefined}
                                 className="min-h-16 gap-2 p-2 aria-[current=page]:bg-sidebar-accent"
                             >
-                                <span className="grid size-6 shrink-0 place-items-center">
-                                    <DatabaseTypeIcon {...pluginDriver(source)} className="max-h-5 max-w-5" />
-                                </span>
-                                <span className="grid min-w-0 flex-1 gap-0.5">
-                                    <span className="flex min-w-0 items-center gap-2">
-                                        <SourceStatus status={plugin === source ? pluginStatus : 'unknown'} />
-                                        <span className="truncate font-medium">{source.name}</span>
-                                    </span>
-                                    <span className="truncate text-xs text-muted-foreground">{source.appName}</span>
-                                </span>
-                                {plugin === source && <Check className="size-4" />}
+                                <SourceRow
+                                    {...pluginDriver(source)}
+                                    name={source.name}
+                                    detail={source.appName}
+                                    status={plugin === source ? pluginStatus : 'unknown'}
+                                    active={plugin === source}
+                                />
                             </DropdownMenuItem>
                         ))}
                         {loading ? (
@@ -144,25 +126,8 @@ export function DesktopSourceDirectory({
                                 const { connection } = source;
                                 const identities = source.identities.filter(identity => identity.enabled !== false && identity.status !== 'disabled');
                                 const active = connection.id === sourceId;
-                                const location = getConnectionLocationLabel(connection) || t('Unknown host');
                                 const rowClass = 'min-h-16 gap-2 p-2 aria-[current=page]:bg-sidebar-accent';
-                                const content = (
-                                    <>
-                                        <span className="grid size-6 shrink-0 place-items-center">
-                                            <DatabaseTypeIcon type={connection.type} className="max-h-5 max-w-5" />
-                                        </span>
-                                        <span className="grid min-w-0 flex-1 gap-0.5">
-                                            <span className="flex min-w-0 items-center gap-2">
-                                                <SourceStatus status={connection.lastCheckStatus} />
-                                                <span className="truncate font-medium">{connection.name || t('Unnamed connection')}</span>
-                                            </span>
-                                            <span title={location} className="truncate text-xs text-muted-foreground">
-                                                {location}
-                                            </span>
-                                        </span>
-                                        {active && <Check className="size-4" />}
-                                    </>
-                                );
+                                const content = <ConnectionRow connection={connection} active={active} />;
                                 if (identities.length > 1)
                                     return (
                                         <DropdownMenuSub key={connection.id}>
