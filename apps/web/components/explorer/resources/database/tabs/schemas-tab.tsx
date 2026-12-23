@@ -2,7 +2,8 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { type LegacyColumnDef as ColumnDef, getCoreRowModel, useLegacyTable } from '@tanstack/react-table/legacy';
+import { type ColumnDef, useTable } from '@tanstack/react-table';
+import { stickyTableFeatures } from '@/components/@dory/ui/sticky-data-table/features';
 import { Search } from 'lucide-react';
 import { StickyDataTable } from '@/components/@dory/ui/sticky-data-table';
 import { executeActionClient } from '@/lib/actions/client';
@@ -53,7 +54,7 @@ export function SchemasTab(props: SchemasTabProps) {
         return rows.filter(row => row.label.toLowerCase().includes(keyword) || row.value.toLowerCase().includes(keyword));
     }, [rows, searchValue]);
 
-    const columns = React.useMemo<ColumnDef<DatabaseMeta>[]>(
+    const columns = React.useMemo<ColumnDef<typeof stickyTableFeatures, DatabaseMeta>[]>(
         () => [
             {
                 accessorKey: 'label',
@@ -72,7 +73,7 @@ export function SchemasTab(props: SchemasTabProps) {
         [baseParams, database],
     );
 
-    const table = useLegacyTable({ data: visibleRows, columns, getCoreRowModel: getCoreRowModel() });
+    const table = useTable({ features: stickyTableFeatures, data: visibleRows, columns });
 
     return (
         <TooltipProvider delayDuration={200}>
@@ -82,7 +83,7 @@ export function SchemasTab(props: SchemasTabProps) {
                     <Input value={searchValue} onChange={e => setSearchValue(e.target.value)} placeholder={searchPlaceholder} className="h-8 pl-8 text-xs" />
                 </div>
                 <div className="border rounded-lg overflow-hidden">
-                    <StickyDataTable<DatabaseMeta>
+                    <StickyDataTable
                         table={table}
                         loading={loading}
                         emptyText={searchValue.trim() ? filteredEmptyText : emptyText}

@@ -2,7 +2,8 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { type LegacyColumnDef as ColumnDef, getCoreRowModel, useLegacyTable } from '@tanstack/react-table/legacy';
+import { type ColumnDef, useTable } from '@tanstack/react-table';
+import { stickyTableFeatures } from '@/components/@dory/ui/sticky-data-table/features';
 import { Search } from 'lucide-react';
 import { StickyDataTable } from '@/components/@dory/ui/sticky-data-table';
 import { executeActionClient } from '@/lib/actions/client';
@@ -149,7 +150,7 @@ export function SearchResourceTab({ baseParams, database, placeholder, emptyText
         return rows.filter(row => row.label.toLowerCase().includes(keyword) || row.kind.toLowerCase().includes(keyword));
     }, [query, rows]);
 
-    const columns = React.useMemo<ColumnDef<SearchEntry>[]>(
+    const columns = React.useMemo<ColumnDef<typeof stickyTableFeatures, SearchEntry>[]>(
         () => [
             {
                 accessorKey: 'label',
@@ -174,10 +175,10 @@ export function SearchResourceTab({ baseParams, database, placeholder, emptyText
         [],
     );
 
-    const table = useLegacyTable({
+    const table = useTable({
+        features: stickyTableFeatures,
         data: visibleRows,
         columns,
-        getCoreRowModel: getCoreRowModel(),
     });
 
     return (
@@ -189,7 +190,7 @@ export function SearchResourceTab({ baseParams, database, placeholder, emptyText
                 </div>
 
                 <div className="border rounded-lg overflow-hidden">
-                    <StickyDataTable<SearchEntry>
+                    <StickyDataTable
                         table={table}
                         loading={loading}
                         emptyText={emptyText}

@@ -2,7 +2,8 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { type LegacyColumnDef as ColumnDef, getCoreRowModel, useLegacyTable } from '@tanstack/react-table/legacy';
+import { type ColumnDef, useTable } from '@tanstack/react-table';
+import { stickyTableFeatures } from '@/components/@dory/ui/sticky-data-table/features';
 import { Search } from 'lucide-react';
 import { StickyDataTable } from '@/components/@dory/ui/sticky-data-table';
 import { executeActionClient } from '@/lib/actions/client';
@@ -62,7 +63,7 @@ export function FunctionListResourceTab(props: FunctionListResourceTabProps) {
         return scopedRows.filter(row => row.label.toLowerCase().includes(keyword));
     }, [rows, schema, searchValue]);
 
-    const columns = React.useMemo<ColumnDef<DatabaseFunctionMeta>[]>(
+    const columns = React.useMemo<ColumnDef<typeof stickyTableFeatures, DatabaseFunctionMeta>[]>(
         () => [
             {
                 accessorKey: 'label',
@@ -88,10 +89,10 @@ export function FunctionListResourceTab(props: FunctionListResourceTabProps) {
         [baseParams, database, schema],
     );
 
-    const table = useLegacyTable({
+    const table = useTable({
+        features: stickyTableFeatures,
         data: visibleRows,
         columns,
-        getCoreRowModel: getCoreRowModel(),
     });
 
     return (
@@ -103,7 +104,7 @@ export function FunctionListResourceTab(props: FunctionListResourceTabProps) {
                 </div>
 
                 <div className="border rounded-lg overflow-hidden">
-                    <StickyDataTable<DatabaseFunctionMeta>
+                    <StickyDataTable
                         table={table}
                         loading={loading}
                         emptyText={searchValue.trim() ? filteredEmptyText : emptyText}

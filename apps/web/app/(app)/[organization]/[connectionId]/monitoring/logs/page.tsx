@@ -2,8 +2,8 @@
 
 import * as React from 'react';
 import { AlertCircle } from 'lucide-react';
-import { type ColumnFiltersState, type SortingState, type ColumnVisibilityState as VisibilityState } from '@tanstack/react-table';
-import { type LegacyColumnDef as ColumnDef, getCoreRowModel, getFilteredRowModel, getSortedRowModel, useLegacyTable } from '@tanstack/react-table/legacy';
+import { type ColumnDef, useTable, type ColumnFiltersState, type SortingState, type ColumnVisibilityState as VisibilityState } from '@tanstack/react-table';
+import { sortableTableFeatures } from '@/components/@dory/ui/sticky-data-table/features';
 
 import { cn } from '@dory/web-utils';
 import type { QueryInsightsRow } from '@dory/shared/types/monitoring';
@@ -34,7 +34,7 @@ export default function QueryInsightsQueryLogs() {
     const [columnVisibility, setColumnVisibility] = React.useState<VisibilityState>({});
     const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([]);
 
-    const columns = React.useMemo<ColumnDef<QueryInsightsRow>[]>(() => {
+    const columns = React.useMemo<ColumnDef<typeof sortableTableFeatures, QueryInsightsRow>[]>(() => {
         return [
             {
                 accessorKey: 'queryId',
@@ -111,7 +111,8 @@ export default function QueryInsightsQueryLogs() {
         ];
     }, [locale, t]);
 
-    const table = useLegacyTable({
+    const table = useTable({
+        features: sortableTableFeatures,
         data: rows,
         columns,
         getRowId: row => row.queryId,
@@ -123,9 +124,6 @@ export default function QueryInsightsQueryLogs() {
         onSortingChange: setSorting,
         onColumnFiltersChange: setColumnFilters,
         onColumnVisibilityChange: setColumnVisibility,
-        getCoreRowModel: getCoreRowModel(),
-        getFilteredRowModel: getFilteredRowModel(),
-        getSortedRowModel: getSortedRowModel(),
     });
 
     const setLoading = useSetQueryInsightsLoading();
@@ -143,7 +141,7 @@ export default function QueryInsightsQueryLogs() {
             )}
 
             <div className="w-full rounded-xl border bg-card overflow-hidden">
-                <StickyDataTable<QueryInsightsRow>
+                <StickyDataTable
                     table={table}
                     loading={rowsResult.loading}
                     emptyText={t('Empty.NoData')}

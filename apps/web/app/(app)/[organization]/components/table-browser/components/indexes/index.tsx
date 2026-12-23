@@ -1,7 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { type LegacyColumnDef as ColumnDef, getCoreRowModel, useLegacyTable } from '@tanstack/react-table/legacy';
+import { type ColumnDef, useTable } from '@tanstack/react-table';
+import { stickyTableFeatures } from '@/components/@dory/ui/sticky-data-table/features';
 import { StickyDataTable } from '@/components/@dory/ui/sticky-data-table';
 import { OverflowTooltip } from '@/components/overflow-tooltip';
 import { executeActionClient } from '@/lib/actions/client';
@@ -40,7 +41,7 @@ export function TableIndexesTab({ connectionId, database, table, emptyText }: Ta
         loadRows();
     }, [loadRows]);
 
-    const columns = React.useMemo<ColumnDef<TableIndexInfo>[]>(
+    const columns = React.useMemo<ColumnDef<typeof stickyTableFeatures, TableIndexInfo>[]>(
         () => [
             {
                 accessorKey: 'name',
@@ -83,17 +84,17 @@ export function TableIndexesTab({ connectionId, database, table, emptyText }: Ta
         [],
     );
 
-    const tableInstance = useLegacyTable({
+    const tableInstance = useTable({
+        features: stickyTableFeatures,
         data: rows,
         columns,
-        getCoreRowModel: getCoreRowModel(),
     });
 
     return (
         <TooltipProvider delayDuration={200}>
             <div className="space-y-3 pt-1">
                 <div className="border rounded-lg overflow-hidden">
-                    <StickyDataTable<TableIndexInfo>
+                    <StickyDataTable
                         table={tableInstance}
                         loading={loading}
                         emptyText={emptyText}

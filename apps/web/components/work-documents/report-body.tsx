@@ -7,8 +7,8 @@ import { Input } from '@/registry/new-york-v4/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
 import type { ReportCanvasBlock } from '@dory/shared/types/report-workspace';
 import type { WorkDocumentContent, WorkEvidence, WorkVisual } from '@dory/shared/types/work-document';
-import { flexRender, type SortingState } from '@tanstack/react-table';
-import { getCoreRowModel, getFilteredRowModel, getPaginationRowModel, getSortedRowModel, useLegacyTable } from '@tanstack/react-table/legacy';
+import { createPaginatedRowModel, flexRender, globalFilteringFeature, rowPaginationFeature, tableFeatures, useTable, type SortingState } from '@tanstack/react-table';
+import { sortableTableFeatures } from '@/components/@dory/ui/sticky-data-table/features';
 import { Pencil } from 'lucide-react';
 import { normalizeLocale } from '@dory/i18n/locale-storage';
 import { useLocale, useTranslations } from 'next-intl';
@@ -19,6 +19,13 @@ import { canvasBlocks } from '@/lib/work-documents/report-canvas';
 import { reportOutline, editableReport, parseReport, resolvedReport } from '@/lib/work-documents/report-core';
 
 const ReportChart = dynamic(() => import('./report-chart'));
+
+const snapshotTableFeatures = tableFeatures({
+    ...sortableTableFeatures,
+    globalFilteringFeature,
+    rowPaginationFeature,
+    paginatedRowModel: createPaginatedRowModel(),
+});
 
 export function SnapshotTable({ evidence, compact = false }: { evidence: WorkEvidence; compact?: boolean }) {
     const t = useTranslations('WorkDocuments.Report');
@@ -36,17 +43,14 @@ export function SnapshotTable({ evidence, compact = false }: { evidence: WorkEvi
             })),
         [evidence.columns],
     );
-    const table = useLegacyTable({
+    const table = useTable({
+        features: snapshotTableFeatures,
         data: evidence.rows,
         columns,
         state: { sorting, globalFilter: filter, columnVisibility: visibility },
         onSortingChange: setSorting,
         onGlobalFilterChange: setFilter,
         onColumnVisibilityChange: setVisibility,
-        getCoreRowModel: getCoreRowModel(),
-        getSortedRowModel: getSortedRowModel(),
-        getFilteredRowModel: getFilteredRowModel(),
-        getPaginationRowModel: getPaginationRowModel(),
         initialState: { pagination: { pageIndex: 0, pageSize: 25 } },
         globalFilterFn: 'includesString',
     });
@@ -130,7 +134,7 @@ export function SnapshotTable({ evidence, compact = false }: { evidence: WorkEvi
                 <Button size="sm" variant="outline" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}>
                     {t('Previous')}
                 </Button>
-                {table.getState().pagination.pageIndex + 1} / {Math.max(1, table.getPageCount())} · {t('Rows', { count: table.getFilteredRowModel().rows.length })}
+                {table.state.pagination.pageIndex + 1} / {Math.max(1, table.getPageCount())} · {t('Rows', { count: table.getFilteredRowModel().rows.length })}
                 <Button size="sm" variant="outline" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()}>
                     {t('Next')}
                 </Button>

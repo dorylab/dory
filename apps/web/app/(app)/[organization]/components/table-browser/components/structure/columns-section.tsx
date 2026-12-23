@@ -1,7 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { type LegacyColumnDef as ColumnDef, getCoreRowModel, useLegacyTable } from '@tanstack/react-table/legacy';
+import { type ColumnDef, useTable } from '@tanstack/react-table';
+import { stickyTableFeatures } from '@/components/@dory/ui/sticky-data-table/features';
 import { AISparkIcon } from '@/components/@dory/ui/ai-spark-icon';
 import { OverflowTooltip } from '@/components/overflow-tooltip';
 import { StickyDataTable } from '@/components/@dory/ui/sticky-data-table';
@@ -29,7 +30,7 @@ export function ColumnsSection({ tableName, loading, columns }: ColumnsSectionPr
         }));
     }, []);
 
-    const columnDefs = React.useMemo<ColumnDef<ColumnInfo>[]>(() => {
+    const columnDefs = React.useMemo<ColumnDef<typeof stickyTableFeatures, ColumnInfo>[]>(() => {
         return [
             {
                 accessorKey: 'name',
@@ -126,7 +127,7 @@ export function ColumnsSection({ tableName, loading, columns }: ColumnsSectionPr
                         </OverflowTooltip>
                     ),
             },
-        ] as ColumnDef<ColumnInfo>[];
+        ] as ColumnDef<typeof stickyTableFeatures, ColumnInfo>[];
     }, [loading, t]);
 
     const filteredColumns = React.useMemo(() => {
@@ -147,10 +148,10 @@ export function ColumnsSection({ tableName, loading, columns }: ColumnsSectionPr
         setQuery('');
     }, [tableName]);
 
-    const table = useLegacyTable({
+    const table = useTable({
+        features: stickyTableFeatures,
         data: loading ? placeholderRows : filteredColumns,
         columns: columnDefs,
-        getCoreRowModel: getCoreRowModel(),
     });
 
     return (
@@ -165,7 +166,7 @@ export function ColumnsSection({ tableName, loading, columns }: ColumnsSectionPr
                 </div>
 
                 <div className="border rounded-lg overflow-hidden">
-                    <StickyDataTable<ColumnInfo>
+                    <StickyDataTable
                         table={table}
                         loading={loading}
                         emptyText={tableName ? (query.trim().length ? t('No matching columns') : t('No columns found')) : t('Select table to view columns')}

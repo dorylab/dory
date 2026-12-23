@@ -1,8 +1,9 @@
 'use client';
 
 import * as React from 'react';
-import { type LegacyTable as Table, type LegacyRow as Row } from '@tanstack/react-table/legacy';
-import { flexRender, type RowData } from '@tanstack/react-table';
+import { flexRender, type Row, type RowData, type Table } from '@tanstack/react-table';
+import { row_getVisibleCells, table_getVisibleLeafColumns } from '@tanstack/react-table/static-functions';
+import type { stickyTableFeatures } from './features';
 import { cn } from '@dory/web-utils';
 import { useTranslations } from 'next-intl';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
@@ -12,9 +13,9 @@ type ColumnMeta = {
     cellClassName?: string;
 };
 
-type StickyDataTableProps<TData extends RowData> = {
-    /** 已经用 useLegacyTable 创建好的 table 实例 */
-    table: Table<TData>;
+type StickyDataTableProps<TData extends RowData, TFeatures extends typeof stickyTableFeatures> = {
+    /** 已经用 useTable 创建好的 table 实例 */
+    table: Table<TFeatures, TData>;
     /** 正在加载（用于空态提示文案） */
     loading?: boolean;
     /** 没数据时显示的提示文案 */
@@ -29,15 +30,15 @@ type StickyDataTableProps<TData extends RowData> = {
     maxBodyHeight?: string;
 
     /** 行双击事件（一般用来打开详情） */
-    onRowDoubleClick?: (row: Row<TData>) => void;
+    onRowDoubleClick?: (row: Row<TFeatures, TData>) => void;
     /** 自定义行 className */
-    getRowClassName?: (row: Row<TData>) => string | undefined;
+    getRowClassName?: (row: Row<TFeatures, TData>) => string | undefined;
 };
 
 /**
  * 通用 sticky 表头 + 空态占位 的表格容器
  */
-export function StickyDataTable<TData extends RowData>({
+export function StickyDataTable<TData extends RowData, TFeatures extends typeof stickyTableFeatures>({
     table,
     loading,
     emptyText,
@@ -47,13 +48,13 @@ export function StickyDataTable<TData extends RowData>({
     maxBodyHeight,
     onRowDoubleClick,
     getRowClassName,
-}: StickyDataTableProps<TData>) {
+}: StickyDataTableProps<TData, TFeatures>) {
     const t = useTranslations('DoryUI');
     const resolvedEmptyText = emptyText ?? t('Table.Empty');
     const loadingText = t('Table.Loading');
     const rows = table.getRowModel().rows;
     const isEmpty = rows.length === 0;
-    const visibleColumns = table.getVisibleLeafColumns();
+    const visibleColumns = table_getVisibleLeafColumns(table);
 
     return (
         <div
@@ -109,7 +110,7 @@ export function StickyDataTable<TData extends RowData>({
                     ) : (
                         rows.map(row => (
                             <tr key={row.id} onDoubleClick={onRowDoubleClick ? () => onRowDoubleClick(row) : undefined} className={cn(getRowClassName?.(row))}>
-                                {row.getVisibleCells().map(cell => {
+                                {row_getVisibleCells(row).map(cell => {
                                     const meta = cell.column.columnDef.meta as ColumnMeta | undefined;
                                     return (
                                         <td key={cell.id} className={cn('border-b px-3 py-2 align-middle text-center', meta?.className, meta?.cellClassName)}>

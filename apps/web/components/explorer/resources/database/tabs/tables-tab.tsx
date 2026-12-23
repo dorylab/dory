@@ -3,7 +3,8 @@
 import { useSqlSource } from '@/components/app-workspace/sql-source';
 import { useQuery } from '@tanstack/react-query';
 import * as React from 'react';
-import { type LegacyColumnDef as ColumnDef, getCoreRowModel, useLegacyTable } from '@tanstack/react-table/legacy';
+import { type ColumnDef, useTable } from '@tanstack/react-table';
+import { stickyTableFeatures } from '@/components/@dory/ui/sticky-data-table/features';
 import { Search } from 'lucide-react';
 import { useAtomValue } from 'jotai';
 import Link from 'next/link';
@@ -137,7 +138,7 @@ export default function DatabaseTables({ catalog, database }: DatabaseTablesProp
         setSearchValue('');
     }, [databaseName]);
 
-    const columnDefs = React.useMemo<ColumnDef<DatabaseTableRow>[]>(() => {
+    const columnDefs = React.useMemo<ColumnDef<typeof stickyTableFeatures, DatabaseTableRow>[]>(() => {
         return [
             {
                 accessorKey: 'name',
@@ -230,10 +231,10 @@ export default function DatabaseTables({ catalog, database }: DatabaseTablesProp
         });
     }, [rows, searchValue]);
 
-    const table = useLegacyTable({
+    const table = useTable({
+        features: stickyTableFeatures,
         data: filteredRows,
         columns: columnDefs,
-        getCoreRowModel: getCoreRowModel(),
     });
 
     return (
@@ -252,7 +253,7 @@ export default function DatabaseTables({ catalog, database }: DatabaseTablesProp
                 </div>
 
                 <div className="border rounded-lg overflow-hidden">
-                    <StickyDataTable<DatabaseTableRow>
+                    <StickyDataTable
                         table={table}
                         loading={loading}
                         emptyText={searchValue.trim().length ? t('No matching tables') : t('No tables')}

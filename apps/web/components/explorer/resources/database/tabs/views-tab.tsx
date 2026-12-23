@@ -1,7 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { type LegacyColumnDef as ColumnDef, getCoreRowModel, useLegacyTable } from '@tanstack/react-table/legacy';
+import { type ColumnDef, useTable } from '@tanstack/react-table';
+import { stickyTableFeatures } from '@/components/@dory/ui/sticky-data-table/features';
 import { Search } from 'lucide-react';
 import { useAtomValue } from 'jotai';
 import { useParams } from 'next/navigation';
@@ -110,7 +111,7 @@ export default function DatabaseViews({ database }: DatabaseViewsProps) {
         setSearchValue('');
     }, [databaseName]);
 
-    const columnDefs = React.useMemo<ColumnDef<DatabaseViewRow>[]>(() => {
+    const columnDefs = React.useMemo<ColumnDef<typeof stickyTableFeatures, DatabaseViewRow>[]>(() => {
         return [
             {
                 accessorKey: 'name',
@@ -182,10 +183,10 @@ export default function DatabaseViews({ database }: DatabaseViewsProps) {
         });
     }, [rows, searchValue]);
 
-    const table = useLegacyTable({
+    const table = useTable({
+        features: stickyTableFeatures,
         data: filteredRows,
         columns: columnDefs,
-        getCoreRowModel: getCoreRowModel(),
     });
 
     return (
@@ -204,7 +205,7 @@ export default function DatabaseViews({ database }: DatabaseViewsProps) {
                 </div>
 
                 <div className="border rounded-lg overflow-hidden">
-                    <StickyDataTable<DatabaseViewRow>
+                    <StickyDataTable
                         table={table}
                         loading={loading}
                         emptyText={searchValue.trim().length ? t('No matching views') : t('No views')}

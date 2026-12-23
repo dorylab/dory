@@ -1,7 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { type LegacyColumnDef as ColumnDef, getCoreRowModel, useLegacyTable } from '@tanstack/react-table/legacy';
+import { type ColumnDef, useTable } from '@tanstack/react-table';
+import { stickyTableFeatures } from '@/components/@dory/ui/sticky-data-table/features';
 import { Search } from 'lucide-react';
 import { useAtomValue } from 'jotai';
 import { useParams } from 'next/navigation';
@@ -110,7 +111,7 @@ export default function DatabaseMaterializedViews({ database }: DatabaseMaterial
         setSearchValue('');
     }, [databaseName]);
 
-    const columnDefs = React.useMemo<ColumnDef<DatabaseMaterializedViewRow>[]>(() => {
+    const columnDefs = React.useMemo<ColumnDef<typeof stickyTableFeatures, DatabaseMaterializedViewRow>[]>(() => {
         return [
             {
                 accessorKey: 'name',
@@ -179,10 +180,10 @@ export default function DatabaseMaterializedViews({ database }: DatabaseMaterial
         });
     }, [rows, searchValue]);
 
-    const table = useLegacyTable({
+    const table = useTable({
+        features: stickyTableFeatures,
         data: filteredRows,
         columns: columnDefs,
-        getCoreRowModel: getCoreRowModel(),
     });
 
     return (
@@ -201,7 +202,7 @@ export default function DatabaseMaterializedViews({ database }: DatabaseMaterial
                 </div>
 
                 <div className="border rounded-lg overflow-hidden">
-                    <StickyDataTable<DatabaseMaterializedViewRow>
+                    <StickyDataTable
                         table={table}
                         loading={loading}
                         emptyText={searchValue.trim().length ? t('No matching materialized views') : t('No materialized views')}

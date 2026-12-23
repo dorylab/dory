@@ -6,7 +6,8 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { parseAsString, useQueryState, useQueryStates } from 'nuqs';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getCoreRowModel, useLegacyTable, type LegacyColumnDef as ColumnDef } from '@tanstack/react-table/legacy';
+import { type ColumnDef, useTable } from '@tanstack/react-table';
+import { stickyTableFeatures } from '@/components/@dory/ui/sticky-data-table/features';
 import { ArrowLeft, RefreshCw, Table } from 'lucide-react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
 
@@ -191,7 +192,7 @@ function TableRows({ sessionId, database, table, columns }: { sessionId: string;
     const setOffsets = (next: number[]) => setPosition({ database, table, limit, offsets: next });
     const offset = offsets[offsets.length - 1];
     const page = useExplorerRead(sessionId, { method: 'scan', params: { database, table, limit, offset } });
-    const defs = useMemo<ColumnDef<Record<string, unknown>>[]>(
+    const defs = useMemo<ColumnDef<typeof stickyTableFeatures, Record<string, unknown>>[]>(
         () =>
             columns.map(({ name, type }, index) => ({
                 id: String(index),
@@ -207,7 +208,7 @@ function TableRows({ sessionId, database, table, columns }: { sessionId: string;
         [columns],
     );
     const rows = page.data?.rows ?? emptyRows;
-    const dataTable = useLegacyTable({ data: rows, columns: defs, getCoreRowModel: getCoreRowModel() });
+    const dataTable = useTable({ features: stickyTableFeatures, data: rows, columns: defs });
     const { hasMore, nextOffset, total } = page.data ?? {};
     const canAdvance = hasMore === true && nextOffset !== undefined && nextOffset > offset;
 

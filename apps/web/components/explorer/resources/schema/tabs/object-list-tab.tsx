@@ -2,7 +2,8 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { type LegacyColumnDef as ColumnDef, getCoreRowModel, useLegacyTable } from '@tanstack/react-table/legacy';
+import { type ColumnDef, useTable } from '@tanstack/react-table';
+import { stickyTableFeatures } from '@/components/@dory/ui/sticky-data-table/features';
 import { Search } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { StickyDataTable } from '@/components/@dory/ui/sticky-data-table';
@@ -97,7 +98,7 @@ export function ObjectListTab(props: ObjectListTabProps) {
         return scopedRows.filter(row => row.name.toLowerCase().includes(keyword) || (row.comment ?? '').toLowerCase().includes(keyword));
     }, [rows, schema, searchValue]);
 
-    const columnDefs = React.useMemo<ColumnDef<DatabaseObjectRow>[]>(() => {
+    const columnDefs = React.useMemo<ColumnDef<typeof stickyTableFeatures, DatabaseObjectRow>[]>(() => {
         return [
             {
                 accessorKey: 'name',
@@ -153,10 +154,10 @@ export function ObjectListTab(props: ObjectListTabProps) {
         ];
     }, [baseParams, database, locale, objectKind, tCatalog]);
 
-    const table = useLegacyTable({
+    const table = useTable({
+        features: stickyTableFeatures,
         data: visibleRows,
         columns: columnDefs,
-        getCoreRowModel: getCoreRowModel(),
     });
 
     return (
@@ -168,7 +169,7 @@ export function ObjectListTab(props: ObjectListTabProps) {
                 </div>
 
                 <div className="border rounded-lg overflow-hidden">
-                    <StickyDataTable<DatabaseObjectRow>
+                    <StickyDataTable
                         table={table}
                         loading={loading}
                         emptyText={searchValue.trim() ? filteredEmptyText : emptyText}
