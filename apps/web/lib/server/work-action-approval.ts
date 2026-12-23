@@ -5,7 +5,6 @@ import type { WorkActionApproval, WorkActionResult } from '@dory/shared/types/wo
 import { decrypt, encrypt } from '@dory/shared/utils/crypto';
 import { z } from 'zod';
 import type { WebActionServices } from '@/lib/actions/server/types';
-import { reviewedDatabaseChanges } from '@/lib/actions/server/agent-policy';
 import type { WriteContext } from './work-write-access';
 
 // Do not put credentials into a human review card, even if storage is encrypted.
@@ -24,7 +23,7 @@ function reviewable(value: unknown, depth = 0): boolean {
     });
 }
 
-const payloadSchema = z.object({ id: z.string(), actionId: z.string(), writeRevision: z.string().optional(), input: z.record(z.string(), z.unknown()) });
+const payloadSchema = z.object({ id: z.string(), actionId: z.string(), writeRevision: z.string().min(1), input: z.record(z.string(), z.unknown()) });
 async function readInput(row: { id: string; actionId: string; encryptedInput: string | null }) {
     if (!row.encryptedInput) throw new Error('Approval payload missing.');
     const payload = payloadSchema.parse(JSON.parse(await decrypt(row.encryptedInput)));
@@ -46,9 +45,12 @@ export async function queueWorkAction(ctx: ActionContext<WebActionServices>, act
     if (!chat || chat.type !== 'global' || chat.tabId || chat.archivedAt || chat.userId !== userId) throw new Error('Work unavailable.');
     if (!input || typeof input !== 'object' || Array.isArray(input) || !reviewable(input)) throw new Error('Use the Dory settings form for credentials and sensitive inputs.');
     const id = newEntityId();
-    const grant = reviewedDatabaseChanges.has(actionId) ? await db.chat.writes.session(owner) : undefined;
-    if (reviewedDatabaseChanges.has(actionId) && (!grant || grant.mode === 'read' || grant.requestId !== requestId)) throw new Error('Database grant unavailable.');
-    const payload = JSON.stringify({ id, actionId, input, writeRevision: grant?.revision });
+    const grant = ctx.services.workGrant;
+    const session = await db.chat.writes.session(owner);
+    if (!grant || !session || session.mode !== grant.mode || session.revision !== grant.revision || session.requestId !== requestId)
+        throw new Error('Work write permission unavailable or changed.');
+    const automatic = grant.mode === 'full';
+    const payload = JSON.stringify({ id, actionId, input, writeRevision: grant.revision });
     if (payload.length > 256000) throw new Error('The action is too large to review.');
     const canonical = JSON.stringify(input, (_key, value: unknown) =>
         value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value,
@@ -56,24 +58,28 @@ export async function queueWorkAction(ctx: ActionContext<WebActionServices>, act
     const fingerprint = createHash('sha256').update(canonical).digest('hex');
     const encryptedInput = await encrypt(payload);
     ctx.signal?.throwIfAborted();
-    const proposal = await db.chat.actions.propose({ ...owner, id, workId, requestId, actionId, encryptedInput, fingerprint, status: 'pending' });
-    if (!proposal) return { status: 'duplicate', actionId, instruction: 'Already proposed in this turn. Do not submit the action again. Check its approval card.' };
+    // Reserve automatic work as running so polling can never expose a second, manual approval.
+    const row = { ...owner, id, workId, requestId, actionId, encryptedInput, fingerprint };
+    const proposal = await db.chat.actions.propose({ ...row, status: automatic ? 'running' : 'pending' });
+    if (!proposal) return { status: 'duplicate', actionId, instruction: 'Already submitted in this turn. Do not repeat. Check the Work result.' };
+    if (automatic) return runWorkAction({ ...owner, db, req: grant.req }, row, true);
     return { status: 'pending', id, actionId, instruction: 'Waiting for the user to approve the action in Work. Nothing has executed. End this turn.' };
 }
 
 export async function workActionStatus(ctx: WriteContext): Promise<WorkActionApproval[]> {
     const rows = await ctx.db.chat.actions.list(ctx);
+    const session = rows.some(row => row.status === 'pending') ? await ctx.db.chat.writes.session(ctx) : undefined;
     return Promise.all(
         rows.map(async row => {
-            const { id, actionId, status } = row;
+            const { id, requestId, actionId, status } = row;
             if (status === 'pending') {
                 const input = await readInput(row)
-                    .then(payload => payload.input)
+                    .then(payload => (session?.mode === 'ask' && payload.writeRevision === session.revision ? payload.input : null))
                     .catch(() => null);
-                if (!input) return { id, actionId, status: 'expired' as const, reason: 'invalid' as const };
-                return { id, actionId, status, input };
+                if (!input) return { id, requestId, actionId, status: 'expired' as const, reason: 'invalid' as const };
+                return { id, requestId, actionId, status, input };
             }
-            return { id, actionId, status, result: row.result ?? undefined, reason: row.reason ?? undefined };
+            return { id, requestId, actionId, status, result: row.result ?? undefined, reason: row.reason ?? undefined };
         }),
     );
 }
@@ -85,6 +91,15 @@ export async function decideWorkAction(ctx: WriteContext, id: string, approve: b
     const row = await repo.claim(owner, id, approve);
     if (!row) throw new Error('This approval has expired or has already been processed.');
     if (!approve) return;
+    return runWorkAction(ctx, row, false);
+}
+
+async function runWorkAction(ctx: WriteContext, row: { id: string; actionId: string; workId: string; requestId: string; encryptedInput: string | null }, automatic: boolean) {
+    const { id, actionId } = row;
+    const settle = async (status: 'success' | 'unknown' | 'failed', result?: WorkActionResult, reason?: WorkActionApproval['reason']) => {
+        await ctx.db.chat.actions.settle(ctx, id, status, result, reason);
+        return { id, actionId, status, result, reason, ...(status === 'success' ? {} : { instruction: 'Do not retry. Check the Work result.' }) };
+    };
     let result: WorkActionResult | undefined;
     let submitted = false;
     try {
@@ -99,6 +114,7 @@ export async function decideWorkAction(ctx: WriteContext, id: string, approve: b
             db: ctx.db,
             req: ctx.req,
             writeRevision,
+            automatic,
             organizationId: ctx.organizationId,
             userId: ctx.userId,
             chatId: ctx.sessionId,
@@ -111,6 +127,7 @@ export async function decideWorkAction(ctx: WriteContext, id: string, approve: b
         if (action.id === 'connection.createLocalSample') {
             const { connectionCreateLocalSampleAction } = await import('@/lib/actions/server/domains/connection/create-local-sample');
             result = connectionCreateLocalSampleAction.outputSchema.parse(data);
+            if (result.name !== input.name) result.renamed = true;
         }
     } catch (error) {
         // Lost responses can indicate a commit. Never retry an already claimed action.
@@ -118,12 +135,12 @@ export async function decideWorkAction(ctx: WriteContext, id: string, approve: b
         if (row.actionId === 'connection.createLocalSample' && error instanceof ActionError) {
             const details = error.details;
             if (details && typeof details === 'object' && 'reason' in details && (details.reason === 'duplicateName' || details.reason === 'sqliteCreation')) {
-                return repo.settle(owner, id, 'failed', undefined, details.reason);
+                return settle('failed', undefined, details.reason);
             }
         }
-        if (status === 403 || status === 401) return repo.settle(owner, id, 'failed', undefined, 'access');
-        if (!submitted || status === 400 || status === 409) return repo.settle(owner, id, 'failed', undefined, 'invalid');
-        return repo.settle(owner, id, 'unknown', undefined, 'unknown');
+        if (status === 403 || status === 401) return settle('failed', undefined, 'access');
+        if (!submitted || status === 400 || status === 409) return settle('failed', undefined, 'invalid');
+        return settle('unknown', undefined, 'unknown');
     }
-    return repo.settle(owner, id, 'success', result);
+    return settle('success', result);
 }

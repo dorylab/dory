@@ -23,17 +23,9 @@ export const writeChoice = z.strictObject({
 });
 export const ownerOf = ({ organizationId, userId, sessionId }: WriteContext) => ({ organizationId, userId, sessionId });
 
-export function effectiveWriteMode(input: {
-    writable: boolean;
-    allowFull: boolean;
-    mode: WorkWriteMode;
-    granted: string[];
-    targets: string[];
-    incomplete: boolean;
-}): WorkWriteMode {
+export function effectiveWriteMode(input: { writable: boolean; allowFull: boolean; mode: WorkWriteMode }): WorkWriteMode {
     if (!input.writable || input.mode === 'read') return 'read';
-    if (input.mode !== 'full' || !input.allowFull || input.incomplete || !input.targets.length || input.targets.some(id => !input.granted.includes(id))) return 'ask';
-    return 'full';
+    return input.mode === 'full' && input.allowFull ? 'full' : 'ask';
 }
 
 async function inspectConnection(ctx: WriteContext, scope: AnalysisScope, connectionId: string) {
@@ -67,32 +59,23 @@ async function inspectConnection(ctx: WriteContext, scope: AnalysisScope, connec
 
 async function inspect(ctx: WriteContext, scope: AnalysisScope) {
     const { db, userId, organizationId } = ctx;
-    const [policy, access] = await Promise.all([db.chat.writes.policy(organizationId), resolveOrganizationAccess(organizationId, userId)]);
+    const [policy, access] = await Promise.all([db.chat.writes.policy(organizationId, 'work'), resolveOrganizationAccess(organizationId, userId)]);
     const permissions = access?.permissions;
-    const eligible = Boolean(
-        access?.isMember && permissions?.work?.write && permissions.sql?.write && permissions.sql.read && permissions.connection.read && permissions.data.read,
-    );
-    let incomplete = false;
+    const eligible = access?.isMember && permissions?.work?.write;
+    const canWriteSql = eligible && permissions.sql?.write && permissions.sql.read && permissions.connection.read && permissions.data.read;
     const targets: Awaited<ReturnType<typeof inspectConnection>> = [];
-    if (policy.writable && eligible && scope.connectionMode !== 'none') {
+    if (policy.writable && canWriteSql && scope.connectionMode !== 'none') {
         const available = await db.connections.list(organizationId);
         const candidates = available.filter(
             ({ connection: c }) => scope.connectionIds.includes(c.id) && allowsSource(access, c.id) && allowsSource(access, c.id, 'write') && workWriteCapabilities[c.type]?.length,
         );
         for (let start = 0; start < candidates.length; start += 4) {
-            const sources = await Promise.all(
-                candidates.slice(start, start + 4).map(({ connection }) =>
-                    inspectConnection(ctx, scope, connection.id).catch(() => {
-                        incomplete = true;
-                        return [];
-                    }),
-                ),
-            );
+            const sources = await Promise.all(candidates.slice(start, start + 4).map(({ connection }) => inspectConnection(ctx, scope, connection.id).catch(() => [])));
             targets.push(...sources.flat());
         }
     }
     const restricted: WorkWriteState['restricted'] = !policy.writable ? 'workspace' : !eligible ? 'member' : !targets.length ? 'scope' : undefined;
-    return { policy, targets, keys: targets.map(t => t.key).sort(), incomplete, restricted };
+    return { policy, targets, keys: targets.map(t => t.key).sort(), restricted };
 }
 
 async function scopeFor(ctx: WriteContext, preview?: AnalysisScope) {
@@ -131,18 +114,18 @@ export async function writeAccess(ctx: WriteContext, options: { preview?: Analys
         throw error;
     });
     if (options.expectedRevision && previous?.revision !== options.expectedRevision) throw new Error('Stale write session.');
-    const { policy, targets, keys, incomplete, restricted } = await inspect(ctx, scope);
+    const { policy, targets, keys, restricted } = await inspect(ctx, scope);
+    // The mode controls confirmation. Only verified targets can receive SQL, and
+    // a change to their identity or scope invalidates in-flight grants below.
+    const canChoose = !restricted || restricted === 'scope';
     const initial = !previous && (!chat || !chat.lastMessageAt);
     const choice = options.choice;
     const selected = choice?.mode ?? previous?.mode ?? (initial ? 'ask' : 'read');
     const currentPolicy = (choice?.policyRevision ?? previous?.policyRevision ?? policy.revision) === policy.revision;
     const mode = effectiveWriteMode({
         mode: selected,
-        writable: !restricted && currentPolicy,
+        writable: canChoose && currentPolicy,
         allowFull: policy.allowFull,
-        granted: choice?.targets ?? previous?.targets ?? [],
-        targets: keys,
-        incomplete,
     });
     const expanded = (!choice && previous?.expanded) || (selected === 'full' && mode === 'ask');
     const changed = previous?.mode !== mode || previous?.policyRevision !== policy.revision || JSON.stringify(previous.targets) !== JSON.stringify(keys);
@@ -157,11 +140,12 @@ export async function writeAccess(ctx: WriteContext, options: { preview?: Analys
         );
         revision = saved.revision;
     }
-    if (options.expectedRevision && (await repo.session(owner))?.revision !== revision) throw new Error('Write permissions changed.');
+    if (options.expectedRevision && ((!choice && options.expectedRevision !== revision) || (await repo.session(owner))?.revision !== revision))
+        throw new Error('Write permissions changed.');
     const state: WorkWriteState = {
         mode,
-        writable: !restricted,
-        allowFull: !restricted && policy.allowFull && !incomplete,
+        writable: canChoose,
+        allowFull: canChoose && policy.allowFull,
         restricted: restricted ?? (expanded ? 'expanded' : undefined),
         batches: [],
         saved: Boolean(chat),
@@ -188,7 +172,7 @@ export async function writeStatus(ctx: WriteContext, preview?: AnalysisScope) {
             return (automatic || preview.connectionIds.includes(target.connectionId)) && (getAnalysisDatabases(preview, target.connectionId)?.includes(target.database) ?? true);
         });
         state.batches = batches
-            .filter(b => b.status !== 'pending' || visible.some(t => t.connectionId === b.connectionId && t.database === b.database))
+            .filter(b => b.status !== 'pending' || (state.mode === 'ask' && visible.some(t => t.connectionId === b.connectionId && t.database === b.database)))
             .map(({ connectionId: _id, ...b }) => ({
                 ...b,
                 steps: b.steps.map(({ check: _check, append: _append, ...step }) => ({ ...step, params: b.status === 'pending' ? step.params : [] })),

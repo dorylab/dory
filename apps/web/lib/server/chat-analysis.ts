@@ -10,7 +10,7 @@ import { tool, type ToolSet } from 'ai';
 import { z } from 'zod';
 
 import { createWebActionAuditSink } from '@/lib/actions/server/action-audit';
-import type { WebActionServices } from '@/lib/actions/server/types';
+import type { WebActionServices, WorkWriteTurn } from '@/lib/actions/server/types';
 import { agentActionInputSchema, finishWorkInputSchema, getAgentExecutionTools } from '@/lib/server/agent-execution';
 import { resolveOrganizationAccess } from '@/lib/server/authz';
 import { applyAnalysisDatabase } from '@/lib/work-documents/analysis-scope';
@@ -48,7 +48,7 @@ export function createChatAnalysis(options: {
     workspaceActions?: boolean;
     resolveWork: () => ReturnType<DBService['works']['startChatTurn']>;
 }) {
-    let workWrite: WebActionServices['workWrite'];
+    let writes: Pick<WebActionServices, 'workWrite' | 'workGrant'> = {};
     const definitions = getAgentExecutionTools(options.locale, { promptKnowledgeUse: options.progressCheckpoints });
     const selectedIds = options.analysisScope?.connectionIds;
     const scopedConnection = selectedIds ? null : options.connectionId;
@@ -99,7 +99,7 @@ export function createChatAnalysis(options: {
             actor: actions ? { ...base.actor, scopes: ['read', 'write'] } : base.actor,
             signal: options.signal,
             currentConnectionId: requested,
-            services: { ...base.services, workWrite, agentToolCallId: call?.toolCallId, agentActivitySource: 'tool' as const },
+            services: { ...base.services, ...writes, agentToolCallId: call?.toolCallId, agentActivitySource: 'tool' as const },
         };
         if (name === 'dory_artifacts' && selectedIds) {
             const id = record.artifactId;
@@ -383,8 +383,8 @@ export function createChatAnalysis(options: {
     }
     return {
         tools,
-        bindDatabaseWrite(execute: NonNullable<WebActionServices['workWrite']>) {
-            workWrite = execute;
+        bindWorkWrites({ database, grant }: WorkWriteTurn) {
+            writes = { workWrite: database?.importOnly ? undefined : database?.execute, workGrant: grant };
         },
         async readInitialKnowledge(ref: string) {
             const input = { ref };

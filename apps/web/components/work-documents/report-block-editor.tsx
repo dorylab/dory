@@ -109,23 +109,23 @@ function BlockActions() {
     const editor = useBlockNoteEditor<ReportBlockSchema, DefaultInlineContentSchema, ReportStyleSchema>();
     const components = useComponentsContext()!;
     const t = useTranslations('WorkDocuments.BlockEditor');
-    const block = useExtensionState(SideMenuExtension, { editor, selector: state => state?.block });
+    const blockId = useExtensionState(SideMenuExtension, { editor, selector: state => state?.blockId });
     const { manageEvidence } = useContext(ReportContext)!;
     const evidenceT = useTranslations('WorkDocuments.Evidence');
-    const target = block && evidenceTarget(editor.getBlock(block.id));
+    const target = blockId && evidenceTarget(editor.getBlock(blockId));
     return (
         <DragHandleMenu>
             {target && <components.Generic.Menu.Item onClick={() => manageEvidence(target)}>{evidenceT('Manage')}</components.Generic.Menu.Item>}
             <components.Generic.Menu.Item
                 onClick={() => {
-                    if (block) editor.moveBlocksUp(block.id);
+                    if (blockId) editor.moveBlocksUp(blockId);
                 }}
             >
                 {t('MoveUp')}
             </components.Generic.Menu.Item>
             <components.Generic.Menu.Item
                 onClick={() => {
-                    if (block) editor.moveBlocksDown(block.id);
+                    if (blockId) editor.moveBlocksDown(blockId);
                 }}
             >
                 {t('MoveDown')}

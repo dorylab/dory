@@ -1,3 +1,4 @@
+import { workReasoningLevels } from './work-reasoning';
 import type { NextRequest } from 'next/server';
 import type { DBService } from '@dory/database';
 import { getDBService } from '@dory/database';
@@ -18,6 +19,7 @@ type ChatModel = ReturnType<typeof getChatModel>;
 export type AiExecutionTarget<R extends ModelRole = ModelRole> = AiExecutionPolicy & {
     model: ChatModel | null;
     cloudWorkConfigId?: string;
+    reasoningLevels?: ReturnType<typeof workReasoningLevels>;
     preset: (typeof MODEL_PRESETS)[R];
 };
 
@@ -115,6 +117,7 @@ export async function resolveAiExecutionTargetForOrganization<R extends ModelRol
         ...policy,
         gateway: deploymentProvider && isCloudflareProvider(deploymentProvider) ? 'cloudflare' : policy.gateway,
         cloudWorkConfigId,
+        reasoningLevels: options.workModelConfigId === undefined ? undefined : workReasoningLevels(deploymentProvider ?? policy.providerKey, policy.modelName),
         preset,
         model,
     };

@@ -1,4 +1,5 @@
-import { MAX_PROGRESS_PUBLICATIONS, type CheckpointResult } from '@dory/shared/types/chat-checkpoints';
+import type { WorkReasoningEffort } from '@dory/shared/types/chat';
+import { MAX_ISSUE_RETRIES, MAX_PROGRESS_PUBLICATIONS, type CheckpointResult } from '@dory/shared/types/chat-checkpoints';
 
 import 'server-only';
 
@@ -10,6 +11,7 @@ import { getSqlResultFromPart } from '@/lib/agent-runs/sql-result';
 import { recordAiUsage, type AiDebugInput, type AiGatewayContext } from '@/lib/ai/gateway';
 
 import { formatChatToolError, repairWorkToolInput } from './work-tool-input';
+import { workToolRecovery } from './work-tool-recovery';
 import { emptyQueryReminder } from './empty-query-reminder';
 
 type BuildDoryChatAgentOptions<TOOLS extends ToolSet> = {
@@ -19,6 +21,7 @@ type BuildDoryChatAgentOptions<TOOLS extends ToolSet> = {
     singleTool?: 'workImport' | 'workWrite';
     instructions: string;
     temperature?: number;
+    reasoning?: WorkReasoningEffort;
     maxSteps?: number;
     structuredCompletion?: boolean;
     onToolInputError?: (call: { toolName: string; toolCallId: string; input: string }, error: unknown) => Promise<boolean>;
@@ -88,8 +91,9 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
         },
         instructions: options.instructions,
         temperature: options.temperature,
+        reasoning: options.reasoning,
         stopWhen: [
-            ...(options.singleTool ? [isStepCount(1)] : []),
+            ({ steps }) => Boolean(options.singleTool && (invalidInputStopped || steps.length > MAX_ISSUE_RETRIES || workToolRecovery(steps, options.tools)?.kind !== 'repair')),
             isStepCount((options.maxSteps ?? 12) + (options.checkpoint ? MAX_PROGRESS_PUBLICATIONS + 3 : 0) + 1),
             ...(options.structuredCompletion ? [] : [stopAfterManualSqlResult<TOOLS>()]),
             ({ steps }) =>
@@ -101,11 +105,8 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
                 ),
         ],
         prepareStep: async ({ stepNumber, steps }) => {
-            if (options.singleTool) {
-                const name = options.singleTool as keyof TOOLS & string;
-                return { activeTools: [name], toolChoice: { type: 'tool' as const, toolName: name } };
-            }
             const checkpoint = await options.checkpoint?.inspect();
+            const recovery = options.checkpoint || options.singleTool ? workToolRecovery(steps, options.tools) : undefined;
             const businessSteps = options.checkpoint ? steps.filter(step => step.toolCalls.some(call => call.toolName !== 'publishProgress')).length : stepNumber;
             const saveAttempted = steps.some(step =>
                 step.toolCalls.some(
@@ -124,12 +125,27 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
             const blocked = steps
                 .at(-1)
                 ?.toolResults.find(result => result.output && typeof result.output === 'object' && 'control' in result.output && result.output.control === 'answer_required');
-            if (blocked)
+            if (blocked || recovery?.kind === 'stop')
                 return {
                     toolChoice: 'none' as const,
                     activeTools: [],
-                    instructions: `${options.instructions}\nExecution recovery stopped. Answer with completed results and unfinished work; do not claim full completion.`,
+                    instructions: `${options.instructions}\nDo not call additional tools. Explain the last result and any unfinished work in the user's language. For pending approval refer to the Work card. Never claim an unverified change succeeded.`,
                 };
+            if (options.singleTool) {
+                const name = options.singleTool as keyof TOOLS & string;
+                return {
+                    activeTools: [name],
+                    toolChoice: { type: 'tool' as const, toolName: name },
+                    instructions: options.instructions + (recovery?.instructions ?? ''),
+                };
+            }
+            if (recovery) {
+                return {
+                    toolChoice: 'required' as const,
+                    activeTools: recovery.activeTools,
+                    instructions: options.instructions + recovery.instructions,
+                };
+            }
             const reportStatus = await options.requiredReport?.status();
             const reportPending = Boolean(reportStatus && reportStatus !== 'ready');
             const reportInstruction = reportPending

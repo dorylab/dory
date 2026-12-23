@@ -1,3 +1,4 @@
+import type { WorkReasoningEffort } from '@dory/shared/types/chat';
 import { WorkWriteRepository } from './work-writes';
 import { WorkActionRepository } from './work-actions';
 import { isDeepStrictEqual } from 'node:util';
@@ -222,13 +223,13 @@ export class PostgresChatRepository implements ChatRepository {
         return (record as ChatSessionRecord | undefined) ?? null;
     }
 
-    async setWorkModelConfig(params: { organizationId: string; userId: string; sessionId: string; configId: string | null; modelId?: string | null }) {
+    async setWorkModelConfig(params: { organizationId: string; userId: string; sessionId: string; configId: string | null; modelId?: string | null; effort?: WorkReasoningEffort }) {
         this.assertInited();
         const { organizationId, userId, sessionId, configId } = params;
         const [row] = await this.db
             .update(chatSessions)
             .set({
-                settings: sql`(coalesce(${chatSessions.settings}, '{}'::jsonb) - 'workModelId') || ${JSON.stringify({ workModelConfigId: configId, workModelId: params.modelId ?? undefined })}::jsonb`,
+                settings: sql`(coalesce(${chatSessions.settings}, '{}'::jsonb) - 'workModelId' - 'workReasoningEffort') || ${JSON.stringify({ workModelConfigId: configId, workModelId: params.modelId ?? undefined, workReasoningEffort: params.effort })}::jsonb`,
             })
             .where(
                 and(

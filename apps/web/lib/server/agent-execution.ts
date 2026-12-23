@@ -10,6 +10,7 @@ import {
     toActionError,
 } from '@dory/actions';
 import { getAgentActionPolicy } from '@/lib/actions/server/agent-policy';
+import { assertWorkOutputWrite } from './work-write-turn';
 import { agentActionAvailability, proposeWorkAction, scopeAgentAction, workActionScope } from './agent-actions';
 import { checkKnowledgeClaims, bindKnowledgeToResults, knowledgeDecisionPrompt } from './applied-knowledge';
 import { usedKnowledgeRefs } from '@/lib/agent-runs/applied-knowledge';
@@ -47,7 +48,7 @@ import { applyAnalysisDatabase } from '@/lib/work-documents/analysis-scope';
 import { workDraftSchema, workPatchSchema } from '@/lib/work-documents/schema';
 
 import { attachmentQuerySchema, queryChatAttachments } from './chat-attachment-data';
-import { chatActionFingerprint, chatCheckpoints, isCheckpointControl, publishProgressSchema } from './chat-checkpoints';
+import { chatActionFailed, chatActionFingerprint, chatCheckpoints, isCheckpointControl, publishProgressSchema } from './chat-checkpoints';
 
 const DEFAULT_APPEND_SEPARATOR = '\n\n';
 const MAX_SHORT_WORK_TITLE_LENGTH = 64;
@@ -512,7 +513,8 @@ function actionSchemaToJsonSchema(schema: z.ZodTypeAny, io: 'input' | 'output' =
 function actionMetadata(ctx: ActionContext<WebActionServices>, action: ActionDefinition<any, any, WebActionServices>, detailed: boolean) {
     const projection = DEFAULT_ACTION_PROJECTION_BY_ACTOR[ctx.actor.type];
     const policy = getAgentActionPolicy(action);
-    const requiresConfirmation = actionRequiresConfirmationForActor(action, ctx.actor.type) || (!!ctx.services.agentTurn && policy.access === 'write');
+    const requiresConfirmation =
+        ctx.services.agentTurn && policy.access === 'write' ? ctx.services.workGrant?.mode === 'ask' : actionRequiresConfirmationForActor(action, ctx.actor.type);
     return {
         id: action.id,
         domain: action.domain,
@@ -1496,7 +1498,7 @@ async function actionTransportFacade(ctx: ActionContext<WebActionServices>, rawI
     const input = actionTransportInputSchema.parse(rawInput);
 
     const inspect = input.operation !== 'run';
-    const policy = inspect && access === 'write' ? await ctx.services.db.chat?.writes?.policy(ctx.organizationId) : undefined;
+    const policy = inspect && access === 'write' && !ctx.services.agentTurn ? await ctx.services.db.chat?.writes?.policy(ctx.organizationId) : undefined;
     if (input.operation === 'list' || input.operation === 'catalog') {
         const search = input.search?.trim().toLowerCase();
         const actions = webActionRegistry
@@ -1523,7 +1525,8 @@ async function actionTransportFacade(ctx: ActionContext<WebActionServices>, rawI
         return { actions };
     }
 
-    const actionId = requireString(input.actionId, 'actionId') as ActionId;
+    const actionId = getString(input.actionId)?.trim() as ActionId | undefined;
+    if (!actionId) throw new McpFacadeError('ACTION_INPUT_INVALID', 'actionId is required for this operation.', { status: 400 });
     const action = webActionRegistry.get(actionId);
     if (!action) throw new McpFacadeError('ACTION_NOT_FOUND', `Unknown action: ${actionId}`, { status: 404, details: { actionId } });
     const binding = getAgentActionPolicy(action);
@@ -1536,7 +1539,7 @@ async function actionTransportFacade(ctx: ActionContext<WebActionServices>, rawI
     }
     ctx = scopeAgentAction(ctx, action, toRecord(input.input));
     if (access === 'write' && ctx.services.agentTurn && action.id !== 'query.change') {
-        const pending = await proposeWorkAction(ctx, action, input.input ?? {});
+        const outcome = await proposeWorkAction(ctx, action, input.input ?? {});
         if (ctx.services.agentEventId)
             await ctx.services.db.works.recordEvent({
                 organizationId: ctx.organizationId,
@@ -1545,11 +1548,11 @@ async function actionTransportFacade(ctx: ActionContext<WebActionServices>, rawI
                 eventId: ctx.services.agentEventId,
                 toolName: 'dory_write',
                 actionId: action.id,
-                status: 'success',
+                status: outcome.status === 'failed' || outcome.status === 'unknown' ? 'error' : 'success',
                 inputSummary: { actionId: action.id },
-                outputSummary: { status: 'pending', id: pending.id },
+                outputSummary: { status: outcome.status, id: outcome.id },
             });
-        return pending;
+        return outcome;
     }
     if (access === 'write' && !ctx.services.agentTurn && ctx.actor.type !== 'mcp')
         throw new McpFacadeError('TURN_REQUIRED', 'Write requests require an active Work turn.', { status: 403 });
@@ -2244,7 +2247,7 @@ export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowle
             name: 'dory_write',
             title: 'Write Dory Actions',
             description:
-                'Discover and submit Dory changes. catalog includes unavailable actions, list filters to permitted actions, describe returns schemas and restrictions. For run pass actionId and input. Use connection.createLocalSample to create SQLite with optional sample rows, connection.create for existing databases, query.change for structured database changes. Standalone connection.create, connection.update, and connection.delete do not require workId. Only run requested changes after client approval. Bound Work management changes await a separate user decision.',
+                'Discover and submit Dory changes. catalog includes unavailable actions, list filters to permitted actions, describe returns schemas and restrictions. For run pass actionId and input. Use connection.createLocalSample to create SQLite with optional sample rows, connection.create for existing databases, query.change for structured database changes. Standalone connection.create, connection.update, and connection.delete do not require workId. Only run explicitly requested changes. Standalone clients must obtain approval. In Work, submit the action and request approval only if the result is pending.',
             inputSchema: actionTransportInputSchema,
             outputSchema: unknownObjectOutputSchema,
             annotations: {
@@ -2541,10 +2544,24 @@ export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowle
                     const reviewStatus = toRecord(current.metadata?.chatTurn).definitionReviewStatus;
                     if (reviewStatus === 'checking' || reviewStatus === 'awaiting_choice')
                         throw new McpFacadeError('DEFINITION_REVIEW_REQUIRED', 'Resolve the business definition in the current chat before running tools.', { status: 409 });
+                    if (definition.name === 'dory_finish_work' && toRecord(input.report).read !== true) {
+                        const readOnly = toRecord(current.metadata?.chatTurn).workReadOnly;
+                        if (readOnly) throw new McpFacadeError('FORBIDDEN', 'Cannot save findings or reports in read-only Work.', { status: 403 });
+                        if (readOnly === false) {
+                            const sessionId = getString(current.metadata?.chatId);
+                            if (!sessionId) throw new McpFacadeError('FORBIDDEN', 'Work unavailable.', { status: 403 });
+                            await assertWorkOutputWrite(ctx.services.db, { organizationId: ctx.organizationId, userId: ctx.userId, sessionId }, requestId);
+                        }
+                    }
+                    if ((definition.name === 'dory_workspace_tabs' || definition.name === 'dory_saved_queries') && input.operation !== 'list' && input.operation !== 'get')
+                        throw new McpFacadeError('FORBIDDEN', 'Use dory_write for Work changes.', { status: 403 });
                     const transport = definition.name === 'dory_read' || definition.name === 'dory_write';
                     const scope = transport ? workActionScope(current) : (current.metadata?.analysisScope as AnalysisScope | undefined);
-                    if (transport && definition.name === 'dory_write' && input.operation === 'run' && toRecord(current.metadata?.chatTurn).workspaceActions !== true)
-                        throw new McpFacadeError('FORBIDDEN', 'Management actions require an ordinary Work conversation.', { status: 403 });
+                    if (definition.name === 'dory_write' && input.operation === 'run') {
+                        if (toRecord(current.metadata?.chatTurn).workspaceActions !== true)
+                            throw new McpFacadeError('FORBIDDEN', 'Management actions require an ordinary Work conversation.', { status: 403 });
+                        if (!ctx.services.workGrant) throw new McpFacadeError('FORBIDDEN', 'This Work conversation is read-only.', { status: 403 });
+                    }
                     // Resolve Knowledge before narrowing the actor to SQL connections. Bases can have different sources.
                     const knowledgeAccess = resolveKnowledgeAccess(workKnowledgeScope(current), authorizedKnowledgeSources(ctx));
                     ctx = { ...ctx, services: { ...ctx.services, analysisScope: scope, knowledgeAccess } };
@@ -2669,7 +2686,7 @@ export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowle
                     const boundInput = { ...input, workId: bound.workId, requestId: bound.requestId };
                     const validated = definition.name === 'dory_finish_work' ? boundInput : definition.inputSchema.parse(boundInput);
                     const output = await definition.execute(ctx, validated);
-                    if (admission) await checkpoint.settle(eventId, output, toRecord(output).ok === false);
+                    if (admission) await checkpoint.settle(eventId, output, chatActionFailed(output, definition.name), definition.name);
                     if (summaryAttempt) await ctx.services.db.works.endChatSummarySave({ ...summaryOwner, output: { ...toRecord(output), activityEventId: eventId } });
                     return { ...toRecord(output), activityEventId: eventId };
                 } catch (error) {
@@ -2690,7 +2707,20 @@ export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowle
                             { details: { retryable: false, activityEventId: eventId } },
                         );
                     const failure = toMcpStructuredError(error);
-                    throw new McpFacadeError(failure.code, failure.message, {
+                    // SDK tool errors expose the message, not the structured MCP details. Never echo input values here.
+                    const fields =
+                        failure.code === 'ACTION_INPUT_INVALID' && Array.isArray(failure.details)
+                            ? failure.details.slice(0, 8).map(issue => {
+                                  const { path, code, expected } = toRecord(issue);
+                                  const field = Array.isArray(path) && path.length ? path.join('.').slice(0, 100) : 'input';
+                                  const hint = typeof expected === 'string' ? ' expected ' + expected : '';
+                                  return field + ' (' + String(code) + ')' + hint;
+                              })
+                            : [];
+                    const message = fields.length
+                        ? `Invalid input: ${fields.join(', ')}. Check the action schema with describe and correct these fields before retrying.`
+                        : failure.message;
+                    throw new McpFacadeError(failure.code, message, {
                         status: error && typeof error === 'object' && 'status' in error && typeof error.status === 'number' ? error.status : 400,
                         details: { ...toRecord(failure.details), recovery: chatToolFailure(error, definition.name), activityEventId: eventId },
                     });

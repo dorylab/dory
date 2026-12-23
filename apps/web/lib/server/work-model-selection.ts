@@ -1,3 +1,4 @@
+import { validateWorkEffort, workReasoningLevels } from '@/lib/ai/model/work-reasoning';
 import type { NextRequest } from 'next/server';
 import { isAnonymousUser } from '@/lib/auth/anonymous-user';
 import { getSessionFromRequest } from '@/lib/auth/session';
@@ -6,7 +7,7 @@ import { z } from 'zod';
 import type { DBService } from '@dory/database';
 import type { OrganizationAiProviderPublic } from '@dory/database/postgres/impl/organization-ai-providers';
 import { getAiProviderResolution, getGlobalAiProviderStatusFromEnv, isOrganizationAiProviderConfigured } from '@dory/ee/ai/organization-ai-providers';
-import { AI_PROVIDER_OPTIONS, isLocalAiAgentProvider } from '@dory/ee/ai/provider-options';
+import { AI_PROVIDER_MODEL_OPTIONS, AI_PROVIDER_OPTIONS, isLocalAiAgentProvider } from '@dory/ee/ai/provider-options';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { fetchDesktopCloud } from '@/lib/server/desktop-cloud';
 import { USE_CLOUD_AI } from '@/app/config/app';
@@ -113,6 +114,15 @@ export async function deployedWorkProvider(db: DBService, organizationId: string
     return providerCatalog(db, organizationId, { configId, provider: system.provider, label: system.providerLabel, baseModel: system.model }, models);
 }
 
+const modelLabels = new Map(Object.values(AI_PROVIDER_MODEL_OPTIONS).flat().map(option => [option.value.toLowerCase(), option.label]));
+
+function workModelLabel({ id, label }: WorkProviderModel) {
+    const name = id.split('/').at(-1) ?? id;
+    // A gateway can supply either the full route or just its last segment as the default label.
+    if (label !== id && label !== name) return label;
+    return modelLabels.get(name.toLowerCase()) ?? label.replace(/^gpt-(?=\d)/i, 'GPT-');
+}
+
 export async function listWorkProviders(db: DBService, organizationId: string) {
     const [rows, entitlement, globalProvider, lists, system] = await Promise.all([
         db.organizationAiProviders.list(organizationId),
@@ -148,7 +158,7 @@ export async function listWorkProviders(db: DBService, organizationId: string) {
     return {
         providers,
         defaultModelKey: current ? workSelectionKey(current.configId, current.models[0].id) : null,
-        defaultModelLabel: current ? current.label + ' · ' + current.models[0].label : activeProvider.configured ? activeProvider.displayName : null,
+        defaultModelLabel: current ? current.label + ' · ' + workModelLabel(current.models[0]) : activeProvider.configured ? activeProvider.displayName : null,
     };
 }
 
@@ -171,11 +181,12 @@ export async function listWorkModels(db: DBService, organizationId: string, user
             pickerModels(provider).map(model => ({
                 id: provider.configId,
                 providerLabel: provider.label,
+                reasoningLevels: workReasoningLevels(provider.provider, model.id),
                 modelId: model.id,
                 ...(model.unavailable ? { unavailable: true as const } : {}),
                 ...(model.supportsTools === false ? { supportsTools: false as const } : {}),
                 ...(model.family ? { family: model.family } : {}),
-                label: model.label,
+                label: workModelLabel(model),
                 baseModel: provider.baseModel,
             })),
         ),
@@ -200,12 +211,21 @@ export async function configureWorkModels(db: DBService, organizationId: string,
     await db.organizationAiProviders.setWorkModels(organizationId, configId, provider, models);
 }
 
-export async function saveWorkModel(db: DBService, owner: { organizationId: string; userId: string }, sessionId: string, configId: string | null, modelId?: string | null) {
-    if (configId !== null) {
-        const { providers } = await listWorkProviders(db, owner.organizationId);
-        const config = providers.find(row => row.configId === configId);
+export async function saveWorkModel(
+    db: DBService,
+    owner: { organizationId: string; userId: string },
+    sessionId: string,
+    configId: string | null,
+    modelId?: string | null,
+    requestedEffort?: unknown,
+) {
+    let effort;
+    if (configId !== null || requestedEffort != null) {
+        const { providers, defaultModelKey } = await listWorkProviders(db, owner.organizationId);
+        const config = providers.find(row => (configId === null ? workSelectionKey(row.configId, row.models[0].id) === defaultModelKey : row.configId === configId));
         if (!config) throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 409);
-        resolveWorkModelId(config.models, config.baseModel, modelId, false);
+        const resolved = resolveWorkModelId(config.models, config.baseModel, modelId, configId === null);
+        effort = validateWorkEffort(requestedEffort, workReasoningLevels(config.provider, resolved));
     }
-    await db.chat.setWorkModelConfig({ ...owner, sessionId, configId, modelId });
+    await db.chat.setWorkModelConfig({ ...owner, sessionId, configId, modelId, effort });
 }

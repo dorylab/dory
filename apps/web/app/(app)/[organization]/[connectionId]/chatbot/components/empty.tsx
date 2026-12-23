@@ -13,6 +13,7 @@ import { useSchema } from '@/hooks/use-schema';
 import { getSidebarConfig } from '../../../components/sql-console-sidebar/sidebar-config';
 import { getSchemaName } from '../../../components/sql-console-sidebar/utils';
 import { AgentComposer } from '@/components/work-documents/agent-composer';
+import { useWorkWrites } from '@/components/work-documents/write-permissions';
 import { AiSetupNotice } from '@/components/ai-setup-notice';
 import { useAiAvailability } from '@/lib/client/ai-availability';
 import type { ChatSubmission } from '@/lib/chat-context/types';
@@ -72,6 +73,11 @@ export default function ChatWelcome({ onSend, disabled = false }: ChatWelcomePro
         }
     };
 
+    const scope = {
+        connectionIds: connectionId ? [connectionId] : [],
+        databasesByConnection: connectionId && activeDatabase ? { [connectionId]: activeDatabase } : {},
+    };
+    const writes = useWorkWrites(null, scope, false, []);
     const handleSuggestionClick = (suggestion: string) => void handleSubmit({ text: suggestion, files: [] });
     return (
         <div className="flex h-full w-full flex-col items-center justify-center p-4">
@@ -93,16 +99,14 @@ export default function ChatWelcome({ onSend, disabled = false }: ChatWelcomePro
                 <div className="w-full">
                     {needsSetup && <AiSetupNotice canManage={canManage} consentRequired={consentRequired} />}
                     <AgentComposer
+                        writes={writes.composer}
                         text={input}
                         onTextChange={setInput}
                         onBeforeSubmit={confirm}
                         onSubmit={message => handleSubmit(message, { confirmed: true })}
                         disabled={disabled}
                         sourceNames={connectionId ? { [connectionId]: currentConnection?.connection?.name ?? connectionId } : {}}
-                        scope={{
-                            connectionIds: connectionId ? [connectionId] : [],
-                            databasesByConnection: connectionId && activeDatabase ? { [connectionId]: activeDatabase } : {},
-                        }}
+                        scope={scope}
                     >
                         <div className="px-3 pt-2">
                             <DatabaseSchemaSelect />

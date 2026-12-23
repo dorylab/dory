@@ -1,6 +1,7 @@
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { exerciseWorkReasoning } from '../e2e/helpers/work-reasoning';
 import { exerciseWorkWritePermissions } from '../e2e/helpers/work-write-permissions';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
@@ -679,22 +680,17 @@ test('Dory AI synchronizes the personal setting across windows without resuming 
     expect(submitted).toEqual([]);
 });
 
-test('offline Work starts read-only with full access disabled', async ({ page, cloud }) => {
+test('offline Work adapts reasoning controls to the model', async ({ page, cloud }) => {
     cloud.unavailable = true;
     await page.goto('/');
     await start(page);
-    const response = await page.request.get('/api/organization/ai-providers/write-policy');
-    expect(await response.json()).toMatchObject({ writable: false, allowFull: false });
-    await page.goto(new URL(page.url()).pathname.replace(/connections$/, 'work'));
-    const control = page.getByTestId('agent-composer').getByRole('combobox', { name: /AI permissions/ });
-    await expect(control).toBeDisabled();
-    await expect(control).toHaveText('Read only');
-    await page.getByTestId('agent-composer').getByRole('button', { name: /Why\?/ }).click();
-    const explanation = page.locator('[data-slot="popover-content"]').filter({ hasText: en.WorkWrites.workspace });
-    await expect(explanation).toContainText(en.WorkWrites.workspaceActions);
-    await explanation.getByRole('link', { name: en.WorkWrites.settings }).click();
-    await expect(page).toHaveURL(/\/settings\/ai$/);
-    await expect(page.getByRole('combobox', { name: en.WorkWrites.settings })).toHaveText(en.WorkWrites.read);
+    await exerciseWorkReasoning(page);
+});
+
+test('offline Work lets users choose permissions in the conversation', async ({ page, cloud }) => {
+    cloud.unavailable = true;
+    await page.goto('/');
+    await start(page);
     await exerciseWorkWritePermissions(page);
 });
 

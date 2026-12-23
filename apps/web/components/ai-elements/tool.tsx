@@ -2,10 +2,16 @@
 
 import type { ComponentProps, ReactNode } from 'react';
 import { isValidElement } from 'react';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/registry/new-york-v4/ui/collapsible';
+import {
+    TraceCollapsible as Collapsible,
+    TraceCollapsibleContent as CollapsibleContent,
+    TraceCollapsibleTrigger as CollapsibleTrigger,
+    TraceLine,
+    TraceTitle,
+} from '@/registry/new-york-v4/ui/trace';
 import { cn } from '@dory/web-utils';
 import type { DynamicToolUIPart, ToolUIPart } from 'ai';
-import { CheckCircleIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, XCircleIcon } from 'lucide-react';
+import { CheckCircleIcon, ClockIcon, XCircleIcon } from 'lucide-react';
 
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { CodeBlock } from './code-block';
@@ -85,18 +91,18 @@ export const ToolHeader = ({ className, title, type, state, toolName, statusLabe
             className={cn('group/tool-header flex w-full cursor-pointer items-center gap-1.5 py-1 text-left transition-colors hover:text-muted-foreground/90', className)}
             {...props}
         >
-            <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                {isLoadingState ? (
-                    <Shimmer as="span" className="truncate text-[13px] leading-5" duration={1.25}>
-                        {displayTitle}
-                    </Shimmer>
-                ) : (
-                    <span className="truncate text-[13px] leading-5 text-muted-foreground/85 transition-colors group-hover/tool-header:text-foreground/85">{displayTitle}</span>
-                )}
+            <TraceLine status={isLoadingState ? 'running' : state === 'output-error' ? 'error' : undefined} className="gap-1.5">
+                <TraceTitle>
+                    {isLoadingState ? (
+                        <Shimmer as="span" className="truncate text-[13px] leading-5" duration={1.25}>
+                            {displayTitle}
+                        </Shimmer>
+                    ) : (
+                        <span className="truncate text-[13px] leading-5 text-muted-foreground/85 transition-colors group-hover/tool-header:text-foreground/85">{displayTitle}</span>
+                    )}
+                </TraceTitle>
                 {getStatusBadge(state, statusLabel)}
-                <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground/55 transition-colors group-hover/tool-header:text-muted-foreground/75 group-data-[state=open]/tool-header:hidden" />
-                <ChevronDownIcon className="hidden size-3.5 shrink-0 text-muted-foreground/55 transition-colors group-hover/tool-header:text-muted-foreground/75 group-data-[state=open]/tool-header:block" />
-            </div>
+            </TraceLine>
         </CollapsibleTrigger>
     );
 };

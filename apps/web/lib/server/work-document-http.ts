@@ -145,6 +145,7 @@ export async function dataAgentHttp(req: NextRequest) {
                 activeDatabase: item.activeDatabase,
                 workModelConfigId: item.settings?.workModelConfigId ?? null,
                 workModelId: item.settings?.workModelId ?? null,
+                workReasoningEffort: item.settings?.workReasoningEffort ?? null,
                 projectId: item.projectId ?? null,
                 projectSelection: item.metadata?.projectSelection ?? null,
                 projectRevision: item.metadata?.projectRevision ?? null,

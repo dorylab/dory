@@ -52,10 +52,11 @@ export function agentActionAvailability(ctx: Context, action: Action, writable?:
     const work = !!ctx.services.agentTurn;
     let reason = policy.reason;
     if (action.id.startsWith('work.project.') && ctx.actor.metadata?.principalType === 'service') reason = 'Work projects require a personal account.';
-    if (databaseActions.has(action.id) && writable === false) reason = 'Work AI database access is read-only. Enable Read and write in Settings > AI Providers.';
+    if (databaseActions.has(action.id) && writable === false) reason = 'Work AI database access is read-only.';
     if (connectionManagement.has(action.id) && (allowedSources(ctx) || allowedSources(ctx, 'write')))
         reason = 'This grant is limited to existing sources. Connection management needs unrestricted source access.';
     if (work) {
+        if (policy.access === 'write' && !ctx.services.workGrant && !ctx.services.approvedDatabaseRevision) reason = 'This Work conversation is read-only.';
         if (policy.access === 'write' && (!ctx.access.permissions.work?.write || ctx.actor.metadata?.principalType === 'service'))
             reason = 'An active personal Work session is required.';
         if (action.id === 'query.change' && !ctx.services.workWrite) reason = 'Select an authorized writable target and enable writing in Work.';
@@ -121,12 +122,11 @@ export function scopeAgentAction(ctx: Context, action: Action, input: Record<str
 
 export async function proposeWorkAction(ctx: Context, action: Action, raw: unknown) {
     const turn = ctx.services.agentTurn;
+    if (!ctx.services.workGrant) forbidden('This Work conversation is read-only.');
     if (!turn || !ctx.access.permissions.work?.write || ctx.actor.metadata?.principalType === 'service') forbidden('An active personal Work session is required.');
     const parsed = action.inputSchema.safeParse(raw);
     if (!parsed.success) throw new ActionError('ACTION_INPUT_INVALID', 'Check inputs using describe.', { status: 400, details: parsed.error.issues });
-    if (databaseActions.has(action.id) && !(await ctx.services.db.chat.writes.policy(ctx.organizationId)).writable)
-        forbidden('Enable Read and write in Settings > AI Providers first.');
-    // Preflight only. No action handler runs until the authenticated owner approves.
+    // Check permissions before either manual review or automatic execution.
     await assertActionAllowed({ ...ctx, services: { ...ctx.services, agentPreflight: true } }, action, parsed.data, { confirmationToken: 'preflight' });
     const { queueWorkAction } = await import('./work-action-approval');
     return queueWorkAction(ctx, action.id, parsed.data);
@@ -135,7 +135,8 @@ export async function proposeWorkAction(ctx: Context, action: Action, raw: unkno
 export async function executeApprovedWorkAction(params: {
     db: DBService;
     req: NextRequest;
-    writeRevision?: string;
+    writeRevision: string;
+    automatic?: boolean;
     organizationId: string;
     userId: string;
     workId: string;
@@ -148,13 +149,18 @@ export async function executeApprovedWorkAction(params: {
     const action = webActionRegistry.get(actionId);
     if (!action || getAgentActionPolicy(action).access !== 'write' || actionId === 'query.change') forbidden('Action unavailable.');
     const owner = { organizationId, userId };
-    const [access, work, chat] = await Promise.all([
+    const [access, work, chat, session] = await Promise.all([
         resolveBackgroundAccess(db, organizationId, userId),
         db.works.getById({ ...owner, workId }),
         db.chat.readSession({ ...owner, sessionId: chatId }),
+        db.chat.writes.session({ ...owner, sessionId: chatId }),
     ]);
     const turn = work?.metadata?.chatTurn as { requestId?: string } | undefined;
     if (
+        !session ||
+        session.mode !== (params.automatic ? 'full' : 'ask') ||
+        session.revision !== params.writeRevision ||
+        session.requestId !== requestId ||
         !access?.isMember ||
         !access.permissions.work?.write ||
         !work ||
@@ -172,16 +178,18 @@ export async function executeApprovedWorkAction(params: {
     if ((scope?.projectId ?? null) !== (chat.projectId ?? null)) forbidden('Project changed.');
     if (scope?.projectId && (await db.workProjects.get({ ...owner, projectId: scope.projectId })).revision !== scope.projectRevision) forbidden('Project changed.');
     const parsed = action.inputSchema.parse(input);
-    if (reviewedDatabaseChanges.has(action.id)) {
-        if (!params.writeRevision) forbidden('Database grant missing.');
+    if (params.automatic || reviewedDatabaseChanges.has(action.id)) {
         const { writeAccess } = await import('./work-write-access');
-        const current = await writeAccess({ ...owner, db, req: params.req, sessionId: chatId }, { expectedRevision: params.writeRevision });
+        const current = await writeAccess({ ...owner, db, req: params.req, sessionId: chatId }, { expectedRevision: params.writeRevision }).catch(() =>
+            forbidden('Database grant changed.'),
+        );
         const target = parsed.target ?? parsed;
         if (
             current.requestId !== requestId ||
             current.state.mode === 'read' ||
             current.state.revision !== params.writeRevision ||
-            !current.targets.some(t => t.connectionId === target.connectionId && t.database === target.database)
+            (params.automatic && current.state.mode !== 'full') ||
+            (reviewedDatabaseChanges.has(action.id) && !current.targets.some(t => t.connectionId === target.connectionId && t.database === target.database))
         )
             forbidden('Database grant changed.');
     }
@@ -204,7 +212,7 @@ export async function executeApprovedWorkAction(params: {
         },
     };
     const scoped = scopeAgentAction(ctx, action, parsed);
-    const { data } = await executeAction(scoped, actionId, input, { confirmationToken: 'work-user-approved' });
+    const { data } = await executeAction(scoped, actionId, input, { confirmationToken: params.automatic ? 'work-write-policy' : 'work-user-approved' });
     if (data && typeof data === 'object' && (('success' in data && data.success === false) || ('ok' in data && data.ok === false)))
         throw new Error('Check the result before retrying.');
     return data;

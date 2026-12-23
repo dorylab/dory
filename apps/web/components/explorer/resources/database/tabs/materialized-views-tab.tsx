@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { ColumnDef, getCoreRowModel, useReactTable } from '@tanstack/react-table';
+import { type LegacyColumnDef as ColumnDef, getCoreRowModel, useLegacyTable } from '@tanstack/react-table/legacy';
 import { Search } from 'lucide-react';
 import { useAtomValue } from 'jotai';
 import { useParams } from 'next/navigation';
@@ -179,7 +179,7 @@ export default function DatabaseMaterializedViews({ database }: DatabaseMaterial
         });
     }, [rows, searchValue]);
 
-    const table = useReactTable({
+    const table = useLegacyTable({
         data: filteredRows,
         columns: columnDefs,
         getCoreRowModel: getCoreRowModel(),

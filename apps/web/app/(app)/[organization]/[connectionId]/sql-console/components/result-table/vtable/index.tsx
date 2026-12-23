@@ -1,7 +1,8 @@
 'use client';
 import { cn } from '@dory/web-utils';
 import { useMemo, useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
-import { GridCellProps, AutoSizer, MultiGrid, MultiGridProps } from 'react-virtualized';
+import { MultiGrid, type CellRendererParams, type MultiGridImperativeAPI, type MultiGridProps, type Scroll } from 'react-virtualized';
+import { AutoSizer, type SizeProps } from 'react-virtualized-auto-sizer';
 import { toast } from 'sonner';
 import { ColumnFilterPopover } from './ColumnFIlter';
 import { VTableProps, ColWidths, CellKey, VTableCellChange, VTableCellTarget, ck, parseCK } from './type';
@@ -81,25 +82,6 @@ type ColumnMeta = {
 };
 
 type RawColumnMeta = VTableProps['columnMetas'][number];
-
-type GridScrollPane = {
-    _scrollingContainer?: HTMLElement;
-    handleScrollEvent?: (position: { scrollLeft: number; scrollTop: number }) => void;
-};
-
-type MeasurableMultiGrid = MultiGrid & {
-    _topRightGrid?: GridScrollPane;
-    _bottomRightGrid?: GridScrollPane;
-    recomputeGridSize?: () => void;
-    forceUpdateGrids?: () => void;
-    scrollToCell?: (params: { columnIndex: number; rowIndex: number }) => void;
-};
-
-type VersionedMultiGridProps = MultiGridProps & {
-    dataVersion?: string;
-};
-
-const VersionedMultiGrid = MultiGrid as React.ComponentType<VersionedMultiGridProps>;
 
 type RemoteRowCacheEntry = {
     rows: Map<number, { rowData: Record<string, unknown> }>;
@@ -776,7 +758,8 @@ export default function VTable({
     const lastMouseDownWasOnCell = useRef(false);
 
     const gridContainerRef = useRef<HTMLDivElement | null>(null);
-    const gridRef = useRef<MultiGrid | null>(null);
+    const gridRef = useRef<MultiGridImperativeAPI | null>(null);
+    const gridScroll = useRef<Scroll | null>(null);
     const lastEmittedSelectedRowsRef = useRef<number[]>(selectedRowIndexes ?? []);
 
     const getColumnMeta = useCallback((column: string) => columnsRaw.find(item => item.name === column), [columnsRaw]);
@@ -808,7 +791,8 @@ export default function VTable({
             setSelectedRowIds(new Set());
             cellAnchorRef.current = cell;
             setCellAnchor(cell);
-            (gridRef.current as MeasurableMultiGrid | null)?.scrollToCell?.({
+            gridRef.current?.scrollToCell({
+                align: 'start',
                 rowIndex: row + 1,
                 columnIndex: columnIndex + 1,
             });
@@ -951,44 +935,23 @@ export default function VTable({
     }, [focusGridCell, focusRequest]);
 
     useEffect(() => {
-        const grid = gridRef.current as MeasurableMultiGrid | null;
-        grid?.forceUpdateGrids?.();
+        const grid = gridRef.current;
+        grid?.forceUpdateGrids();
     }, [editingCell]);
 
     useLayoutEffect(() => {
-        const grid = gridRef.current as MeasurableMultiGrid | null;
-        grid?.forceUpdateGrids?.();
+        const grid = gridRef.current;
+        grid?.forceUpdateGrids();
     }, [activeRowIndex, getCellEditState, isRowChanged, results]);
 
+    const handleGridScroll = useCallback((position: Scroll) => {
+        gridScroll.current = position;
+    }, []);
     const syncHeaderHorizontalScroll = useCallback((deltaX: number) => {
-        const grid = gridRef.current as MeasurableMultiGrid | null;
-
-        const topRightGrid = grid?._topRightGrid;
-        const bottomRightGrid = grid?._bottomRightGrid;
-        const topRightContainer = topRightGrid?._scrollingContainer;
-        const bottomRightContainer = bottomRightGrid?._scrollingContainer;
-        const currentScrollLeft = bottomRightContainer?.scrollLeft ?? topRightContainer?.scrollLeft ?? 0;
-        const maxScrollLeft = Math.max(
-            0,
-            (bottomRightContainer?.scrollWidth ?? topRightContainer?.scrollWidth ?? 0) - (bottomRightContainer?.clientWidth ?? topRightContainer?.clientWidth ?? 0),
-        );
-        const nextScrollLeft = Math.min(Math.max(0, currentScrollLeft + deltaX), maxScrollLeft);
-
-        if (bottomRightContainer) {
-            bottomRightContainer.scrollLeft = nextScrollLeft;
-            bottomRightGrid?.handleScrollEvent?.({
-                scrollLeft: nextScrollLeft,
-                scrollTop: bottomRightContainer.scrollTop,
-            });
-        }
-
-        if (topRightContainer) {
-            topRightContainer.scrollLeft = nextScrollLeft;
-            topRightGrid?.handleScrollEvent?.({
-                scrollLeft: nextScrollLeft,
-                scrollTop: topRightContainer.scrollTop,
-            });
-        }
+        const position = gridScroll.current;
+        if (!position) return;
+        const { scrollLeft, scrollWidth, clientWidth } = position;
+        gridRef.current?.scrollToPosition({ scrollLeft: Math.max(0, Math.min(scrollLeft + deltaX, scrollWidth - clientWidth)) });
     }, []);
     const totalWidth = useMemo(() => {
         let sum = effectiveIndexColWidth;
@@ -998,10 +961,10 @@ export default function VTable({
 
     const dragState = useRef<{ col: string; startX: number; startW: number } | null>(null);
     const recomputeAll = () => {
-        const g = gridRef.current as MeasurableMultiGrid | null;
+        const g = gridRef.current;
         if (!g) return;
-        g.recomputeGridSize?.();
-        g.forceUpdateGrids?.();
+        g.recomputeGridSize();
+        g.forceUpdateGrids();
     };
     const onDragStart = (e: React.MouseEvent, col: string) => {
         if (e.button !== 0) return;
@@ -1562,7 +1525,7 @@ export default function VTable({
         [columnsRaw, getDisplayRow, setColumnFilter],
     );
 
-    const cellRenderer = ({ columnIndex, rowIndex, key, style }: GridCellProps) => {
+    const cellRenderer = ({ columnIndex, rowIndex, key, style }: CellRendererParams) => {
         if (rowIndex === 0) {
             if (columnIndex === 0) {
                 return (
@@ -1870,7 +1833,7 @@ export default function VTable({
 
     const latestCellRendererRef = useRef(cellRenderer);
     latestCellRendererRef.current = cellRenderer;
-    const stableCellRenderer = useCallback((props: GridCellProps) => latestCellRendererRef.current(props), []);
+    const stableCellRenderer = useCallback((props: CellRendererParams) => latestCellRendererRef.current(props), []);
     const handleSectionRendered = useCallback<NonNullable<MultiGridProps['onSectionRendered']>>(
         ({ columnStartIndex, columnStopIndex, rowStartIndex, rowStopIndex }) => {
             const nextStart = Math.max(0, rowStartIndex - 1);
@@ -1905,7 +1868,7 @@ export default function VTable({
 
     // Re-render through React so page loads never overwrite mounted media or editors.
     const refreshVisibleCells = useCallback(() => {
-        (gridRef.current as MeasurableMultiGrid | null)?.forceUpdateGrids?.();
+        gridRef.current?.forceUpdateGrids();
     }, []);
 
     useLayoutEffect(() => {
@@ -2051,9 +2014,9 @@ export default function VTable({
     }, [activeRowIndex, focusedCell, getSelectedRectBounds, selectedCells, selectedRowIds]);
 
     useEffect(() => {
-        const g = gridRef.current as MeasurableMultiGrid | null;
-        g?.recomputeGridSize?.();
-        g?.forceUpdateGrids?.();
+        const g = gridRef.current;
+        g?.recomputeGridSize();
+        g?.forceUpdateGrids();
     }, [colWidths, rowHeight, totalWidth]);
 
     useEffect(() => {
@@ -2089,11 +2052,12 @@ export default function VTable({
     }, [syncHeaderHorizontalScroll, columns.length, tableRowCount]);
 
     const renderGrid = useCallback(
-        ({ width, height }: { width: number; height: number }) => {
+        ({ width, height }: SizeProps) => {
+            if (!width || !height) return null;
             return (
-                <VersionedMultiGrid
+                <MultiGrid
                     ref={gridRef}
-                    dataVersion={String(remoteRowsVersion)}
+                    onScroll={handleGridScroll}
                     onSectionRendered={stableSectionRendered}
                     width={width}
                     height={height}
@@ -2106,7 +2070,6 @@ export default function VTable({
                     overscanColumnCount={2}
                     enableFixedColumnScroll
                     enableFixedRowScroll
-                    scrollToAlignment="start"
                     columnWidth={stableGridColumnWidth}
                     rowHeight={stableGridRowHeight}
                     cellRenderer={stableCellRenderer}
@@ -2124,9 +2087,9 @@ export default function VTable({
                 />
             );
         },
-        [columns.length, rowHeight, remoteRowsVersion, stableCellRenderer, stableGridColumnWidth, stableGridRowHeight, stableSectionRendered, tableRowCount],
+        [columns.length, rowHeight, handleGridScroll, stableCellRenderer, stableGridColumnWidth, stableGridRowHeight, stableSectionRendered, tableRowCount],
     );
-    const gridElement = useMemo(() => <AutoSizer>{renderGrid}</AutoSizer>, [renderGrid]);
+    const gridElement = useMemo(() => <AutoSizer renderProp={renderGrid} />, [renderGrid]);
 
     // const clearQuery = () => setGlobalQuery('');
 

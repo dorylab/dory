@@ -2,11 +2,13 @@ import { z } from 'zod';
 import type { BaseConnection } from './core';
 import type { DriverType } from './types';
 
+// Keep the Unicode regex server-side. Tool JSON Schema cannot carry the JS /u flag.
 const identifier = z
     .string()
     .min(1)
     .max(63)
-    .regex(/^[\p{L}_][\p{L}\p{N}_ -]*$/u);
+    .refine(name => /^[\p{L}_][\p{L}\p{N}_ -]*$/u.test(name), 'Invalid database identifier')
+    .describe('Start with a Unicode letter or underscore. Use only letters, numbers, underscores, spaces and hyphens.');
 export const workImportInput = z.strictObject({ table: identifier, count: z.number().int().min(1).max(500) });
 const value = z.union([z.string().max(8192), z.number(), z.boolean(), z.null()]);
 const cells = z

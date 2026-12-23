@@ -53,14 +53,15 @@ export const connectionCreateLocalSampleAction = defineWebAction({
     },
     handler: async (ctx, input) => {
         const { db } = ctx.services;
-        const policy = await db.chat.writes.policy(ctx.organizationId);
+        const policy = await db.chat.writes.policy(ctx.organizationId, ctx.services.agentTurn ? 'work' : 'standalone');
         if (!policy.writable) {
-            throw new ActionError('ACTION_FORBIDDEN', 'Work AI database access is read-only. An administrator can enable Read and write in Settings > AI Providers.');
+            throw new ActionError('ACTION_FORBIDDEN', 'Work AI database access is read-only.');
         }
         return createManagedSqlite(db, {
             userId: ctx.userId,
             organizationId: ctx.organizationId,
             policyRevision: policy.revision,
+            channel: ctx.services.agentTurn ? 'work' : 'standalone',
             name: input.name,
             table: input.table ?? (input.count ? 'samples' : null),
             count: input.count ?? 0,

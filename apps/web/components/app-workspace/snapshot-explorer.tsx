@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { parseAsString, useQueryState, useQueryStates } from 'nuqs';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table';
+import { getCoreRowModel, useLegacyTable, type LegacyColumnDef as ColumnDef } from '@tanstack/react-table/legacy';
 import { ArrowLeft, RefreshCw, Table } from 'lucide-react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
 
@@ -207,7 +207,7 @@ function TableRows({ sessionId, database, table, columns }: { sessionId: string;
         [columns],
     );
     const rows = page.data?.rows ?? emptyRows;
-    const dataTable = useReactTable({ data: rows, columns: defs, getCoreRowModel: getCoreRowModel() });
+    const dataTable = useLegacyTable({ data: rows, columns: defs, getCoreRowModel: getCoreRowModel() });
     const { hasMore, nextOffset, total } = page.data ?? {};
     const canAdvance = hasMore === true && nextOffset !== undefined && nextOffset > offset;
 

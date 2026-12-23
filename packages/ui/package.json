@@ -17,7 +17,7 @@
         "@dory/web-utils": "0.1.0",
         "border-beam": "1.0.1",
         "class-variance-authority": "^0.7.1",
-        "radix-ui": "^1.4.3"
+        "radix-ui": "^1.9.1"
     },
     "peerDependencies": {
         "react": ">=18.0.0",

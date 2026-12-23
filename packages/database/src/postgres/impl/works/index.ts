@@ -440,6 +440,7 @@ export class PostgresWorksRepository {
             reportTarget: input.metadata?.reportTarget,
             reportRequirements: input.metadata?.reportRequirements,
             reportReadOnly: input.metadata?.reportReadOnly,
+            workReadOnly: input.metadata?.workReadOnly,
             reportPublishAllowed: input.metadata?.reportPublishAllowed,
             progressCheckpoints: input.metadata?.progressCheckpoints === true,
             workspaceActions: input.metadata?.workspaceActions === true,

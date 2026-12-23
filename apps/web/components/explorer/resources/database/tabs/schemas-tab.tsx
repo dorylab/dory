@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ColumnDef, getCoreRowModel, useReactTable } from '@tanstack/react-table';
+import { type LegacyColumnDef as ColumnDef, getCoreRowModel, useLegacyTable } from '@tanstack/react-table/legacy';
 import { Search } from 'lucide-react';
 import { StickyDataTable } from '@/components/@dory/ui/sticky-data-table';
 import { executeActionClient } from '@/lib/actions/client';
@@ -72,7 +72,7 @@ export function SchemasTab(props: SchemasTabProps) {
         [baseParams, database],
     );
 
-    const table = useReactTable({ data: visibleRows, columns, getCoreRowModel: getCoreRowModel() });
+    const table = useLegacyTable({ data: visibleRows, columns, getCoreRowModel: getCoreRowModel() });
 
     return (
         <TooltipProvider delayDuration={200}>

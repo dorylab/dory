@@ -16,14 +16,16 @@ export type WorkWriteStep = {
 export type WorkWriteBatchStatus = 'pending' | 'running' | 'success' | 'rejected' | 'expired' | 'failed' | 'unknown';
 export type WorkWriteBatch = {
     id: string;
+    requestId: string;
     connection: string;
     database: string;
     steps: WorkWriteStep[];
     status: WorkWriteBatchStatus;
 };
-export type WorkActionResult = { connectionId: string; name: string; database: string; table: string | null; rowCount: number };
+export type WorkActionResult = { connectionId: string; name: string; database: string; table: string | null; rowCount: number; renamed?: boolean };
 export type WorkActionApproval = {
     id: string;
+    requestId: string;
     actionId: string;
     status: WorkWriteBatchStatus;
     input?: Record<string, unknown>;

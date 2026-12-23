@@ -250,3 +250,127 @@ test('chart repair closes missing braces without changing fields or accepting da
     assert.equal(repairWorkToolInput('chartBuilder', valid.replace('"bar"', '"unsupported"').slice(0, -1)), null);
     assert.equal(repairWorkToolInput('chartBuilder', valid.slice(0, -5)), null);
 });
+
+test('Work requests corrected tool arguments, limits retries and never resubmits uncertain writes', async t => {
+    const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } };
+    const scenarios = [
+        { name: 'sqlRunner', issue: 'invalid query', result: { ok: false, error: { message: 'no such column: revenue' } }, attempts: 2 },
+        { name: 'sqlRunner', issue: 'database missing', result: new Error('Choose an explicit database from the selected databases.'), attempts: 2 },
+        { name: 'sqlRunner', issue: 'driver error code', result: { ok: false, error: { code: '42P01', message: '关系不存在' } }, attempts: 2 },
+        { name: 'sqlRunner', issue: 'read denied', result: { ok: false, error: { code: '42501', message: 'Invalid field' } }, attempts: 1 },
+        { name: 'dory_read', issue: 'explicit stop', result: { ok: false, error: { retryable: false, message: 'Invalid input' } }, attempts: 1 },
+        { name: 'queryAttachment', issue: 'attachment syntax', result: new Error('Parser Error: syntax error near FROM'), attempts: 2 },
+        { name: 'chartBuilder', issue: 'wrong chart column', result: new Error('Chart columns do not match its evidence'), attempts: 2 },
+        { name: 'dory_read', issue: 'invalid field', result: Object.assign(new Error('Bad arguments'), { code: 'ACTION_INPUT_INVALID' }), attempts: 2 },
+        { name: 'dory_read', issue: 'repeated errors', result: new Error('Invalid input'), attempts: 3 },
+        { name: 'dory_write', issue: 'preflight', result: Object.assign(new Error('count (invalid_type)'), { code: 'ACTION_INPUT_INVALID' }), attempts: 2 },
+        { name: 'dory_write', issue: 'permission', result: Object.assign(new Error('Invalid field'), { status: 403 }), attempts: 1 },
+        { name: 'dory_write', issue: 'lost response', result: new Error('Timeout'), attempts: 1 },
+        { name: 'dory_write', issue: 'pending review', result: { status: 'pending' }, attempts: 1 },
+        { name: 'workWrite', issue: 'partial commit', result: { status: 'failed' }, attempts: 1 },
+        { name: 'workImport', issue: 'before submission', result: { status: 'denied', retryable: true }, attempts: 2 },
+        { name: 'workImport', issue: 'invalid JSON arguments', result: null, attempts: 2 },
+        { name: 'updateWorkReport', issue: 'uncertain report save', result: new Error('Timeout'), attempts: 1 },
+        { name: 'sqlRunner', issue: 'manual execution', result: { ok: false, manualExecution: { required: true }, error: 'Invalid field' }, attempts: 1 },
+    ] as const;
+    for (const { name, issue, result, attempts } of scenarios) {
+        await t.test(issue, async () => {
+            let calls = 0;
+            const executed: number[] = [];
+            const singleTool = name === 'workImport' || name === 'workWrite' ? name : undefined;
+            const agent = buildDoryChatAgent({
+                model: new MockLanguageModelV4({
+                    doGenerate: async options => {
+                        if (calls === attempts) {
+                            assert.equal(singleTool, undefined);
+                            assert.equal(options.toolChoice?.type, attempts === 2 ? 'auto' : 'none');
+                            return { content: [{ type: 'text', text: 'Done' }], finishReason: { unified: 'stop', raw: 'stop' }, usage, warnings: [] };
+                        }
+                        if (calls) assert.equal(options.toolChoice?.type, singleTool ? 'tool' : 'required');
+                        calls++;
+                        const input = result === null && calls === 1 ? '{}' : JSON.stringify({ field: calls });
+                        return {
+                            content: [{ type: 'tool-call', toolName: name, toolCallId: String(calls), input }],
+                            finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+                            usage,
+                            warnings: [],
+                        };
+                    },
+                }),
+                tools: {
+                    [name]: tool({
+                        inputSchema: z.object({ field: z.number() }),
+                        execute: async ({ field }) => {
+                            executed.push(field);
+                            if (field === 2 && attempts === 2) return { ok: true };
+                            if (result instanceof Error) throw result;
+                            return result;
+                        },
+                    }),
+                },
+                singleTool,
+                checkpoint: { inspect: async () => null, invalid: async () => {} },
+                instructions: 'Use the relevant tool.',
+                requestId: issue,
+                context: {},
+                recordUsage: async () => {},
+            });
+            await agent.generate({ prompt: 'Continue' });
+            assert.equal(calls, attempts);
+            assert.deepEqual(executed, result === null ? [2] : Array.from({ length: attempts }, (_, i) => i + 1));
+        });
+    }
+});
+
+test('Work resumes the failed operation after inspecting the schema or latest draft', async t => {
+    const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } };
+    for (const [target, inspect, error] of [
+        ['sqlRunner', 'exploreSchema', 'no such column: amount'],
+        ['updateWorkReport', 'readWorkReport', 'Report revision changed.'],
+    ]) {
+        await t.test(target, async () => {
+            const calls: string[] = [];
+            const agent = buildDoryChatAgent({
+                model: new MockLanguageModelV4({
+                    doGenerate: async options => {
+                        const index = calls.length;
+                        if (index === 3) return { content: [{ type: 'text', text: 'Done' }], finishReason: { unified: 'stop', raw: 'stop' }, usage, warnings: [] };
+                        const toolName = index === 1 ? inspect : target;
+                        if (index > 0) {
+                            assert.equal(options.toolChoice?.type, 'required');
+                            const available = options.tools?.map(item => item.name);
+                            if (index === 2 || inspect === 'readWorkReport') assert.deepEqual(available, [toolName]);
+                            else assert.ok(available?.includes(inspect));
+                        }
+                        return {
+                            content: [{ type: 'tool-call', toolName, toolCallId: String(index), input: JSON.stringify({ index }) }],
+                            finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+                            usage,
+                            warnings: [],
+                        };
+                    },
+                }),
+                tools: Object.fromEntries(
+                    [target, inspect].map(name => [
+                        name,
+                        tool({
+                            inputSchema: z.object({ index: z.number() }),
+                            execute: async ({ index }) => {
+                                calls.push(name);
+                                if (!index) throw new Error(error);
+                                return { ok: true };
+                            },
+                        }),
+                    ]),
+                ),
+                checkpoint: { inspect: async () => null, invalid: async () => {} },
+                instructions: 'Use the relevant tool.',
+                requestId: target,
+                context: {},
+                recordUsage: async () => {},
+            });
+            await agent.generate({ prompt: 'Continue' });
+            assert.deepEqual(calls, [target, inspect, target]);
+        });
+    }
+});

@@ -7,7 +7,8 @@ import { Input } from '@/registry/new-york-v4/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
 import type { ReportCanvasBlock } from '@dory/shared/types/report-workspace';
 import type { WorkDocumentContent, WorkEvidence, WorkVisual } from '@dory/shared/types/work-document';
-import { flexRender, getCoreRowModel, getFilteredRowModel, getPaginationRowModel, getSortedRowModel, useReactTable, type SortingState } from '@tanstack/react-table';
+import { flexRender, type SortingState } from '@tanstack/react-table';
+import { getCoreRowModel, getFilteredRowModel, getPaginationRowModel, getSortedRowModel, useLegacyTable } from '@tanstack/react-table/legacy';
 import { Pencil } from 'lucide-react';
 import { normalizeLocale } from '@dory/i18n/locale-storage';
 import { useLocale, useTranslations } from 'next-intl';
@@ -35,7 +36,7 @@ export function SnapshotTable({ evidence, compact = false }: { evidence: WorkEvi
             })),
         [evidence.columns],
     );
-    const table = useReactTable({
+    const table = useLegacyTable({
         data: evidence.rows,
         columns,
         state: { sorting, globalFilter: filter, columnVisibility: visibility },
@@ -46,7 +47,7 @@ export function SnapshotTable({ evidence, compact = false }: { evidence: WorkEvi
         getSortedRowModel: getSortedRowModel(),
         getFilteredRowModel: getFilteredRowModel(),
         getPaginationRowModel: getPaginationRowModel(),
-        initialState: { pagination: { pageSize: 25 } },
+        initialState: { pagination: { pageIndex: 0, pageSize: 25 } },
         globalFilterFn: 'includesString',
     });
     if (compact)

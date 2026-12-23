@@ -18,7 +18,7 @@ function ensureMonacoWorkerFactory() {
     globalScope.MonacoEnvironment = {
         ...globalScope.MonacoEnvironment,
         getWorker: () =>
-            new Worker(new URL('monaco-editor/esm/vs/editor/editor.worker.js', import.meta.url), {
+            new Worker(new URL('monaco-editor/editor/editor.worker.js', import.meta.url), {
                 type: 'module',
                 name: 'dory-monaco-editor-worker',
             }),

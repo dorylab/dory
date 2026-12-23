@@ -1,7 +1,7 @@
 import { and, desc, eq, exists, inArray, isNull, not, notExists, sql } from 'drizzle-orm';
 import type { PostgresDBClient } from '@dory/shared';
 import type { WorkActionApproval, WorkActionResult } from '@dory/shared/types/work-write';
-import { chatMessages, chatSessions, workActionApprovals as approvals, works } from '@dory/database/postgres/schemas';
+import { chatMessages, chatSessions, workActionApprovals as approvals, workWriteSessions as sessions, works } from '@dory/database/postgres/schemas';
 import { historyOwner } from '../organization/history-access';
 
 type Owner = { organizationId: string; userId: string; sessionId: string };
@@ -21,8 +21,13 @@ export class WorkActionRepository {
                     .select({ id: works.workId })
                     .from(works)
                     .innerJoin(chatSessions, eq(chatSessions.id, owner.sessionId))
+                    .innerJoin(sessions, eq(sessions.sessionId, chatSessions.id))
                     .where(
                         and(
+                            eq(sessions.organizationId, owner.organizationId),
+                            eq(sessions.userId, owner.userId),
+                            eq(sessions.mode, 'ask'),
+                            eq(sessions.requestId, approvals.requestId),
                             eq(works.workId, approvals.workId),
                             eq(works.organizationId, owner.organizationId),
                             historyOwner(works, owner.userId),
@@ -71,6 +76,7 @@ export class WorkActionRepository {
         return this.db
             .select({
                 id: approvals.id,
+                requestId: approvals.requestId,
                 actionId: approvals.actionId,
                 status: approvals.status,
                 encryptedInput: approvals.encryptedInput,

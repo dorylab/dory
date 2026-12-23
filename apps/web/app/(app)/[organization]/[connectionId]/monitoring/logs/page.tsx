@@ -2,7 +2,8 @@
 
 import * as React from 'react';
 import { AlertCircle } from 'lucide-react';
-import { ColumnDef, ColumnFiltersState, SortingState, VisibilityState, getCoreRowModel, getFilteredRowModel, getSortedRowModel, useReactTable } from '@tanstack/react-table';
+import { type ColumnFiltersState, type SortingState, type ColumnVisibilityState as VisibilityState } from '@tanstack/react-table';
+import { type LegacyColumnDef as ColumnDef, getCoreRowModel, getFilteredRowModel, getSortedRowModel, useLegacyTable } from '@tanstack/react-table/legacy';
 
 import { cn } from '@dory/web-utils';
 import type { QueryInsightsRow } from '@dory/shared/types/monitoring';
@@ -45,7 +46,7 @@ export default function QueryInsightsQueryLogs() {
                 accessorKey: 'eventTime',
                 header: t('Columns.Time'),
                 meta: { className: 'w-[180px] text-center whitespace-nowrap' },
-                sortingFn: (a, b) => {
+                sortFn: (a, b) => {
                     const aTime = Date.parse(a.original.eventTime);
                     const bTime = Date.parse(b.original.eventTime);
                     return aTime - bTime;
@@ -110,7 +111,7 @@ export default function QueryInsightsQueryLogs() {
         ];
     }, [locale, t]);
 
-    const table = useReactTable({
+    const table = useLegacyTable({
         data: rows,
         columns,
         getRowId: row => row.queryId,

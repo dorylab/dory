@@ -3,12 +3,22 @@ import type { NextRequest } from 'next/server';
 import type { DBService } from '@dory/database';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 
+export type WorkWriteTurn = {
+    database?: {
+        importOnly?: boolean;
+        description: string;
+        execute: (input: unknown) => Promise<unknown>;
+    };
+    grant: { mode: 'ask' | 'full'; revision: string; req: NextRequest };
+};
+
 export type WebActionServices = {
     db: DBService;
     analysisScope?: AnalysisScope;
     agentPreflight?: boolean;
     approvedDatabaseRevision?: string;
     workWrite?: (input: unknown) => Promise<unknown>;
+    workGrant?: WorkWriteTurn['grant'];
     knowledgeAccess?: KnowledgeAccess;
     agentEventId?: string;
     agentToolCallId?: string;

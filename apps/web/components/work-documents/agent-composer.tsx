@@ -7,7 +7,7 @@ import type { Editor } from '@tiptap/core';
 import { useParams } from 'next/navigation';
 import Image from 'next/image';
 import { useTranslations } from 'next-intl';
-import { ArrowUp, AtSign, FileText, Folder, Paperclip, Square, X } from 'lucide-react';
+import { ArrowUp, AtSign, FileText, Folder, Paperclip, Plus, Square, X } from 'lucide-react';
 
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Loader } from '@/components/ai-elements/loader';
@@ -26,7 +26,7 @@ import { storedAttachmentId } from '@/lib/chat-context/attachments';
 import { useRecentReferences } from '@/lib/chat-context/use-recent-references';
 import { mentionLabel, referenceInScope } from '@/lib/chat-context/mentions';
 import { SqlHandoffAttachment, useSqlHandoffPreview, WorkSqlContext } from './sql-handoff';
-import { useWorkWrites } from './write-permissions';
+import type { useWorkWrites } from './write-permissions';
 import { ResourceMentionEditor } from './resource-mention-editor';
 
 export function AgentComposer({
@@ -37,6 +37,7 @@ export function AgentComposer({
     onSubmit,
     onStop,
     scope,
+    writes,
     chatId = null,
     runIds = [],
     busy = false,
@@ -55,6 +56,7 @@ export function AgentComposer({
     onSubmit: (message: ChatSubmission) => Promise<boolean | void> | boolean | void;
     onStop?: () => void;
     scope: AnalysisScope;
+    writes: ReturnType<typeof useWorkWrites>['composer'];
     chatId?: string | null;
     runIds?: string[];
     busy?: boolean;
@@ -67,7 +69,6 @@ export function AgentComposer({
     toolbar?: (locked: boolean) => ReactNode;
 }) {
     const t = useTranslations('ChatComposer');
-    const writes = useWorkWrites(chatId, scope, busy);
     const { organization } = useParams<{ organization: string }>();
     const [references, setReferences] = useState<ChatReference[]>([]);
     const [files, setFiles] = useState<FileUIPart[]>([]);
@@ -269,7 +270,7 @@ export function AgentComposer({
             className="relative rounded-2xl border bg-background shadow-sm transition-[border-color,box-shadow] focus-within:border-ring dark:bg-muted"
             data-testid="agent-composer"
         >
-            {writes.cards}
+            {writes.notice}
             {children}
             {sqlHandoffId && (
                 <SqlHandoffAttachment
@@ -364,10 +365,12 @@ export function AgentComposer({
                     {error}
                 </p>
             )}
-            <div className="flex items-end gap-2 px-3 pb-3">
-                <PromptInputTools className="min-w-0 flex-1 flex-wrap">
+            <div className="flex items-center gap-2 px-2 pb-2">
+                <PromptInputTools className="min-w-0 flex-1 gap-0.5">
                     <PromptInputActionMenu>
-                        <PromptInputActionMenuTrigger aria-label={t('Add')} disabled={locked} />
+                        <PromptInputActionMenuTrigger aria-label={t('Add')} disabled={locked} className="size-7 rounded-full">
+                            <Plus className="size-[18px]" />
+                        </PromptInputActionMenuTrigger>
                         <PromptInputActionMenuContent
                             align="start"
                             side="top"
@@ -411,18 +414,18 @@ export function AgentComposer({
                 </PromptInputTools>
                 {toolbar?.(locked)}
                 {upload.isPending ? (
-                    <Button type="button" size="icon" className="rounded-full" variant="secondary" aria-label={t('Stop')} onClick={() => uploadController.current?.abort()}>
+                    <Button type="button" size="icon" className="size-7 rounded-full" variant="secondary" aria-label={t('Stop')} onClick={() => uploadController.current?.abort()}>
                         <Square className="size-4" />
                     </Button>
                 ) : busy && onStop ? (
-                    <Button type="button" size="icon" className="rounded-full" variant="secondary" aria-label={t('Stop')} onClick={onStop}>
+                    <Button type="button" size="icon" className="size-7 rounded-full" variant="secondary" aria-label={t('Stop')} onClick={onStop}>
                         <Square className="size-4" />
                     </Button>
                 ) : (
                     <Button
                         type="submit"
                         size="icon"
-                        className="rounded-full"
+                        className="size-7 rounded-full"
                         aria-label={t('Send')}
                         disabled={handoffInvalid || invalidReferences || locked || !ready || (!text.trim() && !files.length && !references.length && !report && !sqlHandoffId)}
                     >

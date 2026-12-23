@@ -8,6 +8,7 @@ import { resolveOrganizationAccess } from './authz';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { workDraftSchema, workPatchSchema } from '@/lib/work-documents/schema';
 
+import { assertWorkOutputWrite } from './work-write-turn';
 import { assertProjectReport } from './work-project-context';
 import { assertDocumentWrite, emptyWorkContent, patchWorkDocument, saveWorkDraft } from './work-documents';
 
@@ -38,6 +39,7 @@ export function createWorkDocumentTools(options: {
     requestId: string;
     scope: AnalysisScope;
     documentId?: string | null;
+    workReadOnly?: boolean;
     requireReport?: boolean;
     requireUpdate?: boolean;
     requireChart?: boolean;
@@ -70,7 +72,12 @@ export function createWorkDocumentTools(options: {
             return false;
         return document.status === 'ready';
     };
+    const assertWritable = async () => {
+        if (options.workReadOnly) throw new DatabaseError('This Work conversation is read-only.', 403);
+        if (options.workReadOnly === false) await assertWorkOutputWrite(options.db, { ...owner, sessionId: options.chatId }, options.requestId);
+    };
     const assertActive = async () => {
+        await assertWritable();
         const workId = await options.runId();
         await options.db.works.assertChatTurn({ ...owner, workId, requestId: options.requestId });
         return workId;
@@ -97,6 +104,7 @@ export function createWorkDocumentTools(options: {
         },
         assertReady: async () => {
             if (!options.requireReport && !options.requireUpdate && !producedId) return;
+            await assertWritable();
             await assertDocumentWrite(owner);
             if (!currentId && options.requireReport) {
                 currentId = (await options.db.workDocuments.findByCreationKey({ ...owner, creationKey: options.creationKey }))?.id ?? null;
@@ -134,6 +142,11 @@ export function createWorkDocumentTools(options: {
             if (currentId) await assertReportRead();
             const current = currentId ? await options.db.workDocuments.agentView({ ...owner, requestId: options.requestId, documentId: currentId }) : null;
             if (current) await assertProjectReport(options.db, owner, options.scope, current, options.chatId);
+            if (options.workReadOnly) {
+                if (!current) return '';
+                const read = local ? 'dory_finish_work with report.read=true and empty findings' : 'readWorkReport';
+                return `Read the current report with ${read} using documentId ${JSON.stringify(current.id)}. Do not save changes.`;
+            }
             return [
                 'Attach evidence to substantive findings with a paragraph-end [Evidence](dory://evidence-group/GROUP_ID) link and evidenceGroups:[{id:GROUP_ID,references:[{artifactId:RETURNED_ARTIFACT_ID,explanation:"How this result supports or qualifies the claim"}]}]. One group belongs to one prose paragraph and can cite several query results. Use existing report evidence or results from the current Work. Keep the stable group ID when editing or moving its paragraph; remove its link to remove that association. Omit evidenceGroups on updates to preserve existing groups, or provide the complete list when editing associations. Never invent IDs or claim these citations verify correctness. A changed paragraph or reference needs human review; an agent cannot mark it reviewed. Existing [Source](dory://evidence/ARTIFACT_ID) citations remain supported.',
                 'Prefer Overview, Key Metrics, Key Findings, Detailed Analysis, Recommendations, then Methodology and Limitations. Distinguish data coverage from query execution time. A ready report is committed once when the turn finishes.',

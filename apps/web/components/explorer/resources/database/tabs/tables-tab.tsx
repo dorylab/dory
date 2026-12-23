@@ -3,7 +3,7 @@
 import { useSqlSource } from '@/components/app-workspace/sql-source';
 import { useQuery } from '@tanstack/react-query';
 import * as React from 'react';
-import { ColumnDef, getCoreRowModel, useReactTable } from '@tanstack/react-table';
+import { type LegacyColumnDef as ColumnDef, getCoreRowModel, useLegacyTable } from '@tanstack/react-table/legacy';
 import { Search } from 'lucide-react';
 import { useAtomValue } from 'jotai';
 import Link from 'next/link';
@@ -230,7 +230,7 @@ export default function DatabaseTables({ catalog, database }: DatabaseTablesProp
         });
     }, [rows, searchValue]);
 
-    const table = useReactTable({
+    const table = useLegacyTable({
         data: filteredRows,
         columns: columnDefs,
         getCoreRowModel: getCoreRowModel(),

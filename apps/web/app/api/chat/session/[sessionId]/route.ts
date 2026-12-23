@@ -178,8 +178,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ se
                 return NextResponse.json({ error: 'Invalid model ID.' }, { status: 400 });
             }
             try {
-                await saveWorkModel(db, { organizationId, userId }, sessionId, id, model);
-                return NextResponse.json({ workModelConfigId: id, workModelId: model });
+                await saveWorkModel(db, { organizationId, userId }, sessionId, id, model, payload.workReasoningEffort);
+                return NextResponse.json({ workModelConfigId: id, workModelId: model, workReasoningEffort: payload.workReasoningEffort ?? null });
             } catch (error) {
                 if (error instanceof DatabaseError) return NextResponse.json({ error: error.message }, { status: error.code });
                 throw error;

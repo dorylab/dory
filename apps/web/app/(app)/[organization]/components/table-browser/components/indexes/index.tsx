@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { ColumnDef, getCoreRowModel, useReactTable } from '@tanstack/react-table';
+import { type LegacyColumnDef as ColumnDef, getCoreRowModel, useLegacyTable } from '@tanstack/react-table/legacy';
 import { StickyDataTable } from '@/components/@dory/ui/sticky-data-table';
 import { OverflowTooltip } from '@/components/overflow-tooltip';
 import { executeActionClient } from '@/lib/actions/client';
@@ -83,7 +83,7 @@ export function TableIndexesTab({ connectionId, database, table, emptyText }: Ta
         [],
     );
 
-    const tableInstance = useReactTable({
+    const tableInstance = useLegacyTable({
         data: rows,
         columns,
         getCoreRowModel: getCoreRowModel(),

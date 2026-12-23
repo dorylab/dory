@@ -1,8 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import type { Table, Row } from '@tanstack/react-table';
-import { flexRender } from '@tanstack/react-table';
+import { type LegacyTable as Table, type LegacyRow as Row } from '@tanstack/react-table/legacy';
+import { flexRender, type RowData } from '@tanstack/react-table';
 import { cn } from '@dory/web-utils';
 import { useTranslations } from 'next-intl';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
@@ -12,8 +12,8 @@ type ColumnMeta = {
     cellClassName?: string;
 };
 
-type StickyDataTableProps<TData> = {
-    /** 已经用 useReactTable 创建好的 table 实例 */
+type StickyDataTableProps<TData extends RowData> = {
+    /** 已经用 useLegacyTable 创建好的 table 实例 */
     table: Table<TData>;
     /** 正在加载（用于空态提示文案） */
     loading?: boolean;
@@ -37,7 +37,7 @@ type StickyDataTableProps<TData> = {
 /**
  * 通用 sticky 表头 + 空态占位 的表格容器
  */
-export function StickyDataTable<TData>({
+export function StickyDataTable<TData extends RowData>({
     table,
     loading,
     emptyText,

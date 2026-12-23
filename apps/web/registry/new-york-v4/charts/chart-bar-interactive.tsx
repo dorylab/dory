@@ -203,6 +203,7 @@ export function ChartBarInteractive() {
                   className="w-[150px]"
                   nameKey="views"
                   labelFormatter={(value) => {
+                    if (typeof value !== "string" && typeof value !== "number") return value
                     return new Date(value).toLocaleDateString("en-US", {
                       month: "short",
                       day: "numeric",

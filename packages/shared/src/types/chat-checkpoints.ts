@@ -4,6 +4,8 @@ import type { ChatProgressEntry } from './chat-progress';
 export const CHAT_STAGES = ['reference', 'schema', 'query', 'output'] as const;
 export type ChatStage = (typeof CHAT_STAGES)[number];
 export const MAX_PROGRESS_PUBLICATIONS = 16;
+export const MAX_ISSUE_RETRIES = 2;
+export const MAX_TURN_RETRIES = 4;
 export type CheckpointAction = {
     id: string;
     toolName: string;
@@ -19,7 +21,6 @@ export type ChatCheckpoints = {
     actionAttempts?: number;
     recoveryActions?: number;
     evidenceEpoch?: number;
-    recoveryIssue?: string;
     issueAttempts?: Record<string, number>;
     stage?: ChatStage;
     actions: CheckpointAction[];
@@ -82,11 +83,7 @@ export function applyCheckpointCommand(state: ChatCheckpoints, requestId: string
             action.state = command.failed ? 'failed' : 'completed';
             action.result = command.result.slice(0, 6000);
             action.failure = command.failure;
-            if (command.failed && command.failure) state.recoveryIssue = `${action.toolName}:${command.failure.code}`;
-            else if (!command.failed) {
-                state.evidenceEpoch = (state.evidenceEpoch ?? 0) + 1;
-                if (state.recoveryIssue?.startsWith(`${action.toolName}:`)) state.recoveryIssue = undefined;
-            }
+            if (!command.failed) state.evidenceEpoch = (state.evidenceEpoch ?? 0) + 1;
             const entry = state.entries.find(item => item.id === command.id);
             if (entry) {
                 entry.state = action.state;
@@ -121,13 +118,13 @@ export function applyCheckpointCommand(state: ChatCheckpoints, requestId: string
                 return stop('The same call already failed without any source, input or external-state change. Follow its recovery action first.');
             const issue = `${command.toolName}:${failed.failure.code}`;
             state.issueAttempts ??= {};
-            if ((state.issueAttempts[issue] ?? 0) >= 2) return stop('Recovery limit reached for this issue. Explain the unfinished step and preserve results.');
+            if ((state.issueAttempts[issue] ?? 0) >= MAX_ISSUE_RETRIES) return stop('Recovery limit reached for this issue. Explain the unfinished step and preserve results.');
             state.issueAttempts[issue] = (state.issueAttempts[issue] ?? 0) + 1;
         }
         // Successful inspection/query steps prepare a repair; they are not retries.
         // Count actual retries here, while every action still consumes maxActions.
-        if (state.recoveryIssue && failed?.state === 'failed') {
-            if ((state.recoveryActions ?? 0) >= 4) return stop('Turn recovery limit reached. Explain unfinished work.');
+        if (failed?.state === 'failed') {
+            if ((state.recoveryActions ?? 0) >= MAX_TURN_RETRIES) return stop('Turn recovery limit reached. Explain unfinished work.');
             state.recoveryActions = (state.recoveryActions ?? 0) + 1;
         }
         state.stage = command.stage;

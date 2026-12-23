@@ -1,20 +1,25 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import type { UIMessage } from 'ai';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircleHelp, ShieldCheck, ShieldAlert, LockKeyhole } from 'lucide-react';
+import { ArrowUpRight, Check, CircleAlert, CircleCheck, CircleHelp, Clock3, Database, LockKeyhole, ShieldAlert, ShieldCheck, Table2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { isDesktopRuntime } from '@dory/shared/runtime';
-import type { WorkActionApproval, WorkWriteBatch, WorkWriteChoice, WorkWriteMode, WorkWritePolicy, WorkWriteState } from '@dory/shared/types/work-write';
+import type { ChatMessageMetadata } from '@dory/shared/types/chat';
+import type { WorkActionApproval, WorkWriteBatch, WorkWriteChoice, WorkWriteMode, WorkWriteState } from '@dory/shared/types/work-write';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 import { useOrganizationId, useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
+import { Confirmation, ConfirmationAction, ConfirmationActions, ConfirmationRequest, ConfirmationTitle } from '@/components/ai-elements/confirmation';
+import { Alert, AlertDescription, AlertTitle } from '@/registry/new-york-v4/ui/alert';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { buildExplorerDatabasePath, buildExplorerObjectPath } from '@/lib/explorer/build-path';
 import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@/registry/new-york-v4/ui/select';
-import { Switch } from '@/registry/new-york-v4/ui/switch';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from '@/registry/new-york-v4/ui/select';
+
+const permissionIcons = { read: LockKeyhole, ask: ShieldCheck, full: ShieldAlert };
 
 async function request<T>(path: string, organizationId: string, method: string, body?: unknown): Promise<T> {
     const response = await fetch(path, {
@@ -27,70 +32,12 @@ async function request<T>(path: string, organizationId: string, method: string, 
     return response.json();
 }
 
-export function WorkWriteSettings() {
-    const organizationId = useOrganizationId();
-    const t = useTranslations('WorkWrites');
-    const client = useQueryClient();
-    const path = '/api/organization/ai-providers/write-policy';
-    const queryKey = ['work-write-policy', organizationId];
-    const policy = useQuery({ queryKey, queryFn: () => request<WorkWritePolicy>(path, organizationId, 'GET'), retry: false });
-    const save = useMutation({
-        mutationFn: (next: WorkWritePolicy) => request<WorkWritePolicy>(path, organizationId, 'PATCH', { organizationId, ...next }),
-        onSuccess: data => {
-            client.setQueryData(queryKey, data);
-            void client.invalidateQueries({ queryKey: ['work-writes', organizationId] });
-        },
-    });
-    const writable = policy.data?.writable === true;
-    return (
-        <section className="space-y-4 rounded-lg border bg-card p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0 flex-1 basis-56">
-                    <h3 className="font-semibold">{t('settings')}</h3>
-                    <p className="mt-1 text-sm text-muted-foreground">{t('settingsHint')}</p>
-                </div>
-                <Select
-                    disabled={!policy.data || save.isPending}
-                    value={writable ? 'write' : 'read'}
-                    onValueChange={v => save.mutate({ writable: v === 'write', allowFull: false })}
-                >
-                    <SelectTrigger className="min-w-32" aria-label={t('settings')}>
-                        {writable ? t('write') : t('read')}
-                    </SelectTrigger>
-                    <SelectContent>
-                        {(['read', 'write'] as const).map(v => (
-                            <SelectItem key={v} value={v}>
-                                {t(v)}
-                            </SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
-            </div>
-            {writable && (
-                <label className="flex items-center justify-between gap-4 border-t pt-4 text-sm">
-                    <span>
-                        {t('allowFull')}
-                        <span className="mt-1 block text-muted-foreground">{t('fullHint')}</span>
-                    </span>
-                    <Switch checked={policy.data?.allowFull === true} disabled={save.isPending} onCheckedChange={allowFull => save.mutate({ writable: true, allowFull })} />
-                </label>
-            )}
-            {(policy.isError || save.isError) && (
-                <p role="alert" className="text-sm text-destructive">
-                    {t('error')}
-                </p>
-            )}
-        </section>
-    );
-}
-
 type Action = { action: 'mode'; choice: WorkWriteChoice; revision?: string } | { action: 'decide' | 'decideAction'; id: string; approve: boolean };
 
-export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy: boolean) {
+export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy: boolean, messages: UIMessage[], enabled = true) {
     const t = useTranslations('WorkWrites');
     const organizationId = useOrganizationId();
     const viewer = useCurrentOrganizationAccess();
-    const { organization } = useParams<{ organization: string }>();
     const client = useQueryClient();
     const sessionId = chatId ?? '';
     const key = JSON.stringify([
@@ -107,11 +54,12 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
     const queryKey = ['work-writes', organizationId, key];
     const send = (action: Action | { action: 'status'; scope: AnalysisScope }) =>
         request<WorkWriteState>('/api/chat/work-writes', organizationId, 'POST', { sessionId, ...action });
+    const canQuery = enabled && !!viewer.data?.permissions.work.write;
     const query = useQuery({
         queryKey,
         queryFn: () => send({ action: 'status', scope }),
         retry: false,
-        enabled: !!viewer.data?.permissions.work.write,
+        enabled: canQuery,
         refetchInterval: q => {
             const items = [...(q.state.data?.batches ?? []), ...(q.state.data?.actions ?? [])];
             if (busy || items.some(b => b.status === 'running')) return 2500;
@@ -121,8 +69,8 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
     });
     const invalidate = query.refetch;
     useEffect(() => {
-        if (!busy && viewer.data?.permissions.work.write) void invalidate();
-    }, [busy, invalidate, viewer.data?.permissions.work.write]);
+        if (!busy && canQuery) void invalidate();
+    }, [busy, invalidate, canQuery]);
     const mutation = useMutation({
         mutationFn: (action: Action) => send(action),
         retry: false,
@@ -135,17 +83,16 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
         },
         onSettled: () => client.invalidateQueries({ queryKey: ['work-writes', organizationId] }),
     });
-    const state = query.isError ? undefined : query.data;
+    const state = canQuery && !query.isError ? query.data : undefined;
     const chosen = !state?.saved && draft?.key === key && draft.choice.policyRevision === state?.policyRevision ? draft.choice : undefined;
-    const expanded = chosen?.mode === 'full' && (!state?.allowFull || state.targets?.some(id => !chosen.targets?.includes(id)));
+    const expanded = chosen?.mode === 'full' && !state?.allowFull;
     const mode = state?.writable ? (expanded ? 'ask' : (chosen?.mode ?? state.mode)) : 'read';
-    const choice: WorkWriteChoice = { mode, targets: mode === 'full' ? (chosen?.targets ?? state?.targets) : undefined, policyRevision: state?.policyRevision };
+    const choice: WorkWriteChoice = { mode, policyRevision: state?.policyRevision };
     const choose = (mode: WorkWriteMode) => {
-        const next = { mode, targets: mode === 'full' ? state?.targets : undefined, policyRevision: state?.policyRevision };
+        const next = { mode, policyRevision: state?.policyRevision };
         if (state?.saved) mutation.mutate({ action: 'mode', choice: next, revision: state.revision });
         else setDraft({ key, choice: next });
     };
-    const Icon = mode === 'full' ? ShieldAlert : mode === 'ask' ? ShieldCheck : LockKeyhole;
     const restriction = !viewer.data?.permissions.work.write && viewer.isSuccess ? 'member' : state?.restricted;
     const hint = query.isError ? t('error') : restriction ? t(restriction) : t(mode + 'Hint');
     const selector = (
@@ -153,65 +100,125 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
             <Select value={mode} disabled={busy || !state?.writable || mutation.isPending} onValueChange={v => choose(v as WorkWriteMode)}>
                 <SelectTrigger
                     size="sm"
-                    aria-label={t('mode') + ' · ' + hint}
-                    className={'max-w-full rounded-full border-0 bg-muted shadow-none ' + (mode === 'full' ? 'text-destructive' : 'text-muted-foreground')}
+                    aria-label={[t('mode'), t(mode), hint].join(' · ')}
+                    className="h-7 min-w-0 rounded-full border-0 bg-transparent px-1.5 py-0 text-[13px] leading-5 font-normal shadow-none transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:ring-0 data-[state=open]:bg-muted dark:bg-transparent dark:hover:bg-muted [&>svg]:hidden"
                 >
-                    <Icon className="size-4 shrink-0" />
-                    <span className="truncate">{t(mode)}</span>
+                    <span className={mode === 'full' ? 'truncate text-orange-700 dark:text-orange-400' : 'truncate'}>{t(mode)}</span>
                 </SelectTrigger>
-                <SelectContent side="top" align="start" className="max-w-[min(22rem,90vw)]">
-                    {(['read', 'ask', 'full'] as const).map(value => (
-                        <SelectItem key={value} value={value} disabled={value === 'full' && !state?.allowFull}>
-                            <span className={value === 'full' ? 'text-destructive' : ''}>{t(value)}</span>
-                            <span className="block text-xs whitespace-normal text-muted-foreground">{t(value === 'full' && !state?.allowFull ? 'blocked' : value + 'Hint')}</span>
-                        </SelectItem>
-                    ))}
+                <SelectContent side="top" align="start" sideOffset={4} collisionPadding={12} className="w-[min(21rem,calc(100vw-1.5rem))] rounded-2xl p-0.5 shadow-lg">
+                    <SelectGroup>
+                        <SelectLabel className="px-2.5 pt-2 pb-1 text-xs font-medium">{t('mode')}</SelectLabel>
+                        {(['read', 'ask', 'full'] as const).map(value => {
+                            const ItemIcon = permissionIcons[value];
+                            const blocked = value === 'full' && !state?.allowFull;
+                            return (
+                                <SelectItem
+                                    key={value}
+                                    value={value}
+                                    textValue={t(value)}
+                                    disabled={blocked}
+                                    className="rounded-xl py-2.5 pr-9 pl-2.5 [&_[data-slot=select-item-indicator]]:right-3"
+                                >
+                                    <span className="flex items-start gap-2.5">
+                                        <ItemIcon className="mt-0.5 size-4" />
+                                        <span className="flex min-w-0 flex-col gap-0.5">
+                                            <span className="text-[13px] leading-5 font-medium">{t(value)}</span>
+                                            <span className="text-xs leading-4 whitespace-normal text-muted-foreground">{t(blocked ? 'blocked' : value + 'Hint')}</span>
+                                        </span>
+                                    </span>
+                                </SelectItem>
+                            );
+                        })}
+                    </SelectGroup>
                 </SelectContent>
             </Select>
             {restriction && restriction !== 'expanded' && (
                 <Popover>
                     <PopoverTrigger asChild>
-                        <Button type="button" variant="ghost" size="sm" className="gap-1 rounded-full px-2 text-xs text-muted-foreground" aria-label={t('why') + ' · ' + hint}>
+                        <Button type="button" variant="ghost" size="icon" className="size-7 rounded-full text-muted-foreground" aria-label={t('why') + ' · ' + hint}>
                             <CircleHelp className="size-3.5" />
-                            <span className="hidden sm:inline">{t('why')}</span>
                         </Button>
                     </PopoverTrigger>
                     <PopoverContent align="start" side="top" className="max-w-[85vw] space-y-2 text-sm">
                         <p>{hint}</p>
                         <p className="text-muted-foreground">{t('workspaceActions')}</p>
-                        {restriction === 'workspace' && viewer.data?.permissions.aiSettings.manage && (
-                            <Link prefetch={false} href={'/' + encodeURIComponent(organization) + '/settings/ai'} className="inline-flex font-medium underline underline-offset-4">
-                                {t('settings')}
-                            </Link>
-                        )}
                     </PopoverContent>
                 </Popover>
             )}
         </span>
     );
-    const cards = (
-        <div aria-live="polite">
-            {(mutation.isError || query.isError || expanded || state?.restricted === 'expanded') && (
-                <p className="px-3 pt-2 text-xs text-destructive">{mutation.isError || query.isError ? t('error') : t('expanded')}</p>
-            )}
-            {state && (state.actions?.length || state.batches.length) ? (
-                <div className="m-2 max-h-[min(36vh,22rem)] space-y-2 overflow-auto">
-                    {state.actions?.map(item => (
-                        <ActionCard
-                            key={item.id}
-                            item={item}
-                            disabled={busy || mutation.isPending}
-                            decide={approve => mutation.mutate({ action: 'decideAction', id: item.id, approve })}
-                        />
-                    ))}
-                    {state.batches.map(batch => (
-                        <BatchCard key={batch.id} batch={batch} disabled={mutation.isPending} decide={approve => mutation.mutate({ action: 'decide', id: batch.id, approve })} />
-                    ))}
+    const notice = (mutation.isError || query.isError || expanded || state?.restricted === 'expanded') && (
+        <p role="alert" className="px-3 pt-2 text-xs text-destructive">
+            {mutation.isError || query.isError ? t('error') : t('expanded')}
+        </p>
+    );
+
+    // A proposal can arrive before its streamed reply. Keep unmatched cards in the conversation until the reply is available.
+    const replies = new Map<string, string>();
+    for (const message of messages) {
+        const requestId = (message.metadata as ChatMessageMetadata | undefined)?.requestId;
+        if (message.role === 'assistant' && requestId) replies.set(requestId, message.id);
+    }
+    const cards = new Map<string | undefined, ReactNode[]>();
+    function addCard(requestId: string, card: ReactNode) {
+        const messageId = replies.get(requestId);
+        const group = cards.get(messageId) ?? [];
+        group.push(card);
+        cards.set(messageId, group);
+    }
+    for (const item of state?.actions ?? []) {
+        if (item.status === 'pending' && mode !== 'ask') continue;
+        addCard(
+            item.requestId,
+            <ActionCard key={item.id} item={item} disabled={busy || mutation.isPending} decide={approve => mutation.mutate({ action: 'decideAction', id: item.id, approve })} />,
+        );
+    }
+    for (const batch of state?.batches ?? []) {
+        if (batch.status === 'pending' && mode !== 'ask') continue;
+        addCard(
+            batch.requestId,
+            <BatchCard key={batch.id} batch={batch} disabled={mutation.isPending} decide={approve => mutation.mutate({ action: 'decide', id: batch.id, approve })} />,
+        );
+    }
+    function cardsFor(messageId?: string) {
+        const group = cards.get(messageId);
+        return group ? <div className="mt-2 min-w-0 space-y-2">{group}</div> : null;
+    }
+    return { cardsFor, unmatchedCards: cardsFor(), composer: { notice, selector, choice, pending: mutation.isPending } };
+}
+
+function SqliteReview({ input }: { input: Record<string, unknown> }) {
+    const t = useTranslations('WorkWrites');
+    const table = typeof input.table === 'string' ? input.table : input.count ? 'samples' : null;
+    return (
+        <div className="grid min-w-0 gap-2">
+            <div className="divide-y overflow-hidden rounded-lg border bg-muted/30">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5">
+                    <span className="text-xs text-muted-foreground">{t('connectionName')}</span>
+                    <bdi className="min-w-0 font-medium wrap-anywhere">{String(input.name)}</bdi>
+                    <span className="text-xs text-muted-foreground @lg:ml-auto">{t(isDesktopRuntime() ? 'sqliteDesktop' : 'sqliteServer')}</span>
                 </div>
-            ) : null}
+                {table && (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+                        <span className="inline-flex min-w-0 items-center gap-1.5">
+                            <Table2 aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                            <span className="sr-only">{t('sqliteTable')}</span>
+                            <bdi className="font-mono text-[13px] font-medium wrap-anywhere">{table}</bdi>
+                        </span>
+                        <div className="flex flex-wrap gap-1">
+                            {['id', 'name', 'email'].map(column => (
+                                <code key={column} className="rounded border bg-card px-1.5 py-0.5 text-xs text-muted-foreground">
+                                    {column}
+                                </code>
+                            ))}
+                        </div>
+                        <span className="text-xs font-medium tabular-nums @lg:ml-auto">{t('sqliteRows', { count: Number(input.count ?? 0) })}</span>
+                    </div>
+                )}
+            </div>
+            <p className="text-xs leading-relaxed text-muted-foreground">{t('sqliteNameHint')}</p>
         </div>
     );
-    return { cards, selector, choice, pending: mutation.isPending };
 }
 
 function ActionCard({ item, disabled, decide }: { item: WorkActionApproval; disabled: boolean; decide: (approve: boolean) => void }) {
@@ -219,55 +226,88 @@ function ActionCard({ item, disabled, decide }: { item: WorkActionApproval; disa
     const { organization } = useParams<{ organization: string }>();
     const { input, result, actionId, status, reason } = item;
     const sqlite = actionId === 'connection.createLocalSample';
-    const table = typeof input?.table === 'string' ? input.table : input?.count ? 'samples' : null;
     const target = result && { organization, connectionId: result.connectionId };
-    return (
-        <section className="space-y-2 rounded-xl border bg-background px-3 py-2 text-sm [overflow-wrap:anywhere]" data-testid="work-action-approval">
-            <div className="font-medium">
-                {t(status)} · {sqlite ? t('newSqlite') : actionId}
-            </div>
-            {status === 'pending' && input && (
-                <>
-                    {sqlite ? (
-                        <div>
-                            <p>{t(isDesktopRuntime() ? 'sqliteDesktop' : 'sqliteServer', { name: String(input.name) })}</p>
-                            {table && <p>{t('sqliteRows', { table, count: Number(input.count ?? 0) })}</p>}
+    const title = sqlite ? t('newSqlite') : actionId;
+    const Icon = sqlite ? Database : ShieldCheck;
+    if (status === 'pending' && input) {
+        return (
+            <Confirmation approval={{ id: item.id }} state="approval-requested" data-testid="work-action-approval" className="@container gap-0 rounded-xl p-0 shadow-xs">
+                <ConfirmationRequest>
+                    <div className="grid min-w-0 gap-3 p-4">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                                <Icon aria-hidden className="size-4" />
+                            </span>
+                            <ConfirmationTitle className="flex-1 font-semibold">{title}</ConfirmationTitle>
+                            <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">{t('awaitingApproval')}</span>
                         </div>
-                    ) : (
-                        <pre dir="ltr" className="max-h-48 overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap break-all">
-                            {JSON.stringify(input, null, 2)}
-                        </pre>
-                    )}
-                    <p className="text-xs text-muted-foreground">{t('actionExpiry')}</p>
-                    <div className="flex flex-wrap justify-end gap-2">
-                        <Button type="button" data-testid="reject-work-action" size="sm" variant="outline" disabled={disabled} onClick={() => decide(false)}>
-                            {t('reject')}
-                        </Button>
-                        <Button type="button" data-testid="approve-work-action" size="sm" disabled={disabled} onClick={() => decide(true)}>
-                            {t('approve', { count: 1 })}
-                        </Button>
+                        {sqlite ? (
+                            <SqliteReview input={input} />
+                        ) : (
+                            <pre dir="ltr" className="max-h-48 w-full overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap break-all">
+                                {JSON.stringify(input, null, 2)}
+                            </pre>
+                        )}
                     </div>
-                </>
-            )}
-            {reason && <p className="text-xs text-destructive">{t('reasons.' + reason)}</p>}
-            {result && target && (
-                <p>
-                    <Link
-                        prefetch={false}
-                        href={
-                            result.table
-                                ? buildExplorerObjectPath(target, { database: result.database, objectKind: 'table', name: result.table })
-                                : buildExplorerDatabasePath(target, result.database)
-                        }
-                        className="font-medium underline underline-offset-4"
-                    >
-                        {result.name} / {result.database}
-                        {result.table && ' / ' + result.table}
-                    </Link>
-                    {result.table && <> · {t('verifiedRows', { count: result.rowCount })}</>}
-                </p>
-            )}
-        </section>
+                    <div className="flex flex-col gap-3 rounded-b-xl border-t bg-muted/20 px-4 py-3 @xl:flex-row @xl:items-center">
+                        <p className="flex flex-1 items-start gap-1.5 text-xs leading-5 text-muted-foreground">
+                            <Clock3 aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+                            {t('actionExpiry')}
+                        </p>
+                        <ConfirmationActions className="self-stretch @xl:self-center">
+                            <ConfirmationAction data-testid="reject-work-action" variant="outline" disabled={disabled} onClick={() => decide(false)}>
+                                {t('reject')}
+                            </ConfirmationAction>
+                            <ConfirmationAction data-testid="approve-work-action" disabled={disabled} onClick={() => decide(true)}>
+                                <Check aria-hidden className="size-3.5" />
+                                {sqlite ? t('approveCreate') : t('approve', { count: 1 })}
+                            </ConfirmationAction>
+                        </ConfirmationActions>
+                    </div>
+                </ConfirmationRequest>
+            </Confirmation>
+        );
+    }
+    const StatusIcon = reason ? CircleAlert : status === 'success' ? CircleCheck : Icon;
+    return (
+        <Alert data-testid="work-action-approval" className={reason ? 'rounded-xl [&>svg]:text-destructive' : 'rounded-xl [&>svg]:text-primary'}>
+            <StatusIcon aria-hidden />
+            <AlertTitle className="line-clamp-none wrap-anywhere">
+                {sqlite && status === 'success' ? (
+                    t('sqliteCreated')
+                ) : (
+                    <>
+                        {t(status)} · {title}
+                    </>
+                )}
+            </AlertTitle>
+            <AlertDescription className="min-w-0 wrap-anywhere">
+                {reason && <p className="text-xs text-destructive">{t('reasons.' + reason)}</p>}
+                {result && target && (
+                    <>
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                            <Link
+                                prefetch={false}
+                                href={
+                                    result.table
+                                        ? buildExplorerObjectPath(target, { database: result.database, objectKind: 'table', name: result.table })
+                                        : buildExplorerDatabasePath(target, result.database)
+                                }
+                                className="inline-flex min-w-0 items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline"
+                            >
+                                <span>
+                                    {result.name} / {result.database}
+                                    {result.table && ' / ' + result.table}
+                                </span>
+                                <ArrowUpRight aria-hidden className="size-3.5 shrink-0" />
+                            </Link>
+                            {result.table && <span className="text-xs tabular-nums">{t('verifiedRows', { count: result.rowCount })}</span>}
+                        </div>
+                        {result.renamed && <p className="text-xs">{t('sqliteRenamed')}</p>}
+                    </>
+                )}
+            </AlertDescription>
+        </Alert>
     );
 }
 
@@ -305,28 +345,31 @@ function BatchCard({ batch, disabled, decide }: { batch: WorkWriteBatch; disable
             </pre>
         </details>
     ));
-    return (
-        <section className="rounded-xl border bg-background px-3 py-2 text-sm" data-testid="work-write-batch">
-            {pending ? (
-                <>
-                    <div className="mb-2">{title}</div>
+    if (pending) {
+        return (
+            <Confirmation approval={{ id: batch.id }} state="approval-requested" data-testid="work-write-batch" className="items-stretch">
+                <ConfirmationRequest>
+                    <ConfirmationTitle className="text-foreground">{title}</ConfirmationTitle>
                     {steps}
                     <p className="text-xs text-muted-foreground">{t('partial')}</p>
-                    <div className="mt-2 flex flex-wrap justify-end gap-2">
-                        <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => decide(false)}>
+                    <ConfirmationActions>
+                        <ConfirmationAction variant="outline" disabled={disabled} onClick={() => decide(false)}>
                             {t('reject')}
-                        </Button>
-                        <Button type="button" size="sm" disabled={disabled} onClick={() => decide(true)}>
+                        </ConfirmationAction>
+                        <ConfirmationAction disabled={disabled} onClick={() => decide(true)}>
                             {t('approve', { count: batch.steps.length })}
-                        </Button>
-                    </div>
-                </>
-            ) : (
-                <details open={['running', 'failed', 'unknown'].includes(batch.status)}>
-                    <summary className="cursor-pointer">{title}</summary>
-                    {steps}
-                </details>
-            )}
-        </section>
+                        </ConfirmationAction>
+                    </ConfirmationActions>
+                </ConfirmationRequest>
+            </Confirmation>
+        );
+    }
+    return (
+        <Alert data-testid="work-write-batch">
+            <details className="col-start-2" open={['running', 'failed', 'unknown'].includes(batch.status)}>
+                <summary className="cursor-pointer">{title}</summary>
+                {steps}
+            </details>
+        </Alert>
     );
 }

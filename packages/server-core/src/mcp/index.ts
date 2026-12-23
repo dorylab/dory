@@ -7,6 +7,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 
+import type { WorkWriteTurn } from '../../../../apps/web/lib/actions/server/types';
 import { getPublicDoryMcpTools, structuredMcpFacadeError, structuredMcpFacadeResult } from '../../../../apps/web/lib/server/mcp/facade-tools';
 import { createHeadlessActionContext } from '../runtime';
 import type { DoryMcpAuthContext } from '../tokens';
@@ -18,7 +19,7 @@ export type DoryMcpServerContext = {
     db: DBService;
     locale?: Locale;
     agentTurn?: { workId: string; requestId: string };
-    workWrite?: { importOnly?: boolean; description: string; execute: (input: unknown) => Promise<unknown> };
+    workWrite?: WorkWriteTurn;
     auth: DoryMcpAuthContext;
     requestOrigin?: string | null;
     workspaceOrigin?: string | null;
@@ -34,7 +35,7 @@ export function createDoryMcpServer(context: DoryMcpServerContext) {
         name: 'dory',
         version: SERVER_VERSION,
     });
-    const write = context.workWrite;
+    const write = context.workWrite?.database;
     if (write)
         server.registerTool('dory_work_write', { description: write.description, inputSchema: write.importOnly ? workImportInput : workWriteInput }, async (input: unknown) => ({
             content: [{ type: 'text' as const, text: JSON.stringify(await write.execute(input)) }],
@@ -42,6 +43,7 @@ export function createDoryMcpServer(context: DoryMcpServerContext) {
     const tools = getPublicDoryMcpTools(context.locale);
 
     for (const tool of tools) {
+        if (context.agentTurn && !context.workWrite && tool.name === 'dory_write') continue;
         server.registerTool(
             tool.name,
             {
@@ -62,6 +64,7 @@ export function createDoryMcpServer(context: DoryMcpServerContext) {
                     });
                     if (context.agentTurn) {
                         ctx.services.agentTurn = { ...context.agentTurn, responseMessageId: `msg_${context.agentTurn.requestId}` };
+                        ctx.services.workGrant = context.workWrite?.grant;
                         if (write && !write.importOnly) ctx.services.workWrite = write.execute;
                     }
                     return structuredMcpFacadeResult(await tool.execute(ctx, input ?? {}));

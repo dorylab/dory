@@ -350,7 +350,7 @@ export async function authorizeAgentResource(ctx: ActionContext<WebActionService
         const writable = allowedSources(ctx, 'write');
         if (!connectionId || typeof connectionId !== 'string' || (writable && !writable.includes(connectionId))) reject('Write access to the target is required.');
         if ('dropExisting' in args && args.dropExisting) reject('Open Data Migration to review replacement of existing tables.');
-        if (!(await ctx.services.db.chat.writes.policy(ctx.organizationId)).writable) reject('Work AI database access is read-only.');
+        if (!ctx.services.agentTurn && !(await ctx.services.db.chat.writes.policy(ctx.organizationId)).writable) reject('AI database access is read-only.');
         const readable = allowedSources(ctx);
         if (readable && !readable.includes(connectionId)) reject('Read access to the target is required.');
         if ('identityId' in target && target.identityId) reject('Use the current execution identity.');

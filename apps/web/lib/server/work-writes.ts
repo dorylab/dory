@@ -36,7 +36,7 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
     async function decideWrite(ctx: WriteContext, id: string, approve: boolean, automaticRevision?: string) {
         const repo = ctx.db.chat.writes;
         const { state } = await resolveAccess(ctx);
-        if (!state.revision || state.mode === 'read' || (automaticRevision && (automaticRevision !== state.revision || state.mode !== 'full')))
+        if (!state.revision || (automaticRevision ? automaticRevision !== state.revision || state.mode !== 'full' : state.mode !== 'ask'))
             throw new Error('Authorization expired.');
         const batch = await repo.claim(ownerOf(ctx), id, state.revision, approve);
         if (!batch) throw new Error('Write expired or already processed.');
@@ -92,21 +92,47 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
         return { status, steps: batch.steps.map(summary) };
     }
 
-    async function createWorkWriteTool(ctx: WriteContext, turn: Turn, initial?: WorkWriteChoice, text = '', singleSource = true) {
+    async function prepareWorkWriteTurn(ctx: WriteContext, requestId: string, initial?: WorkWriteChoice) {
         const repo = ctx.db.chat.writes;
         const previous = await repo.session(ownerOf(ctx));
         // A stale composer may reduce its own privileges, never silently upgrade them.
         const reduced = initial?.mode === 'read' || (initial?.mode === 'ask' && previous?.mode === 'full');
         const choice = !previous || (reduced && previous.mode !== initial?.mode) ? initial : undefined;
-        const { state, targets } = await resolveAccess(ctx, { requestId: turn.requestId, choice });
-        if (state.mode === 'read' || !state.revision) return null;
-        const revision = state.revision;
+        const {
+            state: { mode, revision },
+            targets,
+        } = await resolveAccess(ctx, { requestId, choice });
+        if (mode === 'read' || !revision) return null;
+        // Resolve the mode before building any Work tools, then bind it to the run once it exists.
+        return (workId: string, messageId: string, text = '', singleSource = true) => {
+            const database = targets.length ? databaseTool(ctx, { workId, messageId, requestId }, mode, revision, targets, text, singleSource) : undefined;
+            return { grant: { mode, revision, req: ctx.req }, database };
+        };
+    }
+
+    function databaseTool(
+        ctx: WriteContext,
+        turn: Turn,
+        mode: 'ask' | 'full',
+        revision: string,
+        targets: Awaited<ReturnType<typeof writeAccess>>['targets'],
+        text: string,
+        singleSource: boolean,
+    ) {
+        const repo = ctx.db.chat.writes;
         const request = randomImportRequest(text);
         const expected = requestedInsertCount(text);
         const destinationTarget = singleSource && targets.length === 1 ? targets[0] : undefined;
         const change = destinationTarget && !request ? directWorkChange(text) : null;
         const dialect = destinationTarget?.driver.config.type;
         const defaultSchema = dialect === 'postgres' ? 'public' : dialect === 'duckdb' ? 'main' : destinationTarget?.database;
+        const mismatch = (message: string) => ({
+            status: 'denied' as const,
+            ok: false,
+            retryable: true,
+            error: { code: 'INVALID_INPUT', message },
+            instruction: 'Nothing submitted. Correct only the mismatched arguments using the current user request. Do not change the target or invent values.',
+        });
         const submit = async (raw: unknown) => {
             try {
                 const input = request ? null : workWriteInput.parse(raw);
@@ -119,20 +145,21 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
                         input.connectionId !== destinationTarget?.connectionId ||
                         input.database !== destinationTarget.database)
                 )
-                    return { status: 'denied', instruction: 'The proposal does not match the request. Nothing submitted.' };
+                    return mismatch('The operation, table, column names, value types or conditions differ from the exact request.');
                 if (request) {
                     const args = workImportInput.parse(raw);
-                    if (!destinationTarget || args.table !== request.table || args.count !== request.count)
-                        return { status: 'denied', instruction: 'Target or count mismatch. Nothing submitted.' };
+                    if (!destinationTarget) return { status: 'denied', instruction: 'Select one writable database. Nothing submitted.' };
+                    if (args.table !== request.table || args.count !== request.count) return mismatch('Use the requested table and count: ' + JSON.stringify(request));
                 }
                 if (
                     input &&
                     expected !== undefined &&
                     (input.operations.some(op => op.kind !== 'insert') || input.operations.reduce((n, op) => n + (op.kind === 'insert' ? op.rows.length : 0), 0) !== expected)
                 )
-                    return { status: 'denied', instruction: 'Supply exactly the requested row count in one proposal. Nothing submitted.' };
+                    return mismatch(`Supply exactly ${expected} requested rows in one insert proposal.`);
                 const current = await resolveAccess(ctx, { expectedRevision: revision });
-                if (current.requestId !== turn.requestId || current.state.mode === 'read' || ctx.req.signal.aborted) throw new Error('Inactive turn.');
+                if (current.requestId !== turn.requestId || current.state.mode !== mode || current.state.revision !== revision || ctx.req.signal.aborted)
+                    throw new Error('Inactive turn.');
                 const target = current.targets.find(t => (input ? t.connectionId === input.connectionId && t.database === input.database : t.key === destinationTarget?.key));
                 if (!target || !current.state.revision)
                     return { status: 'denied', instruction: 'This database is outside the verified writable scope or unsupported. No write submitted.' };
@@ -173,9 +200,14 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
         let result: Awaited<ReturnType<typeof submit>> | undefined;
         const execute = async (raw: unknown) => {
             if (!request && !change) return submit(raw);
-            pending ??= submit(raw);
-            result = await pending;
-            return result;
+            const attempt = (pending ??= submit(raw));
+            const outcome = await attempt;
+            if (pending === attempt) {
+                result = outcome;
+                // Release only a rejected argument check, never a proposal or an uncertain write.
+                if ('retryable' in outcome && outcome.retryable) pending = undefined;
+            }
+            return outcome;
         };
         const writeAnswer = () => {
             if (change) {
@@ -204,6 +236,8 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
             const zh = /[一-龥]/.test(text);
             if (!destinationTarget) return zh ? '请先选择一个可写数据库，再提交随机导入请求。' : 'Select one writable database before importing.';
             if (!workImportInput.safeParse(request).success) return zh ? '单次随机导入支持 1 至 500 行。' : 'Request between 1 and 500 rows per import.';
+            if (result?.status === 'denied')
+                return zh ? '无法核对表名或行数，未提交导入。请检查导入参数。' : 'The table or row count could not be verified. No import was submitted.';
             if (result?.status === 'pending')
                 return zh
                     ? `已提交向 ${table} 追加 ${count} 行随机数据的申请，等待审批。提交时尚未写入。`
@@ -223,10 +257,10 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
               : '';
         const description = request
             ? 'Append server-generated random test rows to an existing table. Supply only table and count exactly as requested. The server inspects the schema. ' +
-              (state.mode === 'ask' ? 'Requires Work approval.' : 'Executes immediately.')
+              (mode === 'ask' ? 'Requires Work approval.' : 'Executes immediately.')
             : 'Submit user-requested database changes. One ordered operations array per connection and database. Use schema for PostgreSQL and DuckDB. WHERE is a non-empty list of column/value equalities joined with AND. Never supply SQL fragments.' +
               destination +
-              (state.mode === 'ask' ? ' Wait for approval in the Work card.' : ' Authorized changes execute immediately.');
+              (mode === 'ask' ? ' Wait for approval in the Work card.' : ' Authorized changes execute immediately.');
         return {
             execute,
             description,
@@ -245,12 +279,12 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
                           execute: async (input: unknown) => execute({ connectionId: destinationTarget.connectionId, database: destinationTarget.database, operations: [input] }),
                       })
                     : null,
-            mode: state.mode,
+            mode,
             importDefinition: tool({ description, inputSchema: workImportInput, execute: async input => execute(input) }),
             definition: tool({ description, inputSchema: workWriteInput, execute: async input => execute(input) }),
         };
     }
 
-    return { createWorkWriteTool, decideWrite };
+    return { prepareWorkWriteTurn, decideWrite };
 }
-export const { createWorkWriteTool, decideWrite } = workWriteService();
+export const { prepareWorkWriteTurn, decideWrite } = workWriteService();

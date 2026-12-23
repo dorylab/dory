@@ -514,6 +514,7 @@ test('running steps remain visible and collapse automatically when the answer fi
         window.fetch = async (input, init) => {
             const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
             if (!new URL(url, location.origin).pathname.endsWith('/api/chat') || init?.method !== 'POST') return fetchOriginal(input, init);
+            await new Promise<void>(resolve => window.addEventListener('start-chat-reply', () => resolve(), { once: true }));
             const encoder = new TextEncoder();
             const stream = new ReadableStream({
                 start(controller) {
@@ -553,7 +554,13 @@ test('running steps remain visible and collapse automatically when the answer fi
     await page.getByRole('textbox').last().press('Enter');
     const process = page.getByTestId('chat-analysis-process').last();
     await expect(process).toHaveJSProperty('open', true);
+    const pending = process.getByTestId('work-response-pending');
+    await expect(pending).toContainText('Working for');
+    const spinner = await pending.locator('svg').elementHandle();
+    await page.evaluate(() => window.dispatchEvent(new Event('start-chat-reply')));
     await expect(page.getByText('Checking the relevant business definitions.', { exact: true })).toBeVisible();
+    expect(await spinner.evaluate(node => node.isConnected)).toBe(true);
+    await expect(page.getByTestId('work-response-pending')).toHaveCount(1);
     await expandActionGroups(page);
     const readRow = process.locator('[data-tool-name="read_asset"]');
     await readRow.getByRole('button', { name: /Read Knowledge source/ }).click();

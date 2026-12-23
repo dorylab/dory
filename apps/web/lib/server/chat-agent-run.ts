@@ -25,6 +25,7 @@ export function createChatAgentRunLifecycle(options: {
     workspaceActions?: boolean;
     reportCreationKey?: string;
     reportReadOnly?: boolean;
+    workReadOnly?: boolean;
     reportRequirements?: { requireChart: boolean; chartType?: string; visualTypes?: Array<'chart' | 'metric' | 'table'> };
     outputIntent?: 'answer' | 'report';
     reportTarget?: { documentId: string; sourceRunId?: string; chartType?: string; requireChart?: boolean };
@@ -74,6 +75,7 @@ export function createChatAgentRunLifecycle(options: {
                     reviewDefinitions: options.reviewDefinitions,
                     reportCreationKey: options.reportCreationKey,
                     reportReadOnly: options.reportReadOnly,
+                    workReadOnly: options.workReadOnly,
                     reportRequirements: options.reportRequirements,
                     outputIntent: options.outputIntent,
                     reportTarget: options.reportTarget,

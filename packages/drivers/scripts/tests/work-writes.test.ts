@@ -68,6 +68,13 @@ for (const type of ['sqlite', 'duckdb', 'mysql', 'postgres', 'mariadb'] as const
             }
             assert.deepEqual(await listWorkWriteDatabases(driver, [database]), [database]);
             assert.deepEqual(await listWorkWriteDatabases(driver, []), []);
+            if (local) {
+                await execute({ kind: 'createTable', table: '客户资料', columns: [{ name: '姓名', type: 'text' }] });
+                const inserted = await execute({ kind: 'insert', table: '客户资料', columns: ['姓名'], rows: [['小林']] });
+                assert.equal(inserted.affected, 1);
+                const { rows } = await driver.queryWithContext<{ 姓名: string }>('SELECT "姓名" FROM "客户资料"', { database });
+                assert.equal(rows[0].姓名, '小林');
+            }
             await execute({
                 kind: 'createTable',
                 columns: [

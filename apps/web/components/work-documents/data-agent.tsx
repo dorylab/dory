@@ -8,6 +8,7 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/registry/new-york-v4/ui/alert-dialog';
 import { Popover, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
 import { Chat, useChat } from '@ai-sdk/react';
+import type { WorkReasoningEffort } from '@dory/shared/types/chat';
 import type { SqlHandoffPreview } from '@dory/shared/types/sql-handoff';
 import type { AgentWorkSummary } from '@dory/shared/types/agent-work';
 import type { AnalysisScope, WorkDocumentSummary, WorkDocumentView } from '@dory/shared/types/work-document';
@@ -15,7 +16,7 @@ import type { WorkProject } from '@dory/shared/types/work-project';
 import { getAnalysisKnowledgeModelIds } from '@dory/shared/utils/analysis-scope';
 import { isWorkScopeCompatible, resolveProjectSelection } from '@dory/shared/utils/work-project';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { isToolUIPart, type UIMessage } from 'ai';
+import type { UIMessage } from 'ai';
 import { Folder, ListTree, Sparkles } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { parseAsArrayOf, parseAsInteger, parseAsJson, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs';
@@ -32,15 +33,14 @@ import { GUEST_WORK_CONFIG_ID, workSelectionFields, workSelectionKey, type WorkM
 import { workRequest } from '@/lib/work-documents/client';
 import { databaseSelectionsSchema } from '@/lib/work-documents/schema';
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation';
-import { Loader } from '@/components/ai-elements/loader';
-import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Suggestion } from '@/components/ai-elements/suggestion';
 import { apiFetchSessionDetail } from '@/app/(app)/[organization]/[connectionId]/chatbot/core/api';
 import type { ChatSessionItem } from '@/app/(app)/[organization]/[connectionId]/chatbot/core/types';
-import MessageRenderer from '@/app/(app)/[organization]/[connectionId]/chatbot/thread/message-render';
+import MessageRenderer, { chatMessageRows } from '@/app/(app)/[organization]/[connectionId]/chatbot/thread/message-render';
 
 import { useOrganizationId, useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import { AgentComposer } from './agent-composer';
+import { useWorkWrites } from './write-permissions';
 import { AgentMessageReports } from './agent-message-reports';
 import { KnowledgeProposalCard } from './knowledge-proposal-card';
 import { WorkSqlContext, WorkSqlMessage } from './sql-handoff';
@@ -58,6 +58,7 @@ const WorkShareDialog = dynamic(() => import('./work-share-dialog').then(module 
 type AgentSession = ChatSessionItem & {
     workModelConfigId?: string | null;
     workModelId?: string | null;
+    workReasoningEffort?: WorkReasoningEffort | null;
     connectionId: string | null;
     activeDatabase?: string | null;
     scope: AnalysisScope | null;
@@ -440,6 +441,7 @@ export function DataAgent() {
                                     key={`${projectId ?? ''}:${chatId}`}
                                     chatId={chatId}
                                     chats={chats.current}
+                                    savedEffort={session?.workReasoningEffort}
                                     savedModelId={session || chatId !== newId ? workSelectionKey(session?.workModelConfigId ?? null, session?.workModelId) : undefined}
                                     initialMessages={history.data?.messages ?? []}
                                     scope={unavailable ? { connectionMode: 'none', connectionIds: [], knowledgeMode: 'none', projectId: project?.id } : scope}
@@ -611,6 +613,7 @@ function resetsProjectContext(message?: UIMessage) {
 function AgentConversation({
     chatId,
     chats,
+    savedEffort,
     savedModelId,
     initialMessages,
     scope,
@@ -634,6 +637,7 @@ function AgentConversation({
     chatId: string;
     chats: Map<string, Chat<UIMessage>>;
     savedModelId?: string | null;
+    savedEffort?: WorkReasoningEffort | null;
     initialMessages: UIMessage[];
     scope: AnalysisScope;
     selection: AnalysisScope;
@@ -655,7 +659,6 @@ function AgentConversation({
 }) {
     const t = useTranslations('WorkDocuments');
     const chatT = useTranslations('Chatbot');
-    const activityT = useTranslations('AgentRuns.Chat');
     const client = useQueryClient();
     const organizationId = useOrganizationId();
     const { organization } = useParams<{ organization: string }>();
@@ -673,6 +676,7 @@ function AgentConversation({
     };
     const preferenceKey = catalog.data ? `work-model:${catalog.data.organizationId}:${catalog.data.userId}` : null;
     const sessionCreated = useRef(false);
+    const [draftEffort, setDraftEffort] = useState<WorkReasoningEffort | null>(null);
     const [chosenModel, setChosenModel] = useState<string | null | undefined>();
     let preferredModel: string | null = null;
     if (preferenceKey && savedModelId === undefined && chosenModel === undefined) {
@@ -687,16 +691,22 @@ function AgentConversation({
     const effectiveModel = modelId ?? catalog.data?.defaultModelKey;
     const usableModels = modelOptions.filter(option => !option.unavailable && option.supportsTools !== false);
     const activeModel = usableModels.find(option => workSelectionKey(option.id, option.modelId) === effectiveModel);
+    const requestedEffort = savedModelId === undefined ? draftEffort : savedEffort;
+    const effort = requestedEffort && activeModel?.reasoningLevels?.includes(requestedEffort) ? requestedEffort : null;
     const missingDefault = !effectiveModel && catalog.data?.defaultModelKey === null && !catalog.data.defaultModelLabel && usableModels.length > 0;
     const unavailable = catalog.isSuccess && (missingDefault || Boolean(effectiveModel && !activeModel));
     const canSwitch = usableModels.some(option => option !== activeModel) || Boolean(modelId && !catalog.data?.defaultModelKey && catalog.data?.defaultModelLabel);
     const { confirm, needsSetup, handleError, clearSetup, canManage, consentRequired } = useAiAvailability('work');
     const source = workModelSource(modelId ? activeModel?.id : null);
     const confirmModel = useCallback(() => confirm({ source }), [confirm, source]);
+    const [pendingEffort, setPendingEffort] = useState<WorkReasoningEffort | null>();
     const saveModel = useMutation({
-        mutationFn: async (configId: string | null) => {
-            if (savedModelId !== undefined || sessionCreated.current) await workRequest(`/api/chat/session/${encodeURIComponent(chatId)}`, workSelectionFields(configId));
-            if (preferenceKey) {
+        // Consecutive slider commits must reach the session in the order they were made.
+        scope: { id: JSON.stringify(['work-model', organizationId, chatId]) },
+        mutationFn: async ({ configId, level }: { configId: string | null; level: WorkReasoningEffort | null }) => {
+            const fields = { ...workSelectionFields(configId), workReasoningEffort: level };
+            if (savedModelId !== undefined || sessionCreated.current) await workRequest(`/api/chat/session/${encodeURIComponent(chatId)}`, fields);
+            if (preferenceKey && configId !== modelId) {
                 try {
                     if (configId) localStorage.setItem(preferenceKey, configId);
                     else localStorage.removeItem(preferenceKey);
@@ -704,9 +714,10 @@ function AgentConversation({
                     /* The selection is still valid in this conversation. */
                 }
             }
-            return configId;
+            return { configId, fields };
         },
-        onSuccess: configId => {
+        onSuccess: ({ configId, fields }) => {
+            setDraftEffort(fields.workReasoningEffort);
             clearError();
             clearSetup();
             setChosenModel(configId);
@@ -715,7 +726,7 @@ function AgentConversation({
                 data =>
                     data && {
                         ...data,
-                        sessions: data.sessions.map(row => (row.id === chatId ? { ...row, ...workSelectionFields(configId) } : row)),
+                        sessions: data.sessions.map(row => (row.id === chatId ? { ...row, ...fields } : row)),
                     },
             );
         },
@@ -723,6 +734,11 @@ function AgentConversation({
             void catalog.refetch();
         },
     });
+    // The session query can render one tick after the mutation settles. Keep the
+    // latest choice visible until the session has caught up, or roll back on failure.
+    useEffect(() => {
+        if (!saveModel.isPending && (saveModel.isError || pendingEffort === effort)) setPendingEffort(undefined);
+    }, [effort, pendingEffort, saveModel.isPending, saveModel.isError]);
     const ready = scopeReady && catalog.isSuccess && !unavailable && !saveModel.isPending;
     const [text, setText] = useState('');
     const lastPrompt = useRef<string | null>(null);
@@ -808,6 +824,7 @@ function AgentConversation({
                             projectRevision: project?.revision,
                             documentId,
                             ...workSelectionFields(modelId),
+                            workReasoningEffort: effort,
                             resumeMessageId,
                             ...metadata,
                         },
@@ -864,6 +881,7 @@ function AgentConversation({
             onStarted,
             messages,
             modelId,
+            effort,
             chats,
             client,
             organization,
@@ -901,15 +919,8 @@ function AgentConversation({
         preparing?.id && !messages.some(message => message.id === preparing.id)
             ? [...messages, { id: preparing.id, role: 'user', parts: [{ type: 'text', text: preparing.text }], metadata: preparing }]
             : messages;
-    const latest = messages.at(-1);
-    const hasReply =
-        latest?.role === 'assistant' &&
-        latest.parts.some(part => {
-            if (part.type === 'text' || part.type === 'reasoning') return Boolean(part.text.trim());
-            return isToolUIPart(part) || part.type === 'file' || part.type === 'reasoning-file';
-        });
-    const waitingForReply = Boolean(preparing) || status === 'submitted' || (status === 'streaming' && !hasReply);
-    const empty = !visibleMessages.length;
+    const writes = useWorkWrites(chatId, scope, busy, visibleMessages);
+    const empty = !visibleMessages.length && !writes.unmatchedCards;
     return (
         <div className={`flex min-h-0 flex-1 flex-col p-4 ${empty ? 'justify-center overflow-y-auto' : ''}`}>
             {empty ? (
@@ -932,8 +943,8 @@ function AgentConversation({
             ) : (
                 <Conversation className="min-h-0 flex-1">
                     <ConversationContent className="mx-auto w-full max-w-5xl gap-2 px-2 pb-6 pt-2 lg:px-4 lg:pt-4">
-                        {visibleMessages.map((message, index) => (
-                            <div key={message.id}>
+                        {chatMessageRows(visibleMessages, busy || Boolean(preparing)).map(({ key, message, thread }, index) => (
+                            <div key={key}>
                                 {message.role === 'user' &&
                                     (resetsProjectContext(message) || (messages[index + 1]?.role === 'assistant' && resetsProjectContext(messages[index + 1]))) && (
                                         <div
@@ -967,8 +978,8 @@ function AgentConversation({
                                         message={message}
                                         userAttachment={sqlChanges.has(message.id) ? <SqlHandoffHistoryCard key="sql-handoff" card={sqlChanges.get(message.id)} /> : null}
                                         messageIndex={index}
-                                        messages={visibleMessages}
-                                        status={status}
+                                        messages={thread}
+                                        status={preparing ? 'submitted' : status}
                                         showRunLinks={false}
                                         onSelectSuggestion={text => void submit({ text, files: [] })}
                                         suggestionsDisabled={Boolean(preparing) || busy || blocked || !ready}
@@ -977,18 +988,14 @@ function AgentConversation({
                                         onCopySql={sql => navigator.clipboard.writeText(sql)}
                                     />
                                 </WorkSqlMessage.Provider>
-                                {message.role === 'assistant' && (!busy || index < messages.length - 1) && (
+                                {writes.cardsFor(message.id)}
+                                {message.role === 'assistant' && index < messages.length && (!busy || index < messages.length - 1) && (
                                     <MessageProposal message={message} previous={messages[index - 1]} chatId={chatId} />
                                 )}
-                                <AgentMessageReports message={message} messages={messages} reports={reports} busy={busy} onOpen={onOpenReport} />
+                                {index < messages.length && <AgentMessageReports message={message} messages={messages} reports={reports} busy={busy} onOpen={onOpenReport} />}
                             </div>
                         ))}
-                        {waitingForReply && (
-                            <div role="status" data-testid="work-response-pending" className="flex items-center gap-2 py-3 text-sm text-muted-foreground">
-                                <Loader size={14} aria-hidden />
-                                <Shimmer>{preparing ? t('Loading') : activityT('Analyzing')}</Shimmer>
-                            </div>
-                        )}
+                        {writes.unmatchedCards}
                     </ConversationContent>
                     <ConversationScrollButton aria-label={t('LatestMessages')} />
                 </Conversation>
@@ -1003,6 +1010,7 @@ function AgentConversation({
                 ) : null}
                 <div className="mb-2 flex flex-wrap items-center gap-1">{scopePicker}</div>
                 <AgentComposer
+                    writes={writes.composer}
                     restoreDraft={handoffDraft}
                     onDraftChange={onDraftChange}
                     text={text}
@@ -1022,10 +1030,18 @@ function AgentConversation({
                         <WorkModelSelector
                             catalog={catalog.data}
                             value={modelId}
-                            disabled={busy || locked || saveModel.isPending || !catalog.isSuccess}
+                            effort={pendingEffort === undefined ? effort : pendingEffort}
+                            onEffortChange={level => {
+                                setPendingEffort(level);
+                                saveModel.mutate({ configId: modelId, level });
+                            }}
+                            disabled={busy || locked || (saveModel.isPending && saveModel.variables.configId !== modelId) || !catalog.isSuccess}
                             onOpen={() => void catalog.refetch()}
                             onChange={value => {
-                                if (value !== modelId) saveModel.mutate(value);
+                                if (value !== modelId) {
+                                    setPendingEffort(undefined);
+                                    saveModel.mutate({ configId: value, level: null });
+                                }
                             }}
                         />
                     )}

@@ -6,15 +6,13 @@ import { join } from 'node:path';
 export async function exerciseWorkWritePermissions(page: Page) {
     page.setDefaultTimeout(20000);
     const slug = new URL(page.url()).pathname.split('/')[1];
-    const policy = '/api/organization/ai-providers/write-policy';
-    const { organizationId, writable, allowFull } = await (await page.request.get(policy)).json();
+    const { organizationId } = (await (await page.request.get('/api/organization/access')).json()).data.access;
     expect(organizationId).toBeTruthy();
     const dir = mkdtempSync(join(tmpdir(), 'work-permissions-'));
     const path = join(dir, 'work.sqlite');
     writeFileSync(path, '');
     let connectionId: string | undefined;
     try {
-        await page.request.patch(policy, { data: { organizationId, writable: false, allowFull: false } });
         const created = await (
             await page.request.post('/api/actions/execute', {
                 data: {
@@ -43,13 +41,9 @@ export async function exerciseWorkWritePermissions(page: Page) {
         expect(created.ok, created.message).toBe(true);
         connectionId = created.data.connection.id;
         await page.goto(`/${slug}/settings/ai`);
-        const selector = page.getByRole('combobox', { name: 'Work AI database access' });
-        await expect(selector).toBeEnabled({ timeout: 30000 });
-        await selector.click();
-        await page.getByRole('option', { name: 'Read and write' }).click();
-        const allow = page.getByRole('switch', { name: /Allow full access/ });
-        await allow.click();
-        await expect(allow).toBeChecked();
+        await expect(page.getByRole('heading', { name: 'AI Providers', exact: true })).toBeVisible();
+        await expect(page.getByText('Work AI database access')).toHaveCount(0);
+        await expect(page.getByRole('switch', { name: /Allow full access/ })).toHaveCount(0);
         const session = async () => (await (await page.request.post('/api/chat/sessions', { data: { connectionId, activeDatabase: 'main' } })).json()).data.session.id;
         const status = async (sessionId: string, data: object = { action: 'status', scope: { connectionIds: [connectionId] } }) => {
             const response = await page.request.post('/api/chat/work-writes', { headers: { 'x-dory-organization-id': organizationId }, data: { sessionId, ...data } });
@@ -63,15 +57,33 @@ export async function exerciseWorkWritePermissions(page: Page) {
         expect((await status(id)).mode).toBe('full');
         expect((await status(await session())).mode).toBe('ask');
         for (const url of [`/${slug}/work?sources=${connectionId}&connectionMode=manual&knowledgeMode=none`, `/${slug}/${connectionId}/chatbot`]) {
-            const loaded = url.endsWith('/chatbot') ? page.waitForResponse(r => r.url().includes('/api/chat/session/')) : null;
-            await page.goto(url);
-            await loaded;
+            await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
             const control = page.getByTestId('agent-composer').getByRole('combobox', { name: /AI permissions/ });
             await expect(control).toBeEnabled({ timeout: 25000 });
             await control.click();
+            const menu = page.getByRole('listbox');
+            await expect(menu.getByRole('option')).toHaveCount(3);
+            await expect(menu.getByRole('option', { selected: true })).toContainText('Ask before writing');
+            await expect(menu.getByRole('option', { name: /Full access/ })).toContainText('without asking');
+            await page.keyboard.press('Escape');
+            await expect(control).toBeFocused();
+            await control.click();
+            await page.getByRole('option', { name: /Read only/ }).click();
+            await expect(control).toContainText('Read only');
+            await control.click();
+            await page.getByRole('option', { name: /Ask before writing/ }).click();
+            await expect(control).toContainText('Ask before writing');
+            await control.click();
             await page.getByRole('option', { name: /Full access/ }).click();
             await expect(control).toContainText('Full access');
-            if (loaded) {
+            const composer = page.getByTestId('agent-composer');
+            const actions = url.endsWith('/chatbot') ? ['Add', 'Send'] : ['Add', 'AI model', 'Send'];
+            const buttons = actions.map(name => composer.getByRole('button', { name, exact: true }));
+            const boxes = await Promise.all([control, ...buttons].map(item => item.boundingBox()));
+            const centers = boxes.map(box => box!.y + box!.height / 2);
+            expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
+            expect(new Set(boxes.map(box => box!.height)).size).toBe(1);
+            if (url.endsWith('/chatbot')) {
                 let approved = false;
                 await page.route('**/api/chat/work-writes', async route => {
                     const body = route.request().postDataJSON();
@@ -86,6 +98,7 @@ export async function exerciseWorkWritePermissions(page: Page) {
                             batches: [
                                 {
                                     id: 'a',
+                                    requestId: 'review',
                                     connection: 'Review SQLite',
                                     database: 'main',
                                     status: approved ? 'success' : 'pending',
@@ -105,7 +118,8 @@ export async function exerciseWorkWritePermissions(page: Page) {
                     });
                 });
                 await page.reload();
-                const card = page.getByTestId('work-write-batch');
+                const card = page.getByRole('log').getByTestId('work-write-batch');
+                await expect(composer.getByTestId('work-write-batch')).toHaveCount(0);
                 await expect(card).toContainText('Estimated rows · 100');
                 await card.getByText(/Insert customers/).click();
                 await expect(card.locator('pre')).toContainText('[12]');
@@ -116,12 +130,11 @@ export async function exerciseWorkWritePermissions(page: Page) {
                 await page.unroute('**/api/chat/work-writes');
             }
         }
-        await page.request.patch(policy, { data: { organizationId, writable: false, allowFull: false } });
-        expect((await status(id)).mode).toBe('read');
-        await page.request.patch(policy, { data: { organizationId, writable: true, allowFull: true } });
+        const full = await status(id);
+        expect(full.mode).toBe('full');
+        await status(id, { action: 'mode', choice: { mode: 'read' }, revision: full.revision });
         expect((await status(id)).mode).toBe('read');
     } finally {
-        await page.request.patch(policy, { data: { organizationId, writable, allowFull } });
         if (connectionId) await page.request.post('/api/actions/execute', { data: { actionId: 'connection.delete', input: { connectionId } } });
         rmSync(dir, { recursive: true, force: true });
     }

@@ -127,6 +127,37 @@ test('internal and external agents can bootstrap an isolated SQLite database wit
         });
     }
 
+    await t.test('concurrent Work requests with the same name register separate verified files', async () => {
+        const policy = await chat.writes.policy('org', 'work');
+        const name = '库'.repeat(123) + '𠮷数据库';
+        const create = () =>
+            createManagedSqlite(context('agent').services.db, {
+                channel: 'work',
+                policyRevision: policy.revision,
+                organizationId: 'org',
+                userId: 'user',
+                name,
+                table: '样例',
+                count: 10,
+                signal: new AbortController().signal,
+            });
+        const results = await Promise.all([create(), create(), create()]);
+        assert.deepEqual(new Set(results.map(row => row.name)), new Set([name, '库'.repeat(123) + ' (2)', '库'.repeat(123) + ' (3)']));
+        const files = new Set<string>();
+        for (const result of results) {
+            const file = (await connections.getById('org', result.connectionId))?.connection.path;
+            assert.ok(file);
+            files.add(file);
+            const db = new Database(file, { readonly: true, fileMustExist: true });
+            try {
+                assert.equal(db.prepare('SELECT COUNT(*) FROM "样例"').pluck().get(), 10);
+            } finally {
+                db.close();
+            }
+        }
+        assert.equal(files.size, 3);
+    });
+
     await t.test('an omitted count never creates synthetic data', async () => {
         for (const table of [undefined, 'contacts']) {
             const { data } = await executeAction<Created>(context('agent'), action, { name: table ?? 'empty', table }, confirmed);

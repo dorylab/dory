@@ -322,7 +322,7 @@ The file lives on the machine running Dory. No path is accepted. Omit both `tabl
 
 For existing targets, `query.change` accepts structured operations and requires database write access in the workspace, the role, the source grant and the token. Raw SQL changes are unavailable. Inspect the batch status and completed steps before retrying. Earlier steps may have committed. Agent migrations require an explicit target database and cannot replace existing tables.
 
-A client bound to a Work turn uses that turn's scope. Management writes produce a pending Work approval. Only the signed-in owner can approve or reject it. Structured database writes use the active Work database grant. A pending response means nothing has executed yet.
+A client bound to a Work turn uses that turn's scope. Read only blocks all changes without requesting approval. Only Ask before writing queues changes for review. Changing modes invalidates pending approvals. With an active Full access grant, permitted workspace and database changes run without a second confirmation. Database writes also require a verified target. A pending response means nothing has executed yet. Only the signed-in owner can approve or reject a pending change.
 
 When `describe` returns `mode: "interactive"`, follow the handoff in `availability.reason`. Use `dory_read` with `catalog.workspace` to locate the relevant page. Credential setup, human certification and local file selection remain in the interactive app.
 

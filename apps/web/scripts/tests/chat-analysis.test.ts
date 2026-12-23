@@ -88,7 +88,7 @@ async function fixture(progressCheckpoints = false) {
     const organizations = new PostgresOrganizationsRepository();
     await organizations.init(database as unknown as PostgresDBClient);
     const db = { organizations, knowledge, works, chat, tabState, artifacts, resultSets, sqlNaming } as DBService;
-    await database.insert(schema.user).values({ id: 'user', name: 'User', email: 'user@example.test' });
+    await database.insert(schema.user).values({ id: 'user', name: 'User', email: 'user@example.test', isAnonymous: isDesktopRuntime() });
     // Work history visibility checks the active membership even in an isolated Web test.
     await database.insert(schema.organizations).values({ id: scope.organizationId, ownerUserId: scope.userId, name: 'Test' });
     await database.insert(schema.organizationMembers).values({ ...scope, role: 'owner', status: 'active' });
@@ -159,7 +159,7 @@ async function fixture(progressCheckpoints = false) {
     };
 }
 
-test('Work SDK and bound MCP share discovery, workspace policy, selected sources, and approval boundaries', async t => {
+test('Work SDK and bound MCP share discovery, per-chat permissions, selected sources, and approval boundaries', async t => {
     const f = await fixture(true);
     t.after(f.close);
     const analysisScope = { connectionMode: 'auto' as const, connectionIds: [] };
@@ -188,6 +188,10 @@ test('Work SDK and bound MCP share discovery, workspace policy, selected sources
     const sdk = createChatAnalysis(options);
     const report = createChatAnalysis({ ...options, workspaceActions: false });
     assert.equal(report.tools.dory_write, undefined);
+    const { NextRequest } = await import('next/server');
+    const req = new NextRequest('https://dory.test/api/chat');
+    const grant = { mode: 'ask' as const, revision: 'rev', req };
+    let enabled = false;
     const invoke = (name: string, input: Record<string, unknown>, scopes = ['read', 'write']) =>
         getAgentExecutionTools()
             .find(tool => tool.name === name)!
@@ -196,7 +200,7 @@ test('Work SDK and bound MCP share discovery, workspace policy, selected sources
                     ...scope,
                     access,
                     actor: { type: 'mcp', scopes },
-                    services: { db: f.db, agentTurn: { workId: work.workId, requestId, responseMessageId: 'msg_' + requestId } },
+                    services: { db: f.db, workGrant: enabled ? grant : undefined, agentTurn: { workId: work.workId, requestId, responseMessageId: 'msg_' + requestId } },
                 },
                 input,
             );
@@ -208,11 +212,16 @@ test('Work SDK and bound MCP share discovery, workspace policy, selected sources
     }
     const describe = { operation: 'describe', actionId: 'connection.createLocalSample' };
     const availability = async () => ((await invoke('dory_write', describe)) as { availability: { runnable: boolean; reason?: string } }).availability;
+    assert.equal((await f.chat.writes.policy(scope.organizationId)).writable, false);
     assert.equal((await availability()).runnable, false);
-    assert.match((await availability()).reason ?? '', /read-only/);
-    await f.chat.writes.setPolicy(scope.organizationId, { writable: true, allowFull: false });
-    assert.equal((await availability()).runnable, true);
     const create = { operation: 'run', actionId: describe.actionId, input: { name: 'Demo', count: 10 } };
+    await assert.rejects(async () => invoke('dory_write', create), /read-only/);
+    await assert.rejects(async () => sdk.tools.dory_write!.execute!(create, call('read-only')), /read-only/);
+    assert.deepEqual(await f.chat.actions.list({ ...scope, sessionId: 'chat' }), []);
+    await f.chat.writes.save({ ...scope, sessionId: 'chat', requestId, mode: 'ask', revision: grant.revision, policyRevision: 'default', targets: [] });
+    enabled = true;
+    sdk.bindWorkWrites({ grant });
+    assert.equal((await availability()).runnable, true);
     const blocked = { operation: 'run', actionId: 'query.change', input: { connectionId: 'other', database: 'main' } };
     await assert.rejects(async () => invoke('dory_write', blocked), /outside the selected/);
     const change = (await invoke('dory_write', { ...describe, actionId: 'query.change' })) as { availability: { runnable: boolean } };
@@ -226,6 +235,31 @@ test('Work SDK and bound MCP share discovery, workspace policy, selected sources
     assert.equal(pending.length, 1);
     assert.equal(pending[0]?.id, approval.id);
     await assert.rejects(async () => invoke('dory_write', { ...create, input: { name: 'No access' } }, ['read']), /scope/);
+    sdk.bindWorkWrites({ grant: { ...grant, mode: 'full' } });
+    const catalog = (await sdk.tools.dory_write!.execute!({ operation: 'catalog' }, call('full-catalog'))) as {
+        actions: { id: string; requiresConfirmation: boolean; runnable: boolean }[];
+    };
+    const permitted = catalog.actions.filter(action => action.runnable);
+    assert.ok(permitted.some(action => action.id === 'work.project.create'));
+    assert.ok(permitted.some(action => action.id === 'connection.delete'));
+    assert.deepEqual(
+        permitted.filter(action => action.requiresConfirmation),
+        [],
+    );
+    assert.equal(catalog.actions.find(action => action.id === 'query.change')?.runnable, false);
+    await assert.rejects(async () => sdk.tools.dory_write!.execute!(blocked, call('full-outside-scope')), /outside the selected/);
+    enabled = false;
+    const unbound = (await invoke('dory_write', { ...describe, actionId: 'work.project.create' })) as { action: { requiresConfirmation: boolean } };
+    assert.equal(unbound.action.requiresConfirmation, false);
+    const readOnlyId = 'read-only-outputs';
+    const readOnlyWork = await f.works.startChatTurn({
+        ...scope,
+        requestId: readOnlyId,
+        externalSessionId: 'chat:chat',
+        metadata: { source: 'internal_chat', chatId: 'chat', workReadOnly: true, reportReadOnly: true, analysisScope },
+    });
+    const readOnly = createChatAnalysis({ ...options, requestId: readOnlyId, resolveWork: async () => readOnlyWork });
+    await assert.rejects(async () => readOnly.tools.finishAnalysis!.execute!({ findings: [], finalAnswer: 'Save this' }, call('blocked-save')), /read-only/);
     const restricted = await f.start('manual', ['connection'], { connection: ['db'] });
     const { scopeAgentAction, workActionScope } = await import('@/lib/server/agent-actions');
     const { webActionRegistry } = await import('@/lib/actions/server/registry');
@@ -298,8 +332,23 @@ test('Work persists a scoped config and uses its endpoint even when another conf
     await configureWorkModels(db, scope.organizationId, selected.id, input.provider, [
         { id: alternative, label: 'Alternative' },
         { id: input.model, label: 'Original' },
+        { id: 'gpt-5.2', label: 'Reasoning model' },
+        { id: 'gpt-6.2-sol', label: 'gpt-6.2-sol' },
+        { id: 'openai/gpt-6.2-astra', label: 'gpt-6.2-astra' },
     ]);
+    const options = (await listWorkModels(db, scope.organizationId, scope.userId)).aiModelOptions.filter(option => option.id === selected.id);
+    assert.deepEqual(options.map(option => [option.modelId, option.label]), [
+        [alternative, 'Alternative'],
+        [input.model, 'Original'],
+        ['gpt-5.2', 'Reasoning model'],
+        ['gpt-6.2-sol', 'GPT-6.2 Sol'],
+        ['openai/gpt-6.2-astra', 'GPT-6.2 Astra'],
+    ]);
+    await saveWorkModel(db, scope, target.sessionId, selected.id, 'gpt-5.2', 'high');
+    await assert.rejects(saveWorkModel(db, scope, target.sessionId, selected.id, alternative, 'high'), { code: 400 });
+    assert.equal((await f.chat.readSession(target))?.settings?.workReasoningEffort, 'high');
     await saveWorkModel(db, scope, target.sessionId, selected.id, alternative);
+    assert.equal((await f.chat.readSession(target))?.settings?.workReasoningEffort, undefined);
     assert.equal((await f.chat.readSession(target))?.settings?.workModelId, alternative);
     const alt = await resolveAiExecutionTargetForOrganization('chat', { db, organizationId: scope.organizationId, workModelConfigId: selected.id, workModelId: alternative });
     await alt.model!.doGenerate({ prompt: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }] });
@@ -1756,7 +1805,7 @@ test('Work writes protect a single approval, preserve partial results and do not
         };
     });
     const propose = async (messageId: string, extra: object[] = []) => {
-        const tool = await service.createWorkWriteTool(ctx, { messageId, workId: turn.workId, requestId: 'turn' });
+        const tool = (await service.prepareWorkWriteTurn(ctx, 'turn'))?.(turn.workId, messageId).database;
         assert.ok(tool);
         const input = {
             connectionId: 'connection',
@@ -1784,19 +1833,21 @@ test('Work writes protect a single approval, preserve partial results and do not
     const importTable = 'contacts_' + Date.now();
     await driver.query('CREATE TABLE ' + importTable + ' (name VARCHAR(64) NOT NULL, email VARCHAR(128) UNIQUE)');
     const makeImport = async (messageId: string, single = true) => {
-        const tool = await service.createWorkWriteTool(
-            ctx,
-            { messageId, workId: turn.workId, requestId: 'turn' },
-            undefined,
-            '往' + importTable + '表里面随机导入201条数据',
-            single,
-        );
+        const writes = (await service.prepareWorkWriteTurn(ctx, 'turn'))?.(turn.workId, messageId, '往' + importTable + '表里面随机导入201条数据', single);
+        const tool = writes?.database;
         assert.ok(tool?.importOnly);
         return tool;
     };
     const args = { table: importTable, count: 201 };
     const imported = async () => Number((await driver.query<{ n: number }>('SELECT COUNT(DISTINCT email) AS n FROM ' + importTable)).rows[0].n);
-    assert.equal((await (await makeImport('wrong-size')).execute({ ...args, count: 200 })).status, 'denied');
+    const wrongSize = await makeImport('wrong-size');
+    const mismatch = await wrongSize.execute({ ...args, count: 200 });
+    assert.equal(mismatch.status, 'denied');
+    assert.ok('retryable' in mismatch && mismatch.retryable);
+    assert.equal((await wrongSize.execute(args)).status, 'pending');
+    assert.equal((await wrongSize.execute(args)).status, 'pending');
+    assert.equal((await repo.list(owner, 'rev')).filter(batch => batch.status === 'pending').length, 1);
+    await service.decideWrite(ctx, await pending(), false);
     assert.equal((await (await makeImport('wrong-table')).execute({ ...args, table })).status, 'denied');
     assert.equal((await (await makeImport('ambiguous', false)).execute(args)).status, 'denied');
     const refused = await makeImport('refused');
@@ -1808,6 +1859,7 @@ test('Work writes protect a single approval, preserve partial results and do not
     const generated = await makeImport('generated');
     assert.equal((await generated.execute(args)).status, 'pending');
     const proposal = (await repo.list(owner, 'rev')).find(b => b.status === 'pending')!;
+    assert.equal(proposal.requestId, 'turn');
     assert.equal(proposal.steps[0].estimate, 201);
     assert.equal(proposal.steps[0].params.length, 402);
     const firstEmail = proposal.steps[0].params[1];
@@ -1849,7 +1901,13 @@ test('Work writes protect a single approval, preserve partial results and do not
     assert.ok(audit.every(value => !value.includes('sensitive-value')));
     assert.equal((await propose('stale')).status, 'pending');
     const stale = await pending();
-    await repo.save({ ...access, mode: 'full', revision: 'full' }, 'rev');
+    const oldTool = await makeImport('late');
+    await repo.save({ ...access, mode: 'read', revision: 'read' }, 'rev');
+    assert.equal(await service.prepareWorkWriteTurn(ctx, 'turn'), null);
+    await assert.rejects(service.decideWrite(ctx, stale, true));
+    assert.equal((await oldTool.execute(args)).status, 'unavailable');
+    assert.equal(await imported(), 201);
+    await repo.save({ ...access, mode: 'full', revision: 'full' }, 'read');
     await assert.rejects(service.decideWrite(ctx, stale, true));
     assert.equal(await count(), 100);
     const automatic = await makeImport('automatic');
@@ -1883,21 +1941,36 @@ test('Work writes protect a single approval, preserve partial results and do not
     await repo.setPolicy('org', { writable: false, allowFull: false });
     await repo.setPolicy('org', { writable: true, allowFull: true });
     assert.equal((await repo.session(owner)).mode, 'read');
-    assert.equal(await service.createWorkWriteTool(ctx, { messageId: 'again', workId: turn.workId, requestId: 'turn' }), null);
+    assert.equal(await service.prepareWorkWriteTurn(ctx, 'turn'), null);
 });
 
-test('Work full access follows the verified target set and local grants expire with their own turn', async () => {
+test('Work full access is independent of SQL targets and local grants expire with their own turn', async () => {
     const { effectiveWriteMode } = await import('@/lib/server/work-write-access');
     const { bindWriteTurn, bridgeWriteTurn, resolveWriteTurn } = await import('@/lib/server/work-write-turn');
-    const original = { writable: true, allowFull: true, mode: 'full' as const, granted: ['a', 'b'], targets: ['a'], incomplete: false };
+    const original = { writable: true, allowFull: true, mode: 'full' as const };
     assert.equal(effectiveWriteMode(original), 'full');
-    assert.equal(effectiveWriteMode({ ...original, targets: ['a', 'c'] }), 'ask');
-    assert.equal(effectiveWriteMode({ ...original, incomplete: true }), 'ask');
+    const { workWriteService } = await import('@/lib/server/work-writes');
+    const { NextRequest } = await import('next/server');
+    const req = new NextRequest('https://dory.test/api/chat');
+    const service = workWriteService(async () => ({
+        state: { ...original, revision: 'rev', batches: [] },
+        changed: false,
+        targets: [],
+        requestId: 't',
+    }));
+    const f = await fixture();
+    try {
+        const writes = (await service.prepareWorkWriteTurn({ ...scope, db: f.db, sessionId: 'chat', req }, 't'))?.('w', 'm');
+        assert.equal(writes?.grant.revision, 'rev');
+        assert.equal(writes?.database, undefined);
+    } finally {
+        await f.close();
+    }
     assert.equal(effectiveWriteMode({ ...original, allowFull: false }), 'ask');
     assert.equal(effectiveWriteMode({ ...original, writable: false }), 'read');
     const turn = { ...scope, requestId: 't', workId: 'w' };
     const abort = new AbortController();
-    const tool = { description: 'test', execute: async () => ({}) };
+    const tool = { grant: { mode: 'ask' as const, revision: 'rev', req }, database: { description: 'test', execute: async () => ({}) } };
     bindWriteTurn(turn, tool, abort.signal);
     const grant = bridgeWriteTurn(scope, turn)?.writeGrant;
     assert.ok(grant);
@@ -1906,6 +1979,31 @@ test('Work full access follows the verified target set and local grants expire w
     assert.equal(resolveWriteTurn(turn, grant), tool);
     abort.abort();
     assert.equal(resolveWriteTurn(turn, grant), undefined);
+});
+
+test('Work tool schemas keep Unicode identifier checks local to the server', async () => {
+    const { asSchema } = await import('ai');
+    const { workWriteInput, workImportInput } = await import('@dory/drivers/work-writes');
+    const { directWorkChange } = await import('@/lib/server/work-change');
+    const change = directWorkChange('向 contacts 表插入一条记录，code 为 7');
+    assert.ok(change);
+    for (const input of [asSchema(workWriteInput), asSchema(workImportInput), asSchema(change.schema)]) {
+        const schema = await input.jsonSchema;
+        assert.equal(schema.type, 'object');
+        assert.doesNotMatch(JSON.stringify(schema), /\\p\{/);
+    }
+
+    const insert = (column: string) => ({
+        connectionId: 'local',
+        database: 'main',
+        operations: [{ kind: 'insert', table: '客户资料', columns: [column], rows: [['小林']] }],
+    });
+    assert.equal(workWriteInput.safeParse(insert('姓名')).success, true);
+    assert.equal(workImportInput.safeParse({ table: '客户资料', count: 10 }).success, true);
+    for (const invalid of ['1姓名', '客户.姓名', '姓名";', '名'.repeat(64)]) {
+        assert.equal(workWriteInput.safeParse(insert(invalid)).success, false);
+        assert.equal(workImportInput.safeParse({ table: invalid, count: 10 }).success, false);
+    }
 });
 
 test('Work random imports require a direct request and an exact count', async () => {

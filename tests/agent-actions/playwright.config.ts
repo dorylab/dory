@@ -28,7 +28,7 @@ export default defineConfig({
             DS_SECRET_KEY: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
             DORY_AI_PROVIDER: 'openai-compatible',
             DORY_AI_URL: 'http://127.0.0.1:3472/v1',
-            DORY_AI_MODEL: 'fixture',
+            DORY_AI_MODEL: 'gpt-5.2',
             DORY_AI_API_KEY: 'test-fixture',
             NEXT_PUBLIC_POSTHOG_KEY: '',
             DORY_INIT_USER_EMAIL: '',

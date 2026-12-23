@@ -38,17 +38,32 @@ export function readChatToolFailure(error: unknown): ChatToolFailure | null {
 export function chatToolFailure(error: unknown, toolName: string): ChatToolFailure {
     const parsed = readChatToolFailure(error);
     if (parsed) return { ...parsed, affectedTool: toolName };
-    const value = error && typeof error === 'object' ? (error as { message?: string; code?: unknown; status?: number }) : {};
-    const raw = value.message ?? String(error);
+    const value = error && typeof error === 'object' ? (error as { message?: string; code?: unknown; status?: number; retryable?: boolean }) : {};
+    const raw = typeof value.message === 'string' ? value.message : String(error);
     const anchorConflict = /(?:edit|empty) anchor|anchor (?:not found|matches)/i.test(raw);
+    const query = ['sqlRunner', 'dory_run_readonly_sql', 'queryAttachment', 'dory_query_attachment'].includes(toolName);
+    const queryInput =
+        query &&
+        (['42601', '42703', '42702', '42P01', 'ER_BAD_FIELD_ERROR', 'ER_NO_SUCH_TABLE', 'ER_PARSE_ERROR'].includes(String(value.code)) ||
+            /no such (?:table|column|function)|unknown (?:column|table|identifier)|(?:column|relation|table|function|identifier).*(?:does not exist|doesn't exist|not found)/i.test(
+                raw,
+            ) ||
+            /syntax error|parser error|binder error|no column named|ambiguous (?:column|reference)|invalid (?:object|column) name/i.test(raw));
+    const invalidInput =
+        ['ACTION_INPUT_INVALID', 'INVALID_INPUT', 'CONNECTION_REQUIRED', 'INVALID_ARGUMENT', 'INVALID_PARAMS'].includes(String(value.code)) ||
+        /TOOL_INPUT_INVALID|InvalidToolInput|JSONParseError|invalid (?:input|arguments?|parameters?)/i.test(raw) ||
+        /choose an explicit (?:connectionId|database)|is required for this operation|missing required (?:field|parameter|argument)/i.test(raw);
     const denied =
+        value.code === 401 ||
         value.code === 403 ||
+        value.status === 401 ||
         value.status === 403 ||
-        /access denied|outside.*scope|another conversation|unavailable\.$|not authorized/i.test(raw) ||
-        (!anchorConflict && /not found/i.test(raw));
+        /FORBIDDEN|ACCESS_DENIED|SCOPE_MISMATCH|SCOPE_MISSING|UNAUTHORIZED|^42501$/.test(String(value.code)) ||
+        /access denied|permission denied|not permitted|outside.*scope|another conversation|unavailable\.$|not authorized|insufficient privileges/i.test(raw) ||
+        (!anchorConflict && !queryInput && /not found/i.test(raw));
     const code: ChatToolFailure['code'] = denied
         ? 'ACCESS_DENIED'
-        : /WORK_REFERENCE_INVALID|TOOL_INPUT_INVALID|InvalidToolInput|JSONParseError|invalid input|Chart columns do not match its evidence|Repeated X values/i.test(raw)
+        : invalidInput || queryInput || /WORK_REFERENCE_INVALID|Chart columns do not match its evidence|Repeated X values/i.test(raw)
           ? 'INVALID_FIELDS'
           : /changed|version|revision|anchor/i.test(raw)
             ? 'REPORT_CONFLICT'
@@ -73,7 +88,11 @@ export function chatToolFailure(error: unknown, toolName: string): ChatToolFailu
             ? 'Rerun the selected source query with one row per X value and a separate column per metric. Inspect the reported varying dimensions; filter to comparable periods and pivot long-form metrics in SQL. Then call chartBuilder with the NEW artifactId. Do not repeat the failed chart on the same result or silently sum/discard rows.'
             : /WORK_REFERENCE_INVALID/.test(raw)
               ? 'Read the existing draft if a document ID was returned. Use the available evidence columns in the diagnostic to correct visual keys, or rerun the query if the required data is missing. Save the corrected report with verified artifact references.'
-              : 'Read the selected evidence columns and correct the chart or query. Never invent rows or silently change the requested chart type.',
+              : toolName === 'dory_read' || toolName === 'dory_write'
+                ? 'Use describe for this action, then correct the indicated input fields. Keep the requested action, scope and values unchanged.'
+                : query
+                  ? 'Inspect the selected source schema and correct the read-only query using verified table and column names.'
+                  : 'Check the tool schema and available evidence. Correct the indicated arguments without inventing data or changing the user request.',
         EMPTY_RESULT: 'Explain that the selected query returned no data. Do not claim a chart was created.',
         TRANSIENT: 'Check current source or report state before retrying. Do not repeat a write whose outcome is unknown.',
         TOOL_FAILED: 'Inspect the failure. Stop this step if it cannot be repaired; preserve successful results.',
@@ -81,7 +100,7 @@ export function chatToolFailure(error: unknown, toolName: string): ChatToolFailu
     return {
         code,
         message: denied ? 'The requested resource is unavailable or access is denied.' : raw,
-        retryable: !['ACCESS_DENIED', 'EMPTY_RESULT', 'TOOL_FAILED'].includes(code),
+        retryable: value.retryable !== false && !['ACCESS_DENIED', 'EMPTY_RESULT', 'TOOL_FAILED'].includes(code),
         recovery,
         affectedTool: toolName,
     };

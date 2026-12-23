@@ -18,12 +18,12 @@ import { discardRejectedChatTurn } from '@/lib/ai/chat-response-state';
 import { isAiConsentError, isAiSetupError } from '@/lib/ai/errors';
 import { useAiAvailability } from '@/lib/client/ai-availability';
 import { AiSetupNotice } from '@/components/ai-setup-notice';
-import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { AssistantFallbackCard } from '@/components/@dory/ui/ai/assistant-fallback';
 import type { SqlResultManualExecutionMode } from '@/components/@dory/ui/ai/sql-result/type';
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation';
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from '@/components/ai-elements/prompt-input';
 import { AgentComposer } from '@/components/work-documents/agent-composer';
+import { useWorkWrites } from '@/components/work-documents/write-permissions';
 import { AgentMessageReports, useChatReports } from '@/components/work-documents/agent-message-reports';
 import { WorkReport, type WorkReportHandle } from '@/components/work-documents/work-report';
 import { getSidebarConfig } from '../../../components/sql-console-sidebar/sidebar-config';
@@ -32,8 +32,7 @@ import { DatabaseSchemaSelect } from '../components/database-schema-select';
 import { CopilotActionExecutor } from '../copilot/action-bridge';
 import type { CopilotEnvelopeV1 } from '../copilot/types/copilot-envelope';
 import { apiGetOrCreateCopilotSession } from '../core/api';
-import { getChartResultFromPart, getSqlResultFromPart } from '../core/utils';
-import MessageRenderer from './message-render';
+import MessageRenderer, { chatMessageRows } from './message-render';
 
 type ChatBotCompProps = {
     sessionId?: string | null;
@@ -131,19 +130,6 @@ const ChatBotComp = ({
     const submitInFlightRef = useRef(false);
     const [persistedToolCalls, setPersistedToolCalls] = useState<PersistedToolCallSnapshot[]>([]);
 
-    const hasAssistantContent = messages.some(m => {
-        if (m.role !== 'assistant') return false;
-        if (!Array.isArray((m as any).parts)) return false;
-
-        return (m as any).parts.some((part: any) => {
-            if (part.type === 'text' && part.text?.trim()) return true;
-            if (getSqlResultFromPart(part)) return true;
-            if (getChartResultFromPart(part)) return true;
-            return false;
-        });
-    });
-
-    const showGlobalLoader = status === 'submitted' || (status === 'streaming' && !hasAssistantContent);
     const renderedMessages = useMemo(() => {
         return (messages as UIMessage[]).map(message => {
             if (message.role !== 'assistant' || !Array.isArray((message as any).parts)) {
@@ -469,6 +455,7 @@ const ChatBotComp = ({
         connectionIds: scopeConnection ? [scopeConnection] : [],
         databasesByConnection: scopeConnection && resolvedActiveDatabase ? { [scopeConnection]: resolvedActiveDatabase } : {},
     };
+    const writes = useWorkWrites(sessionId ?? null, composerScope, busy, renderedMessages, mode === 'global');
     const runIds = [
         ...new Set(
             messages.flatMap(message => {
@@ -482,8 +469,8 @@ const ChatBotComp = ({
         <div className="relative flex h-full w-full flex-col p-4">
             <Conversation className="min-h-0 flex-1" contextRef={handleStickToBottomContextRef}>
                 <ConversationContent className="mx-auto w-full max-w-5xl gap-2 px-2 pb-6 pt-2 lg:px-4 lg:pt-4">
-                    {renderedMessages.map((message, messageIndex) => (
-                        <div key={message.id}>
+                    {chatMessageRows(renderedMessages, busy).map(({ key, message, thread }, messageIndex) => (
+                        <div key={key}>
                             <MessageRenderer
                                 sessionId={sessionId}
                                 onChartUpdated={(toolCallId, entry) =>
@@ -504,9 +491,9 @@ const ChatBotComp = ({
                                         ),
                                     )
                                 }
-                                message={message as any}
+                                message={message}
                                 messageIndex={messageIndex}
-                                messages={renderedMessages as any}
+                                messages={thread}
                                 status={status}
                                 mode={mode}
                                 onCopySql={handleCopySql}
@@ -520,7 +507,8 @@ const ChatBotComp = ({
                                 }}
                                 onContinue={messageId => void continueChat(reportT('ContinueUnfinished'), { resumeMessageId: messageId })}
                             />
-                            {mode === 'global' && (
+                            {writes.cardsFor(message.id)}
+                            {mode === 'global' && messageIndex < renderedMessages.length && (
                                 <AgentMessageReports
                                     message={message}
                                     messages={renderedMessages}
@@ -535,12 +523,12 @@ const ChatBotComp = ({
                         </div>
                     ))}
 
+                    {writes.unmatchedCards}
                     {needsSetup && !reportId ? (
                         <AiSetupNotice canManage={canManage} consentRequired={consentRequired} />
                     ) : error && !isAiSetupError(error) && !isAiConsentError(error) ? (
                         <AssistantFallbackCard key="global-error" reason={error.message} />
                     ) : null}
-                    {showGlobalLoader && <DelayedLoader variant="inline" />}
                 </ConversationContent>
 
                 <ConversationScrollButton />
@@ -570,6 +558,7 @@ const ChatBotComp = ({
             <div className="mt-4">
                 {mode === 'global' ? (
                     <AgentComposer
+                        writes={writes.composer}
                         text={input}
                         restoreDraft={failedInitialDraft}
                         onTextChange={setInput}

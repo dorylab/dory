@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { ColumnDef, getCoreRowModel, useReactTable } from '@tanstack/react-table';
+import { type LegacyColumnDef as ColumnDef, getCoreRowModel, useLegacyTable } from '@tanstack/react-table/legacy';
 import { AISparkIcon } from '@/components/@dory/ui/ai-spark-icon';
 import { OverflowTooltip } from '@/components/overflow-tooltip';
 import { StickyDataTable } from '@/components/@dory/ui/sticky-data-table';
@@ -147,7 +147,7 @@ export function ColumnsSection({ tableName, loading, columns }: ColumnsSectionPr
         setQuery('');
     }, [tableName]);
 
-    const table = useReactTable({
+    const table = useLegacyTable({
         data: loading ? placeholderRows : filteredColumns,
         columns: columnDefs,
         getCoreRowModel: getCoreRowModel(),

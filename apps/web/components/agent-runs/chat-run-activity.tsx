@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ChatLink } from '@/components/work-documents/chat-link';
 import { Button } from '@/registry/new-york-v4/ui/button';
-import { useQuery } from '@tanstack/react-query';
+import { skipToken, useQuery } from '@tanstack/react-query';
 import { ChevronRight, Database, Wrench } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { ChatCheckpoints } from '@dory/shared/types/chat-checkpoints';
@@ -54,7 +54,7 @@ export function ChatAnalysisProcess({
     const [mountedAt] = useState(Date.now);
     const [now, setNow] = useState(mountedAt);
     const previous = useRef<string | null>(null);
-    const start = typeof startedAt === 'number' && Number.isFinite(startedAt) ? startedAt : mountedAt;
+    const start = typeof startedAt === 'number' && Number.isFinite(startedAt) ? Math.min(startedAt, mountedAt) : mountedAt;
     const duration = formatChatDuration(ended ? durationMs : Math.max(0, now - start));
     const phase = !ended ? 'running' : failed ? 'failed' : 'completed';
     useEffect(() => {
@@ -70,6 +70,7 @@ export function ChatAnalysisProcess({
         <>
             <details className="group/analysis my-3 text-sm" open={open} data-testid="chat-analysis-process">
                 <summary
+                    data-testid={!ended ? 'work-response-pending' : undefined}
                     onClick={event => {
                         event.preventDefault();
                         setOpen(value => !value);
@@ -177,8 +178,7 @@ export function ChatTimeline({
 }
 
 export function ChatRunActivity({
-    workId,
-    requestId,
+    run,
     streaming,
     tools,
     timeline,
@@ -193,15 +193,13 @@ export function ChatRunActivity({
     durationMs,
     ...actions
 }: Actions & {
-    workId: string;
-    requestId: string;
+    run?: { workId: string; requestId: string };
     streaming: boolean;
     tools: ChatMessageToolRow[];
     timeline: ChatTimelineItem[];
     answer: ReactNode;
     renderFinalText: (text: string) => ReactNode;
     inlineResults?: boolean;
-    children?: ReactNode;
     failed?: boolean;
     responseError?: string;
     hasCompletion?: boolean;
@@ -210,10 +208,14 @@ export function ChatRunActivity({
     durationMs?: number;
 }) {
     const t = useTranslations('AgentRuns');
+    const workId = run?.workId;
+    const requestId = run?.requestId;
     const { data, isError } = useQuery({
         queryKey: ['chat-run-activity', workId, requestId],
-        queryFn: ({ signal }) =>
-            workRequest<Activity | null>(`/api/chat/run-activity?workId=${encodeURIComponent(workId)}&requestId=${encodeURIComponent(requestId)}`, undefined, signal),
+        queryFn: run
+            ? ({ signal }) =>
+                  workRequest<Activity | null>(`/api/chat/run-activity?workId=${encodeURIComponent(run.workId)}&requestId=${encodeURIComponent(run.requestId)}`, undefined, signal)
+            : skipToken,
         refetchInterval: query =>
             streaming || (query.state.data?.work?.status === 'active' && (query.state.data.work.metadata?.chatTurn as { requestId?: string } | undefined)?.requestId === requestId)
                 ? 750
@@ -223,7 +225,7 @@ export function ChatRunActivity({
     const turn = data?.work?.metadata?.chatTurn as { requestId?: string; summarySaved?: boolean; responseSaved?: boolean; startedAt?: string; finishedAt?: string } | undefined;
     const ended = !streaming && (!data?.work || data.work.status !== 'active' || turn?.requestId !== requestId);
     const saveFailed = summarySave?.status === 'failed' || events.some(event => event.toolName === 'dory_finish_work' && event.status === 'error' && !event.inputSummary?.report);
-    const incomplete = saveFailed || (data?.work?.status === 'error' && turn?.requestId === requestId && turn.summarySaved === true && !turn.responseSaved);
+    const incomplete = saveFailed || (data?.work?.status === 'error' && turn && turn.requestId === requestId && turn.summarySaved === true && !turn.responseSaved);
     const interrupted = failed || incomplete || (turn?.requestId === requestId && data?.work?.status === 'error');
     const checkpointEntries = data?.checkpoints?.entries;
     const progress = checkpointEntries ?? data?.progress ?? [];
@@ -273,7 +275,7 @@ export function ChatRunActivity({
     const hasProcess = items.length > 0 || count > 0;
     return (
         <>
-            {hasProcess && (
+            {(streaming || hasProcess) && (
                 <ChatAnalysisProcess
                     streaming={streaming}
                     activityLabel={(() => {
@@ -286,8 +288,8 @@ export function ChatRunActivity({
                     })()}
                     ended={ended}
                     failed={interrupted}
-                    durationMs={chatTurnDuration(durationMs, turn, requestId)}
-                    startedAt={turn?.requestId === requestId && turn.startedAt ? Date.parse(turn.startedAt) : undefined}
+                    durationMs={run ? chatTurnDuration(durationMs, turn, run.requestId) : durationMs}
+                    startedAt={turn && turn.requestId === requestId && turn.startedAt ? Date.parse(turn.startedAt) : undefined}
                     renderTimeline={
                         inlineResults
                             ? expanded => <ChatTimeline items={items} tools={rows} events={mappedEvents} ended={ended} collapsed={!expanded} workId={workId} {...actions} />
@@ -312,7 +314,7 @@ export function ChatRunActivity({
             )}
             {ended && incomplete && <p className="mb-3 text-sm text-muted-foreground">{t('Chat.Incomplete')}</p>}
             {finalText && !hasCompletion && !(inlineResults && fromMessages) ? renderFinalText(finalText) : answer}
-            {ended && !interrupted && <AppliedKnowledgeList citations={appliedFromEvents(events, workId).filter(item => item.requestId === requestId)} showQuery />}
+            {workId && ended && !interrupted && <AppliedKnowledgeList citations={appliedFromEvents(events, workId).filter(item => item.requestId === requestId)} showQuery />}
             {finalText && responseError && !hasCompletion && (
                 <p role="alert" className="text-sm text-destructive">
                     {responseError}

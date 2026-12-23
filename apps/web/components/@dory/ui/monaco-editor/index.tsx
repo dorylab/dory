@@ -1,11 +1,19 @@
 'use client';
 
-import { Editor, loader, type EditorProps } from '@monaco-editor/react';
+import { loader, type EditorProps } from '@monaco-editor/react';
+import dynamic from 'next/dynamic';
+import { loadSqlMonaco } from '@/app/(app)/[organization]/[connectionId]/sql-console/components/sql-editor/monaco-loader';
 import { useTheme } from 'next-themes';
 
 import { vsPlusTheme } from './theme';
 
-loader.config({ paths: { vs: '/monaco-editor/min/vs' } });
+const Editor = dynamic(
+    async () => {
+        loader.config({ monaco: await loadSqlMonaco() });
+        return (await import('@monaco-editor/react')).Editor;
+    },
+    { ssr: false },
+);
 
 export default function MonacoEditor({ language = 'mysql', beforeMount, theme, ...props }: EditorProps) {
     const { resolvedTheme } = useTheme();
@@ -13,6 +21,7 @@ export default function MonacoEditor({ language = 'mysql', beforeMount, theme, .
     return (
         <Editor
             {...props}
+            options={{ editContext: false, ...props.options }}
             language={language}
             theme={theme ?? (resolvedTheme === 'dark' ? 'github-dark' : 'github-light')}
             beforeMount={monaco => {

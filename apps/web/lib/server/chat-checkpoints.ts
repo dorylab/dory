@@ -1,3 +1,4 @@
+import { record } from '@/lib/agent-runs/sql-result';
 import type { DBService } from '@dory/database';
 import { createHash } from 'node:crypto';
 import { chatToolFailure } from '@dory/shared/types/chat-tool-error';
@@ -8,10 +9,12 @@ export const publishProgressSchema = z.object({
     checkpointId: z.string(),
     text: z
         .string()
-        .describe('Public progress in the response language of this conversation: actual findings and limitations, their relevance, and the next step. Usually 1–3 sentences; no private reasoning.'),
+        .describe(
+            'Public progress in the response language of this conversation: actual findings and limitations, their relevance, and the next step. Usually 1–3 sentences; no private reasoning.',
+        ),
     nextStage: z.enum(CHAT_STAGES),
 });
-export const CHAT_CHECKPOINT_INSTRUCTIONS = `The server manages tool stages and execution budgets. publishProgress is optional: give a short factual update when the task meaningfully changes, in the user's language, without repeating it in chat. Progress text never unlocks tools. Never invent findings or expose private reasoning. Read attachments and use queryAttachment for full-data attachment statistics; do not switch to unrelated databases. Use explicit database identity for database SQL. Tool errors include a recovery action: repair the source/fields or read the latest report before retrying. Never repeat unchanged failed calls. At most two retries per issue and four retries of failed tools per turn; successful inspection steps consume the overall execution budget, not the retry budget. answer_required means stop the affected work, preserve verified results, explain unfinished steps and answer. Do not claim a chart or report was saved without a successful result.`;
+export const CHAT_CHECKPOINT_INSTRUCTIONS = `The server manages tool stages and execution budgets. publishProgress is optional: give a short factual update when the task meaningfully changes, in the user's language, without repeating it in chat. Progress text never unlocks tools. Never invent findings or expose private reasoning. Read attachments and use queryAttachment for full-data attachment statistics; do not switch to unrelated databases. Use explicit database identity for database SQL. Tool errors include a recovery action: repair the source/fields or read the latest report before retrying. If argument validation failed before execution, use the tool schema or action describe to correct the identified fields and retry. Never repeat unchanged failed calls or resubmit pending, partially committed or unconfirmed writes. At most two retries per issue and four retries of failed tools per turn; successful inspection steps consume the overall execution budget, not the retry budget. answer_required means stop the affected work, preserve verified results, explain unfinished steps and answer. Do not claim a chart or report was saved without a successful result.`;
 
 export function chatActionFingerprint(input: unknown): string {
     const stable = (value: unknown): unknown =>
@@ -32,6 +35,15 @@ export function chatActionFingerprint(input: unknown): string {
 type Owner = { organizationId: string; userId: string; workId: string; requestId: string };
 export const isCheckpointControl = (output: unknown): output is Record<string, unknown> & { control: string } =>
     Boolean(output && typeof output === 'object' && 'control' in output);
+
+// Write tools can report a terminal failure without throwing or setting ok.
+export function chatActionFailed(result: unknown, toolName: string) {
+    const value = record(result);
+    if (value.ok === false) return true;
+    if (!['workWrite', 'workImport', 'dory_write'].includes(toolName)) return false;
+    const output = value.actionId === 'query.change' ? record(value.data) : value;
+    return output.ok === false || ['failed', 'unknown', 'unavailable', 'unsupported', 'denied', 'rejected', 'expired'].includes(String(output.status));
+}
 
 export function chatCheckpoints(db: DBService, owner: Owner) {
     const mutate = (command: CheckpointCommand) => db.works.chatCheckpoint({ ...owner, command });
@@ -65,8 +77,9 @@ export async function runChatStageAction<T>(options: Owner & { db: DBService; to
         if (admission) await options.db.works.recordEvent({ ...event, status: 'running' });
         const output = await run();
         if (admission) {
-            await options.db.works.recordEvent({ ...event, status: 'success' });
-            await checkpoint.settle(eventId, output);
+            const failed = chatActionFailed(output, options.toolName);
+            await options.db.works.recordEvent({ ...event, status: failed ? 'error' : 'success' });
+            await checkpoint.settle(eventId, output, failed, options.toolName);
         }
         return output;
     } catch (error) {

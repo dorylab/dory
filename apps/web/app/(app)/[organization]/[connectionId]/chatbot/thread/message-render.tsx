@@ -24,7 +24,7 @@ import { SqlResultManualExecutionMode, SqlResultPart } from '@/components/@dory/
 import { buildAutoChartFromSql } from '@/components/@dory/ui/ai/utils/auto-charts';
 import { ChatCompletionCard } from '@/components/agent-runs/chat-completion';
 import { ChatAnswer } from '@/components/agent-runs/chat-answer';
-import { ChatAnalysisProcess, ChatRunActivity, ChatTimeline } from '@/components/agent-runs/chat-run-activity';
+import { ChatRunActivity } from '@/components/agent-runs/chat-run-activity';
 import { type ChatMessageToolRow } from '@/components/agent-runs/chat-tool-activity';
 import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
@@ -59,6 +59,18 @@ import {
     isTypedToolPart,
     mergeLegacyToolResult,
 } from './message-tool-compat';
+
+// Reserve the assistant row during preparation so the same progress indicator
+// stays mounted when the SDK supplies the response ID and run metadata.
+export function chatMessageRows(messages: UIMessage[], busy: boolean) {
+    const last = messages.at(-1);
+    const thread: UIMessage[] = busy && last?.role === 'user' ? [...messages, { id: `reply:${last.id}`, role: 'assistant', parts: [] }] : messages;
+    return thread.map((message, index) => {
+        const previous = thread[index - 1];
+        const key = message.role === 'assistant' && previous?.role === 'user' ? `reply:${previous.id}` : `message:${message.id}`;
+        return { key, message, thread };
+    });
+}
 
 type MessageRendererProps = {
     sessionId?: string | null;
@@ -121,7 +133,6 @@ const MessageRenderer = ({
     const sourceParts = assistantMessage ? (message.parts ?? []).filter((part: any) => part?.type === 'source-url') : [];
     const sqlResults: SqlResultPart[] = [];
     const chartResults: ChartResultPart[] = [];
-    const processItems: ReactNode[] = [];
     const timeline: ChatTimelineItem[] = [];
     const toolRows: ChatMessageToolRow[] = [];
     const finishParts = (message.parts ?? []).filter(part => getToolName(part) === 'finishAnalysis');
@@ -542,7 +553,6 @@ const MessageRenderer = ({
         if (hasInlineCharts) {
             // Keep prose and charts under stable, ordered parents throughout the
             // stream. Only explicit progress, reasoning and tool rows collapse.
-            processItems.push(item);
             timeline.push({
                 id: `part:${index}`,
                 kind: 'content',
@@ -562,7 +572,6 @@ const MessageRenderer = ({
                 isLegacyToolCallPart(part) ||
                 isLegacyToolResultPart(part));
         if (intermediate) {
-            processItems.push(item);
             timeline.push({ id: `part:${index}`, kind: 'content', content: item, relatedToolCallId: getToolCallId(part) ?? undefined });
         } else contentItems.push(item);
     });
@@ -590,7 +599,7 @@ const MessageRenderer = ({
     if (
         assistantMessage &&
         !completion &&
-        (getReportSaveError(message) || getAssistantResponseError(message) || (contentItems.length === 0 && processItems.length === 0 && toolRows.length === 0)) &&
+        (getReportSaveError(message) || getAssistantResponseError(message) || (contentItems.length === 0 && timeline.length === 0)) &&
         (!isLatestAssistant || !isStreaming)
     ) {
         contentItems.push(
@@ -618,28 +627,28 @@ const MessageRenderer = ({
 
     if (message.role === 'user' && userAttachment) contentItems.push(userAttachment);
 
-    if (contentItems.length === 0 && processItems.length === 0 && toolRows.length === 0 && !hasProcess) return null;
+    const streaming = isLatestAssistant && isStreaming;
+    if (!streaming && contentItems.length === 0 && timeline.length === 0 && !hasProcess) return null;
 
     const report = metadata?.reportDocumentId
         ? { id: metadata.reportDocumentId, revision: metadata.reportRevision }
         : completion?.report?.documentId
           ? { id: completion.report.documentId, revision: completion.report.revision }
           : undefined;
-    const isAssistant = message.role === 'assistant';
+    const run = metadata?.agentRunId && metadata.requestId ? { workId: metadata.agentRunId, requestId: metadata.requestId } : undefined;
 
     return (
-        <div key={message.id} className="w-full space-y-1.5">
+        <div className="w-full space-y-1.5">
             <ChatReportContext.Provider value={report}>
-                <Message from={message.role} className={isAssistant ? 'w-full' : undefined}>
-                    <MessageContent className={isAssistant ? 'w-full max-w-none bg-transparent' : undefined}>
-                        {isAssistant && metadata?.agentRunId && metadata.requestId ? (
+                <Message from={message.role} className={assistantMessage ? 'w-full' : undefined}>
+                    <MessageContent className={assistantMessage ? 'w-full max-w-none bg-transparent' : undefined}>
+                        {assistantMessage && (streaming || run || timeline.length > 0) ? (
                             <ChatRunActivity
                                 showLinks={showRunLinks}
-                                summarySave={metadata.summarySave}
-                                durationMs={metadata.analysisDurationMs}
-                                workId={metadata.agentRunId}
-                                requestId={metadata.requestId}
-                                streaming={isLatestAssistant && isStreaming}
+                                summarySave={metadata?.summarySave}
+                                durationMs={metadata?.analysisDurationMs}
+                                run={run}
+                                streaming={streaming}
                                 tools={toolRows}
                                 timeline={timeline}
                                 answer={contentItems}
@@ -652,46 +661,16 @@ const MessageRenderer = ({
                                         ? completion.status !== 'completed'
                                         : Boolean(getAssistantResponseError(message)) ||
                                           (isLatestAssistant && status === 'error') ||
-                                          metadata.summarySave?.status === 'failed' ||
-                                          metadata.responseStatus === 'aborted' ||
-                                          metadata.responseStatus === 'failed'
+                                          metadata?.summarySave?.status === 'failed' ||
+                                          metadata?.responseStatus === 'aborted' ||
+                                          metadata?.responseStatus === 'failed'
                                 }
                                 onCopySql={onCopySql}
                                 onManualExecute={onManualExecute}
-                            >
-                                {processItems}
-                            </ChatRunActivity>
-                        ) : processItems.length || toolRows.length ? (
-                            <ChatAnalysisProcess
-                                streaming={isLatestAssistant && isStreaming}
-                                failed={Boolean(getAssistantResponseError(message)) || metadata?.responseStatus === 'aborted' || metadata?.responseStatus === 'failed'}
-                                renderTimeline={
-                                    hasInlineCharts
-                                        ? expanded => (
-                                              <ChatTimeline
-                                                  items={timeline}
-                                                  tools={toolRows}
-                                                  events={[]}
-                                                  ended={!isLatestAssistant || !isStreaming}
-                                                  collapsed={!expanded}
-                                                  onCopySql={onCopySql}
-                                                  onManualExecute={onManualExecute}
-                                              />
-                                          )
-                                        : undefined
-                                }
-                            >
-                                <ChatTimeline
-                                    items={timeline}
-                                    tools={toolRows}
-                                    events={[]}
-                                    ended={!isLatestAssistant || !isStreaming}
-                                    onCopySql={onCopySql}
-                                    onManualExecute={onManualExecute}
-                                />
-                            </ChatAnalysisProcess>
-                        ) : null}
-                        {!(isAssistant && metadata?.agentRunId && metadata.requestId) && contentItems}
+                            />
+                        ) : (
+                            contentItems
+                        )}
                     </MessageContent>
                 </Message>
             </ChatReportContext.Provider>

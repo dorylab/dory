@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ColumnDef, getCoreRowModel, useReactTable } from '@tanstack/react-table';
+import { type LegacyColumnDef as ColumnDef, getCoreRowModel, useLegacyTable } from '@tanstack/react-table/legacy';
 import { Search } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { StickyDataTable } from '@/components/@dory/ui/sticky-data-table';
@@ -153,7 +153,7 @@ export function ObjectListTab(props: ObjectListTabProps) {
         ];
     }, [baseParams, database, locale, objectKind, tCatalog]);
 
-    const table = useReactTable({
+    const table = useLegacyTable({
         data: visibleRows,
         columns: columnDefs,
         getCoreRowModel: getCoreRowModel(),

@@ -4,11 +4,14 @@ import { createServer } from 'node:http';
 import { test, expect } from '@playwright/test';
 import { dismissFirstVisitAlbum } from '../e2e/helpers/navigation';
 
-test('a new Work discovers SQLite, waits for approval and verifies ten real rows', async ({ page, baseURL }) => {
+test('Work blocks changes in Read only, reviews them in Ask and runs permitted database and project actions under Full access', async ({ page, baseURL }) => {
     const name = 'Work ' + randomUUID().slice(0, 8);
     const calls: string[] = [];
     const observed: string[] = [];
+    const efforts: unknown[] = [];
+    let readOnlyTools: string[] = [];
     let nextName = name;
+    let projectInput: { name: string; connectionIds: string[] } | undefined;
     const model = createServer(async (req, res) => {
         let raw = '';
         for await (const chunk of req) raw += chunk;
@@ -16,11 +19,18 @@ test('a new Work discovers SQLite, waits for approval and verifies ten real rows
         const names = (body.tools ?? []).map((t: { function: { name: string } }) => t.function.name);
         const last = body.messages.map((m: { role: string }) => m.role).lastIndexOf('user');
         const history = body.messages.slice(last + 1).filter((m: { role: string }) => m.role === 'tool');
-        if (names.includes('dory_write') && history.length) observed.push(JSON.stringify(history.at(-1).content));
-        const operation = ['catalog', 'describe', 'run'][history.length];
-        const actionId = 'connection.createLocalSample';
-        const args = operation === 'catalog' ? { operation, search: 'sqlite' } : { operation, actionId, ...(operation === 'run' ? { input: { name: nextName, count: 10 } } : {}) };
-        const tool = names.includes('dory_write') && names.includes('dory_read') && operation;
+        if (names.includes('dory_read') && !names.includes('dory_write')) readOnlyTools = names;
+        if (history.length) observed.push(JSON.stringify(history.at(-1).content));
+        // The first run gets a field type wrong. Only correct it if the server sends a usable diagnostic.
+        const correcting = history.length === 3 && observed.at(-1)?.includes('count (invalid_type)');
+        const operation = correcting ? 'run' : ['catalog', 'describe', 'run'][history.length];
+        const actionId = projectInput ? 'work.project.create' : 'connection.createLocalSample';
+        const args =
+            operation === 'catalog'
+                ? { operation, search: actionId }
+                : { operation, actionId, ...(operation === 'run' ? { input: projectInput ?? { name: nextName, count: calls.length === 2 ? '10' : 10 } } : {}) };
+        const tool = names.includes('dory_write') && (names.includes('dory_read') || correcting) && operation;
+        if (names.includes('dory_write')) efforts.push(body.reasoning_effort);
         if (tool) calls.push(operation);
         const message = tool
             ? { role: 'assistant', tool_calls: [{ index: 0, id: 'call_' + calls.length, type: 'function', function: { name: 'dory_write', arguments: JSON.stringify(args) } }] }
@@ -45,8 +55,6 @@ test('a new Work discovers SQLite, waits for approval and verifies ten real rows
         const [org] = await (await page.request.get('/api/auth/organization/list')).json();
         const active = await page.request.post('/api/auth/organization/set-active', { data: { organizationId: org.id } });
         expect(active.ok(), await active.text()).toBeTruthy();
-        const access = await page.request.patch('/api/organization/ai-providers/write-policy', { data: { organizationId: org.id, writable: true, allowFull: false } });
-        expect(access.ok(), await access.text()).toBeTruthy();
         const list = async () => (await (await page.request.get('/api/data-agent')).json()).connections as { id: string; name: string }[];
         // New workspaces may have a built-in DuckDB example. Start without any source.
         for (const { id, name } of await list()) {
@@ -58,18 +66,53 @@ test('a new Work discovers SQLite, waits for approval and verifies ten real rows
         await page.goto('/' + org.slug + '/work');
         await dismissFirstVisitAlbum(page);
         const composer = page.getByTestId('agent-composer');
+        const picker = composer.getByRole('button', { name: 'AI model', exact: true });
+        await expect(picker).toContainText('GPT-5.2');
+        await picker.click();
+        const slider = page.getByRole('slider', { name: 'Reasoning effort' });
+        await expect(slider).toHaveAttribute('aria-valuetext', 'Default');
+        await slider.press('End');
+        await expect(slider).toHaveAttribute('aria-valuetext', 'Extra high');
+        await slider.press('ArrowLeft');
+        await expect(picker).toContainText('High');
+        await page.keyboard.press('Escape');
+        const permissions = composer.getByRole('combobox', { name: /AI permissions/ });
+        await expect(permissions).toBeEnabled();
+        await permissions.click();
+        await expect(page.getByRole('option', { name: /Full access/ })).toBeEnabled();
+        await page.getByRole('option', { name: /Read only/ }).click();
+        await expect(permissions).toContainText('Read only');
         await composer.getByRole('button', { name: /Why\?.*No supported writable/ }).click();
-        await expect(page.getByText('This control applies to SQL on existing databases.', { exact: false })).toBeVisible();
+        await expect(page.getByText('Full access skips approval for permitted workspace actions.', { exact: false })).toBeVisible();
         await page.keyboard.press('Escape');
         await composer.getByRole('textbox').fill('帮我创建一个新的sqlite连接，然后往里面写10条样例数据');
         await composer.getByRole('button', { name: 'Send', exact: true }).click();
-        const card = page.getByTestId('work-action-approval');
+        const card = page.getByRole('log').getByTestId('work-action-approval');
+        await expect.poll(() => readOnlyTools, { timeout: 65000 }).toContain('dory_read');
+        await expect(permissions).toBeEnabled();
+        expect(readOnlyTools.filter(name => ['workWrite', 'workImport', 'finishAnalysis', 'createWorkReport', 'updateWorkReport'].includes(name))).toEqual([]);
+        await expect(card).toHaveCount(0);
+        expect(calls).toEqual([]);
+        expect(await list()).toHaveLength(0);
+        await permissions.click();
+        await page.getByRole('option', { name: /Ask before writing/ }).click();
+        await expect(permissions).toContainText('Ask before writing');
+        await expect(permissions).toBeEnabled();
+        await composer.getByRole('textbox').fill('帮我创建一个新的sqlite连接，然后往里面写10条样例数据');
+        await composer.getByRole('button', { name: 'Send', exact: true }).click();
         await expect(card).toContainText(name, { timeout: 65000 });
+        await expect(card).toContainText('10 sample rows');
+        await expect(card).toContainText('If the name is taken');
+        await expect(card.getByRole('button', { name: 'Approve and create' })).toBeVisible();
+        await expect(composer.getByTestId('work-action-approval')).toHaveCount(0);
         await expect(page.getByTestId('work-response-pending')).toHaveCount(0);
-        expect(calls).toEqual(['catalog', 'describe', 'run']);
+        expect(calls).toEqual(['catalog', 'describe', 'run', 'run']);
+        expect(efforts.length).toBeGreaterThanOrEqual(3);
+        expect(efforts.every(value => value === 'high')).toBeTruthy();
         expect(observed[0]).toContain('connection.createLocalSample');
         expect(observed[1]).toContain('inputSchema');
-        expect(observed[2]).toContain('pending');
+        expect(observed[2]).toContain('count (invalid_type)');
+        expect(observed[3]).toContain('pending');
         expect(await list()).toHaveLength(0);
         await page.getByTestId('approve-work-action').click();
         await expect(card).toContainText('Verified rows · 10');
@@ -84,13 +127,77 @@ test('a new Work discovers SQLite, waits for approval and verifies ten real rows
         await expect(card).toContainText('Verified rows · 10');
         await expect(card.getByRole('link')).toHaveAttribute('href', new RegExp('/' + connection.id + '/explorer'));
         await expect(page.getByTestId('approve-work-action')).toHaveCount(0);
+        await expect(picker).toContainText('High');
+        await picker.click();
+        await page.getByRole('button', { name: 'Reset to model default' }).click();
+        await expect(picker).toContainText('Default');
+        await page.keyboard.press('Escape');
+        await page.reload();
+        await expect(picker).toContainText('Default');
+        efforts.length = 0;
         nextName = 'Decline ' + randomUUID().slice(0, 8);
         await composer.getByRole('textbox').fill('再创建一个新的 SQLite 连接，写入10条样例数据');
         await composer.getByRole('button', { name: 'Send', exact: true }).click();
         await expect(card.filter({ hasText: nextName })).toBeVisible();
+        await expect(card.first()).toContainText('Verified rows · 10');
+        await expect(card.last()).toContainText(nextName);
+        expect(efforts.length).toBeGreaterThan(0);
+        expect(efforts.every(value => value === undefined)).toBeTruthy();
         await page.getByTestId('reject-work-action').click();
         await expect(card.filter({ hasText: 'Rejected' })).toBeVisible();
         expect(await list()).toHaveLength(1);
+
+        await permissions.click();
+        await page.getByRole('option', { name: /Full access/ }).click();
+        await expect(permissions).toContainText('Full access');
+        await expect(composer.getByRole('textbox')).toHaveAttribute('contenteditable', 'true');
+        nextName = name;
+        observed.length = 0;
+        await composer.getByRole('textbox').fill('再创建一个新的 SQLite 连接，写入10条样例数据');
+        await composer.getByRole('button', { name: 'Send', exact: true }).click();
+        const renamed = card.filter({ hasText: name + ' (2)' });
+        await expect(renamed).toContainText('Verified rows · 10');
+        await expect(renamed).toContainText('Dory added a suffix');
+        await expect(page.getByTestId('approve-work-action')).toHaveCount(0);
+        await expect.poll(() => observed.at(-1)).toContain('success');
+        expect(JSON.parse(observed[1])).toContain('"requiresConfirmation":false');
+        expect(observed[2]).toContain(name + ' (2)');
+        expect(await list()).toHaveLength(2);
+
+        // The new connection must not reset Full access or trigger a second approval for project management.
+        await expect(permissions).toContainText('Full access');
+        await expect(composer.getByRole('textbox')).toHaveAttribute('contenteditable', 'true');
+        projectInput = { name: 'Project ' + randomUUID().slice(0, 8), connectionIds: [connection.id] };
+        observed.length = 0;
+        await composer.getByRole('textbox').fill('Create a Work project called ' + projectInput.name + ' using ' + name);
+        await composer.getByRole('button', { name: 'Send', exact: true }).click();
+        await expect.poll(() => observed.at(-1)).toContain('success');
+        expect(JSON.parse(observed[1])).toContain('"requiresConfirmation":false');
+        expect(observed[2]).toContain('work.project.create');
+        await expect(card.filter({ hasText: 'work.project.create' })).toContainText('Completed');
+        await expect(page.getByTestId('approve-work-action')).toHaveCount(0);
+        const { projects } = await (await page.request.get('/api/data-agent')).json();
+        expect(projects).toContainEqual(expect.objectContaining(projectInput));
+
+        await expect(permissions).toBeEnabled();
+        await permissions.click();
+        await page.getByRole('option', { name: /Read only/ }).click();
+        await expect(permissions).toContainText('Read only');
+        await expect(permissions).toBeEnabled();
+        await page.reload();
+        await expect(permissions).toContainText('Read only');
+        await expect(permissions).toBeEnabled();
+        projectInput = { ...projectInput, name: 'Blocked ' + randomUUID().slice(0, 8) };
+        readOnlyTools = [];
+        observed.length = 0;
+        await composer.getByRole('textbox').fill('Create a Work project called ' + projectInput.name + ' using ' + name);
+        await composer.getByRole('button', { name: 'Send', exact: true }).click();
+        await expect.poll(() => readOnlyTools).toContain('dory_read');
+        await expect(permissions).toBeEnabled();
+        expect(readOnlyTools).not.toContain('workWrite');
+        expect(observed).toEqual([]);
+        await expect(page.getByTestId('approve-work-action')).toHaveCount(0);
+        expect((await (await page.request.get('/api/data-agent')).json()).projects).not.toContainEqual(expect.objectContaining(projectInput));
 
         // Use independent HTTP clients without browser cookies. Work and MCP must see the same data.
         const token = async (scopes: string[]) => {
@@ -130,6 +237,9 @@ test('a new Work discovers SQLite, waits for approval and verifies ten real rows
                 reader.invoke('dory_read', { operation: 'run', actionId: 'query.readOnlyExecute', input: { ...target, sql: 'SELECT count(*) AS total FROM samples' } });
             expect(await reader.invoke('dory_write', insert)).toMatchObject({ error: { code: 'ACTION_SCOPE_MISSING' } });
             expect(await total()).toMatchObject({ data: { results: [[{ total: 10 }]] } });
+            expect(await writer.invoke('dory_write', insert)).toMatchObject({ error: { code: 'ACTION_RESOURCE_FORBIDDEN' } });
+            const access = await page.request.patch('/api/organization/ai-providers/write-policy', { data: { organizationId: org.id, writable: true, allowFull: false } });
+            expect(access.ok(), await access.text()).toBeTruthy();
             expect(await writer.invoke('dory_write', insert)).toMatchObject({ data: { status: 'success' } });
             expect(await total()).toMatchObject({ data: { results: [[{ total: 11 }]] } });
             const restrict = await page.request.patch('/api/organization/ai-providers/write-policy', { data: { organizationId: org.id, writable: false, allowFull: false } });

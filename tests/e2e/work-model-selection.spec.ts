@@ -1,3 +1,4 @@
+import { exerciseWorkReasoning } from './helpers/work-reasoning';
 import { expect, test } from '@playwright/test';
 
 test('Work checks for a model before uploading attachments or starting a conversation', async ({ page }) => {
@@ -103,9 +104,9 @@ test('Work remembers a device preference, restores each session, and preserves a
     await expect(page.getByRole('option', { name: models[1].label })).toHaveCount(0);
     await page.getByRole('option', { name: models[0].label }).click();
     await page.reload();
-    await expect(picker).toHaveText('Moonshot AI · ' + models[0].label);
+    await expect(picker).toHaveText(models[0].label);
     await page.goto(`${work}?chat=${session.id}`);
-    await expect(picker).toHaveText('Z.ai · ' + models[1].label);
+    await expect(picker).toHaveText(models[1].label);
 
     const composer = page.getByTestId('agent-composer');
     const input = composer.getByRole('textbox');
@@ -119,7 +120,7 @@ test('Work remembers a device preference, restores each session, and preserves a
     await expect(page.getByTestId('ai-setup-notice')).toHaveCount(0);
     await expect(page.getByText(/WORK_MODEL_UNAVAILABLE/)).toHaveCount(0);
     await page.goto(work);
-    await expect(picker).toHaveText('Moonshot AI · ' + models[0].label);
+    await expect(picker).toHaveText(models[0].label);
     await page.goto(`${work}?chat=${session.id}`);
     await expect(picker).toContainText('Model unavailable');
     await picker.click();
@@ -145,9 +146,14 @@ test('the Work API rejects an unknown model before creating a conversation', asy
             'label',
             'modelId',
             'providerLabel',
+            'reasoningLevels',
             ...('supportsTools' in option ? ['supportsTools'] : []),
             ...('unavailable' in option ? ['unavailable'] : []),
         ]);
+    const invalidEffort = await request.post('/api/chat', {
+        data: { chatId, analysisScope: { connectionIds: [] }, messages: [], workModelConfigId: null, workReasoningEffort: 'invalid' },
+    });
+    expect(invalidEffort.status()).toBe(400);
     const response = await request.post('/api/chat', {
         data: {
             chatId,
@@ -195,14 +201,68 @@ test('Work immediately shows the first message and follow-ups while waiting for 
         await composer.getByRole('button', { name: 'Send', exact: true }).click();
         await expect(input).toHaveText('');
         await expect(page.getByText(question, { exact: true })).toBeVisible();
-        await expect(pending).toBeVisible();
+        await expect(pending).toContainText('Working for');
+        await expect(page.getByTestId('chat-analysis-process')).toHaveCount(1);
+        const spinner = await pending.locator('svg').elementHandle();
         if (!index) availability.resolve();
         await expect.poll(() => requests).toBe(index + 1);
         await expect(input).toHaveText('');
         await expect(pending).toBeVisible();
+        expect(await spinner.evaluate(node => node.isConnected)).toBe(true);
         await expect(page.getByText(question, { exact: true })).toHaveCount(1);
         replies[index].resolve();
         await expect(page.getByText('Reply ' + index, { exact: true })).toBeVisible();
         await expect(pending).toHaveCount(0);
     }
+});
+
+test('Work adapts reasoning controls to the selected model and clears the previous effort', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForURL(/\/[^/]+\/(work|connections)$/);
+    await exerciseWorkReasoning(page);
+});
+
+test('Work keeps the most recent effort visible while earlier changes are saving', async ({ page }) => {
+    const session = { id: 'slow-effort', type: 'global', title: 'Slow save', connectionId: null, workModelConfigId: 'test', workModelId: 'o3', workReasoningEffort: 'low' };
+    const model = { id: 'test', modelId: 'o3', label: 'O3', reasoningLevels: ['low', 'medium', 'high'] };
+    const first = Promise.withResolvers<void>();
+    const saved: string[] = [];
+    await page.route('**/api/data-agent', route => route.fulfill({ json: { connections: [], models: [], sessions: [session] } }));
+    await page.route('**/api/data-agent?view=ai-models', route =>
+        route.fulfill({ json: { userId: 'viewer', organizationId: 'test-org', aiModelOptions: [model] } }),
+    );
+    await page.route('**/api/chat/session/slow-effort', async route => {
+        if (route.request().method() !== 'PATCH') return route.fulfill({ json: { code: 0, data: { session, messages: [] } } });
+        const level = route.request().postDataJSON().workReasoningEffort;
+        if (level === 'medium') await first.promise;
+        saved.push(level);
+        session.workReasoningEffort = level;
+        await route.fulfill({ json: session });
+    });
+    await page.goto('/');
+    await page.waitForURL(/\/[^/]+\/(work|connections)$/);
+    await page.goto('/' + new URL(page.url()).pathname.split('/')[1] + '/work?chat=slow-effort');
+    const picker = page.getByTestId('agent-composer').getByRole('button', { name: 'AI model' });
+    await picker.click();
+    const slider = page.getByRole('slider', { name: 'Reasoning effort' });
+    await expect(slider).toHaveAttribute('aria-valuetext', 'Low');
+    const pending = page.waitForRequest(r => r.method() === 'PATCH' && r.url().endsWith('/slow-effort'));
+    await slider.press('ArrowRight');
+    await pending;
+    await expect(picker).toBeEnabled();
+    await expect(slider).toHaveAttribute('aria-valuetext', 'Medium');
+    await slider.press('ArrowRight');
+    await expect(slider).toHaveAttribute('aria-valuetext', 'High');
+    const changes = await slider.evaluateHandle(el => {
+        const values: string[] = [];
+        new MutationObserver(() => values.push(el.getAttribute('aria-valuetext') ?? '')).observe(el, { attributeFilter: ['aria-valuetext'] });
+        return values;
+    });
+    first.resolve();
+    await expect.poll(() => saved).toEqual(['medium', 'high']);
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    expect(await changes.jsonValue()).toEqual([]);
+    await expect(slider).toHaveAttribute('aria-valuetext', 'High');
+    await page.reload();
+    await expect(picker).toContainText('High');
 });

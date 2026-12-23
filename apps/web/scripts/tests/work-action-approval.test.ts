@@ -103,15 +103,43 @@ test('Work action approvals are private, turn-bound and single use even with no 
         assert.ok(item.id);
         return item.id;
     };
-    await assert.rejects(proposeWorkAction(ctx, action, { name: 'Unavailable', count: 10 }), /Read and write/);
-    await chat.writes.setPolicy('org', { writable: true, allowFull: false });
+    await chat.writes.setPolicy('org', { writable: false, allowFull: false });
+    assert.equal((await chat.writes.policy('org')).writable, false);
     await assert.rejects(queueWorkAction(ctx, 'connection.create', { payload: { identities: [{ password: 'secret' }] } }), /sensitive/);
     await assert.rejects(queueWorkAction(ctx, 'connection.update', { options: '{"api_key":"secret"}' }), /sensitive/);
     assert.deepEqual(await workActionStatus(user), []);
+    const bind = async (mode: 'read' | 'ask' | 'full') => {
+        const previous = await chat.writes.session(user);
+        const policy = await chat.writes.policy('org', 'work');
+        const revision = randomUUID();
+        await chat.writes.save(
+            { ...owner, sessionId, requestId: ctx.services.agentTurn!.requestId, mode, revision, policyRevision: policy.revision, targets: [] },
+            previous?.revision,
+        );
+        ctx.services.workGrant = mode === 'read' ? undefined : { mode, revision, req: user.req };
+    };
+    await bind('ask');
+    const revoked = await proposal('Read only');
+    const oldGrant = ctx.services.workGrant;
+    await bind('read');
+    await assert.rejects(proposal('Blocked'), /read-only/);
+    await assert.rejects(decideWorkAction(user, revoked, true));
+    ctx.services.workGrant = oldGrant;
+    await assert.rejects(proposal('Stale turn'), /permission unavailable/);
+    assert.equal((await workActionStatus(user)).find(item => item.id === revoked)?.status, 'expired');
+    await bind('ask');
+    const changed = await proposal('Changed');
+    await bind('full');
+    await assert.rejects(decideWorkAction(user, changed, true));
+    await bind('ask');
+    await decideWorkAction(user, changed, true);
+    assert.equal((await workActionStatus(user)).find(item => item.id === changed)?.status, 'failed');
+    assert.deepEqual(await connections.list('org'), []);
     const stale = await proposal('Revoked');
     await chat.writes.setPolicy('org', { writable: false, allowFull: false });
     await chat.writes.setPolicy('org', { writable: true, allowFull: false });
     await assert.rejects(decideWorkAction(user, stale, true));
+    await bind('ask');
     const declined = await proposal('Decline');
     await decideWorkAction(user, declined, false);
     await assert.rejects(decideWorkAction(user, declined, true));
@@ -141,6 +169,7 @@ test('Work action approvals are private, turn-bound and single use even with no 
     assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
     const completed = (await workActionStatus(user)).find(item => item.id === id);
     assert.equal(completed?.status, 'success', JSON.stringify(completed));
+    assert.equal(completed.requestId, 'request');
     assert.equal(completed.input, undefined);
     assert.equal(completed.result?.rowCount, 10);
     assert.equal(completed.result?.table, 'samples');
@@ -158,11 +187,17 @@ test('Work action approvals are private, turn-bound and single use even with no 
     await assert.rejects(proposal('Finished'));
     await begin('next');
     ctx.services.agentTurn = { workId, requestId: 'next', responseMessageId: 'msg_next' };
+    await bind('ask');
     const duplicate = await proposal('Approve this');
     await decideWorkAction(user, duplicate, true);
-    const failed = (await workActionStatus(user)).find(item => item.id === duplicate);
-    assert.equal(failed?.status, 'failed');
-    assert.equal(failed.reason, 'duplicateName');
+    const renamed = (await workActionStatus(user)).find(item => item.id === duplicate);
+    assert.equal(renamed?.status, 'success', JSON.stringify(renamed));
+    assert.equal(renamed.result?.name, 'Approve this (2)');
+    assert.equal(renamed.result.renamed, true);
+    assert.equal(renamed.result.rowCount, 10);
+    assert.notEqual(renamed.result.connectionId, saved.connection.id);
+    await assert.rejects(decideWorkAction(user, duplicate, true));
+    assert.equal((await connections.getById('org', saved.connection.id))?.connection.name, 'Approve this');
     const directory = process.env.DORY_LOCAL_FILES_STORAGE_DIR;
     try {
         // Supply a regular file as the storage directory to trigger a deterministic creation failure.
@@ -177,5 +212,5 @@ test('Work action approvals are private, turn-bound and single use even with no 
     await begin('new-request');
     await assert.rejects(decideWorkAction(user, superseded, true));
     assert.equal((await workActionStatus(user)).find(item => item.id === superseded)?.status, 'expired');
-    assert.equal((await connections.list('org')).length, 1);
+    assert.equal((await connections.list('org')).length, 2);
 });

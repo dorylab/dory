@@ -11,6 +11,7 @@ type ManagedSqliteInput = {
     userId: string;
     organizationId: string;
     policyRevision: string;
+    channel?: 'work' | 'standalone';
     name: string;
     table: string | null;
     count: number;
@@ -38,6 +39,19 @@ async function prepareDatabase(file: string, { table, count, signal }: ManagedSq
     );
 }
 
+function fallbackNames(name: string, id: string) {
+    // Bound contention and keep the 128-character limit without splitting a surrogate pair.
+    const suffixes = ['2', '3', '4', '5', '6', '7', '8', '9', '10', id.slice(-8)];
+    return suffixes.map(number => {
+        const suffix = ` (${number})`;
+        const base = name
+            .slice(0, 128 - suffix.length)
+            .replace(/[\uD800-\uDBFF]$/, '')
+            .trimEnd();
+        return base + suffix;
+    });
+}
+
 export async function createManagedSqlite(db: DBService, input: ManagedSqliteInput) {
     const { organizationId, userId, name, table, count, signal } = input;
     const profile = process.env.DORY_DESKTOP_USER_DATA_PATH?.trim();
@@ -55,7 +69,7 @@ export async function createManagedSqlite(db: DBService, input: ManagedSqliteInp
         const file = path.join(directory, 'main.sqlite');
         await prepareDatabase(file, input);
         await chmod(file, 0o600);
-        const policy = await db.chat.writes.policy(organizationId);
+        const policy = await db.chat.writes.policy(organizationId, input.channel);
         if (!policy.writable || policy.revision !== input.policyRevision) {
             throw new ActionError('ACTION_FORBIDDEN', 'Work database permissions changed. Review the request again.');
         }
@@ -75,11 +89,16 @@ export async function createManagedSqlite(db: DBService, input: ManagedSqliteInp
         signal.throwIfAborted();
         registering = true;
         // As with other host-managed local files, keep this path local to the runtime.
-        const result = await db.connections.create(userId, organizationId, {
-            connection,
-            identities: [{ organizationId, connectionId: id, name: identity.name, username: identity.username, database: 'main', isDefault: true }],
-        });
-        return { connectionId: result.connection.id, name, database: 'main' as const, table, rowCount: count };
+        const result = await db.connections.create(
+            userId,
+            organizationId,
+            {
+                connection,
+                identities: [{ organizationId, connectionId: id, name: identity.name, username: identity.username, database: 'main', isDefault: true }],
+            },
+            input.channel === 'work' ? { fallbackNames: fallbackNames(name, id) } : undefined,
+        );
+        return { connectionId: result.connection.id, name: result.connection.name, database: 'main' as const, table, rowCount: count };
     } catch (cause) {
         // A failed response can follow a successful commit. Keep the file if
         // persistence cannot be ruled out, even when the repository is offline.

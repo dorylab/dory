@@ -11,8 +11,11 @@ const approvalLifetime = 15 * 60 * 1000;
 export class WorkWriteRepository {
     constructor(private db: PostgresDBClient) {}
 
-    async policy(organizationId: string) {
+    async policy(organizationId: string, channel: 'work' | 'standalone' = 'standalone') {
         const [row] = await this.db.select().from(policies).where(eq(policies.organizationId, organizationId));
+        // Work grants are per conversation. Keep the revision so revocation still
+        // invalidates pending actions, but apply the legacy flags only to standalone clients.
+        if (channel === 'work') return { organizationId, writable: true, allowFull: true, revision: row?.revision ?? 'default' };
         return row ?? { organizationId, writable: false, allowFull: false, revision: 'default' };
     }
 
@@ -93,6 +96,7 @@ export class WorkWriteRepository {
         return this.db
             .select({
                 id: batches.id,
+                requestId: batches.requestId,
                 connectionId: batches.connectionId,
                 connection: batches.connection,
                 database: batches.database,

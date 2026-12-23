@@ -276,7 +276,7 @@ export class PostgresConnectionsRepository {
 
     /* ---------------- Create: create Connection + default Identity + SSH -------------------- */
 
-    async create(userId: string, organizationId: string, payload: ConnectionPayload): Promise<ConnectionListItem> {
+    async create(userId: string, organizationId: string, payload: ConnectionPayload, options?: { fallbackNames: readonly string[] }): Promise<ConnectionListItem> {
         const { connection, identities, ssh, tls } = payload;
         try {
             return await this.db.transaction(async tx => {
@@ -288,7 +288,23 @@ export class PostgresConnectionsRepository {
                     engine,
                 } as any;
 
-                const [created] = await tx.insert(connections).values(baseRecord).returning();
+                // Only a conflict on the active organization/name index can try another name.
+                // Keep the identity and connection in the same transaction, even under concurrent creates.
+                const insert = async (name: string) => {
+                    const query = tx.insert(connections).values({ ...baseRecord, name });
+                    const [row] = options
+                        ? await query.onConflictDoNothing({ target: [connections.organizationId, connections.name], where: isNull(connections.deletedAt) }).returning()
+                        : await query.returning();
+                    return row;
+                };
+                let created = await insert(connection.name);
+                if (!created && options) {
+                    for (const name of options.fallbackNames) {
+                        created = await insert(name);
+                        if (created) break;
+                    }
+                    if (!created) throw new ConnectionDuplicateNameError();
+                }
 
                 if (!created) {
                     throw new DatabaseError(translateDatabase('Database.Errors.ConnectionCreateFailed'), 500);

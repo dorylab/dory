@@ -6,7 +6,10 @@ import type { ChartOverride, ChatChartUpdate } from './chat-chart';
 
 export type ChatSessionType = 'copilot' | 'global' | 'task';
 
+export type WorkReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
 export interface ChatSessionSettings {
+    workReasoningEffort?: WorkReasoningEffort | null;
     workModelConfigId?: string | null;
     workModelId?: string | null;
     model?: string; // e.g. "gpt-5.2"
@@ -213,7 +216,7 @@ export interface ChatRepository {
         expectedProjectRevision?: number;
     }): Promise<ChatSessionRecord>;
 
-    setWorkModelConfig(params: { organizationId: string; userId: string; sessionId: string; configId: string | null; modelId?: string | null }): Promise<void>;
+    setWorkModelConfig(params: { organizationId: string; userId: string; sessionId: string; configId: string | null; modelId?: string | null; effort?: WorkReasoningEffort }): Promise<void>;
 
     archiveSession(params: { organizationId: string; sessionId: string; userId: string }): Promise<void>;
 
