@@ -6649,8 +6649,6 @@
         "Error": "Error",
         "NoResults": "No se migraron tablas.",
         "SameConnectionError": "Las conexiones de origen y destino deben ser diferentes.",
-        "SupportedTypes": "Bases de datos compatibles",
-        "CompatibleTargets": "Bases de datos de destino compatibles",
         "NeedConnections": "Necesitas al menos dos conexiones para migrar."
     },
     "SchemaCompare": {

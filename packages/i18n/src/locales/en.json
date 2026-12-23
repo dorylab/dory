@@ -5429,7 +5429,7 @@
         "WorkspaceDataSourcesCountPlural": "{count} data sources",
         "AgentRuns": "Agent Runs",
         "SchemaCompare": "Comparisons",
-        "DataTools": "Data Tools",
+        "DataTools": "Tools",
         "InstanceDiagnostics": "Instance Diagnostics",
         "Migration": "Migration",
         "DataCompare": "Data Compare",
@@ -6657,8 +6657,6 @@
         "Error": "Error",
         "NoResults": "No tables were migrated.",
         "SameConnectionError": "Source and target connections must be different.",
-        "SupportedTypes": "Supported databases",
-        "CompatibleTargets": "Compatible target databases",
         "NeedConnections": "You need at least two data source connections to migrate."
     },
     "SchemaCompare": {

@@ -5433,7 +5433,7 @@
         "WorkspaceDataSourcesCountPlural": "{count} 个数据源",
         "AgentRuns": "Agent 运行记录",
         "SchemaCompare": "结构对比",
-        "DataTools": "数据工具",
+        "DataTools": "工具",
         "InstanceDiagnostics": "实例诊断",
         "Migration": "数据迁移",
         "DataCompare": "数据对比",
@@ -6661,8 +6661,6 @@
         "Error": "错误",
         "NoResults": "没有迁移任何表。",
         "SameConnectionError": "源连接和目标连接不能相同。",
-        "SupportedTypes": "支持的数据库类型",
-        "CompatibleTargets": "兼容的目标数据库类型",
         "NeedConnections": "至少需要两个数据源连接才能迁移。"
     },
     "SchemaCompare": {

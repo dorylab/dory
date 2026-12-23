@@ -136,7 +136,7 @@ test('welcome stays light on a dark system and respects reduced motion in a comp
     await expect(startButton).toHaveCSS('background-color', background);
 });
 
-test('local workspace opens Data Tools with the selected connection', async ({ page, cloud }) => {
+test('local workspace opens Tools with the selected connection', async ({ page, cloud }) => {
     cloud.unavailable = true;
     await page.goto('/');
     await start(page);
@@ -144,7 +144,7 @@ test('local workspace opens Data Tools with the selected connection', async ({ p
     const source = createWorkbenchConnection();
     await mockWorkbenchApis(page, { initialConnections: [source], mockSqlConsole: true });
     await page.reload();
-    await page.getByRole('button', { name: 'Data Tools', exact: true }).click();
+    await page.getByRole('button', { name: 'Tools', exact: true }).click();
     const label = page.getByRole('link', { name: 'Comparisons', exact: true }).locator('span');
     await expect(label).toBeVisible();
     expect(await label.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);

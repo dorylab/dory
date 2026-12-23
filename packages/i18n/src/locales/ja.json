@@ -5427,7 +5427,7 @@
         "WorkspaceDataSourcesCountPlural": "{count} 件のデータソース",
         "AgentRuns": "エージェント実行",
         "SchemaCompare": "比較",
-        "DataTools": "データツール",
+        "DataTools": "ツール",
         "InstanceDiagnostics": "インスタンス診断",
         "Migration": "移行",
         "DataCompare": "データ比較",
@@ -6655,8 +6655,6 @@
         "Error": "エラー",
         "NoResults": "移行されたテーブルはありません。",
         "SameConnectionError": "ソースとターゲットの接続は異なっている必要があります。",
-        "SupportedTypes": "対応データベース",
-        "CompatibleTargets": "移行先として選択できるデータベース",
         "NeedConnections": "移行には少なくとも2つのデータソース接続が必要です。"
     },
     "SchemaCompare": {
