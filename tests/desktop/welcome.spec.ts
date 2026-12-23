@@ -857,7 +857,23 @@ test('native Electron import scans an isolated profile and saves through the des
 
 test('DBeaver credential preview distinguishes preferences from usernames without submitting', async ({ page, cloud }) => {
     cloud.unavailable = true;
+    await page.setViewportSize({ width: 1512, height: 838 });
     await page.addInitScript(() => {
+        const sample = {
+            id: 'sample',
+            name: 'DBeaver Sample Database (SQLite)',
+            source: 'dbeaver',
+            type: 'sqlite',
+            driver: 'SQLite',
+            path: '/example/' + 'long-directory/'.repeat(10) + 'Chinook.db',
+            username: '',
+            host: '',
+            port: 0,
+            database: '',
+            tls: { mode: 'disable' },
+            options: {},
+            requiredFiles: ['path'],
+        };
         const rows = Array.from({ length: 6 }, (_, i) => ({
             id: 'test-' + i,
             name: 'Fixture ' + i,
@@ -878,8 +894,8 @@ test('DBeaver credential preview distinguishes preferences from usernames withou
             value: {
                 platform: 'darwin',
                 connectionImport: {
-                    discover: async () => ({ id: 'preview', organization: 'local', sources: [{ source: 'dbeaver', count: 6, state: 'ready' }] }),
-                    preview: async () => rows,
+                    discover: async () => ({ id: 'preview', organization: 'desktop-test-id', sources: [{ source: 'dbeaver', count: 7, state: 'ready' }] }),
+                    preview: async () => [sample, ...rows],
                     cancel: async () => {
                         document.body.dataset.previewClosed = 'true';
                     },
@@ -901,9 +917,26 @@ test('DBeaver credential preview distinguishes preferences from usernames withou
     await expect(dialog.getByText(/password saving enabled for 6 connections/)).toBeVisible();
     await expect(dialog.getByText('Enter a username', { exact: true })).toHaveCount(6);
     await expect(dialog.getByRole('button', { name: 'Import 0 connections' })).toBeDisabled();
-    await dialog.getByText('Edit settings', { exact: true }).first().click();
+    const edit = dialog.getByText('Edit settings', { exact: true }).last();
+    const passwords = dialog.getByRole('checkbox', { name: /Include passwords/ });
+    await expect(dialog).not.toContainText('desktop-test-id');
+    await expect(dialog.getByText(/Chinook\.db/)).toHaveCount(1);
+    await expect(edit).not.toBeInViewport();
+    await page.setViewportSize({ width: 900, height: 560 });
+    await edit.click({ timeout: 8000 });
     await dialog.getByRole('textbox', { name: 'Username', exact: true }).fill('fixture', { timeout: 8000 });
     await expect(dialog.getByRole('button', { name: 'Import 1 connection' })).toBeEnabled();
+    const lastInput = dialog.getByLabel('Database password (optional)').last();
+    await lastInput.scrollIntoViewIfNeeded();
+    await expect(lastInput).toBeInViewport({ ratio: 0.99 });
+    await expect(dialog.getByText('DBeaver Sample Database (SQLite)')).not.toBeInViewport();
+    const inputBottom = await lastInput.evaluate(input => input.getBoundingClientRect().bottom);
+    const passwordTop = await passwords.evaluate(box => box.getBoundingClientRect().top);
+    expect(inputBottom).toBeLessThan(passwordTop);
+    await expect(dialog.getByRole('heading', { name: 'Review connections' })).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole('button', { name: 'Import 1 connection' })).toBeInViewport({ ratio: 1 });
+    await dialog.getByText('DBeaver Sample Database (SQLite)').scrollIntoViewIfNeeded();
+    expect(await passwords.evaluate(box => box.getBoundingClientRect().top)).toBeCloseTo(passwordTop, 0);
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(page.locator('body')).toHaveAttribute('data-preview-closed', 'true');
     await expect(page.locator('body')).not.toHaveAttribute('data-unexpected-import', 'true');

@@ -113,7 +113,7 @@ export function ConnectionImportDialog({ bridge, existing, onClose, onEdit }: Pr
     }
     const descriptions = {
         sources: t('sourcesHint'),
-        review: t('reviewHint', { org: session?.organization ?? '' }),
+        review: t('reviewHint'),
         result: t('summary', {
             created: results.filter(r => r.status === 'created').length,
             skipped: results.filter(r => r.status === 'skipped').length,
@@ -127,8 +127,11 @@ export function ConnectionImportDialog({ bridge, existing, onClose, onEdit }: Pr
                 if (!open) close();
             }}
         >
-            <DialogContent className="flex max-h-[85vh] flex-col gap-4 sm:max-w-2xl" onInteractOutside={event => event.preventDefault()}>
-                <DialogHeader className="pr-6">
+            <DialogContent
+                className="flex max-h-[min(90dvh,52rem)] w-[calc(100%-2rem)] flex-col gap-3 overflow-y-auto p-4 text-card-foreground sm:max-w-3xl sm:p-6"
+                onInteractOutside={event => event.preventDefault()}
+            >
+                <DialogHeader className="shrink-0 pr-6 text-left">
                     <DialogTitle>{t(step)}</DialogTitle>
                     <DialogDescription>{descriptions[step]}</DialogDescription>
                 </DialogHeader>
@@ -138,124 +141,127 @@ export function ConnectionImportDialog({ bridge, existing, onClose, onEdit }: Pr
                         {t('error')}
                     </p>
                 )}
-                <fieldset ref={fields} disabled={busy} className="min-h-0 min-w-0 space-y-3 overflow-y-auto text-sm">
-                    {step === 'sources' && session && (
-                        <div className="divide-y rounded-lg border">
-                            {sources.map(({ source, state, count }) => {
-                                const Icon = source === 'navicat' ? FileUp : Database;
+                {/* Chromium can paint a flex-shrunk fieldset's contents outside its scroll bounds. */}
+                <div hidden={!session} className="min-h-24 overflow-y-auto overscroll-contain rounded-lg border">
+                    <fieldset ref={fields} disabled={busy} className="min-w-0 divide-y text-sm">
+                        {step === 'sources' && session && (
+                            <div className="divide-y">
+                                {sources.map(({ source, state, count }) => {
+                                    const Icon = source === 'navicat' ? FileUp : Database;
+                                    return (
+                                        <div className="flex flex-wrap items-center gap-2 px-3 py-3" key={source}>
+                                            <label className="flex flex-1 cursor-pointer items-center gap-3">
+                                                <Checkbox checked={chosen.includes(source)} onCheckedChange={v => select(source, v === true)} disabled={!count} />
+                                                <Icon className="size-5 shrink-0 text-muted-foreground" />
+                                                <span>
+                                                    <span className="block font-medium">{names[source]}</span>
+                                                    <span className="text-xs text-muted-foreground">{t(state, { count })}</span>
+                                                </span>
+                                            </label>
+                                            {(source === 'datagrip' || source === 'dbeaver') && (
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    aria-label={names[source] + (source === 'datagrip' ? ' dataSources.xml' : ' data-sources.json')}
+                                                    title={source === 'datagrip' ? 'dataSources.xml' : 'data-sources*.json'}
+                                                    onClick={() => browse(source, true)}
+                                                >
+                                                    <FileUp className="size-4" /> {source === 'datagrip' ? 'XML' : 'JSON'}
+                                                </Button>
+                                            )}
+                                            <Button variant="ghost" size="sm" aria-label={names[source] + ' ' + t('browse')} onClick={() => browse(source)}>
+                                                <FolderOpen className="size-4" />
+                                                {t('browse')}
+                                            </Button>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                        {/* Keep only failed inputs mounted for a retry, without copying passwords into React state. */}
+                        {step !== 'sources' &&
+                            session &&
+                            chosen.map(source => {
+                                const group = rows.filter(row => row.item.source === source && (step === 'review' || retryIds.has(row.item.id)));
+                                if (!group.length) return null;
+                                const eligible = group.filter(row => !row.reason && !row.duplicate && !row.conflict);
+                                const savedCount = group.filter(row => row.item.dbeaverAuth === 'saveEnabled').length;
+                                const all = eligible.length > 0 && eligible.every(row => row.selected);
                                 return (
-                                    <div className="flex flex-wrap items-center gap-2 px-3 py-3" key={source}>
-                                        <label className="flex flex-1 cursor-pointer items-center gap-3">
-                                            <Checkbox checked={chosen.includes(source)} onCheckedChange={v => select(source, v === true)} disabled={!count} />
-                                            <Icon className="size-5 shrink-0 text-muted-foreground" />
-                                            <span>
-                                                <span className="block font-medium">{names[source]}</span>
-                                                <span className="text-xs text-muted-foreground">{t(state, { count })}</span>
-                                            </span>
-                                        </label>
-                                        {(source === 'datagrip' || source === 'dbeaver') && (
+                                    <section key={source} hidden={step === 'result'}>
+                                        <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/50 px-3 py-2">
+                                            <h3 className="font-medium">
+                                                {names[source]} · {group.filter(row => row.selected).length}/{group.length}
+                                            </h3>
                                             <Button
                                                 variant="ghost"
                                                 size="sm"
-                                                aria-label={names[source] + (source === 'datagrip' ? ' dataSources.xml' : ' data-sources.json')}
-                                                title={source === 'datagrip' ? 'dataSources.xml' : 'data-sources*.json'}
-                                                onClick={() => browse(source, true)}
-                                            >
-                                                <FileUp className="size-4" /> {source === 'datagrip' ? 'XML' : 'JSON'}
-                                            </Button>
-                                        )}
-                                        <Button variant="ghost" size="sm" aria-label={names[source] + ' ' + t('browse')} onClick={() => browse(source)}>
-                                            <FolderOpen className="size-4" />
-                                            {t('browse')}
-                                        </Button>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    )}
-                    {/* Keep only failed inputs mounted for a retry, without copying passwords into React state. */}
-                    {step !== 'sources' &&
-                        session &&
-                        chosen.map(source => {
-                            const group = rows.filter(row => row.item.source === source && (step === 'review' || retryIds.has(row.item.id)));
-                            if (!group.length) return null;
-                            const eligible = group.filter(row => !row.reason && !row.duplicate && !row.conflict);
-                            const savedCount = group.filter(row => row.item.dbeaverAuth === 'saveEnabled').length;
-                            const all = eligible.length > 0 && eligible.every(row => row.selected);
-                            return (
-                                <section key={source} hidden={step === 'result'} className="overflow-hidden rounded-lg border">
-                                    <div className="flex items-center justify-between gap-2 bg-muted/50 px-3 py-2">
-                                        <h3 className="font-medium">
-                                            {names[source]} · {group.filter(row => row.selected).length}/{group.length}
-                                        </h3>
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            disabled={!eligible.length}
-                                            onClick={() =>
-                                                setChoices(prev => {
-                                                    const next = { ...prev };
-                                                    for (const { item } of eligible) next[item.id] = { ...prev[item.id], checked: !all };
-                                                    return next;
-                                                })
-                                            }
-                                        >
-                                            {t(all ? 'clear' : 'all')}
-                                        </Button>
-                                    </div>
-                                    {savedCount > 0 && <p className="border-b px-3 py-2 text-xs text-muted-foreground">{t('dbeaverSaved', { count: savedCount })}</p>}
-                                    <div className="divide-y">
-                                        {group.map(row => (
-                                            <Candidate
-                                                key={row.item.id}
-                                                row={row}
-                                                include={include}
-                                                change={change => update(row.item.id, change)}
-                                                selectFile={field =>
-                                                    action.mutate(async () => {
-                                                        const next = await bridge.chooseFile(session.id, row.item.id, field);
-                                                        if (next) setItems(prev => prev.map(item => (item.id === next.id ? next : item)));
+                                                disabled={!eligible.length}
+                                                onClick={() =>
+                                                    setChoices(prev => {
+                                                        const next = { ...prev };
+                                                        for (const { item } of eligible) next[item.id] = { ...prev[item.id], checked: !all };
+                                                        return next;
                                                     })
                                                 }
-                                            />
-                                        ))}
-                                    </div>
-                                </section>
-                            );
-                        })}
-                    {step === 'result' && (
-                        <div className="divide-y rounded-lg border">
-                            {results.map((result, index) => {
-                                const row = rows[index];
-                                const saved = existing.find(item => item.connection.id === result.connectionId);
-                                return (
-                                    <div key={result.id} className="flex items-center justify-between gap-3 p-3">
-                                        <div className="min-w-0">
-                                            <p className="break-all font-medium">{row.name}</p>
-                                            <p className="text-xs text-muted-foreground">
-                                                {names[row.item.source]} · {t(result.issue ?? result.status)}
-                                            </p>
-                                        </div>
-                                        {saved && result.issue === 'missingPassword' && (
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                onClick={() => {
-                                                    close();
-                                                    onEdit(saved);
-                                                }}
                                             >
-                                                {t('supply')}
+                                                {t(all ? 'clear' : 'all')}
                                             </Button>
-                                        )}
-                                    </div>
+                                        </div>
+                                        {savedCount > 0 && <p className="border-b px-3 py-2 text-xs text-muted-foreground">{t('dbeaverSaved', { count: savedCount })}</p>}
+                                        <div className="divide-y">
+                                            {group.map(row => (
+                                                <Candidate
+                                                    key={row.item.id}
+                                                    row={row}
+                                                    include={include}
+                                                    change={change => update(row.item.id, change)}
+                                                    selectFile={field =>
+                                                        action.mutate(async () => {
+                                                            const next = await bridge.chooseFile(session.id, row.item.id, field);
+                                                            if (next) setItems(prev => prev.map(item => (item.id === next.id ? next : item)));
+                                                        })
+                                                    }
+                                                />
+                                            ))}
+                                        </div>
+                                    </section>
                                 );
                             })}
-                        </div>
-                    )}
-                </fieldset>
+                        {step === 'result' && (
+                            <div className="divide-y">
+                                {results.map((result, index) => {
+                                    const row = rows[index];
+                                    const saved = existing.find(item => item.connection.id === result.connectionId);
+                                    return (
+                                        <div key={result.id} className="flex items-center justify-between gap-3 p-3">
+                                            <div className="min-w-0">
+                                                <p className="break-all font-medium">{row.name}</p>
+                                                <p className="text-xs text-muted-foreground">
+                                                    {names[row.item.source]} · {t(result.issue ?? result.status)}
+                                                </p>
+                                            </div>
+                                            {saved && result.issue === 'missingPassword' && (
+                                                <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => {
+                                                        close();
+                                                        onEdit(saved);
+                                                    }}
+                                                >
+                                                    {t('supply')}
+                                                </Button>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </fieldset>
+                </div>
                 {step !== 'result' && session && (
-                    <label className="flex cursor-pointer items-start gap-2 border-t pt-3 text-sm">
+                    <label className="flex shrink-0 cursor-pointer items-start gap-2 text-sm">
                         <Checkbox className="mt-0.5" checked={include} disabled={busy} onCheckedChange={v => setInclude(v === true)} />
                         <span>
                             {t('passwords')}
@@ -263,7 +269,7 @@ export function ConnectionImportDialog({ bridge, existing, onClose, onEdit }: Pr
                         </span>
                     </label>
                 )}
-                <DialogFooter>
+                <DialogFooter className="shrink-0 flex-row flex-wrap justify-end">
                     {busy && <Loader2 className="my-auto size-4 animate-spin" aria-label={t('loading')} />}
                     <Button variant="outline" onClick={close}>
                         {t(step === 'result' ? 'done' : 'cancel')}

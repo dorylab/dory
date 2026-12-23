@@ -1,3 +1,5 @@
+import { useId, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Checkbox } from '@/registry/new-york-v4/ui/checkbox';
@@ -46,6 +48,8 @@ export function Candidate({
     selectFile: (field: ImportFileField) => void;
 }) {
     const t = useTranslations('Connections.Import');
+    const [expanded, setExpanded] = useState(false);
+    const editorId = useId();
     const { item, reason, conflict, duplicate, selected, group, name } = row;
     const editable = !item.issue;
     const status =
@@ -84,12 +88,28 @@ export function Candidate({
     return (
         <div className="flex gap-3 p-3">
             <Checkbox className="mt-1" aria-label={name || item.name} checked={selected} disabled={!!reason} onCheckedChange={v => change({ checked: v === true })} />
-            <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-start justify-between gap-1">
-                    <span className="break-all font-medium">{name || item.name}</span>
-                    <span className={reason || conflict ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>{t(status)}</span>
+            <div className="min-w-0 flex-1 space-y-2">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <div className="min-w-0 flex-[1_1_14rem]">
+                        <div className="font-medium [overflow-wrap:anywhere]">{name || item.name}</div>
+                        <p className="mt-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{summary(item)}</p>
+                    </div>
+                    <span className={item.issue || conflict ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>{t(status)}</span>
+                    {editable && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="gap-1 px-2 text-xs text-primary"
+                            aria-controls={editorId}
+                            aria-expanded={expanded}
+                            onClick={() => setExpanded(open => !open)}
+                        >
+                            {t('edit')}
+                            <ChevronDown className={expanded ? 'rotate-180' : undefined} />
+                        </Button>
+                    )}
                 </div>
-                <p className="text-xs break-all text-muted-foreground">{summary(item)}</p>
                 {include && unchanged && (item.dbeaverAuth === 'preconfigured' || item.dbeaverAuth === 'selectedFile') && (
                     <p className="text-xs text-muted-foreground">{t(item.dbeaverAuth === 'selectedFile' ? 'dbeaverFile' : 'dbeaverChooseFile')}</p>
                 )}
@@ -107,9 +127,8 @@ export function Candidate({
                     </div>
                 )}
                 {editable && (
-                    <details className="text-xs" key={item.id}>
-                        <summary className="cursor-pointer py-1 text-primary">{t('edit')}</summary>
-                        <div className="grid grid-cols-1 gap-2 py-2 sm:grid-cols-2">
+                    <div id={editorId} hidden={!expanded} className="rounded-md bg-muted/50 p-3 text-xs">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             {field('name', item.name)}
                             {!isLocal(item.type) && (
                                 <>
@@ -130,8 +149,8 @@ export function Candidate({
                                 </>
                             )}
                         </div>
-                        <p className="break-all text-muted-foreground">{settings(item)}</p>
-                    </details>
+                        <p className="mt-2 break-all text-muted-foreground empty:hidden">{settings(item)}</p>
+                    </div>
                 )}
                 {editable &&
                     item.requiredFiles.map(key => (
@@ -139,9 +158,7 @@ export function Candidate({
                             <Button type="button" size="sm" variant="outline" onClick={() => selectFile(key)}>
                                 {t(key)}
                             </Button>
-                            <span className="text-xs break-all text-muted-foreground">
-                                {key === 'privateKey' ? item.ssh?.privateKeyPath : key === 'path' ? item.path : item.tls[key]}
-                            </span>
+                            {key !== 'path' && <span className="text-xs break-all text-muted-foreground">{key === 'privateKey' ? item.ssh?.privateKeyPath : item.tls[key]}</span>}
                         </div>
                     ))}
             </div>
