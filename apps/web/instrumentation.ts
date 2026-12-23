@@ -12,8 +12,12 @@ export async function register() {
                 await maintainImports(await getDBService());
             },
         );
-        const { isServerAppsEnabled } = await import('@dory/shared/runtime');
+        const { isServerAppsEnabled, isMacWebDevelopment } = await import('@dory/shared/runtime');
         if (isServerAppsEnabled()) {
+            if (isMacWebDevelopment()) {
+                const { trackAppPeer } = await import('./lib/server/apps/local-request');
+                trackAppPeer();
+            }
             const { getAppHost } = await import('./lib/server/apps/host');
             await getAppHost().catch(() => console.error('[app-host] Server apps unavailable'));
         }

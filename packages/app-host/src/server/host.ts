@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { serialize } from 'node:v8';
 import { readMessage, type AppHost } from '../client.js';
-import type { Trust } from '../manager/catalog.js';
+import { serverCatalogTrust, type Trust } from '../manager/catalog.js';
 import { errorCode } from '../runtime/wire.js';
 import { receiveBackend } from '../backend-wire.js';
 import { createAppService } from './service.js';
@@ -62,10 +62,14 @@ async function fetchAsset(url: string, signal: AbortSignal) {
 
 async function run() {
     if (!process.send || !process.argv[2]) throw new Error('INVALID_REQUEST');
-    const trust = {
+    // The native development server uses macOS packages, but keeps the Web
+    // service, driver processes and per-organization authorization.
+    const macDev = process.platform === 'darwin' && process.arch === 'arm64' && process.env.NODE_ENV === 'development';
+    const configured = {
         url: process.env.DORY_APP_CATALOG_URL?.trim() || BUILD_CATALOG.url,
         publicKey: process.env.DORY_APP_CATALOG_PUBLIC_KEY?.replace(/\\n/g, '\n').trim() || BUILD_CATALOG.publicKey,
     };
+    const trust = serverCatalogTrust(configured, macDev);
     if (
         new URL(trust.url).protocol !== 'https:' ||
         (trust.publicKey && (!trust.publicKey.startsWith('-----BEGIN PUBLIC KEY-----') || createPublicKey(trust.publicKey).asymmetricKeyType !== 'ed25519'))
@@ -88,7 +92,7 @@ async function run() {
     if (Buffer.byteLength(path + '.be') > 103) throw new Error('INVALID_STORAGE');
     await rm(path, { force: true });
     const driver = fileURLToPath(new URL('./driver.mjs', import.meta.url));
-    const service = await createAppService(storage, trust, driver, fetchAsset);
+    const service = await createAppService(storage, trust, driver, fetchAsset, macDev ? 'desktop' : 'server');
     const server = createServer({ allowHalfOpen: true }, socket => void handle(service.api, socket));
     await new Promise<void>((resolve, reject) => {
         server.once('error', reject);

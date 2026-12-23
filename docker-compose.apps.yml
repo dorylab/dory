@@ -2,7 +2,6 @@
 services:
     dory:
         environment:
-            DORY_APPS_ENABLED: 'true'
             DORY_APP_DATA_ROOT: /mnt/dory-datasets
         volumes:
             - type: bind

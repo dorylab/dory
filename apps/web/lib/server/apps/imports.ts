@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { validBuildPath } from '@getdory/app-protocol';
 import { MAX_BATCH_BYTES, MAX_BATCH_PARTS } from '@/lib/apps/import-upload';
-import { importActor, type AppContext } from './service';
+import { importActor, permissions, type AppContext } from './service';
 
 const batchHeader = z.strictObject({
     token: z.uuid(),
@@ -21,7 +21,7 @@ const batchHeader = z.strictObject({
 });
 
 export async function handleAppUpload(ctx: AppContext, data: Buffer) {
-    const actor = importActor(ctx);
+    const actor = importActor(ctx, await permissions(ctx));
     const newline = data.indexOf(10);
     if (newline <= 0 || newline > 512 * 1024) throw Error('INVALID_REQUEST');
     let header: unknown;

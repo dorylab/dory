@@ -69,3 +69,7 @@ localdata
 release
 datasets
 .npmrc
+
+# Local test artifacts
+.tmp
+.tmp-*

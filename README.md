@@ -152,7 +152,7 @@ Dory Desktop stores workspace data, including SQL tabs and saved queries, on you
 
 [Build with an agent](./docs/apps/guide/en/agent.md) or use the [Dory App Developer Kit](./docs/apps/guide/en/index.md) to create a React app, preview samples in a browser and debug against one authorized table in Desktop.
 
-To share reviewed data source apps across organizations, see [Enable server apps](./docs/apps/README.md#enable-server-apps). App Center is optional on Linux x64 and arm64. Platform administrators install apps and assign read-only database directories to individual organizations.
+To share reviewed data source apps across organizations, see [Enable server apps](./docs/apps/README.md#enable-server-apps). Docker enables App Center by default on Linux x64 and arm64. Organization owners and admins can install plugins for the entire instance. Set `DORY_APPS_ENABLED=false` to disable it.
 
 From the repository root, copy the configuration file, set your secrets and passwords, and start the services.
 

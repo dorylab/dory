@@ -29,7 +29,7 @@ export function catalogListings({ installed, platform, arch, capabilities }: App
         // Disabled drivers still reserve their ID in the app host.
         if (manifest.type === 'datasource') drivers.set(manifest.driver.id.toLowerCase(), manifest.id);
     }
-    const supported = capabilities?.runtime === 'server' ? platform === 'linux' && (arch === 'x64' || arch === 'arm64') : platform === 'darwin' && arch === 'arm64';
+    const supported = (platform === 'darwin' && arch === 'arm64') || (capabilities?.runtime === 'server' && platform === 'linux' && (arch === 'x64' || arch === 'arm64'));
     for (const release of catalog) {
         const entry = entries.get(release.id);
         if (release.id.startsWith('local.') || entry?.installed?.source === 'local' || (installedOnly && !entry) || entry?.compatible) continue;

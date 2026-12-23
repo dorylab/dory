@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { test } from './fixtures';
 import en from '../../packages/i18n/src/locales/en.json';
 
-test('self-hosted workspaces keep native apps disabled by default', async ({ page, context, baseURL }) => {
+test('self-hosted workspaces hide native apps when disabled', async ({ page, context, baseURL }) => {
     await context.addCookies([{ name: 'locale', value: 'en', url: baseURL! }]);
     await page.goto('/');
     await page.waitForURL(/\/[^/]+\/connections$/);

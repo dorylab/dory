@@ -35,12 +35,20 @@ MCowBQYDK2VwAyEA35nAzb/nb5xpq/P/IUTkFRpZfZY3P7kQKooEOlhZGcE=
 const legacyKey = `-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAI7bE40woXis7K7mjeRUhm0btv5pSuR9x2rR/NcIFmKs=
 -----END PUBLIC KEY-----`;
+const officialUrl = 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v4.json';
+const defaultUrl = 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v3.json';
+
+export function serverCatalogTrust({ url, publicKey }: Trust, macDev: boolean): Trust {
+    // An explicit channel or key always takes precedence, including private catalogs.
+    if (macDev && !url && !publicKey) return { url: officialUrl, publicKey: officialKey };
+    return { url: url || defaultUrl, publicKey };
+}
 
 export function decodeInstalledCatalog(proof: CatalogProof, trust: Trust) {
     try {
         return decodeCatalog(proof, trust);
     } catch (error) {
-        if (trust.publicKey.trim() !== officialKey || trust.url !== 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v4.json') throw error;
+        if (trust.publicKey.trim() !== officialKey || trust.url !== officialUrl) throw error;
         const previous = decodeCatalog(proof, { ...trust, publicKey: legacyKey });
         if (previous.revision > 5) throw error;
         return previous;
@@ -120,7 +128,7 @@ export async function readCatalog(fetchAsset: FetchAsset, trust: Trust, signal?:
     let url = trust.url;
     const proof = await readProof(fetchAsset, url, limit, signal).catch(error => {
         // Until the reviewed public channel is published, existing apps remain installable.
-        if (url !== 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v3.json' || !(error instanceof MissingCatalog)) throw error;
+        if (url !== defaultUrl || !(error instanceof MissingCatalog)) throw error;
         url = new URL('catalog-v2.json', url).href;
         return readProof(fetchAsset, url, limit, signal);
     });

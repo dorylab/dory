@@ -180,6 +180,43 @@ test('server connections follow source permissions, isolate view state and revok
         const member = { ...owner, scope: { ...owner.scope, userId: 'member' } };
         const list = (ctx: AppContext) => handleAppRequest(ctx, { action: 'list' }) as Promise<AppSnapshot>;
         await assert.rejects(handleAppRequest(owner, { action: 'install', appId }), /FORBIDDEN/);
+        const probe = { token: randomUUID(), appId, version: manifest.version, paths: ['/'], apiVersion: manifest.apiVersion };
+        const actions: string[] = [];
+        const localDeveloper = { ...member, localDevelopment: true };
+        const installer: AppContext = {
+            ...localDeveloper,
+            host: {
+                ...host,
+                async list(actor) {
+                    assert.equal(actor, member.scope.userId);
+                    return { installed: [], platform: 'darwin', arch: 'arm64', probe, nativeTrust: true };
+                },
+                async manage(action, id, actor) {
+                    assert.deepEqual([id, actor], [appId, member.scope.userId]);
+                    actions.push(action);
+                },
+                async probe(actor, token, success) {
+                    assert.deepEqual([actor, token, success], [member.scope.userId, probe.token, true]);
+                },
+            },
+        };
+        const snapshot = await list(installer);
+        assert.equal(snapshot.capabilities?.canManageApps, true);
+        assert.equal(snapshot.capabilities?.canManageDirectories, true);
+        assert.equal((await list(member)).capabilities?.canManageDirectories, false);
+        assert.equal(snapshot.nativeTrust, true);
+        assert.deepEqual(snapshot.probe, probe);
+        await handleAppRequest(installer, { action: 'install', appId });
+        await handleAppRequest(installer, { action: 'probe', token: probe.token, success: true });
+        await assert.rejects(handleAppRequest({ ...installer, resolveAccess: async () => null }, { action: 'install', appId }), /FORBIDDEN/);
+        await assert.rejects(handleAppRequest({ ...localDeveloper, resolveAccess: async () => null }, { action: 'admin' }), /FORBIDDEN/);
+        const operations = ['update', 'enable', 'disable', 'uninstall', 'rollback', 'cancel'];
+        for (const action of operations) {
+            const request = requests.manage.parse({ action, appId });
+            await assert.rejects(handleAppRequest(member, request), /FORBIDDEN/);
+            await handleAppRequest(installer, request);
+        }
+        assert.deepEqual(actions, ['install', ...operations]);
         const gallery = { appId, sha256: 'a'.repeat(64), index: 1, url: 'https://example.org/a.png' };
         const catalogContext = {
             ...owner,
@@ -214,10 +251,10 @@ test('server connections follow source permissions, isolate view state and revok
             await assert.rejects(handleAppRequest(actor, { action: 'setNativeTrust', enabled: true }), /FORBIDDEN/);
             await assert.rejects(handleAppUpload(actor, Buffer.alloc(0)), /FORBIDDEN/);
         }
-        const importScope = { ...admin.scope, loginId: createHash('sha256').update(admin.loginId).digest('hex') };
+        const importScope = { ...installer.scope, loginId: createHash('sha256').update(installer.loginId).digest('hex') };
         const writesReceived: string[] = [];
         const uploading: AppContext = {
-            ...admin,
+            ...installer,
             host: {
                 ...host,
                 async startImport(kind, actor) {
@@ -255,15 +292,17 @@ test('server connections follow source permissions, isolate view state and revok
         }
         await assert.rejects(handleAppUpload(uploading, packet('frontend/out/index.html', '{}')), /INVALID_REQUEST/);
         assert.equal(writesReceived.length, 0);
+        await assert.rejects(handleAppUpload({ ...uploading, resolveAccess: async () => null }, packet('frontend/out/index.html', '{}!')), /FORBIDDEN/);
         await handleAppUpload(uploading, packet('frontend/out/index.html', '{}!'));
         assert.deepEqual(writesReceived, ['dory.manifest.json:0:{}', 'frontend/out/index.html:0:!']);
         await handleAppRequest(uploading, { action: 'approveImport', token, nativeApproved: true });
         await assert.rejects(handleAppRequest(owner, { action: 'admin' }), /FORBIDDEN/);
-        const { directories } = (await handleAppRequest(admin, { action: 'admin' })) as DirectoryOverview;
+        const { directories } = (await handleAppRequest(localDeveloper, { action: 'admin' })) as DirectoryOverview;
         const { handle } = directories[0];
         assert.ok(!JSON.stringify(directories).includes(root));
         const grant = { action: 'assign' as const, appId, handle, organizationId: 'a', label: 'Inventory', version: 0 };
-        const writes = await Promise.allSettled([handleAppRequest(admin, grant), handleAppRequest(admin, grant)]);
+        await assert.rejects(handleAppRequest(member, grant), /FORBIDDEN/);
+        const writes = await Promise.allSettled([handleAppRequest(localDeveloper, grant), handleAppRequest(localDeveloper, grant)]);
         assert.equal(writes.filter(write => write.status === 'fulfilled').length, 1);
         const conflict = writes.find(write => write.status === 'rejected');
         assert.match(String(conflict?.reason), /CONFLICT/);
@@ -274,6 +313,8 @@ test('server connections follow source permissions, isolate view state and revok
         assert.equal((await list(owner)).connections[0].tags, 'blue');
         assert.equal((await list(owner)).connections[0].environment, 'prod');
         assert.equal((await list(member)).connections.length, 0);
+        assert.equal((await list(localDeveloper)).connections.length, 0);
+        await assert.rejects(handleAppRequest(localDeveloper, { action: 'open', id }), /FORBIDDEN/);
         assert.equal((await list(admin)).connections.length, 0);
         await assert.rejects(handleAppRequest(admin, { action: 'open', id }), /FORBIDDEN/);
         await assert.rejects(handleAppRequest(member, { action: 'testConnection', appId, handle }), /FORBIDDEN/);
@@ -312,7 +353,27 @@ test('server connections follow source permissions, isolate view state and revok
         await handleAppRequest(admin, { ...grant, version: 2, organizationId: 'b' });
         assert.equal(session, null);
         assert.equal((await list(owner)).connections[0].available, false);
-        await handleAppRequest(admin, { ...grant, version: 3 });
+        const runtime = process.env.DORY_RUNTIME;
+        try {
+            process.env.DORY_RUNTIME = 'docker';
+            assert.equal((await list(owner)).capabilities?.canManageApps, true);
+            assert.equal((await list(member)).capabilities?.canManageApps, false);
+            const overview = (await handleAppRequest(owner, { action: 'admin' })) as DirectoryOverview;
+            assert.deepEqual(
+                overview.organizations.map(org => org.id),
+                ['a'],
+            );
+            assert.ok(!overview.directories.some(row => row.handle === handle));
+            await assert.rejects(handleAppRequest(owner, { ...grant, version: 3 }), /FORBIDDEN/);
+            await assert.rejects(handleAppRequest(owner, { ...grant, version: 3, organizationId: null }), /FORBIDDEN/);
+            const other = { ...owner, scope: { ...owner.scope, organizationId: 'b' } };
+            await assert.rejects(handleAppRequest(other, { ...grant, version: 3 }), /FORBIDDEN/);
+            await handleAppRequest(other, { ...grant, version: 3, organizationId: 'b', label: 'Renamed' });
+        } finally {
+            if (runtime === undefined) delete process.env.DORY_RUNTIME;
+            else process.env.DORY_RUNTIME = runtime;
+        }
+        await handleAppRequest(admin, { ...grant, version: 4 });
         await assert.rejects(handleAppRequest(owner, { action: 'open', id }), /INVALID_DIRECTORY/);
         const rebound = (await handleAppRequest(owner, { action: 'saveConnection', input: { ...input, id, environment: 'staging', tags: null } })) as PluginConnection;
         assert.equal(rebound.id, id);
@@ -341,7 +402,10 @@ test('server connections follow source permissions, isolate view state and revok
             process.env.DS_SECRET_KEY = createHash('sha256').update(randomUUID()).digest('base64');
             const create = { action: 'assignRemote' as const, appId, organizationId: 'a', version: 0, label: 'Test', remote };
             await assert.rejects(handleAppRequest(owner, create), /FORBIDDEN/);
-            await handleAppRequest(admin, create);
+            const testSource = { action: 'testRemote' as const, appId, organizationId: 'a', remote };
+            await assert.rejects(handleAppRequest(member, testSource), /FORBIDDEN/);
+            await handleAppRequest(localDeveloper, testSource);
+            await handleAppRequest(localDeveloper, create);
             const [resource] = (await db.directories('a')).filter(d => d.handle.startsWith('remote:'));
             const ref = resource.handle;
             assert.ok(!JSON.stringify(await handleAppRequest(admin, { action: 'admin' })).includes(secret));
@@ -368,12 +432,12 @@ test('server connections follow source permissions, isolate view state and revok
             };
             const updated = { ...create, handle: ref, version: 1, network };
             assert.ok(requests.directories.safeParse(updated).success);
-            await handleAppRequest(admin, updated);
+            await handleAppRequest(localDeveloper, updated);
             assert.equal(session, null);
             const openedRemote = await handleAppRequest(owner, { action: 'open', id: saved.id });
             assert.ok(!JSON.stringify(openedRemote).includes(network.tls.caCertificateContent));
             host.open = open;
-            await handleAppRequest(admin, { ...create, handle: ref, organizationId: null, version: 2, remote: undefined });
+            await handleAppRequest(localDeveloper, { ...create, handle: ref, organizationId: null, version: 2, remote: undefined });
             assert.equal(session, null);
             await assert.rejects(handleAppRequest(owner, { action: 'open', id: saved.id }), /INVALID_DIRECTORY/);
         } finally {

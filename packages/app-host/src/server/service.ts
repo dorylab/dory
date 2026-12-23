@@ -72,7 +72,7 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
             await drivers.health(root, manifest);
             check();
             if (hasNativeExplorerEntry(manifest)) return;
-            // Only the initiating administrator may acknowledge this one-time probe.
+            // Only the initiating user may acknowledge this one-time probe.
             // Never make the candidate available through manager.get before success.
             const probe: AppProbe = { token: randomUUID(), appId: manifest.id, version: manifest.version, paths: pages(manifest), apiVersion: manifest.apiVersion };
             await new Promise<void>((resolve, reject) => {
@@ -159,11 +159,13 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
             )
                 throw new Error('NATIVE_TRUST_REQUIRED');
             if ((action === 'install' || action === 'update') && id.startsWith('local.')) throw new Error('INVALID_REQUEST');
+            // Installing an existing app must never implicitly authorize an update.
+            if (action === 'install' && manager.list().some(app => app.manifest.id === id)) return;
             actors.set(id, actorId);
             failures.delete(id);
             const work = manager.manage(action, id, nativeApproved).finally(() => actors.delete(id));
             if (action === 'install' || action === 'update' || action === 'rollback') {
-                // The admin browser must be free to poll jobs and run the SDK probe.
+                // The initiating browser must be free to poll jobs and run the SDK probe.
                 void work.catch(() => {
                     if (!failures.has(id)) failures.set(id, 'APP_INSTALL_FAILED');
                 });

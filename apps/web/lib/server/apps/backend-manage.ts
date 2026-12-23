@@ -14,6 +14,7 @@ import { callAi, manageAi } from './backend-ai';
 import { abortCalls } from './backend-activity';
 import { backendSecrets, backendServices, manageBackend } from './backend-services';
 import { getAppHost } from './host';
+import { isLocalAppDevelopmentRequest } from './local-request';
 import { allowsSource, appPermissions } from './permissions';
 import { isSameOrigin } from './requests';
 
@@ -102,6 +103,7 @@ export async function manageBackendPost(req: NextRequest) {
         const current = await installed();
         const manifest = desktop ? local : current?.manifest;
         requireAccess(manifest?.backend && manifest.id === appId);
+        const localAdmin = desktop || isLocalAppDevelopmentRequest(req);
         const permissions = async () => {
             const access = await resolveOrganizationAccess(organizationId, userId);
             requireAccess(access?.userId === userId && access.organizationId === organizationId);
@@ -135,9 +137,9 @@ export async function manageBackendPost(req: NextRequest) {
                         : desktop
                           ? !!access.permissions.connection.update
                           : rights.canUpdate(connectionId),
-                admin: desktop || access.role === 'owner' || access.role === 'admin',
+                admin: localAdmin || access.role === 'owner' || access.role === 'admin',
                 canExport: !!access.permissions.exports?.run,
-                platformAdmin: desktop || isPlatformAdmin(auth),
+                platformAdmin: localAdmin || rights.dockerAdmin || isPlatformAdmin(auth),
             };
         };
         const rights = await permissions();

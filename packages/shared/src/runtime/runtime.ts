@@ -118,16 +118,25 @@ export function getRuntimeForServer(): DoryRuntime | null {
     return normalizeRuntime(raw);
 }
 
-// The browser gets this flag from the authenticated server layout. Docker sets it at launch.
+export function isMacWebDevelopment(): boolean {
+    return (
+        typeof window === 'undefined' &&
+        process.env.NODE_ENV === 'development' &&
+        (getRuntimeForServer() ?? 'web') === 'web' &&
+        process.platform === 'darwin' &&
+        process.arch === 'arm64'
+    );
+}
+
+// The browser gets this flag from the authenticated server layout.
 export function isServerAppsEnabled(): boolean {
     if (typeof window !== 'undefined') return false;
+    const flag = process.env.DORY_APPS_ENABLED;
+    const defaultEnabled = flag === undefined || flag === 'true';
+    if (isMacWebDevelopment()) return defaultEnabled;
+    if (process.platform !== 'linux' || (process.arch !== 'x64' && process.arch !== 'arm64')) return false;
     const current = getRuntimeForServer() ?? 'web';
-    return (
-        (current === 'web' || current === 'docker') &&
-        process.env.DORY_APPS_ENABLED === 'true' &&
-        process.platform === 'linux' &&
-        (process.arch === 'x64' || process.arch === 'arm64')
-    );
+    return current === 'docker' ? defaultEnabled : current === 'web' && flag === 'true';
 }
 
 export function isAppCenterEnabledForServer(): boolean {

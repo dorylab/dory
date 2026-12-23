@@ -152,7 +152,7 @@ export function LocalInstall({ apps, appId }: { apps: AppSnapshot; appId?: strin
             clearInstallation();
         }
     }, [installed, clearSelection, clearInstallation]);
-    if (!apps.capabilities?.canManageApps || (server && !server.platformAdmin) || (!server && !bridge?.pickImport) || !bridge?.approveImport || !bridge.setNativeTrust) return null;
+    if (!apps.capabilities?.canManageApps || (!server && !bridge?.pickImport) || !bridge?.approveImport || !bridge.setNativeTrust) return null;
 
     function reset() {
         discard();
@@ -274,7 +274,9 @@ export function LocalInstall({ apps, appId }: { apps: AppSnapshot; appId?: strin
                         <div role="alert" className="space-y-2 text-sm text-destructive">
                             <p>{String(failure).endsWith('MESSAGE_TOO_LARGE') ? t('localTooLarge') : errorLabel(failure)}</p>
                             {String(failure).endsWith('LOCAL_BUILD_REQUIRED') && (
-                                <code className="block rounded-md bg-muted px-3 py-2 text-foreground">npm run build -- --target {server ? 'web' : 'desktop'}</code>
+                                <code className="block rounded-md bg-muted px-3 py-2 text-foreground">
+                                    npm run build -- --target {server && apps.platform !== 'darwin' ? 'web' : 'desktop'}
+                                </code>
                             )}
                         </div>
                     )}

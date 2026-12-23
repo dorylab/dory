@@ -21,7 +21,7 @@ test('the browser only uploads build output and never discloses the project tree
         selected('confidential/.dory/build/assets/icon.png', ''),
     ];
     const calls: string[] = [];
-    const app = serverAppsClient('org', 'alice', true);
+    const app = serverAppsClient('org', 'alice', false);
     t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
         assert.equal(url, '/api/apps/imports');
         const headers = new Headers(options.headers);
@@ -54,10 +54,6 @@ test('the browser only uploads build output and never discloses the project tree
     const progress: number[] = [];
     const signal = new AbortController().signal;
     await assert.rejects(
-        serverAppsClient('org', 'alice', false).uploadImport('folder', files, signal, () => {}),
-        /FORBIDDEN/,
-    );
-    await assert.rejects(
         app.uploadImport('folder', files.slice(0, 5), signal, () => {}),
         /LOCAL_BUILD_REQUIRED/,
     );
@@ -65,6 +61,16 @@ test('the browser only uploads build output and never discloses the project tree
     assert.equal((await app.uploadImport('folder', files, signal, n => progress.push(n))).token, 'token');
     assert.deepEqual(calls, ['startImport', 'chunk', 'prepareImport']);
     assert.deepEqual(progress, [100]);
+});
+
+test('a denied import never sends file bytes', async t => {
+    const app = serverAppsClient('org', 'alice', false);
+    const request = t.mock.method(globalThis, 'fetch', async () => Response.json({ error: 'FORBIDDEN' }, { status: 403 }));
+    await assert.rejects(
+        app.uploadImport('archive', [new File(['app'], 'local.doryapp')], new AbortController().signal, () => {}),
+        /FORBIDDEN/,
+    );
+    assert.equal(request.mock.callCount(), 1);
 });
 
 test('directory selection rejects duplicate names, traversal and private keys before upload', () => {

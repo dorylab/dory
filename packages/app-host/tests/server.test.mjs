@@ -193,6 +193,9 @@ test(
             await writeFile(join(source, manifest.backend.entry), 'throw Error("broken")');
             await publish('1.1.0', 2);
             await api.catalog();
+            await api.manage('install', id, 'member');
+            assert.deepEqual((await api.list()).jobs, []);
+            assert.equal((await api.list()).installed[0].manifest.version, '1.0.0');
             await api.manage('update', id, 'admin');
             assert.equal((await idle()).failures[id], 'APP_HEALTH_FAILED');
             assert.equal(await invoke(second, other), 'B-1');

@@ -34,6 +34,7 @@ export type AppContext = {
     host: AppHost;
     scope: Scope;
     admin: boolean;
+    localDevelopment?: boolean;
     loginId: string;
     resolveAccess: (organizationId: string, userId: string) => Promise<OrganizationAccess | null>;
 };
@@ -42,8 +43,8 @@ function requireAccess(condition: unknown, code = 'FORBIDDEN'): asserts conditio
     if (!condition) throw new Error(code);
 }
 
-export function importActor(ctx: AppContext): ImportActor {
-    requireAccess(ctx.admin);
+export function importActor(ctx: AppContext, rights: Rights): ImportActor {
+    requireAccess(canManageAppCenter(ctx, rights));
     return { ...ctx.scope, loginId: createHash('sha256').update(ctx.loginId).digest('hex') };
 }
 
@@ -53,6 +54,10 @@ export async function permissions(ctx: AppContext, organizationId = ctx.scope.or
 }
 
 type Rights = ReturnType<typeof appPermissions>;
+
+function canManageAppCenter(ctx: AppContext, rights: Rights) {
+    return ctx.admin || rights.dockerAdmin || (ctx.localDevelopment === true && rights.browse);
+}
 
 function describe(row: Connection, directory: Directory | undefined, rights: Rights): PluginConnection {
     const { id, appName, appId, driverId, configVersion, name, environment, tags } = row;
@@ -91,11 +96,12 @@ async function listConnections(ctx: AppContext, organizationId: string, rights: 
 }
 
 async function snapshot(ctx: AppContext, rights: Rights): Promise<AppSnapshot> {
-    const { admin, scope, db, host } = ctx;
+    const { scope, db, host } = ctx;
+    const canManageApps = canManageAppCenter(ctx, rights);
     const [apps, connections, impact] = await Promise.all([
-        host.list(admin ? scope.userId : undefined),
+        host.list(canManageApps ? scope.userId : undefined),
         listConnections(ctx, scope.organizationId, rights),
-        admin ? db.impact() : [],
+        canManageApps ? db.impact() : [],
     ]);
     const { installed, jobs, platform, arch } = apps;
     return {
@@ -109,11 +115,11 @@ async function snapshot(ctx: AppContext, rights: Rights): Promise<AppSnapshot> {
             platform,
             arch,
             directoryMode: 'managed',
-            canManageApps: admin,
-            canManageDirectories: admin,
+            canManageApps,
+            canManageDirectories: canManageApps,
             canBindDirectory: rights.bind,
         },
-        ...(admin
+        ...(canManageApps
             ? {
                   nativeTrust: apps.nativeTrust,
                   failures: apps.failures,
@@ -124,8 +130,17 @@ async function snapshot(ctx: AppContext, rights: Rights): Promise<AppSnapshot> {
     };
 }
 
+async function checkAssignment(ctx: AppContext, input: { organizationId: string | null; handle?: string; version: number }) {
+    if (ctx.admin || ctx.localDevelopment) return;
+    const { organizationId } = ctx.scope;
+    requireAccess(input.organizationId === null || input.organizationId === organizationId);
+    if (!input.handle || !input.version) return;
+    // The repository compares this version again under lock before writing.
+    const current = (await ctx.db.directories()).find(row => row.handle === input.handle);
+    requireAccess(current && current.version === input.version && (!current.organizationId || current.organizationId === organizationId));
+}
+
 async function overview(ctx: AppContext): Promise<DirectoryOverview> {
-    requireAccess(ctx.admin);
     const [mounted, grants, organizations, impact] = await Promise.all([discoverDirectories(), ctx.db.directories(), ctx.db.organizations(), ctx.db.directoryImpact()]);
     const counts = new Map(impact.map(row => [row.grantId, row.connections]));
     const directories: DirectoryOverview['directories'] = grants.map(({ handle, label, appId, organizationId, version, grantId }) => ({
@@ -141,11 +156,15 @@ async function overview(ctx: AppContext): Promise<DirectoryOverview> {
     for (const { handle, label } of mounted.values()) {
         if (!known.has(handle)) directories.push({ handle, label, appId: null, organizationId: null, version: 0, connections: 0, available: true });
     }
-    return { directories, organizations };
+    if (ctx.admin || ctx.localDevelopment) return { directories, organizations };
+    const { organizationId } = ctx.scope;
+    return {
+        directories: directories.filter(row => row.organizationId === organizationId || (!row.organizationId && !isRemote(row.handle))),
+        organizations: organizations.filter(org => org.id === organizationId),
+    };
 }
 
 async function assign(ctx: AppContext, input: DirectoryAssignment) {
-    requireAccess(ctx.admin);
     if (input.organizationId !== null) {
         requireAccess(
             (await ctx.db.organizations()).some(org => org.id === input.organizationId),
@@ -183,7 +202,6 @@ async function source(ctx: AppContext, grant: Directory): Promise<DriverTarget> 
     return saved.remote && typeof saved.remote === 'object' ? { remote: saved.remote, network: saved.network } : { remote: saved };
 }
 async function testRemote(ctx: AppContext, appId: string, values: RemoteValues, organizationId: string, network?: RemoteNetwork) {
-    requireAccess(ctx.admin);
     const app = (await ctx.host.list()).installed.find(a => a.enabled && a.manifest.id === appId);
     requireAccess(app, 'DRIVER_INCOMPATIBLE');
     const config = checkedRemoteConnection(app.manifest, values, network);
@@ -191,7 +209,6 @@ async function testRemote(ctx: AppContext, appId: string, values: RemoteValues, 
     return config;
 }
 async function assignRemote(ctx: AppContext, input: Extract<AppRequest, { action: 'assignRemote' }>) {
-    requireAccess(ctx.admin);
     const { appId, label, organizationId, version } = input;
     requireAccess(input.handle ? version > 0 : version === 0 && organizationId, 'INVALID_REQUEST');
     const handle = input.handle ?? 'remote:' + randomUUID();
@@ -355,13 +372,19 @@ export async function handleAppRequest(ctx: AppContext, input: AppRequest): Prom
                 .map(({ handle, label }) => ({ handle, label, location: mounted.get(handle)?.profile?.location }));
         }
         case 'assignRemote':
+            requireAccess(canManageAppCenter(ctx, rights));
+            await checkAssignment(ctx, input);
             return assignRemote(ctx, input);
         case 'testRemote':
+            requireAccess(canManageAppCenter(ctx, rights));
             await testRemote(ctx, input.appId, input.remote, organizationId, input.network);
             return;
         case 'admin':
+            requireAccess(canManageAppCenter(ctx, rights));
             return overview(ctx);
         case 'assign':
+            requireAccess(canManageAppCenter(ctx, rights));
+            await checkAssignment(ctx, input);
             return assign(ctx, input);
         case 'catalog':
             return host.catalog();
@@ -372,18 +395,18 @@ export async function handleAppRequest(ctx: AppContext, input: AppRequest): Prom
         case 'catalogMedia':
             return host.catalogMedia(input.revision, input.force);
         case 'probe':
-            requireAccess(admin);
+            requireAccess(canManageAppCenter(ctx, rights));
             return host.probe(userId, input.token, input.success);
         case 'startImport':
-            return host.startImport(input.kind, importActor(ctx));
+            return host.startImport(input.kind, importActor(ctx, rights));
         case 'prepareImport':
-            return host.prepareImport(input.token, importActor(ctx));
+            return host.prepareImport(input.token, importActor(ctx, rights));
         case 'approveImport':
-            return host.approveImport(input.token, input.nativeApproved, importActor(ctx));
+            return host.approveImport(input.token, input.nativeApproved, importActor(ctx, rights));
         case 'cancelImport':
-            return host.cancelImport(input.token, importActor(ctx));
+            return host.cancelImport(input.token, importActor(ctx, rights));
         case 'setNativeTrust': {
-            requireAccess(admin);
+            requireAccess(canManageAppCenter(ctx, rights));
             const snapshot = input.enabled ? null : await host.list();
             await host.setNativeTrust(input.enabled);
             for (const app of snapshot?.installed ?? []) {
@@ -420,7 +443,7 @@ export async function handleAppRequest(ctx: AppContext, input: AppRequest): Prom
             return { sessionId, manifest, icon, origin, capabilities, methods, connection } satisfies AppSession;
         }
         default:
-            requireAccess(admin);
+            requireAccess(canManageAppCenter(ctx, rights));
             await host.manage(input.action, input.appId, userId, input.action === 'rollback' ? input.nativeApproved : undefined);
             if (input.action === 'uninstall' || input.action === 'disable') abortCalls(input.appId);
             if (input.action === 'uninstall') await db.backend.uninstall(input.appId);

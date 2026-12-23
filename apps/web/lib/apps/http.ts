@@ -116,7 +116,6 @@ export function serverAppsClient(organizationId: string, userId: string, platfor
         catalogMedia: (revision, force) => post('/catalog', 'catalogMedia', { revision, force }),
         manage: (action, appId, nativeApproved) => post('/manage', action, { appId, nativeApproved }),
         async uploadImport(kind, files, signal, onProgress) {
-            if (!platformAdmin) throw Error('FORBIDDEN');
             signal.throwIfAborted();
             const entries = importFiles(kind, files);
             const total = entries.reduce((sum, entry) => sum + entry.file.size, 0);

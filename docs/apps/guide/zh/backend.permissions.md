@@ -9,6 +9,6 @@ npm run docs -- permissions --locale zh
 npm run check
 ```
 
-Desktop 上由用户授权。Web 上平台管理员负责安装，组织授权和个人连接权限依然生效。启用控件前检查 `context.backend?.methods`。会话关闭后停止旧请求，重新获取上下文。
+Desktop 上由用户授权。Web 上平台管理员负责安装，Docker 中的组织所有者和管理员也可安装。组织授权和个人连接权限依然生效。启用控件前检查 `context.backend?.methods`。会话关闭后停止旧请求，重新获取上下文。
 
 相关文档 · [permissions](permissions.md) · [backend.services](backend.services.md) · [api.backend](api.backend.md)

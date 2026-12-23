@@ -35,30 +35,37 @@ Desktop stores app metadata under `userData/data/apps/profiles/<user hash>`, wit
 
 ## Enable server apps
 
-Use one Dory instance with one writable installation directory. This feature is off by default. Back up the Dory database and installation volume before upgrading. The database holds the assignments, shared connections and private view state. The volume holds installed applications and the registry. Keep the datasets on a separate read-only mount. Run Dory as an unprivileged user with read access to those datasets. Only use reviewed native code. The driver processes isolate failures and run with the operating system permissions of the Dory service account.
+Use one Dory instance with one writable installation directory. Docker enables App Center by default on Linux x64 and arm64. Direct Linux Web deployments require explicit opt-in. Back up the Dory database and installation volume before upgrading. The database holds the assignments, shared connections and private view state. The volume holds installed applications and the registry. Keep the datasets on a separate read-only mount. Run Dory as an unprivileged user with read access to those datasets. Only use reviewed native code. The driver processes isolate failures and run with the operating system permissions of the Dory service account.
+
+### Native Web development on Apple Silicon
+
+Run `yarn dev` with arm64 Node 24 from the repository root. App Center is enabled by default. Open the site on `localhost`, `127.0.0.1` or `[::1]` and sign in with a regular workspace account. Open **App Center** above **Settings** to install, update or uninstall catalog apps and local macOS builds. Keep the page open until installation finishes. All organizations on this development server share the installation.
+
+Signed-in workspace members connecting directly from this Mac can manage app packages, data directories and remote data sources across organizations without a platform administrator. For connections they can read, members can also enable or disable app backends, approve methods and storage, configure and test external services, bind or remove credentials, and grant or revoke shared access without an administrator. Connection, export and personal consent checks still apply. Local native drivers still require enabling native trust and approving the individual build. To disable App Center, set `DORY_APPS_ENABLED=false` in `apps/web/.env.development.local`.
+
+The development server uses the signed official v4 catalog when no catalog URL or key is configured. It accepts macOS arm64 packages, including local Desktop builds. It serves their assets under the Web sandbox's versioned path and keeps Web permissions and organization assignments. Storage defaults to `apps/web/localdata/apps`. For directory drivers, point `DORY_APP_DATA_ROOT` at a separate absolute directory containing test datasets. Production Web deployments still require Linux.
 
 ### Docker Compose
 
-Start with the regular [Compose configuration](../../docker-compose.env.example) and a Dory image built from this version. Set `BETTER_AUTH_URL` and `TRUSTED_ORIGINS` to the actual external origin, including any non-default port. In the Compose environment file, set the following values.
+Start with the regular [Compose configuration](../../docker-compose.env.example) and a Dory image built from this version. Set `BETTER_AUTH_URL` and `TRUSTED_ORIGINS` to the actual external origin, including any non-default port. Run `docker compose up -d` to start Dory with App Center. No additional Compose file or dataset mount is required for plugin installation or remote data sources.
 
-```dotenv
-DORY_DATASETS_DIR=/srv/dory-datasets
-DORY_PLATFORM_ADMIN_IDS=replace-with-dory-user-id
-```
+Docker organization owners and admins can manage catalog and local apps without being listed as platform administrators. **Set `DORY_APPS_ENABLED=false` in the service environment file if you do not trust everyone who can create or administer an organization.** Installing, updating, disabling or removing plugins and changing native trust affect every organization on the instance. Native code runs with the service account's privileges.
 
-Use comma-separated Dory user IDs, or set `DORY_PLATFORM_ADMIN_EMAILS` for accounts with verified email addresses. Anonymous sessions cannot access server apps. Without an administrator, nobody can install packages or change assignments. Use an image with a trusted catalog key or provide the Ed25519 **public** SPKI PEM in `DORY_APP_CATALOG_PUBLIC_KEY` and the trusted HTTPS URL in `DORY_APP_CATALOG_URL`. Escaped newlines in the public key are supported. Never deploy the signing key.
+Organization admins can assign unassigned datasets to their active organization, manage its remote sources and configure backend services for connections they can read. Platform administrators can also transfer assignments between organizations. Anonymous sessions cannot access server apps.
 
-Create the datasets directory before starting Compose. Each visible immediate child directory is a candidate database, for example `/srv/dory-datasets/products`. Avoid symbolic links, aliases and special files. Keep the root path and directory identities stable across container recreations. Replacing or moving a directory requires fresh assignment.
+For optional platform administrators, set `DORY_PLATFORM_ADMIN_IDS` to comma-separated user IDs or use `DORY_PLATFORM_ADMIN_EMAILS` for verified email addresses. Use an image with a trusted catalog key or provide the Ed25519 **public** SPKI PEM in `DORY_APP_CATALOG_PUBLIC_KEY` and the trusted HTTPS URL in `DORY_APP_CATALOG_URL`. Escaped newlines in the public key are supported. Never deploy the signing key.
+
+For local directory drivers only, set `DORY_DATASETS_DIR=/srv/dory-datasets` in the Compose environment file and create that directory before starting Compose. Each visible immediate child directory is a candidate database, for example `/srv/dory-datasets/products`. Avoid symbolic links, aliases and special files. Keep the root path and directory identities stable across container recreations. Replacing or moving a directory requires fresh assignment.
 
 ```sh
 docker compose -f docker-compose.yml -f docker-compose.apps.yml up -d
 ```
 
-The [override](../../docker-compose.apps.yml) enables the feature, mounts the datasets under `/mnt/dory-datasets` read-only and uses the existing persistent volume for `/app/localdata/apps`. Changing only the mounted database contents does not require rebuilding the image.
+The [override](../../docker-compose.apps.yml) mounts the datasets under `/mnt/dory-datasets` read-only and uses the existing persistent volume for `/app/localdata/apps`. Changing only the mounted database contents does not require rebuilding the image.
 
 ### Direct Node deployment
 
-Use the same administrator, origin and trust settings. Mount the datasets read-only and configure the following values in the Dory service environment, alongside the usual database and auth configuration.
+Configure a platform administrator for production Web and use the same origin and trust settings. Mount the datasets read-only and configure the following values in the Dory service environment, alongside the usual database and auth configuration.
 
 ```sh
 export DORY_RUNTIME=web NEXT_PUBLIC_DORY_RUNTIME=web
@@ -75,7 +82,7 @@ The build uses Bun to bundle the database bootstrap. Both PostgreSQL and PGlite 
 
 ### Assign and share a database
 
-1. As a platform administrator, open **App Center** and install the server package. Keep the initiating browser signed in until installation completes. It runs the hidden sandbox checks even when you browse another page in the workspace. If the browser cannot confirm readiness, the host discards the candidate and retains the previous version.
+1. As a platform administrator or Docker organization owner or admin, open **App Center** and install the server package. Keep the initiating browser signed in until installation completes. It runs the hidden sandbox checks even when you browse another page in the workspace. If the browser cannot confirm readiness, the host discards the candidate and retains the previous version.
 2. Under **Data directories**, select the database, set a display name, select the installed app and assign one organization. To revoke, select **Unassigned**. Reassignment invalidates the previous grant and its sessions. Old connections stay unavailable. Their history stays with the old organization.
 3. In the target organization, a member with connection creation, workspace and data read permissions and unrestricted data source scope can create a shared connection. Select the assigned name, test and save. Users with restricted scope cannot create duplicates or rebind connections.
 4. Give readers the necessary workspace, connection and data read permissions. In the organization role settings, grant data source access by connection, tag or environment. New organizations can start with no sources granted to members. Platform administration alone grants no database access. Every driver call rechecks the login, organization, source policy and directory grant.

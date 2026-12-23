@@ -154,10 +154,15 @@ test('a disabled driver reserves its ID even when a different app uses different
     assert.equal(items[1].item.driverConflict, true);
 });
 
-test('managed Linux catalogs expose the same compatible drivers to platform admins and members', () => {
-    for (const arch of ['arm64', 'x64', 'ia32']) {
+test('managed catalogs expose the same compatible drivers to platform admins and members', () => {
+    for (const [platform, arch, compatible] of [
+        ['linux', 'arm64', true],
+        ['linux', 'x64', true],
+        ['linux', 'ia32', false],
+        ['darwin', 'arm64', true],
+        ['darwin', 'x64', false],
+    ] as const) {
         for (const canManageApps of [false, true]) {
-            const platform = 'linux';
             const server: AppSnapshot = {
                 platform,
                 arch,
@@ -166,7 +171,7 @@ test('managed Linux catalogs expose the same compatible drivers to platform admi
                 capabilities: { runtime: 'server', platform, arch, canManageApps, canManageDirectories: canManageApps, directoryMode: 'managed' },
             };
             const items = datasourceListings(catalogListings(server, [{ ...release, platform, arch }], false));
-            assert.equal(items.length, arch === 'ia32' ? 0 : 1);
+            assert.equal(items.length, compatible ? 1 : 0);
         }
     }
 });

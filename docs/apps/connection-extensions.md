@@ -6,7 +6,7 @@ To upgrade from version 0.3.0, choose **Update** under **App Center → Installe
 
 ## Install and use Log Viewer
 
-1. Open **App Center**, select **Log Viewer**, check the publisher and requested access, then install. On a self-hosted instance, a platform administrator installs once for all organizations. Desktop keeps installations in the local profile. The existing [runtime switches and catalog trust configuration](README.md) apply. Headless is excluded.
+1. Open **App Center**, select **Log Viewer**, check the publisher and requested access, then install. On a self-hosted instance, platform admins and Docker organization owners and admins install once for all organizations. Desktop keeps installations in the local profile. The existing [runtime switches and catalog trust configuration](README.md) apply. Headless is excluded.
 2. Open ClickHouse, DuckDB, Apache Doris or StarRocks. **Log Viewer** appears alongside the original connection tools. In a former MySQL connection, use **Edit connection** to select the actual compatible engine and confirm the existing port. New Doris and StarRocks connections default to 9030. A MySQL connection never opts in automatically.
 3. A connection editor chooses **Create log view**, the database, schema when available, table, timestamp and message. Review the sample rows and suggested mappings. For integer times, select the Unix unit explicitly. Configure a non-null unique ID for reliable pagination, a Trace ID for correlation and attributes for JSON paths.
 4. Choose a log view and search the message text. Click a severity in the histogram to filter by that level. Click it again to remove the filter. Drag across the bars to narrow the time range and choose **Undo zoom** to return to the previous range.

@@ -9,6 +9,6 @@ npm run docs -- permissions --locale en
 npm run check
 ```
 
-On Desktop the user approves access. On Web a platform administrator manages installation, while organization grants and personal connection permissions still apply. Check `context.backend?.methods` before enabling controls. When a session closes, stop the old request and refresh the context.
+On Desktop the user approves access. On Web, platform admins manage installation. Docker organization owners and admins can also install apps. Organization grants and personal connection permissions still apply. Check `context.backend?.methods` before enabling controls. When a session closes, stop the old request and refresh the context.
 
 See also · [permissions](permissions.md) · [backend.services](backend.services.md) · [api.backend](api.backend.md)

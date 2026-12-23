@@ -80,7 +80,7 @@ npm run package
 
 Use a unique publisher and app ID before submission. A connection app can package Desktop and Linux x64/arm64 from one workstation. The Web export uses the app ID and version in its URL prefix. Run packaging for a data source on each target OS and architecture. Include its target-specific runtime dependencies. Inspect the checksums and replace the placeholder catalog URLs during release preparation.
 
-The CLI creates **unsigned artifacts**. For private use, keep the `local.*` ID and [install the build or package directly](local-install/en.md). App Center requires explicit approval, independent of development pairing. On self-hosted Web or Docker only a platform administrator can import apps. Public distribution still requires review and a signed catalog. Headless remains disabled.
+The CLI creates **unsigned artifacts**. For private use, keep the `local.*` ID and [install the build or package directly](local-install/en.md). App Center requires explicit approval, independent of development pairing. Platform admins and Docker organization owners and admins can import apps for the entire instance. Public distribution still requires review and a signed catalog. Headless remains disabled.
 
 ## Existing projects
 

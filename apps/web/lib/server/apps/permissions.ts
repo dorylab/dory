@@ -1,3 +1,4 @@
+import { getRuntimeForServer } from '@dory/shared/runtime';
 import { includesSources } from '@dory/shared/types/source-scope';
 import type { OrganizationAccess } from '../authz/types';
 
@@ -16,6 +17,7 @@ export function appPermissions(access: OrganizationAccess | null) {
     const update = !!(unrestricted && permissions?.connection.update);
     return {
         browse,
+        dockerAdmin: browse && getRuntimeForServer() === 'docker' && (access?.role === 'admin' || access?.role === 'owner'),
         sqlRead: !!(read && permissions?.sql?.read),
         read,
         create,

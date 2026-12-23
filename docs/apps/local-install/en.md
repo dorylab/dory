@@ -1,6 +1,6 @@
 # Install a private Dory app
 
-Use **App Center → Install from local files** to install a built app without publishing it. Desktop copies the app to your profile. On self-hosted Web or Docker, enable App Center first. Only a platform administrator can upload or manage local apps, and the installation applies to all organizations on that server. Headless has no App Center.
+Use **App Center → Install from local files** to install a built app without publishing it. Desktop copies the app to your profile. Docker enables App Center by default. On direct Linux Web deployments, enable App Center first. Platform admins can upload and manage local apps. Docker organization owners and admins can do this too. Installation applies to all organizations on that server. Headless has no App Center.
 
 ## Prepare the files
 

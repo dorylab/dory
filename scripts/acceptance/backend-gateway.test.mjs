@@ -31,7 +31,7 @@ manifest.backend = {
     },
 };
 
-async function loadGateway() {
+async function loadGateway(runtime = 'web') {
     const providers = new Map([
         [
             '../ai/retrieval',
@@ -39,12 +39,15 @@ async function loadGateway() {
             export const embedQuery=(...args)=>state.embed(...args);
             export const rerankDocuments=(...args)=>state.rerank(...args);`,
         ],
+        ['./local-request', 'export const isLocalAppDevelopmentRequest=()=>state.localDevelopment;'],
         ['../platform-admin', 'export const isPlatformAdmin=()=>false;'],
         ['@dory/database', 'export const getDBService=async()=>state.db;'],
         ['@dory/drivers/connection-app/sample', 'export function createAppSample(){throw Error()}'],
         ['@/lib/auth/session', 'export const getSessionFromRequest=async()=>state.login;'],
         ['../authz', 'export const resolveOrganizationAccess=async()=>state.access;'],
         ['@/lib/server/authz', 'export const resolveOrganizationAccess=async()=>state.access;'],
+        ['@/lib/server/apps/host', 'export const getAppHost=async()=>state.host;'],
+        ['@/lib/server/platform-admin', 'export const isPlatformAdmin=()=>false;'],
         ['./host', 'export const getAppHost=async()=>state.host;'],
         ['../ensure-connection', 'export const ensureConnection=async()=>({});'],
         ['../sql-audit', 'export const runWithSqlAudit=(_,fn)=>fn();'],
@@ -55,6 +58,8 @@ async function loadGateway() {
         stdin: {
             contents: `
             export { POST as backendPost } from './apps/web/app/api/apps/backend/route.ts';
+            export { GET as asset } from './apps/web/app/dory-app/[appId]/[version]/[[...asset]]/route.ts';
+            export { appsPost } from './apps/web/lib/server/apps/api.ts';
             export { manageBackendPost } from './apps/web/lib/server/apps/backend-manage.ts';
             export { extensionsPost } from './apps/web/lib/server/apps/extension-api.ts';
             export { abortCalls } from './apps/web/lib/server/apps/backend-activity.ts';
@@ -72,8 +77,8 @@ async function loadGateway() {
         write: false,
         define: {
             'process.platform': '"linux"',
-            'process.env.DORY_RUNTIME': '"web"',
-            'process.env.DORY_APPS_ENABLED': '"true"',
+            'process.env.DORY_RUNTIME': JSON.stringify(runtime),
+            'process.env.DORY_APPS_ENABLED': runtime === 'docker' ? 'undefined' : '"true"',
             'process.env.BETTER_AUTH_URL': JSON.stringify(origin),
         },
         plugins: [
@@ -103,6 +108,7 @@ async function loadGateway() {
 const { backendPost, manageBackendPost, extensionsPost, abortCalls, serverAppsClient, state, manageAi, callAi } = await loadGateway();
 
 function setup(t, fragment = false) {
+    state.localDevelopment = false;
     const audits = [];
     const app = { enabled: true, manifest, activationId: 'activation' };
     const policy = { enabled: true, approved: [], revision: 'revision' };
@@ -147,6 +153,67 @@ function setup(t, fragment = false) {
     const open = async () => (await client.openExtension(connection.id, manifest.id, 'events')).sessionId;
     return { client, open, app, connection, policy, audits };
 }
+
+test('Docker permits organization admins to manage packages, imports and backend services only in their active organization', async t => {
+    setup(t);
+    const docker = await loadGateway('docker');
+    Object.assign(docker.state, state);
+    const { access, host, db } = docker.state;
+    host.manage = t.mock.fn();
+    host.startImport = t.mock.fn();
+    host.asset = async (_app, _version, _path, actor) =>
+        actor === 'alice' ? { path: join(root, 'tests/fixtures/apps/extension/dory.manifest.json'), type: 'text/html', staged: true } : null;
+    const probe = () =>
+        docker.asset(new NextRequest(origin + '/dory-app/', { headers: { cookie: 'session=test' } }), {
+            params: Promise.resolve({ appId: manifest.id, version: manifest.version }),
+        });
+    Object.assign(db.apps.backend, { usage: async () => 0, activity: async () => [] });
+    const post = (handler, input) => handler(new NextRequest(origin + endpoint, { method: 'POST', headers, body: JSON.stringify(input) }));
+    const install = () => post(docker.appsPost('manage'), { action: 'install', appId: manifest.id });
+    const upload = () => post(docker.appsPost('imports'), { action: 'startImport', kind: 'archive' });
+    const status = async () => {
+        const response = await post(docker.manageBackendPost, { appId: manifest.id, connectionId: 'source', input: { action: 'status' } });
+        return (await response.json()).result;
+    };
+    for (const role of ['owner', 'admin']) {
+        access.role = role;
+        assert.equal((await install()).status, 202);
+        assert.equal((await upload()).status, 200);
+        assert.equal((await probe()).status, 200);
+        assert.equal((await status()).platformAdmin, true);
+    }
+    access.role = 'member';
+    assert.equal((await install()).status, 403);
+    assert.equal((await upload()).status, 403);
+    assert.equal((await probe()).status, 404);
+    assert.equal((await status()).platformAdmin, false);
+    access.role = 'admin';
+    access.organizationId = 'other';
+    assert.equal((await install()).status, 403);
+    assert.equal((await upload()).status, 403);
+    assert.equal((await probe()).status, 404);
+    assert.equal(host.manage.mock.callCount(), 2);
+    assert.equal(host.startImport.mock.callCount(), 2);
+});
+
+test('local macOS development grants backend management only for readable connections', async t => {
+    const { client } = setup(t);
+    const configurePolicy = t.mock.fn();
+    Object.assign(state.db.apps.backend, { configurePolicy, usage: async () => 0, activity: async () => [] });
+    const manage = input => client.backendManage(manifest.id, 'source', input);
+    const policy = { action: 'policy', enabled: true, revision: null };
+    await assert.rejects(manage(policy), /FORBIDDEN/);
+    assert.equal((await manage({ action: 'status' })).platformAdmin, false);
+
+    state.localDevelopment = true;
+    const status = await manage(policy);
+    assert.equal(status.admin, true);
+    assert.equal(status.platformAdmin, true);
+    assert.equal(status.canEdit, false);
+    state.access.permissions.connection.read = false;
+    await assert.rejects(manage(policy), /FORBIDDEN/);
+    assert.equal(configurePolicy.mock.callCount(), 1);
+});
 
 test('gateway rejects misbound identities, cross-origin requests and malformed input before running a worker', async t => {
     setup(t);

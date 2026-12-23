@@ -1,11 +1,14 @@
-import { readFile } from 'node:fs/promises';
 import type { NextRequest } from 'next/server';
 import { appId as validId, version as validVersion } from '@getdory/app-protocol';
 import { isServerAppsEnabled } from '@dory/shared/runtime';
+import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
+import { isDockerAppAdmin } from '@/lib/server/apps/docker-admin';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { isAnonymousUser } from '@/lib/auth/anonymous-user';
 import { isPlatformAdmin } from '@/lib/server/platform-admin';
+import { readAppAsset } from '@/lib/server/apps/asset';
 import { getAppHost } from '@/lib/server/apps/host';
+import { isLocalAppDevelopmentRequest } from '@/lib/server/apps/local-request';
 import { appContentSecurity } from '@/lib/apps/content-security';
 import { getExternalRequestOrigin } from '@/lib/server/request-origin';
 
@@ -20,7 +23,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<Params
     const session = req.headers.has('cookie') ? await getSessionFromRequest(req) : null;
     try {
         const host = await getAppHost();
-        const file = await host.asset(appId, version, '/' + asset.join('/'), isPlatformAdmin(session) ? session?.user?.id : undefined);
+        const actorId =
+            session?.user?.id &&
+            !isAnonymousUser(session.user) &&
+            (isPlatformAdmin(session) || isLocalAppDevelopmentRequest(req) || (await isDockerAppAdmin(resolveCurrentOrganizationId(session), session.user.id)))
+                ? session.user.id
+                : undefined;
+        const file = await host.asset(appId, version, '/' + asset.join('/'), actorId);
         if (!file) return missing();
         const html = file.type.startsWith('text/html');
         if (html && (!session?.user?.id || isAnonymousUser(session.user))) return missing();
@@ -32,7 +41,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<Params
             'Content-Security-Policy': appContentSecurity(getExternalRequestOrigin(req), appId, version),
         });
         if (!html) headers.set('Access-Control-Allow-Origin', '*');
-        return new Response(new Uint8Array(await readFile(file.path)), { headers });
+        return new Response(await readAppAsset(file, appId, version), { headers });
     } catch {
         return missing();
     }

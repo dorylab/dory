@@ -48,7 +48,7 @@ Connection apps can package Desktop and Web/Docker artifacts in one run. Package
 
 ## Private installation
 
-Use an ID such as `local.events` and run `npm run build -- --target desktop` or `npm run build -- --target web`. In **App Center → Install from local files**, select the project root, its `.dory/build` directory, or a matching `.doryapp` from `npm run package`. Web and Docker require a platform administrator. Dory copies the files. To update, increase the version, rebuild and select the new files.
+Use an ID such as `local.events` and run `npm run build -- --target desktop` or `npm run build -- --target web`. In **App Center → Install from local files**, select the project root, its `.dory/build` directory, or a matching `.doryapp` from `npm run package`. Production Web requires a platform administrator. Docker also allows organization owners and admins to install for the entire instance. Dory copies the files. To update, increase the version, rebuild and select the new files.
 
 Only import apps from a trusted source. Dory has not verified their publishers. Native drivers run with host permissions. Allow local native drivers separately and confirm each installation, update and rollback.
 

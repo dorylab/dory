@@ -8,6 +8,8 @@ import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
 import { isAnonymousUser } from '@/lib/auth/anonymous-user';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { resolveOrganizationAccess } from '@/lib/server/authz';
+import { isDockerAppAdmin } from './docker-admin';
+import { isLocalAppDevelopmentRequest } from './local-request';
 import { getAppHost } from './host';
 import { handleAppUpload } from './imports';
 import { isSameOrigin, requests } from './requests';
@@ -129,12 +131,14 @@ export function appsPost(resource: keyof typeof requests) {
                 return error('FORBIDDEN', 403);
             }
             const admin = isPlatformAdmin(session);
-            if (resource === 'imports' && !admin) return error('FORBIDDEN', 403);
+            const localDevelopment = isLocalAppDevelopmentRequest(req);
+            if (resource === 'imports' && !admin && !localDevelopment && !(await isDockerAppAdmin(organizationId, userId))) return error('FORBIDDEN', 403);
             const context = async () => ({
                 db: (await getDBService()).apps,
                 host: await getAppHost(),
                 scope: { userId, organizationId },
                 admin,
+                localDevelopment,
                 loginId,
                 resolveAccess: resolveOrganizationAccess,
             });
