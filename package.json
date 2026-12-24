@@ -67,6 +67,8 @@
         "@node-minify/core/glob": "npm:14.0.9",
         "@node-minify/terser/terser": "npm:5.51.4",
         "@openrouter/ai-sdk-provider@npm:^2.10.0": "npm:3.1.0",
+        "@ai-sdk/otel@npm:^1.0.44": "npm:1.0.44",
+        "ai@npm:^7.1.18": "npm:7.1.18",
         "@ungap/structured-clone@npm:^1.0.0": "npm:1.3.1",
         "app-builder-lib/tar": "npm:8.1.12",
         "dompurify@npm:3.4.17": "npm:3.5.2",
