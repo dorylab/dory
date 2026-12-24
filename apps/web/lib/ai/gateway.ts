@@ -141,29 +141,6 @@ const DEFAULT_MAX_DEPTH = 6;
 const DEFAULT_ERROR_MESSAGE_LENGTH = 600;
 const DEFAULT_TRACE_TEXT_LENGTH = 12000;
 
-function langfuseTelemetry(context?: AiGatewayContext) {
-    if (!process.env.LANGFUSE_PUBLIC_KEY?.trim() || !process.env.LANGFUSE_SECRET_KEY?.trim()) return {};
-
-    const feature = context?.feature ?? 'ai-request';
-    return {
-        runtimeContext: {
-            feature,
-            organizationId: context?.organizationId ?? undefined,
-            provider: context?.provider ?? undefined,
-            gateway: context?.gateway ?? undefined,
-        },
-        telemetry: {
-            functionId: feature,
-            includeRuntimeContext: {
-                feature: true,
-                organizationId: true,
-                provider: true,
-                gateway: true,
-            },
-        },
-    };
-}
-
 function createRequestId(): string {
     if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
         return (crypto as { randomUUID: () => string }).randomUUID();
@@ -579,7 +556,6 @@ export async function generateText(options: GenerateTextOptions): Promise<Awaite
         const cloudflareHeaders = buildCloudflareAiGatewayHeaders(effectiveContext as AiIdentityContext, gateway);
         const result = await sdkGenerateText({
             ...callOptions,
-            ...langfuseTelemetry(effectiveContext),
             ...(guest ? guestCallOptions : {}),
             headers: mergeCallHeaders(callOptions.headers, cloudflareHeaders),
         });
@@ -855,7 +831,6 @@ export async function streamText<TOOLS extends ToolSet>(
         const cloudflareHeaders = buildCloudflareAiGatewayHeaders(effectiveContext as AiIdentityContext, gateway);
         const result = sdkStreamText<TOOLS, Context, OutputInterface<string, string, never>>({
             ...callOptions,
-            ...langfuseTelemetry(effectiveContext),
             ...(guest ? guestCallOptions : {}),
             headers: mergeCallHeaders(callOptions.headers, cloudflareHeaders),
             onEnd: wrappedOnEnd,

@@ -13,6 +13,7 @@ import { getSessionFromRequest } from '@/lib/auth/session';
 import { buildCloudForwardHeaders, cloudRequestSignal } from './execution/cloud-route-proxy';
 import { requireLocalAiModel, resolveAiExecution, type AiExecution } from '@/lib/ai/execution/resolver';
 import { generateText } from './gateway';
+import { withHostedAiTracing } from './langfuse';
 import { compileSystemPrompt } from './model/compile-system';
 import { getProviderModelPresets, resolveModelName } from './model/presets';
 import { getChatModel } from './model/providers';
@@ -59,7 +60,7 @@ export async function generateHostedWorkspaceAnalysis(input: Analysis, identity:
     const modelName = resolveModelName(roleFor(input.feature));
     const { text } = await generateText({
         ...generationOptions(input, getProviderModelPresets(provider)[roleFor(input.feature)]),
-        model: getChatModel(modelName),
+        model: withHostedAiTracing(getChatModel(modelName), 'global', input.feature),
         context: { ...identity, feature: input.feature, model: modelName, provider },
     });
     return text;
@@ -69,7 +70,7 @@ export async function generateGuestWorkspaceAnalysis(input: Analysis, trial: Gue
     const role = roleFor(input.feature);
     const result = await generateProviderText({
         ...generationOptions(input, getProviderModelPresets()[role]),
-        model: createGuestModel(trial, getChatModel(resolveModelName(role))),
+        model: createGuestModel(trial, withHostedAiTracing(getChatModel(resolveModelName(role)), 'global', input.feature)),
         abortSignal,
         maxRetries: 0,
     });
