@@ -1,5 +1,31 @@
 export async function register() {
     if (process.env.NEXT_RUNTIME === 'nodejs' && process.env.NEXT_PHASE !== 'phase-production-build') {
+        if (process.env.LANGFUSE_PUBLIC_KEY?.trim() && process.env.LANGFUSE_SECRET_KEY?.trim()) {
+            try {
+                const [{ registerTelemetry }, { LangfuseSpanProcessor }, { LangfuseVercelAiSdkIntegration }] = await Promise.all([
+                    import('ai'),
+                    import('@langfuse/otel'),
+                    import('@langfuse/vercel-ai-sdk'),
+                ]);
+                const processor = new LangfuseSpanProcessor({
+                    baseUrl: process.env.LANGFUSE_BASE_URL?.trim() || 'https://us.cloud.langfuse.com',
+                    environment:
+                        process.env.LANGFUSE_TRACING_ENVIRONMENT?.trim() ||
+                        (process.env.VERCEL_ENV === 'preview' ? 'preview' : process.env.NODE_ENV === 'production' ? 'production' : 'development'),
+                });
+                if (process.env.VERCEL) {
+                    const { registerOTel } = await import('@vercel/otel');
+                    registerOTel({ serviceName: 'dory', spanProcessors: [processor], instrumentations: [] });
+                } else {
+                    const { NodeSDK } = await import('@opentelemetry/sdk-node');
+                    new NodeSDK({ spanProcessors: [processor] }).start();
+                }
+                registerTelemetry(new LangfuseVercelAiSdkIntegration());
+            } catch (error) {
+                console.error('[langfuse] Tracing initialization failed', error);
+            }
+        }
+
         const { startKnowledgeConnectorWorker } = await import('./lib/server/knowledge-connector-worker');
         startKnowledgeConnectorWorker();
         const { getDBService } = await import('@dory/database');
