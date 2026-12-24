@@ -6,6 +6,7 @@ import { safeModelStream } from './agents/model-stream';
 import { buildCloudToolSet } from './cloud-tools';
 import { createGuestModel, guestCallOptions } from './guest-model';
 import { GuestTrialError, guestTrialErrorResponse, resolveGuestTrial } from './guest-trial';
+import { withHostedAiTracing } from './langfuse';
 import { getChatModel } from './model/providers';
 import { resolveModelName } from './model/presets';
 import { generateGuestWorkspaceAnalysis, workspaceAnalysisRequest } from './workspace-analysis';
@@ -51,7 +52,7 @@ export function hostedAiRoute(mode: 'generate' | 'stream' | 'chat' | 'analysis',
             }
             const role = roleSchema.safeParse(mode === 'chat' ? 'chat' : (body.role ?? 'chat'));
             if (!role.success) return invalid();
-            const model = createGuestModel(trial, getChatModel(resolveModelName(role.data)));
+            const model = createGuestModel(trial, withHostedAiTracing(getChatModel(resolveModelName(role.data)), 'global', role.data));
             if (mode === 'chat') {
                 if (!Array.isArray(body.messages)) return invalid();
                 const result = streamText({

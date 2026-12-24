@@ -32,6 +32,8 @@ test('packaging retains the installed-app Drive client and discards server crede
             'export BETTER_AUTH_SECRET=server-only',
             'DATABASE_URL=server-only',
             'DORY_AI_API_KEY=server-only',
+            'LANGFUSE_PUBLIC_KEY=server-only',
+            'LANGFUSE_SECRET_KEY=server-only',
             'NOTION_CLIENT_SECRET=server-only',
             'GITHUB_APP_CLIENT_SECRET=server-only',
             'GITHUB_APP_WEBHOOK_SECRET=server-only',
