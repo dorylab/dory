@@ -1,3 +1,4 @@
+import { withHostedAiTracing } from '../langfuse';
 import { workReasoningLevels } from './work-reasoning';
 import type { NextRequest } from 'next/server';
 import type { DBService } from '@dory/database';
@@ -119,7 +120,7 @@ export async function resolveAiExecutionTargetForOrganization<R extends ModelRol
         cloudWorkConfigId,
         reasoningLevels: options.workModelConfigId === undefined ? undefined : workReasoningLevels(deploymentProvider ?? policy.providerKey, policy.modelName),
         preset,
-        model,
+        model: model && withHostedAiTracing(model, policy.source, role),
     };
 }
 
