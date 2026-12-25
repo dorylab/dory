@@ -1,4 +1,4 @@
-import { withHostedAiTracing } from '../langfuse';
+import { withHostedAiTracing, type TraceIdentity } from '../langfuse';
 import { workReasoningLevels } from './work-reasoning';
 import type { NextRequest } from 'next/server';
 import type { DBService } from '@dory/database';
@@ -26,6 +26,7 @@ export type AiExecutionTarget<R extends ModelRole = ModelRole> = AiExecutionPoli
 
 export type ResolveAiExecutionTargetOptions = {
     req?: NextRequest;
+    traceIdentity?: TraceIdentity;
     organizationId?: string | null;
     db?: DBService | null;
     modelName?: string | null;
@@ -60,7 +61,8 @@ export async function resolveAiExecutionTargetForOrganization<R extends ModelRol
                 ? await db.organizationAiProviders.getResolved(organizationId, options.workModelConfigId)
                 : await db.organizationAiProviders.getDefaultResolved(organizationId)
             : null;
-    const entitlement = db && organizationId && !options.personalAnalysis ? await resolveOrganizationAiProviderEntitlementForRequest(db, organizationId, options.req, localUser) : null;
+    const entitlement =
+        db && organizationId && !options.personalAnalysis ? await resolveOrganizationAiProviderEntitlementForRequest(db, organizationId, options.req, localUser) : null;
     if (options.workModelConfigId && !explicitSystem && (!db || !(await canUseWorkModel(db, provider, entitlement?.capability.enabled ?? false)))) {
         throw new DatabaseError(WORK_MODEL_UNAVAILABLE, 409);
     }
@@ -120,7 +122,7 @@ export async function resolveAiExecutionTargetForOrganization<R extends ModelRol
         cloudWorkConfigId,
         reasoningLevels: options.workModelConfigId === undefined ? undefined : workReasoningLevels(deploymentProvider ?? policy.providerKey, policy.modelName),
         preset,
-        model: model && withHostedAiTracing(model, policy.source, role),
+        model: model && withHostedAiTracing(model, policy.source, role, options.traceIdentity),
     };
 }
 

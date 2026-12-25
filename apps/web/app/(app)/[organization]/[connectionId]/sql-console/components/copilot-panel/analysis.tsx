@@ -353,7 +353,7 @@ export default function AnalysisActions(props: AnalysisActionsProps) {
             t: translate,
         });
     }, [effectiveStats, locale, sampleRows, sampleRowsReady, sessionMetas, translate]);
-    const { rewritten } = useResultInsightRewrite(insightRewriteRequest, connectionId);
+    const { rewritten, loading, canGenerate, refresh } = useResultInsightRewrite(insightRewriteRequest, connectionId);
 
     const insightBundle = useMemo(() => {
         if (!activeSessionId || activeSet == null || activeSet < 0) return null;
@@ -904,5 +904,25 @@ export default function AnalysisActions(props: AnalysisActionsProps) {
         );
     }
 
-    return null;
+    if (!canGenerate) return null;
+    return (
+        <section className="space-y-3 px-3 py-3">
+            <Button type="button" size="sm" variant="outline" disabled={loading} onClick={refresh}>
+                {loading ? <DelayedLoader variant="inline" className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
+                {rewritten ? t('Insights.KeyInsights.Refresh') : t('Insights.KeyInsights.Generate')}
+            </Button>
+            {rewritten && (
+                <div className="space-y-3 text-sm">
+                    <h3 className="font-medium">{rewritten.quickSummary.title}</h3>
+                    {rewritten.items.map(item => (
+                        <div key={item.id}>
+                            {item.title !== rewritten.quickSummary.title && <p className="font-medium">{item.title}</p>}
+                            {item.summary !== item.title && <p className="text-muted-foreground">{item.summary}</p>}
+                        </div>
+                    ))}
+                    <KnowledgeCitations citations={rewritten.knowledgeCitations} />
+                </div>
+            )}
+        </section>
+    );
 }

@@ -2524,6 +2524,7 @@
                 "SectionTitle": "Key Insights",
                 "Description": "この結果でまず見るべきポイントです。",
                 "Empty": "まだ明確な傾向は見えていません。フィルタやチャートを試してください。",
+                "Generate": "AI でインサイトを生成",
                 "Refresh": "インサイトを更新"
             },
             "Card": {

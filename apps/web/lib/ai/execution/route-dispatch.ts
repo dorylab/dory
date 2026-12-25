@@ -17,6 +17,7 @@ export type AiRouteProxyOptions<R extends ModelRole> = AiProxyOptions<R>;
 
 export type ResolveAiRouteExecutionOptions<R extends ModelRole> = {
     req: NextRequest;
+    traceIdentity?: AiExecution['traceIdentity'];
     db?: DBService | null;
     organizationId?: string | null;
     role: R;

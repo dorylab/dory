@@ -5,7 +5,8 @@ import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import type { LanguageModelV4, LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { generateText } from 'ai';
-import { withHostedAiTracing } from '../../lib/ai/langfuse';
+import { traceInput, traceOutput } from '../../lib/ai/langfuse-content';
+import { desktopTraceIdentity, withHostedAiTracing } from '../../lib/ai/langfuse';
 
 const finish = {
     finishReason: { unified: 'stop', raw: 'stop' },
@@ -17,13 +18,15 @@ const model: LanguageModelV4 = {
     modelId: 'fixture-chat',
     supportedUrls: {},
     async doGenerate() {
-        return { ...finish, warnings: [], content: [{ type: 'text', text: 'private-output' }] };
+        return { ...finish, warnings: [], content: [{ type: 'text', text: 'answer' }] };
     },
     async doStream() {
         return {
             stream: new ReadableStream<LanguageModelV4StreamPart>({
                 start(controller) {
-                    controller.enqueue({ type: 'text-delta', id: '1', delta: 'private-output' });
+                    controller.enqueue({ type: 'text-delta', id: '1', delta: 'answer' });
+                    controller.enqueue({ type: 'text-delta', id: '1', delta: ' Bearer ' });
+                    controller.enqueue({ type: 'text-delta', id: '1', delta: 'private-credential' });
                     controller.enqueue({ type: 'finish', ...finish });
                     controller.close();
                 },
@@ -32,9 +35,45 @@ const model: LanguageModelV4 = {
     },
 };
 
-test('only hosted Web model calls export Langfuse generations, without request or response content', async t => {
+test('capture keeps visible messages and omits tool data, reasoning and attachment contents', () => {
+    const input = traceInput([
+        { role: 'system', content: 'Instructions' },
+        {
+            role: 'user',
+            content: [
+                { type: 'file', mediaType: 'text/plain', data: { type: 'text', text: 'private-file' } },
+                { type: 'text', text: 'Question' },
+            ],
+        },
+        {
+            role: 'assistant',
+            content: [
+                { type: 'reasoning', text: 'private-thought' },
+                { type: 'tool-call', toolCallId: 'call', toolName: 'lookup', input: { key: 'private-args' } },
+            ],
+        },
+        { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'call', toolName: 'lookup', output: { type: 'json', value: { row: 'private-row' } } }] },
+    ]);
+    assert.doesNotMatch(input, /private-/);
+    assert.match(input, /Instructions/);
+    assert.match(input, /Question/);
+    assert.match(input, /lookup/);
+    const output = traceOutput();
+    output.record({ type: 'reasoning', text: 'private-thought' });
+    output.record({ type: 'tool-call', toolCallId: 'call', toolName: 'lookup', input: 'private-args' });
+    assert.doesNotMatch(output.serialize(), /private-/);
+    assert.match(output.serialize(), /lookup/);
+});
+
+test('Desktop conversation hints are scoped to the authenticated user', () => {
+    assert.deepEqual(desktopTraceIdentity('user-1', 'chat_1', 'login'), { userId: 'user-1', sessionId: 'desktop:user-1:chat_1' });
+    assert.equal(desktopTraceIdentity('user-2', 'chat_1').sessionId, 'desktop:user-2:chat_1');
+    assert.equal(desktopTraceIdentity('user-1', 'invalid id', 'login').sessionId, 'login');
+});
+
+test('only hosted Web model calls export Langfuse generations with sanitized messages and verified identity', async t => {
     const env = process.env;
-    process.env = { ...env, LANGFUSE_PUBLIC_KEY: 'pk-test', LANGFUSE_SECRET_KEY: 'sk-test', LANGFUSE_FLUSH_AT: '1', VERCEL: '' };
+    process.env = { ...env, LANGFUSE_PUBLIC_KEY: 'pk-test', LANGFUSE_SECRET_KEY: 'sk-test', LANGFUSE_FLUSH_AT: '1', LANGFUSE_CAPTURE_CONTENT: 'true', VERCEL: '' };
     t.after(() => {
         process.env = env;
     });
@@ -67,13 +106,21 @@ test('only hosted Web model calls export Langfuse generations, without request o
     assert.equal(withHostedAiTracing(localAgent, 'global', 'chat'), localAgent);
     const byok = withHostedAiTracing(model, 'organization', 'chat');
     assert.equal(byok, model);
-    const hosted = withHostedAiTracing(model, 'global', 'chat');
-    const options = { prompt: [{ role: 'user' as const, content: [{ type: 'text' as const, text: 'private-input' }] }], headers: { 'x-test': 'private-header' } };
+    const hosted = withHostedAiTracing(model, 'global', 'chat', { userId: 'verified-user', sessionId: 'conversation-7' });
+    const options = {
+        prompt: [
+            { role: 'user' as const, content: [{ type: 'text' as const, text: 'question password=private-pass', providerOptions: { fixture: { secret: 'private-provider' } } }] },
+        ],
+        headers: { 'x-test': 'private-header' },
+    };
     await hosted.doGenerate({ ...options, headers: { Authorization: 'Bearer private-key' } });
+    await hosted.doGenerate({ ...options, headers: { 'X-API-Key': 'private-key' } });
     await hosted.doGenerate(options);
     await generateText({ model: byok, prompt: 'private-byok' });
     const reader = (await hosted.doStream(options)).stream.getReader();
-    assert.deepEqual((await reader.read()).value, { type: 'text-delta', id: '1', delta: 'private-output' });
+    assert.deepEqual((await reader.read()).value, { type: 'text-delta', id: '1', delta: 'answer' });
+    assert.equal((await reader.read()).value?.type, 'text-delta');
+    assert.equal((await reader.read()).value?.type, 'text-delta');
     assert.deepEqual((await reader.read()).value, { type: 'finish', ...finish });
     assert.equal((await reader.read()).done, true);
 
@@ -90,13 +137,25 @@ test('only hosted Web model calls export Langfuse generations, without request o
     await assert.rejects(async () => failed.doGenerate(options), /private-error/);
     await (await hosted.doStream(options)).stream.cancel();
 
-    await t.waitFor(() => assert.equal(batches.length, 4), { timeout: 5000 });
+    process.env.LANGFUSE_CAPTURE_CONTENT = 'false';
+    await hosted.doGenerate({ prompt: [{ role: 'system', content: 'private-opt-out' }] });
+    await t.waitFor(() => assert.equal(batches.length, 5), { timeout: 5000 });
     const payload = batches.join('');
     assert.doesNotMatch(payload, /private-|sk-test/);
     assert.match(payload, /fixture-chat/);
+    assert.match(payload, /verified-user/);
+    assert.match(payload, /conversation-7/);
+    assert.match(payload, /user\.id/);
+    assert.match(payload, /session\.id/);
+    assert.match(payload, /question password=\[redacted\]/);
+    assert.match(payload, /answer \[redacted\]/);
+    assert.equal(payload.match(/langfuse\.trace\.input/g)?.length, 4);
+    assert.equal(payload.match(/langfuse\.trace\.output/g)?.length, 4);
+    assert.equal(payload.match(/langfuse\.observation\.input/g)?.length, 4);
+    assert.equal(payload.match(/langfuse\.observation\.output/g)?.length, 4);
     assert.match(payload, /langfuse.observation.type/);
     assert.match(payload, /generation/);
-    assert.equal(payload.match(/langfuse.observation.usage_details/g)?.length, 2);
+    assert.equal(payload.match(/langfuse.observation.usage_details/g)?.length, 3);
     assert.match(payload, /cancelled/);
     assert.match(payload, /ERROR/);
 });

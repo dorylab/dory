@@ -292,7 +292,7 @@ export function ResultOverviewPanel(props: {
             }),
         [columns, locale, rows, sqlText, stats, t],
     );
-    const { rewritten, loading: isInsightLoading, refresh: handleRefreshInsights } = useResultInsightRewrite(rewriteRequest, props.connectionId);
+    const { rewritten, loading: isInsightLoading, canGenerate, refresh: handleRefreshInsights } = useResultInsightRewrite(rewriteRequest, props.connectionId);
     const insightLoadingScenario = useMemo(() => resolveInsightLoadingScenario({ columns, stats, sqlText }), [columns, sqlText, stats]);
 
     const insightView = useMemo(
@@ -390,9 +390,9 @@ export function ResultOverviewPanel(props: {
                                 variant="ghost"
                                 size="icon"
                                 className="h-7 w-7 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                disabled={!rewriteRequest || isInsightLoading}
-                                aria-label={t('Insights.KeyInsights.Refresh')}
-                                title={t('Insights.KeyInsights.Refresh')}
+                                disabled={!canGenerate || isInsightLoading}
+                                aria-label={rewritten ? t('Insights.KeyInsights.Refresh') : t('Insights.KeyInsights.Generate')}
+                                title={rewritten ? t('Insights.KeyInsights.Refresh') : t('Insights.KeyInsights.Generate')}
                                 onClick={handleRefreshInsights}
                             >
                                 {isInsightLoading ? <DelayedLoader variant="inline" className="h-3.5 w-3.5" /> : <RefreshCcw className="h-3.5 w-3.5" />}

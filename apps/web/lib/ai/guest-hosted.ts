@@ -2,11 +2,12 @@ import 'server-only';
 import type { NextRequest } from 'next/server';
 import { createIdGenerator, createUIMessageStreamResponse, isStepCount, JsonToSseTransformStream, streamText, toUIMessageStream, type ModelMessage } from 'ai';
 import { z } from 'zod';
+import { resolvedRequestIdentity } from '@/lib/auth/session';
 import { safeModelStream } from './agents/model-stream';
 import { buildCloudToolSet } from './cloud-tools';
 import { createGuestModel, guestCallOptions } from './guest-model';
 import { GuestTrialError, guestTrialErrorResponse, resolveGuestTrial } from './guest-trial';
-import { withHostedAiTracing } from './langfuse';
+import { desktopTraceIdentity, withHostedAiTracing } from './langfuse';
 import { getChatModel } from './model/providers';
 import { resolveModelName } from './model/presets';
 import { generateGuestWorkspaceAnalysis, workspaceAnalysisRequest } from './workspace-analysis';
@@ -45,14 +46,15 @@ export function hostedAiRoute(mode: 'generate' | 'stream' | 'chat' | 'analysis',
             if (!trial) return regular(req);
             const body = await readInput(req);
             if (!body || typeof body !== 'object') return invalid();
+            const identity = desktopTraceIdentity(trial.userId ?? 'guest:' + trial.subject, body.traceSessionId, resolvedRequestIdentity(req)?.sessionId);
             if (mode === 'analysis') {
                 const input = workspaceAnalysisRequest.safeParse(body);
                 if (!input.success) return invalid();
-                return Response.json({ text: await generateGuestWorkspaceAnalysis(input.data, trial, req.signal) });
+                return Response.json({ text: await generateGuestWorkspaceAnalysis(input.data, trial, req.signal, identity) });
             }
             const role = roleSchema.safeParse(mode === 'chat' ? 'chat' : (body.role ?? 'chat'));
             if (!role.success) return invalid();
-            const model = createGuestModel(trial, withHostedAiTracing(getChatModel(resolveModelName(role.data)), 'global', role.data));
+            const model = createGuestModel(trial, withHostedAiTracing(getChatModel(resolveModelName(role.data)), 'global', role.data, identity));
             if (mode === 'chat') {
                 if (!Array.isArray(body.messages)) return invalid();
                 const result = streamText({

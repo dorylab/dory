@@ -9,13 +9,15 @@ import type { ModelRole } from '@/lib/ai/model/types';
 import { resolveAiRouteExecution, requireLocalAiRouteModel, isLocalMissingAiEnvError } from '@/lib/ai/execution/route-dispatch';
 import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
 
+import { desktopTraceIdentity } from '@/lib/ai/langfuse';
 import { hostedAiRoute } from '@/lib/ai/guest-hosted';
 export const runtime = 'nodejs';
 
-const regular = withOrganizationPermission('work.write', async ({ req, db, organizationId }) => {
+const regular = withOrganizationPermission('work.write', async ({ req, db, organizationId, userId, session }) => {
     try {
         const body = (await req.json()) as {
             model?: string | null;
+            traceSessionId?: unknown;
             workModelConfigId?: string;
             role?: ModelRole | null;
             callOptions?: Record<string, unknown>;
@@ -31,6 +33,7 @@ const regular = withOrganizationPermission('work.write', async ({ req, db, organ
             req,
             db,
             organizationId,
+            traceIdentity: desktopTraceIdentity(userId, body.traceSessionId, session?.session?.id),
             role: body.role ?? 'chat',
             requestedModel: body.model ?? null,
             workModelConfigId: body.workModelConfigId,

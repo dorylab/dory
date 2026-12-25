@@ -16,7 +16,7 @@ const regular = withUserHandler(async ({ req, session, db, userId }) => {
     const organizationId = await resolveAnalysisBillingOrganization(db, userId, resolveCurrentOrganizationId(session));
     if (!organizationId) return new Response('No active billing workspace for Dory hosted AI.', { status: 403 });
     try {
-        const text = await generateHostedWorkspaceAnalysis(input.data, { organizationId, userId });
+        const text = await generateHostedWorkspaceAnalysis(input.data, { organizationId, userId, sessionId: session?.session?.id });
         return Response.json({ text });
     } catch (error) {
         if (isAiQuotaExceededError(error)) return toAiQuotaExceededResponse(error);

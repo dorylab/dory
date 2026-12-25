@@ -2524,6 +2524,7 @@
                 "SectionTitle": "Key Insights",
                 "Description": "Lo que más conviene revisar primero en este resultado.",
                 "Empty": "Aún no destaca un patrón claro. Prueba con filtros o gráficos.",
+                "Generate": "Generar insights con IA",
                 "Refresh": "Actualizar insights"
             },
             "Card": {
