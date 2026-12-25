@@ -265,7 +265,10 @@ export async function handleChatRequest(
         throw new DatabaseError('Invalid Work model ID.', 400);
     }
     const workModelId = body.workModelConfigId === undefined ? existingWork?.settings?.workModelId : body.workModelId;
+    // The first turn gets its persisted conversation ID after model selection.
+    const traceIdentity = { userId, sessionId: session?.session?.id ?? null };
     const execution = await resolveAiRouteExecution({
+        traceIdentity,
         req: req as any,
         db,
         organizationId,
@@ -511,6 +514,7 @@ export async function handleChatRequest(
         }
     }
 
+    if (chatId) traceIdentity.sessionId = chatId;
     const model = resolveDoryAgentModel({
         execution,
         req: req as any,
@@ -1081,8 +1085,7 @@ export async function handleChatRequest(
                 const owner = { db, organizationId, userId, workId: work.workId, requestId };
                 tools[name] = {
                     ...definition,
-                    execute: (input, call) =>
-                        runChatStageAction({ ...owner, toolName: name, toolCallId: call.toolCallId, input }, async () => execute(input, call)),
+                    execute: (input, call) => runChatStageAction({ ...owner, toolName: name, toolCallId: call.toolCallId, input }, async () => execute(input, call)),
                 };
             }
         }

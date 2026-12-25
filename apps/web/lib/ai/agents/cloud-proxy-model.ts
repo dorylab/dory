@@ -15,6 +15,7 @@ type DoryCloudProxyLanguageModelOptions = {
     headers?: HeadersInit;
     model?: string | null;
     role?: ModelRole;
+    traceSessionId?: string | null;
     workModelConfigId?: string;
 };
 
@@ -102,7 +103,7 @@ export function createDoryCloudProxyLanguageModel(options: DoryCloudProxyLanguag
         if (options.guestAuth) {
             const { headers: _headers, providerOptions: _provider, includeRawChunks: _raw, ...safe } = withoutAbortSignal(callOptions);
             const input = { ...safe, prompt: guestToolPreview(safe.prompt) };
-            return options.guestAuth.post(new URL(path), JSON.stringify({ role: options.role, callOptions: input }), signal);
+            return options.guestAuth.post(new URL(path), JSON.stringify({ role: options.role, traceSessionId: options.traceSessionId, callOptions: input }), signal);
         }
         const headers = new Headers(options.headers);
         headers.set('content-type', 'application/json');
@@ -116,6 +117,7 @@ export function createDoryCloudProxyLanguageModel(options: DoryCloudProxyLanguag
                 model: options.model ?? null,
                 workModelConfigId: options.workModelConfigId,
                 role: options.role ?? null,
+                traceSessionId: options.traceSessionId,
                 callOptions:
                     (options.workModelConfigId === 'system/cloudflare' || options.workModelConfigId === 'system/cloudflare-gateway') && options.model
                         ? cloudflareProxyOptions(options.model, forwarded)

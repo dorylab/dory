@@ -13,7 +13,7 @@ import { getSessionFromRequest } from '@/lib/auth/session';
 import { buildCloudForwardHeaders, cloudRequestSignal } from './execution/cloud-route-proxy';
 import { requireLocalAiModel, resolveAiExecution, type AiExecution } from '@/lib/ai/execution/resolver';
 import { generateText } from './gateway';
-import { withHostedAiTracing } from './langfuse';
+import { withHostedAiTracing, type TraceIdentity } from './langfuse';
 import { compileSystemPrompt } from './model/compile-system';
 import { getProviderModelPresets, resolveModelName } from './model/presets';
 import { getChatModel } from './model/providers';
@@ -55,22 +55,22 @@ export async function resolveAnalysisBillingOrganization(db: DBService, userId: 
 }
 
 // Only the serving deployment selects credentials, verifies quota and records hosted usage.
-export async function generateHostedWorkspaceAnalysis(input: Analysis, identity: { organizationId: string; userId: string }) {
+export async function generateHostedWorkspaceAnalysis(input: Analysis, identity: { organizationId: string; userId: string; sessionId?: string }) {
     const provider = process.env.DORY_AI_PROVIDER || 'openai';
     const modelName = resolveModelName(roleFor(input.feature));
     const { text } = await generateText({
         ...generationOptions(input, getProviderModelPresets(provider)[roleFor(input.feature)]),
-        model: withHostedAiTracing(getChatModel(modelName), 'global', input.feature),
+        model: withHostedAiTracing(getChatModel(modelName), 'global', input.feature, identity),
         context: { ...identity, feature: input.feature, model: modelName, provider },
     });
     return text;
 }
 
-export async function generateGuestWorkspaceAnalysis(input: Analysis, trial: GuestTrial, abortSignal: AbortSignal) {
+export async function generateGuestWorkspaceAnalysis(input: Analysis, trial: GuestTrial, abortSignal: AbortSignal, identity: TraceIdentity) {
     const role = roleFor(input.feature);
     const result = await generateProviderText({
         ...generationOptions(input, getProviderModelPresets()[role]),
-        model: createGuestModel(trial, withHostedAiTracing(getChatModel(resolveModelName(role)), 'global', input.feature)),
+        model: createGuestModel(trial, withHostedAiTracing(getChatModel(resolveModelName(role)), 'global', input.feature, identity)),
         abortSignal,
         maxRetries: 0,
     });
@@ -123,7 +123,15 @@ async function requestHostedAnalysis(options: Options, { cloudApiBaseUrl: base, 
 
 export async function generateWorkspaceAnalysisText(options: Options) {
     const { organizationId, userId, req, feature, requestedModel, defaultModelName, promptVersion, algoVersion } = options;
-    const execution = await resolveAiExecution({ purpose: 'workspace-analysis', role: roleFor(feature), req, organizationId, requestedModel, defaultModelName });
+    const execution = await resolveAiExecution({
+        purpose: 'workspace-analysis',
+        role: roleFor(feature),
+        req,
+        organizationId,
+        requestedModel,
+        defaultModelName,
+        traceIdentity: req ? undefined : { userId },
+    });
     if (execution.transport === 'cloud') return requestHostedAnalysis(options, execution);
 
     const call = { ...generationOptions(options, execution.preset), model: requireLocalAiModel(execution), abortSignal: req?.signal };

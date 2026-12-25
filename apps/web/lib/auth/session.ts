@@ -55,9 +55,20 @@ const getSessionFromCurrentRequest = cache(async () => {
     return resolveSessionFromHeaders(reqHeaders, null);
 });
 
+// Observability may reuse verified IDs without another auth lookup. Never retain
+// session tokens, or use this best-effort metadata to authorize a request.
+const requestIdentities = new WeakMap<NextRequest, { userId: string; sessionId?: string }>();
+
+export function resolvedRequestIdentity(req?: NextRequest | null) {
+    return req ? requestIdentities.get(req) : undefined;
+}
+
 export async function getSessionFromRequest(req?: NextRequest) {
     if (req) {
-        return resolveSessionFromHeaders(req.headers, req.url);
+        const session = await resolveSessionFromHeaders(req.headers, req.url);
+        if (session?.user?.id) requestIdentities.set(req, { userId: session.user.id, sessionId: session.session?.id });
+        else requestIdentities.delete(req);
+        return session;
     }
 
     return getSessionFromCurrentRequest();

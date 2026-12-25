@@ -8,6 +8,8 @@ import type { LanguageModel } from 'ai';
 import type { NextRequest } from 'next/server';
 import type { DBService } from '@dory/database';
 
+import { resolvedRequestIdentity } from '@/lib/auth/session';
+import type { TraceIdentity } from '../langfuse';
 import { USE_CLOUD_AI } from '@/app/config/app';
 import { createDoryCloudProxyLanguageModel } from '@/lib/ai/agents/cloud-proxy-model';
 import { isMissingAiEnvError } from '@/lib/ai/errors';
@@ -29,6 +31,7 @@ export type AiProxyOptions<R extends ModelRole> = {
 
 export type ResolveAiExecutionOptions<R extends ModelRole> = {
     req?: NextRequest | null;
+    traceIdentity?: TraceIdentity;
     db?: DBService | null;
     organizationId?: string | null;
     role: R;
@@ -42,6 +45,7 @@ export type ResolveAiExecutionOptions<R extends ModelRole> = {
 };
 
 export type AiExecution<R extends ModelRole = ModelRole> = AiExecutionTarget<R> & {
+    traceIdentity?: TraceIdentity;
     transport: 'cloud' | 'local';
     forwardedModel: string | null;
     cloudApiBaseUrl: string | null;
@@ -93,6 +97,7 @@ export async function resolveAiExecution<R extends ModelRole>(options: ResolveAi
     const personalAnalysis = USE_CLOUD_AI && options.purpose === 'workspace-analysis';
     const target = await resolveAiExecutionTargetForOrganization(options.role, {
         personalAnalysis,
+        traceIdentity: options.traceIdentity ?? resolvedRequestIdentity(options.req),
         req: options.req ?? undefined,
         // Trial calls use the deployment preset only. No account model, BYOK or Work override.
         ...(!trial && {
@@ -122,6 +127,7 @@ export async function resolveAiExecution<R extends ModelRole>(options: ResolveAi
 
     return {
         ...target,
+        traceIdentity: options.traceIdentity,
         guest: !!(guestAuth || trial),
         guestAuth,
         consentSignal,
@@ -169,6 +175,7 @@ export function resolveAiLanguageModelFromExecution<R extends ModelRole>(
             model: execution.forwardedModel,
             workModelConfigId: execution.cloudWorkConfigId,
             role: options.role,
+            traceSessionId: execution.traceIdentity?.sessionId,
         });
         return execution.guestAuth ? markGuestModel(proxy) : proxy;
     }

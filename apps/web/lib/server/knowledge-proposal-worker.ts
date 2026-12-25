@@ -108,6 +108,7 @@ async function drain(db: DBService) {
                 generate: async (instructions, prompt) => {
                     const ai = await resolveAiLanguageModel({
                         role: 'chat',
+                        traceIdentity: { userId, sessionId: chatId },
                         db,
                         req,
                         organizationId,

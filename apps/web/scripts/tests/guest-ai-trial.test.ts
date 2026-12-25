@@ -145,6 +145,12 @@ test('anonymous Better Auth sessions remain metered without an installation head
     const trial = await resolveGuestTrial(req);
     assert.equal(trial?.kind, 'session');
     assert.ok(trial.userId);
+    const { resolvedRequestIdentity } = await import('@/lib/auth/session');
+    const identity = resolvedRequestIdentity(req);
+    assert.equal(identity?.userId, trial.userId);
+    assert.ok(identity?.sessionId);
+    assert.deepEqual(Object.keys(identity).sort(), ['sessionId', 'userId']);
+    assert.equal(resolvedRequestIdentity(request()), undefined);
     const first = await trial.reserve({ input: 'work prompt', requestId: 'work' });
     await first.settle({ totalTokens: 50_000 });
     req.headers.set('x-dory-guest-installation', randomUUID());
