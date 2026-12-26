@@ -1136,5 +1136,14 @@
     "bps": true,
     "folderMillis": 1797552010000,
     "hash": "c431a063904f22e2d60772f9a2014b4fa357dddf6d324896309d14b0a197584f"
+  },
+  {
+    "sql": [
+      "CREATE TABLE IF NOT EXISTS user_extensions (\n    id text PRIMARY KEY,\n    user_id text NOT NULL,\n    kind text NOT NULL,\n    name text NOT NULL,\n    description text NOT NULL DEFAULT '',\n    value text NOT NULL,\n    enabled boolean NOT NULL DEFAULT false,\n    created_at timestamptz NOT NULL DEFAULT now(),\n    CONSTRAINT user_extensions_name_check CHECK (length(trim(name)) BETWEEN 1 AND 100),\n    CONSTRAINT user_extensions_description_check CHECK (length(description) <= 300),\n    CONSTRAINT user_extensions_value_check CHECK ((kind = 'skill' AND octet_length(value) BETWEEN 1 AND 16384) OR (kind = 'mcp' AND octet_length(value) BETWEEN 1 AND 2048))\n);\n",
+      "\nCREATE INDEX IF NOT EXISTS user_extensions_owner_kind ON user_extensions(user_id, kind, created_at, id);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1797552011000,
+    "hash": "202fd8071753a80dd458499bbd6825a480ba03ac1abff05e386d702e8f53e4a9"
   }
 ]

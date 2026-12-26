@@ -554,6 +554,13 @@
             "when": 1797552010000,
             "tag": "0080_work_action_approvals",
             "breakpoints": true
+        },
+        {
+            "idx": 79,
+            "version": "7",
+            "when": 1797552011000,
+            "tag": "0081_user_extensions",
+            "breakpoints": true
         }
     ]
 }
