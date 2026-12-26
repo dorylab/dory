@@ -2964,7 +2964,10 @@
             "Limit": "限制",
             "Saved": "已保存",
             "SaveQuery": "保存查询",
-            "Stop": "停止"
+            "Stop": "停止",
+            "ProductionGuard": "生产库 · 只读保护",
+            "ProductionGuardTooltip": "此连接标记为生产库，仅允许只读查询；写入与 DDL 语句会被服务端拦截并记入审计。",
+            "ProductionGuardBlocked": "此连接为生产库，已阻止写入或 DDL 语句，未对数据库做任何修改，本次尝试已记入查询审计。如需修改数据，请切换到非生产连接或联系管理员。"
         },
         "AnonymousWorkspaceAlert": {
             "Title": "未登录，无法保存工作区内容",

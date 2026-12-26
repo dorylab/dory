@@ -1,7 +1,7 @@
 import { resolveConnectionId } from '../../operation-context';
 import { allowedSources } from '../../source-access';
 import { randomUUID } from 'node:crypto';
-import type { ActionContext } from '@dory/actions';
+import { ActionError, type ActionContext } from '@dory/actions';
 import { serializableColumns, type DataStream } from '@dory/data-plane';
 import type { BaseConnection } from '@dory/drivers/core';
 import type { DriverType } from '@dory/drivers/types';
@@ -11,9 +11,10 @@ import { enforceSelectLimit, type SelectLimitDialect } from '@dory/shared/utils/
 import { buildSqlFallbackName } from '@dory/shared/utils/sql-name';
 
 import { ensureConnectionPoolForUser } from '@/lib/connection/utils';
-import { runWithSqlAudit } from '@/lib/server/sql-audit';
+import { logDeniedSqlAudit, runWithSqlAudit } from '@/lib/server/sql-audit';
 import { createSqlNamer } from '@/lib/server/sql-naming';
 import { getReadonlySqlStatements } from '@/lib/server/mcp/sql-safety';
+import { getProductionReadonlySqlStatements, isProductionEnvironment, productionWriteError, PRODUCTION_WRITE_BLOCKED_REASON } from '@/lib/server/production-guard';
 import { splitSqlStatements } from '@/lib/server/sql-splitter';
 
 import type { WebActionServices } from '../../types';
@@ -452,16 +453,36 @@ async function runSqlExecution(
     const sessionId = input.sessionId || randomUUID();
     const auditSource = queryAuditSource(ctx, input.source);
     const refId = input.refId || randomUUID();
-    const { entry } = await ensureConnectionPoolForUser(ctx.userId, ctx.organizationId, connectionId, input.identityId ?? null);
+    const [{ entry }, connectionRecord] = await Promise.all([
+        ensureConnectionPoolForUser(ctx.userId, ctx.organizationId, connectionId, input.identityId ?? null),
+        ctx.services.db.connections.getById(ctx.organizationId, connectionId),
+    ]);
     const sourceConnectionType = entry.instance.config.type;
     const limitDialect = getSelectLimitDialect(sourceConnectionType);
     if (!ctx.access.permissions.sql?.write && !ctx.access.permissions.sql?.read) throw new Error('SQL execution denied.');
+    const production = isProductionEnvironment(connectionRecord?.connection.environment);
     const writable = allowedSources(ctx, 'write');
-    const canWrite = ctx.access.permissions.sql.write && (!writable || writable.includes(connectionId));
+    const canWrite = !production && ctx.access.permissions.sql.write && (!writable || writable.includes(connectionId));
     if (!canWrite && !ctx.access.permissions.sql.read) throw new Error('SQL execution denied.');
-    const originalStatements = canWrite
-        ? (await splitSqlStatements(input.sql, sourceConnectionType)).filter(statement => !!statement.trim())
-        : await getReadonlySqlStatements(input.sql, sourceConnectionType);
+    let originalStatements: string[];
+    let productionBlocked = false;
+    if (production) {
+        try {
+            originalStatements = await getProductionReadonlySqlStatements(input.sql, sourceConnectionType);
+        } catch (error) {
+            if (!(error instanceof ActionError && (error.details as { reason?: string } | undefined)?.reason === PRODUCTION_WRITE_BLOCKED_REASON)) {
+                throw error;
+            }
+            // Surface the guard as an error result set so the console shows a clear
+            // production read-only alert instead of an empty "no results" pane.
+            productionBlocked = true;
+            originalStatements = (await splitSqlStatements(input.sql, sourceConnectionType)).filter(statement => !!statement.trim());
+        }
+    } else if (canWrite) {
+        originalStatements = (await splitSqlStatements(input.sql, sourceConnectionType)).filter(statement => !!statement.trim());
+    } else {
+        originalStatements = await getReadonlySqlStatements(input.sql, sourceConnectionType);
+    }
     const statements = originalStatements.map(statement => applyLimitToStatement(statement, input.limit, limitDialect));
 
     if (!statements.length) {
@@ -580,19 +601,66 @@ async function runSqlExecution(
                     }),
                 });
 
-                const execOne = useStreaming
-                    ? await executeOneStream(
-                          entry.instance,
-                          statement,
-                          { database: input.database, schema: input.schema, locale: ctx.locale },
-                          { queryId: sessionId, statementIndex: i, signal: options?.signal },
-                      )
-                    : await executeOne(
-                          entry.instance,
-                          statement,
-                          { database: input.database, schema: input.schema, locale: ctx.locale },
-                          { queryId: sessionId, statementIndex: i },
-                      );
+                const execOne = productionBlocked
+                    ? await (async () => {
+                          await logDeniedSqlAudit(
+                              {
+                                  organizationId: ctx.organizationId,
+                                  userId: ctx.userId,
+                                  source: auditSource,
+                                  connectionId,
+                                  identityId: input.identityId ?? null,
+                                  databaseName: input.database ?? null,
+                                  extraJson: {
+                                      actionId: 'query.execute',
+                                      reason: PRODUCTION_WRITE_BLOCKED_REASON,
+                                      actorType: ctx.actor.type,
+                                  },
+                              },
+                              {
+                                  sqlText: statement,
+                                  databaseName: input.database ?? null,
+                                  queryId: sessionId,
+                                  errorMessage: 'Production connection is read-only.',
+                              },
+                          ).catch(() => {});
+                          const message = productionWriteError().message;
+                          return {
+                              ok: false as const,
+                              resultRows: [{ error: message, code: PRODUCTION_WRITE_BLOCKED_REASON, sql: statement }],
+                              qrs: {
+                                  sqlText: statement,
+                                  sqlOp: parseSqlOp(statement),
+                                  title: buildSqlFallbackName(statement, ctx.locale),
+                                  namingSource: 'rule',
+                                  columns: null,
+                                  rowCount: 0,
+                                  affectedRows: null,
+                                  status: 'error' as const,
+                                  errorMessage: message,
+                                  errorCode: PRODUCTION_WRITE_BLOCKED_REASON,
+                                  errorSqlState: null,
+                                  errorMeta: null,
+                                  warnings: null,
+                                  startedAt: preciseDateNow(),
+                                  finishedAt: preciseDateNow(),
+                                  durationMs: 0,
+                              },
+                          };
+                      })()
+                    : useStreaming
+                      ? await executeOneStream(
+                            entry.instance,
+                            statement,
+                            { database: input.database, schema: input.schema, locale: ctx.locale },
+                            { queryId: sessionId, statementIndex: i, signal: options?.signal },
+                        )
+                      : await executeOne(
+                            entry.instance,
+                            statement,
+                            { database: input.database, schema: input.schema, locale: ctx.locale },
+                            { queryId: sessionId, statementIndex: i },
+                        );
                 let qrs: Record<string, unknown> = {
                     sessionId,
                     setIndex: i,
