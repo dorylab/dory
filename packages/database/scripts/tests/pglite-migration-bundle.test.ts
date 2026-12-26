@@ -3,21 +3,66 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import type { PostgresDBClient } from '@dory/shared';
 import { PGlite } from '@electric-sql/pglite';
 import { sql } from 'drizzle-orm';
 import { PGlite as Pg17 } from 'pglite-pg17';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
+import { drizzle } from 'drizzle-orm/pglite';
 
 import { migratePgliteDB } from '../../src/pglite/migrate-pglite';
 import migrations from '../../src/pglite/migrations.json';
+import { runPgliteMigrations } from '../../src/pglite/run-migrations';
 import { getPgliteClient, resetPgliteClient } from '../../src/postgres/client/pglite';
 import { PostgresArtifactsRepository } from '../../src/postgres/impl/artifacts';
+import { PostgresUserExtensionsRepository, USER_EXTENSION_LIMIT } from '../../src/postgres/impl/user-extensions';
 import { artifacts, connections, reportWorkingDrafts, savedQueries, user, workDocuments } from '../../src/postgres/schemas';
 
 const migrationsFolder = new URL('../../src/pglite/migrations', import.meta.url).pathname;
 
 test('the startup migration bundle includes every journaled SQL migration', () => {
     assert.deepEqual(migrations, readMigrationFiles({ migrationsFolder }), 'Run yarn workspace web pglite:migrate:bundle after changing migrations.');
+});
+
+test('personal extensions use the same migration on both DBs and isolate owners, kinds and concurrent quotas', async () => {
+    const pg = new URL('../../src/postgres/migrations/0081_user_extensions.sql', import.meta.url);
+    const lite = new URL('../../src/pglite/migrations/0081_user_extensions.sql', import.meta.url);
+    assert.equal(await readFile(pg, 'utf8'), await readFile(lite, 'utf8'));
+
+    const client = await PGlite.create();
+    try {
+        const db = drizzle({ client });
+        await runPgliteMigrations(db);
+        const repo = new PostgresUserExtensionsRepository(db as unknown as PostgresDBClient);
+        const draft = { name: 'Review', description: '', value: '# Review\n' };
+        const skill = await repo.create('owner', 'skill', draft);
+        assert.ok(skill);
+        assert.deepEqual(skill, { ...draft, id: skill.id, enabled: false });
+        assert.deepEqual(await repo.list('different-owner', 'skill'), []);
+        assert.equal(await repo.get('owner', 'mcp', skill.id), null);
+        assert.equal(await repo.get('different-owner', 'skill', skill.id), null);
+        assert.equal(await repo.setEnabled('different-owner', 'skill', skill.id, true), null);
+        assert.equal(await repo.remove('different-owner', 'skill', skill.id), false);
+        const { value, ...summary } = skill;
+        assert.deepEqual(await repo.setEnabled('owner', 'skill', skill.id, true), { ...summary, enabled: true });
+        assert.equal((await repo.get('owner', 'skill', skill.id))?.value, value);
+
+        const mcp = await repo.create('owner', 'mcp', { ...draft, value: 'https://example.com/mcp' });
+        assert.equal(mcp?.enabled, false);
+        for (const value of ['https://user:pass@example.com/mcp', 'https://example.com/mcp?secret=test', 'https://example.com/mcp#secret', 'http://example.com/mcp']) {
+            await assert.rejects(repo.create('owner', 'mcp', { ...draft, value }));
+        }
+        const attempts = await Promise.all(Array.from({ length: USER_EXTENSION_LIMIT + 4 }, () => repo.create('owner', 'skill', draft)));
+        assert.equal(attempts.filter(Boolean).length, USER_EXTENSION_LIMIT - 1);
+        assert.equal((await repo.list('owner', 'skill')).length, USER_EXTENSION_LIMIT);
+        assert.deepEqual(await repo.list('owner', 'mcp'), [mcp]);
+        assert.ok(await repo.create('different-owner', 'skill', draft));
+        assert.equal(await repo.remove('owner', 'skill', skill.id), true);
+        assert.equal(await repo.remove('owner', 'skill', skill.id), false);
+        assert.ok(await repo.create('owner', 'skill', draft));
+    } finally {
+        await client.close();
+    }
 });
 
 test('the real PGlite startup upgrades an existing workspace without losing reports, drafts or artifacts', async () => {

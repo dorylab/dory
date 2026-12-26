@@ -1,3 +1,4 @@
+import { PostgresUserExtensionsRepository } from './postgres/impl/user-extensions';
 import { userPreferences } from './postgres/impl/user-preferences';
 import { PostgresSqlNamingRepository } from './postgres/impl/sql-naming';
 import { PostgresWorkDocumentsRepository } from './postgres/impl/work-documents';
@@ -34,6 +35,7 @@ import { PostgresAppsRepository } from './postgres/impl/apps';
  * Service bundle for Postgres
  */
 export type PostgresDBService = {
+    userExtensions: PostgresUserExtensionsRepository;
     userPreferences: typeof userPreferences;
     sqlNaming: PostgresSqlNamingRepository;
     tabState: PostgresTabStateRepository;
@@ -148,6 +150,7 @@ export async function getDBService(): Promise<DBService> {
             await knowledgeRepo.init();
 
             instance = {
+                userExtensions: new PostgresUserExtensionsRepository(await getClient()),
                 userPreferences,
                 sqlNaming,
                 tabState: tabStateRepo,
