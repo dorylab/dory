@@ -1,0 +1,152 @@
+name: linux-package
+
+on:
+    workflow_dispatch:
+        inputs:
+            release_tag:
+                description: 'Existing release tag (leave empty for Actions artifacts only)'
+                type: string
+            distribution:
+                description: 'Desktop distribution'
+                type: choice
+                options: [stable, beta]
+                default: stable
+            app_base_url:
+                description: 'Desktop cloud base URL override'
+                type: string
+            auth_base_url:
+                description: 'Desktop auth base URL override'
+                type: string
+
+permissions:
+    contents: read
+
+concurrency:
+    group: linux-package-${{ inputs.release_tag || github.ref }}-${{ inputs.distribution }}
+    cancel-in-progress: false
+
+env:
+    RELEASE_TAG: ${{ inputs.release_tag }}
+    DORY_DISTRIBUTION: ${{ inputs.distribution }}
+    DORY_UPDATE_CHANNEL: ${{ inputs.distribution == 'beta' && 'beta' || 'latest' }}
+
+jobs:
+    package:
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - arch: x64
+                      runner: ubuntu-24.04
+                    - arch: arm64
+                      runner: ubuntu-24.04-arm
+        runs-on: ${{ matrix.runner }}
+        environment: ${{ inputs.distribution }}
+        env:
+            DORY_BUILD_ARCH: ${{ matrix.arch }}
+        steps:
+            - name: Validate release and channel
+              if: inputs.release_tag != ''
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]
+                  prerelease=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease -q .isPrerelease)
+                  if [[ "$DORY_DISTRIBUTION" == beta ]]; then
+                    [[ "$prerelease" == true && "$RELEASE_TAG" == *-beta.* ]]
+                  else
+                    [[ "$prerelease" == false && "$RELEASE_TAG" != *-beta.* ]]
+                  fi
+
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+                  persist-credentials: false
+            - uses: actions/setup-node@v6
+              with:
+                  node-version-file: .nvmrc
+            - uses: oven-sh/setup-bun@v2
+            - name: Install build dependencies
+              run: |
+                  test "$(node -p process.arch)" = "$DORY_BUILD_ARCH"
+                  sudo apt-get update
+                  sudo apt-get install -y --no-install-recommends libarchive-tools libgtk-3-0t64 libasound2t64 libnss3 libgbm1 fakeroot python3-yaml xz-utils
+                  corepack enable
+                  yarn install --immutable
+
+            - name: Apply release version
+              if: inputs.release_tag != ''
+              run: |
+                  node <<'NODE'
+                  const fs = require('node:fs');
+                  for (const file of ['package.json', 'apps/web/package.json', 'apps/electron/package.json']) {
+                      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+                      data.version = process.env.RELEASE_TAG.slice(1);
+                      fs.writeFileSync(file, JSON.stringify(data, null, 4) + '\n');
+                  }
+                  NODE
+
+            - name: Prepare desktop environment
+              env:
+                  APP_URL: ${{ inputs.app_base_url }}
+                  AUTH_URL: ${{ inputs.auth_base_url || secrets.BETTER_AUTH_URL }}
+                  CLOUD_API: ${{ secrets.NEXT_PUBLIC_DORY_CLOUD_API_URL }}
+                  GOOGLE_DRIVE_DESKTOP_CLIENT_ID: ${{ vars.GOOGLE_DRIVE_DESKTOP_CLIENT_ID }}
+                  GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET }}
+              run: |
+                  if [[ "$DORY_DISTRIBUTION" == beta ]]; then
+                    APP_URL="${APP_URL:-https://beta-app.getdory.dev}"
+                    AUTH_URL="${AUTH_URL:-$APP_URL}"
+                    CLOUD_API="${CLOUD_API:-${APP_URL%/}/api}"
+                  fi
+                  echo "DORY_APP_BASE_URL=${APP_URL%/}" >> "$GITHUB_ENV"
+                  cat > apps/web/.env <<EOF
+                  BETTER_AUTH_URL=${AUTH_URL%/}
+                  DORY_RUNTIME=desktop
+                  NEXT_PUBLIC_DORY_RUNTIME=desktop
+                  DB_TYPE=pglite
+                  DORY_CLOUD_API_URL=${CLOUD_API%/}
+                  NEXT_PUBLIC_DORY_CLOUD_API_URL=${CLOUD_API%/}
+                  GOOGLE_DRIVE_DESKTOP_CLIENT_ID=$GOOGLE_DRIVE_DESKTOP_CLIENT_ID
+                  GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET=$GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET
+                  EOF
+
+            - name: Build AppImage and deb
+              env:
+                  DORY_APP_CATALOG_PUBLIC_KEY: ${{ vars.DORY_APP_CATALOG_V4_PUBLIC_KEY || vars.DORY_APP_CATALOG_PUBLIC_KEY }}
+                  DORY_APP_CATALOG_URL: ${{ vars.DORY_APP_CATALOG_V4_PUBLIC_KEY && 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v4.json' || vars.DORY_APP_CATALOG_URL }}
+                  NODE_OPTIONS: --max-old-space-size=8192
+              run: yarn electron:build:linux
+
+            - name: Check packages, native modules and update manifest
+              run: bash scripts/verify-linux-package.sh
+
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: electron-linux-${{ matrix.arch }}
+                  path: |
+                      apps/electron/dist/*.AppImage
+                      apps/electron/dist/*.deb
+                      apps/electron/dist/${{ env.DORY_UPDATE_CHANNEL }}-linux*.yml
+                  compression-level: 0
+                  if-no-files-found: error
+
+    publish:
+        needs: package
+        if: inputs.release_tag != ''
+        runs-on: ubuntu-24.04
+        permissions:
+            contents: write
+        steps:
+            - uses: actions/download-artifact@v5
+              with:
+                  pattern: electron-linux-*
+                  merge-multiple: true
+                  path: dist
+            - name: Publish both architectures before advertising updates
+              working-directory: dist
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber ./*.AppImage ./*.deb
+                  gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber ./*.yml

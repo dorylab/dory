@@ -248,6 +248,7 @@
       document.title = state.title || 'Software Update';
       messageEl.textContent = state.message || '';
       detailEl.textContent = state.detail || '';
+      document.getElementById('autoDownloadWrap').style.display = state.autoDownloadLabel ? '' : 'none';
       autoDownloadLabel.textContent = state.autoDownloadLabel || '';
       autoDownloadCheckbox.checked = Boolean(state.autoDownloadChecked);
       tertiaryBtn.textContent = state.tertiaryLabel || '';

@@ -40,6 +40,7 @@ const config = {
         doryDistribution: distribution,
         doryElectronAppId: appId,
         doryProtocolScheme: protocolScheme,
+        desktopName: `${protocolScheme}.desktop`,
     },
     artifactName: distribution === 'beta' ? betaArtifactName : artifactName,
     publish: [
@@ -113,6 +114,20 @@ const config = {
         entitlementsInherit: './scripts/entitlements.mac.plist',
         target: ['dmg', 'zip'],
         signIgnore: ['.*\\.map$', '.*\\.ttf$', '.*\\.woff2?$'],
+    },
+    // The legacy ARM64 AppImage runtime links against the development-only libz.so.
+    toolsets: { appimage: '1.0.3' },
+    linux: {
+        target: ['AppImage', 'deb'],
+        icon: '../web/public/android-chrome-512x512.png',
+        category: 'Development',
+        executableName: protocolScheme,
+        syncDesktopName: true,
+        artifactName: 'Dory-${version}-linux-' + (buildArch ?? process.arch) + '.${ext}',
+    },
+    deb: {
+        packageName: protocolScheme,
+        maintainer: 'Dory <contact@getdory.dev>',
     },
     win: {
         icon: '../../public/app.ico',

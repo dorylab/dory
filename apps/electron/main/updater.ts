@@ -1,9 +1,9 @@
-import { app, BrowserWindow, dialog, ipcMain, type MessageBoxOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell, type MessageBoxOptions } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import electronUpdater from 'electron-updater';
-import { isDev } from './constants.js';
+import { isBetaDistribution, isDev } from './constants.js';
 import type { MainTranslator } from './i18n.js';
 import type { MainLocale } from './locale.js';
 import type { LogFn } from './logger.js';
@@ -54,6 +54,7 @@ let downloadCanceledByUser = false;
 let shouldAutoInstallAfterDownload = false;
 let showDownloadProgressDialog = false;
 let availableVersion: string | null = null;
+let manualDownloadUrl: string | null = null;
 let currentLocale = 'en-US';
 let debugPreviewMode = false;
 let debugProgressTimer: NodeJS.Timeout | null = null;
@@ -79,6 +80,30 @@ const STABLE_UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const BETA_UPDATE_INTERVAL_MS = STABLE_UPDATE_INTERVAL_MS;
 const FOCUS_CHECK_THRESHOLD_MS = 60 * 60 * 1000;
 
+function manualLinuxPackage(): 'deb' | 'AppImage' | null {
+    if (process.platform !== 'linux' || !app.isPackaged) return null;
+    if (autoUpdater instanceof electronUpdater.DebUpdater) return 'deb';
+    const image = process.env.APPIMAGE;
+    if (!image) return null;
+    try {
+        // AppImageUpdater replaces the file in its parent directory.
+        fs.accessSync(image, fs.constants.W_OK);
+        fs.accessSync(path.dirname(image), fs.constants.W_OK | fs.constants.X_OK);
+        return null;
+    } catch {
+        return 'AppImage';
+    }
+}
+
+function getManualDownloadUrl(info: UpdateInfo, format: 'deb' | 'AppImage') {
+    const tag = encodeURIComponent(`v${info.version}`);
+    const file = `Dory-${info.version}-linux-${process.arch}.${format}`;
+    const releases = 'https://github.com/dorylab/dory/releases';
+    return info.files.some(entry => entry.url === file)
+        ? `${releases}/download/${tag}/${encodeURIComponent(file)}`
+        : `${releases}/tag/${tag}`;
+}
+
 function getChannelLabel(channel: UpdateChannel, t: MainTranslator) {
     return channel === 'beta' ? t('menu.updateChannelBeta') : t('menu.updateChannelStable');
 }
@@ -89,7 +114,7 @@ function getStoredOrDefaultUpdateChannel() {
         return storedChannel;
     }
 
-    const derivedChannel = getDefaultUpdateChannelForVersion(app.getVersion());
+    const derivedChannel = process.platform === 'linux' && isBetaDistribution ? 'beta' : getDefaultUpdateChannelForVersion(app.getVersion());
     updaterPreferenceStore.set('updateChannel', derivedChannel);
     return derivedChannel;
 }
@@ -311,9 +336,21 @@ function showCheckInProgress(locale: string, t: MainTranslator) {
 }
 
 function showUpdateAvailable(locale: string, t: MainTranslator, info: UpdateInfo) {
-    showAvailableDialog(
-        createUpdateAvailableState(locale, t, info, app.getVersion(), updaterPreferenceStore.get('autoDownloadInstall')),
+    const state = createUpdateAvailableState(
+        locale,
+        t,
+        info,
+        app.getVersion(),
+        updaterPreferenceStore.get('autoDownloadInstall'),
     );
+    const format = manualLinuxPackage();
+    manualDownloadUrl = format ? getManualDownloadUrl(info, format) : null;
+    if (format) {
+        state.detail = t('updater.manualPrompt', { format, arch: process.arch });
+        state.primaryLabel = t('updater.downloadPackage');
+        state.autoDownloadLabel = '';
+    }
+    showAvailableDialog(state);
 }
 
 function showDownloading(locale: string, t: MainTranslator, progress: ProgressInfo) {
@@ -475,6 +512,13 @@ function handleUpdateAction(log: LogFn, t: MainTranslator, action: UpdateAction)
             break;
         }
         case 'install-update': {
+            if (!debugPreviewMode && (manualDownloadUrl || manualLinuxPackage())) {
+                closeAllDialogs();
+                if (manualDownloadUrl) {
+                    void shell.openExternal(manualDownloadUrl).catch(error => showUpdateError(log, t, error, true));
+                }
+                break;
+            }
             if (rendererUpdaterState.readyToInstall) {
                 log('[updater] install requested and update already downloaded, restarting to install');
                 handleUpdateAction(log, t, 'restart-now');
@@ -521,6 +565,7 @@ function handleUpdateAction(log: LogFn, t: MainTranslator, action: UpdateAction)
             break;
         }
         case 'restart-now': {
+            if (manualLinuxPackage()) return;
             if (debugPreviewMode) {
                 closeAllDialogs();
                 break;
@@ -708,7 +753,7 @@ export function setupUpdater({ log, logWarn, logError, locale, t }: SetupUpdater
     }
 
     autoUpdater.autoDownload = false;
-    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.autoInstallOnAppQuit = !manualLinuxPackage();
     applyUpdateChannel(log, getStoredOrDefaultUpdateChannel());
 
     autoUpdater.on('checking-for-update', () => {
@@ -775,6 +820,11 @@ export function setupUpdater({ log, logWarn, logError, locale, t }: SetupUpdater
         const remindUntil = updaterPreferenceStore.get('remindLaterUntil');
         if (remindUntil && Date.now() < remindUntil) {
             log('[updater] remind-later still active, suppress auto download until:', new Date(remindUntil).toISOString());
+            return;
+        }
+
+        if (manualLinuxPackage()) {
+            showUpdateAvailable(locale, t, info);
             return;
         }
 

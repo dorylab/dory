@@ -24,6 +24,8 @@ type MessageKey =
     | 'updater.cancel'
     | 'updater.updateAvailable'
     | 'updater.updatePrompt'
+    | 'updater.manualPrompt'
+    | 'updater.downloadPackage'
     | 'updater.installUpdate'
     | 'updater.remindLater'
     | 'updater.skipVersion'
@@ -76,6 +78,8 @@ const MESSAGES: Record<MainLocale, Record<MessageKey, string>> = {
         'updater.cancel': '取消',
         'updater.updateAvailable': '发现新版本 {version}',
         'updater.updatePrompt': '当前版本 {currentVersion}，是否开始下载并安装更新？',
+        'updater.manualPrompt': '请下载新版 {format}（{arch}）并手动安装。',
+        'updater.downloadPackage': '下载安装包',
         'updater.installUpdate': '安装更新',
         'updater.remindLater': '稍后提醒我',
         'updater.skipVersion': '跳过这个版本',
@@ -127,6 +131,8 @@ const MESSAGES: Record<MainLocale, Record<MessageKey, string>> = {
         'updater.cancel': 'キャンセル',
         'updater.updateAvailable': '新しいバージョンがあります: {version}',
         'updater.updatePrompt': '現在のバージョンは {currentVersion} です。今すぐダウンロードしてインストールしますか？',
+        'updater.manualPrompt': '新版の {format}（{arch}）をダウンロードして手動でインストールしてください。',
+        'updater.downloadPackage': 'ダウンロード',
         'updater.installUpdate': '更新をインストール',
         'updater.remindLater': '後で通知',
         'updater.skipVersion': 'このバージョンをスキップ',
@@ -178,6 +184,8 @@ const MESSAGES: Record<MainLocale, Record<MessageKey, string>> = {
         'updater.cancel': 'Cancelar',
         'updater.updateAvailable': 'Hay una nueva versión disponible: {version}',
         'updater.updatePrompt': 'La versión actual es {currentVersion}. ¿Quieres descargarla e instalarla ahora?',
+        'updater.manualPrompt': 'Descarga el nuevo paquete {format} ({arch}) e instálalo manualmente.',
+        'updater.downloadPackage': 'Descargar paquete',
         'updater.installUpdate': 'Instalar actualización',
         'updater.remindLater': 'Recordármelo después',
         'updater.skipVersion': 'Omitir esta versión',
@@ -229,6 +237,8 @@ const MESSAGES: Record<MainLocale, Record<MessageKey, string>> = {
         'updater.cancel': 'Cancel',
         'updater.updateAvailable': 'A new version is available: {version}',
         'updater.updatePrompt': 'Current version is {currentVersion}. Download and install now?',
+        'updater.manualPrompt': 'Download the new {format} file ({arch}) and install it manually.',
+        'updater.downloadPackage': 'Download package',
         'updater.installUpdate': 'Install Update',
         'updater.remindLater': 'Remind Me Later',
         'updater.skipVersion': 'Skip This Version',

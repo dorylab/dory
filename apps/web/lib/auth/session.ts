@@ -8,6 +8,9 @@ import { getAuth } from '../auth';
 import { createAuthProxyHeaders, shouldProxyAuthRequest } from './auth-proxy';
 import { getCloudApiBaseUrl } from '@/lib/cloud/url';
 import { getRuntimeForServer } from '@dory/shared/runtime';
+import { recordRequestIdentity } from './request-identity';
+
+export { resolvedRequestIdentity } from './request-identity';
 
 const resolveSession = createSessionResolver({
     getAuth,
@@ -55,19 +58,10 @@ const getSessionFromCurrentRequest = cache(async () => {
     return resolveSessionFromHeaders(reqHeaders, null);
 });
 
-// Observability may reuse verified IDs without another auth lookup. Never retain
-// session tokens, or use this best-effort metadata to authorize a request.
-const requestIdentities = new WeakMap<NextRequest, { userId: string; sessionId?: string }>();
-
-export function resolvedRequestIdentity(req?: NextRequest | null) {
-    return req ? requestIdentities.get(req) : undefined;
-}
-
 export async function getSessionFromRequest(req?: NextRequest) {
     if (req) {
         const session = await resolveSessionFromHeaders(req.headers, req.url);
-        if (session?.user?.id) requestIdentities.set(req, { userId: session.user.id, sessionId: session.session?.id });
-        else requestIdentities.delete(req);
+        recordRequestIdentity(req, session?.user?.id, session?.session?.id);
         return session;
     }
 

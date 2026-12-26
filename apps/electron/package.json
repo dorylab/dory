@@ -4,6 +4,7 @@
     "private": true,
     "description": "Dory desktop application",
     "author": "Dory",
+    "homepage": "https://getdory.dev",
     "repository": {
         "type": "git",
         "url": "https://github.com/dorylab/dory.git"
@@ -16,6 +17,7 @@
         "electron:standalone": "bash ../../scripts/build-app-standalone.sh",
         "build": "yarn run electron:standalone && yarn run compile && electron-builder --config electron-builder.mjs",
         "electron:build:apple": "yarn run electron:standalone && yarn run compile && electron-builder --config electron-builder.mjs --mac --publish never",
+        "electron:build:linux": "yarn run electron:standalone && yarn run compile && electron-builder --config electron-builder.mjs --linux --publish never",
         "electron:build:windows": "yarn run electron:standalone && yarn run compile && electron-builder --config electron-builder.mjs --win --publish never",
         "electron:build:apple:quick": "yarn run electron:standalone && yarn run compile && SKIP_NOTARIZE=1 electron-builder --config electron-builder.mjs --mac zip",
         "electron:build:apple:unsigned": "yarn run electron:standalone && yarn run compile && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --config electron-builder.mjs --mac --dir",
