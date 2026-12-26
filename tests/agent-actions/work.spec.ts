@@ -4,12 +4,15 @@ import { createServer } from 'node:http';
 import { test, expect } from '@playwright/test';
 import { dismissFirstVisitAlbum } from '../e2e/helpers/navigation';
 
-test('Work blocks changes in Read only, reviews them in Ask and runs permitted database and project actions under Full access', async ({ page, baseURL }) => {
+test('Work saves reports in Read only and gates database and project changes by mode', async ({ page, baseURL }) => {
     const name = 'Work ' + randomUUID().slice(0, 8);
     const calls: string[] = [];
     const observed: string[] = [];
     const efforts: unknown[] = [];
     let readOnlyTools: string[] = [];
+    const report = { title: name + ' report', markdown: 'The project was not created.', visuals: [], status: 'ready' };
+    let savedReport: { id: string; revision: number } | undefined;
+    let reportTools: string[] = [];
     let nextName = name;
     let projectInput: { name: string; connectionIds: string[] } | undefined;
     const model = createServer(async (req, res) => {
@@ -29,11 +32,28 @@ test('Work blocks changes in Read only, reviews them in Ask and runs permitted d
             operation === 'catalog'
                 ? { operation, search: actionId }
                 : { operation, actionId, ...(operation === 'run' ? { input: projectInput ?? { name: nextName, count: calls.length === 2 ? '10' : 10 } } : {}) };
-        const tool = names.includes('dory_write') && (names.includes('dory_read') || correcting) && operation;
+        const reportTool = savedReport ? 'updateWorkReport' : 'createWorkReport';
+        const saveReport = names.includes(reportTool) && history.length === 0 && JSON.stringify(body.messages[last]).includes('保存这个报告');
+        const write = names.includes('dory_write') && (names.includes('dory_read') || correcting) && operation;
         if (names.includes('dory_write')) efforts.push(body.reasoning_effort);
-        if (tool) calls.push(operation);
+        if (write) calls.push(operation);
+        if (saveReport) reportTools = names;
+        const reportArgs = savedReport
+            ? { documentId: savedReport.id, expectedRevision: savedReport.revision, patch: { edits: [], appendText: 'Reviewed.', status: 'ready' } }
+            : report;
+        const tool = saveReport || write;
         const message = tool
-            ? { role: 'assistant', tool_calls: [{ index: 0, id: 'call_' + calls.length, type: 'function', function: { name: 'dory_write', arguments: JSON.stringify(args) } }] }
+            ? {
+                  role: 'assistant',
+                  tool_calls: [
+                      {
+                          index: 0,
+                          id: saveReport ? 'call_' + reportTool : 'call_' + calls.length,
+                          type: 'function',
+                          function: { name: saveReport ? reportTool : 'dory_write', arguments: JSON.stringify(saveReport ? reportArgs : args) },
+                      },
+                  ],
+              }
             : { role: 'assistant', content: 'SQLite request' };
         const envelope = { id: 'fixture', created: 1, model: 'fixture' };
         const finish_reason = tool ? 'tool_calls' : 'stop';
@@ -83,6 +103,7 @@ test('Work blocks changes in Read only, reviews them in Ask and runs permitted d
         await page.getByRole('option', { name: /Read only/ }).click();
         await expect(permissions).toContainText('Read only');
         await composer.getByRole('button', { name: /Why\?.*No supported writable/ }).click();
+        await expect(page.getByRole('dialog')).toContainText('You can still save reports');
         await expect(page.getByText('Full access skips approval for permitted workspace actions.', { exact: false })).toBeVisible();
         await page.keyboard.press('Escape');
         await composer.getByRole('textbox').fill('帮我创建一个新的sqlite连接，然后往里面写10条样例数据');
@@ -198,6 +219,24 @@ test('Work blocks changes in Read only, reviews them in Ask and runs permitted d
         expect(observed).toEqual([]);
         await expect(page.getByTestId('approve-work-action')).toHaveCount(0);
         expect((await (await page.request.get('/api/data-agent')).json()).projects).not.toContainEqual(expect.objectContaining(projectInput));
+
+        await composer.getByRole('textbox').fill('保存这个报告');
+        await composer.getByRole('button', { name: 'Send', exact: true }).click();
+        await expect.poll(() => reportTools).toContain('createWorkReport');
+        expect(reportTools.filter(name => ['dory_write', 'workWrite', 'workImport', 'pluginWrite', 'finishAnalysis'].includes(name))).toEqual([]);
+        const reports = async () => (await (await page.request.get('/api/work-documents')).json()).documents;
+        await expect.poll(reports).toEqual([expect.objectContaining({ title: report.title, status: 'ready' })]);
+        const [created] = await reports();
+        savedReport = created;
+        await expect(permissions).toBeEnabled();
+        reportTools = [];
+        await composer.getByRole('textbox').fill('补充审核说明并保存这个报告');
+        await composer.getByRole('button', { name: 'Send', exact: true }).click();
+        await expect.poll(() => reportTools).toContain('updateWorkReport');
+        expect(reportTools).not.toContain('createWorkReport');
+        await expect.poll(reports).toEqual([expect.objectContaining({ id: created.id, status: 'ready', revision: created.revision + 1 })]);
+        await expect(permissions).toContainText('Read only');
+        await expect(page.getByTestId('approve-work-action')).toHaveCount(0);
 
         // Use independent HTTP clients without browser cookies. Work and MCP must see the same data.
         const token = async (scopes: string[]) => {

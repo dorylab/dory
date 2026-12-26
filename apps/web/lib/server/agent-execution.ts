@@ -12,7 +12,7 @@ import {
     toActionError,
 } from '@dory/actions';
 import { getAgentActionPolicy } from '@/lib/actions/server/agent-policy';
-import { assertWorkOutputWrite } from './work-write-turn';
+import { assertWorkFindingsWrite } from './work-write-turn';
 import { agentActionAvailability, proposeWorkAction, scopeAgentAction, workActionScope } from './agent-actions';
 import { checkKnowledgeClaims, bindKnowledgeToResults, knowledgeDecisionPrompt } from './applied-knowledge';
 import { usedKnowledgeRefs } from '@/lib/agent-runs/applied-knowledge';
@@ -2539,6 +2539,8 @@ export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowle
                 throw new McpFacadeError('FORBIDDEN', 'Analysis and workspace write access required.', { status: 403 });
             }
             const input = toRecord(rawInput);
+            // dory_finish_work also transports report-only calls, which have their own permission and target checks.
+            const reportOnly = Boolean(input.report) && (toRecord(input.report).read === true || (Array.isArray(input.findings) && input.findings.length === 0));
             // Preserve legacy offset/limit text reads before schema defaults are applied.
             if (definition.name === 'dory_read_attachment' && input.mode === undefined) input.mode = 'offset' in input || 'limit' in input ? 'text' : 'auto';
             const workId = ctx.services.agentTurn?.workId ?? getString(input.workId);
@@ -2553,7 +2555,7 @@ export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowle
                     if (
                         !owned.archivedAt &&
                         definition.name === 'dory_finish_work' &&
-                        !(input.report && (toRecord(input.report).read === true || (Array.isArray(input.findings) && input.findings.length === 0))) &&
+                        !reportOnly &&
                         completedTurn?.requestId === requestId &&
                         completedTurn.summarySave?.status === 'saved'
                     )
@@ -2562,13 +2564,13 @@ export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowle
                     const reviewStatus = toRecord(current.metadata?.chatTurn).definitionReviewStatus;
                     if (reviewStatus === 'checking' || reviewStatus === 'awaiting_choice')
                         throw new McpFacadeError('DEFINITION_REVIEW_REQUIRED', 'Resolve the business definition in the current chat before running tools.', { status: 409 });
-                    if (definition.name === 'dory_finish_work' && toRecord(input.report).read !== true) {
+                    if (definition.name === 'dory_finish_work' && !reportOnly) {
                         const readOnly = toRecord(current.metadata?.chatTurn).workReadOnly;
-                        if (readOnly) throw new McpFacadeError('FORBIDDEN', 'Cannot save findings or reports in read-only Work.', { status: 403 });
+                        if (readOnly) throw new McpFacadeError('FORBIDDEN', 'Cannot save findings in read-only Work.', { status: 403 });
                         if (readOnly === false) {
                             const sessionId = getString(current.metadata?.chatId);
                             if (!sessionId) throw new McpFacadeError('FORBIDDEN', 'Work unavailable.', { status: 403 });
-                            await assertWorkOutputWrite(ctx.services.db, { organizationId: ctx.organizationId, userId: ctx.userId, sessionId }, requestId);
+                            await assertWorkFindingsWrite(ctx.services.db, { organizationId: ctx.organizationId, userId: ctx.userId, sessionId }, requestId);
                         }
                     }
                     if ((definition.name === 'dory_workspace_tabs' || definition.name === 'dory_saved_queries') && input.operation !== 'list' && input.operation !== 'get')
@@ -2668,14 +2670,9 @@ export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowle
                     ctx.services.agentActivitySource === 'automatic' ? null : await checkpoint.reserve(eventId, definition.name, getString(input.actionId) ?? undefined, input);
                 if (isCheckpointControl(admission)) return admission;
                 if (admission?.duplicate) return admission.output;
-                const report = toRecord(input.report);
                 const summaryAttempt =
                     definition.name === 'dory_finish_work' &&
-                    !(
-                        input.report &&
-                        (report.read === true || (Array.isArray(input.findings) && input.findings.length === 0)) &&
-                        finishWorkInputSchema.safeParse({ ...input, workId: bound.workId, requestId: bound.requestId }).success
-                    );
+                    !(reportOnly && finishWorkInputSchema.safeParse({ ...input, workId: bound.workId, requestId: bound.requestId }).success);
                 const summaryOwner = { organizationId: ctx.organizationId, userId: ctx.userId, workId: bound.workId, requestId: bound.requestId };
                 if (summaryAttempt) {
                     try {

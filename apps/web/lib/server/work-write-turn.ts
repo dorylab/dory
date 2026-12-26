@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import type { WorkWriteTurn } from '@/lib/actions/server/types';
 
 type Turn = { organizationId: string; userId: string; workId: string; requestId: string };
-// Dedicated report and finding tools can outlive the mode selected at the start of a turn.
-export async function assertWorkOutputWrite(db: DBService, owner: { organizationId: string; userId: string; sessionId: string }, requestId: string) {
+// A Findings save can outlive the mode selected at the start of a turn.
+export async function assertWorkFindingsWrite(db: DBService, owner: { organizationId: string; userId: string; sessionId: string }, requestId: string) {
     const session = await db.chat.writes.session(owner);
     if (!session || session.mode === 'read' || session.requestId !== requestId) throw new Error('Work write access changed.');
 }

@@ -19,7 +19,7 @@
         "read": "Read only",
         "ask": "Ask before writing",
         "full": "Full access",
-        "readHint": "Allow reads only. Block all changes without asking.",
+        "readHint": "Data sources are read-only. You can still save reports with report edit permission.",
         "askHint": "Ask before changing workspace resources or data.",
         "fullHint": "Run all permitted actions in this chat without asking.",
         "blocked": "Full access is unavailable for this chat.",

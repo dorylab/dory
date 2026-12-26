@@ -19,7 +19,7 @@
         "read": "Solo lectura",
         "ask": "Confirmar antes de escribir",
         "full": "Acceso completo",
-        "readHint": "Solo permite leer. Bloquea todos los cambios sin pedir aprobación.",
+        "readHint": "Las fuentes de datos son de solo lectura. Puedes crear y actualizar informes si tienes permiso para editarlos.",
         "askHint": "Pide aprobación antes de modificar los recursos del espacio de trabajo o los datos.",
         "fullHint": "Ejecuta todas las acciones permitidas en este chat sin preguntar.",
         "blocked": "El acceso completo no está disponible en este chat.",

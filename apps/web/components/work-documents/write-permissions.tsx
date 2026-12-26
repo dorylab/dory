@@ -141,6 +141,7 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
                     </PopoverTrigger>
                     <PopoverContent align="start" side="top" className="max-w-[85vw] space-y-2 text-sm">
                         <p>{hint}</p>
+                        {mode === 'read' && restriction === 'scope' && <p>{t('readHint')}</p>}
                         <p className="text-muted-foreground">{t('workspaceActions')}</p>
                     </PopoverContent>
                 </Popover>
