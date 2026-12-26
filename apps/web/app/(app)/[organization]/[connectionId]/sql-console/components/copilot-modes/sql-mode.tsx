@@ -108,6 +108,9 @@ export function SqlMode({
         permissions.connection.read &&
         permissions.workspace.read,
     );
+    const productionGuard =
+        !plugin &&
+        (currentRouteConnection?.environment === 'prod' || (currentConnection?.connection?.id === connectionId && currentConnection?.connection?.environment === 'prod'));
     const planState = canExplain && workspaceActive ? plan.state : null;
     const handleExplain = () => {
         if (!canExplain || !workspaceActive || !connectionId || !activeTab) return;
@@ -256,6 +259,7 @@ export function SqlMode({
                         toolbar={
                             <SqlQueryToolbar
                                 runLabel={runLabelWithLimit}
+                                productionGuard={productionGuard}
                                 disabled={!canRunSql}
                                 running={isRunning}
                                 onRun={handleRunQuery}

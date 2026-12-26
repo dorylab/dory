@@ -55,6 +55,7 @@ type ResultSetSummaryMeta = {
     rowCount?: number | null;
     affectedRows?: number | null;
     errorMessage?: string | null;
+    errorCode?: string | null;
     limited?: boolean;
     limit?: number | null;
     byteSize?: number | null;
@@ -785,6 +786,7 @@ export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, on
                         rowCount: m.rowCount ?? null,
                         affectedRows: m.affectedRows ?? null,
                         errorMessage: m.errorMessage ?? null,
+                        errorCode: m.errorCode ?? null,
                         limited: m.limited ?? false,
                         limit: m.limit ?? null,
                         byteSize: m.byteSize ?? null,
@@ -887,6 +889,7 @@ export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, on
                 startedAt: m?.startedAt ?? undefined,
                 finishedAt: m?.finishedAt ?? undefined,
                 errorMessage: m?.errorMessage ?? undefined,
+                errorCode: m?.errorCode ?? undefined,
                 source: typeof meta.source === 'string' ? meta.source : undefined,
             };
         }
@@ -1011,7 +1014,9 @@ export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, on
             );
         }
         if (execMetaBySet?.[activeSet]?.errorMessage) {
-            return <SQLErrorAlert message={execMetaBySet?.[activeSet]?.errorMessage} tabId={tabId} onOpenCopilot={onOpenCopilot} />;
+            return (
+                <SQLErrorAlert message={execMetaBySet?.[activeSet]?.errorMessage} errorCode={execMetaBySet?.[activeSet]?.errorCode} tabId={tabId} onOpenCopilot={onOpenCopilot} />
+            );
         }
         if (shouldShowWholeResultEmpty) {
             return <div className="h-full bg-card flex items-center justify-center text-sm text-muted-foreground">{t('Results.NoResults')}</div>;

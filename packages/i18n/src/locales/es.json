@@ -2960,7 +2960,10 @@
             "Limit": "Límite",
             "Saved": "Guardado",
             "SaveQuery": "Guardar consulta",
-            "Stop": "Detener"
+            "Stop": "Detener",
+            "ProductionGuard": "Producción · solo lectura",
+            "ProductionGuardTooltip": "Esta conexión está marcada como producción. Solo se permiten consultas de lectura; las sentencias de escritura y DDL se bloquean en el servidor y se registran en la auditoría.",
+            "ProductionGuardBlocked": "Esta conexión es una base de datos de producción. Se bloqueó la sentencia de escritura o DDL y no se realizó ningún cambio. El intento quedó registrado en la auditoría de consultas. Cambia a una conexión que no sea de producción o contacta a un administrador."
         },
         "AnonymousWorkspaceAlert": {
             "Title": "No has iniciado sesión, así que el contenido del espacio de trabajo no se puede guardar",

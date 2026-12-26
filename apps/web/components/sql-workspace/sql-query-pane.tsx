@@ -14,8 +14,10 @@ import {
 } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { useTranslations } from 'next-intl';
 import { SQL_EDITOR_QUERY_LIMIT_OPTIONS, SQL_EDITOR_QUERY_LIMIT_NO_LIMIT_VALUE } from '@/shared/stores/sql-editor-settings.store';
-import { Check, ChevronDown, Save, Play, Square } from 'lucide-react';
+import { Check, ChevronDown, Save, Play, ShieldAlert, Square } from 'lucide-react';
 import { Button } from '@/registry/new-york-v4/ui/button';
+import { Badge } from '@/registry/new-york-v4/ui/badge';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 const SQLEditor = dynamic(() => import('@/app/(app)/[organization]/[connectionId]/sql-console/components/sql-editor'), { ssr: false });
@@ -87,6 +89,7 @@ export function SqlQueryToolbar({
     primaryActions,
     actions,
     replacement,
+    productionGuard,
 }: {
     runLabel: string;
     running: boolean;
@@ -98,9 +101,28 @@ export function SqlQueryToolbar({
     primaryActions?: ReactNode;
     actions?: ReactNode;
     replacement?: ReactNode;
+    productionGuard?: boolean;
 }) {
+    const t = useTranslations('SqlConsole');
     return (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b p-2" data-testid="sql-query-toolbar">
+            {productionGuard && (
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <Badge
+                            variant="outline"
+                            className="shrink-0 cursor-help gap-1 border-red-500/30 bg-red-500/10 px-1.5 text-[10px] font-medium text-red-700 dark:text-red-300"
+                            data-testid="production-guard-badge"
+                        >
+                            <ShieldAlert className="size-3" aria-hidden="true" />
+                            {t('Toolbar.ProductionGuard')}
+                        </Badge>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        <p>{t('Toolbar.ProductionGuardTooltip')}</p>
+                    </TooltipContent>
+                </Tooltip>
+            )}
             {replacement ?? (
                 <>
                     <div className="flex items-center">

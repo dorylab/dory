@@ -2960,7 +2960,10 @@
             "Limit": "Limit",
             "Saved": "Saved",
             "SaveQuery": "Save Query",
-            "Stop": "Stop"
+            "Stop": "Stop",
+            "ProductionGuard": "Production · read-only",
+            "ProductionGuardTooltip": "This connection is marked as production. Only read-only queries are allowed; write and DDL statements are blocked on the server and recorded in the audit log.",
+            "ProductionGuardBlocked": "This connection is a production database. The write or DDL statement was blocked and no changes were made to the database. The attempt was recorded in the query audit. Switch to a non-production connection or contact an administrator to modify data."
         },
         "AnonymousWorkspaceAlert": {
             "Title": "You're not signed in, so workspace content can't be saved",

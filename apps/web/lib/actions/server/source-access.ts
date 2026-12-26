@@ -1,5 +1,7 @@
 import { ActionError, isAgentActor, type ActionContext } from '@dory/actions';
 import { isPluginConnection } from '@getdory/app-protocol';
+
+import { isProductionEnvironment, productionWriteError } from '@/lib/server/production-guard';
 import type { WebActionServices } from './types';
 
 function forbidden(): never {
@@ -26,7 +28,26 @@ const snapshotRegistration = new Set([
 ]);
 const snapshotLibrary = new Set(['knowledge.listConnectionQueries', 'knowledge.collectQuery', 'knowledge.listQueryMembershipOptions', 'knowledge.queryOptions']);
 
+// Write actions that target a single connection and must never mutate a production source.
+// query.execute is guarded at statement level in execute-operation so read-only SQL still works.
+const productionGuardedWriteActions = new Set(['table.commitUpdates', 'schema.renameTable', 'schema.tableDesign.apply', 'migration.execute']);
+
+async function assertProductionWriteGuard(ctx: ActionContext<WebActionServices>, action: string, raw: unknown) {
+    if (!productionGuardedWriteActions.has(action)) return;
+    const input = (raw ?? {}) as { connectionId?: string; target?: { connectionId?: string } };
+    const connectionId =
+        action === 'migration.execute'
+            ? input.target?.connectionId
+            : typeof input.connectionId === 'string' && input.connectionId.trim()
+              ? input.connectionId.trim()
+              : ctx.currentConnectionId?.trim();
+    if (!connectionId) return;
+    const record = await ctx.services.db.connections.getById(ctx.organizationId, connectionId);
+    if (isProductionEnvironment(record?.connection.environment)) throw productionWriteError();
+}
+
 export async function authorizeSourceAction(ctx: ActionContext<WebActionServices>, action: string, raw: unknown) {
+    await assertProductionWriteGuard(ctx, action, raw);
     await authorizeScopedAction(ctx, action, raw);
     const personal = action.startsWith('savedQuery.');
     const register = snapshotRegistration.has(action);
