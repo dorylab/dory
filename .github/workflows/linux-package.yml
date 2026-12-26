@@ -114,7 +114,7 @@ jobs:
             - name: Build AppImage and deb
               env:
                   DORY_APP_CATALOG_PUBLIC_KEY: ${{ vars.DORY_APP_CATALOG_V4_PUBLIC_KEY || vars.DORY_APP_CATALOG_PUBLIC_KEY }}
-                  DORY_APP_CATALOG_URL: ${{ vars.DORY_APP_CATALOG_V4_PUBLIC_KEY && 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v4.json' || vars.DORY_APP_CATALOG_URL }}
+                  DORY_APP_CATALOG_URL: ${{ vars.DORY_APP_CATALOG_V4_PUBLIC_KEY && 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v5.json' || vars.DORY_APP_CATALOG_URL }}
                   NODE_OPTIONS: --max-old-space-size=8192
               run: yarn electron:build:linux
 

@@ -35,7 +35,8 @@ MCowBQYDK2VwAyEA35nAzb/nb5xpq/P/IUTkFRpZfZY3P7kQKooEOlhZGcE=
 const legacyKey = `-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAI7bE40woXis7K7mjeRUhm0btv5pSuR9x2rR/NcIFmKs=
 -----END PUBLIC KEY-----`;
-const officialUrl = 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v4.json';
+const officialUrl = 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v5.json';
+const previousOfficialUrl = 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v4.json';
 const defaultUrl = 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v3.json';
 
 export function serverCatalogTrust({ url, publicKey }: Trust, macDev: boolean): Trust {
@@ -48,7 +49,7 @@ export function decodeInstalledCatalog(proof: CatalogProof, trust: Trust) {
     try {
         return decodeCatalog(proof, trust);
     } catch (error) {
-        if (trust.publicKey.trim() !== officialKey || trust.url !== officialUrl) throw error;
+        if (trust.publicKey.trim() !== officialKey || (trust.url !== officialUrl && trust.url !== previousOfficialUrl)) throw error;
         const previous = decodeCatalog(proof, { ...trust, publicKey: legacyKey });
         if (previous.revision > 5) throw error;
         return previous;
@@ -146,7 +147,7 @@ export async function readCatalogMedia(fetchAsset: FetchAsset, trust: Trust, cat
 
 export async function readMediaProof(fetchAsset: FetchAsset, source: string) {
     const catalogUrl = new URL(source);
-    const channel = /\/catalog-(v[234])\.json$/.exec(catalogUrl.pathname)?.[1];
+    const channel = /\/catalog-(v[2345])\.json$/.exec(catalogUrl.pathname)?.[1];
     const mediaFile = channel ? 'catalog-media-' + channel + '.json' : 'catalog-media.json';
     const url = new URL(mediaFile, catalogUrl).href;
     return readProof(fetchAsset, url, MAX_MESSAGE);
