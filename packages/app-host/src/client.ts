@@ -45,7 +45,7 @@ export interface AppHost {
     test(input: DriverTarget & { organizationId: string; appId: string }): Promise<void>;
     open(input: OpenRequest): Promise<AppSession>;
     session(scope: Scope, sessionId: string): Promise<ServerSession>;
-    call(scope: Scope, sessionId: string, requestId: string, call: DriverCall): Promise<unknown>;
+    call(scope: Scope, sessionId: string, requestId: string, call: DriverCall, workWrite?: boolean): Promise<unknown>;
     cancel(scope: Scope, sessionId: string, requestId: string): Promise<void>;
     close(scope: Scope, sessionId: string): Promise<void>;
     revoke(filter: SessionFilter): Promise<void>;

@@ -1,7 +1,8 @@
 'use client';
 
 import { getAnalysisDatabases } from '@dory/shared/utils/analysis-scope';
-import type { ConnectionType } from '@dory/shared/types/connections';
+import { isPluginConnection } from '@getdory/app-protocol';
+import type { AgentConnection } from '@/lib/work-documents/analysis-scope';
 import { getSidebarConfig } from '@/app/(app)/[organization]/components/sql-console-sidebar/sidebar-config';
 import { isHiddenDatabase } from '@/app/(app)/[organization]/components/sql-console-sidebar/utils';
 import type { DatabaseObjectRow } from '@dory/drivers/types';
@@ -32,15 +33,16 @@ export function useChatReferences(
     const query = (search ?? '').trim();
     const needTables = Boolean(query || category === 'table' || recent.some(item => item.reference.kind === 'table'));
     const automatic = !scope.projectId && (scope.connectionMode === 'auto' || (!scope.connectionMode && !scope.connectionIds.length));
-    const discoverDatabases = automatic || scope.connectionIds.some(id => getAnalysisDatabases(scope, id) === undefined);
+    const discoverDatabases = automatic || scope.connectionIds.some(id => !isPluginConnection(id) && getAnalysisDatabases(scope, id) === undefined);
     const discovery = useQuery({
         queryKey: ['chat-auto-sources', organization],
         enabled: enabled && needTables && discoverDatabases && (!category || category === 'table'),
-        queryFn: () => workRequest<{ connections: Array<{ id: string; name: string; type: ConnectionType }> }>('/api/data-agent'),
+        queryFn: () => workRequest<{ connections: AgentConnection[] }>('/api/data-agent'),
         staleTime: 60_000,
     });
     const autoTables = useQueries({
         queries: (discovery.data?.connections ?? [])
+            .filter(connection => !connection.plugin)
             .filter(connection => automatic || (scope.connectionIds.includes(connection.id) && getAnalysisDatabases(scope, connection.id) === undefined))
             .map(connection => ({
                 queryKey: ['chat-auto-tables', organization, connection.id],
@@ -83,7 +85,9 @@ export function useChatReferences(
     const tables = useQueries({
         queries: (automatic
             ? []
-            : scope.connectionIds.flatMap(connectionId => (getAnalysisDatabases(scope, connectionId) ?? []).map(database => ({ connectionId, database })))
+            : scope.connectionIds
+                  .filter(id => !isPluginConnection(id))
+                  .flatMap(connectionId => (getAnalysisDatabases(scope, connectionId) ?? []).map(database => ({ connectionId, database })))
         ).map(({ connectionId, database }) => ({
             queryKey: ['chat-tables', organization, connectionId, database],
             enabled: enabled && needTables && (!category || category === 'table'),

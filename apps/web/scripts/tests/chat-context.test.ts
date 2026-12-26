@@ -52,6 +52,7 @@ test('references distinguish identical tables across sources and do not imply re
     const table = { kind: 'table' as const, title: '订单', table: 'public.orders', schema: 'public', database: 'main', connectionId: 'one' };
     assert.notEqual(referenceKey(table), referenceKey({ ...table, connectionId: 'two' }));
     assert.notEqual(referenceKey(table), referenceKey({ ...table, database: 'analytics' }));
+    assert.throws(() => chatContextSchema.parse({ references: [{ ...table, connectionId: 'app_custom' }] }), /plugin/);
     const context = chatContextSchema.parse({ references: [{ kind: 'report', id: 'existing', title: '收入报告' }] });
     assert.equal(context.outputIntent, 'answer');
     assert.throws(() => chatContextSchema.parse({ references: [{ kind: 'table', title: 'orders' }] }));

@@ -1,0 +1,171 @@
+import { randomUUID } from 'node:crypto';
+import { ActionError, hasActionScope, type ActionAccess, type ActionContext } from '@dory/actions';
+import { pluginCall, pluginInfo, pluginReadInput, runPluginCall, type PluginInfo, type PluginRequest } from '@dory/app-host/work-agent';
+import type { DBService } from '@dory/database';
+import { getRuntimeForServer, isServerAppsEnabled } from '@dory/shared/runtime';
+import type { AppSnapshot, AppSession } from '@getdory/app-protocol';
+import { z } from 'zod';
+import type { WebActionServices } from '@/lib/actions/server/types';
+import { resolveBackgroundAccess } from '../authz/background';
+import type { OrganizationAccess } from '../authz/types';
+import { desktopAgent } from './desktop-agent';
+import { getAppHost } from './host';
+import { appPermissions } from './permissions';
+import { active, handleAppRequest, permissions, type AppContext } from './service';
+
+type Access = ActionAccess & Pick<OrganizationAccess, 'userId' | 'organizationId'>;
+const forbidden = () => new ActionError('ACTION_FORBIDDEN', 'Plugin source access denied.');
+const source = z.object({
+    id: z.string().startsWith('app_'),
+    name: z.string(),
+    appId: z.string(),
+    driverId: z.string(),
+    revision: z.string().regex(/^[a-f0-9]{64}$/),
+    writable: z.boolean(),
+});
+
+export async function serverPlugin(app: AppContext, input: PluginRequest, signal: AbortSignal) {
+    const { host, scope } = app;
+    if (input.operation === 'list') {
+        const rights = await permissions(app);
+        const snapshot = (await handleAppRequest(app, { action: 'list' })) as AppSnapshot;
+        return snapshot.connections.flatMap(c => {
+            const installed = snapshot.installed.find(item => item.enabled && item.manifest.id === c.appId);
+            if (!c.available || !installed || installed.manifest.type !== 'datasource' || installed.manifest.driver.id !== c.driverId) return [];
+            return [pluginInfo(c, installed.manifest, rights.canWriteSql(c.id))];
+        });
+    }
+    const id = input.connectionId;
+    const write = input.operation === 'write';
+    const rights = await permissions(app);
+    if (!rights.canRead(id) || (write && !rights.canWriteSql(id))) throw forbidden();
+    signal.throwIfAborted();
+    const session = (await handleAppRequest(app, { action: 'open', id })) as AppSession;
+    const { sessionId } = session;
+    try {
+        signal.throwIfAborted();
+        return await runPluginCall(input, session.connection, session.manifest, session, rights.canWriteSql(id), async call => {
+            await active(app, await permissions(app), sessionId);
+            signal.throwIfAborted();
+            const requestId = randomUUID();
+            const cancel = () => {
+                void host.cancel(scope, sessionId, requestId).catch(() => {});
+            };
+            signal.addEventListener('abort', cancel, { once: true });
+            try {
+                const result = await host.call(scope, sessionId, requestId, call, write);
+                await active(app, await permissions(app), sessionId);
+                signal.throwIfAborted();
+                return result;
+            } finally {
+                signal.removeEventListener('abort', cancel);
+            }
+        });
+    } finally {
+        await host.close(scope, sessionId).catch(() => {});
+    }
+}
+
+async function request(db: DBService, access: Access, input: PluginRequest, abort?: AbortSignal) {
+    const rights = appPermissions(access);
+    if (!rights.read || !access.permissions.work?.read) throw forbidden();
+    if (input.operation !== 'list' && !rights.canRead(input.connectionId)) throw forbidden();
+    if (input.operation === 'write' && (!rights.canWriteSql(input.connectionId) || !access.permissions.work.write)) throw forbidden();
+    const signal = AbortSignal.any([AbortSignal.timeout(30000), ...(abort ? [abort] : [])]);
+    if (getRuntimeForServer() === 'desktop') return desktopAgent(access, 'plugin', input, signal);
+    if (!isServerAppsEnabled()) throw forbidden();
+    const { organizationId, userId } = access;
+    return serverPlugin(
+        {
+            db: db.apps,
+            scope: { organizationId, userId },
+            host: await getAppHost(),
+            admin: false,
+            loginId: 'work:' + randomUUID(),
+            resolveAccess: async (org, user) => {
+                const current = await resolveBackgroundAccess(db, org, user);
+                if (!current?.permissions.work?.read || (input.operation === 'write' && !current.permissions.work.write)) return null;
+                return current;
+            },
+        },
+        input,
+        signal,
+    );
+}
+
+async function workPluginSources(db: DBService, access: Access, signal?: AbortSignal): Promise<PluginInfo[]> {
+    const rights = appPermissions(access);
+    if (!rights.read || !access.permissions.work?.read || (getRuntimeForServer() !== 'desktop' && (!isServerAppsEnabled() || !db.apps))) return [];
+    const rows = source.array().parse(await request(db, access, { operation: 'list' }, signal));
+    return rows.filter(c => rights.canRead(c.id)).map(c => ({ ...c, writable: c.writable && access.permissions.work.write && rights.canWriteSql(c.id) }));
+}
+
+export async function listWorkPlugins(db: DBService, access: Access) {
+    // An offline App Host must not prevent Work from listing native sources.
+    const sources = await workPluginSources(db, access).catch(() => []);
+    return sources.map(({ id, name, driverId }) => ({ id, name, type: driverId, defaultDatabase: null }));
+}
+
+export async function executePluginRead(ctx: ActionContext<WebActionServices>, input: z.infer<typeof pluginReadInput>, workConnections?: string[]) {
+    const {
+        actor,
+        services: { db },
+    } = ctx;
+    const access = { ...ctx.access, userId: ctx.userId, organizationId: ctx.organizationId };
+    const allowed = actor.metadata?.allowedConnectionIds;
+    const permits = (id: string) => (!Array.isArray(allowed) || allowed.includes(id)) && (!workConnections || workConnections.includes(id)) && appPermissions(access).canRead(id);
+    const id = input.connectionId;
+    if (
+        !hasActionScope(actor.scopes, 'connections:read') ||
+        !hasActionScope(actor.scopes, 'schema:read') ||
+        (input.operation === 'read' && !hasActionScope(actor.scopes, 'query:read')) ||
+        (id && !permits(id))
+    )
+        throw forbidden();
+    try {
+        if (input.operation === 'list') {
+            const sources = await workPluginSources(db, access, ctx.signal);
+            return {
+                connections: sources
+                    .filter(c => permits(c.id) && (!id || id === c.id))
+                    .slice(0, 100)
+                    .map(({ id, name, driverId }) => ({ connectionId: id, name, driverId })),
+            };
+        }
+        if (!id || (input.operation === 'read' && !input.method)) throw new ActionError('ACTION_INPUT_INVALID', 'Specify connectionId and a method for reads.');
+        const call = input.operation === 'read' ? pluginCall(input.method!, input.args) : undefined;
+        const result = await request(db, access, { operation: input.operation, connectionId: id, call }, ctx.signal);
+        const response = z.record(z.string(), z.unknown()).parse(result);
+        if (input.operation === 'describe' && !ctx.services.workGrant) response.write = [];
+        return { connectionId: id, ...response };
+    } catch (error) {
+        if (error instanceof ActionError) throw error;
+        throw new ActionError('ACTION_INPUT_INVALID', 'Plugin unavailable or invalid operation. Describe the connection and check the method and arguments.');
+    }
+}
+
+async function writeWorkPlugin(db: DBService, access: Access, connectionId: string, revision: string, method: string, args: string, signal: AbortSignal) {
+    const call = pluginCall(method, args, true);
+    return z.object({ affected: z.int().nonnegative() }).parse(await request(db, access, { operation: 'write', connectionId, revision, call }, signal));
+}
+
+// Bind the approval to a specific driver version and connection configuration.
+// Only retain live capabilities in memory. Never persist a lease or credentials.
+export async function pluginWriteTargets(db: DBService, access: Access, ids: string[]) {
+    const sources = await workPluginSources(db, access);
+    return sources
+        .filter(c => c.writable && ids.includes(c.id))
+        .map(c => ({
+            connectionId: c.id,
+            connection: c.name,
+            database: c.appId,
+            revision: c.revision,
+            async validate(method: string, args: string, signal: AbortSignal) {
+                pluginCall(method, args, true);
+                const result = await request(db, access, { operation: 'describe', connectionId: c.id, revision: c.revision }, signal);
+                const { write } = z.object({ write: z.array(z.object({ method: z.string() })) }).parse(result);
+                if (!write.some(entry => entry.method === method)) throw forbidden();
+            },
+            execute: (method: string, args: string, signal: AbortSignal) => writeWorkPlugin(db, access, c.id, c.revision, method, args, signal),
+        }));
+}

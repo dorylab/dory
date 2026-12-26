@@ -126,7 +126,7 @@ async function dispatch({ sessionId, method, params, context }: DriverRequest, s
         if (!result.success || result.data.rows.length > query.limit) throw Error('DRIVER_ERROR');
         return result.data;
     }
-    const call = checkedCall(features, { method, params });
+    const call = checkedCall(features, { method, params }, false, context?.workWrite);
     switch (call.method) {
         case 'listDatabases': {
             const databases = await connection.listDatabases?.(call.params, signal);

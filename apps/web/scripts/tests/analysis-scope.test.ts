@@ -10,6 +10,17 @@ test('database scope accepts legacy sessions and rejects selections for unrelate
     assert.throws(() => analysisScopeSchema.parse({ connectionIds: ['a'], databasesByConnection: { a: '' } }));
 });
 
+test('plugin selections stay at connection scope and never reach the built-in schema or SQL tools', () => {
+    const scope = { connectionIds: ['app_demo', 'native'], databasesByConnection: { native: ['sales'] } };
+    assert.deepEqual(analysisScopeSchema.parse(scope), scope);
+    assert.throws(() => analysisScopeSchema.parse({ ...scope, databasesByConnection: { app_demo: 'private' } }), /whole connection/);
+    const input = { connectionId: 'app_demo', database: 'private' };
+    for (const tool of ['dory_explore_schema', 'dory_get_schema_graph', 'dory_run_readonly_sql']) {
+        assert.throws(() => applyAnalysisDatabase(scope, tool, input), /plugin tools/);
+    }
+    assert.deepEqual(applyAnalysisDatabase(scope, 'dory_lancedb', input), input);
+});
+
 test('schema, graph and SQL tools resolve the selected database without changing legacy requests', () => {
     const scope = { connectionIds: ['a', 'b'], databasesByConnection: { a: 'sales', b: 'ads' } };
     for (const tool of ['dory_explore_schema', 'dory_get_schema_graph', 'dory_run_readonly_sql']) {

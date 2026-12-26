@@ -1,3 +1,4 @@
+import { pluginWriteInput } from '@dory/app-host/work-agent';
 import { tool } from 'ai';
 import { directWorkChange } from './work-change';
 import { compileWorkWrites, executeWorkStep, workImportInput, workWriteInput } from '@dory/drivers/work-writes';
@@ -17,7 +18,7 @@ async function record(ctx: WriteContext, batch: Batch, status: WorkWriteBatchSta
         eventId: 'write_' + batch.id,
         workId: batch.workId,
         connectionId: batch.connectionId,
-        toolName: 'workWrite',
+        toolName: batch.steps[0]?.kind === 'plugin' ? 'pluginWrite' : 'workWrite',
         status: status === 'running' || status === 'pending' ? 'running' : status === 'success' ? 'success' : 'error',
         inputSummary: { batchId: batch.id, requestId: batch.requestId, database: batch.database },
         outputSummary: { status, steps: batch.steps.map(summary) },
@@ -52,25 +53,35 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
                 step.status = 'running';
                 await repo.progress(id, batch.steps, 'running');
                 const current = await resolveAccess(ctx, { expectedRevision: batch.revision });
-                const target = current.targets.find(item => item.key === batch.target && item.database === batch.database && item.connectionId === batch.connectionId);
-                if (!target || current.state.revision !== batch.revision || current.state.mode === 'read' || ctx.req.signal.aborted) throw new Error('Write access changed.');
-                const queryId = 'write_' + batch.id + '_' + index;
-                submitted = true;
-                const outcome = await runWithSqlAudit(
-                    {
-                        organizationId: ctx.organizationId,
-                        userId: ctx.userId,
-                        source: 'ai_analysis',
-                        connectionId: target.connectionId,
-                        identityId: target.identityId,
-                        databaseName: batch.database,
-                        queryId,
-                        extraJson: { workWriteBatchId: batch.id, workId: batch.workId, requestId: batch.requestId, statementIndex: index },
-                    },
-                    () => (step.append ? executeWorkImport(target.driver, batch.database, step, ctx.req.signal) : executeWorkStep(target.driver, batch.database, step, queryId)),
-                );
-                Object.assign(step, outcome);
-                if (step.kind === 'insert' && step.affected !== undefined && step.affected !== step.estimate) throw new Error('Unexpected affected count');
+                if (current.state.revision !== batch.revision || current.state.mode === 'read' || ctx.req.signal.aborted) throw new Error('Write access changed.');
+                if (step.kind === 'plugin') {
+                    const target = current.plugins.find(t => t.key === batch.target && t.database === batch.database && t.connectionId === batch.connectionId);
+                    const args = step.params[0];
+                    if (!target || typeof args !== 'string' || current.requestId !== batch.requestId || batch.steps.length !== 1) throw new Error('Write access changed.');
+                    submitted = true;
+                    step.affected = (await target.execute(step.table, args, ctx.req.signal)).affected;
+                } else {
+                    const target = current.targets.find(item => item.key === batch.target && item.database === batch.database && item.connectionId === batch.connectionId);
+                    if (!target) throw new Error('Write access changed.');
+                    const queryId = 'write_' + batch.id + '_' + index;
+                    submitted = true;
+                    const outcome = await runWithSqlAudit(
+                        {
+                            organizationId: ctx.organizationId,
+                            userId: ctx.userId,
+                            source: 'ai_analysis',
+                            connectionId: target.connectionId,
+                            identityId: target.identityId,
+                            databaseName: batch.database,
+                            queryId,
+                            extraJson: { workWriteBatchId: batch.id, workId: batch.workId, requestId: batch.requestId, statementIndex: index },
+                        },
+                        () =>
+                            step.append ? executeWorkImport(target.driver, batch.database, step, ctx.req.signal) : executeWorkStep(target.driver, batch.database, step, queryId),
+                    );
+                    Object.assign(step, outcome);
+                    if (step.kind === 'insert' && step.affected !== undefined && step.affected !== step.estimate) throw new Error('Unexpected affected count');
+                }
                 step.status = 'success';
             } catch (error) {
                 if (error instanceof PartialWriteError) step.affected = error.committedRows;
@@ -101,13 +112,52 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
         const {
             state: { mode, revision },
             targets,
+            plugins,
         } = await resolveAccess(ctx, { requestId, choice });
         if (mode === 'read' || !revision) return null;
         // Resolve the mode before building any Work tools, then bind it to the run once it exists.
         return (workId: string, messageId: string, text = '', singleSource = true) => {
             const database = targets.length ? databaseTool(ctx, { workId, messageId, requestId }, mode, revision, targets, text, singleSource) : undefined;
-            return { grant: { mode, revision, req: ctx.req }, database };
+            const plugin = plugins.length ? pluginTool(ctx, { workId, messageId, requestId }, mode, revision) : undefined;
+            return { grant: { mode, revision, req: ctx.req }, database, plugin };
         };
+    }
+
+    function pluginTool(ctx: WriteContext, turn: Turn, mode: 'ask' | 'full', revision: string) {
+        const description =
+            'Submit one explicitly requested plugin change per connection each turn. Use a workWrite_ method returned by pluginSource describe and its exact arguments. ' +
+            (mode === 'ask' ? 'Wait for approval in Work.' : 'Authorized changes execute immediately.');
+        const execute = async (raw: unknown) => {
+            try {
+                const { connectionId, method, args } = pluginWriteInput.parse(raw);
+                const current = await resolveAccess(ctx, { expectedRevision: revision });
+                const target = current.plugins.find(t => t.connectionId === connectionId);
+                if (!target || current.requestId !== turn.requestId || current.state.mode !== mode || current.state.revision !== revision || ctx.req.signal.aborted)
+                    throw new Error('Inactive turn.');
+                await target.validate(method, args, ctx.req.signal);
+                // Show exactly the canonical JSON that will be sent to the driver.
+                const steps: WorkWriteStep[] = [{ kind: 'plugin', table: method, sql: '', params: [JSON.stringify(JSON.parse(args))] }];
+                const batch = await ctx.db.chat.writes.propose({
+                    ...turn,
+                    sessionId: ctx.sessionId,
+                    id: newEntityId(),
+                    target: target.key,
+                    connectionId,
+                    connection: target.connection,
+                    database: target.database,
+                    revision,
+                    steps,
+                    status: 'pending',
+                });
+                if (!batch) return { status: 'duplicate', instruction: 'Already proposed. Do not repeat. Check the Work card.' };
+                await record(ctx, batch, 'pending');
+                if (mode === 'full') return await decideWrite(ctx, batch.id, true, revision);
+                return { status: 'pending', instruction: 'No change executed. Await user approval in Work. End this turn.' };
+            } catch {
+                return { status: 'unavailable', instruction: 'Check the Work card and source. Do not retry or claim success.' };
+            }
+        };
+        return { description, execute, definition: tool({ description, inputSchema: pluginWriteInput, execute }) };
     }
 
     function databaseTool(

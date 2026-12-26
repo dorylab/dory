@@ -42,7 +42,7 @@ import { AppManager } from './manager/index.js';
 import { fetchScreenshot } from './screenshot.js';
 import type { Trust } from './manager/catalog.js';
 import { DriverRuntime } from './runtime/index.js';
-import { lanceInput, readLance, studioId } from '@dory/app-host/lance-agent';
+import { runDesktopAgent } from './work-agent.js';
 import { errorCode } from '@dory/app-host/runtime/wire';
 import { CollectionBrowser, confirmAccess } from './collection-browser.js';
 import { DevelopmentHost, type Grant } from './development.js';
@@ -123,6 +123,32 @@ function contextKey(scope: Scope) {
     return JSON.stringify([scope.userId, scope.organizationId, scope.loginId, scope.read, scope.sqlRead, scope.sqlWrite, scope.edit]);
 }
 
+type Entry = ReturnType<DesktopAppStore['resolve']>;
+
+function binding(user: Scope, appId: string, location: RemoteLocation) {
+    return JSON.stringify([user.userId, user.organizationId, appId, location.endpoint, location.username]);
+}
+
+function readPassword(user: Scope, entry: Entry): string {
+    if (!safeStorage.isEncryptionAvailable() || !entry.remoteSecret || !entry.connection.remote) throw Error('CREDENTIALS_UNAVAILABLE');
+    const [key, password] = JSON.parse(safeStorage.decryptString(Buffer.from(entry.remoteSecret, 'base64')));
+    ensure(key === binding(user, entry.connection.appId, entry.connection.remote) && typeof password === 'string', 'CREDENTIALS_UNAVAILABLE');
+    return password;
+}
+
+function driverConfig(user: Scope, entry: Entry, manifest: Manifest): string | RemoteConnectionConfig | RemoteCredentials {
+    const { connection, directory, sealed } = entry;
+    if (sealed) {
+        ensure(safeStorage.isEncryptionAvailable(), 'CREDENTIALS_UNAVAILABLE');
+        const data = JSON.parse(safeStorage.decryptString(Buffer.from(sealed, 'base64')));
+        ensure(data.appId === connection.appId && data.userId === user.userId && data.organizationId === user.organizationId);
+        return checkedRemoteConnection(manifest, data.remote, data.network);
+    }
+    if (connection.remote) return { ...connection.remote, password: readPassword(user, entry) };
+    if (!directory) throw Error('INVALID_DIRECTORY');
+    return directory;
+}
+
 export function registerApps(host: Host) {
     initBackend();
     const trust = JSON.parse(readFileSync(fileURLToPath(new URL('./trust.json', import.meta.url)), 'utf8')) as Trust;
@@ -135,6 +161,7 @@ export function registerApps(host: Host) {
     const selections = new Map<string, Selection>();
     let activeKey = '';
     let generation = 0;
+    let agentLifetime = new AbortController();
     const notify = (event: AppEvent) => host.window()?.webContents.send('apps:event', event);
     function revoke(id: string, reason?: string) {
         const target = sessions.get(id);
@@ -152,6 +179,8 @@ export function registerApps(host: Host) {
     }
     function reset() {
         generation++;
+        agentLifetime.abort();
+        agentLifetime = new AbortController();
         activeKey = '';
         selections.clear();
         development.reset();
@@ -327,15 +356,6 @@ export function registerApps(host: Host) {
             if (next !== undefined) ensure(viewStateSchema.safeParse(next).success, 'INVALID_REQUEST');
             return target.standalone ? store.standaloneState(target.manifest.id, viewId, next) : store.state(target.connection.id, viewId, next);
         };
-        function binding(appId: string, location: RemoteLocation) {
-            return JSON.stringify([user.userId, user.organizationId, appId, location.endpoint, location.username]);
-        }
-        function readPassword(entry: ReturnType<DesktopAppStore['resolve']>) {
-            if (!safeStorage.isEncryptionAvailable() || !entry.remoteSecret || !entry.connection.remote) throw Error('CREDENTIALS_UNAVAILABLE');
-            const [key, password] = JSON.parse(safeStorage.decryptString(Buffer.from(entry.remoteSecret, 'base64')));
-            ensure(key === binding(entry.connection.appId, entry.connection.remote) && typeof password === 'string', 'CREDENTIALS_UNAVAILABLE');
-            return password as string;
-        }
         const test = async (id: string, config: string | RemoteDraft, remoteOrId?: RemoteValues | string, idToEdit?: string, network?: RemoteNetwork) => {
             ensure(user.read && (user.create || user.edit));
             const target = manager.get(id);
@@ -348,7 +368,7 @@ export function registerApps(host: Host) {
                 ? checkedRemoteConnection(target.manifest, remoteOrId, network)
                 : typeof config === 'string'
                   ? selection(config)
-                  : remotePassword(config, previous?.connection.remote, previous ? () => readPassword(previous) : undefined);
+                  : remotePassword(config, previous?.connection.remote, previous ? () => readPassword(user, previous) : undefined);
             await drivers.test(target.root, target.manifest, resolved);
             check();
             ensure(manager.get(id) === target, 'SESSION_CLOSED');
@@ -552,7 +572,7 @@ export function registerApps(host: Host) {
                                 .toString('base64'),
                         };
                     const { password, ...location } = resolved;
-                    const encrypted = safeStorage.encryptString(JSON.stringify([binding(input.appId, location), password])).toString('base64');
+                    const encrypted = safeStorage.encryptString(JSON.stringify([binding(user, input.appId, location), password])).toString('base64');
                     return { location, encrypted };
                 };
                 const record = store.save(
@@ -621,19 +641,8 @@ export function registerApps(host: Host) {
             open: async (id, page) => {
                 ensure(user.read);
                 const entry = store.resolve(id);
-                const { connection, directory, sealed } = entry;
-                let config: string | RemoteConnectionConfig | RemoteCredentials;
-                if (sealed) {
-                    ensure(safeStorage.isEncryptionAvailable(), 'CREDENTIALS_UNAVAILABLE');
-                    const data = JSON.parse(safeStorage.decryptString(Buffer.from(sealed, 'base64')));
-                    ensure(data.appId === connection.appId && data.userId === user.userId && data.organizationId === user.organizationId);
-                    config = checkedRemoteConnection(manager.get(connection.appId).manifest, data.remote, data.network);
-                } else if (connection.remote) {
-                    config = { ...connection.remote, password: readPassword(entry) };
-                } else {
-                    if (!directory) throw Error('INVALID_DIRECTORY');
-                    config = directory;
-                }
+                const { connection } = entry;
+                const config = driverConfig(user, entry, manager.get(connection.appId).manifest);
                 return openDriver(connection, config, page, false);
             },
             call: async (id, request, call) => {
@@ -768,56 +777,34 @@ export function registerApps(host: Host) {
     }
     ipcMain.handle('apps:request', (event, method: Method, ...args: unknown[]) => invoke(event, false, method, args));
     ipcMain.handle('apps:dev', (event, method: DevMethod, ...args: unknown[]) => invoke(event, true, method, args));
-    async function readLanceAgent(userId: string, organizationId: string, value: unknown, signal: AbortSignal) {
+    async function agent(userId: string, organizationId: string, request: { plugin: unknown } | { lance: unknown }, signal: AbortSignal) {
         const sender = host.window()?.webContents;
         if (!sender || sender.isDestroyed()) throw Error('SESSION_CLOSED');
         const actor = { sender, senderFrame: sender.mainFrame };
-        const input = lanceInput.parse(value);
         const user = await authorize(actor);
         ensure(user.read && user.userId === userId && user.organizationId === organizationId);
+        const lifetime = AbortSignal.any([agentLifetime.signal, signal]);
         const manager = await getManager(userId);
-        const store = new DesktopAppStore(host.root, userId, organizationId);
-        const connections = store.list().filter(c => c.appId === studioId && c.driverId === 'lancedb');
-        if (input.operation === 'list_connections') {
-            const available = connections.length && manager.get(studioId);
-            return { data: { connections: available ? connections.map(c => ({ connectionId: c.id, name: c.name })) : [] } };
-        }
-        const id = input.connectionId;
-        if (!id || !connections.some(c => c.id === id)) throw Error('FORBIDDEN');
-        const { connection, directory } = store.resolve(id);
-        if (!directory) throw Error('INVALID_DIRECTORY');
-        const installed = manager.get(studioId);
-        ensure(installed.manifest.type === 'datasource' && installed.manifest.driver.id === 'lancedb');
-        const check = async () => {
-            signal.throwIfAborted();
-            ensure(
-                contextKey(await authorize(actor)) === contextKey(user) &&
-                    manager.get(studioId) === installed &&
-                    store.resolve(id).connection.configVersion === connection.configVersion,
-                'SESSION_CLOSED',
-            );
-            signal.throwIfAborted();
-        };
-        await check();
-        const session = randomUUID();
-        try {
-            await drivers.open(installed.root, installed.manifest, directory, session, organizationId, false);
-            const result = await readLance(input, async call => {
-                await check();
-                const request = randomUUID();
-                const cancel = () => drivers.cancel(session, request);
-                signal.addEventListener('abort', cancel, { once: true });
-                try {
-                    return await drivers.call(session, request, call);
-                } finally {
-                    signal.removeEventListener('abort', cancel);
-                }
-            });
-            await check();
-            return result;
-        } finally {
-            await drivers.close(session).catch(() => {});
-        }
+        lifetime.throwIfAborted();
+        return runDesktopAgent(
+            {
+                organizationId,
+                sqlRead: user.sqlRead,
+                sqlWrite: user.sqlWrite,
+                store: new DesktopAppStore(host.root, userId, organizationId),
+                manager,
+                drivers,
+                config: (entry, manifest) => driverConfig(user, entry, manifest),
+                reauthorize: async () => ensure(contextKey(await authorize(actor)) === contextKey(user), 'SESSION_CLOSED'),
+            },
+            request,
+            lifetime,
+        );
     }
-    return { reset, attach: (id: string) => development.attach(id), readLanceAgent };
+    return {
+        reset,
+        attach: (id: string) => development.attach(id),
+        readLanceAgent: (userId: string, organizationId: string, lance: unknown, signal: AbortSignal) => agent(userId, organizationId, { lance }, signal),
+        runPluginAgent: (userId: string, organizationId: string, plugin: unknown, signal: AbortSignal) => agent(userId, organizationId, { plugin }, signal),
+    };
 }

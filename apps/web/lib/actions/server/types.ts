@@ -4,6 +4,7 @@ import type { DBService } from '@dory/database';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 
 export type WorkWriteTurn = {
+    plugin?: { description: string; execute: (input: unknown) => Promise<unknown> };
     database?: {
         importOnly?: boolean;
         description: string;

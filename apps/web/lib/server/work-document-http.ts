@@ -16,6 +16,7 @@ import { getRunReportStatus, startRunReport } from './run-report-generation';
 import { deployedWorkProvider, listWorkModels } from './work-model-selection';
 import { listAgentWorks } from './agent-works';
 import { assertDocumentWrite, saveWorkDraft } from './work-documents';
+import { listWorkSources } from './work-sources';
 
 export async function documentHttp(req: NextRequest, documentId?: string) {
     try {
@@ -122,7 +123,7 @@ export async function dataAgentHttp(req: NextRequest) {
             return Response.json(await listWorkModels(db, organizationId, userId));
         }
         const [connections, models, sessions, locale, projects] = await Promise.all([
-            access?.permissions.connection.read ? db.connections.list(organizationId) : Promise.resolve([]),
+            listWorkSources(db, access),
             access?.permissions.knowledge?.read && access.permissions.connection.read ? db.knowledge.listModels({ organizationId, forAnalysis: true }) : [],
             db.chat.listSessions({ organizationId, userId, type: 'global', includeArchived: false }),
             getApiLocale(),
@@ -131,9 +132,7 @@ export async function dataAgentHttp(req: NextRequest) {
         return Response.json({
             projects,
             works: await listAgentWorks(db, { organizationId, userId }, sessions, locale),
-            connections: connections
-                .filter(item => !access?.sourceScope || access.sourceScope.read.includes(item.connection.id))
-                .map(item => ({ id: item.connection.id, name: item.connection.name, type: item.connection.type, defaultDatabase: item.connection.database })),
+            connections,
             models: models
                 .filter(model => !access?.sourceScope || (model.dataSources.length > 0 && model.dataSources.every(s => access.sourceScope!.read.includes(s.connectionId))))
                 .map(model => ({ id: model.id, name: model.name, connectionIds: model.dataSources.map(source => source.connectionId) })),

@@ -2,7 +2,7 @@
 
 import React, { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, MoreHorizontal, RefreshCw } from 'lucide-react';
+import { Download, MoreHorizontal } from 'lucide-react';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SqlResults, SqlResultView, SqlResultTablePane, SqlResultChartPane } from '@/components/sql-workspace/sql-result-view';
 
@@ -23,7 +23,10 @@ import { makeSetUserPickedAtom, makeActiveSetAtom, makeAutoSetActiveSetAtom, mak
 import { useAutoJumpToLastResult } from './hooks/useAutoJumpToLastResult';
 import { SQLErrorAlert } from './components/SQLErrorAlert';
 import { VTableSearchBar } from './components/TableSearchBar';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { saveTextDownload } from '@getdory/app-protocol';
+import { useSqlSource } from '@/components/app-workspace/sql-source';
+import { pluginResultDownload } from '@/lib/apps/sql-result-download';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { useVTableFilters, VTableFilters } from './vtable/VTableFilters';
@@ -151,6 +154,9 @@ function areNumberArraysEqual(left: number[] | undefined, right: number[] | unde
 
 export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, onActiveResultChange, onOpenCopilot }: ResultTableProps = {}) {
     const t = useTranslations('SqlConsole');
+    const plugin = useSqlSource();
+    const locale = useLocale();
+    const snapshotText = useTranslations('SnapshotConsole');
     const organizationId = useOrganizationId();
     const [viewModesByKey, setViewModesByKey] = useAtom(viewModesByTabAtom);
     const [inspectorOpen, setInspectorOpen] = useState(false);
@@ -171,7 +177,8 @@ export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, on
     const sessionIdByTab = useAtomValue(sessionIdByTabAtom);
     const sessionIdFromAtom = tabId ? sessionIdByTab[tabId] : undefined;
     const workspaceScope = useAtomValue(sqlWorkspaceScopeAtom);
-    const sessionId = sessionIdFromAtom || (tabId && typeof window !== 'undefined' ? (localStorage.getItem(getSessionStorageKey(tabId, workspaceScope)) ?? undefined) : undefined);
+    const sessionId =
+        sessionIdFromAtom || (!plugin && tabId && typeof window !== 'undefined' ? (localStorage.getItem(getSessionStorageKey(tabId, workspaceScope)) ?? undefined) : undefined);
 
     useEffect(() => {
         if (tabId === activeTabId) {
@@ -910,6 +917,22 @@ export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, on
 
     /* ---------- actions ---------- */
 
+    function downloadInline(format: 'csv' | 'json') {
+        if (!plugin || !tabId || !sessionId || sessionMetas.sessionId !== sessionId) return;
+        try {
+            const file = pluginResultDownload(format, {
+                columns: (sessionMetas.columns ?? []).map(column => column.name),
+                rows: columnFilteredResults.map(row => row.rowData),
+                sources: plugin.snapshot?.pinned(tabId),
+                more: limited,
+                ms: sessionMetas.durationMs,
+            });
+            saveTextDownload(file, locale);
+        } catch (error) {
+            if (!(error instanceof Error && error.message === 'CANCELLED')) toast.error(snapshotText('downloadError'));
+        }
+    }
+
     const handleDownloadCsv = useCallback(async () => {
         if (remoteResultSetId) {
             const created = await exportResultSet({
@@ -1041,10 +1064,20 @@ export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, on
                                     </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
-                                    <DropdownMenuItem onSelect={() => void handleDownloadCsv()} disabled={rowCount <= 0} className="cursor-pointer">
+                                    <DropdownMenuItem
+                                        onSelect={() => (plugin ? downloadInline('csv') : void handleDownloadCsv())}
+                                        disabled={plugin ? !columnFilteredResults.length : rowCount <= 0}
+                                        className="cursor-pointer"
+                                    >
                                         <Download />
                                         CSV
                                     </DropdownMenuItem>
+                                    {plugin && (
+                                        <DropdownMenuItem onSelect={() => downloadInline('json')} className="cursor-pointer">
+                                            <Download />
+                                            JSON
+                                        </DropdownMenuItem>
+                                    )}
                                 </DropdownMenuContent>
                             </DropdownMenu>
                         )}

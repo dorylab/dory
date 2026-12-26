@@ -1,6 +1,8 @@
 'use client';
 
 import { useDriverQueries } from '../saved-queries/use-driver-queries';
+import { useSnapshotTab } from '../../snapshot-workspace';
+import { useFrameBridge } from '@/components/app-development/frame';
 import { useDatabaseAtom, useSqlSource } from '@/components/app-workspace/sql-source';
 import { useOrganizationId, useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import { useQueryState } from 'nuqs';
@@ -33,6 +35,8 @@ import { useRouteConnectionId } from '../../hooks/useRouteConnectionId';
 import { useTables } from '@/hooks/use-tables';
 import { hasSelectLimit, type SelectLimitDialect } from '@dory/shared/utils/enforce-select-limit';
 
+const SNAPSHOT_MAX_ROWS = 1000;
+
 export function SqlMode({
     tabs,
     activeTab,
@@ -54,16 +58,20 @@ export function SqlMode({
     source,
 }: SqlModeProps) {
     const plugin = useSqlSource();
+    const snapshot = useSnapshotTab();
+    const { dev } = useFrameBridge();
     const library = useDriverQueries();
     const permissions = useOrganizationPermissions();
-    const canRunSql = Boolean(permissions?.sql.read || permissions?.sql.write);
+    const canRunSql = snapshot ? snapshot.ready : Boolean(permissions?.sql.read || permissions?.sql.write);
     const t = useTranslations('SqlConsole');
+    const snapshotText = useTranslations('SnapshotConsole');
+    const snapshotInfo = snapshot ? [snapshot.label, snapshotText('limits')].filter(Boolean).join(' · ') : undefined;
     const pathname = usePathname();
     const searchParams = useSearchParams();
     const { data: session } = authClient.useSession();
     const globalDatabase = useAtomValue(useDatabaseAtom());
     const activeDatabase = source?.database ?? globalDatabase;
-    const { tables } = useTables(activeDatabase, source?.connectionId);
+    const { tables } = useTables(snapshot ? '' : activeDatabase, snapshot ? plugin?.connectionId : source?.connectionId);
     const selectionByTab = useAtomValue(editorSelectionByTabAtom);
     const globalSchema = useAtomValue(activeSchemaAtom);
     const activeSchema = source ? source.schema : globalSchema;
@@ -73,11 +81,12 @@ export function SqlMode({
     const [savedQueries, setSavedQueries] = useState<SavedQueryItem[]>([]);
     const [activeResult, setActiveResult] = useState<{ tabId: string; result: Partial<ResultSetMeta> | null }>();
     const handleActiveResultChange = useCallback((tabId: string, result: Partial<ResultSetMeta> | null) => setActiveResult({ tabId, result }), []);
-    const [queryLimit, setQueryLimit] = useState(editorSettings.queryLimit);
+    const [editorLimit, setEditorLimit] = useState(editorSettings.queryLimit);
+    const queryLimit = snapshot ? Math.min(snapshot.limit ?? editorLimit ?? SNAPSHOT_MAX_ROWS, SNAPSHOT_MAX_ROWS) : editorLimit;
     const selection = activeTab?.tabId ? selectionByTab[activeTab.tabId] : null;
     const hasSelection = !!selection && selection.end > selection.start;
     const isRunning = runningTabs[activeTab?.tabId ?? ''] === 'running';
-    const canSave = activeTab?.tabType === 'sql' && (!plugin || library.ready);
+    const canSave = !snapshot && activeTab?.tabType === 'sql' && (!plugin || library.ready);
     const defaultSaveTitle = useMemo(() => activeTab?.tabName ?? t('Tabs.NewQuery'), [activeTab?.tabName, t]);
     const currentConnection = useAtomValue(currentConnectionAtom);
     const routeConnectionId = useRouteConnectionId();
@@ -120,29 +129,43 @@ export function SqlMode({
     const handleRunQuery = () => {
         if (!activeTab || isRunning || !canRunSql) return;
         if (planState) plan.close();
+        if (snapshot) {
+            const limit = hasSelectLimit(getSnapshotSql()) ? SNAPSHOT_MAX_ROWS : queryLimit;
+            return runQuery(activeTab, { limit });
+        }
         const options = limitDialect === 'sqlserver' || limitDialect === 'oracle' || !hasSqlLimit ? { limit: queryLimit } : undefined;
         runQuery(activeTab, options);
     };
     const handleLimitChange = (value: string) => {
+        if (snapshot) {
+            const next = Number(value);
+            if (Number.isInteger(next) && next > 0 && next <= SNAPSHOT_MAX_ROWS) snapshot.setLimit(next);
+            return;
+        }
         if (value === SQL_EDITOR_QUERY_LIMIT_NO_LIMIT_VALUE) {
-            setQueryLimit(null);
+            setEditorLimit(null);
             setEditorSettings(prev => normalizeSqlEditorSettings({ ...prev, queryLimit: null }));
             return;
         }
         const next = Number(value);
         if (!Number.isFinite(next)) return;
-        setQueryLimit(next);
+        setEditorLimit(next);
         setEditorSettings(prev => normalizeSqlEditorSettings({ ...prev, queryLimit: next }));
     };
     const activeSqlTabId = activeTab?.tabType === 'sql' ? activeTab.tabId : undefined;
     const activeSqlContent = activeTab?.tabType === 'sql' ? (activeTab.content ?? '') : '';
     const getSqlText = useCallback(() => editorRef.current?.getValue(activeSqlTabId) ?? activeSqlContent, [activeSqlContent, activeSqlTabId, editorRef]);
-    const currentSqlText = getSqlText().trim();
-    const hasSqlLimit = hasSelectLimit(currentSqlText, limitDialect);
+    const getSnapshotSql = () => {
+        const sql = getSqlText();
+        return (hasSelection && sql.slice(selection.start, selection.end).trim()) || sql;
+    };
+    const currentSqlText = snapshot ? getSnapshotSql() : getSqlText().trim();
+    const hasSqlLimit = hasSelectLimit(currentSqlText, snapshot ? 'default' : limitDialect);
     const runLabel = hasSelection ? t('Toolbar.RunSelected') : t('Toolbar.Run');
     const queryLimitLabel = queryLimit === null ? 'No limit' : String(queryLimit);
     const runLabelWithLimit = hasSqlLimit ? `${runLabel} ( Limit: SQL )` : `${runLabel} ( Limit: ${queryLimitLabel} )`;
-    const isSaved = !!currentSqlText && (plugin ? library.items.filter(q => q.database === activeDatabase) : savedQueries).some(q => q.sqlText.trim() === currentSqlText);
+    const isSaved =
+        !snapshot && !!currentSqlText && (plugin ? library.items.filter(q => q.database === activeDatabase) : savedQueries).some(q => q.sqlText.trim() === currentSqlText);
     const requiresSignIn = requiresAccountForSavedQueries(session?.user);
     const callbackURL = useMemo(() => {
         const query = searchParams?.toString();
@@ -155,10 +178,9 @@ export function SqlMode({
         selection,
         workspaceActive,
         connectionId,
-        connectionType: currentConnection?.connection?.type,
-        activeDatabase,
-        activeSchema,
-        tables,
+        ...(snapshot
+            ? { enabled: snapshot.ready && !dev && Boolean(permissions?.work.write), connectionType: 'duckdb', snapshot: snapshot.snapshot }
+            : { connectionType: currentConnection?.connection?.type, activeDatabase, activeSchema, tables }),
         onInsert: (tabId, content) => updateTab(tabId, { content }, { immediate: true }),
     });
     const requestSave = useCallback(() => {
@@ -189,7 +211,7 @@ export function SqlMode({
     }, [fetchSavedQueries]);
 
     useEffect(() => {
-        setQueryLimit(editorSettings.queryLimit);
+        setEditorLimit(editorSettings.queryLimit);
     }, [editorSettings.queryLimit]);
 
     useEffect(() => {
@@ -203,6 +225,8 @@ export function SqlMode({
     }, [fetchSavedQueries]);
 
     useEffect(() => {
+        // SnapshotSaveQuery owns the shortcut so it can capture the pinned versions.
+        if (snapshot) return;
         const handler = (event: KeyboardEvent) => {
             if (!workspaceActive) return;
             const isSave = event.key.toLowerCase() === 's';
@@ -215,7 +239,7 @@ export function SqlMode({
         return () => {
             window.removeEventListener('keydown', handler);
         };
-    }, [requestSave, workspaceActive]);
+    }, [requestSave, workspaceActive, snapshot]);
 
     return (
         <div className={['flex flex-1 flex-col min-h-0', reserveRightRail ? 'mr-10' : ''].join(' ')}>
@@ -244,18 +268,37 @@ export function SqlMode({
                                         onRun={handleRunQuery}
                                         runLabel={runLabelWithLimit}
                                         queryLimit={queryLimit}
+                                        maxRows={snapshot ? SNAPSHOT_MAX_ROWS : undefined}
                                         onLimitChange={handleLimitChange}
                                     />
                                 }
                                 primaryActions={
-                                    canExplain && (
-                                        <Button variant="outline" size="sm" disabled={!workspaceActive || isRunning || planState?.status === 'running'} onClick={handleExplain}>
-                                            <GitFork className="size-4" />
-                                            {planText('Title')}
-                                        </Button>
+                                    snapshot
+                                        ? inline.toolbar.primaryActions
+                                        : canExplain && (
+                                              <Button
+                                                  variant="outline"
+                                                  size="sm"
+                                                  disabled={!workspaceActive || isRunning || planState?.status === 'running'}
+                                                  onClick={handleExplain}
+                                              >
+                                                  <GitFork className="size-4" />
+                                                  {planText('Title')}
+                                              </Button>
+                                          )
+                                }
+                                actions={
+                                    snapshot ? (
+                                        <>
+                                            <span className="min-w-0 max-w-sm truncate text-xs text-muted-foreground" title={snapshotInfo}>
+                                                {snapshotInfo}
+                                            </span>
+                                            {workspaceActive && snapshot.saveAction(getSqlText, activeTab?.nameEdited ? activeTab.tabName : undefined)}
+                                        </>
+                                    ) : (
+                                        <SqlSaveAction saved={isSaved} disabled={!canSave} onSave={requestSave} />
                                     )
                                 }
-                                actions={<SqlSaveAction saved={isSaved} disabled={!canSave} onSave={requestSave} />}
                             />
                         }
                         layout={editorLayout}
@@ -264,11 +307,13 @@ export function SqlMode({
                             tabs: tabs,
                             activeTab: activeTab,
                             workspaceActive: workspaceActive,
-                            sourceContext: plugin
-                                ? { connectionId: plugin.connectionId, database: activeDatabase }
-                                : source
-                                  ? { connectionId: source.connectionId, dialect: currentRouteConnection?.type, database: activeDatabase }
-                                  : undefined,
+                            sourceContext: snapshot
+                                ? { dialect: 'duckdb', snapshotColumns: snapshot.columns }
+                                : plugin
+                                  ? { connectionId: plugin.connectionId, database: activeDatabase }
+                                  : source
+                                    ? { connectionId: source.connectionId, dialect: currentRouteConnection?.type, database: activeDatabase }
+                                    : undefined,
                             updateTab: updateTab,
                             onRunQuery: handleRunQuery,
                             onNewTab: () => void addTab({ activate: true }),
@@ -326,16 +371,20 @@ export function SqlMode({
                     </Panel>
                 )}
             </Group>
-            <SaveSqlDialog
-                open={saveDialogOpen}
-                onOpenChange={setSaveDialogOpen}
-                defaultTitle={defaultSaveTitle}
-                getSqlText={getSqlText}
-                connectionId={connectionId ?? undefined}
-                onLocalSave={plugin ? ({ title, description, sql }) => library.save({ title, description, sqlText: sql, database: activeDatabase }) : undefined}
-                onSaved={fetchSavedQueries}
-            />
-            <AuthLinkSheet open={authSheetOpen} onOpenChange={setAuthSheetOpen} callbackURL={callbackURL} />
+            {!snapshot && (
+                <>
+                    <SaveSqlDialog
+                        open={saveDialogOpen}
+                        onOpenChange={setSaveDialogOpen}
+                        defaultTitle={defaultSaveTitle}
+                        getSqlText={getSqlText}
+                        connectionId={connectionId ?? undefined}
+                        onLocalSave={plugin ? ({ title, description, sql }) => library.save({ title, description, sqlText: sql, database: activeDatabase }) : undefined}
+                        onSaved={fetchSavedQueries}
+                    />
+                    <AuthLinkSheet open={authSheetOpen} onOpenChange={setAuthSheetOpen} callbackURL={callbackURL} />
+                </>
+            )}
         </div>
     );
 }

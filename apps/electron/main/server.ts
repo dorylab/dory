@@ -9,7 +9,7 @@ import { APP_BASE_URL, DISTRIBUTION, PROTOCOL, isBetaDistribution } from './cons
 import type { LogFn } from './logger.js';
 import { resolveDesktopDataPaths } from './storage-paths.js';
 import { ensureDesktopSecrets } from './desktop-secrets.js';
-import { bindLanceAgent, type LanceAgentHandler } from './lance-ipc.js';
+import { bindAppAgents, type AppAgents } from './app-agent-ipc.js';
 
 interface CreateStandaloneServerManagerOptions {
     isDev: boolean;
@@ -58,7 +58,7 @@ export function createStandaloneServerManager({ isDev, userDataPath, databasePat
     let cachedServerUrl: string | null = null;
     let pendingServerUrlPromise: Promise<string> | null = null;
     let nextProc: ChildProcess | null = null;
-    let lanceAgent: LanceAgentHandler | undefined;
+    let appAgents: AppAgents | undefined;
     let localRuntimeCleanup: (() => void) | null = null;
 
     function getStandaloneDir() {
@@ -205,7 +205,7 @@ export function createStandaloneServerManager({ isDev, userDataPath, databasePat
             stdio: 'pipe',
         });
 
-        if (lanceAgent) bindLanceAgent(nextProc, lanceAgent);
+        if (appAgents) bindAppAgents(nextProc, appAgents);
         nextProc.stdout?.on('data', buf => log('[next stdout]', String(buf).trimEnd()));
         nextProc.stderr?.on('data', buf => logWarn('[next stderr]', String(buf).trimEnd()));
 
@@ -257,8 +257,8 @@ export function createStandaloneServerManager({ isDev, userDataPath, databasePat
 
     return {
         getAppUrl,
-        setLanceAgent: (read: LanceAgentHandler) => {
-            lanceAgent = read;
+        setAppAgents: (agents: AppAgents) => {
+            appAgents = agents;
         },
         getRuntimeSecret: () => {
             // In development the separately started Next server has no Local Runtime state file.

@@ -118,6 +118,10 @@ export function getRuntimeForServer(): DoryRuntime | null {
     return normalizeRuntime(raw);
 }
 
+export function isDesktopAgentRuntime(): boolean {
+    return getRuntimeForServer() === 'desktop' && process.env.NODE_ENV !== 'development';
+}
+
 export function isMacWebDevelopment(): boolean {
     return (
         typeof window === 'undefined' &&

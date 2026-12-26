@@ -54,6 +54,7 @@
             "unknown": "Check the database before retrying"
         },
         "operations": {
+            "plugin": "Plugin write",
             "insert": "Insert",
             "update": "Update",
             "delete": "Delete",

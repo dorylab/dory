@@ -1,3 +1,4 @@
+import { isPluginConnection } from '@getdory/app-protocol';
 import { z } from 'zod';
 
 import { chartOptionsSchema, workspaceChartFields } from '@/lib/charts/schema';
@@ -21,6 +22,10 @@ export const analysisScopeSchema = z
     })
     .refine(scope => Object.keys(scope.databasesByConnection ?? {}).every(id => scope.connectionIds.includes(id)), {
         message: 'Database selections must belong to the selected data sources.',
+        path: ['databasesByConnection'],
+    })
+    .refine(scope => !Object.keys(scope.databasesByConnection ?? {}).some(isPluginConnection), {
+        message: 'Plugin data sources can only be selected as a whole connection.',
         path: ['databasesByConnection'],
     });
 export const workspaceChartSpecSchema = z.object({

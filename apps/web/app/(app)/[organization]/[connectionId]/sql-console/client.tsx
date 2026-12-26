@@ -37,6 +37,7 @@ import { SQLTabs } from './components/tabs';
 import { SqlConsoleOverlayHost } from './components/sql-console-overlay';
 import { SqlMode } from './components/copilot-modes/sql-mode';
 import { TableMode } from './components/copilot-modes/table-mode';
+import { SnapshotControls, SnapshotTables, SnapshotQueries } from './snapshot-workspace';
 import { useSqlConsoleClient } from './hooks/useSqlConsoleClient';
 import { applyRenamedTableName, buildQueryTableSql } from './table-action-sql';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
@@ -100,6 +101,7 @@ export default function SQLConsoleClient({
     const setDatabase = useSetAtom(useDatabaseAtom());
     const started = useRef(false);
     const resolvedWorkspaceScope = useMemo(() => normalizeSqlWorkspaceScope(requestedWorkspaceScope ?? humanSqlWorkspaceScope), [requestedWorkspaceScope]);
+    const client = useSqlConsoleClient(defaultLayout, resolvedWorkspaceScope, initialResultTarget);
     const {
         normalizedLayout,
         onLayout: onLayoutFromHook,
@@ -120,7 +122,7 @@ export default function SQLConsoleClient({
         handleOpenTableTab,
         handleCloseTab,
         handleCloseOthers,
-    } = useSqlConsoleClient(defaultLayout, resolvedWorkspaceScope, initialResultTarget);
+    } = client;
     const [requestedTabId, setRequestedTabId] = useQueryState('tabId', parseAsString);
     useEffect(() => {
         if (resolvedWorkspaceScope.workspaceMode !== 'human' || !requestedTabId || isLoading || !areTabsHydrated) return;
@@ -141,7 +143,8 @@ export default function SQLConsoleClient({
     const setInlineAskByTab = useSetAtom(inlineSqlAskByTabAtom);
     const setSessionIdMap = useSetAtom(sessionIdByTabAtom);
     const openTableImport = useTableImportDialog();
-    const shouldShowChatbot = activeTab?.tabType === 'sql' ? showChatbot : false;
+    const supportsChatbot = activeTab?.tabType === 'sql' && !plugin?.snapshot;
+    const shouldShowChatbot = supportsChatbot && showChatbot;
     const normalizedChatWidth = useMemo(
         () => clamp(chatWidth ?? INITIAL_LAYOUT.copilot.defaultWidth, INITIAL_LAYOUT.copilot.minWidth, INITIAL_LAYOUT.copilot.maxWidth),
         [chatWidth],
@@ -254,7 +257,7 @@ export default function SQLConsoleClient({
 
     useEffect(() => {
         const connectionId = plugin?.connectionId ?? currentConnection?.connection?.id;
-        if (!connectionId || isLoading || !areTabsHydrated) return;
+        if (!connectionId || isLoading || !areTabsHydrated || plugin?.snapshot) return;
 
         const handoff = consumeSqlConsoleTableHandoff(connectionId);
         const first = !started.current;
@@ -314,7 +317,7 @@ export default function SQLConsoleClient({
         const handler = (event: KeyboardEvent) => {
             const isOpenShortcut = event.key.toLowerCase() === 'i' && (event.metaKey || event.ctrlKey);
             if (!isOpenShortcut) return;
-            if (activeTab?.tabType !== 'sql') return;
+            if (!supportsChatbot) return;
             event.preventDefault();
             setShowChatbot(prev => !prev);
         };
@@ -322,7 +325,7 @@ export default function SQLConsoleClient({
         return () => {
             window.removeEventListener('keydown', handler);
         };
-    }, [activeTab?.tabType, setShowChatbot]);
+    }, [supportsChatbot, setShowChatbot]);
 
     useEffect(() => {
         const handler = (event: KeyboardEvent) => {
@@ -430,8 +433,12 @@ export default function SQLConsoleClient({
         [activeTab, activeTabId, addTab, applySavedQuery, editorRef, restoreQueryHistoryResult, setActiveTabId, tabs],
     );
 
-    return (
-        <main className="relative h-full w-full min-w-0 max-w-full overflow-hidden">
+    const content = (
+        <main
+            data-testid={plugin?.snapshot ? 'sql-workspace' : undefined}
+            data-workspace-mode={plugin?.snapshot ? 'snapshot' : undefined}
+            className="relative h-full w-full min-w-0 max-w-full overflow-hidden"
+        >
             <Group
                 orientation="horizontal"
                 id="sql-console-horizontal"
@@ -457,18 +464,28 @@ export default function SQLConsoleClient({
                             </TabsList>
                             {/* <Separator /> */}
                             <TabsContent value="tables" className="min-h-0 w-full min-w-0 max-w-full flex-1 overflow-hidden">
-                                <SQLConsoleSidebar
-                                    onOpenTableTab={handleOpenTableTab}
-                                    onOpenQueryConsole={handleOpenQueryConsole}
-                                    onQueryTable={handleQueryTable}
-                                    onRenameTable={plugin ? undefined : handleRenameTable}
-                                    onImportTable={plugin ? undefined : openTableImport}
-                                    selectedTable={activeTab?.tabType === 'table' ? activeTab.tableName : undefined}
-                                    selectedDatabase={activeTab?.tabType === 'table' ? activeTab.databaseName : undefined}
-                                />
+                                {plugin?.snapshot ? (
+                                    <SnapshotTables />
+                                ) : (
+                                    <SQLConsoleSidebar
+                                        onOpenTableTab={handleOpenTableTab}
+                                        onOpenQueryConsole={handleOpenQueryConsole}
+                                        onQueryTable={handleQueryTable}
+                                        onRenameTable={plugin ? undefined : handleRenameTable}
+                                        onImportTable={plugin ? undefined : openTableImport}
+                                        selectedTable={activeTab?.tabType === 'table' ? activeTab.tableName : undefined}
+                                        selectedDatabase={activeTab?.tabType === 'table' ? activeTab.databaseName : undefined}
+                                    />
+                                )}
                             </TabsContent>
                             <TabsContent value="saved" className="min-h-0 w-full min-w-0 max-w-full flex-1 overflow-hidden">
-                                {plugin ? <DriverLibrary source={plugin} onSelect={handleSavedQuerySelect} /> : <SavedQueriesSidebar onSelect={handleSavedQuerySelect} />}
+                                {plugin?.snapshot ? (
+                                    <SnapshotQueries />
+                                ) : plugin ? (
+                                    <DriverLibrary source={plugin} onSelect={handleSavedQuerySelect} />
+                                ) : (
+                                    <SavedQueriesSidebar onSelect={handleSavedQuerySelect} />
+                                )}
                             </TabsContent>
                         </Tabs>
                     </div>
@@ -517,6 +534,7 @@ export default function SQLConsoleClient({
                                                 cancelQuery={cancelQuery}
                                                 runningTabs={runningTabs}
                                                 showChatbot={shouldShowChatbot}
+                                                reserveRightRail={!plugin?.snapshot}
                                                 chatWidth={normalizedChatWidth}
                                                 setChatWidth={setClampedChatWidth}
                                                 onCloseChatbot={closeChatbotPanel}
@@ -550,23 +568,25 @@ export default function SQLConsoleClient({
 
             <SqlConsoleOverlayHost topOffset={isLoading || tabs.length === 0 ? 0 : tabHeaderHeight} />
 
-            <div className="absolute right-0 bottom-0 z-20 flex" style={{ top: isLoading || tabs.length === 0 ? 0 : `${tabHeaderHeight}px` }}>
-                <div className="flex h-full w-10 flex-col items-center gap-2 border-l border-border/70 bg-card py-3" data-testid="sql-console-action-rail">
-                    {activeTab?.tabType === 'sql' && (
-                        <Button
-                            size="icon"
-                            variant={shouldShowChatbot ? 'default' : 'ghost'}
-                            className="group h-8 w-8"
-                            onClick={toggleChatbotPanel}
-                            title={shouldShowChatbot ? t('Copilot.ToggleClose') : t('Copilot.ToggleOpen')}
-                            aria-label={t('Copilot.ToggleAria')}
-                        >
-                            <Sparkles className={cn('h-5 w-5 transition-colors', shouldShowChatbot ? 'text-background' : 'text-muted-foreground group-hover:text-[#9460FF]')} />
-                            <span className="sr-only">{t('Copilot.ToggleLabel')}</span>
-                        </Button>
-                    )}
+            {!plugin?.snapshot && (
+                <div className="absolute right-0 bottom-0 z-20 flex" style={{ top: isLoading || tabs.length === 0 ? 0 : `${tabHeaderHeight}px` }}>
+                    <div className="flex h-full w-10 flex-col items-center gap-2 border-l border-border/70 bg-card py-3" data-testid="sql-console-action-rail">
+                        {activeTab?.tabType === 'sql' && (
+                            <Button
+                                size="icon"
+                                variant={shouldShowChatbot ? 'default' : 'ghost'}
+                                className="group h-8 w-8"
+                                onClick={toggleChatbotPanel}
+                                title={shouldShowChatbot ? t('Copilot.ToggleClose') : t('Copilot.ToggleOpen')}
+                                aria-label={t('Copilot.ToggleAria')}
+                            >
+                                <Sparkles className={cn('h-5 w-5 transition-colors', shouldShowChatbot ? 'text-background' : 'text-muted-foreground group-hover:text-[#9460FF]')} />
+                                <span className="sr-only">{t('Copilot.ToggleLabel')}</span>
+                            </Button>
+                        )}
+                    </div>
                 </div>
-            </div>
+            )}
 
             <AlertDialog open={confirmOpen} onOpenChange={open => setConfirmOpen(open)}>
                 <AlertDialogContent>
@@ -601,6 +621,13 @@ export default function SQLConsoleClient({
             </AlertDialog>
             <TableImportDialogHost maxFileBytes={maxFileBytes} />
         </main>
+    );
+    return plugin?.snapshot ? (
+        <SnapshotControls binding={plugin.snapshot} client={client}>
+            {content}
+        </SnapshotControls>
+    ) : (
+        content
     );
 }
 

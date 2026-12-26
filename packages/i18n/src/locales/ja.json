@@ -54,6 +54,7 @@
             "unknown": "再試行する前にデータベースを確認してください"
         },
         "operations": {
+            "plugin": "プラグインへの書き込み",
             "insert": "挿入",
             "update": "更新",
             "delete": "削除",

@@ -337,13 +337,16 @@ test('Work persists a scoped config and uses its endpoint even when another conf
         { id: 'openai/gpt-6.2-astra', label: 'gpt-6.2-astra' },
     ]);
     const options = (await listWorkModels(db, scope.organizationId, scope.userId)).aiModelOptions.filter(option => option.id === selected.id);
-    assert.deepEqual(options.map(option => [option.modelId, option.label]), [
-        [alternative, 'Alternative'],
-        [input.model, 'Original'],
-        ['gpt-5.2', 'Reasoning model'],
-        ['gpt-6.2-sol', 'GPT-6.2 Sol'],
-        ['openai/gpt-6.2-astra', 'GPT-6.2 Astra'],
-    ]);
+    assert.deepEqual(
+        options.map(option => [option.modelId, option.label]),
+        [
+            [alternative, 'Alternative'],
+            [input.model, 'Original'],
+            ['gpt-5.2', 'Reasoning model'],
+            ['gpt-6.2-sol', 'GPT-6.2 Sol'],
+            ['openai/gpt-6.2-astra', 'GPT-6.2 Astra'],
+        ],
+    );
     await saveWorkModel(db, scope, target.sessionId, selected.id, 'gpt-5.2', 'high');
     await assert.rejects(saveWorkModel(db, scope, target.sessionId, selected.id, alternative, 'high'), { code: 400 });
     assert.equal((await f.chat.readSession(target))?.settings?.workReasoningEffort, 'high');
@@ -1801,6 +1804,7 @@ test('Work writes protect a single approval, preserve partial results and do not
             state: { mode: session.mode, revision: session.revision, writable: true, allowFull: true, batches: [] },
             requestId: 'turn',
             changed: false,
+            plugins: [],
             targets: [{ key: 'key', driver, connectionId: 'connection', connection: 'test', database, identityId: null }],
         };
     });
@@ -1956,6 +1960,7 @@ test('Work full access is independent of SQL targets and local grants expire wit
         state: { ...original, revision: 'rev', batches: [] },
         changed: false,
         targets: [],
+        plugins: [],
         requestId: 't',
     }));
     const f = await fixture();
@@ -2055,4 +2060,95 @@ test('Direct Work writes bind one explicit operation to its table, schema, value
     assert.equal(update.matches({ kind: 'update', table: 'contacts', where: [{ column: 'code', value: 7 }], set: [{ column: 'name', value: 'my' }] }, 'demo'), false);
     assert.equal(directWorkChange('删除 contacts 表中的所有数据'), null);
     assert.equal(directWorkChange('删除 contacts 表中 code = 7 且 active = 0 的记录'), null);
+});
+
+test('Work plugin discovery and reads are scoped, writes use the persisted approval only once', async t => {
+    const runtime = process.env.DORY_RUNTIME;
+    const descriptors = ['connected', 'send'].map(key => [key, Object.getOwnPropertyDescriptor(process, key)] as const);
+    t.after(() => {
+        if (runtime === undefined) delete process.env.DORY_RUNTIME;
+        else process.env.DORY_RUNTIME = runtime;
+        for (const [key, descriptor] of descriptors) {
+            if (descriptor) Object.defineProperty(process, key, descriptor);
+            else Reflect.deleteProperty(process, key);
+        }
+    });
+    process.env.DORY_RUNTIME = 'desktop';
+    const f = await fixture(true);
+    t.after(f.close);
+    const { workWriteService } = await import('@/lib/server/work-writes');
+    const { pluginWriteTargets } = await import('@/lib/server/apps/work-agent');
+    const { NextRequest } = await import('next/server');
+    const owner = { ...scope, sessionId: 'chat' };
+    const ctx = { ...owner, db: f.db, req: new NextRequest('http://localhost/api/chat') };
+    const connectionId = 'app_notes';
+    const method = 'workWrite_add';
+    const source = { id: connectionId, name: 'Notes', appId: 'test.notes', driverId: 'notes', revision: 'a'.repeat(64), writable: true };
+    const changes: unknown[] = [];
+    Object.defineProperty(process, 'connected', { configurable: true, value: true });
+    Object.defineProperty(process, 'send', {
+        configurable: true,
+        value: ({ id, input }: { id: string; input: import('@dory/app-host/work-agent').PluginRequest }) => {
+            let result: unknown;
+            if (input.operation === 'list') result = [source, { ...source, id: 'app_unselected' }];
+            else {
+                assert.equal(input.connectionId, connectionId);
+                if (input.operation === 'describe') result = { read: [], write: [{ method }] };
+                if (input.operation === 'read') result = { data: ['notes'] };
+                if (input.operation === 'write') {
+                    assert.equal(input.revision, source.revision);
+                    changes.push(input.call);
+                    result = { affected: 1 };
+                }
+            }
+            queueMicrotask(() => process.emit('message', { type: 'dory:plugin-result', id, result }, undefined));
+        },
+    });
+    const sdk = f.makeAnalysis('plugin-turn', undefined, [connectionId]);
+    assert.equal(sdk.tools.sqlRunner, undefined);
+    const read = sdk.tools.pluginSource!.execute!;
+    const list = (await read({ operation: 'list' }, call('plugin-list'))) as { connections: unknown[] };
+    assert.deepEqual(list.connections, [{ connectionId, name: 'Notes', driverId: 'notes' }]);
+    const data = (await read({ operation: 'read', connectionId, method: 'listTables' }, call('plugin-tables'))) as { data: unknown };
+    assert.deepEqual(data.data, ['notes']);
+    await assert.rejects(async () => read({ operation: 'read', connectionId: 'app_unselected', method: 'listTables' }, call('outside')), /outside/);
+    await assert.rejects(async () => read({ operation: 'read', connectionId, method }, call('write-as-read')));
+    const turn = await f.start('plugin-turn', [connectionId]);
+    const repo = f.chat.writes;
+    const access = { ...scope, sourceScope: null, isMember: true, permissions: getOrganizationPermissionMap('owner') };
+    const service = workWriteService(async () => {
+        const session = await repo.session(owner);
+        return {
+            state: { mode: session.mode, revision: session.revision, writable: true, allowFull: true, batches: [] },
+            requestId: 'plugin-turn',
+            changed: false,
+            targets: [],
+            plugins: (await pluginWriteTargets(f.db, access, [connectionId])).map(target => ({ ...target, key: target.revision })),
+        };
+    });
+    const grant = { ...owner, requestId: 'plugin-turn', policyRevision: 'default', targets: [source.revision] };
+    await repo.save({ ...grant, revision: 'ask', mode: 'ask' });
+    const prepare = async (messageId: string) => (await service.prepareWorkWriteTurn(ctx, 'plugin-turn'))?.(turn.workId, messageId).plugin;
+    const tool = (await prepare('first'))!;
+    const input = { connectionId, method, args: '{"value":42}' };
+    assert.equal((await tool.execute({ ...input, method: 'workWrite_unknown' })).status, 'unavailable');
+    assert.equal((await tool.execute(input)).status, 'pending');
+    assert.equal((await tool.execute(input)).status, 'duplicate');
+    assert.equal(changes.length, 0);
+    const [batch] = await repo.list(owner, 'ask');
+    assert.deepEqual(batch.steps[0].params, [input.args]);
+    assert.equal((await service.decideWrite(ctx, batch.id, true)).status, 'success');
+    await assert.rejects(service.decideWrite(ctx, batch.id, true));
+    assert.deepEqual(changes, [{ method: 'invoke', params: { method, args: { value: 42 } } }]);
+    assert.deepEqual((await repo.list(owner, 'ask'))[0].steps[0].params, []);
+    await (await prepare('second'))!.execute(input);
+    source.revision = 'b'.repeat(64);
+    const stale = (await repo.list(owner, 'ask')).find(b => b.status === 'pending')!;
+    assert.equal((await service.decideWrite(ctx, stale.id, true)).status, 'failed');
+    assert.equal(changes.length, 1);
+    await repo.save({ ...grant, revision: 'full', mode: 'full' }, 'ask');
+    assert.equal((await (await prepare('third'))!.execute(input)).status, 'success');
+    assert.equal(changes.length, 2);
+    await repo.save({ ...grant, revision: 'read', mode: 'read' }, 'full');
+    assert.equal(await prepare('last'), undefined);
 });

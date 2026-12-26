@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { authorizeCall, type DriverCall } from '@getdory/app-protocol';
-import { createSqlSource, sqlSourceResult } from '../../lib/apps/sql-source';
+import { createSnapshotSqlSource, createSqlSource, sqlSourceResult } from '../../lib/apps/sql-source';
 import { normalizeSqlConsoleResultSnapshot } from '../../lib/client/sql-console-result-snapshot';
 import { buildExplorerObjectPath } from '../../lib/explorer/build-path';
 
@@ -71,4 +71,76 @@ test('native SQL results retain driver failures and cancellations without a serv
     assert.equal(failed?.resultSets[0].errorMessage, 'rejected');
     assert.equal(failed?.session.status, 'error');
     assert.equal(normalizeSqlConsoleResultSnapshot(sqlSourceResult(input, undefined, 'cancelled', true))?.session.status, 'canceled');
+});
+
+test('native snapshot SQL pins versions per tab and returns typed inline rows with the host limit', async () => {
+    const calls: DriverCall[] = [];
+    const pinned = (tabId: string) => [
+        { table: 'records', version: tabId === 'tab' ? 2 : 5 },
+        { table: 'tags', version: 3 },
+    ];
+    const source = createSnapshotSqlSource(
+        'app_demo',
+        'session',
+        async (call, passed) => {
+            assert.equal(passed, signal);
+            assert.equal(call.method, 'invoke');
+            assert.equal(call.params.method, 'querySnapshotSql');
+            calls.push(call);
+            return {
+                sources: call.params.args.tables,
+                columns: ['id', 'id'],
+                columnTypes: ['BIGINT', 'VARCHAR'],
+                rows: [['9007199254740993', null]],
+                more: true,
+            };
+        },
+        pinned,
+    );
+    const sql = 'SELECT a.id, b.id FROM records a JOIN tags b USING (id)';
+    const result = await source.execute(sql, '', 1, signal, 'tab');
+    const snapshot = normalizeSqlConsoleResultSnapshot(sqlSourceResult({ ...input, database: '', sqlText: sql }, result));
+    assert.deepEqual(result.columns, [
+        { name: 'id', type: 'BIGINT' },
+        { name: 'id', type: 'VARCHAR' },
+    ]);
+    assert.equal(snapshot?.resultSets[0].limited, true);
+    assert.deepEqual(snapshot?.resultSets[0].previewRows, [{ id: '9007199254740993', 'id (2)': null }]);
+    await source.execute(sql, null, 5000, signal, 'other');
+    assert.deepEqual(calls, [
+        { method: 'invoke', params: { method: 'querySnapshotSql', args: { sql, tables: pinned('tab'), limit: 1 } } },
+        { method: 'invoke', params: { method: 'querySnapshotSql', args: { sql, tables: pinned('other'), limit: 1000 } } },
+    ]);
+});
+
+test('snapshot SQL rejects missing pins and live database operations without dispatching', async () => {
+    const source = createSnapshotSqlSource(
+        'app_demo',
+        'session',
+        async () => assert.fail('unexpected driver call'),
+        tabId => (tabId === 'tab' ? [{ table: 'records', version: 2 }] : []),
+    );
+    await assert.rejects(source.execute(input.sqlText, '', null, signal), /INVALID_REQUEST/);
+    await assert.rejects(source.execute(input.sqlText, '', null, signal, 'missing'), /INVALID_REQUEST/);
+    await assert.rejects(source.execute(input.sqlText, 'live', null, signal, 'tab'), /INVALID_REQUEST/);
+    await assert.rejects(source.preview('', 'records', 0, 10, signal), /FORBIDDEN/);
+    await assert.rejects(source.execute(input.sqlText, '', null, AbortSignal.abort(), 'tab'), { name: 'AbortError' });
+});
+
+test('snapshot SQL handles older host responses, validates versions and rows, and retains host failures', async () => {
+    const sources = [{ table: 'records', version: 2 }];
+    const legacy = { sources, columns: [''], rows: [[1]], more: false };
+    const run = (reply: unknown) =>
+        createSnapshotSqlSource(
+            'app_demo',
+            'session',
+            async () => reply,
+            () => sources,
+        ).execute(input.sqlText, '', 1, signal, 'tab');
+    assert.deepEqual(await run(legacy), { columns: [{ name: 'column_1', type: 'UNKNOWN' }], rows: [[1]], truncated: false });
+    for (const invalid of [{ sources: [{ table: 'records', version: 3 }] }, { rows: [[1, 2]] }, { rows: [[1], [2]] }, { columnTypes: [] }]) {
+        await assert.rejects(run({ ...legacy, ...invalid }), /INVALID_RESPONSE/);
+    }
+    await assert.rejects(run(Promise.reject(Error('DRIVER_TIMEOUT'))), /DRIVER_TIMEOUT/);
+    await assert.rejects(run(Promise.reject(Error('INVALID_REQUEST'))), /SQL_ERROR/);
 });

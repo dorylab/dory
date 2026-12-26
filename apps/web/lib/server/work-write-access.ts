@@ -7,6 +7,8 @@ import type { AnalysisScope } from '@dory/shared/types/work-document';
 import type { WorkWriteChoice, WorkWriteMode, WorkWriteState } from '@dory/shared/types/work-write';
 import { getAnalysisDatabases } from '@dory/shared/utils/analysis-scope';
 import { z } from 'zod';
+import { isPluginConnection } from '@getdory/app-protocol';
+import { pluginWriteTargets } from './apps/work-agent';
 import { allowsSource } from './apps/permissions';
 import { resolveOrganizationAccess } from './authz';
 import { ensureConnection } from './ensure-connection';
@@ -64,18 +66,32 @@ async function inspect(ctx: WriteContext, scope: AnalysisScope) {
     const eligible = access?.isMember && permissions?.work?.write;
     const canWriteSql = eligible && permissions.sql?.write && permissions.sql.read && permissions.connection.read && permissions.data.read;
     const targets: Awaited<ReturnType<typeof inspectConnection>> = [];
+    const plugins: (Awaited<ReturnType<typeof pluginWriteTargets>>[number] & { key: string })[] = [];
     if (policy.writable && canWriteSql && scope.connectionMode !== 'none') {
-        const available = await db.connections.list(organizationId);
+        if (scope.connectionIds.some(isPluginConnection)) {
+            for (const target of await pluginWriteTargets(db, access, scope.connectionIds)) {
+                const key = createHash('sha256')
+                    .update(JSON.stringify(['plugin', scope.projectId, scope.projectRevision, target.revision]))
+                    .digest('hex');
+                plugins.push({ ...target, key });
+            }
+        }
+        const available = scope.connectionIds.some(id => !isPluginConnection(id)) ? await db.connections.list(organizationId) : [];
         const candidates = available.filter(
-            ({ connection: c }) => scope.connectionIds.includes(c.id) && allowsSource(access, c.id) && allowsSource(access, c.id, 'write') && workWriteCapabilities[c.type]?.length,
+            ({ connection: c }) =>
+                !isPluginConnection(c.id) &&
+                scope.connectionIds.includes(c.id) &&
+                allowsSource(access, c.id) &&
+                allowsSource(access, c.id, 'write') &&
+                workWriteCapabilities[c.type]?.length,
         );
         for (let start = 0; start < candidates.length; start += 4) {
             const sources = await Promise.all(candidates.slice(start, start + 4).map(({ connection }) => inspectConnection(ctx, scope, connection.id).catch(() => [])));
             targets.push(...sources.flat());
         }
     }
-    const restricted: WorkWriteState['restricted'] = !policy.writable ? 'workspace' : !eligible ? 'member' : !targets.length ? 'scope' : undefined;
-    return { policy, targets, keys: targets.map(t => t.key).sort(), restricted };
+    const restricted: WorkWriteState['restricted'] = !policy.writable ? 'workspace' : !eligible ? 'member' : !targets.length && !plugins.length ? 'scope' : undefined;
+    return { policy, targets, plugins, keys: [...targets, ...plugins].map(t => t.key).sort(), restricted };
 }
 
 async function scopeFor(ctx: WriteContext, preview?: AnalysisScope) {
@@ -114,7 +130,7 @@ export async function writeAccess(ctx: WriteContext, options: { preview?: Analys
         throw error;
     });
     if (options.expectedRevision && previous?.revision !== options.expectedRevision) throw new Error('Stale write session.');
-    const { policy, targets, keys, restricted } = await inspect(ctx, scope);
+    const { policy, targets, plugins, keys, restricted } = await inspect(ctx, scope);
     // The mode controls confirmation. Only verified targets can receive SQL, and
     // a change to their identity or scope invalidates in-flight grants below.
     const canChoose = !restricted || restricted === 'scope';
@@ -153,26 +169,32 @@ export async function writeAccess(ctx: WriteContext, options: { preview?: Analys
         targets: keys,
         policyRevision: policy.revision,
     };
-    return { state, targets, requestId: options.requestId ?? previous?.requestId, changed };
+    return { state, targets, plugins, requestId: options.requestId ?? previous?.requestId, changed };
 }
 
 export async function writeStatus(ctx: WriteContext, preview?: AnalysisScope) {
     const owner = ownerOf(ctx);
     const chat = owner.sessionId ? await ctx.db.chat.readSession(owner) : null;
-    const { state, targets } = await writeAccess(ctx, chat ? {} : { preview });
+    const { state, targets, plugins, requestId } = await writeAccess(ctx, chat ? {} : { preview });
     if (chat) state.actions = await workActionStatus(ctx);
     if (state.revision) {
         const batches = await ctx.db.chat.writes.list(owner, state.revision);
         // A draft selection is not a grant. Hide approvals outside the current
         // picker until that selection has been saved by a new Work turn.
-        const visible = targets.filter(target => {
+        const visible = [...targets, ...plugins].filter(target => {
             if (!preview) return true;
             if (preview.connectionMode === 'none') return false;
             const automatic = preview.connectionMode === 'auto' || (!preview.connectionMode && !preview.connectionIds.length);
             return (automatic || preview.connectionIds.includes(target.connectionId)) && (getAnalysisDatabases(preview, target.connectionId)?.includes(target.database) ?? true);
         });
         state.batches = batches
-            .filter(b => b.status !== 'pending' || (state.mode === 'ask' && visible.some(t => t.connectionId === b.connectionId && t.database === b.database)))
+            .filter(
+                b =>
+                    b.status !== 'pending' ||
+                    (state.mode === 'ask' &&
+                        (!b.steps.some(step => step.kind === 'plugin') || requestId === b.requestId) &&
+                        visible.some(t => t.connectionId === b.connectionId && t.database === b.database)),
+            )
             .map(({ connectionId: _id, ...b }) => ({
                 ...b,
                 steps: b.steps.map(({ check: _check, append: _append, ...step }) => ({ ...step, params: b.status === 'pending' ? step.params : [] })),

@@ -13,6 +13,8 @@ Use one browser SDK for both kinds of app. The manifest describes what the app a
 
 Start with the [Dory App Developer Kit](developer-kit.md). The public packages for this release are `@getdory/app-sdk@1.0.0`, `@getdory/app-protocol@1.0.0` and `@getdory/app-backend@1.0.0`. Independent apps pin npm versions and integrity hashes in their lockfiles. Keep host source and credentials outside the app bundle.
 
+See [Work access for data source apps](work.md) to expose custom reads and approved writes.
+
 ## Choose a type
 
 - **Data source** — [full example](../../tests/fixtures/apps/memory/dory.manifest.json) and [composed example](../../tests/fixtures/apps/memory/dory.composed.manifest.json). Declare one driver, its fields, standard `driver.capabilities` and custom `driver.methods`. The CommonJS driver exports [AppDriver](../../packages/app-protocol/src/index.ts). Its `hello()` returns `protocolVersion: 1`, capabilities and methods. This version is specific to the native driver transport. Dory intersects the manifest, handshake, connection capabilities and user access.

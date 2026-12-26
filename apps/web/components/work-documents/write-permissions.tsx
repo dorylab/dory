@@ -322,7 +322,7 @@ function BatchCard({ batch, disabled, decide }: { batch: WorkWriteBatch; disable
         </span>
     );
     const steps = batch.steps.map((step, i) => (
-        <details key={i} className="border-t py-2">
+        <details key={i} open={pending && step.kind === 'plugin'} className="border-t py-2">
             <summary className="cursor-pointer [overflow-wrap:anywhere]">
                 {i + 1}. {t('operations.' + step.kind)} {step.table}
                 <span className="ml-2 text-muted-foreground">
@@ -341,7 +341,7 @@ function BatchCard({ batch, disabled, decide }: { batch: WorkWriteBatch; disable
             </summary>
             <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap break-all">
                 {step.sql}
-                {step.params.length ? '\n' + JSON.stringify(step.params) : ''}
+                {step.kind === 'plugin' ? step.params[0] : step.params.length ? '\n' + JSON.stringify(step.params) : ''}
             </pre>
         </details>
     ));

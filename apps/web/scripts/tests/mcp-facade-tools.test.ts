@@ -373,6 +373,7 @@ test('public Dory MCP catalog is limited to high-level facade tools', () => {
             'dory_get_schema_graph',
             ...(isAppCenterEnabledForServer() ? ['dory_lancedb'] : []),
             'dory_list_connections',
+            ...(isAppCenterEnabledForServer() ? ['dory_plugin_source'] : []),
             'dory_publish_progress',
             'dory_query_attachment',
             'dory_read',

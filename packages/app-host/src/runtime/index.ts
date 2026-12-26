@@ -128,7 +128,7 @@ export class DriverRuntime {
         const session = this.sessions.get(sessionId);
         if (!session?.features) throw new Error('SESSION_CLOSED');
         if (!requestId || session.requests.has(requestId)) throw new Error('INVALID_REQUEST');
-        const call = checkedCall(session.features, input, nativeConsole);
+        const call = checkedCall(session.features, input, nativeConsole, context?.workWrite);
         const controller = new AbortController();
         session.requests.set(requestId, controller);
         try {

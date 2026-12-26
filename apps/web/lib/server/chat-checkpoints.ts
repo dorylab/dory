@@ -40,7 +40,7 @@ export const isCheckpointControl = (output: unknown): output is Record<string, u
 export function chatActionFailed(result: unknown, toolName: string) {
     const value = record(result);
     if (value.ok === false) return true;
-    if (!['workWrite', 'workImport', 'dory_write'].includes(toolName)) return false;
+    if (!['workWrite', 'pluginWrite', 'workImport', 'dory_write'].includes(toolName)) return false;
     const output = value.actionId === 'query.change' ? record(value.data) : value;
     return output.ok === false || ['failed', 'unknown', 'unavailable', 'unsupported', 'denied', 'rejected', 'expired'].includes(String(output.status));
 }

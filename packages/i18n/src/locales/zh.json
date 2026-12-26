@@ -54,6 +54,7 @@
             "unknown": "请先核对数据库，勿重复提交"
         },
         "operations": {
+            "plugin": "插件写入",
             "insert": "插入",
             "update": "更新",
             "delete": "删除",

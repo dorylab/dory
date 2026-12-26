@@ -2,10 +2,13 @@ import { ActionError, type ActionContext } from '@dory/actions';
 import type { WorkProjectDraft } from '@dory/shared/types/work-project';
 import { getAnalysisDatabases } from '@dory/shared/utils/analysis-scope';
 import { resolveProjectSelection } from '@dory/shared/utils/work-project';
+import { isPluginConnection } from '@getdory/app-protocol';
 import { z } from 'zod';
 
+import { resolveOrganizationAccess } from '@/lib/server/authz';
 import { allowsKnowledge, resolveKnowledgeAccess, runKnowledgeScope } from '@/lib/server/knowledge-access';
 import { projectDraft, validateProjectDatabases, workProjectFields } from '@/lib/server/work-projects';
+import { listWorkSources } from '@/lib/server/work-sources';
 import { defineWebAction } from '../../define-web-action';
 import { actorAuditSource } from '../../operation-context';
 import { writeWork } from '../../policies';
@@ -56,12 +59,15 @@ async function visible<T extends WorkProjectDraft & { id?: string }>(ctx: Contex
         });
     });
     const connectionIds = [...new Set(candidates.flatMap(item => item.connectionIds))];
+    const nativeIds = connectionIds.filter(id => !isPluginConnection(id));
+    const pluginIds = connectionIds.filter(isPluginConnection);
     const knowledgeModelIds = [...new Set(candidates.flatMap(item => item.knowledgeModelIds))];
-    const [active, models] = await Promise.all([
-        connectionIds.length ? db.connections.listActiveIds(ctx.organizationId, connectionIds) : [],
+    const [active, models, plugins] = await Promise.all([
+        nativeIds.length ? db.connections.listActiveIds(ctx.organizationId, nativeIds) : [],
         knowledgeModelIds.length ? db.knowledge.listModels({ organizationId: ctx.organizationId, knowledgeModelIds, forAnalysis: true }) : [],
+        pluginIds.length ? resolveOrganizationAccess(ctx.organizationId, ctx.userId).then(access => listWorkSources(db, access, pluginIds)) : [],
     ]);
-    const sources = new Set(active);
+    const sources = new Set([...active, ...plugins.map(item => item.id)]);
     const bases = new Set(
         models
             .filter(

@@ -21,6 +21,7 @@ import { canonicalValue } from '@/lib/work-documents/workspace-presentation';
 import { appliedFromEvents } from '@/lib/agent-runs/applied-knowledge';
 import { assertProjectReport, projectKnowledgeAllowed } from './work-project-context';
 import { reportChatChartAxes, resolveReportChatCharts } from './report-chat-charts';
+import { listWorkSources } from './work-sources';
 
 type Owner = { organizationId: string; userId: string };
 export const emptyWorkContent = (): WorkDocumentContent => ({ markdown: '', visuals: [], evidence: [], knowledge: [] });
@@ -31,10 +32,10 @@ export async function validateAnalysisScope(db: DBService, owner: Owner, raw: un
     if (!access?.isMember || !access.permissions[feature === 'project' ? 'work' : feature]?.read) throw new DatabaseError('Analysis access denied.', 403);
     if (feature === 'project' && scope.connectionIds.length && !access.permissions.data.read) throw new DatabaseError('Data source read access required.', 403);
     const connectionMode = scope.connectionMode ?? (scope.connectionIds.length ? 'manual' : 'auto');
-    const available = access.permissions.connection.read && connectionMode !== 'none' ? await db.connections.list(owner.organizationId) : [];
+    const available = await listWorkSources(db, access, connectionMode === 'auto' ? undefined : scope.connectionIds);
     const modelIds = getAnalysisKnowledgeModelIds(scope);
     const knowledgeMode = scope.knowledgeMode ?? (modelIds.length ? 'manual' : scope.knowledgeModelIds ? 'none' : 'auto');
-    const allowed = new Set(available.map(item => item.connection.id).filter(id => !access.sourceScope || access.sourceScope.read.includes(id)));
+    const allowed = new Set(available.map(item => item.id));
     const connectionIds = connectionMode === 'auto' ? [...allowed] : [...new Set(scope.connectionIds)];
     if (connectionIds.some(id => !allowed.has(id))) throw new DatabaseError('A selected data source is unavailable.', 403);
     const canReadKnowledge = access.permissions.knowledge?.read && access.permissions.connection.read;

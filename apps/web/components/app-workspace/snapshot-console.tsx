@@ -6,7 +6,7 @@ import { hasRemoteConsole, hasSnapshotConsole, type AppSession } from '@getdory/
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { AppFailure, PluginSessionBoundary } from './session';
 
-const SnapshotWorkspace = dynamic(() => import('@/app/(app)/[organization]/[connectionId]/sql-console/snapshot-workspace'), { ssr: false, loading: () => <DelayedLoader /> });
+const SnapshotProvider = dynamic(() => import('@/app/(app)/[organization]/[connectionId]/sql-console/snapshot-workspace'), { ssr: false, loading: () => <DelayedLoader /> });
 
 const SQLConsoleClient = dynamic(() => import('@/app/(app)/[organization]/[connectionId]/sql-console/client'), { ssr: false, loading: () => <DelayedLoader /> });
 
@@ -19,12 +19,15 @@ export function PluginSqlConsole({ connectionId, organization, defaultLayout }: 
 }
 
 export function SnapshotConsole(props: { session: AppSession; organization: string; defaultLayout?: number[] }) {
-    if (hasRemoteConsole(props.session))
-        return (
-            <SqlSourceProvider session={props.session}>
-                <SQLConsoleClient defaultLayout={props.defaultLayout} maxFileBytes={0} workspaceScope={{ workspaceMode: 'human', connectionId: props.session.connection.id }} />
-            </SqlSourceProvider>
-        );
-    if (!hasSnapshotConsole(props.session)) return <AppFailure error="FORBIDDEN" retry={() => location.reload()} />;
-    return <SnapshotWorkspace {...props} />;
+    const { session, organization, defaultLayout } = props;
+    const remote = hasRemoteConsole(session);
+    if (!remote && !hasSnapshotConsole(session)) return <AppFailure error="FORBIDDEN" retry={() => location.reload()} />;
+    const client = <SQLConsoleClient defaultLayout={defaultLayout} maxFileBytes={0} workspaceScope={{ workspaceMode: 'human', connectionId: session.connection.id }} />;
+    return remote ? (
+        <SqlSourceProvider session={session}>{client}</SqlSourceProvider>
+    ) : (
+        <SnapshotProvider session={session} organization={organization}>
+            {client}
+        </SnapshotProvider>
+    );
 }

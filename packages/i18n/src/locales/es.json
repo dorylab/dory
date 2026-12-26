@@ -54,6 +54,7 @@
             "unknown": "Comprueba la base antes de reintentar"
         },
         "operations": {
+            "plugin": "Escritura del complemento",
             "insert": "Insertar",
             "update": "Actualizar",
             "delete": "Eliminar",
