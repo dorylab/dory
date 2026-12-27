@@ -2,6 +2,8 @@ import { PostgresUserExtensionsRepository } from './postgres/impl/user-extension
 import { userPreferences } from './postgres/impl/user-preferences';
 import { PostgresSqlNamingRepository } from './postgres/impl/sql-naming';
 import { PostgresWorkDocumentsRepository } from './postgres/impl/work-documents';
+import { PostgresReportSharesRepository } from './postgres/impl/report-shares';
+import { PostgresReportAutomationRepository } from './postgres/impl/report-automation';
 import { PostgresWorkProjectsRepository } from './postgres/impl/work-projects';
 import { getDatabaseProvider } from './provider';
 import { PostgresChatRepository } from './postgres/impl/chat';
@@ -57,6 +59,8 @@ export type PostgresDBService = {
     organizationAiProviders: PostgresOrganizationAiProvidersRepository;
     works: PostgresWorksRepository;
     workDocuments: PostgresWorkDocumentsRepository;
+    reportShares: PostgresReportSharesRepository;
+    reportAutomation: PostgresReportAutomationRepository;
     workProjects: PostgresWorkProjectsRepository;
     resultSets: PostgresResultSetsRepository;
     comparisons: PostgresComparisonsRepository;
@@ -171,6 +175,8 @@ export async function getDBService(): Promise<DBService> {
                 organizationAiProviders: organizationAiProvidersRepo,
                 works: worksRepo,
                 workDocuments,
+                reportShares: new PostgresReportSharesRepository(await getClient()),
+                reportAutomation: new PostgresReportAutomationRepository(await getClient()),
                 workProjects: new PostgresWorkProjectsRepository(await getClient()),
                 resultSets: resultSetsRepo,
                 comparisons: comparisonsRepo,

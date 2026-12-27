@@ -107,12 +107,19 @@ async function fixture(progressCheckpoints = false, selectedDatabase?: string) {
                 ...(connectionIds ? { analysisScope: { connectionIds, ...(databasesByConnection ? { databasesByConnection } : {}) } } : {}),
             },
         });
-    const makeAnalysis = (requestId: string, signal = new AbortController().signal, connectionIds?: string[], databasesByConnection?: Record<string, string | string[]>) => {
+    const makeAnalysis = (
+        requestId: string,
+        signal = new AbortController().signal,
+        connectionIds?: string[],
+        databasesByConnection?: Record<string, string | string[]>,
+        reportRequested = false,
+    ) => {
         // Match the request-local lifecycle: resolving an old Run must not restart its turn.
         let work: ReturnType<typeof start> | undefined;
         return createChatAnalysis({
             progressCheckpoints,
             database: selectedDatabase,
+            reportRequested,
             db,
             ...scope,
             chatId: 'chat',
@@ -673,6 +680,29 @@ test('built-in analysis closes the Knowledge → SQL → chart → Findings loop
         assert.equal((await f.works.listChatResponses({ ...scope, workId: work.workId })).length, 2);
         assert.equal((await f.works.listFindings({ ...scope, workId: work.workId })).length, 1);
         await assert.rejects(analysis.tools.finishAnalysis!.execute!(followup, call('old')) as Promise<unknown>, /no longer active/);
+    } finally {
+        await f.close();
+    }
+});
+
+test('report SQL preflight rejects a truncated SQLite ratio within the selected data source only', async () => {
+    const f = await fixture();
+    try {
+        const lookups: string[] = [];
+        Object.defineProperty(f.db, 'connections', {
+            value: {
+                getById: async (organizationId: string, id: string) => {
+                    lookups.push(organizationId + '/' + id);
+                    return { connection: { type: 'sqlite' } };
+                },
+            },
+        });
+        const analysis = f.makeAnalysis('report-sql', undefined, ['connection'], undefined, true);
+        const sql = 'SELECT (SUM(paid_cents) - SUM(cost_cents)) / NULLIF(SUM(paid_cents), 0) * 100.0 AS margin_pct FROM daily_sales';
+        const run = (connectionId: string) => analysis.tools.sqlRunner.execute!({ connectionId, database: 'main', sql }, call('report-ratio')) as Promise<unknown>;
+        await assert.rejects(run('outside'), /outside the selected analysis scope/);
+        await assert.rejects(run('connection'), /TOOL_INPUT_INVALID: SQLite/);
+        assert.deepEqual(lookups, [scope.organizationId + '/connection']);
     } finally {
         await f.close();
     }
@@ -1844,6 +1874,104 @@ test('SDK tools remain available across automatic stage changes and progress is 
         assert.equal(state.revision, 0);
     }
 });
+
+test('independent SQL corrections share a turn limit but a successful query clears the previous issue', async () => {
+    const { tool } = await import('ai');
+    const { initialChatCheckpoints, applyCheckpointCommand, MAX_TURN_RETRIES } = await import('@dory/shared/types/chat-checkpoints');
+    const state = initialChatCheckpoints();
+    let attempt = 0;
+    const agent = buildDoryChatAgent({
+        model: new MockLanguageModelV4({
+            doGenerate: async options => {
+                if (!options.tools?.some(t => t.name === 'sqlRunner') || options.toolChoice?.type === 'none') {
+                    return { content: [{ type: 'text', text: 'Stopped' }], finishReason: { unified: 'stop', raw: 'stop' }, usage, warnings: [] };
+                }
+                attempt++;
+                return {
+                    content: [{ type: 'tool-call', toolCallId: 'query-' + attempt, toolName: 'sqlRunner', input: '{}' }],
+                    finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+                    usage,
+                    warnings: [],
+                };
+            },
+        }),
+        tools: {
+            sqlRunner: tool({
+                inputSchema: z.object({}),
+                execute: async () => {
+                    if (attempt % 2) throw new Error('TOOL_INPUT_INVALID: Check the query');
+                    return { ok: true, result: [{ total: attempt }] };
+                },
+            }),
+        },
+        maxSteps: 20,
+        checkpoint: { inspect: async () => applyCheckpointCommand(state, 'queries', { kind: 'inspect' }), invalid: async () => {} },
+        instructions: 'Check separate aggregates.',
+        requestId: 'queries',
+        context: {},
+        recordUsage: async () => {},
+    });
+    await agent.generate({ prompt: 'Check the figures' });
+    assert.equal(attempt, MAX_TURN_RETRIES * 2 + 1);
+});
+
+for (const [first, second] of [
+    ['sqlRunner', 'readWorkReport'],
+    ['readWorkReport', 'sqlRunner'],
+] as const) {
+    test(`a missing report metric can be repaired from database evidence without opening chat previews or writes (${first} first)`, async () => {
+        const { tool } = await import('ai');
+        const { initialChatCheckpoints, applyCheckpointCommand } = await import('@dory/shared/types/chat-checkpoints');
+        const sequence = ['updateWorkReport', first, second, 'updateWorkReport'];
+        let step = 0;
+        let saved = false;
+        const state = initialChatCheckpoints();
+        const agent = buildDoryChatAgent({
+            model: new MockLanguageModelV4({
+                doGenerate: async options => {
+                    if (step === sequence.length) {
+                        assert.equal(saved, true);
+                        return { content: [{ type: 'text', text: 'Saved' }], finishReason: { unified: 'stop', raw: 'stop' }, usage, warnings: [] };
+                    }
+                    const toolName = sequence[step++];
+                    const names = options.tools?.map(t => t.name);
+                    assert.ok(names && names.includes(toolName), JSON.stringify(names));
+                    assert.ok(!names.includes('chartBuilder'));
+                    if (step > 1) assert.ok(!names.includes('dory_write'));
+                    if (step === sequence.length) assert.deepEqual(names, ['updateWorkReport']);
+                    return {
+                        content: [{ type: 'tool-call', toolCallId: 'id-' + step, toolName, input: '{}' }],
+                        finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+                        usage,
+                        warnings: [],
+                    };
+                },
+            }),
+            tools: {
+                updateWorkReport: tool({
+                    inputSchema: z.object({}),
+                    execute: async () => {
+                        if (step === 1) throw new Error('WORK_REFERENCE_INVALID: Requested report components are missing: metric.');
+                        saved = true;
+                        return { status: 'ready' };
+                    },
+                }),
+                sqlRunner: tool({ inputSchema: z.object({}), execute: async () => ({ ok: true, artifacts: [{ artifactId: 'sales' }] }) }),
+                readWorkReport: tool({ inputSchema: z.object({}), execute: async () => ({ status: 'draft' }) }),
+                dory_write: tool({ inputSchema: z.object({}), execute: async (): Promise<{ ok: boolean }> => assert.fail('Unexpected write') }),
+                chartBuilder: tool({ inputSchema: z.object({}), execute: async (): Promise<{ ok: boolean }> => assert.fail('Redundant preview') }),
+            },
+            requiredReport: { status: async () => (saved ? 'ready' : 'draft') },
+            checkpoint: { inspect: async () => applyCheckpointCommand(state, 'repair', { kind: 'inspect' }), invalid: async () => {} },
+            instructions: 'Finish the report.',
+            requestId: 'repair',
+            context: {},
+            recordUsage: async () => {},
+        });
+        assert.equal((await agent.generate({ prompt: 'Add a margin metric' })).text, 'Saved');
+        assert.equal(step, sequence.length);
+    });
+}
 
 test('requested reports save before completion and an execution limit preserves an unsaved answer', async () => {
     const { tool } = await import('ai');

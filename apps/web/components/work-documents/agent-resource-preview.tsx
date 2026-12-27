@@ -1,4 +1,5 @@
 'use client';
+import { useCurrentOrganizationAccess, useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -17,7 +18,6 @@ import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SqlResultBody } from '@/components/@dory/ui/ai/sql-result';
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { SavedSqlDetail } from '@/components/agent-runs/chat-tool-activity';
-import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
 
 const ArtifactCharts = dynamic(() => import('@/app/(app)/[organization]/[connectionId]/sql-console/components/result-table/components/charts').then(module => module.Charts), {
     ssr: false,
@@ -49,6 +49,7 @@ export function AgentArtifactPreview({
 }) {
     const { organization } = useParams<{ organization: string }>();
     const links = useTranslations('ChatLinks');
+    const viewer = useCurrentOrganizationAccess();
     const organizationId = useOrganizationId();
     const t = useTranslations('WorkDocuments.Resources');
     const artifactsT = useTranslations('Artifacts');
@@ -86,7 +87,15 @@ export function AgentArtifactPreview({
     const data = rows.data;
     const rowCount = data?.rowCount ?? artifact.rowCount ?? 0;
     const pages = Math.max(1, Math.ceil(rowCount / PAGE_SIZE));
-    const columns = getPreviewColumnNames(data?.columns ?? artifact.resultSet?.columns ?? [], data?.rows ?? []);
+    const rawColumns = data?.columns ?? artifact.resultSet?.columns ?? [];
+    const columns = getPreviewColumnNames(rawColumns, data?.rows ?? []);
+    const columnTypes = new Map(
+        rawColumns.flatMap((column: unknown) =>
+            column && typeof column === 'object' && 'name' in column && typeof column.name === 'string' && 'type' in column && typeof column.type === 'string'
+                ? [[column.name, column.type] as const]
+                : [],
+        ),
+    );
     return (
         <div className="h-full space-y-5 overflow-auto p-5" data-testid="agent-artifact-preview">
             <header className="space-y-2">
@@ -129,7 +138,7 @@ export function AgentArtifactPreview({
                 <div className="space-y-3 rounded-lg border p-4">
                     <p className="break-words font-medium">{artifact.fileName}</p>
                     <p className="text-sm text-muted-foreground">{viewerT('FileDescription', { format: artifact.fileFormat?.toUpperCase() ?? '' })}</p>
-                    {artifact.downloadUrl && artifact.status === 'ready' ? (
+                    {artifact.downloadUrl && !viewer.isError && viewer.data?.permissions.exports?.run && artifact.status === 'ready' ? (
                         <a href={artifact.downloadUrl} download className={buttonVariants({ variant: 'outline' })}>
                             <Download className="size-4" />
                             {viewerT('Download')}
@@ -173,6 +182,14 @@ export function AgentArtifactPreview({
                         ) : (
                             <>
                                 <SqlResultBody
+                                    workResult={
+                                        viewer.data && !viewer.isError
+                                            ? {
+                                                  key: JSON.stringify([organizationId, viewer.data.userId, artifactId, resultSetId]),
+                                                  canExport: !!viewer.data.permissions.exports?.run,
+                                              }
+                                            : undefined
+                                    }
                                     embedded
                                     onManualExecute={() => undefined}
                                     manualPrimaryAction={<></>}
@@ -182,7 +199,7 @@ export function AgentArtifactPreview({
                                         ok: true,
                                         sql: artifact.resultSet?.sql ?? '',
                                         database: null,
-                                        columns: columns.map(name => ({ name, type: null })),
+                                        columns: columns.map(name => ({ name, type: columnTypes.get(name) ?? null })),
                                         previewRows: data?.rows ?? [],
                                         rowCount,
                                     }}

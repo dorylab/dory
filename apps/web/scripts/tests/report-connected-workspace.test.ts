@@ -5,6 +5,7 @@ import type { WorkDocumentContent, WorkEvidence, WorkVisual } from '@dory/shared
 import type { WorkspaceChartSpec } from '@dory/shared/types/workspace-chart';
 import { eq } from 'drizzle-orm';
 
+import { reportQueryImpact } from '@/lib/work-documents/report-query-impact';
 import { workChartSvg } from '@/lib/work-documents/render';
 import { reportOutline, resolvedReport } from '@/lib/work-documents/report-core';
 import { changeReportDraft, initialWorkingState, reportDraftChanges, upgradeWorkingState, versionContent } from '@/lib/work-documents/working-draft';
@@ -54,6 +55,61 @@ function fixture(): ReportWorkingDraft {
         },
     };
 }
+
+test('metric replacement previews shared columns, preserves siblings and refuses broken dashboard dependencies', () => {
+    const draft = fixture();
+    const visuals: WorkVisual[] = [
+        { id: 'logs', title: 'Sales', type: 'metric', metric: { column: 'sales', rowIndex: 0 }, evidenceId: 'old' },
+        { id: 'copy', title: 'Costs', type: 'metric', metric: { column: 'cost', rowIndex: 0 }, evidenceId: 'old' },
+    ];
+    draft.state = initialWorkingState('KPIs', { ...raw, visuals, evidence: [{ ...evidence, columns: ['sales', 'cost'], rows: [{ sales: 20, cost: 9 }] }] });
+    const proposed = { ...evidence, artifactId: 'new', columns: ['sales'], rows: [{ sales: 32 }] };
+    draft.results.result.evidence = proposed;
+    const impact = reportQueryImpact(draft.state.content, visuals[0], proposed);
+    assert.deepEqual(
+        impact.components.map(component => [component.id, component.linked, component.missing]),
+        [
+            ['logs', true, []],
+            ['copy', false, ['cost']],
+        ],
+    );
+    assert.deepEqual(impact.removed, ['cost']);
+    const replace = { type: 'replace' as const, resultId: 'result', blockIds: ['logs'] };
+    const result = changeReportDraft(draft, replace);
+    assert.deepEqual(
+        result.content.visuals.map(item => item.evidenceId),
+        ['new', 'old'],
+    );
+    assert.throws(() => changeReportDraft(draft, { ...replace, blockIds: ['copy'] }), /metric column/);
+    assert.throws(() => changeReportDraft(draft, { ...replace, blockIds: ['logs', 'copy'] }), /metric column/);
+    const remapped = changeReportDraft(draft, { ...replace, blockIds: ['copy'], fieldMappings: { copy: { cost: 'sales' } } });
+    assert.equal(remapped.content.visuals[1].metric?.column, 'sales');
+    draft.state.content.layouts = {
+        version: 1,
+        defaultLayout: 'dashboard',
+        dashboard: [{ id: 'v_0_copy', binding: { sourceVisualId: 'logs', metric: { mode: 'margin', numerator: 'sales', denominator: 'cost' } } }],
+    };
+    assert.throws(() => changeReportDraft(draft, replace), /Costs.*cost/);
+    assert.deepEqual(
+        draft.state.content.visuals.map(item => item.evidenceId),
+        ['old', 'old'],
+    );
+});
+
+test('implicit dashboard filter dependencies survive query replacement on an automatic layout', () => {
+    const draft = fixture();
+    draft.state.content.layouts = {
+        version: 1,
+        defaultLayout: 'dashboard',
+        dashboardFilters: [{ id: 'level', label: 'Level', column: 'level', kind: 'category' }],
+    };
+    draft.results.result.evidence = { ...evidence, artifactId: 'new', columns: ['count'], rows: [{ count: 2 }] };
+    const replace = { type: 'replace' as const, resultId: 'result', blockIds: ['logs'] };
+    assert.throws(() => changeReportDraft(draft, replace), /Logs.*level/);
+    assert.equal(draft.state.content.visuals[0].evidenceId, 'old');
+    draft.state.content.layouts.dashboard = [{ id: 'v_0_logs', binding: { filters: [] } }];
+    assert.equal(changeReportDraft(draft, replace).content.visuals[0].evidenceId, 'new');
+});
 
 test('any result can replace one block without tab ownership or changing shared references', () => {
     const draft = fixture();
@@ -137,7 +193,7 @@ test('legacy applied tabs are materialized once, then bindings survive tab remov
 });
 
 test('temporary runs expire normally; adopted results and undo baseline are retained; save advances the same draft', async () => {
-    const f = await reportRetentionFixture();
+    const f = await reportRetentionFixture({ seedOwner: true });
     try {
         const original = await f.seedEvidence('old');
         const output = await f.results.persistQueryResultSet({
@@ -201,7 +257,7 @@ test('temporary runs expire normally; adopted results and undo baseline are reta
 });
 
 test('all seven charts compute from full retained data and freeze a reusable report projection', async () => {
-    const f = await reportRetentionFixture();
+    const f = await reportRetentionFixture({ seedOwner: true });
     try {
         const rows = Array.from({ length: 1200 }, (_, index) => ({ index, bucket: index % 10, value: 1, category: index % 2 }));
         const evidence = await f.seedEvidence('full-chart', rows);
@@ -256,7 +312,7 @@ test('explicit field mapping preserves legacy area series and validates all targ
 });
 
 test('an undo-only result stays retained after deletion and is released when the undo is replaced', async () => {
-    const f = await reportRetentionFixture();
+    const f = await reportRetentionFixture({ seedOwner: true });
     try {
         const original = await f.seedEvidence('old');
         const adopted = await f.seedEvidence('undo-only');
@@ -289,7 +345,7 @@ test('an undo-only result stays retained after deletion and is released when the
 });
 
 test('10,000 retained log rows aggregate into chronological buckets across the filtered range', async () => {
-    const f = await reportRetentionFixture();
+    const f = await reportRetentionFixture({ seedOwner: true });
     try {
         const origin = Date.UTC(2026, 2, 1);
         const rows = Array.from({ length: 10000 }, (_, id) => ({

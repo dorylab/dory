@@ -5,12 +5,16 @@ import { useEffect } from 'react';
 import type { UIMessage } from 'ai';
 import type { WorkDocumentSummary } from '@dory/shared/types/work-document';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, Check, FileText } from 'lucide-react';
+import { ArrowUpRight, Check, FilePlus2, FileText } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
+import { getChatResponseText } from '@/lib/agent-runs/chat-response';
+import { hasUsableAssistantResponse } from '@/lib/ai/chat-response-state';
+import { hasReportVersion, messageReportReference } from '@/lib/chat-context/message-report';
 import type { ChatMetadata } from '@/lib/chat-context/types';
 import { workRequest } from '@/lib/work-documents/client';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
+import { Button } from '@/registry/new-york-v4/ui/button';
 import { getToolName, getToolOutput } from '@/app/(app)/[organization]/[connectionId]/chatbot/thread/message-tool-compat';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 
@@ -64,6 +68,7 @@ export function reportsForMessage(message: UIMessage, messages: UIMessage[], rep
     const metadata = message.metadata as ChatMetadata | undefined;
     const ids = getMessageReportIds(message);
     return reports.filter(report => {
+        if (!hasReportVersion(report)) return false;
         if (!ids.includes(report.id) && report.sourceMessageId !== message.id && messages.some(item => item.role === 'assistant' && item.id === report.sourceMessageId))
             return false;
         return (
@@ -78,20 +83,58 @@ export function AgentMessageReports({
     reports,
     busy,
     onOpen,
+    onCreateFromAnswer,
 }: {
     message: UIMessage;
     messages: UIMessage[];
     reports: WorkDocumentSummary[];
     busy: boolean;
+    onCreateFromAnswer?: (source: { id: string; preview: string }) => void;
     onOpen: (id: string, revision?: number) => void;
 }) {
     const t = useTranslations('ChatComposer');
+    const actions = useTranslations('WorkConversationActions');
     if (message.role !== 'assistant') return null;
+    const meta = message.metadata as ChatMetadata | undefined;
+    const reviewId =
+        meta?.reportSave?.status === 'pending_review' || meta?.completion?.report?.pendingReview ? (meta.reportDocumentId ?? meta.completion?.report?.documentId) : undefined;
+    if (reviewId) {
+        return (
+            <Button data-testid="work-review-report" type="button" variant="outline" size="sm" className="my-2" onClick={() => onOpen(reviewId)}>
+                <FileText className="size-4" />
+                {actions('Review')}
+                <ArrowUpRight className="size-4" />
+            </Button>
+        );
+    }
     const documents = reportsForMessage(message, messages, reports);
+    const reference = messageReportReference(message, messages, reports);
     const generating = busy && messages.at(-1)?.id === message.id;
     if (!documents.length) {
         const prompt = messages.slice(0, messages.indexOf(message)).findLast(item => item.role === 'user');
         const intent = (prompt?.metadata as ChatMetadata | undefined)?.outputIntent;
+        if (
+            onCreateFromAnswer &&
+            !busy &&
+            (!meta?.completion || meta.completion.status === 'completed') &&
+            !getMessageReportIds(message).length &&
+            hasUsableAssistantResponse(message)
+        ) {
+            const reply = getChatResponseText(message.parts).trim();
+            if (reply)
+                return (
+                    <Button
+                        size="sm"
+                        type="button"
+                        variant="ghost"
+                        className="mt-1 h-7 gap-1.5 px-2 text-xs text-muted-foreground"
+                        onClick={() => onCreateFromAnswer({ id: message.id, preview: reply.slice(0, 90).replace(/\s+/g, ' ') })}
+                    >
+                        <FilePlus2 className="size-3.5" />
+                        {actions('CreateFromAnswer')}
+                    </Button>
+                );
+        }
         return generating && (intent === 'report' || getMessageReportIds(message).length > 0) ? (
             <p role="status" className="my-3 flex items-center gap-2 text-sm text-muted-foreground">
                 <DelayedLoader variant="inline" />
@@ -105,10 +148,11 @@ export function AgentMessageReports({
                 const metadata = message.metadata as ChatMetadata | undefined;
                 const completion = metadata?.completion?.report;
                 const fixed = completion?.documentId === document.id ? completion : undefined;
-                const revision = (metadata?.reportDocumentId === document.id ? metadata.reportRevision : undefined) ?? fixed?.revision;
-                const failed = metadata?.reportSave?.status === 'failed';
+                const revision = reference?.id === document.id ? reference.revision : undefined;
+                const failed = metadata?.reportSave?.status === 'failed' || fixed?.saved === false;
                 const preview = revision && revision !== document.revision ? undefined : reportPreview(document);
-                const version = metadata?.reportVersion ?? fixed?.version ?? (revision === undefined || revision === document.revision ? document.version : undefined);
+                const version =
+                    (failed ? undefined : (metadata?.reportVersion ?? fixed?.version)) ?? (revision === undefined || revision === document.revision ? document.version : undefined);
                 return (
                     <ChatReportButton
                         key={document.id}

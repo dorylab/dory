@@ -437,6 +437,7 @@ export class PostgresWorksRepository {
             definitionReviewStatus: input.metadata?.reviewDefinitions ? 'checking' : undefined,
             reportCreationKey: input.metadata?.reportCreationKey,
             outputIntent: input.metadata?.outputIntent,
+            reportLayout: input.metadata?.reportLayout,
             reportTarget: input.metadata?.reportTarget,
             reportRequirements: input.metadata?.reportRequirements,
             reportReadOnly: input.metadata?.reportReadOnly,

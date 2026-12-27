@@ -72,6 +72,8 @@ async function exerciseReport(page: Page, mode: 'update' | 'handoff') {
     const session = { id: 'original-chat', type: 'global', title: 'Original question', connectionId: null, scope: { connectionIds: [connectionId] } };
     await mockWorkbenchApis(page, { initialConnections: [unrelated, connection] });
     if (mode === 'handoff') {
+        await page.route('**/api/chat/work-writes', route => route.fulfill({ json: { saved: true, mode: 'read', writable: false, batches: [], actions: [] } }));
+        await page.route('**/api/ai/availability?purpose=work', route => route.fulfill({ json: { status: 'ready', canManage: true } }));
         await page.route('**/api/data-agent', route =>
             route.fulfill({ json: { connections: [{ id: connectionId, name: 'Finance', type: 'postgres' }], models: [], sessions: [session] } }),
         );

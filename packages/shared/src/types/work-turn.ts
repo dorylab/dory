@@ -1,3 +1,17 @@
+export type WorkTurnStatus = 'running' | 'clarification' | 'approval' | 'completed' | 'partial' | 'failed' | 'stopped' | 'unknown';
+export type WorkBranchSource = { sessionId: string; messageId: string };
+export type WorkTurnView = {
+    requestId: string;
+    messageId: string;
+    ordinal: number;
+    status: WorkTurnStatus;
+    responseId: string | null;
+    steerable: boolean;
+    steerId: string | null;
+    steerApplied: boolean;
+    approval: boolean;
+    origin: WorkBranchSource | null;
+};
 export type WorkHistoryMatch = {
     sessionId: string;
     title: string | null;

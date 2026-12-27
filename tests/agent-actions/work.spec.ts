@@ -279,6 +279,11 @@ test('Work saves reports in Read only and gates database and project changes by 
         await composer.getByRole('button', { name: 'Send', exact: true }).click();
         await expect.poll(() => reportTools).toContain('updateWorkReport');
         expect(reportTools).not.toContain('createWorkReport');
+        await page.getByTestId('work-review-report').last().click();
+        await page.getByTestId('report-review-open').first().click();
+        await expect(page.getByRole('dialog')).toContainText('Reviewed.');
+        expect((await reports())[0].revision).toBe(created.revision);
+        await page.getByTestId('report-review-confirm').click();
         await expect.poll(reports).toEqual([expect.objectContaining({ id: created.id, status: 'ready', revision: created.revision + 1 })]);
         await expect(permissions).toContainText('Read only');
         await expect(page.getByTestId('approve-work-action')).toHaveCount(0);

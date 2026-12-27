@@ -1,3 +1,4 @@
+import { requireWorkReportStage } from '@/lib/server/work-report-rollout';
 import { requireBackgroundPermission } from './authz/background';
 import { randomUUID } from 'node:crypto';
 import { after, NextRequest } from 'next/server';
@@ -48,6 +49,7 @@ export async function getRunReportStatus(db: DBService, target: Target) {
 }
 
 export async function startRunReport(db: DBService, target: Target, req: NextRequest): Promise<RunReportStatus> {
+    requireWorkReportStage('P1');
     const { status, previous, run } = await inspect(db, target);
     if (status.status === 'running' || status.status === 'ready') return status;
     const attempt: Running = { status: 'running', requestId: randomUUID(), expiresAt: Date.now() + timeoutMs };

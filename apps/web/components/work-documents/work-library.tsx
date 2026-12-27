@@ -1,4 +1,7 @@
 'use client';
+import { useWorkReportStage } from '@/components/work-documents/work-report-rollout';
+import {ReportAutomationButton} from './report-automation';
+import { ReportMetricsButton } from './report-metrics';
 
 import { useOrganizationId, useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import { useConnections } from '@/app/(app)/[organization]/connections/hooks/use-connections';
@@ -27,10 +30,12 @@ const ALL_SOURCES = '__all_sources__';
 export function WorkLibrary() {
     const organizationId = useOrganizationId();
     const permissions = useOrganizationPermissions();
+    const reportEditing = useWorkReportStage('P1');
     const canListSources = Boolean(permissions?.workspace.read && permissions.connection.read);
     const sources = useConnections(organizationId, canListSources);
     const canCreateInWork = Boolean(permissions?.work?.read && permissions.work.write);
     const t = useTranslations('WorkDocuments');
+    const grantT = useTranslations('ReportGrant');
     const locale = useLocale();
     const router = useRouter();
     const { organization } = useParams<{ organization: string }>();
@@ -85,7 +90,14 @@ export function WorkLibrary() {
     return (
         <div className="mx-auto w-full max-w-6xl space-y-6 p-4 text-foreground sm:p-6">
             <header>
-                <h1 className="text-2xl font-semibold">{t('Reports')}</h1>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h1 className="mr-auto text-2xl font-semibold">{t('Reports')}</h1>
+                    <Link href={`/${organization}/reports/shared`} className={buttonVariants({ size: 'sm', variant: 'outline' })}>
+                        {grantT('shared')}
+                    </Link>
+                    <ReportMetricsButton />
+                    <ReportAutomationButton />
+                </div>
                 <p className="mt-1 text-sm text-muted-foreground">{t('LibraryDescription')}</p>
             </header>
             <div className="flex flex-wrap items-center gap-3">
@@ -271,7 +283,7 @@ export function WorkLibrary() {
                                     </DropdownMenuTrigger>
                                     <DropdownMenuContent align="end" finalFocus={renaming ? renameInput : true}>
                                         <DropdownMenuItem
-                                            disabled={Boolean(document.archivedAt)}
+                                            disabled={!reportEditing || Boolean(document.archivedAt)}
                                             onClick={() => setRenaming({ id: document.id, title: document.title, revision: document.revision })}
                                         >
                                             {t('Rename')}

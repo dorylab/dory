@@ -1,5 +1,6 @@
 'use client';
 
+import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
@@ -10,10 +11,11 @@ import { useParams } from 'next/navigation';
 import { isDesktopRuntime } from '@dory/shared/runtime';
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
 import { bareReferences, chatTarget, type ChatTarget, type ReportReference } from '@/lib/chat-context/link-target';
+import { unpublishedReportLink } from '@/lib/chat-context/message-report';
 import type { ChatReference } from '@/lib/chat-context/types';
 
 const Preview = dynamic(() => import('./chat-preview').then(m => m.ChatPreview));
-export const ChatReportContext = createContext<ReportReference | undefined>(undefined);
+export const ChatReportContext = createContext<ReportReference | { unpublishedId: string } | undefined>(undefined);
 
 function usePreview() {
     const [opened, setOpened] = useState<{ target: ChatTarget; title: string; trigger: HTMLElement } | null>(null);
@@ -30,9 +32,10 @@ function usePreview() {
 export function ChatLink({ href, children, onClick, ...props }: ComponentProps<'a'>) {
     const { organization } = useParams<{ organization: string }>();
     const organizationId = useOrganizationId();
-    const report = useContext(ChatReportContext);
+    const context = useContext(ChatReportContext);
+    const report = context && 'id' in context ? context : undefined;
     const { opened, open, close } = usePreview();
-    if (!href) return <span>{children}</span>;
+    if (!href || (context && 'unpublishedId' in context && unpublishedReportLink(href, context.unpublishedId, organization, organizationId))) return <span>{children}</span>;
     const activate = (event: MouseEvent<HTMLAnchorElement>) => {
         onClick?.(event);
         if (event.defaultPrevented) return;
@@ -92,10 +95,10 @@ export function ChatMention({ reference, children }: { reference: ChatReference;
     );
 }
 
-// Keep user-authored text verbatim. Only replace recognized links, never code spans or SQL fences.
+// Preserve user-authored prose and inline code verbatim. Fenced code is displayed literally, never as a link.
 const parser = unified().use(remarkParse).use(remarkGfm);
 export function ChatText({ text }: { text: string }) {
-    if (!/(?:https?:|dory:|\]\()/i.test(text)) return text;
+    if (!/(?:https?:|dory:|\]\(|```|~~~)/i.test(text)) return text;
     const parts: ReactNode[] = [];
     let offset = 0;
     function insert(start: number, end: number, href: string, label: string) {
@@ -112,7 +115,22 @@ export function ChatText({ text }: { text: string }) {
         const start = node.position?.start.offset;
         const end = node.position?.end.offset;
         if (start === undefined || end === undefined || start < offset) return;
-        if (node.type === 'link') {
+        if (node.type === 'code' && /^(`{3,}|~{3,})/.test(text.slice(start, end))) {
+            const language = node.lang?.toLowerCase();
+            const type = !language
+                ? 'auto'
+                : /^(?:sql|mysql|sqlite|pgsql|postgresql|postgres|tsql|bigquery|clickhouse|duckdb)$/.test(language)
+                  ? 'sql'
+                  : /^(?:json|jsonc|jsonl)$/.test(language)
+                    ? 'json'
+                    : /^(?:html|htm)$/.test(language)
+                      ? 'html'
+                      : /^(?:markdown|md)$/.test(language)
+                        ? 'markdown'
+                        : 'text';
+            parts.push(text.slice(offset, start), <SmartCodeBlock key={start} value={node.value} type={type} label={node.lang ?? undefined} maxHeightClassName="max-h-80" />);
+            offset = end;
+        } else if (node.type === 'link') {
             const label = node.children.map(item => ('value' in item ? item.value : '')).join('') || node.url;
             insert(start, end, node.url, label);
         } else if (node.type === 'text') {

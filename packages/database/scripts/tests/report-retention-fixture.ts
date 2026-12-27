@@ -24,14 +24,16 @@ import { PostgresWorkDocumentsRepository } from '../../src/postgres/impl/work-do
 import { organizationMembers, organizations, user } from '../../src/postgres/schemas';
 import { artifacts } from '../../src/postgres/schemas/artifacts';
 
-export async function reportRetentionFixture() {
+export async function reportRetentionFixture(options: { seedOwner?: boolean } = {}) {
     const client = new PGlite();
     const db = drizzle(client) as unknown as PostgresDBClient;
     await migrate(db as unknown as ReturnType<typeof drizzle>, { migrationsFolder: new URL('../../src/pglite/migrations', import.meta.url).pathname });
-    // Web history visibility requires an active member even for a private test database.
-    await db.insert(user).values({ id: 'alice', name: 'Alice', email: 'alice@example.test' });
-    await db.insert(organizations).values({ id: 'org', ownerUserId: 'alice', name: 'Reports' });
-    await db.insert(organizationMembers).values({ organizationId: 'org', userId: 'alice', role: 'owner', status: 'active' });
+    if (options.seedOwner) {
+        // Web history visibility requires an active member even for a private test database.
+        await db.insert(user).values({ id: 'alice', name: 'Alice', email: 'alice@example.test' });
+        await db.insert(organizations).values({ id: 'org', ownerUserId: 'alice', name: 'Reports' });
+        await db.insert(organizationMembers).values({ organizationId: 'org', userId: 'alice', role: 'owner', status: 'active' });
+    }
     const directory = await mkdtemp(path.join(os.tmpdir(), 'dory-report-retention-'));
     const objectStore = new FilesystemObjectStore(directory);
     const store = {

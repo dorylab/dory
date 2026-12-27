@@ -1,9 +1,12 @@
+import type { ReportBackgroundBridge } from '@dory/shared/types/report-background';
 import type { ConnectionImportBridge } from '@dory/shared/types/connection-import';
 import type { DesktopDevBridge } from '@dory/app-host/dev-services';
 import type { DesktopAppsBridge, AppEvent, DevEvent } from '@getdory/app-protocol';
 import { contextBridge, ipcRenderer } from 'electron';
 
 ipcRenderer.send('log:renderer', 'info', '[preload] loaded');
+
+contextBridge.exposeInMainWorld('reportBackground', ((action) => ipcRenderer.invoke('report-background', action)) satisfies ReportBackgroundBridge);
 
 contextBridge.exposeInMainWorld('electron', {
     ...(['darwin', 'win32'].includes(process.platform) && {

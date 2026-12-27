@@ -22,6 +22,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
 
+import { ReaderWorkList } from './reader-work';
 import { useWorkHistorySearch, WorkHistorySearch } from './work-history-search';
 import type { useAgentSessions } from './use-agent-sessions';
 import type { ProjectAction } from './work-project-dialog';
@@ -273,6 +274,8 @@ function RecentsFooter({ page, scrollArea }: { page: RecentsPage; scrollArea: Re
 }
 
 export function AgentSessionSidebar({
+    sharedWork,
+    onSharedWork,
     works,
     recentsPage,
     loading,
@@ -288,6 +291,8 @@ export function AgentSessionSidebar({
     busy,
     actions,
 }: {
+    sharedWork?: string | null;
+    onSharedWork?: (value: string) => void;
     works: AgentWorkSummary[];
     recentsPage: RecentsPage;
     loading: boolean;
@@ -560,6 +565,17 @@ export function AgentSessionSidebar({
                 </div>
             )}
             <div ref={scrollArea} className="min-h-0 flex-1 overflow-auto p-2">
+                {!scope && onSharedWork && (
+                    <ReaderWorkList
+                        active={sharedWork ?? null}
+                        query={query}
+                        disabled={disabled}
+                        onSelect={value => {
+                            onSharedWork(value);
+                            setMobileOpen(false);
+                        }}
+                    />
+                )}
                 {pinned.length > 0 && (
                     <section aria-label={t('Pinned')} className="mb-3">
                         <h3 className="mb-1 flex h-7 items-center gap-1.5 px-2 text-xs font-medium text-muted-foreground">

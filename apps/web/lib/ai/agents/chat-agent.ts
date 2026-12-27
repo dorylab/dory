@@ -11,6 +11,7 @@ import { guestCallOptions, isGuestModel } from '../guest-model';
 import { getSqlResultFromPart } from '@/lib/agent-runs/sql-result';
 import { recordAiUsage, stepMeter, type AiGatewayContext } from '@/lib/ai/gateway';
 
+import { isWorkReadTool } from '@/lib/chat-context/work-queue';
 import { formatChatToolError, repairWorkToolInput } from './work-tool-input';
 import { guardRecoveryText } from './recovery-text';
 import { workToolRecovery } from './work-tool-recovery';
@@ -31,6 +32,7 @@ type BuildDoryChatAgentOptions<TOOLS extends ToolSet> = {
     reasoning?: WorkReasoningEffort;
     maxSteps?: number;
     structuredCompletion?: boolean;
+    steer?: () => Promise<string | undefined>;
     onToolInputError?: (call: { toolName: string; toolCallId: string; input: string }, error: unknown) => Promise<boolean>;
     onSummaryInputError?: (error: unknown) => Promise<void>;
     checkpoint?: { prepareRetry?: (toolCallId?: string) => void; inspect: () => Promise<CheckpointResult | null>; invalid: () => Promise<unknown> };
@@ -75,6 +77,7 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
     const maxBusinessSteps = options.maxSteps ?? 12;
     const maxProgressSteps = options.checkpoint ? MAX_PROGRESS_PUBLICATIONS + 3 : 0;
     const maxToolSteps = maxBusinessSteps + maxProgressSteps;
+    let redirected = false;
 
     return new ToolLoopAgent({
         model: options.model,
@@ -131,7 +134,7 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
                     }),
                 ),
         ],
-        prepareStep: async ({ stepNumber, steps, model }) => {
+        prepareStep: async ({ stepNumber, steps, model, messages }) => {
             const checkpoint = await options.checkpoint?.inspect();
             const recovery = options.checkpoint || options.singleTool ? workToolRecovery(steps, options.tools) : undefined;
             options.checkpoint?.prepareRetry?.(recovery?.kind === 'repair' ? recovery.retryOf : undefined);
@@ -186,7 +189,7 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
             const reportStatus = await options.requiredReport?.status();
             const reportPending = Boolean(reportStatus && reportStatus !== 'ready');
             const reportInstruction = reportPending
-                ? `\nThe requested report is ${reportStatus === 'missing' ? 'not created: call createWorkReport to save its draft' : 'still a draft: gather any necessary verified evidence, readWorkReport and updateWorkReport with status: ready'}. Report tools are available; the server manages execution stages. Do not substitute a Markdown chat response for saving the report. Do not confuse the previous ready report with a successful update in this turn.`
+                ? `\nThe requested report is ${reportStatus === 'missing' ? 'not created: call createWorkReport with title, markdown: "", visuals: [], status: "draft" only. Gather any necessary evidence before adding visuals' : 'still a draft: gather any necessary verified evidence, readWorkReport and updateWorkReport with status: ready'}. Report tools are available; the server manages execution stages. Do not substitute a Markdown chat response for saving the report. Do not confuse the previous ready report with a successful update in this turn.`
                 : '';
 
             const completedQueries = (steps.at(-1)?.toolResults ?? []).flatMap(result => {
@@ -194,7 +197,7 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
                 return query?.ok ? [query] : [];
             });
             const chartReminder =
-                completedQueries.length > 0 && 'chartBuilder' in options.tools
+                completedQueries.length > 0 && !reportStatus && 'chartBuilder' in options.tools
                     ? '\nBefore answering, consider whether these verified results support a useful trend, comparison or composition chart. If so call chartBuilder with the returned artifactId and correct grain. Use source-side aggregates for totals and never extrapolate a preview or ranked search into full proportions. Respect SQL-only/no-chart requests; do not chart a single fact, ambiguous grain or insufficient data. Never substitute YTD for annual values.'
                     : '';
             const grainHints = chartReminder
@@ -207,7 +210,26 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
                       })
                       .join('')
                 : '';
+            // Never change a call in flight. A read-only redirect becomes the latest user
+            // instruction in the existing loop and cannot grant access to extra tools.
+            const redirect =
+                !redirected && stepNumber > 0 && !reportPending && steps.every(step => step.toolCalls.every(call => isWorkReadTool(call.toolName)))
+                    ? await options.steer?.()
+                    : undefined;
+            // The SDK carries prepareStep messages forward. Append this instruction only once per turn.
+            if (redirect) redirected = true;
             return {
+                ...(redirect
+                    ? {
+                          messages: [
+                              ...messages,
+                              {
+                                  role: 'user' as const,
+                                  content: 'Update the scope of this same task using the following new instruction. Reuse completed steps where applicable.\n' + redirect,
+                              },
+                          ],
+                      }
+                    : {}),
                 ...(Object.keys(options.tools).length > 0 && { model: guarded(false) }),
                 // Start an explicit approval request with a tool step. Inspection is allowed;
                 // never force a particular mutation or repeat a submitted proposal.
@@ -215,7 +237,8 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
                 ...(reportStatus || progressExhausted
                     ? {
                           activeTools: Object.keys(options.tools).filter(
-                              name => !(reportStatus && name === 'finishAnalysis') && !(progressExhausted && name === 'publishProgress'),
+                              name =>
+                                  !(reportStatus && name === 'finishAnalysis') && !(reportPending && name === 'chartBuilder') && !(progressExhausted && name === 'publishProgress'),
                           ) as (keyof TOOLS & string)[],
                       }
                     : {}),

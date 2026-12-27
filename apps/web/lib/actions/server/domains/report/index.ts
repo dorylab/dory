@@ -1,8 +1,12 @@
+import { requireWorkReportStage } from '@/lib/server/work-report-rollout';
 import { allowedSources } from '../../source-access';
+import { reportExploreAction } from './explore';
+import { reportRefreshAction } from './refresh';
 import { reportWorkspaceActions } from './workspace';
 import { reportComponentRefreshAction, reportComponentSourcesAction, reportEvidenceCandidatesAction } from './evidence';
 import type { ActionContext } from '@dory/actions';
 import type { DBService } from '@dory/database';
+import { randomUUID } from 'node:crypto';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 import { z } from 'zod';
@@ -38,6 +42,7 @@ function assertScope(ctx: ActionContext<WebActionServices>, scope: AnalysisScope
         throw new DatabaseError('Report is outside the allowed data sources.', 403);
 }
 async function writableReport(ctx: ActionContext<WebActionServices>, documentId: string) {
+    requireWorkReportStage('P1');
     const document = await ctx.services.db.workDocuments.get({ ...owner(ctx), documentId });
     assertScope(ctx, document.scope);
     if (ctx.services.agentTurn) {
@@ -67,6 +72,7 @@ const reportCreate = defineWebAction({
     },
     audit: { allowInputFields: ['requestId', 'sourceWorkId'] },
     handler: async (ctx, input) => {
+        requireWorkReportStage('P1');
         if (ctx.services.agentTurn) throw new DatabaseError('Use the turn-bound createWorkReport or dory_finish_work report tool in the built-in Work.', 409);
         const db = ctx.services.db;
         const target = owner(ctx);
@@ -145,39 +151,42 @@ const reportUpdate = defineWebAction({
         name: 'dory_update_report',
         title: 'Update Report',
         description:
-            'Atomically update MDX and component configurations with expectedRevision. Read again on conflict and preserve human edits. Creates one saved version when content changes.',
+            'Propose MDX and component changes at expectedRevision. Read again on conflict. If document.pendingReview is true the original is unchanged until a person approves in Report.',
     },
     audit: { allowInputFields: ['documentId', 'expectedRevision'] },
     handler: async (ctx, input) => {
         await writableReport(ctx, input.documentId);
         if (ctx.services.agentTurn) throw new DatabaseError('Use the turn-bound updateWorkReport or dory_finish_work report tool in the built-in Work.', 409);
         if (ctx.actor.type !== 'user' && input.reviewedEvidenceGroupIds?.length) throw new DatabaseError('Only a person can mark evidence as reviewed.', 403);
-        return {
-            document: bounded(
-                await saveWorkDraft(ctx.services.db, {
-                    ...owner(ctx),
-                    documentId: input.documentId,
-                    expectedRevision: input.expectedRevision,
-                    source: 'user',
-                    draft: {
-                        title: input.title,
-                        markdown: input.body,
-                        body: input.body,
-                        format: 'restricted-mdx',
-                        visuals: input.visuals,
-                        evidenceGroups: input.evidenceGroups,
-                        reviewedEvidenceGroupIds: input.reviewedEvidenceGroupIds,
-                        status: 'ready',
-                    },
-                }),
-            ),
-        };
+        const external = ctx.actor.type !== 'user';
+        const requestId = external ? 'external:' + randomUUID() : undefined;
+        const result = await saveWorkDraft(ctx.services.db, {
+            ...owner(ctx),
+            documentId: input.documentId,
+            expectedRevision: input.expectedRevision,
+            source: external ? 'agent' : 'user',
+            requestId,
+            draft: {
+                title: input.title,
+                markdown: input.body,
+                body: input.body,
+                format: 'restricted-mdx',
+                visuals: input.visuals,
+                evidenceGroups: input.evidenceGroups,
+                reviewedEvidenceGroupIds: input.reviewedEvidenceGroupIds,
+                status: 'ready',
+            },
+        });
+        const saved = requestId ? await ctx.services.db.workDocuments.finishAgent({ ...owner(ctx), documentId: input.documentId, requestId }) : result;
+        return { document: bounded(saved) };
     },
 });
 export const reportActions = [
     reportCreate,
     reportGet,
     reportUpdate,
+    reportExploreAction,
+    reportRefreshAction,
     reportComponentRefreshAction,
     reportComponentSourcesAction,
     reportEvidenceCandidatesAction,

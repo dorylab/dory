@@ -1,3 +1,4 @@
+import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import type { FindingPresentation } from '@dory/database/postgres/schemas/findings';
 
 import { Badge } from '@/registry/new-york-v4/ui/badge';
@@ -27,9 +28,7 @@ export function FindingDetails({
                         <p className="text-sm leading-6 text-muted-foreground">{labels.legacyDescription}</p>
                         <details className="min-w-0 rounded-md border bg-muted/30 px-3 py-2">
                             <summary className="cursor-pointer text-sm font-medium outline-offset-4 focus-visible:outline focus-visible:outline-ring">{labels.legacyData}</summary>
-                            <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words border-t pt-3 font-mono text-xs leading-6 text-muted-foreground">
-                                {content}
-                            </pre>
+                            <SmartCodeBlock value={content} type="text" className="mt-3" maxHeightClassName="max-h-64" variant="soft" />
                         </details>
                     </div>
                 ) : (

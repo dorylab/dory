@@ -35,6 +35,7 @@ export type ChartResultCardProps = {
     onSave?: (presentation: ChartPresentation | null) => Promise<void>;
     organizationId?: string;
     interactive?: boolean;
+    onPointSelect?: (value:string)=>void;
 };
 
 function IconHint({ label, children }: { label: string; children: ReactElement }) {
@@ -46,7 +47,7 @@ function IconHint({ label, children }: { label: string; children: ReactElement }
     );
 }
 
-export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, onRefresh, refreshing, organizationId, interactive = true }: ChartResultCardProps) {
+export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, onRefresh, refreshing, organizationId, interactive = true, onPointSelect }: ChartResultCardProps) {
     const t = useTranslations('DoryUI.ChartResult');
     const locale = useLocale();
     const [view, setView] = useState<'chart' | 'data' | 'source'>('chart');
@@ -120,13 +121,17 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
         <>
             <div className="flex h-[var(--chart-editor-plot-height,20rem)] min-w-0 flex-col">
                 <ChartCanvas
-                    presentationOnly
+                    presentationOnly={!onPointSelect}
+                    onApplyChartFilter={onPointSelect ? filters=>{
+                        const first=filters[0];
+                        if (first?.kind==='exact' && first.raw!=null)onPointSelect(String(first.raw));
+                    }:undefined}
                     formatValues
                     options={result.options}
                     chartType={result.chartType}
                     chartConfig={config}
                     chartColors={palette}
-                    aggregated={{ ...plot, series: plot.series.filter(item => !hidden.includes(item.key)) }}
+                    aggregated={{ ...plot, ...(onPointSelect?{data:plot.data.map(datum=>({...datum,__xFilter:{col:x,kind:'exact',raw:datum.xLabel}}))}:{}), series: plot.series.filter(item => !hidden.includes(item.key)) }}
                     effectiveGroupKey={NONE_VALUE}
                     xAxisLabel={result.options?.xAxisLabel ?? x ?? ''}
                     yAxisLabel={result.options?.yAxisLabel ?? plot.series[0]?.label ?? ''}

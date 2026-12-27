@@ -1,4 +1,5 @@
 import type { WorkReasoningEffort } from '@dory/shared/types/chat';
+import { WorkTurnRepository } from './work-turns';
 import { WorkWriteRepository } from './work-writes';
 import { WorkActionRepository } from './work-actions';
 import { isDeepStrictEqual } from 'node:util';
@@ -33,10 +34,13 @@ type DBLike = PostgresDBClient;
 export class PostgresChatRepository implements ChatRepository {
     private db!: PostgresDBClient;
 
+    get turns() {
+        return new WorkTurnRepository(this.db);
+    }
+
     searchHistory(input: Parameters<typeof searchWorkHistory>[1]) {
         return searchWorkHistory(this.db, input);
     }
-
     get writes() {
         return new WorkWriteRepository(this.db);
     }
@@ -194,10 +198,11 @@ export class PostgresChatRepository implements ChatRepository {
                 archivedAt: null,
                 lastMessageAt: null,
             })
+            .onConflictDoNothing({ target: chatSessions.id })
             .returning();
 
         const row = result?.[0];
-        if (!row) throw new DatabaseError(translateDatabase('Database.Errors.ChatGlobalSessionFailed'), 500);
+        if (!row) throw new DatabaseError('WORK_TURN_BUSY', 409);
         return row as ChatSessionRecord;
     }
 

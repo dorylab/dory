@@ -157,6 +157,7 @@ export function summarizeChatCompletion(input: {
             });
     }
     const completed = [...new Set(actions.filter(action => action.state === 'completed').map(action => action.toolName))];
+    const reportProduced = input.report?.saved || input.report?.pendingReview;
     const byId = new Map(actions.map(action => [action.id, action]));
     const repaired = new Set<string>();
     for (const success of actions) {
@@ -167,7 +168,7 @@ export function summarizeChatCompletion(input: {
             // A confirmed submission resolves only its linked argument validation failures.
             // The pending operation itself still needs the user's decision.
             if (submitted && prior.writeOutcome !== 'preflight') break;
-            const correctedDraft = prior.toolName === 'createWorkReport' && success.toolName === 'updateWorkReport' && input.report?.saved;
+            const correctedDraft = prior.toolName === 'createWorkReport' && success.toolName === 'updateWorkReport' && reportProduced;
             if (prior.toolName !== success.toolName && !correctedDraft) break;
             if (success.operationId && success.operationId !== (prior.operationId ?? prior.id)) break;
             repaired.add(prior.id);
@@ -175,17 +176,25 @@ export function summarizeChatCompletion(input: {
         }
     }
     const unfinished: string[] = actions
-        .filter(action => action.state !== 'completed' && !repaired.has(action.id))
+        .filter(
+            action =>
+                action.state !== 'completed' &&
+                !repaired.has(action.id) &&
+                !(
+                    reportProduced &&
+                    (['createWorkReport', 'updateWorkReport', 'finishAnalysis'].includes(action.toolName) || (input.chartRequired && action.toolName === 'chartBuilder'))
+                ),
+        )
         .map(action =>
             action.writeOutcome === 'pending' ? 'APPROVAL_PENDING' : action.writeOutcome === 'unknown' ? 'WRITE_UNCONFIRMED' : (action.failure?.code ?? 'TOOL_FAILED'),
         );
     // Local providers may return just the answer. Keep a verified pending receipt even without an SDK tool part.
     if (input.approvalPending) unfinished.push('APPROVAL_PENDING');
-    if (input.report && !input.report.saved) unfinished.push('REPORT_NOT_SAVED');
-    if (input.chartRequired && !input.report?.saved && !completed.includes('chartBuilder')) unfinished.push('CHART_NOT_CREATED');
+    if (input.report && !reportProduced) unfinished.push('REPORT_NOT_SAVED');
+    if (input.chartRequired && !reportProduced && !completed.includes('chartBuilder')) unfinished.push('CHART_NOT_CREATED');
     if (input.failed || input.error) unfinished.push('EXECUTION_INTERRUPTED');
     const hasContent =
-        input.message.parts.some(part => part.type === 'text' && part.text.trim()) || completed.length > 0 || input.report?.saved || unfinished.includes('APPROVAL_PENDING');
+        input.message.parts.some(part => part.type === 'text' && part.text.trim()) || completed.length > 0 || reportProduced || unfinished.includes('APPROVAL_PENDING');
     const status = input.aborted ? 'aborted' : unfinished.length ? (hasContent ? 'partial' : 'failed') : hasContent ? 'completed' : 'failed';
     return {
         status,
@@ -207,4 +216,19 @@ export function getChatResumeRequest<T extends { id: string; role: string; metad
     const metadata = asRecord(response.metadata);
     const userMessageId = metadata?.resumeUserMessageId ?? metadata?.userMessageId;
     return messages.find(message => message.role === 'user' && message.id === userMessageId) ?? null;
+}
+
+// A retry can fail before touching the report, leaving an empty documentId on
+// its receipt. Only follow prior attempts of this exact user message.
+export function getResumeReportId(history: { id: string; role: string; metadata?: unknown }[], responseId: string, userMessageId: string) {
+    const index = history.findIndex(message => message.role === 'assistant' && message.id === responseId);
+    for (let i = index; i >= 0; i--) {
+        const message = history[i];
+        if (message.role !== 'assistant') continue;
+        const metadata = asRecord(message.metadata);
+        if ((metadata?.resumeUserMessageId ?? metadata?.userMessageId) !== userMessageId) continue;
+        const report = asRecord(asRecord(metadata?.completion)?.report);
+        if (typeof report?.documentId === 'string' && report.documentId) return report.documentId;
+    }
+    return null;
 }

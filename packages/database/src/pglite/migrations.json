@@ -1206,5 +1206,79 @@
     "bps": true,
     "folderMillis": 1798651213000,
     "hash": "e3a671f0884d83186d9e8970d9171715a541fa13b50d2b9571c049129707614d"
+  },
+  {
+    "sql": [
+      "CREATE TABLE \"report_shares\" (\n    \"id\" text PRIMARY KEY,\n    \"organization_id\" text NOT NULL,\n    \"user_id\" text NOT NULL,\n    \"document_id\" text NOT NULL,\n    \"revision\" integer NOT NULL,\n    \"version\" integer NOT NULL,\n    \"layout\" text NOT NULL,\n    \"kind\" text NOT NULL,\n    \"member_id\" text REFERENCES \"members\"(\"id\") ON DELETE CASCADE,\n    \"origin\" text,\n    \"token_hash\" text NOT NULL UNIQUE,\n    \"title\" text NOT NULL,\n    \"html\" text NOT NULL,\n    \"created_at\" timestamptz NOT NULL DEFAULT now(),\n    \"expires_at\" timestamptz NOT NULL,\n    \"revoked_at\" timestamptz,\n    CONSTRAINT \"report_shares_version\" FOREIGN KEY (\"document_id\", \"revision\") REFERENCES \"work_document_versions\"(\"document_id\", \"revision\") ON DELETE CASCADE,\n    CONSTRAINT \"report_shares_target\" CHECK (\n        (kind='member' AND member_id IS NOT NULL AND origin IS NULL)\n        OR (kind='link' AND member_id IS NULL AND origin IS NULL)\n        OR (kind='embed' AND member_id IS NULL AND origin IS NOT NULL)\n    )\n);\n",
+      "\nCREATE INDEX \"report_shares_document\" ON \"report_shares\" (\"document_id\", \"created_at\");\n",
+      "\nCREATE FUNCTION dory_revoke_report_shares() RETURNS trigger LANGUAGE plpgsql AS $$\nBEGIN\n    UPDATE report_shares SET revoked_at = now(), html = '' WHERE document_id = OLD.id AND revoked_at IS NULL;\n    RETURN NEW;\nEND $$;\n",
+      "\nCREATE TRIGGER revoke_archived_report_shares AFTER UPDATE OF archived_at, user_id, organization_id ON work_documents\n    FOR EACH ROW WHEN (NEW.archived_at IS NOT NULL OR NEW.user_id <> OLD.user_id OR NEW.organization_id <> OLD.organization_id)\n    EXECUTE FUNCTION dory_revoke_report_shares();\n"
+    ],
+    "bps": true,
+    "folderMillis": 1798651214000,
+    "hash": "57ce215810b69ffcd31c9309045562af2064d65028a4cfdc83d1c8dc920f4796"
+  },
+  {
+    "sql": [
+      "ALTER TABLE report_shares ADD COLUMN password_hash text,\n    ADD COLUMN attempts integer NOT NULL DEFAULT 0,\n    ADD COLUMN attempt_window timestamptz,\n    DROP CONSTRAINT report_shares_target,\n    ADD CONSTRAINT report_shares_password CHECK (kind='link' OR password_hash IS NULL),\n    ADD CONSTRAINT report_shares_target CHECK (\n        (kind='member' AND member_id IS NOT NULL AND origin IS NULL)\n        OR (kind IN ('organization','link') AND member_id IS NULL AND origin IS NULL)\n        OR (kind='embed' AND member_id IS NULL AND origin IS NOT NULL)\n    );\n",
+      "\nCREATE OR REPLACE FUNCTION dory_revoke_report_shares() RETURNS trigger LANGUAGE plpgsql AS $$\nBEGIN\n    UPDATE report_shares SET revoked_at = now(), html = '', password_hash = NULL WHERE document_id = OLD.id AND revoked_at IS NULL;\n    RETURN NEW;\nEND $$;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1798651215000,
+    "hash": "e4a79ba6d000745423c69501d56cc53e63ed0e0af4a8519889e28966b8e3e8ed"
+  },
+  {
+    "sql": [
+      "CREATE TABLE \"work_turns\" (\n    \"request_id\" text PRIMARY KEY,\n    \"session_id\" text NOT NULL REFERENCES \"chat_sessions\"(\"id\") ON DELETE CASCADE,\n    \"message_id\" text NOT NULL,\n    \"ordinal\" integer NOT NULL,\n    \"status\" text NOT NULL,\n    \"response_id\" text,\n    \"origin\" jsonb,\n    \"steerable\" boolean NOT NULL DEFAULT false,\n    \"steer_id\" text,\n    \"steer_text\" text,\n    \"steer_applied\" boolean NOT NULL DEFAULT false,\n    \"updated_at\" timestamptz NOT NULL DEFAULT now(),\n    \"created_at\" timestamptz NOT NULL DEFAULT now(),\n    CONSTRAINT \"work_turns_status\" CHECK (status in ('running','clarification','approval','completed','partial','failed','stopped','unknown'))\n);\n",
+      "\nCREATE UNIQUE INDEX \"work_turns_identity\" ON \"work_turns\"(\"session_id\",\"message_id\");\n",
+      "\nCREATE UNIQUE INDEX \"work_turns_order\" ON \"work_turns\"(\"session_id\",\"ordinal\");\n",
+      "\nCREATE UNIQUE INDEX \"work_turns_active\" ON \"work_turns\"(\"session_id\") WHERE status IN ('running','unknown');\n",
+      "\nCREATE UNIQUE INDEX \"work_turns_redirect\" ON \"work_turns\"(\"session_id\",\"steer_id\") WHERE steer_id IS NOT NULL;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1798651216000,
+    "hash": "c971ba1e205780e119dfc586d7d399ef0ad35594041f14310be3fcf57446c497"
+  },
+  {
+    "sql": [
+      "ALTER TABLE report_shares ADD COLUMN grant_config jsonb NOT NULL DEFAULT '{}',\n    ADD COLUMN grant_revision integer NOT NULL DEFAULT 1,\n    ADD COLUMN encrypted_token text;\n",
+      "\nCREATE INDEX report_shares_inbox ON report_shares (organization_id, member_id, expires_at);\n",
+      "\nCREATE TABLE work_shares (\n    id text PRIMARY KEY,\n    organization_id text NOT NULL,\n    user_id text NOT NULL,\n    chat_id text NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,\n    member_id text REFERENCES members(id) ON DELETE CASCADE,\n    title text NOT NULL,\n    entries jsonb NOT NULL,\n    ask boolean NOT NULL DEFAULT false,\n    expires_at timestamptz NOT NULL,\n    created_at timestamptz NOT NULL DEFAULT now()\n);\n",
+      "\nCREATE INDEX work_shares_inbox ON work_shares (organization_id, member_id, expires_at);\n",
+      "\nCREATE TABLE report_share_events (\n    id text PRIMARY KEY,\n    share_id text NOT NULL REFERENCES report_shares(id) ON DELETE CASCADE,\n    actor_id text,\n    operation text NOT NULL,\n    base_revision integer,\n    saved_revision integer,\n    created_at timestamptz NOT NULL DEFAULT now()\n);\n",
+      "\nCREATE INDEX report_share_events_grant ON report_share_events (share_id, created_at);\n",
+      "\nCREATE TABLE share_reader_states (\n    share_id text NOT NULL,\n    user_id text NOT NULL,\n    draft jsonb,\n    questions jsonb NOT NULL DEFAULT '[]',\n    PRIMARY KEY (share_id, user_id)\n);\n",
+      "\nCREATE FUNCTION dory_forget_share_reader_states() RETURNS trigger LANGUAGE plpgsql AS $$\nBEGIN\n    DELETE FROM share_reader_states WHERE share_id = OLD.id;\n    RETURN NULL;\nEND $$;\n",
+      "\nCREATE TRIGGER purge_work_share_states AFTER DELETE ON work_shares FOR EACH ROW EXECUTE FUNCTION dory_forget_share_reader_states();\n",
+      "\nCREATE TRIGGER purge_report_share_states AFTER DELETE OR UPDATE OF revoked_at ON report_shares FOR EACH ROW EXECUTE FUNCTION dory_forget_share_reader_states();\n",
+      "\nCREATE FUNCTION dory_forget_archived_work_shares() RETURNS trigger LANGUAGE plpgsql AS $$\nBEGIN\n    DELETE FROM work_shares WHERE chat_id = OLD.id;\n    RETURN NEW;\nEND $$;\n",
+      "\nCREATE TRIGGER purge_archived_work_shares AFTER UPDATE OF archived_at, user_id, organization_id ON chat_sessions\n    FOR EACH ROW WHEN (NEW.archived_at IS NOT NULL OR NEW.user_id <> OLD.user_id OR NEW.organization_id <> OLD.organization_id)\n    EXECUTE FUNCTION dory_forget_archived_work_shares();\n"
+    ],
+    "bps": true,
+    "folderMillis": 1798651217000,
+    "hash": "d52816217bd46a78d603a7a290a283e38ff00068aeabf68d2211a48f9f740b94"
+  },
+  {
+    "sql": [
+      "CREATE TABLE report_service_accounts (\n id text PRIMARY KEY, organization_id text NOT NULL, name text NOT NULL,\n document_id text NOT NULL REFERENCES work_documents(id) ON DELETE CASCADE, revision integer NOT NULL,\n bindings jsonb NOT NULL, created_by text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), disabled_at timestamptz, disabled_by text\n);\n",
+      "\nCREATE TABLE report_jobs (\n id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL,\n document_id text NOT NULL REFERENCES work_documents(id) ON DELETE CASCADE, name text NOT NULL,\n service_id text REFERENCES report_service_accounts(id) ON DELETE CASCADE,\n plan jsonb NOT NULL, cadence jsonb NOT NULL, state text NOT NULL DEFAULT 'active', next_at timestamptz NOT NULL,\n last_success timestamptz, last_batch text, run_now timestamptz, lease_until timestamptz, lease_token text, reason text,\n changed_by text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), created_at timestamptz NOT NULL DEFAULT now()\n);\n",
+      "\nCREATE INDEX report_jobs_due ON report_jobs(state,next_at);\n",
+      "\nCREATE INDEX report_jobs_owner ON report_jobs(organization_id,user_id);\n",
+      "\nCREATE TABLE report_job_runs (\n id text PRIMARY KEY, job_id text NOT NULL REFERENCES report_jobs(id) ON DELETE CASCADE, scheduled_at timestamptz NOT NULL,\n actor_id text NOT NULL, changed_by text NOT NULL, state text NOT NULL, reason text,\n started_at timestamptz NOT NULL, finished_at timestamptz, read_at timestamptz, batch_id text, revision integer\n);\n",
+      "\nCREATE UNIQUE INDEX report_job_occurrence ON report_job_runs(job_id,scheduled_at);\n",
+      "\nCREATE TABLE report_batches (\n id text PRIMARY KEY, organization_id text NOT NULL, document_id text NOT NULL REFERENCES work_documents(id) ON DELETE CASCADE,\n revision integer NOT NULL, content jsonb NOT NULL, captured_at timestamptz NOT NULL DEFAULT now()\n);\n",
+      "\nCREATE INDEX report_batches_latest ON report_batches(document_id,revision,captured_at);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1798651218000,
+    "hash": "73443bd63d2fac9faf909c728204dc4be8caa220cdddcf8cd37a9d5d66dca460"
+  },
+  {
+    "sql": [
+      "CREATE TABLE \"work_turn_queue\" (\n    \"session_id\" text NOT NULL REFERENCES \"chat_sessions\"(\"id\") ON DELETE CASCADE,\n    \"organization_id\" text NOT NULL,\n    \"user_id\" text NOT NULL,\n    \"revision\" integer NOT NULL DEFAULT 0,\n    \"drafts\" jsonb NOT NULL DEFAULT '[]'::jsonb,\n    \"updated_at\" timestamptz NOT NULL DEFAULT now(),\n    CONSTRAINT \"work_turn_queue_pk\" PRIMARY KEY (\"session_id\", \"organization_id\", \"user_id\"),\n    CONSTRAINT \"work_turn_queue_items\" CHECK (jsonb_typeof(\"drafts\") = 'array' AND jsonb_array_length(\"drafts\") <= 100)\n);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1798651219000,
+    "hash": "dd9f63dea680629d062d88885945e5be11d1cfb45727fccaeff5e16222fc4155"
   }
 ]

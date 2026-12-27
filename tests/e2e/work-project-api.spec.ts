@@ -38,6 +38,16 @@ test('personal Work projects persist a multi-base scope, reject stale and out-of
         const grouped = await catalog();
         expect(grouped.sessions).toContainEqual(expect.objectContaining({ id: chatId, projectId }));
         expect(grouped.works).toContainEqual(expect.objectContaining({ id: chatId, projectId }));
+        const pin = (kind: 'work' | 'project', pinned: boolean) => request.patch('/api/data-agent/pin', { data: { kind, id: kind === 'work' ? chatId : projectId, pinned } });
+        expect((await request.patch('/api/data-agent/pin', { data: { kind: 'work', id: chatId, pinned: 'false' } })).status()).toBe(400);
+        for (const pinned of [true, false]) {
+            expect((await pin('project', pinned)).ok()).toBe(true);
+            expect((await pin('work', pinned)).ok()).toBe(true);
+            const next = await catalog();
+            const pinnedAt = pinned ? expect.any(String) : null;
+            expect(next.projects).toContainEqual(expect.objectContaining({ id: projectId, pinnedAt, revision: 1, updatedAt: project.updatedAt }));
+            expect(next.works).toContainEqual(expect.objectContaining({ id: chatId, projectId, pinnedAt }));
+        }
         const changed = { ...draft, connectionIds: [], revision: 1 };
         expect((await request.patch(url, { data: changed })).status()).toBe(200);
         expect((await request.patch(url, { data: changed })).status()).toBe(409);

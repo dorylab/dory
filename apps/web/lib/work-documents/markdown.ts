@@ -1,4 +1,4 @@
-import type { ReportEvidenceGroup, WorkVisual } from '@dory/shared/types/work-document';
+import type { ReportEvidenceGroup, ReportLayouts, WorkVisual } from '@dory/shared/types/work-document';
 import { Marked, type Token } from 'marked';
 
 export const markdownParser = new Marked({ gfm: true, breaks: false });
@@ -18,7 +18,17 @@ export function workReferences(markdown: string) {
     });
     return { visuals: [...visuals], evidence: [...evidence], evidenceGroups: [...evidenceGroups], invalid };
 }
-export function referencedEvidence(markdown: string, visuals: WorkVisual[], groups: ReportEvidenceGroup[] = []) {
+/** A visual can stay on an explicitly authored dashboard or slide after its MDX tag is removed.
+ * Only real component identifiers are considered. A stale placement never authorizes an artifact. */
+export function standaloneVisualIds(layouts?: ReportLayouts) {
+    const ids = new Set<string>();
+    for (const item of [...(layouts?.dashboard ?? []), ...(layouts?.slides ?? [])]) {
+        const id = /^v_0_([a-zA-Z0-9_-]{1,100})$/.exec(item.id)?.[1];
+        if (id) ids.add(id);
+    }
+    return ids;
+}
+export function referencedEvidence(markdown: string, visuals: WorkVisual[], groups: ReportEvidenceGroup[] = [], layouts?: ReportLayouts) {
     const refs = workReferences(markdown);
     if (refs.invalid.length)
         throw new Error(
@@ -38,7 +48,10 @@ export function referencedEvidence(markdown: string, visuals: WorkVisual[], grou
         if (!visual) throw new Error('Unknown visual: ' + id);
         ids.add(visual.evidenceId);
     }
-    return { ids: [...ids], visuals: visuals.filter(v => refs.visuals.includes(v.id)) };
+    const retained = standaloneVisualIds(layouts);
+    const selected = visuals.filter(visual => refs.visuals.includes(visual.id) || retained.has(visual.id));
+    for (const visual of selected) ids.add(visual.evidenceId);
+    return { ids: [...ids], visuals: selected };
 }
 
 // Compare Markdown semantics before allowing a rich-text round trip. Formatting

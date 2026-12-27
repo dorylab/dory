@@ -61,6 +61,10 @@ test('SMTP submits both formats, reports refusals and never downgrades required 
         await assert.rejects(createEmailSender({ ...env, SMTP_SECURITY: 'none', SMTP_USER: 'user', SMTP_PASS: 'private' })(message), /EAUTH/);
         await assert.rejects(createEmailSender(env)(message), /ETLS/);
         assert.equal(received.length, 1);
+        await send({ ...message, attachments: [{ filename: 'report.pdf', contentType: 'application/pdf', content: Buffer.from('%PDF-test') }] });
+        assert.match(received[1], /application\/pdf/);
+        assert.match(received[1], /report\.pdf/);
+        assert.ok(received[1].includes(Buffer.from('%PDF-test').toString('base64')));
     } finally {
         await new Promise<void>(resolve => server.close(resolve));
     }
@@ -81,8 +85,13 @@ test('legacy Resend configuration handles API errors and network failures', asyn
             received = JSON.parse(Buffer.concat(chunks).toString());
             res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ id: 'test-id' }));
         });
-        await send(message);
-        assert.deepEqual(received, { ...message, from: 'Dory<noreply@getdory.dev>' });
+        const file = { filename: 'report.png', content: Buffer.from('png-test'), contentType: 'image/png' };
+        await send({ ...message, attachments: [file] });
+        assert.deepEqual(received, {
+            ...message,
+            from: 'Dory<noreply@getdory.dev>',
+            attachments: [{ filename: file.filename, content_type: file.contentType, content: file.content.toString('base64') }],
+        });
         server.once('request', (_req, res) => {
             res.writeHead(422, { 'Content-Type': 'application/json' }).end(JSON.stringify({ statusCode: 422, name: 'validation_error', message: 'Invalid sender' }));
         });

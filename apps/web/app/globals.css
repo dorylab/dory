@@ -741,6 +741,8 @@ body {
 }
 /* Embedded snapshots size columns by content inside their horizontal scroll area. */
 .report-blocknote .work-table-scroll > table { table-layout: auto; width: max-content; min-width: 100%; }
+.report-blocknote .work-table-scroll :is(th, td),
+.report-blocknote .work-table-scroll :is(th, td)::selection { color: var(--foreground); }
 .report-blocknote .bn-shadcn .bn-editor a { color: var(--primary); text-decoration: underline; }
 .report-blocknote .bn-editor [data-content-type='table'] .tableWrapper { overflow-x: auto; }
 .report-blocknote .bn-editor [data-content-type='table'] th,
@@ -809,4 +811,25 @@ body:has([data-knowledge-workspace]) :is(
     label:has(input[type='checkbox']:not(:disabled))
 ):not(:disabled):not([data-disabled]):not([aria-disabled='true']) {
     cursor: pointer;
+}
+
+/* Report layouts respond to the Work split pane as well as standalone windows. */
+.report-layout-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.report-layout-grid > section { overflow-wrap: anywhere; }
+.report-layout-grid [data-report-shared-title] [data-chart-header] { justify-content: flex-end; padding: 0; }
+.report-layout-grid [data-report-shared-title] [data-chart-header] h3 { display: none; }
+.work-prose .report-layout-grid .report-wide { margin: 0; }
+.report-layout-grid .report-prose > :first-child { margin-top: 0; }
+.report-layout-grid .report-prose > :last-child { margin-bottom: 0; }
+.report-slide { width: 100%; aspect-ratio: 16/9; align-content: center; padding: 4%; }
+@container report (min-width: 620px) {
+    .report-layout-grid:not(.report-layout-stack) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .report-layout-grid:not(.report-layout-stack) > [data-span="1"],
+    .report-layout-grid:not(.report-layout-stack) > [data-span="2"] { grid-column: span 2; }
+    .report-layout-grid:not(.report-layout-stack) > [data-span="3"],
+    .report-layout-grid:not(.report-layout-stack) > [data-span="4"] { grid-column: span 4; }
+}
+@container report (min-width: 920px) {
+    .report-layout-grid:not(.report-layout-stack) > [data-span="1"] { grid-column: span 1; }
+    .report-layout-grid:not(.report-layout-stack) > [data-span="3"] { grid-column: span 3; }
 }

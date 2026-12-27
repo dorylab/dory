@@ -80,6 +80,7 @@ test('personal Work projects', async t => {
     await t.test('existing sessions remain ungrouped and readable', async () => {
         const legacy = await chat.readSession({ ...owner, sessionId: 'legacy' });
         assert.equal(legacy?.projectId, null);
+        assert.equal(legacy?.pinnedAt, null);
         assert.deepEqual(legacy?.metadata, { analysisScope: { knowledgeModelId: 'legacy' } });
     });
 
@@ -164,6 +165,44 @@ test('personal Work projects', async t => {
         await assert.rejects(chat.createGlobalSession(target), { code: 404 });
     });
 
+    await t.test('pins persist independently without changing project revisions, conversation state or activity dates', async () => {
+        const project = await projects.create({ ...owner, ...draft });
+        const target = { ...owner, projectId: project.id };
+        const session = await chat.createGlobalSession({ ...target, metadata, settings: { workModelId: 'saved' } });
+        const work = { ...owner, sessionId: session.id };
+        for (const foreign of [member, { ...owner, organizationId: 'elsewhere' }]) {
+            await assert.rejects(projects.setPinned({ ...foreign, projectId: project.id, pinned: true }), { code: 404 });
+            await assert.rejects(chat.setWorkPinned({ ...foreign, sessionId: session.id, pinned: true }), { code: 404 });
+        }
+        await projects.setPinned({ ...target, pinned: true });
+        const [pinnedProject] = await projects.list(owner);
+        assert.ok(pinnedProject.pinnedAt);
+        assert.deepEqual(pinnedProject, { ...project, pinnedAt: pinnedProject.pinnedAt });
+        assert.deepEqual(await chat.readSession(work), session);
+        await chat.setWorkPinned({ ...work, pinned: true });
+        const [pinnedWork] = await chat.listSessions(target);
+        assert.ok(pinnedWork.pinnedAt instanceof Date);
+        assert.deepEqual(pinnedWork, { ...session, pinnedAt: pinnedWork.pinnedAt });
+
+        await projects.setPinned({ ...target, pinned: true });
+        await chat.setWorkPinned({ ...work, pinned: true });
+        assert.deepEqual(await projects.get(target), pinnedProject);
+        assert.deepEqual(await chat.readSession(work), pinnedWork);
+        await projects.setPinned({ ...target, pinned: false });
+        assert.deepEqual(await projects.get(target), project);
+        assert.deepEqual(await chat.readSession(work), pinnedWork);
+        await chat.setWorkPinned({ ...work, pinned: false });
+        assert.deepEqual(await chat.readSession(work), session);
+
+        await projects.delete(target);
+        await chat.setWorkPinned({ ...work, pinned: true });
+        assert.ok((await chat.readSession(work))?.pinnedAt);
+        await chat.archiveSession(work);
+        await assert.rejects(chat.setWorkPinned({ ...work, pinned: false }), { code: 404 });
+        const copilot = await chat.createOrGetCopilotSession({ ...owner, tabId: 'sql-tab' });
+        await assert.rejects(chat.setWorkPinned({ ...owner, sessionId: copilot.id, pinned: true }), { code: 404 });
+    });
+
     await t.test('knowledge-only history follows source grants without adding query connections', async () => {
         const project = await projects.create({ ...member, ...draft, connectionIds: [], databasesByConnection: {} });
         const selection = { connectionIds: [], knowledgeSourceIds: ['alpha'] };
@@ -183,6 +222,7 @@ test('personal Work projects', async t => {
         if (!isDesktopRuntime()) {
             assert.equal(await chat.readSession({ ...member, sessionId: id }), null);
             assert.deepEqual((await chat.listRecentWorkSessions(member, 10)).sessions, []);
+            await assert.rejects(chat.setWorkPinned({ ...member, sessionId: id, pinned: true }), { code: 404 });
         }
         await projects.delete({ ...member, projectId: project.id });
         const [row] = await db.select().from(chatSessions).where(eq(chatSessions.id, id));

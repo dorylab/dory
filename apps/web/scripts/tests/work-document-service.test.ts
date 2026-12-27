@@ -585,9 +585,14 @@ test('report tools preserve human edits, validate and retain evidence, reject in
             chatId: 'reports',
             requestId: 'turn-1',
             creationKey: 'reports:user-message',
+            requiredVisualTypes: ['metric', 'chart', 'table'],
+            reportLayout: 'dashboard',
             scope: { connectionIds: ['orders', 'ads'], databasesByConnection: { orders: ['main', 'sales'] } },
             runId: async () => run.workId,
         });
+        const instructions = await reports.instructions();
+        assert.match(instructions, /"type":"metric"/);
+        assert.doesNotMatch(instructions, /65\.63|0\.6563|37\.94|daily_sales|Orbit Coffee|\bSELECT\b.{0,120}\bFROM\b|\b(?:SUM|MIN|MAX|COUNT)\(\s*\w/i);
         assert.deepEqual(await db.workDocuments.list(owner), []);
         await assert.rejects(
             reports.tools.createWorkReport.execute!(
@@ -695,6 +700,7 @@ test('report tools preserve human edits, validate and retain evidence, reject in
         await reports.assertReady();
         assert.ok('id' in ready);
         assert.equal(ready.version, 1);
+        assert.equal(ready.content.layouts?.defaultLayout, 'dashboard');
         assert.equal(reports.currentVersion(), 1);
         assert.equal(ready.content.evidence.length, 2);
         assert.equal(ready.content.evidence[0].truncated, true);
@@ -1513,6 +1519,15 @@ test('report tools preserve human edits, validate and retain evidence, reject in
                     arguments: { documentId: initial.id, expectedRevision: initial.revision, title: args.title, body: '{process.exit()}', visuals: [] },
                 });
                 assert.equal(invalid.isError, true);
+                const risky = await client.callTool({
+                    name: 'dory_update_report',
+                    arguments: { documentId: initial.id, expectedRevision: initial.revision, title: args.title, body: 'Replaced findings.', visuals: [] },
+                });
+                assert.notEqual(risky.isError, true, JSON.stringify(risky));
+                assert.equal(z.object({ document: z.object({ pendingReview: z.literal(true) }) }).safeParse(risky.structuredContent).success, true);
+                const [pending] = await db.workDocuments.pendingAgentEdits(target);
+                assert.equal(pending.draft.content.body, 'Replaced findings.');
+                await db.workDocuments.cancelAgentEdit({ ...target, requestId: pending.draft.requestId, token: pending.token });
                 const valid = await db.workDocuments.get(target);
                 assert.equal(valid.revision, initial.revision);
                 assert.ok(!tools.some(tool => tool.name === 'dory_publish_report'));

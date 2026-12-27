@@ -218,7 +218,16 @@ export interface ChatRepository {
         expectedProjectRevision?: number;
     }): Promise<ChatSessionRecord>;
 
-    setWorkModelConfig(params: { organizationId: string; userId: string; sessionId: string; configId: string | null; modelId?: string | null; effort?: WorkReasoningEffort }): Promise<void>;
+    setWorkModelConfig(params: {
+        organizationId: string;
+        userId: string;
+        sessionId: string;
+        configId: string | null;
+        modelId?: string | null;
+        effort?: WorkReasoningEffort;
+    }): Promise<void>;
+
+    setWorkPinned(params: { organizationId: string; userId: string; sessionId: string; pinned: boolean }): Promise<void>;
 
     setWorkPinned(params: { organizationId: string; userId: string; sessionId: string; pinned: boolean }): Promise<void>;
 

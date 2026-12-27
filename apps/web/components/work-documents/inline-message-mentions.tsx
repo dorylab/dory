@@ -18,7 +18,7 @@ export function inlineMessageMentions(text: string, metadata: unknown) {
     }
     end = 0;
     return (
-        <span className="whitespace-pre-wrap break-words">
+        <div className="whitespace-pre-wrap break-words">
             {mentionSpans.map((span, index) => {
                 const before = text.slice(end, span.start);
                 end = span.end;
@@ -47,6 +47,6 @@ export function inlineMessageMentions(text: string, metadata: unknown) {
                 );
             })}
             <ChatText text={text.slice(mentionSpans[mentionSpans.length - 1].end)} />
-        </span>
+        </div>
     );
 }

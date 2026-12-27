@@ -7,6 +7,10 @@ export * from './app-connections';
 import * as sourceAccessSchema from './source-access';
 export * from './source-access';
 import * as workDocumentsSchema from './work-documents';
+import * as reportSharesSchema from './report-shares';
+import * as reportAutomationSchema from './report-automation';
+export * from './report-automation';
+export * from './report-shares';
 import * as workProjectsSchema from './work-projects';
 import * as tabsSchema from './tabs';
 import * as authSchemaSchema from './auth-schema';
@@ -67,6 +71,8 @@ export * from './knowledge';
 export const schema = {
     ...workWriteSchema,
     ...workDocumentsSchema,
+    ...reportSharesSchema,
+    ...reportAutomationSchema,
     ...workProjectsSchema,
     ...tabsSchema,
     ...authSchemaSchema,
@@ -100,3 +106,5 @@ export const schema = {
 };
 
 export type DBSchema = typeof schema;
+
+export * from './work-turns';

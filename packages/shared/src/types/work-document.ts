@@ -24,6 +24,8 @@ export type RunReportGeneration =
 export type RunReportStatus = { status: 'idle' | 'running' } | { status: 'failed'; error: string } | { status: 'ready'; documentId: string };
 
 export type WorkEvidence = {
+    /** Original saved evidence for a separate automation refresh batch. */
+    sourceArtifactId?: string;
     pluginSource?: import('./plugin-result').PluginResultSource | null;
     appliedKnowledge?: import('./knowledge-citation').AppliedKnowledge[];
     snapshotId?: string;
@@ -44,7 +46,28 @@ export type WorkEvidence = {
     truncated: boolean;
     runId: string | null;
 };
+export type ScenarioInput = {
+    id: string;
+    label: string;
+    control: 'number' | 'slider' | 'select';
+    unit?: string;
+    minimum: number;
+    maximum: number;
+    step: number;
+    baseline: number;
+    defaultValue: number;
+    options?: number[];
+};
+export type ScenarioOutput = {
+    id: string;
+    label: string;
+    formula: string;
+    display: 'number' | 'percent' | 'bar';
+    unit?: string;
+};
+export type ReportSimulation = { inputs: ScenarioInput[]; outputs: ScenarioOutput[] };
 export type WorkVisual = {
+    simulation?: ReportSimulation;
     chartSpec?: import('./workspace-chart').WorkspaceChartSpec;
     chartData?: { data: Record<string, unknown>[]; series: Array<{ key: string; label: string }>; bucketHint?: string | null };
     id: string;
@@ -84,7 +107,50 @@ export type ReportEvidenceGroup = {
     /** Human review state, computed by the server when prose or references change. */
     needsReview?: boolean;
 };
+export type ReportLayout = 'document' | 'dashboard' | 'slides';
+export type DashboardMetric = { mode: 'sum' | 'count' | 'ratio' | 'margin'; numerator: string; denominator?: string };
+export type DashboardPage = { id: string; label: string; hidden?: boolean };
+export type DashboardFilter = {
+    id: string;
+    label: string;
+    column: string;
+    kind: 'category' | 'date';
+    pageId?: string;
+    allowed?: string[];
+    defaults?: string[];
+    from?: string;
+    through?: string;
+    parentId?: string;
+};
+export type DashboardBinding = {
+    grain?: string;
+    filters?: Array<{ filterId: string; column: string }>;
+    sourceVisualId?: string;
+    metric?: DashboardMetric;
+    drill?: { columns: string[]; detailVisualId?: string };
+};
+export type ReportPlacement = {
+    pageId?: string;
+    binding?: DashboardBinding;
+    id: string;
+    span?: 1 | 2 | 3 | 4;
+    hidden?: boolean;
+    breakBefore?: boolean;
+    scenario?: { revenue: string; cost: string; costType: 'cost' | 'profit' };
+};
+export type ReportLayouts = {
+    version: 1;
+    defaultLayout: ReportLayout;
+    document?: ReportPlacement[];
+    dashboard?: ReportPlacement[];
+    dashboardPages?: DashboardPage[];
+    dashboardFilters?: DashboardFilter[];
+    textBlocks?: { id: string; anchor: string }[];
+    slides?: ReportPlacement[];
+};
 export type WorkDocumentContent = {
+    /** Only presentation overrides. The canonical body and its evidence are shared. */
+    layouts?: ReportLayouts;
     workspaceOrigin?: { baseRevision: number; draftRevision: number };
     sourceWorkId?: string;
     format?: 'restricted-mdx';

@@ -19,7 +19,7 @@ function state(value: WorkDocumentContent): ReportWorkingState {
 }
 
 test('component source search filters by the report connection, database, attachment chat and result availability', async () => {
-    const f = await reportRetentionFixture();
+    const f = await reportRetentionFixture({ seedOwner: true });
     try {
         const sources = [
             { id: 'allowed', connectionId: 'orders', database: 'sales' },
@@ -60,7 +60,7 @@ test('component source search filters by the report connection, database, attach
 });
 
 test('working drafts, historical versions and archived reports retain full data through expiration and capacity cleanup', async () => {
-    const f = await reportRetentionFixture();
+    const f = await reportRetentionFixture({ seedOwner: true });
     try {
         const rows = Array.from({ length: 750 }, (_, value) => ({ value }));
         const original = await f.seedEvidence('original', rows);
@@ -115,7 +115,7 @@ test('working drafts, historical versions and archived reports retain full data 
 });
 
 test('saved versions validate actual stored results while incomplete data and capacity failures leave editable drafts intact', async () => {
-    const f = await reportRetentionFixture();
+    const f = await reportRetentionFixture({ seedOwner: true });
     try {
         const evidence = await f.seedEvidence('result', [{ value: 1 }], 'select value from fixture limit 1');
         const report = await f.reports.create({ ...owner, creationKey: 'report', title: 'Report', scope: { connectionIds: [] }, content: content([evidence]) });
@@ -167,7 +167,7 @@ test('saved versions validate actual stored results while incomplete data and ca
 });
 
 test('legacy missing results preserve snapshots, new missing references fail atomically, and failed saves do not retain candidates', async () => {
-    const f = await reportRetentionFixture();
+    const f = await reportRetentionFixture({ seedOwner: true });
     try {
         const legacy = await f.seedEvidence('legacy');
         const candidate = await f.seedEvidence('candidate');
@@ -211,7 +211,7 @@ test('legacy missing results preserve snapshots, new missing references fail ato
 });
 
 test('archiving the source Work preserves cited results and original execution records while reclaiming unused results', async () => {
-    const f = await reportRetentionFixture();
+    const f = await reportRetentionFixture({ seedOwner: true });
     try {
         const evidence = await f.seedEvidence('cited');
         await f.seedEvidence('uncited');
@@ -239,7 +239,7 @@ test('archiving the source Work preserves cited results and original execution r
 });
 
 test('a save racing cleanup either keeps its complete result or rejects without a dangling reference', async () => {
-    const f = await reportRetentionFixture();
+    const f = await reportRetentionFixture({ seedOwner: true });
     try {
         const evidence = await f.seedEvidence('racing');
         const report = await f.reports.create({ ...owner, creationKey: 'report', title: 'Report', scope: { connectionIds: [] }, content: content([]) });

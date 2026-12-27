@@ -56,7 +56,7 @@ export function chatToolFailure(error: unknown, toolName: string): ChatToolFailu
     const anchorConflict = /(?:edit|empty) anchor|anchor (?:not found|matches)/i.test(raw);
     const databaseQuery = toolName === 'sqlRunner' || toolName === 'dory_run_readonly_sql';
     const databaseRequired = databaseQuery && (value.code === 'ER_NO_DB_ERROR' || /\b(?:ER_NO_DB_ERROR|No database selected|Choose an explicit database)\b/i.test(raw));
-    const query = databaseQuery || toolName === 'queryAttachment' || toolName === 'dory_query_attachment';
+    const query = databaseQuery || toolName === 'exploreSchema' || toolName === 'dory_explore_schema' || toolName === 'queryAttachment' || toolName === 'dory_query_attachment';
     const queryInput =
         query &&
         (['42601', '42703', '42702', '42P01', 'ER_BAD_FIELD_ERROR', 'ER_NO_SUCH_TABLE', 'ER_PARSE_ERROR'].includes(String(value.code)) ||

@@ -13,7 +13,17 @@ export const chatReferenceSchema = z.discriminatedUnion('kind', [
         table: name,
         title: name,
     }),
-    z.object({ kind: z.literal('report'), id: name, title: name, revision: z.number().int().positive().optional(), version: z.number().int().positive().optional() }),
+    z.object({
+        kind: z.literal('report'),
+        id: name,
+        title: name,
+        revision: z.number().int().positive().optional(),
+        version: z.number().int().positive().optional(),
+        visualId: name.optional(),
+        visualTitle: name.optional(),
+        visualMode: z.enum(['ask', 'edit']).optional(),
+        layout: z.enum(['document', 'dashboard', 'slides']).optional(),
+    }),
     z.object({ kind: z.literal('artifact'), id: name, title: name }),
 ]);
 export const chatContextSchema = z.object({
@@ -31,24 +41,31 @@ export type ChatContext = z.infer<typeof chatContextSchema>;
 export type MentionSpan = NonNullable<ChatContext['mentionSpans']>[number];
 export type ChatSubmission = Partial<ChatContext> & {
     retryWriteRequestId?: string;
+    queued?: boolean;
+    regenerateMessageId?: string;
+    branchFrom?: import('@dory/shared/types/work-turn').WorkBranchSource;
     writeChoice?: import('@dory/shared/types/work-write').WorkWriteChoice;
     text: string;
     files: FileUIPart[];
     id?: string;
 };
 export type ChatMetadata = Partial<ChatContext> & {
+    branchFrom?: import('@dory/shared/types/work-turn').WorkBranchSource;
+    clarifications?: { label: string; answer: string }[];
+    steering?: { id: string; text: string };
     userMessageId?: string;
+    resumeUserMessageId?: string;
     reportDocumentId?: string;
     reportRevision?: number;
     reportVersion?: number;
     completion?: ChatCompletion;
-    reportSave?: { status: 'saved' | 'failed'; error?: string };
+    reportSave?: { status: 'saved' | 'failed' | 'pending_review'; error?: string };
 };
 
 export function referenceKey(reference: ChatReference): string {
     return reference.kind === 'table'
         ? JSON.stringify([reference.kind, reference.connectionId, reference.database, reference.schema, reference.table])
         : reference.kind === 'report' && reference.revision
-          ? `report:${reference.id}:v${reference.revision}`
+          ? `report:${reference.id}:v${reference.revision}${reference.visualId ? `:${reference.visualId}:${reference.visualMode}` : ''}`
           : `${reference.kind}:${reference.id}`;
 }

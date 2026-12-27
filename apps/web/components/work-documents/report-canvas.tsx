@@ -1,9 +1,10 @@
 'use client';
 
+import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import type { ReportCanvasBlock, ReportWorkingState } from '@dory/shared/types/report-workspace';
-import type { WorkEvidence, WorkVisual } from '@dory/shared/types/work-document';
+import type { WorkDocumentContent, WorkEvidence, WorkVisual } from '@dory/shared/types/work-document';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
@@ -12,6 +13,7 @@ import { SelectItem } from '@/registry/new-york-v4/ui/select';
 import { GripVertical, MoreHorizontal, Maximize2, Minimize2, PanelRightClose, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
+import { reportQueryImpact } from '@/lib/work-documents/report-query-impact';
 import { parseReport } from '@/lib/work-documents/report-core';
 import { withReportCanvas } from '@/lib/work-documents/report-canvas';
 import { reportDraftChanges, validateWorkingVisual, type ReportDraftOperation } from '@/lib/work-documents/working-draft';
@@ -93,7 +95,7 @@ function CanvasBlock({
     const t = useTranslations('WorkDocuments.ConnectedWorkspace');
     const { state, source, busy, onPlace, onOperation } = props;
     const visual = state.content.visuals.find(item => item.id === block.visualId);
-    const accepts = Boolean(source && visual && (source.chartSpec ? visual.type === 'chart' : ['table', 'chart'].includes(visual.type)));
+    const accepts = Boolean(source && visual && (source.chartSpec ? visual.type === 'chart' : ['table', 'chart', 'metric'].includes(visual.type)));
     const drag = useDraggable({ id: `report-block:${block.id}`, data: { item: { kind: 'block', blockId: block.id, title: block.title } }, disabled: busy || Boolean(source) });
     const drop = useDroppable({ id: `replace:${block.id}`, data: { target: { kind: 'replace', blockId: block.id } }, disabled: busy || !accepts || Boolean(props.draggingBlock) });
     const [renaming, setRenaming] = useState(false);
@@ -192,7 +194,7 @@ function CanvasBlock({
                     onClick={() => onPlace({ kind: 'replace', blockId: block.id })}
                     className={`absolute inset-0 flex items-center justify-center rounded-md border-2 border-dashed text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring ${drop.isOver ? 'border-primary bg-background/90 text-primary' : 'border-primary/30 bg-background/60 text-foreground'}`}
                 >
-                    {t(visual?.type === 'chart' ? 'UpdateChart' : 'UpdateTable')}
+                    {t(visual?.type === 'metric' ? 'UpdateMetric' : visual?.type === 'chart' ? 'UpdateChart' : 'UpdateTable')}
                 </button>
             )}
         </article>
@@ -302,7 +304,7 @@ export function ReportCanvas(props: CanvasProps) {
                             <p className="text-muted-foreground">
                                 {item.connectionName} · {item.capturedAt} · {t('RowCount', { count: item.rowCount ?? item.rows.length })}
                             </p>
-                            <pre className="whitespace-pre-wrap text-xs">{item.sql}</pre>
+                            {item.sql && <SmartCodeBlock type="sql" value={item.sql} />}
                             <details>
                                 <summary>{t('SourceDetails')}</summary>
                                 <p className="break-all text-xs">{item.artifactId}</p>
@@ -317,12 +319,14 @@ export function ReportCanvas(props: CanvasProps) {
 
 export type CanvasReplacement = { source: ReportCanvasSource; evidence: WorkEvidence; target: WorkVisual; fields: Record<string, string> };
 export function ReportReplacementDialog({
+    content,
     pending,
     onChange,
     onApply,
     busy,
     error,
 }: {
+    content: WorkDocumentContent;
     pending?: CanvasReplacement;
     onChange: (value?: CanvasReplacement) => void;
     onApply: () => void;
@@ -334,7 +338,8 @@ export function ReportReplacementDialog({
     if (!pending) return null;
     const base = pending.source.chartSpec ? { ...pending.target, chart: undefined, chartSpec: pending.source.chartSpec } : pending.target;
     const candidate = remapChartFields(base, pending.fields);
-    let invalid = false;
+    const impact = reportQueryImpact(content, candidate, pending.evidence);
+    let invalid = impact.components.some(component => component.linked && component.missing.length > 0);
     try {
         validateWorkingVisual(candidate, pending.evidence);
     } catch {
@@ -351,7 +356,7 @@ export function ReportReplacementDialog({
         >
             <DialogContent className="max-h-[85vh] overflow-auto sm:max-w-lg">
                 <DialogHeader>
-                    <DialogTitle>{t(pending.target.type === 'chart' ? 'UpdateChart' : 'UpdateTable')}</DialogTitle>
+                    <DialogTitle>{t(pending.target.type === 'metric' ? 'UpdateMetric' : pending.target.type === 'chart' ? 'UpdateChart' : 'UpdateTable')}</DialogTitle>
                     <DialogDescription>{t(pending.source.chartSpec ? 'ReplaceChartSettings' : 'KeepChartSettings')}</DialogDescription>
                 </DialogHeader>
                 <div className="space-y-3 rounded border bg-muted/20 p-3 text-sm">
@@ -369,6 +374,28 @@ export function ReportReplacementDialog({
                         <p>{pending.target.title}</p>
                     </div>
                 </div>
+                <section className="space-y-2 rounded-md border p-3 text-xs break-words" data-testid="report-binding-impact">
+                    <p className="font-medium">{t('BindingImpact')}</p>
+                    {impact.components.map(item => (
+                        <div className="grid gap-1" key={item.id}>
+                            <span>
+                                {item.title} · {t(item.linked ? 'FollowingResult' : 'KeepingResult')}
+                            </span>
+                            {item.missing.length > 0 && (
+                                <span className={item.linked ? 'text-destructive' : 'text-muted-foreground'}>{t('MissingFields', { fields: item.missing.join(', ') })}</span>
+                            )}
+                        </div>
+                    ))}
+                    {impact.added.length > 0 && <p>+ {impact.added.join(', ')}</p>}
+                    {impact.removed.length > 0 && <p>− {impact.removed.join(', ')}</p>}
+                    {(impact.previous?.sql || pending.evidence.sql) && (
+                        <details>
+                            <summary className="cursor-pointer">SQL</summary>
+                            {impact.previous?.sql && <SmartCodeBlock label="− SQL" className="mt-2" maxHeightClassName="max-h-32" type="sql" value={impact.previous.sql} />}
+                            {pending.evidence.sql && <SmartCodeBlock label="+ SQL" className="mt-2" maxHeightClassName="max-h-32" type="sql" value={pending.evidence.sql} />}
+                        </details>
+                    )}
+                </section>
                 {(invalid || Object.keys(pending.fields).length > 0) && (
                     <div className="space-y-2">
                         <p role="alert" className="text-sm text-destructive">
@@ -403,7 +430,7 @@ export function ReportReplacementDialog({
                         {w('Cancel')}
                     </Button>
                     <Button disabled={busy || invalid} onClick={onApply}>
-                        {t(pending.target.type === 'chart' ? 'UpdateChart' : 'UpdateTable')}
+                        {t(pending.target.type === 'metric' ? 'UpdateMetric' : pending.target.type === 'chart' ? 'UpdateChart' : 'UpdateTable')}
                     </Button>
                 </DialogFooter>
             </DialogContent>

@@ -10,18 +10,19 @@ import { SqlResultChartPane } from '@/components/sql-workspace/sql-result-view';
 import { useWorkspaceChartSource } from '@/components/sql-workspace/workspace-result';
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
 
-export default function ReportChart({ visual, evidence }: { visual: WorkVisual; evidence: WorkEvidence }) {
+export default function ReportChart({ visual, evidence, onPointSelect }: { visual: WorkVisual; evidence: WorkEvidence; onPointSelect?:(value:string)=>void }) {
     if (visual.chartSpec) return <WorkspaceReportChart visual={visual} evidence={evidence} />;
     const chart = visual.chart!;
     const series = chart.yKeys ?? [{ key: chart.yKey!, label: chart.yKey! }];
     const separate = series.length > 1 && chart.seriesLayout !== 'combined';
     const panels = separate ? series.map(item => [item]) : [series];
     return (
-        <div className="space-y-3">
+        <div className="space-y-3" data-report-shared-title={separate ? undefined : true}>
             {panels.map(items => (
                 <ChartResultCard
                     key={separate ? `series:${items[0].key}` : 'combined'}
                     variant="bare"
+                    onPointSelect={onPointSelect}
                     result={{
                         type: 'chart',
                         chartType: chart.type,

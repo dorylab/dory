@@ -17,13 +17,14 @@ import {
 } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
-import type { WorkDocumentView, WorkVisual } from '@dory/shared/types/work-document';
+import type { ReportLayout, WorkDocumentView, WorkVisual } from '@dory/shared/types/work-document';
 import { ArrowLeft, ChevronDown, Download, MoreHorizontal, Plus } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import type { ReportMode } from '@/lib/work-documents/report-blocks';
 
 type Props = {
+    layout?: ReportLayout;
     mode: ReportMode;
     onMode: (mode: ReportMode) => void;
     document: WorkDocumentView;
@@ -71,6 +72,7 @@ export function ReportToolbar(p: Props) {
         return () => observer.disconnect();
     }, []);
     const t = useTranslations('WorkDocuments');
+    const layoutT = useTranslations('ReportLayouts');
     const r = useTranslations('WorkDocuments.Report');
     const locale = useLocale();
     const days = new Map<string, Props['versions']>();
@@ -81,12 +83,15 @@ export function ReportToolbar(p: Props) {
         else days.set(day, [entry]);
     }
     const exports = (
-        <>
+        <DropdownMenuGroup>
+            <DropdownMenuLabel>
+                {layoutT(p.layout ?? 'document')} · v{p.document.version ?? p.document.revision}
+            </DropdownMenuLabel>
             <DropdownMenuItem onClick={() => p.onExport('html')}>HTML</DropdownMenuItem>
             <DropdownMenuItem onClick={() => p.onExport('pdf')}>{t('ExportPdf')}</DropdownMenuItem>
             <DropdownMenuItem onClick={() => p.onExport('markdown')}>{t('ExportMarkdown')}</DropdownMenuItem>
             <DropdownMenuItem onClick={() => p.onExport('mdx')}>Dory MDX ZIP</DropdownMenuItem>
-        </>
+        </DropdownMenuGroup>
     );
     return (
         <header ref={host} className="report-toolbar sticky top-0 z-20 mb-4 flex h-11 shrink-0 items-center gap-1.5 border-b bg-background px-3" data-testid="report-toolbar">
@@ -217,7 +222,11 @@ export function ReportToolbar(p: Props) {
                         <DropdownMenuContent align="end">
                             <DropdownMenuRadioGroup value={p.mode} onValueChange={value => p.onMode(value as ReportMode)}>
                                 {(['view', 'blocks', 'source'] as const).map(mode => (
-                                    <DropdownMenuRadioItem key={mode} value={mode} disabled={p.unavailable || (mode !== 'view' && (!p.canEdit || p.disabled)) || (mode === 'view' && p.saving)}>
+                                    <DropdownMenuRadioItem
+                                        key={mode}
+                                        value={mode}
+                                        disabled={p.unavailable || (mode !== 'view' && (!p.canEdit || p.disabled)) || (mode === 'view' && p.saving)}
+                                    >
                                         {r(mode === 'view' ? 'ViewMode' : mode === 'blocks' ? 'BlockMode' : 'SourceMode')}
                                     </DropdownMenuRadioItem>
                                 ))}

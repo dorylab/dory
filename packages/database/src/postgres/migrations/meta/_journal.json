@@ -603,6 +603,48 @@
             "when": 1798651213000,
             "tag": "0087_work_write_review",
             "breakpoints": true
+        },
+        {
+            "idx": 86,
+            "version": "7",
+            "when": 1798651214000,
+            "tag": "0088_report_shares",
+            "breakpoints": true
+        },
+        {
+            "idx": 87,
+            "version": "7",
+            "when": 1798651215000,
+            "tag": "0089_report_share_access",
+            "breakpoints": true
+        },
+        {
+            "idx": 88,
+            "version": "7",
+            "when": 1798651216000,
+            "tag": "0090_work_turns",
+            "breakpoints": true
+        },
+        {
+            "idx": 89,
+            "version": "7",
+            "when": 1798651217000,
+            "tag": "0091_report_grants",
+            "breakpoints": true
+        },
+        {
+            "idx": 90,
+            "version": "7",
+            "when": 1798651218000,
+            "tag": "0092_report_automation",
+            "breakpoints": true
+        },
+        {
+            "idx": 91,
+            "version": "7",
+            "when": 1798651219000,
+            "tag": "0093_work_turn_queue",
+            "breakpoints": true
         }
     ]
 }

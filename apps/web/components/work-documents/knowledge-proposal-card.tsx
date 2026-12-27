@@ -1,5 +1,6 @@
 'use client';
 
+import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import type { KnowledgeProposal, ProposalResponse, ProposalReview, ProposalPreview, ProposalReceipt } from '@dory/shared/types/knowledge-proposal';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, Check, Loader2 } from 'lucide-react';
@@ -262,7 +263,7 @@ function Review({ proposal, refresh, close }: { proposal: KnowledgeProposal; ref
                     {review?.previousText && (
                         <div className="space-y-1">
                             <p className="text-xs text-muted-foreground">{t('before', { version: review.expectedRevision ?? 0 })}</p>
-                            <pre className="max-h-44 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-xs">{review.previousText}</pre>
+                            <SmartCodeBlock value={review.previousText} type="markdown" maxHeightClassName="max-h-44" />
                         </div>
                     )}
                     <label className="block space-y-1.5">
@@ -274,7 +275,7 @@ function Review({ proposal, refresh, close }: { proposal: KnowledgeProposal; ref
                         {t('includeSql')}
                     </label>
                     <p className="text-xs text-muted-foreground">{!proposal.canIncludeSql ? t('unsafe') : draft.includeSql ? t('frozen') : t('noSql')}</p>
-                    {review?.sql && <pre className="max-h-52 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-xs">{review.sql}</pre>}
+                    {review?.sql && <SmartCodeBlock value={review.sql} type="sql" maxHeightClassName="max-h-52" />}
                     {review && !draft.sourceId && review.candidates.length > 0 && (
                         <div className="space-y-2">
                             <p className="font-medium">{t('similar')}</p>

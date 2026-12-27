@@ -1,5 +1,6 @@
 'use client';
 
+import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { UIMessage } from 'ai';
 import Link from 'next/link';
@@ -10,6 +11,7 @@ import { useTranslations } from 'next-intl';
 import { isDesktopRuntime } from '@dory/shared/runtime';
 import type { ChatMessageMetadata } from '@dory/shared/types/chat';
 import type { WorkActionApproval, WorkWriteBatch, WorkWriteChoice, WorkWriteMode, WorkWriteState } from '@dory/shared/types/work-write';
+import { pendingActions } from '@/lib/chat-context/work-queue';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 import { useOrganizationId, useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
 import { Confirmation, ConfirmationAction, ConfirmationActions, ConfirmationRequest, ConfirmationTitle } from '@/components/ai-elements/confirmation';
@@ -252,10 +254,34 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
             ),
         };
     }
+    const queueBlocked = Boolean(enabled && (deciding || query.isFetching || pendingActions(state)));
+    // Approval state may have changed on the server since the last streaming poll.
+    const verifyQueue = async () => {
+        if (!canQuery || !state || deciding) return false;
+        const result = await query.refetch({ cancelRefetch: false });
+        const next = result.data;
+        return Boolean(
+            result.isSuccess &&
+            next &&
+            !pendingActions(next) &&
+            state.mode === next.mode &&
+            state.writable === next.writable &&
+            state.policyRevision === next.policyRevision &&
+            state.allowFull === next.allowFull,
+        );
+    };
     const retry = editing?.key === key ? { ...editing, allowed: canEdit(editing.requestId), cancel: () => setEditing(undefined) } : undefined;
     // The read-only placeholder must never overwrite the saved mode on a fast send after reload.
     const loading = enabled && (viewer.isLoading || (canQuery && query.isPending));
-    return { messages: projected, approvalFor, unmatchedCards: approvalFor()?.content, composer: { notice, selector, choice, loading, pending: deciding, retry } };
+    return {
+        queueBlocked,
+        hasPending: Boolean(enabled && pendingActions(state)),
+        verifyQueue,
+        messages: projected,
+        approvalFor,
+        unmatchedCards: approvalFor()?.content,
+        composer: { notice, selector, choice, loading, pending: deciding, retry },
+    };
 }
 
 function SqliteReview({ input }: { input: Record<string, unknown> }) {
@@ -375,9 +401,7 @@ function ActionCard({ item, disabled, decide, sourceName }: { item: WorkActionAp
                                 <p>{t(fileCopy ? 'copyFileHint' : 'copySettingsHint')}</p>
                             </div>
                         ) : (
-                            <pre dir="ltr" className="max-h-48 w-full overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap break-all">
-                                {JSON.stringify(input, null, 2)}
-                            </pre>
+                            <SmartCodeBlock value={JSON.stringify(input, null, 2)} type="json" maxHeightClassName="max-h-48" />
                         )}
                     </div>
                     <ApprovalFooter action sqlite={sqlite} disabled={disabled} decide={decide} />

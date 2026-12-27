@@ -1,12 +1,14 @@
 import { routing, type Locale } from '@dory/i18n/routing';
 import { translate } from '@dory/i18n/translate';
-import type { WorkDocumentView, WorkEvidence, WorkVisual } from '@dory/shared/types/work-document';
+import type { ReportLayout, WorkDocumentView, WorkEvidence, WorkVisual } from '@dory/shared/types/work-document';
 import { chartRows, formatChartNumber } from '@dory/shared/utils/chat-chart';
 import { Marked, Renderer } from 'marked';
 
 import { chartPalette, chartPrintTokens } from '../charts/palette';
 import { reportMetrics, reportNumber } from './format';
 import { resolvedReport } from './report-core';
+import { visiblePage } from './report-dashboard';
+import { layoutExport, reportLayoutItems, reportSlides, type LayoutItem } from './report-layout';
 
 export function escapeHtml(value: unknown): string {
     return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
@@ -140,20 +142,51 @@ export function workChartSvg(visual: WorkVisual, evidence: WorkEvidence, locale:
         .map(p => `<text x="${x(p.index)}" y="257" text-anchor="middle" fill="currentColor" font-size="11">${escapeHtml(p.label.slice(0, 18))}</text>`)
         .join('')}</svg>`;
 }
-export function workTableHtml(evidence: WorkEvidence) {
-    return `<div class="work-table-scroll" tabindex="0"><table><thead><tr>${evidence.columns.map(column => `<th>${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody>${evidence.rows.map(row => `<tr>${evidence.columns.map(column => `<td>${escapeHtml(formatWorkValue(row[column]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+// Reuse explicit display precision for identically named measures from the
+// same source. Never scale table values or alter sorting, evidence or CSV.
+export function workTableFormatter(evidence: WorkEvidence, content?: WorkDocumentView['content']) {
+    const digits = new Map<string, number | null>();
+    for (const visual of content?.visuals ?? []) {
+        const metric = visual.metric;
+        if (metric?.precision == null || !evidence.connectionId) continue;
+        // A grouped query may omit the aggregate prefix used by a currency KPI.
+        const column = evidence.columns.includes(metric.column) ? metric.column : metric.format === 'currency' ? metric.column.replace(/^total_/i, '') : null;
+        if (!column || !evidence.columns.includes(column)) continue;
+        const source = content?.evidence.find(item => item.artifactId === visual.evidenceId);
+        if (source?.connectionId !== evidence.connectionId || source.sourceDatabaseName !== evidence.sourceDatabaseName || source.sourceSchemaName !== evidence.sourceSchemaName)
+            continue;
+        const precision = metric.precision + (metric.format === 'percent' && metric.percentScale !== 'whole' ? 2 : 0);
+        digits.set(column, digits.has(column) && digits.get(column) !== precision ? null : precision);
+    }
+    return (column: string, value: unknown) => {
+        const precision = digits.get(column);
+        if (!precision || (typeof value === 'string' && !/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value))) return formatWorkValue(value);
+        const numeric = reportNumber(value);
+        return numeric === null || Math.abs(numeric) > Number.MAX_SAFE_INTEGER ? formatWorkValue(value) : numeric.toFixed(precision);
+    };
 }
 
-export function workVisualHtml(visual: WorkVisual, evidence: WorkEvidence, includeSources = true, locale: Locale = routing.defaultLocale): string {
+export function workTableHtml(evidence: WorkEvidence, content?: WorkDocumentView['content']) {
+    const display = workTableFormatter(evidence, content);
+    return `<div class="work-table-scroll" tabindex="0"><table><thead><tr>${evidence.columns.map(column => `<th>${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody>${evidence.rows.map(row => `<tr>${evidence.columns.map(column => `<td>${escapeHtml(display(column, row[column]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+
+export function workVisualHtml(
+    visual: WorkVisual,
+    evidence: WorkEvidence,
+    includeSources = true,
+    locale: Locale = routing.defaultLocale,
+    content?: WorkDocumentView['content'],
+): string {
     const body =
         visual.type === 'chart'
             ? workChartSvg(visual, evidence, locale)
             : visual.type === 'table'
-              ? workTableHtml(evidence)
+              ? workTableHtml(evidence, content)
               : `<div class="report-metrics">${reportMetrics(visual, evidence)
                     .map(
                         item =>
-                            `<div><span>${escapeHtml(item.label)}</span><strong class="metric">${escapeHtml(item.value)}</strong>${item.comparison ? `<small>${escapeHtml(item.comparison)}</small>` : ''}</div>`,
+                            `<div>${visual.metric?.items?.length || item.label !== visual.title ? `<span>${escapeHtml(item.label)}</span>` : ''}<strong class="metric">${escapeHtml(item.value)}</strong>${item.comparison ? `<small>${escapeHtml(item.comparison)}</small>` : ''}</div>`,
                     )
                     .join('')}</div>`;
     const preview = [
@@ -190,7 +223,7 @@ export function renderWorkMarkdown(content: WorkDocumentView['content'], include
                 const visual = content.visuals.find(item => item.id === id);
                 const evidence = visual && content.evidence.find(item => item.artifactId === visual.evidenceId);
                 return visual && evidence
-                    ? workVisualHtml(visual, evidence, includeSources, locale)
+                    ? workVisualHtml(visual, evidence, includeSources, locale, content)
                     : `<span class="source">${escapeHtml(text)}${includeSources ? ` (${escapeHtml(href)})` : ''}</span>`;
             },
             link({ href, tokens }) {
@@ -211,7 +244,27 @@ export function renderWorkMarkdown(content: WorkDocumentView['content'], include
     return parser.parse(content.markdown, { async: false });
 }
 export const workPrintStyles = `:root{${chartPrintTokens}}body{font:16px/1.6 system-ui,sans-serif;color:#171717;background:white;max-width:960px;margin:40px auto;padding:24px}h1{line-height:1.2}h2{font-size:22px;margin-top:32px}.source,header p{font-size:12px;color:#666}.metric{font-size:36px;display:block}.report-metrics{display:flex;flex-wrap:wrap;gap:24px}figure{margin:32px 0}figcaption{font-weight:600}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border-bottom:1px solid #ddd;padding:8px;text-align:left;overflow-wrap:anywhere}svg{max-height:400px;width:100%;color:#333}svg[data-multiple-series]{max-height:none}blockquote{border-left:3px solid #888;margin-left:0;padding-left:16px}pre{white-space:pre-wrap;overflow-wrap:anywhere}a{color:inherit}@media print{body{margin:0;padding:0}svg,tr{break-inside:avoid}h1,h2,h3,h4,figcaption{break-after:avoid}figure[data-visual-type="chart"],figure[data-visual-type="metric"],li{break-inside:avoid}thead{display:table-header-group}@page{margin:18mm}}`;
-export function renderWorkHtml(document: WorkDocumentView, locale: Locale = routing.defaultLocale): string {
+function printLayout(document: WorkDocumentView, layout: ReportLayout, locale: Locale) {
+    const { items, definitions } = reportLayoutItems(document.content, layout);
+    const renderItem = ({ placement, block }: LayoutItem) => {
+        const visual = block.visualId && document.content.visuals.find(v => v.id === block.visualId);
+        const evidence = visual && document.content.evidence.find(e => e.artifactId === visual.evidenceId);
+        const html =
+            visual && evidence
+                ? workVisualHtml(visual, evidence, true, locale, document.content)
+                : renderWorkMarkdown({ ...document.content, format: undefined, markdown: block.source + '\n\n' + definitions }, true, undefined, locale);
+        return '<div class="span-' + (placement.span ?? 4) + '">' + html + '</div>';
+    };
+    const pages = layout === 'slides' ? reportSlides(items) : [items.filter(i => !i.placement.hidden && visiblePage(document.content, i.placement))];
+    return pages.map(page => '<section class="layout ' + layout + '">' + page.map(renderItem).join('') + '</section>').join('');
+}
+
+export const layoutPrintStyles =
+    '.layout{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-content:center}.layout>div{min-width:0;overflow-wrap:anywhere}.span-4{grid-column:span 4}.span-3{grid-column:span 3}.span-2{grid-column:span 2}.slides{aspect-ratio:16/9;break-after:page}.slides:last-of-type{break-after:auto}@media print{@page{size:landscape;margin:8mm}body:has(.slides)>header,body:has(.slides)>footer{display:none}.slides{gap:8px;align-content:start}.slides figure{padding:5px!important}.slides figure svg{max-height:44vh}}.layout figure{margin:0}.layout .report-metrics{container-type:inline-size}.layout .metric{font-size:24px;font-size:clamp(14px,9.5cqi,24px);font-variant-numeric:tabular-nums}.layout figure{border:1px solid #ddd;padding:12px;border-radius:6px}@media screen and (min-width:641px) and (max-width:840px){.layout:not(.slides){grid-template-columns:repeat(2,minmax(0,1fr))}.layout:not(.slides)>:is(.span-3,.span-4){grid-column:span 2}}@media screen and (max-width:640px){.layout{display:grid;grid-template-columns:minmax(0,1fr)}.layout>div{grid-column:auto}}';
+
+export function renderWorkHtml(document: WorkDocumentView, locale: Locale = routing.defaultLocale, layout?: ReportLayout): string {
+    const layoutBody = layout && layout !== 'document' ? printLayout(document, layout, locale) : null;
+    if (layout) document = layoutExport(document, layout);
     const sources = document.content.evidence
         .map(
             item =>
@@ -225,8 +278,8 @@ export function renderWorkHtml(document: WorkDocumentView, locale: Locale = rout
                 `<li id="evidence-group-${escapeHtml(group.id)}">${group.references.map(reference => `<a href="#evidence-${escapeHtml(reference.artifactId)}">${escapeHtml(document.content.evidence.find(item => item.artifactId === reference.artifactId)?.title ?? reference.artifactId)}</a>${reference.explanation ? `: ${escapeHtml(reference.explanation)}` : ''}`).join('; ')}</li>`,
         )
         .join('');
-    const body = renderWorkMarkdown(document.content, true, document.title, locale).replace(/href="dory:\/\/evidence\/([^"<>]+)"/g, 'href="#evidence-$1"');
-    return `<!doctype html><html lang="${escapeHtml(locale)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(document.title)}</title><style>${workPrintStyles}</style></head><body><header><h1>${escapeHtml(document.title)}</h1><p>v${document.version ?? document.revision} · ${escapeHtml(document.updatedAt)}</p></header>${body}<footer><h2>${escapeHtml(translate(locale, 'WorkDocuments.ExportLabels.Sources'))}</h2><ul>${groups}${sources}</ul></footer></body></html>`;
+    const body = (layoutBody ?? renderWorkMarkdown(document.content, true, document.title, locale)).replace(/href="dory:\/\/evidence\/([^"<>]+)"/g, 'href="#evidence-$1"');
+    return `<!doctype html><html lang="${escapeHtml(locale)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(document.title)}</title><style>${workPrintStyles}${layoutBody ? layoutPrintStyles : ''}</style></head><body><header><h1>${escapeHtml(document.title)}</h1><p>v${document.version ?? document.revision} · ${escapeHtml(document.updatedAt)}</p></header>${body}<footer><h2>${escapeHtml(translate(locale, 'WorkDocuments.ExportLabels.Sources'))}</h2><ul>${groups}${sources}</ul></footer></body></html>`;
 }
 
 /** Portable chart projection computed from the full immutable ResultSet at Apply time. */

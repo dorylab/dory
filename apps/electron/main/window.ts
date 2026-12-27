@@ -32,6 +32,8 @@ const windowStateStore = new Store<{ bounds: WindowState }>({
 });
 
 interface CreateMainWindowOptions {
+    resident?: () => boolean;
+    onShutdown?: () => void;
     preloadPath: string;
     log: LogFn;
 }
@@ -40,7 +42,7 @@ interface LoadMainWindowUrlOptions {
     onReveal?: () => void;
 }
 
-export function createMainWindow({ preloadPath, log }: CreateMainWindowOptions) {
+export function createMainWindow({ preloadPath, log, resident, onShutdown }: CreateMainWindowOptions) {
     log('[electron] createMainWindow');
     log('[electron] preloadPath ->', preloadPath, 'exists:', fs.existsSync(preloadPath));
 
@@ -99,10 +101,11 @@ export function createMainWindow({ preloadPath, log }: CreateMainWindowOptions) 
     mainWindow.on('maximize', scheduleWindowStateSave);
     mainWindow.on('unmaximize', scheduleWindowStateSave);
 
+    if (process.platform === 'win32' && onShutdown) mainWindow.on('session-end', onShutdown);
     mainWindow.on('close', event => {
         if (!mainWindow || mainWindow.isDestroyed()) return;
 
-        if (!isQuitting) {
+        if (!isQuitting && (process.platform === 'darwin' || resident?.())) {
             event.preventDefault();
             if (mainWindow.isFullScreen()) {
                 mainWindow.setFullScreen(false);
@@ -214,6 +217,10 @@ export function hasMainWindow() {
 export function getMainWindow() {
     if (!mainWindow || mainWindow.isDestroyed()) return null;
     return mainWindow;
+}
+
+export function isMainWindowQuitting() {
+    return isQuitting;
 }
 
 export function setMainWindowQuitting(quitting: boolean) {

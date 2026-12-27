@@ -1,6 +1,10 @@
 import { getStoredLocale, type MainLocale } from './locale.js';
 
 type MessageKey =
+    | 'background.running'
+    | 'background.open'
+    | 'background.pause'
+    | 'background.quit'
     | 'browser.question'
     | 'browser.detail'
     | 'browser.cancel'
@@ -55,6 +59,10 @@ type MessageKey =
 
 const MESSAGES: Record<MainLocale, Record<MessageKey, string>> = {
     'zh-CN': {
+        'background.running': '报告定时刷新与投递',
+        'background.open': '打开 Dory',
+        'background.pause': '暂停后台常驻并打开 Dory',
+        'background.quit': '完全退出',
         'browser.question': '允许 {appId} 在本次会话中使用独立浏览器吗？',
         'browser.detail': '驱动可以读取登录后的内容并代你操作。站点数据会保留至手动清除。允许访问以下来源',
         'browser.cancel': '取消',
@@ -108,6 +116,10 @@ const MESSAGES: Record<MainLocale, Record<MessageKey, string>> = {
         'updater.updateInProgress': '正在检查或下载更新，请稍后再试。',
     },
     'ja-JP': {
+        'background.running': 'レポートの定期更新と配信',
+        'background.open': 'Dory を開く',
+        'background.pause': '常駐を一時停止して Dory を開く',
+        'background.quit': '完全に終了',
         'browser.question': 'このセッションで {appId} に専用ブラウザーの使用を許可しますか？',
         'browser.detail': 'ドライバーはログイン後の内容を読み取り、代理で操作できます。サイトデータは消去するまで保存されます。許可する接続先',
         'browser.cancel': 'キャンセル',
@@ -161,6 +173,10 @@ const MESSAGES: Record<MainLocale, Record<MessageKey, string>> = {
         'updater.updateInProgress': '更新の確認またはダウンロードが進行中です。後でもう一度お試しください。',
     },
     'es-ES': {
+        'background.running': 'Actualización y entrega programadas de informes',
+        'background.open': 'Abrir Dory',
+        'background.pause': 'Pausar el modo en segundo plano y abrir Dory',
+        'background.quit': 'Salir por completo',
         'browser.question': '¿Permitir que {appId} use un navegador aislado durante esta sesión?',
         'browser.detail': 'El controlador puede leer contenido privado y actuar en tu nombre. Los datos del sitio se conservan hasta que los borres. Orígenes permitidos',
         'browser.cancel': 'Cancelar',
@@ -214,6 +230,10 @@ const MESSAGES: Record<MainLocale, Record<MessageKey, string>> = {
         'updater.updateInProgress': 'Ya hay una comprobación o descarga en curso. Inténtalo más tarde.',
     },
     'en-US': {
+        'background.running': 'Scheduled report refresh and delivery',
+        'background.open': 'Open Dory',
+        'background.pause': 'Pause background mode and open Dory',
+        'background.quit': 'Quit completely',
         'browser.question': 'Allow {appId} to use an isolated browser for this session?',
         'browser.detail': 'The driver can read signed-in content and act on your behalf. Site data persists until cleared. Allowed origins',
         'browser.cancel': 'Cancel',

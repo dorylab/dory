@@ -1,6 +1,8 @@
 import { isPluginConnection } from '@getdory/app-protocol';
 import { z } from 'zod';
 
+import { dashboardPagesSchema, dashboardFiltersSchema, dashboardBindingSchema } from './report-dashboard';
+import { reportSimulationSchema } from './report-simulation';
 import { chartOptionsSchema, workspaceChartFields } from '@/lib/charts/schema';
 
 export const databaseSelectionsSchema = z.record(z.string().min(1), z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]));
@@ -77,6 +79,7 @@ export const workVisualSchema = z
         type: z.enum(['metric', 'chart', 'table']),
         title: z.string().max(300),
         evidenceId: z.string().min(1),
+        simulation: reportSimulationSchema.optional(),
         chartSpec: workspaceChartSpecSchema.optional(),
         chartData: z
             .object({
@@ -152,7 +155,47 @@ export const reviewedEvidenceGroupIdsSchema = z
     )
     .max(100);
 
-export const workDraftSchema = z
+const placementList = z
+    .array(
+        z
+            .object({
+                id: z
+                    .string()
+                    .regex(/^[a-zA-Z0-9_-]+$/)
+                    .max(128),
+                span: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
+                hidden: z.boolean().optional(),
+                breakBefore: z.boolean().optional(),
+                binding: dashboardBindingSchema.optional(),
+                pageId: z
+                    .string()
+                    .regex(/^[A-Za-z0-9_-]{1,100}$/)
+                    .optional(),
+                scenario: z
+                    .object({ revenue: z.string().min(1).max(512), cost: z.string().min(1).max(512), costType: z.enum(['cost', 'profit']) })
+                    .strict()
+                    .optional(),
+            })
+            .strict(),
+    )
+    .max(2000)
+    .refine(items => new Set(items.map(item => item.id)).size === items.length, 'Duplicate layout item.');
+export const reportLayoutsSchema = z
+    .object({
+        version: z.literal(1),
+        defaultLayout: z.enum(['document', 'dashboard', 'slides']),
+        document: placementList.optional(),
+        dashboard: placementList.optional(),
+        dashboardPages: dashboardPagesSchema.optional(),
+        dashboardFilters: dashboardFiltersSchema.optional(),
+        textBlocks: z
+            .array(z.object({ id: z.string().regex(/^prose_[a-zA-Z0-9_-]{1,122}$/), anchor: z.string().regex(/^prose_[a-zA-Z0-9_-]{1,122}$/) }).strict())
+            .max(2000)
+            .optional(),
+        slides: placementList.optional(),
+    })
+    .strict();
+const draftFields = z
     .object({
         title: z.string().trim().min(1).max(160),
         markdown: z.string().max(200000),
@@ -163,8 +206,11 @@ export const workDraftSchema = z
         reviewedEvidenceGroupIds: reviewedEvidenceGroupIdsSchema.optional(),
         status: z.enum(['draft', 'ready']),
     })
-    .strict()
-    .refine(value => value.status !== 'ready' || value.markdown.trim().length > 0, { message: 'A completed report must have a Markdown body.', path: ['markdown'] });
+    .strict();
+const readyBody = (value: { status: string; markdown: string }) => value.status !== 'ready' || value.markdown.trim().length > 0;
+const readyIssue = { message: 'A completed report must have a Markdown body.', path: ['markdown'] };
+export const workAgentDraftSchema = draftFields.refine(readyBody, readyIssue);
+export const workDraftSchema = draftFields.extend({ layouts: reportLayoutsSchema.optional() }).refine(readyBody, readyIssue);
 export const workPatchSchema = z
     .object({
         title: z.string().trim().min(1).max(160).optional(),
@@ -177,6 +223,7 @@ export const workPatchSchema = z
         edits: z
             .array(z.object({ oldText: z.string().max(200000), newText: z.string().max(200000) }))
             .max(100)
+            .default([])
             .describe(
                 'Exact replacements in the editTarget field returned by readWorkReport. For adding sections, use edits:[] and appendText instead of matching a previous ending.',
             ),

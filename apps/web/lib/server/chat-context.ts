@@ -8,6 +8,7 @@ import { chatContextSchema, referenceKey, type ChatReference } from '@/lib/chat-
 import { textWithMentionIds, validMentionSpans } from '@/lib/chat-context/mentions';
 import { assertProjectArtifact, assertProjectReport, promptScope } from './work-project-context';
 import { canReadWork, resolveOrganizationAccess } from '@/lib/server/authz';
+import { reportVisualContext } from './report-visual-context';
 
 type Owner = { organizationId: string; userId: string };
 
@@ -20,6 +21,8 @@ export async function resolveChatContext(db: DBService, owner: Owner, raw: unkno
     const access = await resolveOrganizationAccess(owner.organizationId, owner.userId);
     if (!canReadWork(access)) throw new DatabaseError('Reference access denied.', 403);
     const references: ChatReference[] = [];
+    const reports = context.references.filter(reference => reference.kind === 'report');
+    if (reports.some(reference => reference.visualId || reference.visualMode) && reports.length > 1) throw new DatabaseError('Choose one report target.', 400);
     const snapshots: unknown[] = [];
     const seen = new Set<string>();
     const resolvedKeys = new Map<string, string>();
@@ -42,21 +45,29 @@ export async function resolveChatContext(db: DBService, owner: Owner, raw: unkno
         } else if (reference.kind === 'report') {
             if (!access?.permissions.report?.read) throw new DatabaseError('Report access denied.', 403);
             const target = { ...owner, documentId: reference.id };
-            const document = reference.revision ? await db.workDocuments.getVersion({ ...target, revision: reference.revision }) : await db.workDocuments.get(target);
+            const document =
+                reference.revision && reference.visualMode !== 'edit'
+                    ? await db.workDocuments.getVersion({ ...target, revision: reference.revision })
+                    : await db.workDocuments.get(target);
             await assertProjectReport(db, owner, scope, document, chatId);
             if (scope.projectId && document.chatId) projectReferenceSessions.add(document.chatId);
             if (document.archivedAt) throw new DatabaseError('Referenced report is archived.', 409);
-            references.push({ ...reference, title: document.title, revision: document.revision, version: document.version });
+            if (reference.visualMode === 'edit' && !access.permissions.report.write) throw new DatabaseError('Report edit access required.', 403);
+            const selectedVisual = reportVisualContext(document, reference, owner.userId, Boolean(access.permissions.sql?.read));
+            references.push({ ...reference, title: document.title, revision: document.revision, version: document.version, visualTitle: selectedVisual?.title });
             snapshots.push({
                 referenceKey: key,
                 kind: 'report',
                 id: document.id,
                 title: document.title,
                 revision: document.revision,
+                visualMode: reference.visualMode,
+                layout: reference.layout,
+                selectedVisual,
                 scope: promptScope(document.scope),
-                markdown: document.content.markdown.slice(0, 12_000),
-                truncated: document.content.markdown.length > 12_000,
-                evidenceIds: document.content.evidence.map(item => item.artifactId),
+                markdown: selectedVisual ? undefined : document.content.markdown.slice(0, 12_000),
+                truncated: !selectedVisual && document.content.markdown.length > 12_000,
+                evidenceIds: selectedVisual ? [selectedVisual.evidenceId] : document.content.evidence.map(item => item.artifactId),
             });
         } else {
             if (!access?.permissions.artifact?.read) throw new DatabaseError('Artifact access denied.', 403);

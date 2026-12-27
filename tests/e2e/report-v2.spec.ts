@@ -353,12 +353,20 @@ test('Editable SQL blocks use the report theme in light and dark mode', async ({
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/')[1];
     await page.goto(`/${organization}/reports/report-v2`);
+    const rendered = page.getByTestId('work-report').locator('[data-dory-code-block="sql"]');
+    await expect(rendered).toContainText('SELECT fiscal_year');
+    await expect(page.getByTestId('work-report').getByText('financial_metrics', { exact: true }).first()).toBeVisible();
     await chooseReportMode(page, 'Edit');
     const editor = page.getByTestId('report-block-editor');
     const block = editor.locator('[data-content-type="codeBlock"]');
+    await expect(block.locator('[data-dory-code-block="sql"]')).toHaveCount(1);
     const code = block.locator('pre > code');
     await expect(code).toHaveText('SELECT fiscal_year\nFROM financial_metrics');
     await code.click();
+    await page.keyboard.type('extra_column');
+    await expect(code).toContainText('extra_column');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(code).toHaveText('SELECT fiscal_year\nFROM financial_metrics');
     for (const colorScheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme });
         await expect(editor.locator('.bn-root')).toHaveAttribute('data-color-scheme', colorScheme);
@@ -844,3 +852,65 @@ for (const status of [409, 500]) {
         );
     });
 }
+
+test('manual snapshot uses the displayed binding and can reopen the last good batch without a version write', async ({ page, appErrors }) => {
+    const report = fixture();
+    const latest = structuredClone(report.content);
+    latest.evidence[0].rows[0].value = 789.23;
+    latest.embeds = reportEmbeds(latest.visuals, latest.evidence);
+    const options = {
+        enabled: true,
+        admin: false,
+        accounts: [],
+        jobs: [],
+        sources: [{ connectionId: connection.connection.id, name: 'Orders DB', identities: [{ id: 'selected', name: 'Read only' }] }],
+        latest: { id: 'older', capturedAt: now },
+    };
+    const actions: string[] = [];
+    let writes = 0;
+    await mockWorkbenchApis(page, { initialConnections: [connection] });
+    await page.route('**/api/work-documents/report-v2', route => {
+        if (route.request().method() !== 'GET') writes++;
+        return route.fulfill({ json: { document: report, versions: [], publications: [] } });
+    });
+    await page.route('**/api/report-automation*', route => {
+        if (route.request().method() === 'GET') return route.fulfill({ json: options });
+        const body = route.request().postDataJSON();
+        actions.push(body.action);
+        if (body.action === 'snapshot') {
+            expect(body.bindings).toEqual([{ connectionId: connection.connection.id, identityId: 'selected' }]);
+            expect(body.previousId).toBe('older');
+            expect(body.sql).toBeUndefined();
+            if (actions.length === 1) return route.fulfill({ status: 409, json: { error: 'Result fields changed' } });
+            options.latest = { id: 'new', capturedAt: now };
+        }
+        return route.fulfill({ json: { content: latest, capturedAt: now } });
+    });
+    await page.goto('/');
+    const organization = new URL(page.url()).pathname.split('/')[1];
+    await page.goto('/' + organization + '/reports/report-v2');
+    const modal = page.getByRole('dialog');
+    await page.getByTestId('report-refresh').click();
+    await modal.locator('summary').first().click();
+    await expect(modal.locator('[data-dory-code-block="sql"]')).toContainText('SELECT secret_field');
+    await modal.getByTestId('report-refresh-confirm').click();
+    await expect(modal.getByRole('alert')).toContainText('Previous results');
+    await modal.getByTestId('report-refresh-confirm').click();
+    await expect(modal).toContainText('789.23');
+    await page.keyboard.press('Escape');
+    await page.getByTestId('report-refresh').click();
+    await modal.getByRole('button', { name: /View refreshed data/ }).click();
+    await expect(modal).toContainText('789.23');
+    await page.keyboard.press('Escape');
+    await page.getByTestId('report-layout-slides').click();
+    const stage = page.getByTestId('report-slides');
+    await expect(stage.getByText('Updated data available')).toBeVisible();
+    expect(actions).toEqual(['snapshot', 'snapshot', 'latest']);
+    await stage.getByRole('button', { name: 'Use refreshed data' }).click();
+    await expect(stage.getByText(/Showing data from/)).toBeVisible();
+    await stage.getByRole('button', { name: 'Show saved version' }).click();
+    await expect(stage.getByText(/Showing data from/)).toHaveCount(0);
+    expect(actions).toEqual(['snapshot', 'snapshot', 'latest', 'latest']);
+    expect(writes).toBe(0);
+    await expectAppHealthy(appErrors);
+});

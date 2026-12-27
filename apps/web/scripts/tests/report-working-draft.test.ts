@@ -88,7 +88,7 @@ test('changed fields, missing metric rows, truncation and invalid numeric charts
 });
 
 test('real PGlite drafts enforce ownership, atomic immutable versions, replay and conflicts', async () => {
-    const fixture = await reportRetentionFixture();
+    const fixture = await reportRetentionFixture({ seedOwner: true });
     const repo = fixture.reports;
     try {
         await fixture.seedEvidence('artifact_1', [{ count: 3 }]);

@@ -1,6 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
+import { useLayoutEffect, useMemo, useState, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
@@ -14,11 +16,64 @@ import { normalizeLocale } from '@dory/i18n/locale-storage';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { reportMetrics } from '@/lib/work-documents/format';
-import { escapeHtml, formatWorkValue, renderWorkMarkdown } from '@/lib/work-documents/render';
+import { escapeHtml, renderWorkMarkdown, workTableFormatter, workVisualHtml } from '@/lib/work-documents/render';
 import { canvasBlocks } from '@/lib/work-documents/report-canvas';
 import { reportOutline, editableReport, parseReport, resolvedReport } from '@/lib/work-documents/report-core';
 
 const ReportChart = dynamic(() => import('./report-chart'));
+
+// Keep Marked's sanitized lists, citations and tables intact, including code
+// nested inside them. The standalone HTML exporter still gets native pre/code.
+function ReportProse({ html, ...props }: React.ComponentProps<'div'> & { html: string }) {
+    const host = useRef<HTMLDivElement>(null);
+    const markup = useMemo(() => ({ __html: html }), [html]);
+    const [blocks, setBlocks] = useState<{ target: HTMLDivElement; language: string; value: string }[]>([]);
+    useLayoutEffect(() => {
+        const root = host.current;
+        if (!root) return;
+        const replacements = Array.from(root.querySelectorAll('pre > code'), code => {
+            const pre = code.parentElement!;
+            const target = document.createElement('div');
+            target.className = 'my-3 min-w-0';
+            const language = code.className.match(/language-(\S+)/)?.[1]?.toLowerCase() ?? '';
+            const value = (code.textContent ?? '').replace(/\n$/, '');
+            pre.replaceWith(target);
+            return { target, pre, language, value };
+        });
+        setBlocks(replacements);
+        return () => {
+            for (const { target, pre } of replacements) target.replaceWith(pre);
+        };
+    }, [html]);
+    return (
+        <>
+            <div {...props} ref={host} dangerouslySetInnerHTML={markup} />
+            {blocks.map(({ target, language, value }, i) =>
+                createPortal(
+                    <SmartCodeBlock
+                        label={language || undefined}
+                        value={value}
+                        type={
+                            language === 'html'
+                                ? 'html'
+                                : language === 'markdown' || language === 'md'
+                                  ? 'markdown'
+                                  : language.includes('sql')
+                                    ? 'sql'
+                                    : language === 'json'
+                                      ? 'json'
+                                      : language
+                                        ? 'text'
+                                        : 'auto'
+                        }
+                    />,
+                    target,
+                    String(i),
+                ),
+            )}
+        </>
+    );
+}
 
 const snapshotTableFeatures = tableFeatures({
     ...sortableTableFeatures,
@@ -27,7 +82,8 @@ const snapshotTableFeatures = tableFeatures({
     paginatedRowModel: createPaginatedRowModel(),
 });
 
-export function SnapshotTable({ evidence, compact = false }: { evidence: WorkEvidence; compact?: boolean }) {
+export function SnapshotTable({ evidence, compact = false, content }: { evidence: WorkEvidence; compact?: boolean; content?: WorkDocumentContent }) {
+    const display = useMemo(() => workTableFormatter(evidence, content), [evidence, content]);
     const t = useTranslations('WorkDocuments.Report');
     const evidenceT = useTranslations('WorkDocuments.Evidence');
     const [sorting, setSorting] = useState<SortingState>([]);
@@ -39,9 +95,9 @@ export function SnapshotTable({ evidence, compact = false }: { evidence: WorkEvi
                 id: column,
                 accessorFn: (row: Record<string, unknown>) => row[column],
                 header: column,
-                cell: ({ getValue }: { getValue: () => unknown }) => formatWorkValue(getValue()),
+                cell: ({ getValue }: { getValue: () => unknown }) => display(column, getValue()),
             })),
-        [evidence.columns],
+        [evidence.columns, display],
     );
     const table = useTable({
         features: snapshotTableFeatures,
@@ -70,7 +126,7 @@ export function SnapshotTable({ evidence, compact = false }: { evidence: WorkEvi
                             {evidence.rows.slice(0, 5).map((row, index) => (
                                 <tr key={index}>
                                     {evidence.columns.map(column => (
-                                        <td key={column}>{formatWorkValue(row[column])}</td>
+                                        <td key={column}>{display(column, row[column])}</td>
                                     ))}
                                 </tr>
                             ))}
@@ -143,12 +199,16 @@ export function SnapshotTable({ evidence, compact = false }: { evidence: WorkEvi
     );
 }
 export function ReportVisual({
+    content,
     visual,
     evidence,
     onEditComponent,
+    onPointSelect,
     compact = false,
 }: {
+    content?: WorkDocumentContent;
     compact?: boolean;
+    onPointSelect?: (value: string) => void;
     visual: WorkVisual;
     evidence: WorkEvidence;
     onEditComponent?: (id: string) => void;
@@ -199,9 +259,9 @@ export function ReportVisual({
                     ))}
                 </div>
             ) : visual.type === 'chart' ? (
-                <ReportChart visual={visual} evidence={evidence} />
+                <ReportChart visual={visual} evidence={evidence} onPointSelect={onPointSelect} />
             ) : (
-                <SnapshotTable evidence={evidence} compact={compact} />
+                <SnapshotTable content={content} evidence={evidence} compact={compact} />
             )}
             <div className={compact ? 'hidden' : 'mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground'}>
                 <span>
@@ -223,12 +283,14 @@ export function ReportVisual({
     );
 }
 export function ReportBody({
+    renderActions,
     onOpenSql,
     content,
     onEvidenceGroup,
     onEditComponent,
 }: {
     content: WorkDocumentContent;
+    renderActions?: (visual: WorkVisual) => React.ReactNode;
     onOpenSql?: (origin: { artifactId?: string; componentId?: string; section?: string }) => void;
     onEvidenceGroup?: (id: string) => void;
     onEditComponent?: (id: string) => void;
@@ -249,8 +311,8 @@ export function ReportBody({
             onEvidenceGroup(id);
         }
     };
-    if (!content.format && !onOpenSql)
-        return <div data-testid="work-markdown" className="report-prose" onClick={groupClick} dangerouslySetInnerHTML={{ __html: labels(renderWorkMarkdown(content, true, undefined, locale)) }} />;
+    if (!content.format && !onOpenSql && !renderActions)
+        return <ReportProse data-testid="work-markdown" className="report-prose" onClick={groupClick} html={labels(renderWorkMarkdown(content, true, undefined, locale))} />;
     let prepared: WorkDocumentContent;
     try {
         prepared = resolvedReport(content);
@@ -272,7 +334,7 @@ export function ReportBody({
     let offset = 0;
     const sections: React.ReactNode[] = [];
     const renderProse = (body: string, key: number) => (
-        <div key={`prose-${key}`} className="report-prose" dangerouslySetInnerHTML={{ __html: labels(renderWorkMarkdown({ ...prepared, format: undefined, markdown: body }, true, undefined, locale)) }} />
+        <ReportProse key={`prose-${key}`} className="report-prose" html={labels(renderWorkMarkdown({ ...prepared, format: undefined, markdown: body }, true, undefined, locale))} />
     );
     const headings = onOpenSql ? reportOutline(editable.body!, prepared.visuals).filter(node => node.kind === 'section' && node.id !== 'root') : [];
     const headingBlocks = onOpenSql ? canvasBlocks(editable).filter(block => block.kind === 'section') : [];
@@ -308,8 +370,13 @@ export function ReportBody({
         if (!evidence) return <p role="alert">Missing report snapshot.</p>;
         sections.push(
             <div key={component.start} id={'visual:' + visual.id} className="group relative">
-                <ReportVisual visual={visual} evidence={evidence} onEditComponent={onEditComponent} />
-                {onOpenSql && (
+                {!content.format && !onOpenSql && !onEditComponent ? (
+                    <div dangerouslySetInnerHTML={{ __html: workVisualHtml(visual, evidence, true, locale, prepared) }} />
+                ) : (
+                    <ReportVisual content={prepared} visual={visual} evidence={evidence} onEditComponent={onEditComponent} />
+                )}
+                {renderActions && <div className="absolute top-0 right-0 z-10">{renderActions(visual)}</div>}
+                {!renderActions && onOpenSql && (
                     <Button
                         size="sm"
                         variant="ghost"
@@ -348,7 +415,7 @@ export function ReportBlockView({
     if (block.visualId) {
         const visual = content.visuals.find(item => item.id === block.visualId);
         const evidence = content.evidence.find(item => item.artifactId === visual?.evidenceId);
-        return visual && evidence ? <ReportVisual visual={visual} evidence={evidence} compact /> : <p role="alert">{t('Unavailable')}</p>;
+        return visual && evidence ? <ReportVisual content={content} visual={visual} evidence={evidence} compact /> : <p role="alert">{t('Unavailable')}</p>;
     }
     const html = renderWorkMarkdown({ ...content, format: undefined, markdown: `${block.source}\n\n${definitions}` }, true, undefined, locale).replace(
         /(<a\b[^>]*data-evidence-group="([^"]+)"[^>]*>)[\s\S]*?<\/a>/g,
@@ -356,7 +423,7 @@ export function ReportBlockView({
             `${opening}${escapeHtml(t('ViewEvidence', { count: content.evidenceGroups?.find(group => group.id === id)?.references.length ?? 0 }))}</a>`,
     );
     return (
-        <div
+        <ReportProse
             className="report-prose"
             onClick={event => {
                 const id = event.target instanceof Element ? event.target.closest('[data-evidence-group]')?.getAttribute('data-evidence-group') : null;
@@ -365,7 +432,7 @@ export function ReportBlockView({
                     onEvidenceGroup?.(id);
                 }
             }}
-            dangerouslySetInnerHTML={{ __html: html }}
+            html={html}
         />
     );
 }

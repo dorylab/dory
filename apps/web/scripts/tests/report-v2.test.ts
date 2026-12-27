@@ -5,7 +5,7 @@ import { strFromU8, unzipSync } from 'fflate';
 
 import { exportDoryMdxZip, markdownExportFiles } from '@/lib/work-documents/export';
 import { formatReportMetric, reportMetrics } from '@/lib/work-documents/format';
-import { renderWorkHtml, workChartSvg } from '@/lib/work-documents/render';
+import { renderWorkHtml, workChartSvg, workTableHtml } from '@/lib/work-documents/render';
 import { editableReport, legacyToMdx, parseReport, reportEmbeds, resolvedReport } from '@/lib/work-documents/report-core';
 import { selectReportEvidence } from '@/lib/work-documents/workspace-evidence';
 
@@ -85,7 +85,7 @@ test('legacy conversion preserves literal Markdown, code examples and visual ref
 });
 
 test('saved versions retain immutable snapshots and enforce ownership', async () => {
-    const fixture = await reportRetentionFixture();
+    const fixture = await reportRetentionFixture({ seedOwner: true });
     const repo = fixture.reports;
     const db = fixture.client;
     try {
@@ -282,6 +282,19 @@ test('Workspace selects the exact version snapshot, validates attachment ownersh
     document.content.evidence[0] = { ...document.content.evidence[0], attachmentSource: { userId: 'alice', chatId: 'chat', files: [] } };
     assert.throws(() => selectReportEvidence(document, reference, 'bob'), /Private/);
     assert.throws(() => selectReportEvidence({ ...document, chatId: 'another' }, reference, 'alice'), /Private/);
+});
+
+test('report tables reuse unambiguous metric precision without changing source values', () => {
+    const table = { ...evidence, artifactId: 'rows', rows: [{ value: '123.45678', base: '0019' }] };
+    const report = content();
+    assert.match(workTableHtml(table, report), /<td>123\.46<\/td><td>0019<\/td>/);
+    const grouped = { ...visual, metric: { ...visual.metric!, column: 'total_value' } };
+    assert.match(workTableHtml(table, { ...report, visuals: [grouped] }), /123\.46/);
+    assert.equal(table.rows[0].value, '123.45678');
+    assert.match(workTableHtml({ ...table, connectionId: 'other' }, report), /123\.45678/);
+    assert.match(workTableHtml(table), /123\.45678/);
+    const other: WorkVisual = { ...visual, id: 'second', metric: { column: 'value', rowIndex: 0, precision: 3 } };
+    assert.match(workTableHtml(table, { ...report, visuals: [visual, other] }), /123\.45678/);
 });
 
 test('report charts use theme tokens with standalone colors unless a palette is explicitly saved', () => {

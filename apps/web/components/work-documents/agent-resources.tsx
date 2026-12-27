@@ -21,6 +21,7 @@ export function AgentResources({
     open,
     detailVisible,
     activeDocumentId,
+    context,
     reports,
     messages,
     busy,
@@ -38,6 +39,7 @@ export function AgentResources({
     open: boolean;
     detailVisible: boolean;
     activeDocumentId: string | null;
+    context?: ReactNode;
     reports: WorkDocumentSummary[];
     messages: UIMessage[];
     busy: boolean;
@@ -120,6 +122,7 @@ export function AgentResources({
                 <div className="min-h-0 flex-1">{children}</div>
             ) : (
                 <div className="min-h-0 flex-1 space-y-5 overflow-auto p-4">
+                    {context}
                     <section aria-label={t('Outputs')} className="space-y-2">
                         <h3 className="flex items-center gap-2 text-sm font-medium">
                             {t('Outputs')}

@@ -26,6 +26,7 @@ export type SqlResultManualExecutionMode = 'run' | 'editor';
 
 export type SqlResultBodyProps = {
     result: SqlResultPart;
+    workResult?: { key: string; canExport: boolean; paginate?: boolean };
     onManualExecute: (payload: { sql: string; database: string | null; mode?: SqlResultManualExecutionMode }) => void;
     onFollowUp?: (prompt: string) => void;
     footerActions?: ReactNode;

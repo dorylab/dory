@@ -1,4 +1,5 @@
 'use client';
+import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
 
 import { ChatLink } from '@/components/work-documents/chat-link';
 import { useState, type ReactNode } from 'react';
@@ -37,6 +38,7 @@ type SqlActions = {
 };
 
 export function SavedSqlDetail({ workId, sessionId, open, onManualExecute }: SqlActions & { workId: string; sessionId: string; open: boolean }) {
+    const viewer = useCurrentOrganizationAccess();
     const t = useTranslations('AgentRuns');
     const { organization } = useParams<{ organization: string }>();
     const {
@@ -71,6 +73,15 @@ export function SavedSqlDetail({ workId, sessionId, open, onManualExecute }: Sql
             />
             <EditWorkQuery workId={workId} sessionId={sessionId} open={open} />
             <SqlResultBody
+                workResult={
+                    viewer.data && !viewer.isError
+                        ? {
+                              key: JSON.stringify([viewer.data.organizationId, viewer.data.userId, workId, sessionId, set?.resultSetId ?? 0]),
+                              canExport: !!viewer.data.permissions.exports?.run,
+                              paginate: true,
+                          }
+                        : undefined
+                }
                 embedded
                 onManualExecute={onManualExecute ?? (() => undefined)}
                 manualPrimaryAction={onManualExecute ? undefined : <></>}

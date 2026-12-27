@@ -7,7 +7,7 @@ import { canvasBlocks } from '@/lib/work-documents/report-canvas';
 import { updateReady } from '@/lib/work-documents/report-updates';
 
 test('AI report update verifies complete runs, updates references and prose atomically, and skips unrelated results', async () => {
-    const f = await reportRetentionFixture();
+    const f = await reportRetentionFixture({ seedOwner: true });
     const owner = { organizationId: 'org', userId: 'alice' },
         connectionId = 'sec',
         workId = 'baidu';

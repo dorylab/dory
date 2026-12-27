@@ -10,8 +10,8 @@ const inspections = new Map<string, string[]>([
     ['getSchemaGraph', ['listConnections']],
     ['queryAttachment', ['readAttachment']],
     ['chartBuilder', ['readArtifact', 'queryAttachment', 'sqlRunner', 'pluginSource', 'lanceDB']],
-    ['createWorkReport', ['readWorkReport', 'readArtifact']],
-    ['updateWorkReport', ['readWorkReport', 'readArtifact']],
+    ['createWorkReport', ['readWorkReport', 'readArtifact', 'readAttachment', 'queryAttachment', 'sqlRunner', 'pluginSource', 'lanceDB']],
+    ['updateWorkReport', ['readWorkReport', 'readArtifact', 'readAttachment', 'queryAttachment', 'sqlRunner', 'pluginSource', 'lanceDB']],
 ]);
 
 const stop = { kind: 'stop' } as const;
@@ -65,41 +65,52 @@ export function workToolRecovery<T extends ToolSet>(steps: StepResult<T>[], tool
     const last = steps.at(-1);
     if (!last) return;
     let plan: Repair | typeof stop | undefined;
-    let afterInspection = false;
+    const checks: StepResult<T>[] = [];
     let issueRetries = 0;
     let turnRetries = 0;
     for (const step of steps) {
         const next = stepRecovery(step);
         const target = plan?.kind === 'repair' ? plan.name : undefined;
-        if (target && !next && !afterInspection && inspected(step, target)) {
-            afterInspection = true;
+        if (target && !next && (!checks.length || reports.has(target)) && inspected(step, target)) {
+            checks.push(step);
             continue;
         }
         // A successful independent call ends this retry chain. Never group failures by tool name or code.
         const attempted = target && step.toolCalls.some(call => call.toolName === target);
         issueRetries = attempted ? issueRetries + 1 : 0;
         if (attempted) turnRetries++;
-        afterInspection = false;
+        checks.length = 0;
         plan = next;
     }
     if (!plan || plan.kind === 'stop') return plan;
     const { name, code } = plan;
     if (!Object.hasOwn(tools, name) || turnRetries >= MAX_TURN_RETRIES || issueRetries >= MAX_ISSUE_RETRIES) return stop;
+    const afterInspection = checks.length > 0;
 
-    const readDraft = reports.has(name) && last.toolResults.some(result => result.toolName === 'readWorkReport');
+    const reads = new Set<string>((afterInspection ? checks : [last]).flatMap(step => step.toolResults.map(result => result.toolName)));
+    const readDraft = reports.has(name) && reads.has('readWorkReport');
     const target = readDraft && tools.updateWorkReport ? 'updateWorkReport' : name;
     const candidates = afterInspection
         ? [target]
         : code === 'REPORT_CONFLICT' && reports.has(name) && tools.readWorkReport
           ? ['readWorkReport']
           : [target, ...(inspections.get(name) ?? [])];
+    if (reports.has(name) && afterInspection) {
+        if (!readDraft) candidates.push('readWorkReport');
+        if (code !== 'REPORT_CONFLICT' && !reads.has('queryAttachment') && !reads.has('sqlRunner')) {
+            if (!reads.has('readAttachment')) candidates.push('sqlRunner');
+            candidates.push('queryAttachment');
+        }
+    }
     const activeTools = candidates.filter(candidate => Object.hasOwn(tools, candidate)) as (keyof T & string)[];
     const action =
         code === 'DATABASE_REQUIRED' && name === 'sqlRunner'
             ? SQL_DATABASE_RECOVERY
-            : afterInspection
-              ? 'Use the inspection result to correct the arguments and retry now.'
-              : 'Correct the arguments and retry now. If necessary, first inspect the same source, read the latest report, or use describe for a workspace action.';
+            : reports.has(name) && (activeTools.includes('queryAttachment') || activeTools.includes('sqlRunner'))
+              ? 'First reuse verified results. If evidence needs correction, use the available read-only tool for the original source (sqlRunner for a database, queryAttachment for a file). Use the returned artifact ID in evidenceId. For missing visual types, register each requested metric, chart and table in patch.visuals and include its ID in patch.embedVisualIds. Reuse the existing draft.'
+              : afterInspection
+                ? 'Use the inspection result to correct the arguments and retry now.'
+                : 'Correct the arguments and retry now. If necessary, first inspect the same source, read the latest report, or use describe for a workspace action.';
     return {
         kind: 'repair' as const,
         retryOf: plan.retryOf,

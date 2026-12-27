@@ -20,7 +20,9 @@ export function useWorkHistorySearch(query: string, projectId: string | undefine
         const timer = setTimeout(() => setTerm(normalized), 250);
         return () => clearTimeout(timer);
     }, [normalized]);
-    const canSearch = !viewer.isError && !!viewer.data?.permissions.work?.read;
+    const permissions = viewer.data?.permissions;
+    const canSearch = !viewer.isError && !!permissions?.work?.read && !!permissions.connection?.read && !!permissions.data?.read;
+    const sourceScope = viewer.data?.sourceScope?.read ?? null;
     const enabled = !!term && term === normalized && canSearch;
     const searchOlder = enabled && recents.hasMore && !projectId;
     const older = useQuery({
@@ -31,7 +33,7 @@ export function useWorkHistorySearch(query: string, projectId: string | undefine
         gcTime: 0,
     });
     const matches = useQuery({
-        queryKey: ['work-history-match', organizationId, viewer.data?.userId, term, projectId],
+        queryKey: ['work-history-match', organizationId, viewer.data?.userId, term, projectId, sourceScope, !!permissions?.sql?.read],
         queryFn: async ({ signal }) => {
             const response = await fetch('/api/chat/search', {
                 method: 'POST',
@@ -69,7 +71,7 @@ export function WorkHistorySearch({
     activeIndex: number;
     scoped: boolean;
 }) {
-    const t = useTranslations('WorkDocuments.Works');
+    const t = useTranslations('WorkConversationActions');
     const active = useRef<HTMLButtonElement>(null);
     useEffect(() => {
         active.current?.scrollIntoView({ block: 'nearest' });

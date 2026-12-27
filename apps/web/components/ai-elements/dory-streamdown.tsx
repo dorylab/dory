@@ -8,8 +8,8 @@ import mermaid, { type MermaidConfig } from 'mermaid';
 import { CheckIcon, CopyIcon, DownloadIcon, ExpandIcon, RotateCcwIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { ComponentProps, PointerEvent as ReactPointerEvent } from 'react';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { CustomRendererProps, PluginConfig } from 'streamdown';
+import { cloneElement, isValidElement, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { CustomRendererProps, PluginConfig, ExtraProps } from 'streamdown';
 
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
@@ -109,9 +109,25 @@ async function copyText(text: string) {
     }
 }
 
+// Streamdown's renderer registry only dispatches named languages. Catch plain
+// and unknown fences here, leaving inline code and diagrams to Streamdown.
+export function DoryPre({ node, children }: ComponentProps<'pre'> & ExtraProps) {
+    const element = node?.children[0];
+    if (element?.type !== 'element' || element.tagName !== 'code') return <div>{children}</div>;
+    const language = String(element.properties.className ?? '').match(/language-([^,\s]+)/)?.[1] ?? '';
+    if ((language === 'mermaid' || language === 'mmd' || doryCodeRendererLanguages.includes(language)) && isValidElement<{ 'data-block'?: string }>(children)) {
+        return <div>{cloneElement(children, { 'data-block': 'true' })}</div>;
+    }
+    const value = element.children
+        .map(item => (item.type === 'text' ? item.value : ''))
+        .join('')
+        .replace(/\r?\n$/, '');
+    return <SmartCodeBlock className="mt-3" label={language || undefined} type={language ? 'text' : 'auto'} value={value} />;
+}
+
 function DoryMarkdownCodeBlock({ code, language }: CustomRendererProps) {
     const normalizedLanguage = language.toLowerCase();
-    const displayCode = code.trimEnd();
+    const displayCode = code.replace(/\r?\n$/, '');
     const type =
         normalizedLanguage.includes('sql') ||
         normalizedLanguage === 'pgsql' ||
@@ -122,7 +138,11 @@ function DoryMarkdownCodeBlock({ code, language }: CustomRendererProps) {
             ? 'sql'
             : normalizedLanguage === 'json' || normalizedLanguage === 'jsonc'
               ? 'json'
-              : 'text';
+              : normalizedLanguage === 'html'
+                ? 'html'
+                : ['md', 'markdown'].includes(normalizedLanguage)
+                  ? 'markdown'
+                  : 'text';
 
     return <SmartCodeBlock className="mt-3" label={language || undefined} value={displayCode} type={type} showLineNumbers maxHeightClassName="max-h-[min(32rem,70vh)]" />;
 }

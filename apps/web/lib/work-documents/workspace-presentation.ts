@@ -46,7 +46,11 @@ export function reportNodePath(nodes: ReportStructureNode[], id: string): string
     return [...reportNodePath(nodes, node.parentId), node.title];
 }
 
-export function chartFields(visual: Pick<WorkVisual, 'chart' | 'chartSpec'>): string[] {
+export function chartFields(visual: Pick<WorkVisual, 'chart' | 'chartSpec' | 'metric'>): string[] {
+    if (visual.metric) {
+        const { column, comparison, items } = visual.metric;
+        return [...new Set([column, ...(comparison ? [comparison.column] : []), ...(items ?? []).map(item => item.column)])];
+    }
     const spec = visual.chartSpec;
     if (spec)
         return [
@@ -66,6 +70,11 @@ export function chartFields(visual: Pick<WorkVisual, 'chart' | 'chartSpec'>): st
 export function remapChartFields(visual: WorkVisual, fields: Record<string, string>): WorkVisual {
     const next = structuredClone(visual);
     const key = (value: string) => (Object.hasOwn(fields, value) ? fields[value] : value);
+    if (next.metric) {
+        next.metric.column = key(next.metric.column);
+        if (next.metric.comparison) next.metric.comparison.column = key(next.metric.comparison.column);
+        if (next.metric.items) next.metric.items = next.metric.items.map(item => ({ ...item, column: key(item.column) }));
+    }
     if (next.chartSpec) {
         const spec = next.chartSpec;
         spec.xKey = key(spec.xKey);

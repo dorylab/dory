@@ -4,6 +4,20 @@ export async function register() {
         startKnowledgeConnectorWorker();
         const { getDBService } = await import('@dory/database');
         const { startMaintenance } = await import('./lib/server/maintenance');
+        const { reportJobMode } = await import('./lib/server/work-report-rollout');
+        if (reportJobMode() !== 'none') {
+            startMaintenance(
+                'reports',
+                async () => Date.now(),
+                async () => {
+                    const db = await getDBService();
+                    const mode = reportJobMode();
+                    if (mode === 'none' || !(await db.reportAutomation.hasDue(new Date(), mode))) return;
+                    const { processSchedules } = await import('./lib/server/report-automation/worker');
+                    await processSchedules(db);
+                },
+            );
+        }
         startMaintenance(
             'imports',
             async () => (await getDBService()).importRuns.nextMaintenanceAt(),
@@ -42,6 +56,7 @@ export async function unregister() {
         stopKnowledgeConnectorWorker();
         const { stopMaintenance } = await import('./lib/server/maintenance');
         stopMaintenance('imports');
+        stopMaintenance('reports');
         stopMaintenance('uploads');
         const { stopAppHost } = await import('./lib/server/apps/host');
         stopAppHost();

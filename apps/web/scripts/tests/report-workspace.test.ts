@@ -57,14 +57,14 @@ function fixture(overrides: Partial<WorkEvidence> = {}) {
     return { ctx, reads };
 }
 
-test('Workspace reads only the requested report revision/publication, even with expired Artifacts', async () => {
+test('Workspace reads the requested revision even with expired Artifacts and rejects removed publications', async () => {
     const { ctx, reads } = fixture();
     const result = await reportWorkspaceContext(ctx, reference);
     assert.deepEqual(result.evidence.rows, [{ count: 2000 }]);
     assert.deepEqual(result.source, { kind: 'database', connectionId: 'connection', database: 'original_database', dialect: 'postgres' });
     assert.deepEqual(reads, ['revision:2']);
-    await loadReportEvidence(ctx, { ...reference, publicationId: 'publication' });
-    assert.deepEqual(reads, ['revision:2', 'publication']);
+    await assert.rejects(loadReportEvidence(ctx, { ...reference, publicationId: 'publication' }), { code: 410, message: 'REPORT_VERSION_REMOVED' });
+    assert.deepEqual(reads, ['revision:2']);
     await assert.rejects(loadReportEvidence({ ...ctx, userId: 'other' }, reference), /not found/);
     await assert.rejects(loadReportEvidence(ctx, { ...reference, revision: 3 }), /version/);
     await assert.rejects(loadReportEvidence(ctx, { ...reference, snapshotId: 'another' }), /snapshot/);

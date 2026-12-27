@@ -1,3 +1,4 @@
+import { aggregateCoverage } from '@/lib/work-documents/report-coverage';
 import { isPluginConnection } from '@getdory/app-protocol';
 import { chatCheckpoints, isCheckpointControl, publishProgressSchema, runChatStageAction } from './chat-checkpoints';
 import type { ActionContext } from '@dory/actions';
@@ -18,6 +19,7 @@ import { readChatEvidence } from '@/lib/server/chat-evidence';
 import { REPORT_SNAPSHOT_ROW_LIMIT } from '@/lib/work-documents/evidence-preview';
 import { createChartBuilderTool } from '@/app/api/chat/tools/chart-builder';
 import { createSqlRunnerTool } from '@/app/api/chat/tools/sql-runner';
+import { reportRatioRisk, scaledPercentColumns } from '@/lib/server/report-ratio';
 
 const recordedSqlSchema = z.object({
     result: z.array(z.record(z.string(), z.unknown())),
@@ -48,6 +50,7 @@ export function createChatAnalysis(options: {
     signal: AbortSignal;
     access?: NonNullable<Awaited<ReturnType<typeof resolveOrganizationAccess>>>;
     progressCheckpoints?: boolean;
+    reportRequested?: boolean;
     workspaceActions?: boolean;
     resolveWork: () => ReturnType<DBService['works']['startChatTurn']>;
 }) {
@@ -98,6 +101,22 @@ export function createChatAnalysis(options: {
         if (selectedIds && ['dory_run_readonly_sql', 'dory_explore_schema', 'dory_get_schema_graph'].includes(name) && !requested)
             throw new Error('Choose an explicit connectionId from the selected scope.');
         const base = await context();
+        if (
+            options.reportRequested &&
+            name === 'dory_run_readonly_sql' &&
+            requested &&
+            base.access?.permissions.connection.read &&
+            (!base.access.sourceScope || base.access.sourceScope.read.includes(requested)) &&
+            typeof record.sql === 'string' &&
+            (await reportRatioRisk(record.sql))
+        ) {
+            const source = await options.db.connections.getById(options.organizationId, requested);
+            if (source?.connection.type === 'sqlite') {
+                throw new Error(
+                    'TOOL_INPUT_INVALID: SQLite ratio or unit mismatch. Use decimal arithmetic before the first division. For an average order value, divide aggregate revenue in major currency units by total orders. Convert cents once, including in grouped results. Handle zero denominators. Use explicit casts for intentional integer results.',
+                );
+            }
+        }
         const actions = name === 'dory_read' || name === 'dory_write';
         const ctx = {
             ...base,
@@ -144,6 +163,21 @@ export function createChatAnalysis(options: {
                           })
                     : [],
             };
+        }
+        if (options.reportRequested && name === 'dory_run_readonly_sql') {
+            const data = asRecord(output);
+            if (Array.isArray(data.result) && data.result.length) {
+                const row = asRecord(data.result[0]);
+                const coverage = data.result.length === 1 ? aggregateCoverage(row) : undefined;
+                const scaled = typeof record.sql === 'string' ? await scaledPercentColumns(record.sql) : new Set<string>();
+                const whole = Object.keys(row).filter(column => scaled.has(column.toLowerCase()));
+                if (coverage || whole.length)
+                    return {
+                        ...data,
+                        ...(coverage ? { calendarCoverage: coverage } : {}),
+                        ...(whole.length ? { metricFormats: Object.fromEntries(whole.map(column => [column, { format: 'percent', percentScale: 'whole' }])) } : {}),
+                    };
+            }
         }
         return output;
     };
@@ -201,7 +235,7 @@ export function createChatAnalysis(options: {
         [
             'exploreSchema',
             'dory_explore_schema',
-            'Inspect a selected connection. First list_databases or read defaultDatabase from listConnections. Supply database for list_tables, describe_table, preview_table, table_profile and get_ddl; also supply table for table operations.',
+            'Inspect a selected connection. First list_databases or read defaultDatabase from listConnections. Copy the database value verbatim. Never derive a database name from the connection ID. Supply database for list_tables, describe_table, preview_table, table_profile and get_ddl; also supply table for table operations.',
         ],
         ['getSchemaGraph', 'dory_get_schema_graph', 'Read tables, columns, primary keys and declared foreign-key relationships for the current connection.'],
         [
@@ -259,7 +293,7 @@ export function createChatAnalysis(options: {
         const sql = definitions.find(item => item.name === 'dory_run_readonly_sql')!;
         tools.sqlRunner = tool({
             description:
-                'Execute a read-only query on one explicitly selected data source. Never join different connections. Returns saved Artifact IDs for reports. After reading a versioned definition, always pass usedKnowledgeRefs. Include only definitions applied in this query, or pass [] if none applied.',
+                'Execute a read-only query on one explicitly selected data source. Pass both connectionId and the database name discovered in schema exploration. Never join different connections. Returns saved Artifact IDs for reports. After reading a versioned definition, always pass usedKnowledgeRefs. Include only definitions applied in this query, or pass [] if none applied. Use decimal arithmetic before division, handle zero denominators and verify units. For overall ratios aggregate before dividing. Convert minor currency units to major units once for monetary metrics, including per-order amounts. Include actual coverage bounds and distinct days with aggregate metrics when requested.',
             inputSchema:
                 sql.inputSchema instanceof z.ZodObject
                     ? sql.inputSchema.omit({ workId: true, externalSessionId: true, requestId: true, ...(scopedConnection ? { connectionId: true as const } : {}) })
