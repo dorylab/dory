@@ -14,6 +14,8 @@ import { buildChatChartLayout } from '@/lib/agent-runs/chat-chart-layout';
 import { getChatResponseText } from '@/lib/agent-runs/chat-response';
 import type { ChatTimelineItem } from '@/lib/agent-runs/chat-timeline';
 import { getAgentActivityTitleKey } from '@/lib/agent-runs/summary';
+import type { WorkDocumentSummary } from '@dory/shared/types/work-document';
+import { messageReportReference } from '@/lib/chat-context/message-report';
 import { getAssistantResponseError, getChatCompletion, getReportSaveError, hasLaterAssistantResponse } from '@/lib/ai/chat-response-state';
 import { chatReferenceSchema, referenceKey } from '@/lib/chat-context/types';
 import { AssistantFallbackCard } from '@/components/@dory/ui/ai/assistant-fallback';
@@ -79,6 +81,7 @@ type MessageRendererProps = {
     userAttachment?: ReactNode;
     messageIndex: number;
     messages: UIMessage[];
+    reports?: WorkDocumentSummary[];
     status: string;
 
     onCopySql: (sql: string) => Promise<void> | void;
@@ -100,6 +103,7 @@ const MessageRenderer = ({
     onChartUpdated,
     messageIndex,
     messages,
+    reports = [],
     status,
     onCopySql,
     onManualExecute,
@@ -113,11 +117,13 @@ const MessageRenderer = ({
 }: MessageRendererProps) => {
     const t = useTranslations('Chatbot');
     const composerT = useTranslations('ChatComposer');
+    const workActions = useTranslations('WorkConversationActions');
     const runsT = useTranslations('AgentRuns');
     const metadata = message.metadata as
         | {
               reportDocumentId?: string;
               reportRevision?: number;
+              reportSave?: { status: string };
               agentRunId?: string;
               requestId?: string;
               summarySave?: { status: string; error?: string };
@@ -126,6 +132,8 @@ const MessageRenderer = ({
           }
         | undefined;
     const completion = getChatCompletion(message);
+    const report = messageReportReference(message, messages, reports);
+    const unpublishedId = !report && (completion?.report?.documentId || metadata?.reportDocumentId);
     const assistantMessage = message.role === 'assistant';
     const isLatestAssistant = assistantMessage && messageIndex === messages.length - 1;
     const isStreaming = status === 'streaming' || status === 'submitted';
@@ -520,17 +528,22 @@ const MessageRenderer = ({
             );
         const rawReferences = (message.metadata as { references?: unknown } | undefined)?.references;
         const references = chatReferenceSchema.array().safeParse(rawReferences);
-        if (!inlineMentions && references.success && references.data.length)
+        const attached = references.success ? references.data.filter(ref => !inlineMentions || (ref.kind === 'report' && ref.visualMode)) : [];
+        if (attached.length)
             contentItems.push(
                 <div key="references" className="mb-2 flex flex-wrap gap-1">
-                    {references.data.map(reference => (
+                    {attached.map(reference => (
                         <ChatMention key={referenceKey(reference)} reference={reference}>
                             <span
                                 title={reference.kind === 'table' ? `${reference.connectionId} / ${reference.database} / ${reference.table}` : reference.kind}
                                 className="rounded-md border px-2 py-1 text-xs"
                             >
-                                @{reference.title}
-                                {reference.kind === 'report' && reference.revision ? ` · v${reference.revision}` : ''}
+                                {reference.kind === 'report' && reference.visualMode
+                                    ? workActions(reference.visualMode === 'edit' ? 'Edit' : 'Ask', {
+                                          title: reference.visualTitle || reference.title,
+                                          version: reference.version ?? reference.revision ?? '',
+                                      })
+                                    : `@${reference.title}${reference.kind === 'report' && reference.revision ? ` · v${reference.revision}` : ''}`}
                             </span>
                         </ChatMention>
                     ))}
@@ -618,6 +631,7 @@ const MessageRenderer = ({
             <ChatCompletionCard
                 key={`${message.id}-completion`}
                 completion={completion}
+                reportReference={report}
                 onContinue={isLatestAssistant && onContinue ? () => onContinue(message.id) : undefined}
                 onOpenReport={onOpenReport}
                 disabled={isStreaming}
@@ -629,17 +643,23 @@ const MessageRenderer = ({
 
     const streaming = isLatestAssistant && isStreaming;
     if (!streaming && contentItems.length === 0 && timeline.length === 0 && !hasProcess) return null;
+    // The assistant's text can arrive before the server evaluates the proposed change.
+    // Keep its explanation available and show the authoritative outcome first.
+    const answer =
+        assistantMessage && (metadata?.reportSave?.status === 'pending_review' || completion?.report?.pendingReview)
+            ? [
+                  <details key="proposal" className="my-2 rounded-md border bg-muted/40 p-3 text-sm">
+                      <summary className="cursor-pointer font-medium">{workActions('Proposal')}</summary>
+                      <div className="mt-3">{contentItems}</div>
+                  </details>,
+              ]
+            : contentItems;
 
-    const report = metadata?.reportDocumentId
-        ? { id: metadata.reportDocumentId, revision: metadata.reportRevision }
-        : completion?.report?.documentId
-          ? { id: completion.report.documentId, revision: completion.report.revision }
-          : undefined;
     const run = metadata?.agentRunId && metadata.requestId ? { workId: metadata.agentRunId, requestId: metadata.requestId } : undefined;
 
     return (
         <div className="w-full space-y-1.5">
-            <ChatReportContext.Provider value={report}>
+            <ChatReportContext.Provider value={unpublishedId ? { unpublishedId } : report}>
                 <Message from={message.role} className={assistantMessage ? 'w-full' : undefined}>
                     <MessageContent className={assistantMessage ? 'w-full max-w-none bg-transparent' : undefined}>
                         {assistantMessage && (streaming || run || timeline.length > 0) ? (
@@ -651,7 +671,7 @@ const MessageRenderer = ({
                                 streaming={streaming}
                                 tools={toolRows}
                                 timeline={timeline}
-                                answer={contentItems}
+                                answer={answer}
                                 renderFinalText={text => renderTextPart(text, `${message.id}-final-progress`)}
                                 inlineResults={hasInlineCharts}
                                 hasCompletion={Boolean(completion)}
@@ -669,7 +689,7 @@ const MessageRenderer = ({
                                 onManualExecute={onManualExecute}
                             />
                         ) : (
-                            contentItems
+                            answer
                         )}
                     </MessageContent>
                 </Message>

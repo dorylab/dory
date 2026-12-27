@@ -1,4 +1,6 @@
 'use client';
+import { useWorkReportStage } from '@/components/work-documents/work-report-rollout';
+import {ReportAutomationButton} from './report-automation';
 
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import dynamic from 'next/dynamic';
@@ -6,13 +8,15 @@ import { useParams, useRouter } from 'next/navigation';
 import { cn } from '@/registry/new-york-v4/lib/utils';
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/registry/new-york-v4/ui/alert-dialog';
 import { Button } from '@/registry/new-york-v4/ui/button';
-import type { WorkDocumentView } from '@dory/shared/types/work-document';
+import type { ReportLayout, WorkDocumentView } from '@dory/shared/types/work-document';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { normalizeLocale } from '@dory/i18n/locale-storage';
 import { useLocale, useTranslations } from 'next-intl';
 import { createSerializer, parseAsInteger, parseAsString, useQueryState, useQueryStates } from 'nuqs';
 import { toast } from 'sonner';
 
+import { reportTargetUrl } from '@/lib/chat-context/report-target';
+import { layoutExport } from '@/lib/work-documents/report-layout';
 import { workRequest } from '@/lib/work-documents/client';
 import { reportListParsers, serializeReportList } from '@/lib/work-documents/list-state';
 import { renderWorkHtml } from '@/lib/work-documents/render';
@@ -23,6 +27,11 @@ import type { AgentWorkspaceTarget } from '@/lib/agent-runs/workspace-url';
 
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { AddKnowledgeDocumentDialog } from './add-knowledge-document-dialog';
+import { ReportEditReview } from './report-edit-review';
+import { ReportLayoutPicker, ReportLayoutView, VisualActions, type ReportPrompt } from './report-layout-view';
+import { ReportPublishButton } from './report-publish';
+import { ReportRefresh } from './report-refresh';
+import { ReportSaveAsButton } from './report-save-as';
 import { ReportBody } from './report-body';
 import type { ReportEditorHandle } from './report-editor';
 import type { ReportEvidenceSelection } from './report-evidence-panel';
@@ -45,6 +54,10 @@ export function WorkReport({
     ref,
     documentId,
     onContinue,
+    activeChatId,
+    onVisualPrompt,
+    onCopy,
+    initialLayout,
     busy = false,
     onEditingChange,
     presentation = 'embedded',
@@ -54,21 +67,37 @@ export function WorkReport({
     documentId: string;
     presentation?: 'standalone' | 'embedded';
     followLatest?: boolean;
+    activeChatId?: string | null;
+    initialLayout?: ReportLayout | null;
+    onVisualPrompt?: (visualId: string, mode: 'ask' | 'edit', newWork: boolean, layout: ReportLayout) => void;
+    onCopy?: (copy: WorkDocumentView) => void;
     onContinue?: (prompt: string, report: { id: string; title: string; revision: number; version?: number }) => void;
     busy?: boolean;
     onEditingChange?: (editing: boolean) => void;
 }) {
     const { organization } = useParams<{ organization: string }>();
     const permissions = useOrganizationPermissions();
+    const reportEditing = useWorkReportStage('P1');
+    const interactive = useWorkReportStage('P3');
     const locale = normalizeLocale(useLocale());
     const t = useTranslations('WorkDocuments');
+    const layoutT = useTranslations('ReportLayouts');
+    const [layoutChoice, setLayoutChoice] = useState<{ id: string; layout: ReportLayout } | undefined>(() =>
+        initialLayout ? { id: documentId, layout: initialLayout } : undefined,
+    );
+    const [arranging, setArranging] = useState(false);
     const reportT = useTranslations('WorkDocuments.Report');
     const evidenceT = useTranslations('WorkDocuments.Evidence');
     const router = useRouter();
     const [listState] = useQueryStates(reportListParsers);
     const client = useQueryClient();
     const key = ['work-document', organization, documentId];
-    const query = useQuery({ queryKey: key, queryFn: () => workRequest<Detail>(`/api/work-documents/${encodeURIComponent(documentId)}`), refetchInterval: busy ? 2000 : false });
+    const query = useQuery({
+        queryKey: key,
+        queryFn: ({ signal }) => workRequest<Detail>(`/api/work-documents/${encodeURIComponent(documentId)}`, undefined, signal, presentation),
+        refetchOnMount: presentation === 'standalone' ? 'always' : true,
+        refetchInterval: busy ? 2000 : false,
+    });
     const updates = useRef<BroadcastChannel | null>(null);
     useEffect(() => {
         if (typeof BroadcastChannel === 'undefined') return;
@@ -257,6 +286,7 @@ export function WorkReport({
                 body: current.content.body,
                 markdown: current.content.body ?? current.content.markdown,
                 visuals: current.content.visuals,
+                layouts: current.content.layouts,
                 evidenceGroups: current.content.evidenceGroups?.map(({ id, references }) => ({ id, references })),
                 reviewedEvidenceGroupIds: current.content.reviewedEvidenceGroupIds,
                 status: 'ready',
@@ -327,8 +357,9 @@ export function WorkReport({
             window.document.removeEventListener('click', guard, true);
         };
     }, [dirty, requestLeave, router]);
-    const isEditing = Boolean(permissions?.report?.write) && !historical && !changingDocument && Boolean(editing);
+    const isEditing = reportEditing && Boolean(permissions?.report?.write) && !historical && !changingDocument && Boolean(editing);
     const sourceMode = isEditing && editMode === 'source';
+    const layoutEditing = isEditing && arranging && !sourceMode;
     const viewPending = historical && historyQuery.isPending;
     const viewError = historical ? historyQuery.error : null;
     const viewUnavailable = viewPending || Boolean(viewError);
@@ -357,6 +388,8 @@ export function WorkReport({
             </p>
         );
     if (!document) return null;
+    const preferredLayout = layoutChoice?.id === documentId ? layoutChoice.layout : (document.content.layouts?.defaultLayout ?? 'document');
+    const layout = !interactive && preferredLayout === 'slides' ? 'document' : preferredLayout;
     const change = (next: WorkDocumentView) => {
         setEditing(next);
         const changed = next.title !== baseline.current?.title || JSON.stringify(next.content) !== JSON.stringify(baseline.current?.content);
@@ -364,9 +397,9 @@ export function WorkReport({
         if (!changed && recoveryKey) sessionStorage.removeItem(recoveryKey);
         setSaveError(false);
     };
-    const switchMode = async (mode: ReportMode) => {
-        if (mode !== 'view' && !permissions?.report?.write) return;
-        if (mode === (isEditing ? editMode : 'view')) return;
+    const switchMode = async (mode: ReportMode, arrange = false) => {
+        if (mode !== 'view' && (!reportEditing || !permissions?.report?.write)) return;
+        if (mode === (isEditing ? editMode : 'view') && arranging === arrange) return;
         if (historical && mode !== 'view') {
             setRestoreOpen(true);
             return;
@@ -388,6 +421,7 @@ export function WorkReport({
             setEditing(baseline.current);
         }
         finishAfterSave.current = false;
+        setArranging(arrange);
         setEditMode(mode);
     };
     const exportReport = async (format: 'html' | 'pdf' | 'markdown' | 'mdx') => {
@@ -395,7 +429,8 @@ export function WorkReport({
         let html: string;
         try {
             const { document: snapshot } = await workRequest<Detail>(`/api/work-documents/${encodeURIComponent(documentId)}?export=1&revision=${document.revision}`);
-            html = renderWorkHtml(snapshot, locale);
+            const projected = layoutExport(snapshot, layout);
+            html = renderWorkHtml(snapshot, locale, layout);
             if (format === 'pdf') {
                 const frame = window.document.createElement('iframe');
                 frame.style.cssText = 'position:fixed;width:0;height:0;border:0';
@@ -410,9 +445,9 @@ export function WorkReport({
             } else {
                 const bytes =
                     format === 'markdown'
-                        ? (await import('@/lib/work-documents/export')).exportMarkdownZip(snapshot, locale)
+                        ? (await import('@/lib/work-documents/export')).exportMarkdownZip(projected, locale)
                         : format === 'mdx'
-                          ? (await import('@/lib/work-documents/export')).exportDoryMdxZip(snapshot)
+                          ? (await import('@/lib/work-documents/export')).exportDoryMdxZip(projected)
                           : null;
                 const url = URL.createObjectURL(bytes ? new Blob([new Uint8Array(bytes)], { type: 'application/zip' }) : new Blob([html], { type: 'text/html;charset=utf-8' }));
                 const anchor = window.document.createElement('a');
@@ -445,6 +480,18 @@ export function WorkReport({
             );
     };
     const openWorkspace = () => openAt();
+    const startPrompt: ReportPrompt = (id, mode, newWork = false) => {
+        void leaveReport(() => {
+            if (onVisualPrompt) onVisualPrompt(id, mode, newWork, layout);
+            else router.push(reportTargetUrl(organization, document, id, mode, newWork, layout));
+        });
+    };
+    const actions = {
+        onPrompt: permissions?.work?.write && !busy && !document.archivedAt ? startPrompt : undefined,
+        canEdit: Boolean(reportEditing && !historical && permissions?.report?.write),
+        onSql: reportEditing && workspace ? openAt : undefined,
+        onEvidence: openEvidence,
+    };
     return (
         <article className="report-surface h-full min-w-0 overflow-auto bg-background text-foreground" data-testid="work-report">
             {evidenceSelection ? (
@@ -511,10 +558,11 @@ export function WorkReport({
                     </AlertDialogContent>
                 </AlertDialog>
                 <ReportToolbar
-                    canEdit={Boolean(permissions?.report?.write)}
+                    layout={layout}
+                    canEdit={Boolean(reportEditing && permissions?.report?.write)}
                     canWork={Boolean(permissions?.work?.write)}
                     onOpenWorkspace={openWorkspace}
-                    workspaceAvailable={Boolean(workspace)}
+                    workspaceAvailable={reportEditing && Boolean(workspace)}
                     document={document}
                     standalone={presentation === 'standalone'}
                     historical={historical}
@@ -528,12 +576,12 @@ export function WorkReport({
                     latestRevision={latestRevision}
                     onCancel={discard}
                     onSourceChat={id => void leaveReport(() => router.push(continueUrl(`/${organization}/work`, { chat: id })))}
-                    canExport={Boolean(permissions?.exports.run) && !viewUnavailable && !busy && !restore.isPending}
+                    canExport={Boolean(permissions?.exports.run) && !dirty && !viewUnavailable && !busy && !restore.isPending}
                     onBack={() => void leaveReport(() => router.push(serializeReportList(`/${organization}/reports`, listState)))}
                     onContinue={() =>
                         void leaveReport(() => {
-                            if (onContinue) onContinue(t('RefreshPrompt'), { id: document.id, title: document.title, revision: document.revision, version: document.version });
-                            else router.push(continueUrl(`/${organization}/work`, { document: document.id, revision: document.revision, chat: document.chatId }));
+                            if (onContinue) onContinue('', { id: document.id, title: document.title, revision: document.revision, version: document.version });
+                            else router.push(reportTargetUrl(organization, document, '', 'ask', false, layout));
                         })
                     }
                     onTitle={title => change({ ...document, title })}
@@ -548,10 +596,64 @@ export function WorkReport({
                     }}
                     onVersion={revision => void switchVersion(revision)}
                     onExport={format => void exportReport(format)}
-                    editorReady={editorReady}
+                    editorReady={editorReady && !layoutEditing}
                     onInsert={type => editorRef.current?.insert(type)}
                 />
-                <div className={cn('w-full px-4 sm:px-6', sourceMode ? 'flex min-h-0 flex-1 flex-col pb-4' : 'mx-auto max-w-[960px] pb-8')} data-testid="report-content">
+                <div
+                    className={cn(
+                        'w-full px-4 sm:px-6',
+                        sourceMode
+                            ? 'flex min-h-0 flex-1 flex-col pb-4'
+                            : layout !== 'document' && (!isEditing || layoutEditing)
+                              ? 'mx-auto max-w-[1480px] pb-8'
+                              : 'mx-auto max-w-[960px] pb-8',
+                    )}
+                    data-testid="report-content"
+                >
+                    {!viewUnavailable && (!isEditing || layoutEditing) && (
+                        <div className="mb-4 flex flex-wrap items-center gap-2">
+                            <ReportLayoutPicker layout={layout} onChange={choice => setLayoutChoice({ id: documentId, layout: choice })} />
+                            {!layoutEditing && (
+                                <>
+                                    {actions.canEdit && (
+                                        <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            className="h-7 px-2 text-xs"
+                                            disabled={busy || !!document.archivedAt || restore.isPending}
+                                            data-testid="report-arrange"
+                                            onClick={() => void switchMode('blocks', true)}
+                                        >
+                                            {layoutT('arrange')}
+                                        </Button>
+                                    )}
+                                    <div className="ml-auto flex flex-wrap items-center gap-2">
+                                        {actions.onPrompt && (
+                                            <Button variant="ghost" className="h-7 px-2 text-xs" size="sm" onClick={() => startPrompt('', 'ask', true)}>
+                                                {layoutT('newWork')}
+                                            </Button>
+                                        )}
+                                        {interactive && permissions?.report?.write && !historical && !document.archivedAt && (
+                                            <ReportRefresh
+                                                layout={layout}
+                                                documentId={document.id}
+                                                revision={document.revision}
+                                                content={document.content}
+                                                busy={busy || restore.isPending}
+                                                onApplied={() => void setSelectedRevision(null)}
+                                            />
+                                        )}
+                                        <ReportAutomationButton documentId={document.id} revision={document.revision} layout={layout} disabled={busy || restore.isPending} />
+                                        <ReportPublishButton document={document} layout={layout} disabled={busy || restore.isPending} />
+                                        {reportEditing && <ReportSaveAsButton document={document} chatId={activeChatId} onSaved={onCopy} disabled={busy || restore.isPending} />}
+                                    </div>
+                                </>
+                            )}
+                        </div>
+                    )}
+                    {!viewUnavailable && !isEditing && !historical && permissions?.report?.write && !document.archivedAt && (
+                        <ReportEditReview documentId={documentId} busy={busy} onApplied={() => void setSelectedRevision(null)} />
+                    )}
                     <AlertDialog
                         open={restoreOpen}
                         onOpenChange={open => {
@@ -631,7 +733,11 @@ export function WorkReport({
                                     <Button size="sm" variant="outline" onClick={() => void switchVersion(null)}>
                                         {t('VersionHistory.BackToLatest')}
                                     </Button>
-                                    <Button size="sm" disabled={!permissions?.report?.write || busy || Boolean(document.archivedAt) || latestRevision === document.revision} onClick={() => setRestoreOpen(true)}>
+                                    <Button
+                                        size="sm"
+                                        disabled={!permissions?.report?.write || busy || Boolean(document.archivedAt) || latestRevision === document.revision}
+                                        onClick={() => setRestoreOpen(true)}
+                                    >
                                         {t('VersionHistory.Restore')}
                                     </Button>
                                 </div>
@@ -659,7 +765,7 @@ export function WorkReport({
                                     }
                                 }}
                             >
-                                {isEditing ? (
+                                {isEditing && !layoutEditing ? (
                                     <ReportEditor
                                         ref={editorRef}
                                         onReadyChange={setEditorReady}
@@ -670,8 +776,26 @@ export function WorkReport({
                                         onChange={content => change({ ...document, content })}
                                         onEvidenceGroup={openEvidenceGroup}
                                     />
+                                ) : layoutEditing || layout !== 'document' || document.content.layouts?.document || document.content.visuals.some(visual=>visual.simulation) ? (
+                                    <ReportLayoutView
+                                        key={[document.id,layout,layoutEditing,layout==='slides'&&!historical?'live':document.revision].join(':')}
+                                        context={{documentId:document.id,revision:document.revision,ownerId:query.data?.editorOwnerId??'',historical}}
+                                        onExit={()=>setLayoutChoice({id:documentId,layout:'document'})}
+                                        onSimulation={layoutEditing?(id,simulation)=>change({...document,content:{...document.content,visuals:document.content.visuals.map(visual=>visual.id===id?{...visual,simulation}:visual)}}):undefined}
+                                        {...actions}
+                                        layout={layout}
+                                        content={document.content}
+                                        onGroup={openEvidenceGroup}
+                                        onArrange={layoutEditing ? layouts => change({ ...document, content: { ...document.content, layouts } }) : undefined}
+                                    />
                                 ) : (
-                                    <ReportBody key={document.revision} content={document.content} onEvidenceGroup={openEvidenceGroup} onOpenSql={workspace ? openAt : undefined} />
+                                    <ReportBody
+                                        key={document.revision}
+                                        renderActions={visual => <VisualActions {...actions} visual={visual} />}
+                                        content={document.content}
+                                        onEvidenceGroup={openEvidenceGroup}
+                                        onOpenSql={workspace ? openAt : undefined}
+                                    />
                                 )}
                             </div>
                             {!isEditing && !knowledgeDraft ? (

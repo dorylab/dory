@@ -8,6 +8,7 @@ import type { UIMessage } from 'ai';
 import { querySnapshotOptions, type SavedQuery } from '@/lib/agent-runs/query-snapshot';
 import type { AgentRunWorkLike } from '@/lib/agent-runs/summary';
 import type { ArtifactSummary } from '@/lib/artifacts/types';
+import { hasReportVersion } from '@/lib/chat-context/message-report';
 import { workRequest } from '@/lib/work-documents/client';
 
 export type ResourceOutput = { kind: 'report'; report: WorkDocumentSummary } | { kind: 'artifact'; artifact: ArtifactSummary };
@@ -92,9 +93,14 @@ export function useAgentResources({
                 .map(artifact => [artifact.id, artifact]),
         ).values(),
     ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    const uniqueReports = [...new Map([...reports].sort((a, b) => a.updatedAt.localeCompare(b.updatedAt)).map(report => [report.id, report])).values()].sort((a, b) =>
-        b.updatedAt.localeCompare(a.updatedAt),
-    );
+    const uniqueReports = [
+        ...new Map(
+            reports
+                .filter(hasReportVersion)
+                .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
+                .map(report => [report.id, report]),
+        ).values(),
+    ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     const outputs: ResourceOutput[] = [
         ...uniqueReports.map(report => ({ kind: 'report' as const, report })),
         ...artifacts.map(artifact => ({ kind: 'artifact' as const, artifact })),

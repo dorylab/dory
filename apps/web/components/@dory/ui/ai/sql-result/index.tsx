@@ -18,6 +18,7 @@ import { SqlResultPart, SqlResultBodyProps, SqlResultCardProps } from './type';
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { getSqlResultActionStyles } from './style';
 import { cn } from '@dory/web-utils';
+import { useWorkResultFormat } from '@/components/work-documents/work-result-format';
 
 export function SqlStatementBlock({ sql, onCopy, actions, className }: { sql: string; onCopy: (sql: string) => void; actions?: React.ReactNode; className?: string }) {
     if (!sql.trim()) return null;
@@ -107,26 +108,30 @@ function buildFollowUpPrompt(result: SqlResultPart, t: (key: string, values?: Re
 
 export const SqlResultBody = React.memo(function SqlResultBody({
     result,
+    workResult,
     onManualExecute,
     onFollowUp,
     footerActions,
     manualPrimaryAction,
-    manualMenuActions,
-    mode = 'global',
     embedded = false,
 }: SqlResultBodyProps) {
     const t = useTranslations('DoryUI');
-    const { sql, database, ok, manualExecution, previewRows = [], columns, rowCount, truncated, durationMs, error, timestamp } = result;
+    const { sql, database, ok, manualExecution, previewRows = [], columns, truncated, error } = result;
     const requiresManualExecution = manualExecution?.required === true;
     const [chartResult, setChartResult] = useState<ChartResultPart | null>(null);
     const [chartError, setChartError] = useState<string | null>(null);
 
     const displayColumns = useMemo(() => computeDisplayColumns(columns, previewRows, t('SqlResult.ColumnPlaceholder')), [columns, previewRows, t]);
 
-    const csvPreview = useMemo(() => buildCsvFromPreview(displayColumns, previewRows), [displayColumns, previewRows]);
+    const format = useWorkResultFormat(workResult?.key, columns?.length ? columns : displayColumns.map(name => ({ name, type: null })));
+    const pageT = useTranslations('Artifacts.Viewer');
+    const actionT = useTranslations('WorkConversationActions');
+    const [selectedPage, setPage] = useState(0);
+    const pages = workResult?.paginate ? Math.max(1, Math.ceil(previewRows.length / 25)) : 1;
+    const page = Math.min(selectedPage, pages - 1);
+    const visibleRows = useMemo(() => (pages === 1 ? previewRows : previewRows.slice(page * 25, page * 25 + 25)), [previewRows, page, pages]);
+    const csvPreview = useMemo(() => buildCsvFromPreview(displayColumns, visibleRows), [displayColumns, visibleRows]);
     const canExportCsv = Boolean(csvPreview);
-    const canVisualize = ok && previewRows.length > 0;
-    const formattedTimestamp = useMemo(() => formatTimestamp(timestamp), [timestamp]);
     const handleDownloadCsv = useCallback(() => {
         if (!csvPreview) return;
         const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -172,13 +177,16 @@ export const SqlResultBody = React.memo(function SqlResultBody({
     useEffect(() => {
         setChartResult(null);
         setChartError(null);
-    }, [result]);
+    }, [result, page, workResult?.canExport]);
 
     const handleGenerateChart = () => {
-        const nextChart = buildAutoChartFromSql(result, {
-            title: t('SqlResult.AutoChart.Title'),
-            description: t('SqlResult.AutoChart.Description'),
-        });
+        const nextChart = buildAutoChartFromSql(
+            { ...result, previewRows: visibleRows },
+            {
+                title: t('SqlResult.AutoChart.Title'),
+                description: t('SqlResult.AutoChart.Description'),
+            },
+        );
         if (!nextChart) {
             setChartResult(null);
             setChartError(t('SqlResult.ChartUnavailable'));
@@ -194,8 +202,6 @@ export const SqlResultBody = React.memo(function SqlResultBody({
         onFollowUp(prompt);
     };
 
-    const actionStyles = useMemo(() => getSqlResultActionStyles(mode), [mode]);
-
     const resultBody = (
         <CardContent className={embedded ? 'space-y-2.5 px-0 pb-0 pt-0' : 'space-y-2.5 px-0 pb-0 pt-1'}>
             {ok ? (
@@ -205,6 +211,40 @@ export const SqlResultBody = React.memo(function SqlResultBody({
                             embedded ? 'overflow-hidden rounded-lg border border-border/45 bg-background/70' : 'overflow-hidden rounded-xl border border-border/35 bg-muted/16'
                         }
                     >
+                        {workResult && (
+                            <div className="flex flex-wrap items-center gap-1 border-b p-1" data-testid="work-result-tools">
+                                {workResult.canExport && (
+                                    <>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="ghost"
+                                            className="h-7 px-2 text-xs"
+                                            title={actionT('PageOnly')}
+                                            disabled={!canExportCsv}
+                                            onClick={() => void handleCopyResults()}
+                                        >
+                                            {t('SqlResult.Actions.CopyResults')}
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="ghost"
+                                            className="h-7 px-2 text-xs"
+                                            title={actionT('PageOnly')}
+                                            disabled={!canExportCsv}
+                                            onClick={handleDownloadCsv}
+                                        >
+                                            {t('SqlResult.Actions.DownloadCsv')}
+                                        </Button>
+                                        <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" title={actionT('PageOnly')} onClick={handleGenerateChart}>
+                                            {t('SqlResult.ChartTooltip')}
+                                        </Button>
+                                    </>
+                                )}
+                                {format.controls}
+                            </div>
+                        )}
                         <div className="h-[15rem] w-full overflow-auto">
                             <table className="w-full min-w-max text-sm">
                                 <thead>
@@ -224,10 +264,14 @@ export const SqlResultBody = React.memo(function SqlResultBody({
                                 </thead>
 
                                 <tbody className="[&_tr:last-child_td]:border-b-0">
-                                    {previewRows.map((row, rowIndex) => (
+                                    {visibleRows.map((row, rowIndex) => (
                                         <tr key={rowIndex} className="even:bg-muted/[0.16]">
                                             {displayColumns.map(col => (
-                                                <td key={col} className="h-10 border-b border-border/35 px-4 py-0 align-middle">
+                                                <td
+                                                    key={col}
+                                                    data-highlighted={format.highlighted(col, row[col]) || undefined}
+                                                    className="h-10 border-b border-border/35 px-4 py-0 align-middle data-[highlighted]:bg-primary/15 data-[highlighted]:font-bold"
+                                                >
                                                     <span className="text-[12px] font-mono leading-6 text-foreground/80">{formatCellValue((row as any)[col])}</span>
                                                 </td>
                                             ))}
@@ -237,6 +281,17 @@ export const SqlResultBody = React.memo(function SqlResultBody({
                             </table>
                         </div>
 
+                        {pages > 1 && (
+                            <div className="flex flex-wrap items-center justify-between gap-1 border-t p-1 text-xs">
+                                <Button type="button" size="sm" variant="ghost" disabled={!page} onClick={() => setPage(page - 1)}>
+                                    {pageT('Previous')}
+                                </Button>
+                                {pageT('Page', { page: page + 1, pages })}
+                                <Button type="button" size="sm" variant="ghost" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>
+                                    {pageT('Next')}
+                                </Button>
+                            </div>
+                        )}
                         {truncated && (
                             <div className="border-t border-border/40 px-4 py-2.5 text-[11px] text-muted-foreground">{t('SqlResult.Truncated', { count: previewRows.length })}</div>
                         )}
@@ -303,7 +358,7 @@ export const SqlResultBody = React.memo(function SqlResultBody({
     return (
         <>
             {resultBody}
-            {chartResult && <ChartResultCard result={chartResult} source="auto" onFollowUp={onFollowUp} />}
+            {workResult?.canExport && chartResult && <ChartResultCard result={chartResult} source="auto" onFollowUp={onFollowUp} />}
         </>
     );
 });
@@ -326,6 +381,7 @@ export const SqlResultCard = React.memo(function SqlResultCard({
     const requiresManualExecution = manualExecution?.required === true;
     const shouldDefaultOpen = !ok || requiresManualExecution;
     const [open, setOpen] = useState(shouldDefaultOpen);
+    const [chart, setChart] = useState<ChartResultPart | null>(null);
     const actionStyles = useMemo(() => getSqlResultActionStyles(mode), [mode]);
     const statusText = ok ? t('SqlResult.Status.Success') : requiresManualExecution ? t('SqlResult.Status.Blocked') : t('SqlResult.Status.Failed');
     const statusDotClass = ok ? 'text-muted-foreground' : 'text-destructive/70';
@@ -361,6 +417,7 @@ export const SqlResultCard = React.memo(function SqlResultCard({
             toast.error(t('SqlResult.ChartUnavailable'));
             return;
         }
+        setChart(nextChart);
     }, [result, t]);
 
     const handleFollowUpClick = useCallback(() => {
@@ -413,6 +470,7 @@ export const SqlResultCard = React.memo(function SqlResultCard({
 
     useEffect(() => {
         setOpen(shouldDefaultOpen);
+        setChart(null);
     }, [result, shouldDefaultOpen]);
 
     if (hideHeader) {
@@ -545,6 +603,7 @@ export const SqlResultCard = React.memo(function SqlResultCard({
                     </CollapsibleContent>
                 </Card>
             </Collapsible>
+            {chart && <ChartResultCard result={chart} source="auto" onFollowUp={onFollowUp} />}
         </>
     );
 });

@@ -1206,6 +1206,8 @@ test('saved payment charts recover query rows and stay correct after reload', as
 
 test('current report links follow saves and reload while historical versions stay fixed', async ({ page, appErrors }) => {
     await mockWorkbenchApis(page, { initialConnections: [connection] });
+    await page.route('**/api/chat/work-writes', route => route.fulfill({ json: { saved: true, mode: 'read', writable: false, batches: [], actions: [] } }));
+    await page.route('**/api/ai/availability?purpose=work', route => route.fulfill({ json: { status: 'ready', canManage: true } }));
     const original = { ...makeDocument(), revision: 2 };
     let latest = structuredClone(original);
     await page.route('**/api/data-agent', route =>
@@ -1273,6 +1275,11 @@ test('current report links follow saves and reload while historical versions sta
     });
     await page.getByTestId('report-toolbar').getByRole('button', { name: 'More actions', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Continue analysis', exact: true }).click();
+    const composer = page.getByTestId('agent-composer');
+    await expect(composer).toContainText('@Revenue analysis · v4');
+    expect(continuation).toBeNull();
+    await composer.getByRole('textbox').fill('Explain the current report.');
+    await composer.getByRole('button', { name: 'Send', exact: true }).click();
     await expect.poll(() => continuation).toMatchObject({ documentId: 'doc-report', references: [{ id: 'doc-report', revision: 4 }] });
     await expect(page.getByText('Continuing with the current report.', { exact: true })).toBeVisible();
     await expect(page.getByTestId('work-report')).toBeVisible();
@@ -1597,7 +1604,7 @@ test('Knowledge selection preserves explicit sources, databases and table refere
     await page.keyboard.press('Escape');
     await expect(composer.getByRole('button', { name: 'Remove 订单' })).toBeVisible();
     await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
-    await expect(composer.getByRole('alert')).toContainText('outside the selected data sources');
+    await expect(composer.getByRole('alert').filter({ hasText: 'outside the selected data sources' })).toBeVisible();
     await composer.getByRole('button', { name: 'Remove 订单' }).click();
     await composer.getByRole('textbox').fill('@订单');
     await expect(page.getByRole('option')).toHaveCount(1);
@@ -1831,11 +1838,13 @@ test('failed Work status wins over stale completion in both the header and sideb
     await page.route('**/api/data-agent?view=ai-models', route =>
         route.fulfill({ json: { userId: 'user', organizationId: 'org', aiModelOptions: [{ id: 'gateway', label: 'GPT-6.1 Sol' }] } }),
     );
-    await page.route('**/api/chat', route => route.fulfill({
-        contentType: 'text/event-stream',
-        headers: { 'x-vercel-ai-ui-message-stream': 'v1' },
-        body: 'data: {"type":"start","messageId":"failed"}\n\ndata: {"type":"error","errorText":"Gateway rejected tools"}\n\ndata: [DONE]\n\n',
-    }));
+    await page.route('**/api/chat', route =>
+        route.fulfill({
+            contentType: 'text/event-stream',
+            headers: { 'x-vercel-ai-ui-message-stream': 'v1' },
+            body: 'data: {"type":"start","messageId":"failed"}\n\ndata: {"type":"error","errorText":"Gateway rejected tools"}\n\ndata: [DONE]\n\n',
+        }),
+    );
     await page.route('**/api/chat/session/failed-chat', route => route.fulfill({ json: { code: 0, data: { session, messages } } }));
     await page.route('**/api/work-documents?*', route => route.fulfill({ json: { documents: [] } }));
     await page.goto('/');
@@ -2644,4 +2653,49 @@ test('report navigation protects unsaved changes and exports a complete Markdown
     await page.getByRole('button', { name: 'Back to Reports', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes', exact: true }).click();
     await expect(page.getByRole('link', { name: 'Human changes' })).toBeVisible();
+});
+
+test('Report dashboard keeps a hidden visual across reload without deleting its document or slide', async ({ page, appErrors }) => {
+    await mockWorkbenchApis(page, { initialConnections: [connection] });
+    const base = makeDocument();
+    let document = { ...base, content: { ...editableReport(base.content as WorkDocumentContent), layouts: { version: 1 as const, defaultLayout: 'dashboard' as const } } };
+    let saves = 0;
+    await page.route('**/api/work-documents/doc-report/reviews*', route => route.fulfill({ json: { edits: [] } }));
+    await page.route('**/api/work-documents/doc-report', async route => {
+        if (route.request().method() === 'PATCH') {
+            saves++;
+            const { draft, expectedRevision } = route.request().postDataJSON();
+            expect(expectedRevision).toBe(document.revision);
+            expect(draft.body).toBe(document.content.body);
+            document = { ...document, content: { ...document.content, layouts: draft.layouts }, revision: document.revision + 1 };
+        }
+        return route.fulfill({ json: { document, versions: [{ revision: document.revision, createdAt: now, source: 'user' }], editorOwnerId: 'fixture' } });
+    });
+    await page.goto('/');
+    const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
+    await page.goto(`/${organization}/reports/doc-report`);
+    const chart = page.locator('[data-visual="chart"]');
+    const dashboard = page.getByTestId('report-layout-dashboard');
+    await expect(dashboard).toHaveAttribute('aria-pressed', 'true');
+    await expect(chart).toBeVisible();
+    await page.getByTestId('report-visual-actions').click();
+    await expect(page.getByRole('menuitem', { name: 'Ask about this component' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.getByTestId('report-arrange').click();
+    await page.locator('section[data-layout-block]').filter({ has: chart }).getByRole('button', { name: 'Hide in this layout' }).click();
+    await page.getByTestId('report-toolbar').getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByTestId('report-arrange')).toBeVisible();
+    await page.reload();
+    await expect(dashboard).toHaveAttribute('aria-pressed', 'true');
+    await expect(chart).toHaveCount(0);
+    await page.getByTestId('report-layout-document').click();
+    await expect(chart).toBeVisible();
+    await page.getByTestId('report-layout-slides').click();
+    const next = page.getByRole('button', { name: 'Next slide' });
+    while (await next.isEnabled()) await next.click();
+    await expect(chart).toBeVisible();
+    await dashboard.click();
+    await expect(chart).toHaveCount(0);
+    expect(saves).toBe(1);
+    await expectAppHealthy(appErrors);
 });

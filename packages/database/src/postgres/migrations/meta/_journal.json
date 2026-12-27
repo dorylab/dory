@@ -568,6 +568,48 @@
             "when": 1797552012000,
             "tag": "0082_work_sidebar_pins",
             "breakpoints": true
+        },
+        {
+            "idx": 81,
+            "version": "7",
+            "when": 1797552013000,
+            "tag": "0083_report_shares",
+            "breakpoints": true
+        },
+        {
+            "idx": 82,
+            "version": "7",
+            "when": 1797552014000,
+            "tag": "0084_report_share_access",
+            "breakpoints": true
+        },
+        {
+            "idx": 83,
+            "version": "7",
+            "when": 1797552015000,
+            "tag": "0085_work_turns",
+            "breakpoints": true
+        },
+        {
+            "idx": 84,
+            "version": "7",
+            "when": 1797552016000,
+            "tag": "0086_report_grants",
+            "breakpoints": true
+        },
+        {
+            "idx": 85,
+            "version": "7",
+            "when": 1797552017000,
+            "tag": "0087_report_automation",
+            "breakpoints": true
+        },
+        {
+            "idx": 86,
+            "version": "7",
+            "when": 1797552018000,
+            "tag": "0088_work_turn_queue",
+            "breakpoints": true
         }
     ]
 }

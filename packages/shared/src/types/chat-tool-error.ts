@@ -41,7 +41,7 @@ export function chatToolFailure(error: unknown, toolName: string): ChatToolFailu
     const value = error && typeof error === 'object' ? (error as { message?: string; code?: unknown; status?: number; retryable?: boolean }) : {};
     const raw = typeof value.message === 'string' ? value.message : String(error);
     const anchorConflict = /(?:edit|empty) anchor|anchor (?:not found|matches)/i.test(raw);
-    const query = ['sqlRunner', 'dory_run_readonly_sql', 'queryAttachment', 'dory_query_attachment'].includes(toolName);
+    const query = ['exploreSchema', 'dory_explore_schema', 'sqlRunner', 'dory_run_readonly_sql', 'queryAttachment', 'dory_query_attachment'].includes(toolName);
     const queryInput =
         query &&
         (['42601', '42703', '42702', '42P01', 'ER_BAD_FIELD_ERROR', 'ER_NO_SUCH_TABLE', 'ER_PARSE_ERROR'].includes(String(value.code)) ||

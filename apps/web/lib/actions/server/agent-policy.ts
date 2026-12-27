@@ -178,6 +178,8 @@ export const agentActionPolicies: Partial<Record<ActionId, AgentActionPolicy>> =
     'report.evidence.references': read,
     'report.evidence.rows': read,
     'report.get': read,
+    'report.explore': session,
+    'report.refresh': session,
     'report.update': write,
     'report.updates.commit': approve,
     'report.updates.get': approve,

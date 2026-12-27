@@ -8,6 +8,8 @@ import { canonicalValue } from './workspace-presentation';
 import { reportNumber } from './format';
 import { remapChartFields, resultUsedBy } from './workspace-presentation';
 import { referencedEvidence } from './markdown';
+import { validateReportReplacement } from './report-query-impact';
+import { validateSimulationColumns } from './report-simulation';
 import { editableReport, parseReport, reportEmbeds, reportOutline, reportTagSource } from './report-core';
 
 export function initialWorkingState(title: string, raw: WorkDocumentContent): ReportWorkingState {
@@ -44,6 +46,13 @@ export function initialWorkingState(title: string, raw: WorkDocumentContent): Re
 
 export function validateWorkingVisual(visual: WorkVisual, evidence: WorkEvidence) {
     if (evidence.truncated && !visual.allowSubset) throw new DatabaseError(`“${visual.title}”: explicitly allow partial results or rerun an aggregate query.`, 400);
+    if (visual.simulation) {
+        try {
+            validateSimulationColumns(visual.simulation, evidence.columns);
+        } catch {
+            throw new DatabaseError('“' + visual.title + '”: the formula references unavailable fields.', 400);
+        }
+    }
     if (visual.chartSpec) {
         const spec = visual.chartSpec;
         const keys = [
@@ -105,7 +114,7 @@ export function materializeWorkingContent(state: ReportWorkingState, results: Re
         }
         const parsed = parseReport(state.content.body ?? '', state.content.visuals);
         if (validate && parsed.diagnostics.length) throw new DatabaseError(parsed.diagnostics[0].message, 400);
-        const referenced = referencedEvidence(parsed.presentation, state.content.visuals, state.content.evidenceGroups);
+        const referenced = referencedEvidence(parsed.presentation, state.content.visuals, state.content.evidenceGroups, state.content.layouts);
         const evidence = referenced.ids.map(id => {
             const value = trusted.get(id);
             if (!value) throw new DatabaseError('Report evidence is unavailable.', 409);
@@ -135,7 +144,7 @@ export function materializeWorkingContent(state: ReportWorkingState, results: Re
 
 export function versionContent(draft: ReportWorkingDraft) {
     const content = materializeWorkingContent(draft.state, draft.results, true);
-    const referenced = referencedEvidence(content.markdown, content.visuals, content.evidenceGroups);
+    const referenced = referencedEvidence(content.markdown, content.visuals, content.evidenceGroups, content.layouts);
     const evidence = content.evidence.filter(item => referenced.ids.includes(item.artifactId));
     return { ...content, visuals: referenced.visuals, evidence, embeds: reportEmbeds(referenced.visuals, evidence), agentWrite: undefined };
 }
@@ -153,6 +162,7 @@ export function applyWorkingResult(draft: ReportWorkingDraft, tabId: string, res
         if (!visual || visual.evidenceId !== target.artifactId || !owner || owner.sourceArtifactId !== tab.sourceArtifactId)
             throw new DatabaseError('The report target changed. Select the target again.', 409);
         validateWorkingVisual(visual, result.evidence);
+        validateReportReplacement(draft.state.content, visual, result.evidence);
         if (owner.id === tabId && owner.componentIds.length === 1) owner.appliedId = resultId;
         else {
             if (state.tabs.length >= 100 || state.tabs.some(item => item.id === newTabId))
@@ -238,6 +248,7 @@ export function changeReportDraft(draft: ReportWorkingDraft, operation: ReportDr
                 if (operation.fieldMappings?.[id]) Object.assign(visual, remapChartFields(visual, operation.fieldMappings[id]));
                 delete visual.chartData;
                 validateWorkingVisual(visual, result.evidence);
+                validateReportReplacement(draft.state.content, visual, result.evidence);
             }
         } else {
             if (!['chart', 'table'].includes(operation.visual.type) || content.visuals.some(item => item.id === operation.visual.id))

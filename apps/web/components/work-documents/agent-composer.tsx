@@ -7,9 +7,11 @@ import type { Editor } from '@tiptap/core';
 import { useParams } from 'next/navigation';
 import Image from 'next/image';
 import { useTranslations } from 'next-intl';
-import { ArrowUp, AtSign, FileText, Folder, Paperclip, Plus, Square, X } from 'lucide-react';
+import { ArrowUp, AtSign, FileText, Folder, ListPlus, Paperclip, Plus, Square, X } from 'lucide-react';
 
 import { Button } from '@/registry/new-york-v4/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
+import { requestedReportLayout } from '@/lib/chat-context/output-intent';
 import { Loader } from '@/components/ai-elements/loader';
 import {
     PromptInputActionMenu,
@@ -25,9 +27,13 @@ import { useMutation } from '@tanstack/react-query';
 import { storedAttachmentId } from '@/lib/chat-context/attachments';
 import { useRecentReferences } from '@/lib/chat-context/use-recent-references';
 import { mentionLabel, referenceInScope } from '@/lib/chat-context/mentions';
+import type { MentionDraft } from '@/lib/chat-context/mention-document';
+import type { ReportTarget } from '@/lib/chat-context/report-target';
 import { SqlHandoffAttachment, useSqlHandoffPreview, WorkSqlContext } from './sql-handoff';
 import type { useWorkWrites } from './write-permissions';
 import { ResourceMentionEditor } from './resource-mention-editor';
+
+const emptyDraft: MentionDraft = { text: '', references: [], mentionSpans: [] };
 
 export function AgentComposer({
     text,
@@ -36,6 +42,7 @@ export function AgentComposer({
     onBeforeSubmit,
     onSubmit,
     onStop,
+    onQueue,
     scope,
     writes,
     chatId = null,
@@ -45,6 +52,12 @@ export function AgentComposer({
     ready = true,
     sourceNames = {},
     restoreDraft,
+    onBranchSent,
+    answerSource,
+    onClearSource,
+    reportTarget,
+    missingTarget,
+    onClearTarget,
     onDraftChange,
     children,
     toolbar,
@@ -55,6 +68,7 @@ export function AgentComposer({
     onBeforeSubmit: () => Promise<boolean>;
     onSubmit: (message: ChatSubmission) => Promise<boolean | void> | boolean | void;
     onStop?: () => void;
+    onQueue?: (text: string) => boolean;
     scope: AnalysisScope;
     writes: ReturnType<typeof useWorkWrites>['composer'];
     chatId?: string | null;
@@ -64,31 +78,71 @@ export function AgentComposer({
     ready?: boolean;
     sourceNames?: Record<string, string>;
     restoreDraft?: ChatSubmission | null;
+    onBranchSent?: () => void;
+    answerSource?: { id: string; preview: string } | null;
+    onClearSource?: () => void;
+    reportTarget?: ReportTarget | null;
+    missingTarget?: boolean;
+    onClearTarget?: () => void;
     onDraftChange?: (dirty: boolean) => void;
     children?: ReactNode;
     toolbar?: (locked: boolean) => ReactNode;
 }) {
     const t = useTranslations('ChatComposer');
+    const actions = useTranslations('WorkConversationActions');
+    const layouts = useTranslations('ReportLayouts');
     const { organization } = useParams<{ organization: string }>();
     const [references, setReferences] = useState<ChatReference[]>([]);
     const [files, setFiles] = useState<FileUIPart[]>([]);
-    const [report, setReport] = useState(false);
+    const [reportMode, setReport] = useState(false);
+    const report = Boolean(reportMode || answerSource);
     const [reading, setReading] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState('');
     const [mentionSpans, setMentionSpans] = useState<MentionSpan[]>([]);
+    // Keep the in-flight message intact for retry while allowing typing before the first response token.
+    const nextDraft = useRef<MentionDraft>(emptyDraft);
+    const [followup, setFollowup] = useState(emptyDraft);
+    const changeFollowup = (draft: MentionDraft) => {
+        nextDraft.current = draft;
+        setFollowup(draft);
+    };
+    const applyDraft = (draft: MentionDraft) => {
+        attemptId.current = null;
+        onTextChange(draft.text);
+        setReferences(draft.references);
+        setMentionSpans(draft.mentionSpans);
+    };
+    // Replace only the generated first line. Keep user edits, attachments and inline mention positions.
+    const layoutPrompt = useRef('');
+    const chooseAnswerLayout = (layout: string) => {
+        const old = layoutPrompt.current;
+        const offset = old && (text === old || text.startsWith(old + '\n')) ? Math.min(text.length, old.length + 1) : 0;
+        const rest = text.slice(offset);
+        const prompt = layout === 'dashboard' ? actions('AnswerDashboardPrompt') : layout === 'document' ? actions('AnswerPrompt') : '';
+        const prefix = prompt && rest ? prompt + '\n' : prompt;
+        const shift = prefix.length - offset;
+        layoutPrompt.current = prompt;
+        applyDraft({ text: prefix + rest, references, mentionSpans: mentionSpans.map(span => ({ ...span, start: span.start + shift, end: span.end + shift })) });
+    };
     const sqlT = useTranslations('SqlHandoff');
     const handoff = useContext(WorkSqlContext);
     const sqlHandoffId = restoreDraft?.sqlHandoffId;
     const preview = useSqlHandoffPreview(chatId, sqlHandoffId);
     const handoffInvalid = Boolean(sqlHandoffId && (!preview.data || preview.error || preview.isFetching));
-    const dirty = Boolean(sqlHandoffId || text.trim() || references.length || files.length || report || reading);
+    const dirty = Boolean(sqlHandoffId || followup.text.trim() || text.trim() || references.length || files.length || report || reading);
     useEffect(() => {
         if (!onDraftChange || !dirty) return;
         onDraftChange(true);
         return () => onDraftChange(false);
     }, [dirty, onDraftChange]);
     const editorRef = useRef<Editor | null>(null);
+    const targeting = Boolean(reportTarget || missingTarget);
+    const conflicting = targeting && (report || !!sqlHandoffId || references.some(reference => reference.kind === 'report') || references.length >= 20);
+    const targetKey = reportTarget && referenceKey(reportTarget);
+    useEffect(() => {
+        if (targetKey || answerSource) editorRef.current?.commands.focus('end');
+    }, [targetKey, answerSource]);
     const openPickerRef = useRef<(() => void) | null>(null);
     const mentionMenuSelected = useRef(false);
     const recents = useRecentReferences(organization);
@@ -201,8 +255,30 @@ export function AgentComposer({
             if (folderInput.current) folderInput.current.value = '';
         }
     };
+    const showPendingDraft = submitting && Boolean(onPreparing);
+    const enteringFollowup = Boolean(showPendingDraft && busy && onQueue);
+    const entry = showPendingDraft ? followup : { text, references, mentionSpans };
+    const queueable = Boolean(
+        onQueue &&
+        !disabled &&
+        entry.text.trim() &&
+        !entry.references.length &&
+        !writes.pending &&
+        (enteringFollowup || (!files.length && !report && !targeting && !sqlHandoffId && !reading && !submitting)),
+    );
     const submit = async () => {
+        if (busy && onQueue) {
+            if (queueable && onQueue(entry.text)) {
+                if (enteringFollowup) changeFollowup(emptyDraft);
+                else applyDraft(emptyDraft);
+                setError('');
+            } else if (entry.text.trim()) setError(actions('TextOnly'));
+            return;
+        }
         if (
+            missingTarget ||
+            conflicting ||
+            (reportTarget && !text.trim()) ||
             handoffInvalid ||
             invalidReferences ||
             sending.current ||
@@ -221,10 +297,12 @@ export function AgentComposer({
         attemptId.current ??= crypto.randomUUID();
         const draft = {
             id: attemptId.current,
-            text: text.trim() ? text : report ? t('ReportPrompt') : sqlHandoffId ? sqlT('Prompt') : t('AttachmentPrompt'),
+            sourceMessageId: answerSource?.id,
+            branchFrom: restoreDraft?.branchFrom,
+            text: text.trim() ? text : answerSource ? actions('AnswerPrompt') : report ? t('ReportPrompt') : sqlHandoffId ? sqlT('Prompt') : t('AttachmentPrompt'),
             sqlHandoffId,
             files,
-            references,
+            references: reportTarget ? [...references, reportTarget] : references,
             mentionSpans,
             outputIntent: report ? ('report' as const) : ('answer' as const),
         };
@@ -239,16 +317,20 @@ export function AgentComposer({
                 setFiles([...uploaded]);
             }
             onPreparing?.(null);
-            const result = await onSubmit({ ...draft, files: uploaded, writeChoice: writes.choice });
+            const result = await onSubmit({ ...draft, files: uploaded, writeChoice: reportTarget?.visualMode || answerSource ? { mode: 'read' } : writes.choice });
             if (result !== false) {
+                if (restoreDraft?.branchFrom) onBranchSent?.();
+                if (reportTarget) onClearTarget?.();
+                if (answerSource) {
+                    layoutPrompt.current = '';
+                    onClearSource?.();
+                }
                 if (result === true) recents.record(references);
                 if (sqlHandoffId) handoff?.remove();
-                attemptId.current = null;
-                onTextChange('');
+                applyDraft(nextDraft.current);
+                changeFollowup(emptyDraft);
                 setFiles([]);
-                setReferences([]);
                 setReport(false);
-                setMentionSpans([]);
             }
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : t('SendFailed'));
@@ -258,8 +340,6 @@ export function AgentComposer({
             setSubmitting(false);
         }
     };
-    // Keep the draft and retry ID intact until the server accepts the turn.
-    const showPendingDraft = submitting && Boolean(onPreparing);
     const locked = disabled || reading || submitting || writes.pending;
     return (
         <form
@@ -272,6 +352,61 @@ export function AgentComposer({
         >
             {writes.notice}
             {children}
+            {restoreDraft?.branchFrom && (
+                <p role="status" className="px-3 pt-2 text-xs text-muted-foreground">
+                    {actions('BranchNotice')}
+                </p>
+            )}
+            {!showPendingDraft && followup.text.trim() && (
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mx-3 mt-2 max-w-[90%] gap-2"
+                    disabled={locked}
+                    onClick={() => {
+                        applyDraft(followup);
+                        changeFollowup({ text, references, mentionSpans });
+                        editorRef.current?.commands.focus('end');
+                    }}
+                >
+                    {actions('SwapDraft')}
+                    <span className="truncate text-muted-foreground">{followup.text}</span>
+                </Button>
+            )}
+            {targeting && (
+                <div className="flex items-center gap-2 px-3 pt-3 text-xs">
+                    <span data-testid="work-report-target" className="inline-flex min-w-0 items-center gap-1 rounded-md border bg-muted px-2 py-1">
+                        <FileText className="size-3 shrink-0" />
+                        <span className="truncate">
+                            {reportTarget && !reportTarget.visualMode
+                                ? '@' + reportTarget.title + ' · v' + (reportTarget.version ?? reportTarget.revision)
+                                : reportTarget
+                                  ? actions(reportTarget.visualMode === 'edit' ? 'Edit' : 'Ask', {
+                                        title: reportTarget.visualTitle || reportTarget.title,
+                                        version: reportTarget.version ?? reportTarget.revision ?? '',
+                                    })
+                                  : actions('Missing')}
+                        </span>
+                        <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="size-5 shrink-0"
+                            aria-label={actions('RemoveTarget')}
+                            disabled={locked}
+                            onClick={onClearTarget}
+                        >
+                            <X className="size-3" />
+                        </Button>
+                    </span>
+                    {conflicting && (
+                        <span role="alert" className="text-destructive">
+                            {actions('Conflict')}
+                        </span>
+                    )}
+                </div>
+            )}
             {sqlHandoffId && (
                 <SqlHandoffAttachment
                     preview={preview.data}
@@ -288,9 +423,9 @@ export function AgentComposer({
             {(report || files.length > 0) && (
                 <div className="flex flex-wrap gap-2 px-3 pt-3">
                     {report && (
-                        <span className="inline-flex items-center gap-1 rounded-md border bg-muted px-2 py-1 text-xs">
-                            <FileText className="size-3" />
-                            {t('ReportMode')}
+                        <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-md border bg-muted px-2 py-1 text-xs">
+                            <FileText className="size-3 shrink-0" />
+                            <span className="truncate">{answerSource ? actions('AnswerSource', { preview: answerSource.preview }) : t('ReportMode')}</span>
                             <Button
                                 type="button"
                                 variant="ghost"
@@ -301,11 +436,29 @@ export function AgentComposer({
                                 onClick={() => {
                                     attemptId.current = null;
                                     setReport(false);
+                                    if (answerSource && layoutPrompt.current) chooseAnswerLayout('');
+                                    onClearSource?.();
                                 }}
                             >
                                 <X className="size-3" />
                             </Button>
                         </span>
+                    )}
+                    {answerSource && (
+                        <Select value={requestedReportLayout(text) ?? ''} onValueChange={chooseAnswerLayout} disabled={locked || busy}>
+                            <SelectTrigger aria-label={layouts('layout')} size="sm" className="h-7 w-fit text-xs">
+                                <SelectValue placeholder={layouts('layout')} />
+                            </SelectTrigger>
+                            <SelectContent
+                                onCloseAutoFocus={event => {
+                                    event.preventDefault();
+                                    editorRef.current?.commands.focus('end');
+                                }}
+                            >
+                                <SelectItem value="document">{layouts('document')}</SelectItem>
+                                <SelectItem value="dashboard">{layouts('dashboard')}</SelectItem>
+                            </SelectContent>
+                        </Select>
                     )}
                     {files.map((file, index) => (
                         <span key={`${file.filename}:${index}`} className="inline-flex max-w-full items-center gap-2 rounded-md border px-2 py-1 text-xs">
@@ -336,16 +489,11 @@ export function AgentComposer({
                 </div>
             )}
             <ResourceMentionEditor
-                draft={showPendingDraft ? { text: '', references: [], mentionSpans: [] } : { text, references, mentionSpans }}
-                onChange={draft => {
-                    attemptId.current = null;
-                    onTextChange(draft.text);
-                    setReferences(draft.references);
-                    setMentionSpans(draft.mentionSpans);
-                }}
+                draft={entry}
+                onChange={showPendingDraft ? changeFollowup : applyDraft}
                 onSubmit={() => void submit()}
                 onError={setError}
-                disabled={locked}
+                disabled={enteringFollowup ? disabled || writes.pending : locked}
                 organization={organization}
                 chatId={chatId}
                 runIds={runIds}
@@ -399,6 +547,7 @@ export function AgentComposer({
                                 {t('AddFolder')}
                             </PromptInputActionMenuItem>
                             <PromptInputActionMenuItem
+                                disabled={targeting}
                                 onSelect={() => {
                                     attemptId.current = null;
                                     setReport(true);
@@ -410,9 +559,22 @@ export function AgentComposer({
                             </PromptInputActionMenuItem>
                         </PromptInputActionMenuContent>
                     </PromptInputActionMenu>
-                    {writes.selector}
+                    {!reportTarget?.visualMode && !missingTarget && !answerSource && writes.selector}
                 </PromptInputTools>
                 {toolbar?.(locked)}
+                {busy && onQueue && entry.text.trim() && (
+                    <Button
+                        type="submit"
+                        variant="secondary"
+                        size="icon"
+                        className="size-7 rounded-full"
+                        aria-label={actions('Queue')}
+                        title={actions(queueable ? 'Queue' : 'TextOnly')}
+                        disabled={!queueable}
+                    >
+                        <ListPlus className="size-4" />
+                    </Button>
+                )}
                 {upload.isPending ? (
                     <Button type="button" size="icon" className="size-7 rounded-full" variant="secondary" aria-label={t('Stop')} onClick={() => uploadController.current?.abort()}>
                         <Square className="size-4" />
@@ -427,7 +589,16 @@ export function AgentComposer({
                         size="icon"
                         className="size-7 rounded-full"
                         aria-label={t('Send')}
-                        disabled={handoffInvalid || invalidReferences || locked || !ready || (!text.trim() && !files.length && !references.length && !report && !sqlHandoffId)}
+                        disabled={
+                            missingTarget ||
+                            conflicting ||
+                            (targeting && !text.trim()) ||
+                            handoffInvalid ||
+                            invalidReferences ||
+                            locked ||
+                            !ready ||
+                            (!text.trim() && !files.length && !references.length && !report && !sqlHandoffId)
+                        }
                     >
                         {reading || submitting ? <Loader aria-hidden /> : <ArrowUp className="size-4" />}
                     </Button>

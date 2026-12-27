@@ -193,15 +193,19 @@ export function editableReport(content: WorkDocumentContent): WorkDocumentConten
 export function resolvedReport(content: WorkDocumentContent): WorkDocumentContent {
     if (!content.format) return content;
     if (content.schemaVersion !== 1) throw new Error('Unsupported report schema version.');
-    const visuals = Object.entries(content.embeds ?? {}).map(([id, embed]) => workVisualSchema.parse({ id, type: embed.type, evidenceId: embed.artifactId, ...embed.config }));
+    const visuals = Object.entries(content.embeds ?? {}).map(([id, embed]) => {
+        const simulation = content.visuals.find(item => item.id === id && item.evidenceId === embed.artifactId)?.simulation;
+        return workVisualSchema.parse({ id, type: embed.type, evidenceId: embed.artifactId, ...embed.config, ...(simulation ? { simulation } : {}) });
+    });
     const parsed = parseReport(content.body ?? '', visuals);
     if (parsed.diagnostics.length) throw new Error(parsed.diagnostics.map(item => `${item.line ?? 1}:${item.column ?? 1} ${item.message}`).join('\n'));
     validateReportEvidenceGroups(content.body ?? '', content.evidenceGroups);
-    for (const id of referencedEvidence(parsed.presentation, visuals, content.evidenceGroups).ids) {
+    const references = referencedEvidence(parsed.presentation, visuals, content.evidenceGroups, content.layouts);
+    for (const id of references.ids) {
         if (!content.evidence.some(item => item.artifactId === id)) throw new Error('Missing report evidence.');
     }
-    for (const component of parsed.components) {
-        const embed = content.embeds![component.visualId];
+    for (const visual of references.visuals) {
+        const embed = content.embeds![visual.id];
         if (!content.evidence.some(item => item.artifactId === embed.artifactId && item.snapshotId === embed.snapshotId)) throw new Error('Missing report snapshot.');
     }
     return { ...content, markdown: parsed.presentation, visuals };

@@ -82,6 +82,7 @@ const nextConfig = {
         '@dory/web-utils',
     ],
     serverExternalPackages: [
+        'playwright-core',
         '@duckdb/node-api',
         '@electric-sql/pglite',
         '@electric-sql/pglite-tools',

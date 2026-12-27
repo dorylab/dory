@@ -23,10 +23,16 @@ import { PostgresResultSetsRepository } from '../../src/postgres/impl/result-set
 import { PostgresWorkDocumentsRepository } from '../../src/postgres/impl/work-documents';
 import { artifacts } from '../../src/postgres/schemas/artifacts';
 
-export async function reportRetentionFixture() {
+export async function reportRetentionFixture(options: { seedOwner?: boolean } = {}) {
     const client = new PGlite();
     const db = drizzle(client) as unknown as PostgresDBClient;
     await migrate(db as unknown as ReturnType<typeof drizzle>, { migrationsFolder: new URL('../../src/pglite/migrations', import.meta.url).pathname });
+    if (options.seedOwner)
+        await client.exec(`
+        INSERT INTO "user" (id,name,email,email_verified) VALUES ('alice','Alice','alice@example.test',true);
+        INSERT INTO organizations (id,name,owner_user_id) VALUES ('org','Reports','alice');
+        INSERT INTO members (id,organization_id,user_id,role) VALUES ('alice-member','org','alice','owner');
+    `);
     const directory = await mkdtemp(path.join(os.tmpdir(), 'dory-report-retention-'));
     const objectStore = new FilesystemObjectStore(directory);
     const store = {

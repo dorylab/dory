@@ -2321,6 +2321,46 @@ export class PostgresResultSetsRepository {
             throw new DatabaseError('Result set full data is unavailable', 409);
         }
 
+        return this.aggregateChart(params, columns, render =>
+            this.withDuckDbResultSetData(params.organizationId, params.resultSetId, ({ connection, parquetPath }) =>
+                render(connection, ` FROM read_parquet(${quoteLiteral(parquetPath)})`),
+            ),
+        );
+    }
+
+    // An automation batch has no user-owned query artifact. Use the same chart
+    // aggregation code on a private in-memory table and bind every input value.
+    async readSnapshotChart(params: Omit<ResultSetChartReadInput, 'organizationId' | 'resultSetId'>, columns: ResultSetColumn[], rows: Record<string, unknown>[]) {
+        if (!rows.length || !columns.length || buildColumnAllowlist(columns).size !== columns.length) throw new DatabaseError('Chart input unavailable.', 409);
+        const { DuckDBInstance } = await import('@duckdb/node-api');
+        const instance = await DuckDBInstance.create(':memory:', { enable_external_access: 'false' });
+        try {
+            const connection = await instance.connect();
+            try {
+                const expressions = columns.map(({ name }, index) => {
+                    // Infer only from the values. Driver-specific type strings must never enter a statement.
+                    const type = resultColumnDataType(
+                        { name },
+                        rows.map(row => row[name]),
+                    );
+                    return `CAST(json_extract_string(value,'/${index}') AS ${type}) AS ${quoteIdentifier(name)}`;
+                });
+                const input = JSON.stringify(rows.map(row => columns.map(({ name }) => row[name])));
+                await connection.run('CREATE TEMP TABLE report_rows AS SELECT ' + expressions.join(',') + ' FROM json_each(?)', [input]);
+                return await this.aggregateChart(params, columns, render => render(connection, ' FROM report_rows'));
+            } finally {
+                connection.closeSync();
+            }
+        } finally {
+            instance.closeSync();
+        }
+    }
+
+    private async aggregateChart(
+        params: Omit<ResultSetChartReadInput, 'organizationId' | 'resultSetId'>,
+        columns: ResultSetColumn[],
+        read: <T>(render: (connection: import('@duckdb/node-api').DuckDBConnection, fromSql: string) => Promise<T>) => Promise<T>,
+    ) {
         const allowlist = buildColumnAllowlist(columns);
         const xColumn = getAllowedColumn(allowlist, params.xKey);
         if (!xColumn) return { data: [], series: [], bucketHint: null };
@@ -2329,8 +2369,7 @@ export class PostgresResultSetsRepository {
         const metric = this.parseChartMetric(params.yKey, allowlist);
         const query = buildResultSetQueryClause(columns, { filters: params.filters, search: params.search });
 
-        return this.withDuckDbResultSetData(params.organizationId, params.resultSetId, async ({ connection, parquetPath }) => {
-            const fromSql = ` FROM read_parquet(${quoteLiteral(parquetPath)})`;
+        return read(async (connection, fromSql) => {
             const metricAlias = '__value__';
 
             if (params.chartType === 'scatter' && metric.column) {

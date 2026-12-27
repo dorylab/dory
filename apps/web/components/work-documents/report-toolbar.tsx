@@ -16,13 +16,14 @@ import {
 } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
-import type { WorkDocumentView, WorkVisual } from '@dory/shared/types/work-document';
+import type { ReportLayout, WorkDocumentView, WorkVisual } from '@dory/shared/types/work-document';
 import { ArrowLeft, ChevronDown, Download, MoreHorizontal, Plus } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import type { ReportMode } from '@/lib/work-documents/report-blocks';
 
 type Props = {
+    layout?: ReportLayout;
     mode: ReportMode;
     onMode: (mode: ReportMode) => void;
     document: WorkDocumentView;
@@ -70,6 +71,7 @@ export function ReportToolbar(p: Props) {
         return () => observer.disconnect();
     }, []);
     const t = useTranslations('WorkDocuments');
+    const layoutT = useTranslations('ReportLayouts');
     const r = useTranslations('WorkDocuments.Report');
     const locale = useLocale();
     const days = new Map<string, Props['versions']>();
@@ -81,6 +83,9 @@ export function ReportToolbar(p: Props) {
     }
     const exports = (
         <>
+            <DropdownMenuLabel>
+                {layoutT(p.layout ?? 'document')} · v{p.document.version ?? p.document.revision}
+            </DropdownMenuLabel>
             <DropdownMenuItem onSelect={() => p.onExport('html')}>HTML</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => p.onExport('pdf')}>{t('ExportPdf')}</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => p.onExport('markdown')}>{t('ExportMarkdown')}</DropdownMenuItem>
@@ -214,7 +219,11 @@ export function ReportToolbar(p: Props) {
                         <DropdownMenuContent align="end">
                             <DropdownMenuRadioGroup value={p.mode} onValueChange={value => p.onMode(value as ReportMode)}>
                                 {(['view', 'blocks', 'source'] as const).map(mode => (
-                                    <DropdownMenuRadioItem key={mode} value={mode} disabled={p.unavailable || (mode !== 'view' && (!p.canEdit || p.disabled)) || (mode === 'view' && p.saving)}>
+                                    <DropdownMenuRadioItem
+                                        key={mode}
+                                        value={mode}
+                                        disabled={p.unavailable || (mode !== 'view' && (!p.canEdit || p.disabled)) || (mode === 'view' && p.saving)}
+                                    >
                                         {r(mode === 'view' ? 'ViewMode' : mode === 'blocks' ? 'BlockMode' : 'SourceMode')}
                                     </DropdownMenuRadioItem>
                                 ))}

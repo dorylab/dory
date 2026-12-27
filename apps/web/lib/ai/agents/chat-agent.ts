@@ -10,6 +10,7 @@ import { guestCallOptions, isGuestModel } from '../guest-model';
 import { getSqlResultFromPart } from '@/lib/agent-runs/sql-result';
 import { recordAiUsage, type AiDebugInput, type AiGatewayContext } from '@/lib/ai/gateway';
 
+import { isWorkReadTool } from '@/lib/chat-context/work-queue';
 import { formatChatToolError, repairWorkToolInput } from './work-tool-input';
 import { workToolRecovery } from './work-tool-recovery';
 import { emptyQueryReminder } from './empty-query-reminder';
@@ -24,6 +25,7 @@ type BuildDoryChatAgentOptions<TOOLS extends ToolSet> = {
     reasoning?: WorkReasoningEffort;
     maxSteps?: number;
     structuredCompletion?: boolean;
+    steer?: () => Promise<string | undefined>;
     onToolInputError?: (call: { toolName: string; toolCallId: string; input: string }, error: unknown) => Promise<boolean>;
     onSummaryInputError?: (error: unknown) => Promise<void>;
     checkpoint?: { inspect: () => Promise<CheckpointResult | null>; invalid: () => Promise<unknown> };
@@ -59,6 +61,7 @@ function stopAfterManualSqlResult<TOOLS extends ToolSet>(): StopCondition<TOOLS>
 export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChatAgentOptions<TOOLS>) {
     const startedAt = options.startedAt ?? Date.now();
     let invalidInputStopped = false;
+    let redirected = false;
 
     return new ToolLoopAgent({
         model: options.model,
@@ -104,7 +107,7 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
                     }),
                 ),
         ],
-        prepareStep: async ({ stepNumber, steps }) => {
+        prepareStep: async ({ stepNumber, steps, messages }) => {
             const checkpoint = await options.checkpoint?.inspect();
             const recovery = options.checkpoint || options.singleTool ? workToolRecovery(steps, options.tools) : undefined;
             const businessSteps = options.checkpoint ? steps.filter(step => step.toolCalls.some(call => call.toolName !== 'publishProgress')).length : stepNumber;
@@ -149,7 +152,7 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
             const reportStatus = await options.requiredReport?.status();
             const reportPending = Boolean(reportStatus && reportStatus !== 'ready');
             const reportInstruction = reportPending
-                ? `\nThe requested report is ${reportStatus === 'missing' ? 'not created: call createWorkReport to save its draft' : 'still a draft: gather any necessary verified evidence, readWorkReport and updateWorkReport with status: ready'}. Report tools are available; the server manages execution stages. Do not substitute a Markdown chat response for saving the report. Do not confuse the previous ready report with a successful update in this turn.`
+                ? `\nThe requested report is ${reportStatus === 'missing' ? 'not created: call createWorkReport with title, markdown: "", visuals: [], status: "draft" only. Gather any necessary evidence before adding visuals' : 'still a draft: gather any necessary verified evidence, readWorkReport and updateWorkReport with status: ready'}. Report tools are available; the server manages execution stages. Do not substitute a Markdown chat response for saving the report. Do not confuse the previous ready report with a successful update in this turn.`
                 : '';
 
             const queryCompleted = steps
@@ -163,7 +166,7 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
                         (!('ok' in result.output) || result.output.ok !== false),
                 );
             const chartReminder =
-                queryCompleted && 'chartBuilder' in options.tools
+                queryCompleted && !reportStatus && 'chartBuilder' in options.tools
                     ? '\nBefore answering, consider whether these verified results support a useful trend, comparison or composition chart. If so call chartBuilder with the result Artifact and correct grain. Respect SQL-only/no-chart requests; do not chart a single fact, ambiguous grain or insufficient data. Never substitute YTD for annual values.'
                     : '';
             const grainHints = chartReminder
@@ -179,11 +182,33 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
                       })
                       .join('')
                 : '';
+            // Never change a call in flight. A read-only redirect becomes the latest user
+            // instruction in the existing loop and cannot grant access to extra tools.
+            const redirect =
+                !redirected && stepNumber > 0 && !reportPending && steps.every(step => step.toolCalls.every(call => isWorkReadTool(call.toolName)))
+                    ? await options.steer?.()
+                    : undefined;
+            // The SDK carries prepareStep messages forward. Append this instruction only once per turn.
+            if (redirect) redirected = true;
             return {
+                ...(redirect
+                    ? {
+                          messages: [
+                              ...messages,
+                              {
+                                  role: 'user' as const,
+                                  content: 'Update the scope of this same task using the following new instruction. Reuse completed steps where applicable.\n' + redirect,
+                              },
+                          ],
+                      }
+                    : {}),
                 toolChoice: reportPending ? ('required' as const) : ('auto' as const),
                 ...(reportStatus
                     ? {
-                          activeTools: Object.keys(options.tools).filter(name => name !== 'finishAnalysis') as (keyof TOOLS & string)[],
+                          // The report registry renders charts from verified artifacts. A
+                          // second chat-only preview cannot satisfy a report request.
+                          activeTools: Object.keys(options.tools).filter(name => name !== 'finishAnalysis' && (!reportPending || name !== 'chartBuilder')) as (keyof TOOLS &
+                              string)[],
                       }
                     : {}),
                 instructions: `${options.instructions}${reportInstruction}${emptyQueryReminder(steps)}${chartReminder}${grainHints}`,

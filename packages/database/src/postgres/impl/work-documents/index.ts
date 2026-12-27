@@ -1,19 +1,32 @@
 import { historyOwner } from '../organization/history-access';
 import { reportUpdateResults } from '@dory/shared/types/report-updates';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { getDoryArtifactStore, type DoryArtifactStore } from '@dory/artifacts';
 import type { PostgresDBClient } from '@dory/shared';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
+import { canReadAttachmentSource } from '@dory/shared/types/chat-attachment';
 import type { ReportWorkingDraft, ReportWorkingState } from '@dory/shared/types/report-workspace';
 import type { AnalysisScope, WorkDocumentContent } from '@dory/shared/types/work-document';
 import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 
 import { getClient } from '../../client';
+import { chatSessions } from '../../schemas/chat';
+import { organizationMembers } from '../../schemas/organizations/organization-members';
+import { reportShareEvents, reportShares, shareReaderStates } from '../../schemas/report-shares';
 import { reportAgentDrafts, reportSnapshots, reportWorkingDrafts, workDocuments, workDocumentVersions } from '../../schemas/work-documents';
+import { agentContent, approvedContent, assertTargetVisual, needsAgentReview, reportEditReasons, reviewMarker } from './agent-review';
 import { reportArtifactReference, retainReportEvidence, validateReportVersionEvidence } from './evidence-retention';
+import { ReportMetricsRepository } from './metrics';
 
 type Owner = { organizationId: string; userId: string };
 type Target = Owner & { documentId: string };
+type WorkingVersionInput = Target & {
+    baseRevision: number;
+    expectedDraftRevision: number;
+    requestId: string;
+    content: WorkDocumentContent;
+    selection?: { revision: number; remaining: NonNullable<ReportWorkingState['updates']>; title: string; state: ReportWorkingState };
+};
 type Record = typeof workDocuments.$inferSelect;
 type Write = Pick<Record, 'title' | 'content' | 'scope' | 'status'>;
 type Writer = Pick<PostgresDBClient, 'insert' | 'select' | 'update' | 'delete' | 'execute'>;
@@ -36,6 +49,9 @@ function canonical(value: unknown): unknown {
 }
 export class PostgresWorkDocumentsRepository {
     private db!: PostgresDBClient;
+    get metrics() {
+        return new ReportMetricsRepository(this.db);
+    }
     constructor(private readonly artifactStore: DoryArtifactStore = getDoryArtifactStore()) {}
     async init(client?: PostgresDBClient) {
         this.db = client ?? (await getClient());
@@ -169,7 +185,8 @@ export class PostgresWorkDocumentsRepository {
         return row ? this.withVersion(row) : null;
     }
     async create(input: Owner & { creationKey: string; chatId?: string | null; title: string; scope: AnalysisScope; content: WorkDocumentContent }) {
-        return this.db.transaction(async tx => {
+        let inserted = false;
+        const document = await this.db.transaction(async tx => {
             const [retry] = await tx
                 .select()
                 .from(workDocuments)
@@ -191,11 +208,75 @@ export class PostgresWorkDocumentsRepository {
                 return this.withVersion(existing!, tx);
             }
             if (input.content.markdown.trim() || input.content.visuals.length) await tx.insert(workDocumentVersions).values(this.version(created, 'agent'));
+            inserted = true;
             return this.withVersion(created, tx);
         });
+        if (inserted) await this.metrics.record('created', { organizationId: input.organizationId, userId: input.userId, documentId: document.id });
+        return document;
     }
-    private async snapshotContent(documentId: string, content: WorkDocumentContent, tx: Pick<PostgresDBClient, 'insert'>): Promise<WorkDocumentContent> {
-        if (!content.format) return content;
+    /** Fork a saved revision, never the mutable working copy or an in-progress agent edit. */
+    async saveAs(input: Target & { revision: number; title: string; requestId: string; chatId?: string }) {
+        let inserted = false;
+        const document = await this.db.transaction(async tx => {
+            const [original] = await tx.select().from(workDocuments).where(this.owned(input)).for('update');
+            if (!original || original.archivedAt) throw new DatabaseError('Report unavailable.', 404);
+            const [saved] = await tx
+                .select()
+                .from(workDocumentVersions)
+                .where(and(eq(workDocumentVersions.documentId, original.id), eq(workDocumentVersions.revision, input.revision)));
+            if (!saved) throw new DatabaseError('REPORT_VERSION_REMOVED', 410);
+            if (saved.status !== 'ready' || saved.content.diagnostics?.length || saved.content.evidenceGroups?.some(group => group.needsReview))
+                throw new DatabaseError('Only completed report versions can be copied.', 409);
+            const { userId, organizationId, title } = input;
+            const chatId = input.chatId ?? original.chatId;
+            if (input.chatId) {
+                const [session] = await tx
+                    .select({ projectId: chatSessions.projectId })
+                    .from(chatSessions)
+                    .where(
+                        and(
+                            eq(chatSessions.id, input.chatId),
+                            eq(chatSessions.organizationId, organizationId),
+                            historyOwner(chatSessions, userId),
+                            eq(chatSessions.type, 'global'),
+                            isNull(chatSessions.archivedAt),
+                        ),
+                    )
+                    .for('share');
+                if (!session || session.projectId !== (saved.scope.projectId ?? null)) throw new DatabaseError('Work unavailable or outside the report project.', 403);
+            }
+            if (saved.content.evidence.some(item => !canReadAttachmentSource(item.attachmentSource, userId, chatId)))
+                throw new DatabaseError('Attachments are restricted to their original Work.', 403);
+
+            // The source lock serializes retries for this version, including a lost HTTP response.
+            const creationKey =
+                'save-as:' +
+                createHash('sha256')
+                    .update(JSON.stringify([original.id, saved.revision, chatId, title, input.requestId]))
+                    .digest('hex');
+            const [retry] = await tx
+                .select()
+                .from(workDocuments)
+                .where(and(eq(workDocuments.organizationId, organizationId), historyOwner(workDocuments, userId), eq(workDocuments.creationKey, creationKey)));
+            if (retry?.archivedAt) throw new DatabaseError('Report unavailable.', 404);
+            if (retry) return this.withVersion(retry, tx);
+            const { agentWrite: _agent, workspaceOrigin: _workspace, reviewedEvidenceGroupIds: _review, ...content } = saved.content;
+            await validateReportVersionEvidence(tx, this.artifactStore, organizationId, content.evidence, original.id);
+            const [created] = await tx
+                .insert(workDocuments)
+                .values({ userId, organizationId, title, chatId, creationKey, sourceHistory: original.sourceHistory, scope: saved.scope, content, status: 'ready' })
+                .returning();
+            const frozen = await this.snapshotContent(created.id, content, tx, true);
+            const [copy] = await tx.update(workDocuments).set({ content: frozen }).where(eq(workDocuments.id, created.id)).returning();
+            await tx.insert(workDocumentVersions).values({ ...this.version(copy, 'user'), sourceChatId: chatId });
+            inserted = true;
+            return this.withVersion(copy, tx);
+        });
+        if (inserted) await this.metrics.record('created', { organizationId: input.organizationId, userId: input.userId, documentId: document.id });
+        return document;
+    }
+    private async snapshotContent(documentId: string, content: WorkDocumentContent, tx: Pick<PostgresDBClient, 'insert'>, includeLegacy = false): Promise<WorkDocumentContent> {
+        if (!content.format && !includeLegacy) return content;
         const evidence = await Promise.all(
             content.evidence.map(async item => {
                 const { snapshotId: _previous, ...payload } = item;
@@ -358,15 +439,10 @@ export class PostgresWorkDocumentsRepository {
             throw new DatabaseError('Save request already used for another draft.', 409);
         return this.getVersion({ ...input, revision: row.revision });
     }
-    async saveWorkingVersion(
-        input: Target & {
-            baseRevision: number;
-            expectedDraftRevision: number;
-            requestId: string;
-            content: WorkDocumentContent;
-            selection?: { revision: number; remaining: NonNullable<ReportWorkingState['updates']>; title: string; state: ReportWorkingState };
-        },
-    ) {
+    async saveWorkingVersion(input: WorkingVersionInput) {
+        return this.metrics.observeSave(input, () => this.persistWorkingVersion(input));
+    }
+    private async persistWorkingVersion(input: WorkingVersionInput) {
         const revision = await this.db.transaction(async tx => {
             const [current] = await tx.select().from(workDocuments).where(this.owned(input)).for('update');
             if (!current || current.archivedAt) throw new DatabaseError('Report unavailable.', 404);
@@ -504,6 +580,83 @@ export class PostgresWorkDocumentsRepository {
             .where(and(eq(workDocumentVersions.documentId, input.documentId), eq(workDocumentVersions.requestKey, input.requestKey)));
         return saved ? this.getVersion({ ...input, revision: saved.revision }) : null;
     }
+    /** Only approved layout overrides and visual titles cross this boundary. The owner's report content and scope are read under the same lock. */
+    async applySharedLayout(
+        input: Target & {
+            shareId: string;
+            grantRevision: number;
+            editorId: string;
+            expectedRevision: number;
+            placements: import('@dory/shared/types/work-document').ReportPlacement[];
+            titles: { visualId: string; title: string; precision?: number | null; chartType?: 'bar' | 'line' | 'area' }[];
+        },
+    ) {
+        return this.db.transaction(async tx => {
+            const [current] = await tx.select().from(workDocuments).where(this.owned(input)).for('update');
+            if (!current || current.archivedAt) throw new DatabaseError('Report unavailable.', 404);
+            const [grant] = await tx
+                .select()
+                .from(reportShares)
+                .where(
+                    and(
+                        eq(reportShares.id, input.shareId),
+                        eq(reportShares.grantRevision, input.grantRevision),
+                        eq(reportShares.organizationId, input.organizationId),
+                        eq(reportShares.userId, input.userId),
+                        eq(reportShares.documentId, current.id),
+                        isNull(reportShares.revokedAt),
+                        sql`${reportShares.expiresAt} > now()`,
+                    ),
+                )
+                .for('share');
+            if (!grant || !grant.grantConfig.actions?.includes('edit') || !['member', 'organization'].includes(grant.kind) || grant.grantConfig.parentId)
+                throw new DatabaseError('Edit unavailable.', 403);
+            const [member] = await tx
+                .select({ id: organizationMembers.id })
+                .from(organizationMembers)
+                .where(
+                    and(
+                        eq(organizationMembers.organizationId, input.organizationId),
+                        eq(organizationMembers.userId, input.editorId),
+                        or(isNull(organizationMembers.status), eq(organizationMembers.status, 'active')),
+                    ),
+                )
+                .for('share');
+            if (!member || (grant.kind === 'member' && grant.memberId !== member.id)) throw new DatabaseError('Edit unavailable.', 403);
+            if (current.revision !== input.expectedRevision) throw new DatabaseError('Report changed. Review the latest layout.', 409);
+            const layouts = { version: 1 as const, defaultLayout: 'document' as const, ...current.content.layouts, [grant.layout]: input.placements };
+            const content = structuredClone(current.content);
+            for (const { visualId, title, precision, chartType } of input.titles) {
+                const visual = content.visuals.find(item => item.id === visualId);
+                if (!visual || !title.trim() || title.length > 300) throw new DatabaseError('Edit unavailable.', 403);
+                visual.title = title;
+                const embed = content.embeds?.[visualId];
+                if (embed) embed.config.title = title;
+                if (precision !== undefined) {
+                    if (!visual.metric || (precision !== null && (!Number.isInteger(precision) || precision < 0 || precision > 12)))
+                        throw new DatabaseError('Edit unavailable.', 403);
+                    if (precision === null) delete visual.metric.precision;
+                    else visual.metric.precision = precision;
+                    if (embed?.type === 'metric') embed.config.metric = visual.metric;
+                }
+                if (chartType !== undefined) {
+                    if (!visual.chart || visual.chart.type === 'pie' || visual.chartSpec || visual.chartData || !['bar', 'line', 'area'].includes(chartType))
+                        throw new DatabaseError('Edit unavailable.', 403);
+                    visual.chart.type = chartType;
+                    if (embed?.type === 'chart') embed.config.chart = visual.chart;
+                }
+            }
+            const saved = await this.writeVersion(tx, current, { ...current, content: { ...content, layouts } }, 'user');
+            await tx
+                .insert(reportShareEvents)
+                .values({ shareId: grant.id, actorId: input.editorId, operation: 'edit', baseRevision: current.revision, savedRevision: saved.revision });
+            await tx
+                .update(shareReaderStates)
+                .set({ draft: null })
+                .where(and(eq(shareReaderStates.shareId, grant.id), eq(shareReaderStates.userId, input.editorId)));
+            return { revision: saved.revision, version: saved.version };
+        });
+    }
     async update(input: Target & Write & { expectedRevision: number; source: 'user' | 'agent' | 'restore'; requestKey?: string }) {
         return this.db.transaction(async tx => {
             const [current] = await tx.select().from(workDocuments).where(this.owned(input)).for('update');
@@ -536,7 +689,14 @@ export class PostgresWorkDocumentsRepository {
         await this.getRow(input);
         await this.db
             .delete(reportAgentDrafts)
-            .where(and(eq(reportAgentDrafts.documentId, input.documentId), eq(reportAgentDrafts.requestId, input.requestId), isNull(reportAgentDrafts.completedRevision)));
+            .where(
+                and(
+                    eq(reportAgentDrafts.documentId, input.documentId),
+                    eq(reportAgentDrafts.requestId, input.requestId),
+                    isNull(reportAgentDrafts.completedRevision),
+                    sql`${reportAgentDrafts.content} -> 'pendingEdit' is null`,
+                ),
+            );
     }
     async agentView(input: Target & { requestId: string }) {
         const row = await this.get(input);
@@ -544,7 +704,7 @@ export class PostgresWorkDocumentsRepository {
             .select()
             .from(reportAgentDrafts)
             .where(and(eq(reportAgentDrafts.documentId, row.id), eq(reportAgentDrafts.requestId, input.requestId)));
-        return draft ? { ...row, title: draft.title, scope: draft.scope, content: draft.content, revision: draft.revision, status: draft.status } : row;
+        return draft ? { ...row, title: draft.title, scope: draft.scope, content: agentContent(draft.content), revision: draft.revision, status: draft.status } : row;
     }
     async stageAgent(input: Target & Write & { requestId: string; expectedRevision: number; sourceChatId?: string }) {
         return this.db.transaction(async tx => {
@@ -558,6 +718,7 @@ export class PostgresWorkDocumentsRepository {
                 .select({ revision: workDocumentVersions.revision })
                 .from(workDocumentVersions)
                 .where(and(eq(workDocumentVersions.documentId, current.id), eq(workDocumentVersions.requestKey, 'agent:' + input.requestId)));
+            if (previous && reviewMarker(previous.content)) throw new DatabaseError('This edit is awaiting review.', 409);
             if (previous?.completedRevision || committed) throw new DatabaseError('This turn has already saved its report.', 409);
             if ((previous?.revision ?? current.revision) !== input.expectedRevision || (previous && previous.baseRevision !== current.revision))
                 throw new DatabaseError('Report changed. Read the latest report before editing.', 409);
@@ -571,7 +732,46 @@ export class PostgresWorkDocumentsRepository {
             return { ...(await this.withVersion(current, tx)), ...state, content: staged.content };
         });
     }
-    async finishAgent(input: Target & { requestId: string }) {
+    async pendingAgentEdits(input: Target & { requestId?: string }) {
+        const current = await this.get(input);
+        if (current.archivedAt) return [];
+        const drafts = await this.db
+            .select()
+            .from(reportAgentDrafts)
+            .where(
+                and(
+                    eq(reportAgentDrafts.documentId, input.documentId),
+                    input.requestId ? eq(reportAgentDrafts.requestId, input.requestId) : undefined,
+                    isNull(reportAgentDrafts.completedRevision),
+                    sql`${reportAgentDrafts.content} -> 'pendingEdit' is not null`,
+                ),
+            );
+        return drafts.flatMap(draft => {
+            const marker = reviewMarker(draft.content);
+            return marker ? [{ current, draft, ...marker, reasons: reportEditReasons(current, draft) }] : [];
+        });
+    }
+
+    async cancelAgentEdit(input: Target & { requestId: string; token: string }) {
+        return this.db.transaction(async tx => {
+            const [current] = await tx.select().from(workDocuments).where(this.owned(input)).for('update');
+            if (!current || current.archivedAt) throw new DatabaseError('Report unavailable.', 404);
+            const predicate = and(eq(reportAgentDrafts.documentId, current.id), eq(reportAgentDrafts.requestId, input.requestId));
+            const [draft] = await tx.select().from(reportAgentDrafts).where(predicate);
+            if (!draft) {
+                const [saved] = await tx
+                    .select({ id: workDocumentVersions.documentId })
+                    .from(workDocumentVersions)
+                    .where(and(eq(workDocumentVersions.documentId, current.id), eq(workDocumentVersions.requestKey, 'agent:' + input.requestId)));
+                if (saved) throw new DatabaseError('This edit was already saved.', 409);
+                return;
+            }
+            if (reviewMarker(draft.content)?.token !== input.token) throw new DatabaseError('This edit is no longer pending.', 409);
+            await tx.delete(reportAgentDrafts).where(predicate);
+        });
+    }
+
+    async finishAgent(input: Target & { requestId: string; approvalToken?: string; reviewedEvidenceGroupIds?: string[]; targetVisualId?: string }) {
         return this.db.transaction(async tx => {
             const [current] = await tx.select().from(workDocuments).where(this.owned(input)).for('update');
             if (!current || current.archivedAt) throw new DatabaseError('Report unavailable.', 404);
@@ -592,6 +792,18 @@ export class PostgresWorkDocumentsRepository {
                 throw new DatabaseError('No completed report update in this turn.', 409);
             }
             if (draft.status !== 'ready' || draft.baseRevision !== current.revision) throw new DatabaseError('Report changed or the update is incomplete.', 409);
+            const marker = reviewMarker(draft.content);
+            if (input.targetVisualId) assertTargetVisual(current, draft, input.targetVisualId);
+            if (input.approvalToken !== undefined) {
+                if (!marker || marker.token !== input.approvalToken) throw new DatabaseError('This edit is no longer pending.', 409);
+                draft.content = approvedContent(draft.content, input.reviewedEvidenceGroupIds);
+            } else if (marker || needsAgentReview(current, draft)) {
+                if (!marker) {
+                    const content = { ...draft.content, pendingEdit: { token: randomUUID(), submittedAt: new Date().toISOString() } };
+                    await tx.update(reportAgentDrafts).set({ content }).where(predicate);
+                }
+                return { ...(await this.withVersion(current, tx)), pendingReview: true };
+            }
             const row = await this.writeVersion(tx, current, draft, 'agent', 'agent:' + input.requestId, draft.sourceChatId);
             if (row.revision === current.revision) await tx.update(reportAgentDrafts).set({ completedRevision: row.revision, content: current.content }).where(predicate);
             else await tx.delete(reportAgentDrafts).where(predicate);

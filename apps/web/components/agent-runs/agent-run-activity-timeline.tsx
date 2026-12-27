@@ -1,3 +1,4 @@
+import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
 import { cn } from '@dory/web-utils';
 import { useTranslations } from 'next-intl';
@@ -89,16 +90,8 @@ export function AgentRunActivityTimeline({ items, compact = false }: { items: Ag
                                                     {item.sqlLength ? <div>{t('Timeline.SqlLength', { length: item.sqlLength })}</div> : null}
                                                 </div>
                                             ) : null}
-                                            {input ? (
-                                                <pre className="max-h-48 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-[11px] leading-relaxed text-muted-foreground">
-                                                    {input}
-                                                </pre>
-                                            ) : null}
-                                            {output ? (
-                                                <pre className="max-h-48 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-[11px] leading-relaxed text-muted-foreground">
-                                                    {output}
-                                                </pre>
-                                            ) : null}
+                                            {input ? <SmartCodeBlock value={input} type="json" variant="soft" maxHeightClassName="max-h-48" /> : null}
+                                            {output ? <SmartCodeBlock value={output} type="json" variant="soft" maxHeightClassName="max-h-48" /> : null}
                                             {item.error ? <div className="rounded-md border border-destructive/30 bg-destructive/5 p-2 text-destructive">{item.error}</div> : null}
                                         </div>
                                     </details>

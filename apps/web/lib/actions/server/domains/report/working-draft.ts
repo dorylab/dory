@@ -1,3 +1,4 @@
+import { requireWorkReportStage, requireReportContentWrite, workReportStageEnabled } from '@/lib/server/work-report-rollout';
 import { randomUUID } from 'node:crypto';
 import type { ActionContext } from '@dory/actions';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
@@ -75,6 +76,7 @@ const context = defineWebAction({
     scopes: ['query:read'],
     actors: ['user'],
     handler: async (ctx, reference) => {
+        requireWorkReportStage('P1');
         const target = { ...owner(ctx), documentId: reference.documentId };
         if (reference.publicationId) throw new DatabaseError('REPORT_VERSION_REMOVED', 410);
         const document = await ctx.services.db.workDocuments.getVersion({ ...target, revision: reference.revision });
@@ -140,6 +142,7 @@ const save = defineWebAction({
     outputSchema: z.custom<ReportWorkingDraft>(),
     handler: async (ctx, input) => {
         const draft = await readDraft(ctx, input);
+        requireWorkReportStage('P1');
         const base = await ctx.services.db.workDocuments.getVersion({ ...owner(ctx), documentId: input.documentId, revision: input.baseRevision });
         const ids = new Set<string>();
         const tabs = await Promise.all(
@@ -213,6 +216,7 @@ const save = defineWebAction({
             state.proseNeedsReview = true;
         if (draft.state.canvas?.undo && (canonicalValue(draft.state.content.visuals) !== canonicalValue(state.content.visuals) || draft.state.content.body !== state.content.body))
             state.canvas = { ...draft.state.canvas, undo: undefined };
+        requireReportContentWrite(draft.state.content, state.content);
         const prepared = withReportCanvas(state);
         if (Buffer.byteLength(JSON.stringify(prepared)) > 4 * 1024 * 1024) throw new DatabaseError('The working report exceeds 4 MiB. Reduce the result range.', 400);
         return ctx.services.db.workDocuments.saveWorkingDraft({ ...owner(ctx), ...input, state: prepared });
@@ -265,6 +269,7 @@ const apply = defineWebAction({
     }),
     outputSchema: z.custom<ReportWorkingDraft>(),
     handler: async (ctx, input) => {
+        requireWorkReportStage('P1');
         const draft = await readDraft(ctx, input);
         if (!input.operation && (!input.tabId || !input.resultId || !input.target)) throw new DatabaseError('Select a result and report target.', 400);
         const resultId = input.operation && 'resultId' in input.operation ? input.operation.resultId : input.resultId;
@@ -320,6 +325,7 @@ const apply = defineWebAction({
             });
         }
         state.content = materializeWorkingContent(state, draft.results, true);
+        requireReportContentWrite(draft.state.content, state.content);
         return ctx.services.db.workDocuments.saveWorkingDraft({ ...owner(ctx), ...input, state });
     },
 });
@@ -335,10 +341,16 @@ const saveVersion = defineWebAction({
     inputSchema: editSchema.extend({ requestId: z.string().uuid() }),
     outputSchema: z.unknown(),
     handler: async (ctx, input) => {
+        requireWorkReportStage('P1');
         const retry = await ctx.services.db.workDocuments.savedWorkingVersion({ ...owner(ctx), ...input });
         if (retry) return { ...retry, draft: await readDraft(ctx, input) };
         const draft = await readDraft(ctx, input);
-        const document = await ctx.services.db.workDocuments.saveWorkingVersion({ ...owner(ctx), ...input, content: versionContent(draft) });
+        const content = versionContent(draft);
+        if (!workReportStageEnabled('P3')) {
+            const current = await ctx.services.db.workDocuments.get({ ...owner(ctx), documentId: input.documentId });
+            requireReportContentWrite(current.content, content);
+        }
+        const document = await ctx.services.db.workDocuments.saveWorkingVersion({ ...owner(ctx), ...input, content });
         return { ...document, draft: await readDraft(ctx, input) };
     },
 });

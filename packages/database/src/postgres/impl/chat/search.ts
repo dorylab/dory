@@ -13,12 +13,21 @@ function snippet(value: string, term: string) {
 /** Search only public turn text and the saved query ledger. Never scan hidden tool arguments, reasoning or reference previews. */
 export async function searchWorkHistory(db: PostgresDBClient, input: Search): Promise<WorkHistoryMatch[]> {
     const { organizationId, userId, term, allowedSources, includeSql } = input;
+    // Global Work often has no connectionId. A snippet can still contain data from every source in its history.
+    const allowedHistory =
+        allowedSources === null
+            ? undefined
+            : sql`ARRAY[${sql.join(
+                  allowedSources.map(id => sql`${id}`),
+                  sql`,`,
+              )}]::text[]`;
     const owned = and(
         eq(sessions.organizationId, organizationId),
         historyOwner(sessions, userId),
         eq(sessions.type, 'global'),
         isNull(sessions.archivedAt),
         input.projectId === undefined ? undefined : eq(sessions.projectId, input.projectId),
+        allowedHistory && sql`${sessions.sourceHistory} <@ ${allowedHistory}`,
         allowedSources === null ? undefined : or(isNull(sessions.connectionId), inArray(sessions.connectionId, allowedSources)),
     );
     const body = sql<string>`(select string_agg(part->>'text', ' ' order by idx) from jsonb_array_elements(case when jsonb_typeof(${messages.parts})='array' then ${messages.parts} else '[]'::jsonb end) with ordinality as item(part,idx) where part->>'type'='text')`;
@@ -40,6 +49,7 @@ export async function searchWorkHistory(db: PostgresDBClient, input: Search): Pr
             and(
                 eq(works.organizationId, organizationId),
                 historyOwner(works, userId),
+                allowedHistory && sql`${works.sourceHistory} <@ ${allowedHistory}`,
                 isNull(works.archivedAt),
                 or(sql`${works.externalSessionId}=concat('chat:',${sessions.id})`, sql`${works.metadata}->>'chatId'=${sessions.id}`),
             ),

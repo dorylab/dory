@@ -1,3 +1,4 @@
+import { requireReportContentWrite, requireWorkReportStage } from '@/lib/server/work-report-rollout';
 import { createHash } from 'node:crypto';
 import { translate } from '@dory/i18n/translate';
 import { routing, type Locale } from '@dory/i18n/routing';
@@ -9,11 +10,14 @@ import { getAnalysisKnowledgeModelIds, isAnalysisDatabaseAllowed } from '@dory/s
 import { z } from 'zod';
 
 import { canWriteReport, resolveOrganizationAccess } from '@/lib/server/authz';
+import { checkReportClaims } from './report-claims';
 import { reconcileReportEvidenceGroups } from '@/lib/work-documents/evidence-groups';
+import { validateSimulationColumns } from '@/lib/work-documents/report-simulation';
 import { REPORT_SNAPSHOT_ROW_LIMIT } from '@/lib/work-documents/evidence-preview';
 import { reportNumber } from '@/lib/work-documents/format';
 import { referencedEvidence } from '@/lib/work-documents/markdown';
 import { legacyToMdx, parseReport, reportEmbeds, reportTagSource } from '@/lib/work-documents/report-core';
+import { reconcileLayouts } from '@/lib/work-documents/report-layout';
 import { applyReportTextPatch } from '@/lib/work-documents/report-patch';
 import { analysisScopeSchema, workDraftSchema, workPatchSchema } from '@/lib/work-documents/schema';
 import { canonicalValue } from '@/lib/work-documents/workspace-presentation';
@@ -24,7 +28,13 @@ import { reportChatChartAxes, resolveReportChatCharts } from './report-chat-char
 import { listWorkSources } from './work-sources';
 
 type Owner = { organizationId: string; userId: string };
-export const emptyWorkContent = (): WorkDocumentContent => ({ markdown: '', visuals: [], evidence: [], knowledge: [] });
+export const emptyWorkContent = (layout?: 'dashboard' | 'document'): WorkDocumentContent => ({
+    markdown: '',
+    visuals: [],
+    evidence: [],
+    knowledge: [],
+    ...(layout ? { layouts: { version: 1, defaultLayout: layout } } : {}),
+});
 
 export async function validateAnalysisScope(db: DBService, owner: Owner, raw: unknown, feature: 'report' | 'work' | 'project' = 'work'): Promise<AnalysisScope> {
     const scope = analysisScopeSchema.parse(raw);
@@ -52,7 +62,8 @@ export async function validateAnalysisScope(db: DBService, owner: Owner, raw: un
     return { ...base, knowledgeMode, knowledgeModelId: modelIds.length === 1 ? modelIds[0] : null, knowledgeModelIds: modelIds, knowledgeSourceIds };
 }
 
-export async function assertDocumentWrite(owner: Owner) {
+export async function assertDocumentWrite(owner: Owner, operation: 'write' | 'archive' = 'write') {
+    if (operation !== 'archive') requireWorkReportStage('P1');
     if (!canWriteReport(await resolveOrganizationAccess(owner.organizationId, owner.userId))) throw new DatabaseError('Report edit access required.', 403);
 }
 
@@ -125,6 +136,7 @@ export async function saveWorkDraft(
     if (input.source === 'agent' && input.scope?.projectId) await assertProjectReport(db, input, input.scope, existing, existing.chatId);
     if (existing.revision !== input.expectedRevision) throw new DatabaseError('Report changed. Read the latest version before editing.', 409);
     const draft = workDraftSchema.parse(input.draft);
+    const layouts = draft.layouts ?? existing.content.layouts;
     // Workspace chart projections are computed from trusted immutable results, never accepted as client data.
     for (const visual of draft.visuals) {
         const previous = existing.content.visuals.find(item => item.id === visual.id);
@@ -247,7 +259,7 @@ export async function saveWorkDraft(
     try {
         references = parsed.diagnostics.length
             ? { ids: existing.content.evidence.map(item => item.artifactId), visuals: draft.visuals }
-            : referencedEvidence(draft.markdown, draft.visuals, evidenceGroups);
+            : referencedEvidence(draft.markdown, draft.visuals, evidenceGroups, layouts);
     } catch (error) {
         throw new DatabaseError(error instanceof Error ? error.message : 'Invalid references.', 400);
     }
@@ -342,6 +354,13 @@ export async function saveWorkDraft(
     );
     for (const visual of parsed.diagnostics.length ? [] : visuals) {
         const snapshot = evidence.find(item => item.artifactId === visual.evidenceId);
+        if (visual.simulation && snapshot) {
+            try {
+                validateSimulationColumns(visual.simulation, snapshot.columns);
+            } catch {
+                throw new DatabaseError('Check the scenario formula and referenced data fields.', 400);
+            }
+        }
         const retainedSnapshot = existing.content.visuals.some(
             prior =>
                 prior.id === visual.id &&
@@ -436,6 +455,9 @@ export async function saveWorkDraft(
               }
             : {}),
     };
+    if (input.source === 'agent' && draft.status === 'ready') await checkReportClaims(content, existing.status === 'ready' ? existing.content : emptyWorkContent());
+    if (layouts) content.layouts = reconcileLayouts(existing.content, content, layouts);
+    requireReportContentWrite(existing.content, content);
     if (Buffer.byteLength(JSON.stringify(content), 'utf8') > 4_000_000) throw new DatabaseError('Report snapshot is too large. Use smaller aggregated results.', 400);
     const update = {
         ...input,
@@ -488,8 +510,11 @@ export async function patchWorkDocument(
     if (patch.visuals && new Set(patch.visuals.map(visual => visual.id)).size !== patch.visuals.length) throw new DatabaseError('Visual IDs must be unique.', 400);
     for (const visual of patch.visuals ?? []) visuals.set(visual.id, visual);
     const newVisualIds = (patch.visuals ?? []).filter(visual => !existing.content.visuals.some(prior => prior.id === visual.id)).map(visual => visual.id);
+    // Ready reports append missing new visuals in saveWorkDraft after resolving any chat aliases.
+    const deferNew = patch.status === 'ready' && markdown.includes('dory://chart/');
     for (const id of new Set([...(patch.embedVisualIds ?? []), ...newVisualIds])) {
         if (!visuals.has(id)) throw new DatabaseError('The visual to embed does not exist in this report. Supply its visual configuration.', 400);
+        if (deferNew && newVisualIds.includes(id)) continue;
         if (patch.format) {
             if (!parseReport(markdown, [...visuals.values()]).components.some(item => item.visualId === id)) markdown += `\n\n${reportTagSource(visuals.get(id)!)}`;
         } else if (!markdown.includes(`dory://visual/${id}`))

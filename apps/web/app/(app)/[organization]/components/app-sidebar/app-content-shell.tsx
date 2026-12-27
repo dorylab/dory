@@ -1,5 +1,6 @@
 'use client';
 
+import { WorkReportNotice } from '@/components/work-documents/work-report-rollout';
 import { isPluginConnection } from '@getdory/app-protocol';
 import { useAppsEnabled, useServerApps } from '@/lib/apps/transport';
 import { allowsConnectionPath } from '@/lib/apps/navigation';
@@ -62,6 +63,7 @@ export function AppContentShell({ children, settingsModal }: { children: ReactNo
 
     return (
         <div className={cn('relative flex min-h-0 min-w-0 flex-1 flex-col overflow-auto', routeConnectionId && 'md:border-l')}>
+            {allowed && <WorkReportNotice path={path} />}
             <SettingsViewport modal={settingsModal}>
                 {allowed ? (
                     children

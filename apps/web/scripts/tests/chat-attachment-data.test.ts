@@ -63,6 +63,9 @@ test('private attachments produce reusable full-data evidence, charts and report
         const owner = { organizationId: 'attachment-org', userId: 'attachment-owner' };
         await database.insert(schema.user).values({ id: owner.userId, name: 'Owner', email: 'attachment@example.test' });
         await database.insert(schema.organizations).values({ id: owner.organizationId, name: 'Attachments', ownerUserId: owner.userId });
+        await database.insert(schema.organizationMembers).values({ ...owner, role: 'owner', status: 'active' });
+        await database.insert(schema.user).values({ id: 'other-user', name: 'Peer', email: 'peer@example.test' });
+        await database.insert(schema.organizationMembers).values({ organizationId: owner.organizationId, userId: 'other-user', role: 'admin', status: 'active' });
         const chat = await db.chat.createGlobalSession({ ...owner, id: 'attachment-chat', connectionId: null });
         const scope = { connectionIds: [], connectionMode: 'auto' as const };
         const file = await getDoryArtifactStore().chatAttachments.put(owner, {
@@ -134,6 +137,23 @@ test('private attachments produce reusable full-data evidence, charts and report
             metadata: { source: 'internal_chat', chatId: 'other-chat', analysisScope: scope },
         });
         await assert.rejects(db.works.inspectChatEvidence({ ...owner, workId: other.workId, requestId: 'other-turn', artifactId: result.artifactId }), /another conversation/);
+        // A second conversation with the same owner and empty source scope must still be denied.
+        const unbound = createChatAnalysis({
+            db,
+            ...owner,
+            chatId: 'other-chat',
+            requestId: 'other-turn',
+            connectionId: null,
+            analysisScope: scope,
+            locale: 'en',
+            requestOrigin: 'http://localhost',
+            signal: new AbortController().signal,
+            resolveWork: async () => other,
+        });
+        await assert.rejects(
+            unbound.tools.readArtifact.execute!({ artifactId: result.artifactId, previewRows: 10 }, { ...call, toolCallId: 'private-artifact' }) as Promise<unknown>,
+            /another conversation|not found|unavailable/,
+        );
         const analysis = createChatAnalysis({
             db,
             ...owner,
@@ -174,6 +194,7 @@ test('private attachments produce reusable full-data evidence, charts and report
             { ...call, toolCallId: 'report' },
         );
         assert.ok('id' in report);
+        await reports.assertReady();
         const saved = await db.workDocuments.get({ ...owner, documentId: report.id });
         assert.equal(saved.status, 'ready');
         assert.equal(saved.content.evidence[0].rows[0].ratio, 0.256);
@@ -262,6 +283,12 @@ test('private attachments produce reusable full-data evidence, charts and report
         await edits.tools.updateWorkReport.execute!(input, { ...call, toolCallId: 'update-report' });
         await edits.assertReady();
         assert.equal(await edits.completionStatus(), 'ready');
+        assert.equal(edits.pendingReview(), true);
+        assert.equal(edits.currentRevision(), undefined);
+        const turn = { ...owner, documentId: saved.id, requestId: 'followup' };
+        assert.equal((await db.workDocuments.get(turn)).revision, saved.revision);
+        const [edit] = await db.workDocuments.pendingAgentEdits(turn);
+        await db.workDocuments.finishAgent({ ...turn, approvalToken: edit.token });
         const updated = await db.workDocuments.get({ ...owner, documentId: saved.id });
         assert.equal(updated.revision, saved.revision + 1);
         assert.equal(updated.content.agentWrite?.requestId, 'followup');
@@ -295,9 +322,10 @@ test('private attachments produce reusable full-data evidence, charts and report
             actor: { type: 'agent' as const, id: owner.userId, scopes: ['assets:read'] },
             services: { db, agentTurn: { workId: followup.workId, requestId: 'followup', responseMessageId: 'followup-message' } },
         };
-        const mcp = await getAgentExecutionTools()
-            .find(tool => tool.name === 'dory_query_attachment')!
-            .execute(ctx, { workId: followup.workId, requestId: 'followup', attachmentIds: [file.id], sql });
+        const queryAttachment = getAgentExecutionTools().find(tool => tool.name === 'dory_query_attachment')!;
+        const params = { workId: followup.workId, requestId: 'followup', attachmentIds: [file.id], sql };
+        await assert.rejects(queryAttachment.execute(ctx, params), /operation denied/);
+        const mcp = await queryAttachment.execute({ ...ctx, actor: { ...ctx.actor, scopes: ['assets:read', 'query:read'] } }, params);
         assert.match(JSON.stringify(mcp), /6400/);
         const inspectedAgain = await readChatAttachment(db, owner, chat.id, { attachmentId: file.id });
         assert.deepEqual(inspectedAgain, inspected);

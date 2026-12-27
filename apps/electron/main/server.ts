@@ -7,11 +7,13 @@ import { fork, type ChildProcess } from 'node:child_process';
 import { parse as parseDotEnv } from 'dotenv';
 import { APP_BASE_URL, DISTRIBUTION, PROTOCOL, isBetaDistribution } from './constants.js';
 import type { LogFn } from './logger.js';
+import { matchesDesktopRuntime, runtimeOwnerAlive } from './runtime-ownership.js';
 import { resolveDesktopDataPaths } from './storage-paths.js';
 import { ensureDesktopSecrets } from './desktop-secrets.js';
 import { bindAppAgents, type AppAgents } from './app-agent-ipc.js';
 
 interface CreateStandaloneServerManagerOptions {
+    onUnexpectedExit?: () => void;
     isDev: boolean;
     userDataPath: string;
     databasePath: string;
@@ -54,7 +56,7 @@ type LocalRuntimeState = {
     startedAt: string;
 };
 
-export function createStandaloneServerManager({ isDev, userDataPath, databasePath, log, logWarn, logError }: CreateStandaloneServerManagerOptions) {
+export function createStandaloneServerManager({ isDev, userDataPath, databasePath, log, logWarn, logError, onUnexpectedExit }: CreateStandaloneServerManagerOptions) {
     let cachedServerUrl: string | null = null;
     let pendingServerUrlPromise: Promise<string> | null = null;
     let nextProc: ChildProcess | null = null;
@@ -67,11 +69,13 @@ export function createStandaloneServerManager({ isDev, userDataPath, databasePat
     }
 
     function stopStandaloneServer() {
-        pendingServerUrlPromise = null;
-        if (!nextProc) return;
+        // Keep a pending startup shared while it acquires the workspace lock, even if a second launch arrives.
+        cachedServerUrl = null;
         try {
-            log('[electron] stopping Next server...');
-            nextProc.kill();
+            if (nextProc) {
+                log('[electron] stopping Next server...');
+                nextProc.kill();
+            }
         } catch (error) {
             logError('[electron] stop Next error:', error);
         } finally {
@@ -105,7 +109,7 @@ export function createStandaloneServerManager({ isDev, userDataPath, databasePat
             );
         }
 
-        const existingRuntimeUrl = await findExistingLocalRuntime(userDataPath, logWarn);
+        const existingRuntimeUrl = await findExistingLocalRuntime(userDataPath, databasePath, logWarn);
         if (existingRuntimeUrl) {
             log('[electron] connected to existing Dory Local Runtime:', existingRuntimeUrl);
             return existingRuntimeUrl;
@@ -209,14 +213,22 @@ export function createStandaloneServerManager({ isDev, userDataPath, databasePat
         nextProc.stdout?.on('data', buf => log('[next stdout]', String(buf).trimEnd()));
         nextProc.stderr?.on('data', buf => logWarn('[next stderr]', String(buf).trimEnd()));
 
+        const started = nextProc;
         nextProc.on('exit', (code, signal) => {
             logWarn('[electron] Next exited:', code, signal);
+            if (nextProc !== started) return;
+            const wasReady = Boolean(cachedServerUrl);
             nextProc = null;
+            cachedServerUrl = null;
+            localRuntimeCleanup?.();
+            localRuntimeCleanup = null;
+            if (wasReady) onUnexpectedExit?.();
         });
 
         log('[electron] Next running port:', port);
 
         await waitUntilReady(hostname, port);
+        if (nextProc !== started) throw Error('Desktop server exited during startup.');
         if (portSelection.shouldPersist) {
             persistDesktopServerPort(userDataPath, port, logWarn);
         }
@@ -247,6 +259,9 @@ export function createStandaloneServerManager({ isDev, userDataPath, databasePat
                 const url = await startStandaloneServer();
                 cachedServerUrl = url;
                 return url;
+            } catch (error) {
+                stopStandaloneServer();
+                throw error;
             } finally {
                 pendingServerUrlPromise = null;
             }
@@ -357,6 +372,8 @@ function readLocalRuntimeState(userDataPath: string, logWarn: LogFn): LocalRunti
 async function isLocalRuntimeHealthy(state: LocalRuntimeState): Promise<boolean> {
     try {
         const response = await fetch(`${state.baseUrl}/api/health`, {
+            signal: AbortSignal.timeout(5000),
+            redirect: 'error',
             headers: {
                 [LOCAL_RUNTIME_SECRET_HEADER]: state.secret,
             },
@@ -369,12 +386,14 @@ async function isLocalRuntimeHealthy(state: LocalRuntimeState): Promise<boolean>
     }
 }
 
-async function findExistingLocalRuntime(userDataPath: string, logWarn: LogFn): Promise<string | null> {
+async function findExistingLocalRuntime(userDataPath: string, databasePath: string, logWarn: LogFn): Promise<string | null> {
     const state = readLocalRuntimeState(userDataPath, logWarn);
     if (!state) return null;
-    if (await isLocalRuntimeHealthy(state)) {
+    if (matchesDesktopRuntime(state, userDataPath, databasePath) && (await isLocalRuntimeHealthy(state))) {
         return state.baseUrl;
     }
+    // A timeout during resume, or an unrelated CLI service, must never authorize stealing a live PGlite lock.
+    if (runtimeOwnerAlive(state.pid)) throw Error('Another local runtime is using this workspace. Check its status before starting Dory.');
 
     try {
         fs.rmSync(getLocalRuntimeStatePath(userDataPath), { force: true });

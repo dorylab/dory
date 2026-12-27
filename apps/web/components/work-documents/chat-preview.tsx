@@ -1,5 +1,6 @@
 'use client';
 
+import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { useQuery } from '@tanstack/react-query';
 import type { WorkDocumentView } from '@dory/shared/types/work-document';
 import { ArrowUpRight, ExternalLink, Globe } from 'lucide-react';
@@ -84,7 +85,7 @@ function ReportPreview({ report, onOpenReport, onClose }: { report: ReportRefere
                     <section key={item.artifactId} className="space-y-1 rounded-md border p-3">
                         <h4 className="font-medium">{item.title}</h4>
                         {refs?.find(ref => ref.artifactId === item.artifactId)?.explanation}
-                        {item.sql && <pre className="overflow-x-auto rounded bg-muted p-2 text-xs">{item.sql}</pre>}
+                        {item.sql && <SmartCodeBlock value={item.sql} type="sql" maxHeightClassName="max-h-56" />}
                     </section>
                 ))}
             </div>

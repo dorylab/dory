@@ -69,6 +69,11 @@ test('finding review resolves the reviewer through the database layer and retain
         const repo = new PostgresWorksRepository();
         Object.defineProperty(repo, 'db', { value: db });
         await db.insert(schema.user).values({ id: 'reviewer', name: 'Report Reviewer', email: 'report-review@example.test', emailVerified: true });
+        await client.exec(`
+            INSERT INTO "user" (id,name,email,email_verified) VALUES ('owner','Owner','owner@example.test',true);
+            INSERT INTO organizations (id,name,owner_user_id) VALUES ('report-org','Reports','owner');
+            INSERT INTO members (id,organization_id,user_id,role) VALUES ('a','report-org','owner','owner'),('b','report-org','reviewer','admin');
+        `);
         await db.insert(schema.works).values({ workId: 'report-work', organizationId: 'report-org', userId: 'reviewer' });
         await db
             .insert(schema.findings)
@@ -82,13 +87,16 @@ test('finding review resolves the reviewer through the database layer and retain
         assert.deepEqual(reviewed.evidence, []);
         await assert.rejects(repo.listFindings({ ...input, organizationId: 'other-org' }), /Work not found/);
         await assert.rejects(repo.listFindings({ ...input, userId: 'other-user' }), /Work not found/);
-        await client.exec(`DELETE FROM "user" WHERE id = 'reviewer'`);
-        const missingReviewer = (await repo.listFindings(input))[0]!;
+        // Transfer the work first. A removed reviewer must not retain access.
+        await client.exec(`UPDATE works SET user_id='owner' WHERE work_id='report-work'; DELETE FROM "user" WHERE id = 'reviewer'`);
+        await assert.rejects(repo.listFindings(input), /Work not found/);
+        const owner = { ...input, userId: 'owner' };
+        const missingReviewer = (await repo.listFindings(owner))[0]!;
         assert.equal(missingReviewer.verifiedByName, null);
         assert.equal(missingReviewer.verifiedByUserId, 'reviewer');
         assert.ok(missingReviewer.verifiedAt);
-        await repo.setFindingVerification({ ...input, findingId: 'report-finding', verified: false });
-        const undone = (await repo.listFindings(input))[0]!;
+        await repo.setFindingVerification({ ...owner, findingId: 'report-finding', verified: false });
+        const undone = (await repo.listFindings(owner))[0]!;
         assert.equal(undone.verifiedAt, null);
         assert.equal(undone.verifiedByUserId, null);
     } finally {

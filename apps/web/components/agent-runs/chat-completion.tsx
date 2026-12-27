@@ -7,16 +7,19 @@ import type { WorkDocumentView } from '@dory/shared/types/work-document';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 
+import type { ReportReference } from '@/lib/chat-context/link-target';
 import { workRequest } from '@/lib/work-documents/client';
 import { Button } from '@/registry/new-york-v4/ui/button';
 
 export function ChatCompletionCard({
     completion,
+    reportReference,
     onContinue,
     onOpenReport,
     disabled,
 }: {
     completion: ChatCompletion;
+    reportReference?: ReportReference;
     onContinue?: () => void;
     onOpenReport?: (id: string, revision?: number) => void;
     disabled?: boolean;
@@ -27,7 +30,7 @@ export function ChatCompletionCard({
     const report = completion.report;
     const snapshot = useQuery({
         queryKey: ['work-document', organization, report?.documentId, report?.revision],
-        enabled: Boolean(report?.documentId && report.revision && report.version === undefined),
+        enabled: Boolean(reportReference && report?.saved && report.documentId && report.revision && report.version === undefined),
         queryFn: () => workRequest<{ document: WorkDocumentView }>(`/api/work-documents/${encodeURIComponent(report!.documentId)}?revision=${report!.revision}`),
         staleTime: Infinity,
         retry: false,
@@ -46,7 +49,7 @@ export function ChatCompletionCard({
                         ? history('Removed')
                         : completion.report.saved && !version
                           ? t('reportSavedWithoutVersion')
-                          : t(completion.report.saved ? 'reportSaved' : completion.report.documentId ? 'reportPreserved' : 'reasons.REPORT_NOT_SAVED', {
+                          : t(completion.report.saved ? 'reportSaved' : reportReference ? 'reportPreserved' : 'reasons.REPORT_NOT_SAVED', {
                                 revision: version ?? '',
                             })}
                 </p>
@@ -62,12 +65,9 @@ export function ChatCompletionCard({
                 </details>
             )}
             <div className="flex flex-wrap gap-2">
-                {completion.report?.documentId && onOpenReport && (
+                {completion.report && reportReference && !snapshot.isError && onOpenReport && (
                     <Button asChild size="sm" variant="outline">
-                        <ChatReportButton
-                            onOpen={onOpenReport}
-                            report={{ id: completion.report.documentId, revision: completion.report.saved ? completion.report.revision : undefined }}
-                        >
+                        <ChatReportButton onOpen={onOpenReport} report={reportReference}>
                             {t('viewReport')}
                         </ChatReportButton>
                     </Button>

@@ -495,6 +495,7 @@ const ChatBotComp = ({
                                     }
                                     message={message}
                                     messageIndex={messageIndex}
+                                    reports={reports.data?.documents}
                                     messages={thread}
                                     status={status}
                                     mode={mode}
@@ -546,16 +547,7 @@ const ChatBotComp = ({
                 <SheetContent className="w-full p-0 sm:max-w-3xl">
                     <SheetTitle className="sr-only">{reportT('Reports')}</SheetTitle>
                     {reportId && needsSetup && <AiSetupNotice canManage={canManage} consentRequired={consentRequired} />}
-                    {reportId && (
-                        <WorkReport
-                            ref={reportRef}
-                            key={reportId}
-                            documentId={reportId}
-                            busy={busy}
-                            onEditingChange={setEditingReport}
-                            onContinue={text => void continueChat(text, { documentId: reportId })}
-                        />
-                    )}
+                    {reportId && <WorkReport ref={reportRef} key={reportId} documentId={reportId} busy={busy} onEditingChange={setEditingReport} />}
                 </SheetContent>
             </Sheet>
             <div className="mt-4">

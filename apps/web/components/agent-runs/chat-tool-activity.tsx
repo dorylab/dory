@@ -1,4 +1,6 @@
 'use client';
+import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
+import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
 
 import { ChatLink } from '@/components/work-documents/chat-link';
 import { useState, type ReactNode } from 'react';
@@ -34,6 +36,7 @@ type SqlActions = {
 };
 
 export function SavedSqlDetail({ workId, sessionId, open, onCopySql, onManualExecute }: SqlActions & { workId: string; sessionId: string; open: boolean }) {
+    const viewer = useCurrentOrganizationAccess();
     const t = useTranslations('AgentRuns');
     const { organization } = useParams<{ organization: string }>();
     const {
@@ -68,6 +71,15 @@ export function SavedSqlDetail({ workId, sessionId, open, onCopySql, onManualExe
             />
             <EditWorkQuery workId={workId} sessionId={sessionId} open={open} />
             <SqlResultBody
+                workResult={
+                    viewer.data && !viewer.isError
+                        ? {
+                              key: JSON.stringify([viewer.data.organizationId, viewer.data.userId, workId, sessionId, set?.resultSetId ?? 0]),
+                              canExport: !!viewer.data.permissions.exports?.run,
+                              paginate: true,
+                          }
+                        : undefined
+                }
                 embedded
                 onManualExecute={onManualExecute ?? (() => undefined)}
                 manualPrimaryAction={onManualExecute ? undefined : <></>}
@@ -264,9 +276,17 @@ function ChatToolActivityRow({ activity, workId, ended, ...actions }: SqlActions
                     )}
                     <details className="text-xs text-muted-foreground">
                         <summary className="cursor-pointer">{t('Timeline.ShowRawDetails')}</summary>
-                        <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-md bg-muted/50 p-2">
-                            {JSON.stringify(activity.events.length ? activity.events : { input: message?.input, output: message?.output, error: message?.errorText }, null, 2)}
-                        </pre>
+                        <SmartCodeBlock
+                            value={JSON.stringify(
+                                activity.events.length ? activity.events : { input: message?.input, output: message?.output, error: message?.errorText },
+                                null,
+                                2,
+                            )}
+                            type="json"
+                            variant="soft"
+                            className="mt-2"
+                            maxHeightClassName="max-h-56"
+                        />
                     </details>
                 </div>
             </ToolContent>

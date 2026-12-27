@@ -25,7 +25,17 @@ for (const engine of ['pglite', 'postgres'] as const) {
         };
         try {
             await exec(`create schema ${schema}; set search_path to ${schema}`);
-            for (const name of ['0038_work_documents', '0041_report_publications', '0042_report_working_drafts']) await exec(await migration(name));
+            const journal: { entries: { tag: string }[] } = JSON.parse(await readFile(new URL(`../../src/${engine}/migrations/meta/_journal.json`, import.meta.url), 'utf8'));
+            const migrateRange = async (from: number, to: number) => {
+                for (const { tag } of journal.entries) {
+                    const id = Number.parseInt(tag, 10);
+                    if (id >= from && id <= to) await exec((await migration(tag)).replaceAll('"public".', `"${schema}".`));
+                }
+            };
+            await migrateRange(0, 42);
+            await exec(`INSERT INTO "user" (id,name,email,email_verified) VALUES ('user','User','user@example.test',true);
+                INSERT INTO organizations (id,name,owner_user_id) VALUES ('org','Reports','user');
+                INSERT INTO members (id,organization_id,user_id,role) VALUES ('owner','org','user','owner');`);
             await exec(`insert into work_documents(id, organization_id, user_id, creation_key, title, scope, content, revision)
                 values ('report','org','user','key','Current','{"connectionIds":[]}','${JSON.stringify(current)}',23);
                 insert into work_document_versions(document_id,revision,title,scope,content,status,source)
@@ -44,13 +54,13 @@ for (const engine of ['pglite', 'postgres'] as const) {
             await exec(`update work_documents set content = '${JSON.stringify(archivedContent)}' where id = 'archived';
                 insert into report_working_drafts(document_id,organization_id,user_id,base_revision,expected_report_revision,state)
                 values ('report','org','user',23,23,'{"baseline":{"revision":23},"canvas":{"baselineRevision":23},"title":"Personal analysis"}')`);
-            await exec('create table artifacts (id text primary key)');
-            await exec(await migration('0043_report_connected_workspace'));
+            await migrateRange(43, 47);
             const reset = await migration('0048_report_version_history');
             await assert.rejects(exec(reset), /invalid current content or evidence/);
             await exec(`insert into report_snapshots(id,document_id,evidence) values ('snapshot','archived','${JSON.stringify(evidence)}')`);
             await exec(reset);
             await exec(reset);
+            await migrateRange(49, Number.MAX_SAFE_INTEGER);
             const repo = new PostgresWorkDocumentsRepository();
             await repo.init(db);
             const base = await repo.get(owner);
@@ -73,7 +83,12 @@ for (const engine of ['pglite', 'postgres'] as const) {
             await assert.rejects(repo.finishAgent(turn), /incomplete/);
             assert.equal((await repo.get(owner)).title, 'Current');
             await repo.stageAgent({ ...turn, expectedRevision: partial.revision, title: 'Updated', scope: base.scope, content: current, status: 'ready' });
-            const saved = await repo.finishAgent(turn);
+            const pending = await repo.finishAgent(turn);
+            assert.ok('pendingReview' in pending);
+            assert.equal((await repo.get(owner)).version, 1);
+            const [review] = await repo.pendingAgentEdits(turn);
+            assert.deepEqual(review.reasons, ['text']);
+            const saved = await repo.finishAgent({ ...turn, approvalToken: review.token });
             assert.equal(saved.version, 2);
             assert.equal((await repo.finishAgent(turn)).revision, saved.revision);
             const noOp = { ...turn, requestId: 'unchanged' };

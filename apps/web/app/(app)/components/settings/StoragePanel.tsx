@@ -1,5 +1,7 @@
 'use client';
 
+import { isDesktopRuntime } from '@dory/shared/runtime';
+import { ReportBackground } from '@/components/work-documents/report-background';
 import { useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -133,6 +135,7 @@ export function StoragePanel() {
                     </Button>
                 </div>
             </section>
+            {isDesktopRuntime() && <ReportBackground />}
         </div>
     );
 }

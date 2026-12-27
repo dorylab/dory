@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain, protocol, shell, Menu, type MenuItemConstructorOptions } from 'electron';
+import { app, dialog, ipcMain, powerMonitor, protocol, shell, Menu, type MenuItemConstructorOptions } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_ID, DISTRIBUTION, PROTOCOL, isDev } from './main/constants.js';
@@ -9,6 +9,8 @@ import { createMainI18n } from './main/i18n.js';
 import { getStoredLocale, registerLocaleIpc } from './main/locale.js';
 import { getMainLogFilePath, setupMainLogger } from './main/logger.js';
 import { createMcpProxyManager } from './main/mcp-proxy.js';
+import { registerReportBackground } from './main/report-background.js';
+import { backgroundFlag, shouldStayResident } from './main/report-background-settings.js';
 import { registerProtocolClient } from './main/protocol.js';
 import { createStandaloneServerManager } from './main/server.js';
 import { resolveDesktopDataPaths } from './main/storage-paths.js';
@@ -20,6 +22,7 @@ import {
   focusMainWindow,
   hasMainWindow,
   getMainWindow,
+  isMainWindowQuitting,
   loadMainWindowUrl,
   sendAuthCallback,
   setPendingAuthCallback,
@@ -52,6 +55,7 @@ const { log, logWarn, logError } = setupMainLogger({
 });
 
 const serverManager = createStandaloneServerManager({
+  onUnexpectedExit: recoverBackgroundRuntime,
   isDev,
   userDataPath: getUserDataPath(),
   databasePath,
@@ -64,6 +68,52 @@ const mcpProxyManager = createMcpProxyManager({
   logWarn,
   logError,
 });
+let reportBackground: ReturnType<typeof registerReportBackground> | undefined;
+let shuttingDown = false;
+let backgroundRecovery: NodeJS.Timeout | undefined;
+let nextRecovery = 0;
+let startDeferredUpdates: (() => void) | undefined;
+
+function recoverBackgroundRuntime() {
+  if (!reportResident() || backgroundRecovery) return;
+  backgroundRecovery = setTimeout(() => {
+    backgroundRecovery = undefined;
+    if (!reportResident()) return;
+    nextRecovery = Date.now() + 60_000;
+    void serverManager.getAppUrl().catch(error => {
+      logWarn('[reports] background runtime recovery failed', error);
+      recoverBackgroundRuntime();
+    });
+  }, Math.max(1000, nextRecovery - Date.now()));
+  backgroundRecovery.unref();
+}
+
+
+function quitCompletely() {
+  setMainWindowQuitting(true);
+  app.quit();
+}
+
+function beginShutdown() {
+  shuttingDown = true;
+  setMainWindowQuitting(true);
+}
+
+function openDesktop() {
+  if (!app.isReady()) return;
+  void app.dock?.show();
+  if (!hasMainWindow()) void launch();
+  else focusMainWindow();
+}
+
+function reportResident() {
+  return shouldStayResident({
+    ready: reportBackground?.ready() ?? false,
+    quitting: isMainWindowQuitting(),
+    systemShutdown: shuttingDown,
+  });
+}
+
 let resetApps: (() => void) | undefined;
 let attachProject: ((session: string) => void) | undefined;
 const pendingProjects = new Set<string>();
@@ -269,6 +319,9 @@ async function launch(workspacePath?: string | null) {
 
   launchPromise = (async () => {
     try {
+      void app.dock?.show();
+      startDeferredUpdates?.();
+      startDeferredUpdates = undefined;
       startLaunchDockBounce();
       const baseUrl = await serverManager.getAppUrl();
       const targetPath = pendingWorkspacePath;
@@ -278,6 +331,8 @@ async function launch(workspacePath?: string | null) {
       if (!hasMainWindow()) {
         createMainWindow({
           preloadPath: path.join(__dirname, 'preload.cjs'),
+          resident: reportResident,
+          onShutdown: beginShutdown,
           log,
         });
         const contents = getMainWindow()?.webContents;
@@ -303,7 +358,7 @@ async function launch(workspacePath?: string | null) {
       stopLaunchDockBounce();
       logError('[electron] launch error:', error);
       dialog.showErrorBox('Launch Failed', message);
-      app.quit();
+      quitCompletely();
     } finally {
       launchPromise = null;
       if (pendingWorkspacePath) {
@@ -325,8 +380,7 @@ function handleDoryDeepLink(url: string) {
   if (parsed.type === 'app-dev') {
     if (attachProject) {
       attachProject(parsed.session);
-      if (!hasMainWindow()) void launch();
-      else focusMainWindow();
+      openDesktop();
     } else if (pendingProjects.size < 8) pendingProjects.add(parsed.session);
     return;
   }
@@ -341,7 +395,7 @@ function handleDoryDeepLink(url: string) {
   }
 
   sendAuthCallback(parsed.url, logWarn);
-  focusMainWindow();
+  openDesktop();
 }
 
 const gotLock = app.requestSingleInstanceLock();
@@ -356,8 +410,8 @@ if (!gotLock) {
     const deepLinkArg = argv.find(arg => arg.startsWith(`${PROTOCOL}://`));
     if (deepLinkArg) {
       handleDoryDeepLink(deepLinkArg);
-    } else {
-      focusMainWindow();
+    } else if (!argv.includes(backgroundFlag)) {
+      openDesktop();
     }
   });
 
@@ -376,6 +430,14 @@ if (!gotLock) {
     log('[electron] appPath:', app.getAppPath());
     const { locale, t } = createMainI18n();
     log('[electron] locale:', locale);
+    powerMonitor.on('shutdown', beginShutdown);
+    reportBackground = registerReportBackground({
+      window: getMainWindow,
+      url: serverManager.getAppUrl,
+      open: openDesktop,
+      quit: quitCompletely,
+      logWarn,
+    });
     registerChatLinks({ window: getMainWindow, url: serverManager.getAppUrl });
     registerConnectionImport({ window: getMainWindow, url: serverManager.getAppUrl, runtimeSecret: serverManager.getRuntimeSecret });
     const apps = registerApps({
@@ -413,6 +475,7 @@ if (!gotLock) {
     registerLocaleIpc(nextLocale => {
       log('[electron] locale changed:', nextLocale);
       setUpdaterLocale(nextLocale);
+      reportBackground?.refresh();
       applyAppMenu();
     });
 
@@ -432,23 +495,48 @@ if (!gotLock) {
       }
     }
 
-    launch(startupWorkspacePath);
+    if (!deepLinkArg && !pendingWorkspacePath && !hasMainWindow() && !launchPromise) {
+      if (reportBackground.mode === 'exit') {
+        quitCompletely();
+        return;
+      }
+      if (reportBackground.mode === 'background') {
+        startDeferredUpdates = updater.startAutoUpdateChecks;
+        app.dock?.hide();
+        // instrumentation.ts runs the scheduler as soon as the shared Next runtime starts.
+        void serverManager.getAppUrl().catch(error => {
+          logError('[reports] failed to start local runtime', error);
+          quitCompletely();
+        });
+        return;
+      }
+    }
+    void launch(startupWorkspacePath);
     updater.startAutoUpdateChecks();
   });
 
   app.on('activate', () => {
     log('[electron] app activate');
-    if (!hasMainWindow()) launch();
-    focusMainWindow();
+    openDesktop();
   });
 
   app.on('window-all-closed', () => {
     log('[electron] window-all-closed');
-    if (process.platform !== 'darwin') app.quit();
+    if (process.platform !== 'darwin' && !reportResident()) app.quit();
   });
 }
 
-app.on('before-quit', () => {
+app.on('before-quit', event => {
+  if (reportResident()) {
+    event.preventDefault();
+    log('[reports] continuing in the tray');
+    getMainWindow()?.hide();
+    app.dock?.hide();
+    void mcpProxyManager.stop({ persist: false });
+    return;
+  }
+  clearTimeout(backgroundRecovery);
+  reportBackground?.dispose();
   log('[electron] before-quit');
   setMainWindowQuitting(true);
   void mcpProxyManager.stop({ persist: false });

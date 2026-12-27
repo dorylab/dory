@@ -28,7 +28,8 @@ export function createChatAgentRunLifecycle(options: {
     workReadOnly?: boolean;
     reportRequirements?: { requireChart: boolean; chartType?: string; visualTypes?: Array<'chart' | 'metric' | 'table'> };
     outputIntent?: 'answer' | 'report';
-    reportTarget?: { documentId: string; sourceRunId?: string; chartType?: string; requireChart?: boolean };
+    reportLayout?: 'dashboard' | 'document';
+    reportTarget?: { documentId: string; targetVisualId?: string; sourceRunId?: string; chartType?: string; requireChart?: boolean };
     analysisScope?: AnalysisScope;
     knowledgeScope?: import('./knowledge-access').KnowledgeScope;
 }) {
@@ -78,6 +79,7 @@ export function createChatAgentRunLifecycle(options: {
                     workReadOnly: options.workReadOnly,
                     reportRequirements: options.reportRequirements,
                     outputIntent: options.outputIntent,
+                    reportLayout: options.reportLayout,
                     reportTarget: options.reportTarget,
                     knowledgeScope: options.knowledgeScope,
                     chatId: options.chatId,

@@ -58,6 +58,9 @@ export async function documentHttp(req: NextRequest, documentId?: string) {
                         : fallbackConnection
                           ? { workId: snapshot?.work.workId ?? reportWorkspaceRunId(documentId), connectionId: fallbackConnection }
                           : null;
+                if (!revision && !search.has('export') && req.headers.get('x-dory-report-view') === 'standalone') {
+                    await db.workDocuments.metrics.record('opened', target);
+                }
                 return Response.json({ document, versions, workspace, editorOwnerId: userId });
             }
             return Response.json({
@@ -74,8 +77,8 @@ export async function documentHttp(req: NextRequest, documentId?: string) {
                 }),
             });
         }
-        await assertDocumentWrite(owner);
         if (!documentId && req.method === 'POST') {
+            await assertDocumentWrite(owner);
             if (!access.permissions.work?.write) throw new DatabaseError('Work access denied.', 403);
             const input = z.object({ runId: z.string().min(1) }).parse(await req.json());
             const generation = await startRunReport(db, { ...owner, workId: input.runId }, req);
@@ -90,10 +93,11 @@ export async function documentHttp(req: NextRequest, documentId?: string) {
                 z.object({ action: z.literal('rename'), title: z.string().trim().min(1).max(160), expectedRevision: z.number().int().positive() }),
             ])
             .parse(await req.json());
+        await assertDocumentWrite(owner, input.action === 'archive' ? 'archive' : 'write');
         const target = { ...owner, documentId };
         const document =
             input.action === 'save'
-                ? await saveWorkDraft(db, { ...target, ...input, source: 'user' })
+                ? await db.workDocuments.metrics.observeSave(target, () => saveWorkDraft(db, { ...target, ...input, source: 'user' }))
                 : input.action === 'restore'
                   ? await db.workDocuments.restore({ ...target, ...input })
                   : input.action === 'rename'

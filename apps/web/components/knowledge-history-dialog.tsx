@@ -162,9 +162,9 @@ export function KnowledgeHistoryDialog({ previewHref, organization, knowledgeMod
                                     )
                                 ) : (
                                     <>
-                                        <pre className="whitespace-pre-wrap break-words rounded-md bg-muted/50 p-3 text-sm">
+                                        <div className="whitespace-pre-wrap break-words rounded-md bg-muted/50 p-3 text-sm">
                                             {previewHref ? <ChatText text={target.contentText} /> : target.contentText}
-                                        </pre>
+                                        </div>
                                         {target.sqlExample ? (
                                             <div className="min-w-0 space-y-2">
                                                 <h4 className="font-medium">{t('Sql')}</h4>

@@ -6,7 +6,7 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 import { ButtonGroup, ButtonGroupText } from '@/registry/new-york-v4/ui/button-group';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
 import { cn } from '@dory/web-utils';
-import { doryStreamdownPlugins } from '@/components/ai-elements/dory-streamdown';
+import { DoryPre, doryStreamdownPlugins } from '@/components/ai-elements/dory-streamdown';
 import type { UIMessage } from 'ai';
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
 import type { ComponentProps, HTMLAttributes, ReactElement } from 'react';
@@ -214,8 +214,13 @@ export const MessageBranchPage = ({ className, ...props }: MessageBranchPageProp
 export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 
 export const MessageResponse = memo(
-    ({ className, ...props }: MessageResponseProps) => (
-        <Streamdown className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', className)} plugins={doryStreamdownPlugins} {...props} />
+    ({ className, components, ...props }: MessageResponseProps) => (
+        <Streamdown
+            className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', className)}
+            plugins={doryStreamdownPlugins}
+            components={{ pre: DoryPre, ...components }}
+            {...props}
+        />
     ),
     (prevProps, nextProps) => prevProps.children === nextProps.children,
 );

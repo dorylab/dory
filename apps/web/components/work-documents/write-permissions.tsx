@@ -1,5 +1,6 @@
 'use client';
 
+import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { UIMessage } from 'ai';
 import Link from 'next/link';
@@ -10,6 +11,7 @@ import { useTranslations } from 'next-intl';
 import { isDesktopRuntime } from '@dory/shared/runtime';
 import type { ChatMessageMetadata } from '@dory/shared/types/chat';
 import type { WorkActionApproval, WorkWriteBatch, WorkWriteChoice, WorkWriteMode, WorkWriteState } from '@dory/shared/types/work-write';
+import { pendingActions } from '@/lib/chat-context/work-queue';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 import { useOrganizationId, useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
 import { Confirmation, ConfirmationAction, ConfirmationActions, ConfirmationRequest, ConfirmationTitle } from '@/components/ai-elements/confirmation';
@@ -209,7 +211,31 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
             </details>
         );
     }
-    return { renderReply, cardsFor, unmatchedCards: cardsFor(), composer: { notice, selector, choice, pending: mutation.isPending } };
+    const queueBlocked = Boolean(enabled && (mutation.isPending || query.isFetching || pendingActions(state)));
+    // Approval state may have changed on the server since the last streaming poll.
+    const verifyQueue = async () => {
+        if (!canQuery || !state || mutation.isPending) return false;
+        const result = await query.refetch({ cancelRefetch: false });
+        const next = result.data;
+        return Boolean(
+            result.isSuccess &&
+            next &&
+            !pendingActions(next) &&
+            state.mode === next.mode &&
+            state.writable === next.writable &&
+            state.policyRevision === next.policyRevision &&
+            state.allowFull === next.allowFull,
+        );
+    };
+    return {
+        renderReply,
+        cardsFor,
+        unmatchedCards: cardsFor(),
+        queueBlocked,
+        hasPending: Boolean(enabled && pendingActions(state)),
+        verifyQueue,
+        composer: { notice, selector, choice, pending: mutation.isPending },
+    };
 }
 
 function SqliteReview({ input }: { input: Record<string, unknown> }) {
@@ -314,13 +340,7 @@ function ActionCard({ item, disabled, decide }: { item: WorkActionApproval } & D
                             <ConfirmationTitle className="min-w-0 flex-1 font-semibold wrap-anywhere">{title}</ConfirmationTitle>
                             <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">{t('awaitingApproval')}</span>
                         </div>
-                        {sqlite ? (
-                            <SqliteReview input={input} />
-                        ) : (
-                            <pre dir="ltr" className="max-h-48 w-full overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap break-all">
-                                {JSON.stringify(input, null, 2)}
-                            </pre>
-                        )}
+                        {sqlite ? <SqliteReview input={input} /> : <SmartCodeBlock value={JSON.stringify(input, null, 2)} type="json" maxHeightClassName="max-h-48" />}
                     </div>
                     <ApprovalFooter action sqlite={sqlite} disabled={disabled} decide={decide} />
                 </ConfirmationRequest>
@@ -440,10 +460,16 @@ function BatchCard({ batch, disabled, decide }: { batch: WorkWriteBatch } & Deci
                 {!!step.warnings && <span className="text-destructive"> · {t('warnings', { count: step.warnings })}</span>}
                 {step.reason && <span className="text-destructive"> · {t('reasons.' + step.reason)}</span>}
             </summary>
-            <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap break-all">
-                {step.sql}
-                {step.params.length ? '\n' + JSON.stringify(step.params) : ''}
-            </pre>
+            <div className="mt-2 min-w-0 space-y-1" dir="ltr">
+                {step.sql && <SmartCodeBlock value={step.sql} type={step.kind === 'plugin' ? 'text' : 'sql'} maxHeightClassName="max-h-48" />}
+                {step.params.length > 0 && (
+                    <SmartCodeBlock
+                        value={step.kind === 'plugin' ? String(step.params[0] ?? '') : JSON.stringify(step.params)}
+                        type={step.kind === 'plugin' ? 'auto' : 'json'}
+                        maxHeightClassName="max-h-48"
+                    />
+                )}
+            </div>
         </details>
     ));
     if (pending) {

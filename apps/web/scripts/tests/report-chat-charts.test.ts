@@ -22,6 +22,20 @@ test('only unambiguous completed chart outputs become report visuals', () => {
     assert.equal(resolveReportChatCharts(body, [], [output({ ...chart, dataState: 'missing' })], false).body, body);
 });
 
+test('a chat tool chart reuses a single matching explicit visual ID, but preserves differing displays and intentional repeats', () => {
+    const markdown = '![Chart](dory://chart/call-1)';
+    const original = resolveReportChatCharts(markdown, [], [output(chart)], false);
+    const visual = { ...original.visuals[0], id: 'summary-chart' };
+    for (const mdx of [true, false]) {
+        const alias = resolveReportChatCharts(markdown + '\n\n' + markdown, [visual], [output(chart)], mdx);
+        assert.deepEqual(alias.visuals, [visual]);
+        assert.equal(alias.charts.has(visual.id), true);
+        assert.equal(alias.body.split('summary-chart').length, 3);
+        const variant = resolveReportChatCharts(markdown, [{ ...visual, title: 'Variant' }], [output(chart)], mdx);
+        assert.equal(variant.visuals.length, 2);
+    }
+});
+
 const evidence: WorkEvidence = {
     artifactId: 'orders',
     title: 'Orders by continent',

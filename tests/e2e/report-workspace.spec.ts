@@ -181,7 +181,8 @@ for (const kind of ['database', 'attachment'] as const) {
         await page.getByRole('tab', { name: 'Result 2', exact: true }).click();
         expect(reportDraftChanges(draft.state)).toEqual([]);
         await page.getByRole('button', { name: 'Drag result or chart to report', exact: true }).focus();
-        await page.keyboard.press('Space');
+        // The keyboard sensor starts the drag synchronously and subscribes to Escape on the next task.
+        await page.keyboard.press('Space', { delay: 50 });
         await expect(canvas.getByRole('button', { name: 'Cancel placement', exact: true })).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(canvas.getByRole('button', { name: 'Cancel placement', exact: true })).toBeHidden();
@@ -192,6 +193,12 @@ for (const kind of ['database', 'attachment'] as const) {
         await page.locator('[data-canvas-block="logs"]').getByRole('button', { name: 'Update this table', exact: true }).click();
         const confirmation = page.getByRole('dialog').last();
         await expect(confirmation).toContainText('Result 2');
+        const dependencies = confirmation.getByTestId('report-binding-impact');
+        await expect(dependencies).toContainText('Logs Level Distribution · Uses the new result');
+        await expect(dependencies).toContainText('Shared source copy · Keeps the previous result');
+        await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+        expect(draft.state.content.visuals.map(visual => visual.evidenceId)).toEqual([reference.artifactId, reference.artifactId]);
+        await page.locator('[data-canvas-block="logs"]').getByRole('button', { name: 'Update this table', exact: true }).click();
         expect(draft.state.content.visuals[0].evidenceId).toBe(reference.artifactId);
         await confirmation.getByRole('button', { name: 'Update this table', exact: true }).click();
         await expect.poll(() => draft.state.content.visuals[0].evidenceId).toBe('artifact_run-1-1');

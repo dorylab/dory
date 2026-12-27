@@ -153,6 +153,7 @@ async function authorizeScopedAction(ctx: ActionContext<WebActionServices>, acti
     // An unrestricted global Work still carries a snapshot of the selected connections.
     // Never treat that snapshot as authorization for a different project, a bounded role, or a narrower token.
     const auto = agent && agentTurn && !ctx.access.sourceScope && scope?.connectionMode === 'auto' && !scope.projectId && scope.connectionIds.every(id => allowed.includes(id));
+    if (action === 'report.refresh' || action === 'report.explore') return authorizeReportRead(ctx, allowed, raw);
     if (agent && (action === 'report.get' || (auto && scopedReportReads.has(action)))) return authorizeReportRead(ctx, allowed, raw);
     if (
         [
@@ -238,6 +239,17 @@ async function authorizeScopedAction(ctx: ActionContext<WebActionServices>, acti
     if (action.startsWith('artifact.')) {
         const artifactId = input.artifactId ?? input.sourceArtifactId;
         if (!artifactId) forbidden();
+        // An attachment is private to a conversation and has no database id to allowlist.
+        if (auto && action === 'artifact.get' && !allowed.length) {
+            const evidence = await ctx.services.db.works.inspectChatEvidence({
+                organizationId: ctx.organizationId,
+                userId: ctx.userId,
+                workId: agentTurn.workId,
+                requestId: agentTurn.requestId,
+                artifactId,
+            });
+            if (evidence.attachmentSource && !evidence.connectionId) return;
+        }
         await ctx.services.db.artifacts.get({ organizationId: ctx.organizationId, userId: ctx.userId, allowedIds: allowed, artifactId });
         return;
     }
@@ -307,7 +319,18 @@ async function authorizeScopedAction(ctx: ActionContext<WebActionServices>, acti
             action.startsWith('table.') ||
             action.startsWith('savedQuery.') ||
             (agent && ['ai.savedQueryMetadata', 'ai.schemaExplanations', 'ai.schemaTags'].includes(action)) ||
-            ['query.change', 'query.execute', 'query.readOnlyExecute', 'query.explain', 'query.cancel', 'connection.connect', 'tab.list', 'tab.create', 'tab.save', 'tab.delete'].includes(action)
+            [
+                'query.change',
+                'query.execute',
+                'query.readOnlyExecute',
+                'query.explain',
+                'query.cancel',
+                'connection.connect',
+                'tab.list',
+                'tab.create',
+                'tab.save',
+                'tab.delete',
+            ].includes(action)
         )
     ) {
         // Id-addressed resources need their own persisted provenance before they can

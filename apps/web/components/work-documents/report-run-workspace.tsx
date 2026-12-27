@@ -1,4 +1,5 @@
 'use client';
+import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { AiSetupNotice } from '@/components/ai-setup-notice';
 import { ReportVersionRemoved } from './report-version-removed';
@@ -364,9 +365,9 @@ function Workspace({
                                                 <span className="mt-1 block break-words text-muted-foreground">
                                                     {data.document.content.evidence.find(e => e.artifactId === sourceArtifactId)?.title}
                                                 </span>
-                                                <code className="mt-1 block max-h-24 overflow-auto whitespace-pre-wrap break-all">{result.sql}</code>
                                             </span>
                                         </label>
+                                        <SmartCodeBlock type="sql" value={result.sql} maxHeightClassName="max-h-24" />
                                         {candidates.length > 1 && (
                                             <>
                                                 <Select

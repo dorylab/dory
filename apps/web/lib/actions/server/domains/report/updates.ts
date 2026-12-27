@@ -1,3 +1,4 @@
+import { requireWorkReportStage, requireReportContentWrite } from '@/lib/server/work-report-rollout';
 import type { ActionContext } from '@dory/actions';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { reportWorkspaceRunId, reportUpdateResults } from '@dory/shared/types/report-updates';
@@ -137,6 +138,7 @@ const save = defineWebAction({
     inputSchema: edit.extend({ items: z.array(itemSchema).max(200) }),
     outputSchema: z.object({ draftRevision: revision }),
     handler: async (ctx, input) => {
+        requireWorkReportStage('P1');
         const { target, draft, current } = await readCurrent(ctx, input);
         if (new Set(input.items.map(item => item.id)).size !== input.items.length || Buffer.byteLength(JSON.stringify(input.items)) > 2 * 1024 * 1024)
             throw new DatabaseError('Invalid update list.', 400);
@@ -246,6 +248,7 @@ function commitAction(decide: Decide) {
             draftRevision: revision.optional(),
         }),
         handler: async (ctx, input) => {
+            requireWorkReportStage('P1');
             const db = ctx.services.db;
             const target = { ...owner(ctx), ...input };
             const retry = await db.workDocuments.savedWorkingVersion(target);
@@ -308,6 +311,7 @@ function commitAction(decide: Decide) {
                 });
             }
             const updated = { ...materializeWorkingContent(working.state, working.results, true), sourceWorkId: input.workId, agentWrite: undefined };
+            requireReportContentWrite(current.content, updated);
             const saved = await db.workDocuments.saveWorkingVersion({
                 ...target,
                 content: updated,

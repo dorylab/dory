@@ -108,21 +108,22 @@ export function summarizeChatCompletion(input: {
             actions.push({ id: String(value.toolCallId), toolName: name, state: 'completed' });
     }
     const completed = [...new Set(actions.filter(action => action.state === 'completed').map(action => action.toolName))];
+    const reportProduced = input.report?.saved || input.report?.pendingReview;
     const unfinished: string[] = actions
         .filter(
             (action, index) =>
                 action.state !== 'completed' &&
                 !(
-                    input.report?.saved &&
+                    reportProduced &&
                     (['createWorkReport', 'updateWorkReport', 'finishAnalysis'].includes(action.toolName) || (input.chartRequired && action.toolName === 'chartBuilder'))
                 ) &&
                 !actions.slice(index + 1).some(next => next.toolName === action.toolName && next.state === 'completed'),
         )
         .map(action => action.failure?.code ?? 'TOOL_FAILED');
-    if (input.report && !input.report.saved) unfinished.push('REPORT_NOT_SAVED');
-    if (input.chartRequired && !input.report?.saved && !completed.includes('chartBuilder')) unfinished.push('CHART_NOT_CREATED');
+    if (input.report && !reportProduced) unfinished.push('REPORT_NOT_SAVED');
+    if (input.chartRequired && !reportProduced && !completed.includes('chartBuilder')) unfinished.push('CHART_NOT_CREATED');
     if (input.failed || input.error) unfinished.push('EXECUTION_INTERRUPTED');
-    const hasContent = input.message.parts.some(part => part.type === 'text' && part.text.trim()) || completed.length > 0 || input.report?.saved;
+    const hasContent = input.message.parts.some(part => part.type === 'text' && part.text.trim()) || completed.length > 0 || reportProduced;
     const status = input.aborted ? 'aborted' : unfinished.length ? (hasContent ? 'partial' : 'failed') : hasContent ? 'completed' : 'failed';
     return { status, completed, unfinished: [...new Set(unfinished)], report: input.report, canContinue: status !== 'completed' && !unfinished.includes('ACCESS_DENIED') };
 }
@@ -134,4 +135,19 @@ export function getChatResumeRequest<T extends { id: string; role: string; metad
     const metadata = asRecord(response.metadata);
     const userMessageId = metadata?.resumeUserMessageId ?? metadata?.userMessageId;
     return messages.find(message => message.role === 'user' && message.id === userMessageId) ?? null;
+}
+
+// A retry can fail before touching the report, leaving an empty documentId on
+// its receipt. Only follow prior attempts of this exact user message.
+export function getResumeReportId(history: { id: string; role: string; metadata?: unknown }[], responseId: string, userMessageId: string) {
+    const index = history.findIndex(message => message.role === 'assistant' && message.id === responseId);
+    for (let i = index; i >= 0; i--) {
+        const message = history[i];
+        if (message.role !== 'assistant') continue;
+        const metadata = asRecord(message.metadata);
+        if ((metadata?.resumeUserMessageId ?? metadata?.userMessageId) !== userMessageId) continue;
+        const report = asRecord(asRecord(metadata?.completion)?.report);
+        if (typeof report?.documentId === 'string' && report.documentId) return report.documentId;
+    }
+    return null;
 }

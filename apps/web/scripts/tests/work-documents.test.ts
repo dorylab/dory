@@ -230,7 +230,10 @@ test('private report lifecycle, idempotency, concurrent edits, immutable snapsho
             content: { ...saved.content, markdown: 'Follow-up' },
             status: 'ready',
         });
-        const updated = await repository.finishAgent(nextTurn);
+        await repository.finishAgent(nextTurn);
+        const [proposal] = await repository.pendingAgentEdits(nextTurn);
+        assert.equal((await repository.get(generatedTarget)).revision, saved.revision);
+        const updated = await repository.finishAgent({ ...nextTurn, approvalToken: proposal.token });
         const humanVersion = await repository.rename({ ...generatedTarget, expectedRevision: updated.revision, title: 'Reviewed generation' });
         assert.equal(humanVersion.version, 3);
         const restoredGeneration = await repository.restore({ ...generatedTarget, expectedRevision: humanVersion.revision, revision: saved.revision });

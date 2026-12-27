@@ -271,6 +271,7 @@ test('Work requests corrected tool arguments, limits retries and never resubmits
         { name: 'workImport', issue: 'before submission', result: { status: 'denied', retryable: true }, attempts: 2 },
         { name: 'workImport', issue: 'invalid JSON arguments', result: null, attempts: 2 },
         { name: 'updateWorkReport', issue: 'uncertain report save', result: new Error('Timeout'), attempts: 1 },
+        { name: 'updateWorkReport', issue: 'denied report update', result: Object.assign(new Error('Invalid field'), { status: 403 }), attempts: 1 },
         { name: 'sqlRunner', issue: 'manual execution', result: { ok: false, manualExecution: { required: true }, error: 'Invalid field' }, attempts: 1 },
     ] as const;
     for (const { name, issue, result, attempts } of scenarios) {
@@ -327,6 +328,7 @@ test('Work resumes the failed operation after inspecting the schema or latest dr
     for (const [target, inspect, error] of [
         ['sqlRunner', 'exploreSchema', 'no such column: amount'],
         ['updateWorkReport', 'readWorkReport', 'Report revision changed.'],
+        ['createWorkReport', 'queryAttachment', 'Evidence is required.'],
     ]) {
         await t.test(target, async () => {
             const calls: string[] = [];
@@ -339,7 +341,10 @@ test('Work resumes the failed operation after inspecting the schema or latest dr
                         if (index > 0) {
                             assert.equal(options.toolChoice?.type, 'required');
                             const available = options.tools?.map(item => item.name);
-                            if (index === 2 || inspect === 'readWorkReport') assert.deepEqual(available, [toolName]);
+                            if (inspect === 'queryAttachment') {
+                                if (index === 1) assert.ok(available?.includes(inspect));
+                                else assert.ok(available?.includes(target));
+                            } else if (index === 2 || inspect === 'readWorkReport') assert.deepEqual(available, [toolName]);
                             else assert.ok(available?.includes(inspect));
                         }
                         return {

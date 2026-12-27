@@ -7,6 +7,7 @@ type EmailMessage = {
     subject: string;
     text: string;
     html?: string;
+    attachments?: { filename: string; content: Buffer; contentType: string }[];
 };
 
 type EmailEnvironment = Readonly<Record<string, string | undefined>>;
@@ -60,9 +61,11 @@ function createResendDelivery(env: EmailEnvironment): DeliverEmail {
     const resend = new Resend(key, { baseUrl: env.RESEND_BASE_URL });
     const from = env.EMAIL_FROM?.trim() || 'Dory<noreply@getdory.dev>';
     return async message => {
-        const { data, error } = await resend.emails.send({ ...message, from }).catch(() => {
-            throw new Error('Resend delivery failed');
-        });
+        const { data, error } = await resend.emails
+            .send({ ...message, from, attachments: message.attachments?.map(file => ({ ...file, content: file.content.toString('base64') })) })
+            .catch(() => {
+                throw new Error('Resend delivery failed');
+            });
         if (error || !data?.id) {
             const status = error?.statusCode;
             throw new Error(typeof status === 'number' ? `Resend delivery failed (HTTP ${status})` : 'Resend delivery failed');

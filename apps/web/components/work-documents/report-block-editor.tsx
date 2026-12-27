@@ -1,5 +1,6 @@
 'use client';
 
+import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { Component, Suspense, createContext, useContext, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { BlockNoteSchema, filterSuggestionItems, type BlockNoteEditor, type DefaultInlineContentSchema } from '@blocknote/core';
 import { en, es, ja, zh } from '@blocknote/core/locales';
@@ -68,7 +69,7 @@ const VisualBlock = createReactBlockSpec(reportVisualBlockConfig, {
             <div className="w-full min-w-0" contentEditable={false}>
                 {visual && evidence ? (
                     <Suspense fallback={<p role="status">{visual.title}</p>}>
-                        <ReportVisual visual={visual} evidence={evidence} onEditComponent={() => context.edit(visual)} />
+                        <ReportVisual content={context.content} visual={visual} evidence={evidence} onEditComponent={() => context.edit(visual)} />
                     </Suspense>
                 ) : visual ? (
                     <Button variant="outline" onClick={() => context.edit(visual)}>
@@ -88,7 +89,7 @@ const SourceBlock = createReactBlockSpec(reportSourceBlockConfig, {
         return (
             <div contentEditable={false} className="w-full rounded border bg-muted p-3 text-sm">
                 <p className="text-muted-foreground">{t('SourceOnly')}</p>
-                <pre className="max-h-60 overflow-auto whitespace-pre-wrap">{block.props.source}</pre>
+                <SmartCodeBlock value={block.props.source} type="markdown" maxHeightClassName="max-h-60" />
                 <Button size="sm" variant="outline" onClick={context.source}>
                     {t('OpenSource')}
                 </Button>
@@ -96,9 +97,37 @@ const SourceBlock = createReactBlockSpec(reportSourceBlockConfig, {
         );
     },
 });
+// Reuse BlockNote's plain-text schema, language metadata and shortcuts. Only
+// the node view changes, so editing does not replace the ProseMirror history.
+const nativeCode = reportTextBlockSpecs.codeBlock;
+const ReportCode = createReactBlockSpec(
+    nativeCode.config,
+    {
+        meta: nativeCode.implementation.meta,
+        parse: nativeCode.implementation.parse,
+        parseContent: nativeCode.implementation.parseContent,
+        render: function ReportCodeBlock({ block, contentRef }) {
+            return (
+                <SmartCodeBlock
+                    className="w-full"
+                    variant="bare"
+                    type={block.props.language.includes('sql') ? 'sql' : 'auto'}
+                    contentRef={contentRef}
+                    value={block.content.map(token => token.text).join('')}
+                />
+            );
+        },
+        toExternalHTML: function ExternalCode({ contentRef }) {
+            return <SmartCodeBlock.Content contentRef={contentRef} clipboard />;
+        },
+    },
+    nativeCode.extensions,
+);
+
 const schema = BlockNoteSchema.create({
     blockSpecs: {
         ...reportTextBlockSpecs,
+        codeBlock: ReportCode(),
         reportVisual: VisualBlock(),
         reportSource: SourceBlock(),
     },

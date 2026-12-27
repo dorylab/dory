@@ -1,3 +1,4 @@
+import { requireWorkReportStage } from '@/lib/server/work-report-rollout';
 import { randomUUID } from 'node:crypto';
 import type { ActionContext } from '@dory/actions';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
@@ -129,6 +130,7 @@ const executeAction = defineWebAction({
     actors: ['user'],
     audit: { sourceByActor: { user: 'user_sql_console' }, allowInputFields: ['documentId', 'artifactId', 'revision', 'snapshotId', 'requestId'] },
     handler: async (ctx, input): Promise<ReportWorkspaceResult> => {
+        requireWorkReportStage('P1');
         if (input.workingDraft && !ctx.access.permissions.report?.write) throw new DatabaseError('Workspace edit access required.', 403);
         const { source, evidence } = await resolveWorkspaceSource(ctx, input);
         if (source.kind === 'unavailable') throw new DatabaseError(source.reason, 409);
@@ -269,6 +271,7 @@ const importResultAction = defineWebAction({
     scopes: ['query:write'],
     actors: ['user'],
     handler: async (ctx, input) => {
+        requireWorkReportStage('P1');
         const target = { ...owner(ctx), documentId: input.documentId, baseRevision: input.baseRevision };
         const draft = await ctx.services.db.workDocuments.workingDraft(target);
         const tab = draft?.state.tabs.find(item => item.id === input.tabId);

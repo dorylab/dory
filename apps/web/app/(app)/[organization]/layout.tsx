@@ -1,3 +1,5 @@
+import { WorkReportRollout } from '@/components/work-documents/work-report-rollout';
+import { disabledWorkReportStages } from '@/lib/server/work-report-rollout';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { User } from 'better-auth';
@@ -53,10 +55,12 @@ export default async function TeamLayout({
             organizationId={organization.id}
             enterpriseLicense={isEnterpriseLicenseForServer()}
         >
-            <AppContentShell settingsModal={settingsModal}>
-                {children}
-                {workspaceDrawer}
-            </AppContentShell>
+            <WorkReportRollout disabled={disabledWorkReportStages()}>
+                <AppContentShell settingsModal={settingsModal}>
+                    {children}
+                    {workspaceDrawer}
+                </AppContentShell>
+            </WorkReportRollout>
         </OrganizationAppShell>
     );
 }

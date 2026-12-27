@@ -1,11 +1,13 @@
 'use client';
 
-import { useCallback, useRef, useState, type RefObject } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import Link from 'next/link';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import type { WorkDocumentView } from '@dory/shared/types/work-document';
 import type { ReportEvidenceInspection, ReportEvidenceReference, ReportEvidenceRows } from '@dory/shared/types/report-workspace';
-import { useTranslations } from 'next-intl';
+import { Database, CalendarClock, Search, Braces, Table2, ExternalLink } from 'lucide-react';
+import { ReportQuery } from './report-query';
+import { useLocale, useTranslations } from 'next-intl';
 import { createSerializer, parseAsInteger, parseAsString } from 'nuqs';
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
 import { executeActionClient } from '@/lib/actions/client';
@@ -48,8 +50,7 @@ function EvidenceData({
     const [mode, setMode] = useState<'snapshot' | 'full'>('snapshot');
     const [page, setPage] = useState(0);
     const [filter, setFilter] = useState('');
-    const [expanded, setExpanded] = useState(false);
-    const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
+    const locale = useLocale();
     const { evidence } = inspection;
     const complete = hasCompleteReportSnapshot(inspection);
     const switchable = inspection.fullResultAvailable && !complete;
@@ -62,24 +63,22 @@ function EvidenceData({
     });
     const loaded = fullMode ? (full.data?.rows ?? []) : evidence.rows;
     const columns = fullMode ? (full.data?.columns ?? []) : evidence.columns;
+    const numeric = new Set(
+        columns.filter(
+            c =>
+                loaded.some(row => row[c] != null) &&
+                loaded.every(row => {
+                    const v = row[c];
+                    return v == null || typeof v === 'number' || typeof v === 'bigint' || (typeof v === 'string' && /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:e[-+]?\d+)?$/i.test(v));
+                }),
+        ),
+    );
     const filtered = loaded.filter(row => columns.some(column => formatWorkValue(row[column]).toLocaleLowerCase().includes(filter.toLocaleLowerCase())));
     const rows = fullMode ? filtered : filtered.slice(page * 25, page * 25 + 25);
     const total = fullMode ? full.data?.rowCount : filtered.length;
     const pages = total == null ? null : Math.max(1, Math.ceil(total / 25));
     const paginate = pages == null ? fullMode && (page > 0 || loaded.length === 25) : pages > 1;
     const sql = evidence.sql;
-    const [longSql, setLongSql] = useState(false);
-    const sqlCallback = useCallback((element: HTMLPreElement | null) => {
-        if (!element) return;
-        const measure = () => {
-            const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight);
-            setLongSql(element.scrollHeight > lineHeight * 5 + 1);
-        };
-        const observer = new ResizeObserver(measure);
-        observer.observe(element);
-        measure();
-        return () => observer.disconnect();
-    }, []);
     const workspaceHref = run ? reportRunWorkspacePath(organization, reference, run) : buildReportWorkspacePath(organization, reference);
     const artifactHref = artifactUrl(`/${encodeURIComponent(organization)}/artifacts/${encodeURIComponent(evidence.artifactId)}`, {
         report: reference.documentId,
@@ -89,13 +88,24 @@ function EvidenceData({
     });
     return (
         <section className="flex min-h-0 flex-1 flex-col" data-testid="report-evidence-data">
-            <div className="min-h-0 space-y-5 overflow-y-auto px-6 pb-5">
-                <div className="space-y-1 text-sm">
-                    <h3 className="font-medium">{evidence.title}</h3>
-                    <p className="break-words text-muted-foreground">
-                        {sourceLabel(evidence)} · {new Date(evidence.capturedAt).toLocaleString()}
-                    </p>
-                    <p>{complete ? t('CompleteRows', { count: evidence.rows.length }) : t('SnapshotRows', { count: evidence.rows.length })}</p>
+            <div className="min-h-0 min-w-0 space-y-5 overflow-y-auto px-4 py-4 sm:px-6">
+                <div className="space-y-1.5 text-sm">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <h3 className="text-base font-semibold wrap-anywhere">{evidence.title}</h3>
+                        <span className="rounded-md bg-muted px-2 py-1 text-xs font-medium tabular-nums">
+                            {complete ? t('CompleteRows', { count: evidence.rows.length }) : t('SnapshotRows', { count: evidence.rows.length })}
+                        </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                        <span className="inline-flex min-w-0 items-center gap-1.5 wrap-anywhere">
+                            <Database className="size-3.5 shrink-0" />
+                            {sourceLabel(evidence)} ·
+                        </span>
+                        <time className="inline-flex items-center gap-1.5 tabular-nums">
+                            <CalendarClock className="size-3.5" />
+                            {new Date(evidence.capturedAt).toLocaleString(locale)}
+                        </time>
+                    </div>
                     {!inspection.fullResultAvailable && <p className="text-muted-foreground">{t('SnapshotOnly')}</p>}
                     {evidence.rowCount == null && <p className="text-muted-foreground">{t('UnknownRange', { shown: evidence.rows.length })}</p>}
                     {sql && hasQueryLimit(sql) && (
@@ -106,53 +116,32 @@ function EvidenceData({
                 </div>
                 <AppliedKnowledgeList citations={evidence.appliedKnowledge} />
                 <div className="space-y-2" data-testid="report-source-query">
-                    <div className="flex items-center justify-between gap-2">
-                        <h4 className="text-sm font-medium">{t('SourceQuery')}</h4>
-                        {sql && (
-                            <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={async () => {
-                                    try {
-                                        await navigator.clipboard.writeText(sql);
-                                        setCopyStatus('copied');
-                                    } catch {
-                                        setCopyStatus('error');
-                                    }
-                                }}
-                            >
-                                {t(copyStatus === 'copied' ? 'CopiedSql' : 'CopySql')}
-                            </Button>
-                        )}
-                    </div>
-                    {sql ? (
-                        <>
-                            <div className="rounded-md bg-muted p-3">
-                                <pre
-                                    ref={sqlCallback}
-                                    className="overflow-hidden text-xs leading-5 whitespace-pre-wrap break-words"
-                                    style={expanded ? undefined : { maxHeight: '6.25rem' }}
-                                >
-                                    <code>{sql}</code>
-                                </pre>
-                            </div>
-                            {(longSql || expanded) && (
-                                <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-                                    {t(expanded ? 'CollapseSql' : 'ExpandSql')}
-                                </Button>
-                            )}
-                            {copyStatus === 'error' && (
-                                <p role="alert" className="text-sm text-destructive">
-                                    {t('CopyFailed')}
-                                </p>
-                            )}
-                        </>
-                    ) : (
-                        <p className="text-sm text-muted-foreground">{t('NoSql')}</p>
-                    )}
+                    {sql ? <ReportQuery sql={sql} /> : <p className="text-sm text-muted-foreground">{t('NoSql')}</p>}
                 </div>
                 <div className="space-y-3" data-testid="report-data-preview">
-                    <h4 className="text-sm font-medium">{t('DataPreview')}</h4>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <h4 className="inline-flex items-center gap-1.5 text-sm font-medium">
+                            <Table2 className="size-4 text-muted-foreground" />
+                            {t('DataPreview')}
+                        </h4>
+                        <span className="me-auto text-xs text-muted-foreground tabular-nums">
+                            {evidence.rowCount == null ? t('UnknownRange', { shown: rows.length }) : t('PreviewRange', { shown: rows.length, total: evidence.rowCount })}
+                        </span>
+                        <div className="relative w-full sm:w-60">
+                            <Search className="pointer-events-none absolute start-2.5 top-2 size-3.5 text-muted-foreground" />
+                            <Input
+                                type="text"
+                                value={filter}
+                                onChange={event => {
+                                    setFilter(event.target.value);
+                                    if (!fullMode) setPage(0);
+                                }}
+                                aria-label={t('SearchLoaded')}
+                                placeholder={t('SearchLoaded')}
+                                className="h-8 ps-8 text-xs md:text-xs"
+                            />
+                        </div>
+                    </div>
                     {switchable && (
                         <div className="flex flex-wrap gap-2" role="group" aria-label={t('Title')}>
                             <Button
@@ -181,19 +170,6 @@ function EvidenceData({
                             </Button>
                         </div>
                     )}
-                    <p className="text-xs text-muted-foreground">
-                        {evidence.rowCount == null ? t('UnknownRange', { shown: rows.length }) : t('PreviewRange', { shown: rows.length, total: evidence.rowCount })}
-                    </p>
-                    <Input
-                        value={filter}
-                        onChange={event => {
-                            setFilter(event.target.value);
-                            if (!fullMode) setPage(0);
-                        }}
-                        aria-label={t('SearchLoaded')}
-                        placeholder={t('SearchLoaded')}
-                        className="max-w-sm"
-                    />
                     {fullMode && full.isPending ? (
                         <DelayedLoader label={t('Loading')} />
                     ) : fullMode && full.isError ? (
@@ -202,13 +178,15 @@ function EvidenceData({
                         </p>
                     ) : (
                         <>
-                            <div className="work-prose min-w-0">
-                                <div className="work-table-scroll" tabIndex={0}>
-                                    <table>
+                            <div className="min-w-0 overflow-hidden rounded-md border">
+                                <div className="max-h-[42dvh] overflow-auto" tabIndex={0}>
+                                    <table className="w-full border-separate border-spacing-0 text-start text-xs tabular-nums [&_th]:sticky [&_th]:top-0 [&_th]:border-b [&_th]:bg-muted [&_th]:px-3 [&_th]:py-2 [&_th]:font-medium [&_td]:max-w-md [&_td]:px-3 [&_td]:py-2.5 [&_td]:align-top [&_td]:wrap-anywhere [&_tr:not(:last-child)>td]:border-b [&_tbody_tr:hover]:bg-muted/45">
                                         <thead>
                                             <tr>
                                                 {columns.map(column => (
-                                                    <th key={column}>{column}</th>
+                                                    <th scope="col" className={numeric.has(column) ? 'text-end' : 'text-start'} key={column}>
+                                                        {column}
+                                                    </th>
                                                 ))}
                                             </tr>
                                         </thead>
@@ -216,7 +194,9 @@ function EvidenceData({
                                             {rows.map((row, index) => (
                                                 <tr key={index}>
                                                     {columns.map(column => (
-                                                        <td key={column}>{formatWorkValue(row[column])}</td>
+                                                        <td className={numeric.has(column) ? 'text-end whitespace-nowrap' : 'text-start'} key={column}>
+                                                            {formatWorkValue(row[column])}
+                                                        </td>
                                                     ))}
                                                 </tr>
                                             ))}
@@ -268,6 +248,7 @@ function EvidenceData({
                                     onBeforeNavigate(artifactHref);
                                 }}
                             >
+                                <ExternalLink />
                                 {t('OpenArtifact')}
                             </Link>
                         </Button>
@@ -282,6 +263,7 @@ function EvidenceData({
                                     onBeforeNavigate(workspaceHref);
                                 }}
                             >
+                                <Braces />
                                 {t('EditSql')}
                             </Link>
                         </Button>
@@ -348,6 +330,13 @@ export function ReportEvidencePanel({
             <DialogContent
                 className="flex max-h-[90dvh] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[960px]"
                 data-testid="report-evidence-panel"
+                onOpenAutoFocus={event => {
+                    const heading = (event.target as HTMLElement).querySelector<HTMLElement>('[data-slot="dialog-title"]');
+                    if (heading) {
+                        event.preventDefault();
+                        heading.focus();
+                    }
+                }}
                 onCloseAutoFocus={event => {
                     if (returnFocusRef?.current?.isConnected) {
                         event.preventDefault();
@@ -355,12 +344,14 @@ export function ReportEvidencePanel({
                     }
                 }}
             >
-                <DialogHeader className="shrink-0 px-6 pt-6 pb-4 pr-12">
-                    <DialogTitle>{t(group ? 'SupportingEvidence' : 'Title')}</DialogTitle>
-                    <DialogDescription>{document.title}</DialogDescription>
+                <DialogHeader className="shrink-0 gap-1 border-b px-4 py-4 pe-12 text-start sm:px-6 sm:pe-12">
+                    <DialogTitle tabIndex={-1} className="outline-none">
+                        {t(group ? 'SupportingEvidence' : 'Title')}
+                    </DialogTitle>
+                    <DialogDescription className="truncate">{document.title}</DialogDescription>
                 </DialogHeader>
                 {group && selectedIndex !== null && (
-                    <div className="shrink-0 px-6 pb-3">
+                    <div className="shrink-0 px-6 pt-3">
                         <Button
                             size="sm"
                             variant="ghost"
@@ -380,7 +371,7 @@ export function ReportEvidencePanel({
                     </div>
                 )}
                 {group && selectedIndex === null ? (
-                    <div ref={list} className="min-h-0 space-y-4 overflow-y-auto px-6 pb-6">
+                    <div ref={list} className="min-h-0 space-y-4 overflow-y-auto px-6 py-5">
                         <blockquote className="border-l-2 pl-3 text-sm">{reportEvidenceGroupText(document.content.body ?? document.content.markdown, group.id)}</blockquote>
                         {group.needsReview && (
                             <p role="status" className="text-sm text-muted-foreground">
@@ -425,7 +416,7 @@ export function ReportEvidencePanel({
                     <DelayedLoader className="px-6 pb-6" label={t('Loading')} />
                 ) : selected?.data ? (
                     <>
-                        {group && entries[index].item.explanation && <p className="shrink-0 px-6 pb-3 text-sm">{entries[index].item.explanation}</p>}
+                        {group && entries[index].item.explanation && <p className="shrink-0 px-6 pt-3 text-sm">{entries[index].item.explanation}</p>}
                         <EvidenceData
                             key={`${entries[index].item.artifactId}:${entries[index].reference.snapshotId}`}
                             inspection={selected.data}

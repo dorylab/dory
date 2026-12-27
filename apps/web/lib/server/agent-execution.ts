@@ -47,7 +47,8 @@ import { recordSemanticModelUsage, resolveSemanticModelContext, type SemanticMod
 import { createSqlNamer } from '@/lib/server/sql-naming';
 import { assertDocumentWrite, emptyWorkContent, patchWorkDocument, saveWorkDraft } from '@/lib/server/work-documents';
 import { applyAnalysisDatabase } from '@/lib/work-documents/analysis-scope';
-import { workDraftSchema, workPatchSchema } from '@/lib/work-documents/schema';
+import { assertVisualPatch } from './report-target';
+import { workAgentDraftSchema, workPatchSchema } from '@/lib/work-documents/schema';
 
 import { attachmentQuerySchema, queryChatAttachments } from './chat-attachment-data';
 import { chatActionFailed, chatActionFingerprint, chatCheckpoints, isCheckpointControl, publishProgressSchema } from './chat-checkpoints';
@@ -285,7 +286,7 @@ export const finishWorkInputSchema = z
                 documentId: z.string().optional(),
                 read: z.literal(true).optional(),
                 expectedRevision: z.number().int().positive().optional(),
-                draft: workDraftSchema.optional(),
+                draft: workAgentDraftSchema.optional(),
                 patch: workPatchSchema.optional(),
             })
             .superRefine((value, ctx) => {
@@ -1858,11 +1859,19 @@ async function finishWorkFacade(ctx: ActionContext<WebActionServices>, rawInput:
     let reportDocumentId: string | undefined;
     let reportRevision: number | undefined;
     let reportVersion: number | undefined;
+    let reportPendingReview = false;
+    let targetVisualId: string | undefined;
     if (turn && input.finalAnswer && input.status === 'completed') {
         const run = await ctx.services.db.works.getById({ organizationId: ctx.organizationId, userId: ctx.userId, workId: turn.workId });
         const chatTurn = run?.metadata?.chatTurn as
-            | { outputIntent?: string; reportCreationKey?: string; reportTarget?: { documentId: string; chartType?: string; requireChart?: boolean } }
+            | {
+                  outputIntent?: string;
+                  reportCreationKey?: string;
+                  reportLayout?: 'document' | 'dashboard';
+                  reportTarget?: { documentId: string; chartType?: string; requireChart?: boolean; targetVisualId?: string };
+              }
             | undefined;
+        targetVisualId = chatTurn?.reportTarget?.targetVisualId;
         if ((chatTurn?.reportTarget || chatTurn?.outputIntent === 'report') && !ctx.access.permissions.report?.write)
             throw new McpFacadeError('FORBIDDEN', 'Report edit access required.', { status: 403 });
         if (chatTurn?.reportTarget && !input.report) {
@@ -1901,8 +1910,15 @@ async function finishWorkFacade(ctx: ActionContext<WebActionServices>, rawInput:
         if (run?.metadata?.source !== 'internal_chat') throw new McpFacadeError('REPORT_REQUIRES_CHAT', 'Report requires an internal chat.', { status: 403 });
         const scope = (run.metadata.analysisScope as AnalysisScope | undefined) ?? { connectionIds: run.connectionId ? [run.connectionId] : [] };
         const chatTurn = run.metadata.chatTurn as
-            | { outputIntent?: string; reportCreationKey?: string; reportTarget?: { documentId: string; chartType?: string; requireChart?: boolean } }
+            | {
+                  outputIntent?: string;
+                  reportCreationKey?: string;
+                  reportLayout?: 'document' | 'dashboard';
+                  reportTarget?: { documentId: string; chartType?: string; requireChart?: boolean; targetVisualId?: string };
+              }
             | undefined;
+        targetVisualId = chatTurn?.reportTarget?.targetVisualId;
+        if (targetVisualId && !input.report.read) assertVisualPatch(targetVisualId, input.report.patch);
         if ((run.metadata.chatTurn as { reportReadOnly?: boolean } | undefined)?.reportReadOnly && !input.report.read)
             throw new McpFacadeError('REPORT_READ_ONLY', 'This request only explains a report or needs the user to select which report to edit. Do not modify reports.');
         if (chatTurn?.reportTarget && !input.report.read && input.report.documentId !== chatTurn.reportTarget.documentId)
@@ -1923,7 +1939,7 @@ async function finishWorkFacade(ctx: ActionContext<WebActionServices>, rawInput:
                           : `local:${run.workId}:${turn.requestId}`,
                   chatId: typeof run.metadata.chatId === 'string' ? run.metadata.chatId : null,
                   scope,
-                  content: emptyWorkContent(),
+                  content: emptyWorkContent(chatTurn?.reportLayout),
               });
         if (scope.projectId) {
             if (input.report.documentId && !scope.projectReportIds?.includes(existing.id)) {
@@ -1976,7 +1992,7 @@ async function finishWorkFacade(ctx: ActionContext<WebActionServices>, rawInput:
                         ...owner,
                         documentId: existing.id,
                         expectedRevision: input.report.expectedRevision ?? existing.revision,
-                        draft: input.report.draft!,
+                        draft: chatTurn?.reportLayout ? { ...input.report.draft!, layouts: { version: 1, defaultLayout: chatTurn.reportLayout } } : input.report.draft!,
                         source: 'agent',
                         runId: run.workId,
                         requestId: turn.requestId,
@@ -1996,7 +2012,13 @@ async function finishWorkFacade(ctx: ActionContext<WebActionServices>, rawInput:
             userId: ctx.userId,
             documentId: reportDocumentId,
             requestId: turn.requestId,
+            targetVisualId,
         });
+        if ('pendingReview' in saved) {
+            reportPendingReview = true;
+            reportRevision = undefined;
+            return;
+        }
         reportRevision = saved.revision;
         reportVersion = saved.version;
     };
@@ -2022,7 +2044,8 @@ async function finishWorkFacade(ctx: ActionContext<WebActionServices>, rawInput:
                         agentRunId: work.workId,
                         projectContextId: ctx.services.analysisScope?.projectContextId,
                         requestId: turn.requestId,
-                        reportSaved: input.status === 'completed',
+                        reportPendingReview,
+                        reportSaved: input.status === 'completed' && !reportPendingReview,
                         reportDocumentId,
                         reportRevision,
                         reportVersion,
@@ -2033,7 +2056,18 @@ async function finishWorkFacade(ctx: ActionContext<WebActionServices>, rawInput:
             });
             finalAnswer = getChatResponseText(message.parts);
         }
-        return withWork({ status: input.status, reportDocumentId, reportRevision, reportVersion, reportSaved: input.status === 'completed', finalAnswer }, work);
+        return withWork(
+            {
+                status: input.status,
+                reportDocumentId,
+                reportRevision,
+                reportVersion,
+                reportPendingReview,
+                reportSaved: input.status === 'completed' && !reportPendingReview,
+                finalAnswer,
+            },
+            work,
+        );
     }
     if (turn)
         await revalidateChatFindingEvidence(
@@ -2072,6 +2106,7 @@ async function finishWorkFacade(ctx: ActionContext<WebActionServices>, rawInput:
                     projectContextId: ctx.services.analysisScope?.projectContextId,
                     requestId: turn.requestId,
                     summarySaved: true,
+                    reportPendingReview,
                     reportDocumentId,
                     reportRevision,
                     reportVersion,
@@ -2090,7 +2125,7 @@ async function finishWorkFacade(ctx: ActionContext<WebActionServices>, rawInput:
     return withWork(
         {
             status: updated.status,
-            ...(reportDocumentId ? { reportDocumentId, reportRevision, reportVersion, reportSaved: Boolean(reportVersion) } : {}),
+            ...(reportDocumentId ? { reportDocumentId, reportRevision, reportVersion, reportPendingReview, reportSaved: Boolean(reportVersion) } : {}),
             ...(turn ? { summarySaved: true, finalAnswer } : {}),
             summaryTitle: summary?.summaryTitle ?? null,
             findings: summary?.findings ?? findings.map(finding => (typeof finding === 'string' ? finding : finding.title)),

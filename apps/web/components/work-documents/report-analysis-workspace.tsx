@@ -82,7 +82,9 @@ export function ReportAnalysisWorkspace({ organization, reference, intercepted =
                 ) : context.error?.message === 'REPORT_VERSION_REMOVED' ? (
                     <ReportVersionRemoved organization={organization} documentId={reference.documentId} />
                 ) : context.error ? (
-                    <p className="p-6" role="alert">{workspaceErrorMessage(context.error, t('Unavailable'))}</p>
+                    <p className="p-6" role="alert">
+                        {workspaceErrorMessage(context.error, t('Unavailable'))}
+                    </p>
                 ) : (
                     <DelayedLoader variant="skeleton" className="p-6" />
                 )}
@@ -393,7 +395,7 @@ function Analysis({
                 [...state.content.evidence, ...(state.baseline?.content.evidence ?? []), ...initial.sources.map(item => item.evidence)].find(
                     item => item.artifactId === value.artifactId,
                 );
-            if (!visual || !evidence || (value.chartSpec ? visual.type !== 'chart' : !['chart', 'table'].includes(visual.type))) return;
+            if (!visual || !evidence || (value.chartSpec ? visual.type !== 'chart' : !['chart', 'table', 'metric'].includes(visual.type))) return;
             setPending({ source: structuredClone(value), evidence, target: structuredClone(visual), fields: {} });
         }
     };
@@ -799,6 +801,7 @@ function Analysis({
                     )}
                 </SqlWorkspace>
                 <ReportReplacementDialog
+                    content={state.content}
                     pending={pending}
                     onChange={setPending}
                     busy={busy}

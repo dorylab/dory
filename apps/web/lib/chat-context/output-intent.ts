@@ -2,30 +2,53 @@ import type { ChatContext } from './types';
 
 /** Only the current user's text may opt a normal chat turn into report creation. */
 export function resolveChatOutputIntent(context: ChatContext, text: string, documentId?: string | null): ChatContext['outputIntent'] {
+    if (context.references.some(reference => reference.kind === 'report' && reference.visualMode)) return 'answer';
     if (context.outputIntent === 'report' || isNewReportRequest(text)) return 'report';
     // Open/referenced reports have an editing workflow; do not turn an edit or
     // explanation into a request for a separate document.
     if (documentId || context.references.some(reference => reference.kind === 'report')) return 'answer';
-    if (isReportContentEditRequest(text) && !/(?:生成|创建|新建|制作).{0,24}(?:报告)|\b(?:create|generate|write|prepare)\b.{0,40}\breport\b/i.test(text)) return 'answer';
-    const request = text
-        .replace(/```[\s\S]*?(?:```|$)|`[^`]*`/g, '')
+    return requestedReportLayout(text) ? 'report' : 'answer';
+}
+
+/** Keep quoted examples, questions and failed attempts out of both creation and editing. */
+function actionableReportClauses(text: string) {
+    return text
+        .replace(/```[\s\S]*?(?:```|$)|`[^`]*`|“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"|(?:^|\s)'[^'\n]*'/g, ' ')
         .split(/\r?\n/)
         .filter(line => !/^\s*>/.test(line))
-        .join('\n');
-    for (const sentence of request.split(/[。！？!?；;\n]/)) {
+        .flatMap(line => line.split(/(?<=[?？])|[。！!；;]|\.\s+/))
+        .filter(sentence => !/[?？]\s*$/.test(sentence))
+        .flatMap(sentence => sentence.split(/[,，]/))
+        .filter(
+            clause =>
+                !/(?:不要|不用|无需|不必|别|不需要|不想|如何|怎么|怎样|为什么|是否|能否|解释|失败|卡住|问题|出错|无法)|\b(?:do\s+not|don['’]t|never|without|how|why|whether|explain|failed|error|stuck|unable|cannot)\b/i.test(
+                    clause,
+                ),
+        );
+}
+
+export function requestedReportLayout(text: string): 'dashboard' | 'document' | undefined {
+    const editing = isReportContentEditRequest(text);
+    // Retain only the layout noun from a title following an explicit creation
+    // verb. Quoted commands, examples and code remain inert.
+    const withTitle = text.replace(
+        /((?:创建|生成|新建|制作|搭建)(?:并保存)?(?:一份|一个|一张|个)?\s*|\b(?:create|build|generate|make)\s+(?:an?\s+)?)["“「『]([^"”」』\n]{0,90}?)(dashboard|看板|仪表盘)["”」』]/gi,
+        (match, prefix: string, title: string, layout: string) => (/生成|创建|新建|制作|不要|\b(?:create|generate|build|make|don't)\b/i.test(title) ? match : prefix + layout),
+    );
+    for (const clause of actionableReportClauses(withTitle)) {
+        if (/^(?:Crea un panel nuevo |選択した回答を基に新しいダッシュボードを作成)/iu.test(clause.trim())) return 'dashboard';
+        if (/^(?:Crea un informe nuevo |選択した回答を基に新しいレポートを作成)/iu.test(clause.trim())) return 'document';
         if (
-            /(?:不要|不用|无需|不必|别|不需要|如何|怎么|怎样|为什么|是否|能否|失败|卡住|问题|出错|无法)|\b(?:do\s+not|don't|never|without|how|why|whether|failed|error|stuck)\b/i.test(
-                sentence,
+            /(?:生成|创建|新建|制作|搭建|做|整理|保存为|保存成|转成|转换为|输出).{0,60}(?:看板|仪表盘|dashboard\b)|\b(?:build|create|generate|make|prepare|produce|design|save as|turn .+ into)\b.{0,80}\bdashboard\b/i.test(
+                clause,
             )
         )
-            continue;
-        if (
-            /(?:生成|创建|制作|整理|写|保存|存成)[^。！？\n]{0,40}报告|报告[^。！？\n]{0,24}(?:保存|存起来|存下来)/.test(sentence) ||
-            /\b(?:create|generate|write|prepare|save)\b[^.!?\n]{0,80}\breport\b/i.test(sentence)
-        )
-            return 'report';
+            return 'dashboard';
+        if (editing && !/(?:生成|创建|新建|制作).{0,24}报告|\b(?:create|generate|write|prepare)\b.{0,40}\breport\b/i.test(clause)) continue;
+        if (/(?:生成|创建|新建|制作|整理|写|保存|存成).{0,40}报告|报告.{0,24}(?:保存|存起来|存下来)|\b(?:create|generate|write|prepare|save)\b.{0,80}\breport\b/i.test(clause))
+            return 'document';
     }
-    return 'answer';
+    return undefined;
 }
 
 /** Edit intent is separate from creating a new report and from explaining one. */
@@ -52,16 +75,6 @@ export function selectReportTarget(currentDocumentId: string | null, referencedI
     return { documentId: candidates.length === 1 ? candidates[0] : null, ambiguous: candidates.length > 1 };
 }
 
-function actionableReportClauses(text: string) {
-    return text
-        .replace(/```[\s\S]*?(?:```|$)|`[^`]*`/g, '')
-        .split(/\r?\n/)
-        .filter(line => !/^\s*>/.test(line))
-        .join(' ')
-        .split(/[。！？!?；;,，]/)
-        .filter(clause => !/(?:不要|不用|无需|不必|别|不需要|如何|怎么|怎样|为什么|只解释)|\b(?:do not|don't|never|how|why|explain)\b/i.test(clause));
-}
-
 export function isReportSaveRequest(text: string): boolean {
     return actionableReportClauses(text).some(
         clause =>
@@ -72,15 +85,23 @@ export function isReportSaveRequest(text: string): boolean {
 
 export function isNewReportRequest(text: string): boolean {
     return actionableReportClauses(text).some(clause =>
-        /(?:新建|创建|生成|制作).{0,20}(?:新|另一|一份).{0,12}报告|\b(?:create|generate|write)\b.{0,30}\b(?:new|another) report\b/i.test(clause),
+        /(?:新建|创建|生成|制作).{0,20}(?:新|另一|一份).{0,12}报告|(?:新建|(?:创建|生成|制作|做).{0,20}(?:新|另一)).{0,24}(?:看板|仪表盘|dashboard\b)|\b(?:create|generate|write|build|make)\b.{0,30}\b(?:new|another)\s+(?:\w+\s+){0,3}(?:report|dashboard)\b/i.test(
+            clause,
+        ),
     );
 }
 
 /** Resolve capabilities and target together, before constructing tools or completion guards. */
 export function resolveReportWorkflow(context: ChatContext, text: string, documentId: string | null, candidates: string[], resume = false) {
     const references = context.references.filter(ref => ref.kind === 'report').map(ref => ref.id);
-    const create = context.outputIntent === 'report' || isNewReportRequest(text);
-    const editing = !create && (isReportEditRequest(text) || resume);
+    const visualMode = context.references.find(ref => ref.kind === 'report' && ref.visualMode);
+    // An interrupted creation already owns a document. Its original “new
+    // report” wording and any reference reports must not redirect the retry.
+    if (resume && documentId && !visualMode) {
+        return { outputIntent: 'answer' as const, documentId, ambiguous: false, readOnly: false, requireUpdate: true };
+    }
+    const create = !visualMode && (context.outputIntent === 'report' || isNewReportRequest(text));
+    const editing = visualMode?.kind === 'report' ? visualMode.visualMode === 'edit' : !create && (isReportEditRequest(text) || resume);
     const target = create ? { documentId: null, ambiguous: false } : selectReportTarget(documentId, references, editing ? candidates : []);
     const outputIntent =
         create || (!target.documentId && !target.ambiguous && (isReportSaveRequest(text) || resolveChatOutputIntent(context, text) === 'report')) ? 'report' : 'answer';
