@@ -9,6 +9,7 @@ export type WorkProjectDraft = {
 export type WorkProject = WorkProjectDraft & {
     id: string;
     revision: number;
+    pinnedAt?: string | null;
     createdAt: string;
     updatedAt: string;
 };

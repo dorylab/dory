@@ -44,6 +44,7 @@ export interface ChatSessionRecord {
     createdAt: Date;
     updatedAt: Date;
     archivedAt: Date | null;
+    pinnedAt?: Date | null;
     lastMessageAt: Date | null;
 }
 
@@ -217,6 +218,10 @@ export interface ChatRepository {
     }): Promise<ChatSessionRecord>;
 
     setWorkModelConfig(params: { organizationId: string; userId: string; sessionId: string; configId: string | null; modelId?: string | null; effort?: WorkReasoningEffort }): Promise<void>;
+
+    setWorkPinned(params: { organizationId: string; userId: string; sessionId: string; pinned: boolean }): Promise<void>;
+
+    searchHistory(input: { organizationId: string; userId: string; term: string; projectId?: string; allowedSources: string[] | null; includeSql: boolean }): Promise<import('./work-turn').WorkHistoryMatch[]>;
 
     archiveSession(params: { organizationId: string; sessionId: string; userId: string }): Promise<void>;
 

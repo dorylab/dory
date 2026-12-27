@@ -1145,5 +1145,14 @@
     "bps": true,
     "folderMillis": 1797552011000,
     "hash": "202fd8071753a80dd458499bbd6825a480ba03ac1abff05e386d702e8f53e4a9"
+  },
+  {
+    "sql": [
+      "ALTER TABLE work_projects ADD COLUMN pinned_at timestamptz;\n",
+      "\nALTER TABLE chat_sessions ADD COLUMN pinned_at timestamptz;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1797552012000,
+    "hash": "ef3cb185b1eba2b2b2e9f516f3f1952393a15752e1d1c460d1efff4de64a83bb"
   }
 ]

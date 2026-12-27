@@ -14,6 +14,7 @@ export type AgentWorkSummary = {
     title: string | null;
     titlePending: boolean;
     status: AgentWorkStatus;
+    pinnedAt?: string | null;
     updatedAt: string;
     counts: { report: number; chart: number; result: number };
     outputs: AgentWorkOutput[];

@@ -41,6 +41,7 @@ export const chatSessions = pgTable(
             .$onUpdateFn(() => new Date()),
 
         archivedAt: timestamp('archived_at', { withTimezone: true }),
+        pinnedAt: timestamp('pinned_at', { withTimezone: true }),
 
         lastMessageAt: timestamp('last_message_at', { withTimezone: true }),
     },
