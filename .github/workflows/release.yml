@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   release:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     environment: stable
     outputs:
       commit_sha: ${{ steps.release_commit.outputs.sha }}
