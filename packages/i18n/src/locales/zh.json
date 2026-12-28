@@ -1,4 +1,39 @@
 {
+    "UserExtensions": {
+        "Skills": "Skills",
+        "ExternalMcp": "外部 MCP",
+        "SkillIntro": "从本机导入可信的 SKILL.md，可预览、启停和移除。仅管理文本，不执行脚本或加载附件，请勿导入密钥或敏感数据。",
+        "McpIntro": "仅支持部署方批准的无认证公网 HTTPS Streamable HTTP 端点。启用后可手动测试并查看工具清单，不会执行工具。",
+        "ImportSkill": "导入 Skill",
+        "AddMcp": "添加 MCP 服务",
+        "Name": "名称",
+        "Description": "说明（选填）",
+        "SkillFile": "SKILL.md（UTF-8，最多 16 KiB）",
+        "Endpoint": "服务端点",
+        "Preview": "导入预览",
+        "Save": "保存",
+        "Installed": "已添加",
+        "Empty": "暂无条目。",
+        "Loading": "处理中…",
+        "Enabled": "启用",
+        "Test": "测试连接",
+        "Remove": "移除",
+        "ConfirmRemove": "确定移除此条目？",
+        "Cancel": "取消",
+        "Connected": "连接成功",
+        "NoTools": "此服务未公开工具。",
+        "Truncated": "仅显示首批工具（最多 50 个）。",
+        "Errors": {
+            "SignIn": "请先登录账号。",
+            "Invalid": "输入无效，请检查文件、名称或 HTTPS 端点。",
+            "McpNotApproved": "该端点未获准或已停用。请确认已启用，并让部署管理员检查 DORY_EXTERNAL_MCP_ENDPOINTS。",
+            "Limit": "已达到此类条目的数量上限。",
+            "NotFound": "找不到此条目。",
+            "Busy": "当前有连接测试在运行，请稍后再试。",
+            "McpUnreachable": "连接失败。请检查端点、服务状态或部署方配置的凭据。",
+            "Failed": "操作失败，请重试。"
+        }
+    },
     "WorkWrites": {
         "why": "为什么？",
         "workspaceActions": "完全访问会自动执行有权限的工作区操作。写入数据库仍需通过目标库的写权限校验。",
@@ -30,7 +65,7 @@
         "read": "只读",
         "ask": "写入前确认",
         "full": "完全访问",
-        "readHint": "仅允许读取。禁止所有变更，也不会请求审批。",
+        "readHint": "数据源仅可查询。有报告编辑权限时，仍可创建和更新报告。",
         "askHint": "修改工作区资源或数据前，先请求你确认。",
         "fullHint": "自动执行本对话中所有有权限的操作，无需再次确认。",
         "blocked": "当前对话无法使用完全访问。",
@@ -65,6 +100,7 @@
             "unknown": "请先核对数据库，勿重复提交"
         },
         "operations": {
+            "plugin": "插件写入",
             "insert": "插入",
             "update": "更新",
             "delete": "删除",
@@ -2974,7 +3010,10 @@
             "Limit": "限制",
             "Saved": "已保存",
             "SaveQuery": "保存查询",
-            "Stop": "停止"
+            "Stop": "停止",
+            "ProductionGuard": "生产库 · 只读保护",
+            "ProductionGuardTooltip": "此连接标记为生产库，仅允许只读查询；写入与 DDL 语句会被服务端拦截并记入审计。",
+            "ProductionGuardBlocked": "此连接为生产库，已阻止写入或 DDL 语句，未对数据库做任何修改，本次尝试已记入查询审计。如需修改数据，请切换到非生产连接或联系管理员。"
         },
         "AnonymousWorkspaceAlert": {
             "Title": "未登录，无法保存工作区内容",
@@ -7163,6 +7202,11 @@
         "Reports": "报告",
         "Projects": {
             "Heading": "项目",
+            "Pin": "置顶项目",
+            "Unpin": "取消置顶项目",
+            "Search": "在项目中搜索",
+            "ClearScope": "搜索所有项目",
+            "AllPinned": "所有工作已置顶。",
             "Create": "新建项目",
             "Edit": "编辑项目",
             "Delete": "删除项目",
@@ -7201,6 +7245,17 @@
         },
         "Works": {
             "Heading": "工作",
+            "Pin": "置顶工作",
+            "Unpin": "取消置顶工作",
+            "Pinned": "已置顶",
+            "PinError": "更新置顶失败，请重试。",
+            "ShowMore": "显示更多",
+            "ShowLess": "收起",
+            "ClearSearch": "清空搜索",
+            "HistoryError": "暂时无法搜索历史记录。",
+            "History": "搜索所有 Work",
+            "ProjectHistory": "项目历史记录",
+            "Message": "消息",
             "New": "新建工作",
             "Untitled": "未命名工作",
             "Search": "搜索工作和成果…",

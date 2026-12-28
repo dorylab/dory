@@ -648,7 +648,10 @@ test('approval, source permissions and human reviews cannot be bypassed by the g
         const grant = {
             ...restricted,
             services: {
-                db: { chat: { writes: { policy: async () => ({ writable: true }) } } },
+                db: {
+                    chat: { writes: { policy: async () => ({ writable: true }) } },
+                    connections: { getById: async () => ({ connection: { environment: 'dev' } }) },
+                },
                 analysisScope: { connectionMode: 'manual', connectionIds: ['db'], databasesByConnection: { db: ['selected'] } },
                 agentTurn: { workId: 'work', requestId: 'request', responseMessageId: 'answer' },
                 workWrite: async () => assert.fail('Authorization must not execute any SQL'),
@@ -902,7 +905,27 @@ test('table.commitUpdates is a user-only write action with redacted audit summar
         ],
     };
 
-    await assertAllowed(actionId, roleContext('member', 'user', ['query:write']), input);
+    const member = roleContext('member', 'user', ['query:write']);
+    const withTarget = (environment: 'dev' | 'prod') => ({
+        ...member,
+        services: {
+            db: {
+                connections: {
+                    getById: async (organizationId: string, connectionId: string) => {
+                        assert.equal(organizationId, member.organizationId);
+                        assert.equal(connectionId, input.connectionId);
+                        return { connection: { environment } };
+                    },
+                },
+            },
+        },
+    });
+    await assertAllowed(actionId, withTarget('dev'), input);
+    await assert.rejects(() => assertAllowed(actionId, withTarget('prod'), input), {
+        code: 'ACTION_RESOURCE_FORBIDDEN',
+        status: 403,
+        details: { reason: 'ProductionWriteBlocked' },
+    });
     await assertDenied(actionId, roleContext('viewer', 'user', ['query:write']), /Missing permission sql:write/, input);
     await assertDenied(actionId, roleContext('member', 'mcp', ['query:write']), /Actor type "mcp" is not allowed/, input);
 

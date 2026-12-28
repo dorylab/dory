@@ -5,6 +5,8 @@ export type WorkWriteStep = {
     table: string;
     sql: string;
     params: (string | number | boolean | null)[];
+    pluginMethod?: string;
+    verification?: WorkVerification;
     estimate?: number;
     append?: { table: string; columns: string[]; schemaHash: string };
     check?: { sql: string; params: string[]; expected: string };
@@ -22,12 +24,12 @@ export type WorkWriteBatch = {
     steps: WorkWriteStep[];
     status: WorkWriteBatchStatus;
 };
-export type StudioVerification = {
+export type WorkVerification = {
     status: 'checking' | 'matched' | 'mismatch' | 'inconclusive';
     model?: string;
 };
 export type StudioActionResult = {
-    verification?: StudioVerification;
+    verification?: WorkVerification;
     kind: 'studio';
     connectionId: string;
     name: string;

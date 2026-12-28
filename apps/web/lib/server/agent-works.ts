@@ -77,6 +77,7 @@ export async function listAgentWorks(
             return {
                 id: session.id,
                 projectId: session.projectId ?? null,
+                pinnedAt: session.pinnedAt?.toISOString() ?? null,
                 title: session.title,
                 titlePending: ['pending', 'generating'].includes(String(session.metadata?.workTitleSource)),
                 status: workStatus(runs[0]?.status, runs[0]?.metadata ?? null),

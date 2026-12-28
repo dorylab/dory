@@ -11,6 +11,9 @@ import { getAuth } from '../auth';
 import { createAuthProxyHeaders, shouldProxyAuthRequest } from './auth-proxy.desktop';
 import { getCloudApiBaseUrl } from '@/lib/cloud/url';
 import { getRuntimeForServer } from '@dory/shared/runtime';
+import { recordRequestIdentity } from './request-identity';
+
+export { resolvedRequestIdentity } from './request-identity';
 
 const resolveSession = createSessionResolver({
     getAuth,
@@ -49,7 +52,9 @@ const getSessionFromCurrentRequest = cache(async () => {
 
 export async function getSessionFromRequest(req?: NextRequest) {
     if (req) {
-        return resolveSessionFromHeaders(req.headers, req.url);
+        const session = await resolveSessionFromHeaders(req.headers, req.url);
+        recordRequestIdentity(req, session?.user?.id, session?.session?.id);
+        return session;
     }
 
     return getSessionFromCurrentRequest();

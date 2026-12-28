@@ -72,7 +72,11 @@ export function useAppEvents() {
                     snapshot => snapshot && { ...snapshot, jobs: applyJobEvent(snapshot.jobs, event) },
                 );
             }
-            if (event.type === 'changed' || event.type === 'settled') void client.invalidateQueries({ queryKey: appsKey });
+            if (event.type === 'changed' || event.type === 'settled') {
+                void client.invalidateQueries({ queryKey: appsKey });
+                void client.invalidateQueries({ queryKey: ['data-agent'] });
+                void client.invalidateQueries({ queryKey: ['work-writes'] });
+            }
         });
     }, [client, userId]);
 }

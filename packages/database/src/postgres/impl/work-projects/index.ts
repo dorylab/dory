@@ -47,11 +47,12 @@ async function readProjects(db: Pick<PostgresDBClient, 'select'>, owner: Owner, 
         .where(and(owned(owner), projectId === undefined ? undefined : eq(workProjects.id, projectId)))
         .orderBy(desc(workProjects.updatedAt), workProjects.id);
 
-    return rows.map(({ id, name, instructions, revision, createdAt, updatedAt, connections, knowledgeModelIds }) => ({
+    return rows.map(({ id, name, instructions, revision, pinnedAt, createdAt, updatedAt, connections, knowledgeModelIds }) => ({
         id,
         name,
         instructions,
         revision,
+        pinnedAt: pinnedAt?.toISOString() ?? null,
         createdAt: createdAt.toISOString(),
         updatedAt: updatedAt.toISOString(),
         connectionIds: (connections ?? []).map(item => item.id),
@@ -124,6 +125,15 @@ export class PostgresWorkProjectsRepository {
         const [project] = await readProjects(this.db, input, input.projectId);
         if (!project) throw notFound();
         return project;
+    }
+
+    async setPinned(input: Target & { pinned: boolean }): Promise<void> {
+        const [row] = await this.db
+            .update(workProjects)
+            .set({ pinnedAt: input.pinned ? sql`coalesce(${workProjects.pinnedAt}, now())` : null })
+            .where(target(input))
+            .returning({ id: workProjects.id });
+        if (!row) throw notFound();
     }
 
     create(input: Owner & WorkProjectDraft): Promise<WorkProject> {

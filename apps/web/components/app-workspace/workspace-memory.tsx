@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation';
 import { atom, useStore, type PrimitiveAtom } from 'jotai';
 import { hasSnapshotConsole, type AppSession } from '@getdory/app-protocol';
 import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
-import type { Draft } from '@/app/(app)/[organization]/[connectionId]/sql-console/snapshot-workspace';
+import type { Draft } from '@/lib/apps/snapshot-tabs';
 import { snapshotIdentity } from '@/lib/apps/snapshot-draft';
 import { useDevelopment } from '@/components/app-development/host';
 import { usePluginSession } from './session';

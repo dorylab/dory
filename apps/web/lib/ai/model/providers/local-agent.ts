@@ -72,6 +72,7 @@ export const DORY_CODEX_MCP_ENABLED_TOOLS = [
     'dory_search_attachment',
     'dory_list_connections',
     'dory_lancedb',
+    'dory_plugin_source',
     'dory_explore_schema',
     'dory_get_schema_graph',
     'dory_run_readonly_sql',
@@ -109,7 +110,7 @@ export function buildCodexDoryMcpArgs(config: CodexDoryMcpConfig): string[] {
         '-c',
         `mcp_servers.dory.tool_timeout_sec=${config.toolTimeoutSec}`,
         '-c',
-        `mcp_servers.dory.enabled_tools=${toTomlStringArray(config.agentTurn?.writeGrant ? [...config.enabledTools, 'dory_work_write'] : config.enabledTools)}`,
+        `mcp_servers.dory.enabled_tools=${toTomlStringArray(config.agentTurn?.writeGrant ? [...config.enabledTools, 'dory_work_write', 'dory_plugin_write'] : config.enabledTools)}`,
     ];
 
     if (config.auth.type === 'bearer-env') {
@@ -161,8 +162,8 @@ async function buildClaudeDoryMcpArgs(config: CodexDoryMcpConfig) {
     // --allowedTools controls automatic approval only. Exclude all other
     // Dory tools from discovery as well, including ungated report handlers.
     const { getPublicDoryMcpTools } = await import('@/lib/server/mcp/facade-tools');
-    const enabled = [...config.enabledTools, ...(turn.writeGrant ? ['dory_work_write'] : [])];
-    const disabled = [...getPublicDoryMcpTools().map(tool => tool.name), 'dory_work_write'].filter(name => !enabled.includes(name));
+    const enabled = [...config.enabledTools, ...(turn.writeGrant ? ['dory_work_write', 'dory_plugin_write'] : [])];
+    const disabled = [...getPublicDoryMcpTools().map(tool => tool.name), 'dory_work_write', 'dory_plugin_write'].filter(name => !enabled.includes(name));
     const names = (tools: string[]) => tools.map(tool => 'mcp__dory__' + tool).join(',');
     return ['--mcp-config', JSON.stringify({ mcpServers: { dory: server } }), '--allowedTools', names(enabled), ...(disabled.length ? ['--disallowedTools', names(disabled)] : [])];
 }

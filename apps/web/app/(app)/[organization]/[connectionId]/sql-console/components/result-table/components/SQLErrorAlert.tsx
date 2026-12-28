@@ -2,16 +2,30 @@
 
 import { Alert, AlertDescription, AlertTitle } from '@/registry/new-york-v4/ui/alert';
 import { BorderBeamButton } from '@dory/ui/border-beam-button';
-import { AlertCircle, SparkleIcon } from 'lucide-react';
+import { AlertCircle, ShieldAlert, SparkleIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useSetAtom } from 'jotai';
 import { copilotActionRequestAtom, copilotPanelOpenAtom } from '../../../sql-console.store';
 
-export function SQLErrorAlert({ title, message, tabId, onOpenCopilot }: { title?: string; message: string | null | undefined; tabId: string; onOpenCopilot?: () => void }) {
+export function SQLErrorAlert({
+    title,
+    message,
+    errorCode,
+    tabId,
+    onOpenCopilot,
+}: {
+    title?: string;
+    message: string | null | undefined;
+    errorCode?: string | null;
+    tabId: string;
+    onOpenCopilot?: () => void;
+}) {
     const t = useTranslations('SqlConsole');
     const setCopilotPanelOpen = useSetAtom(copilotPanelOpenAtom);
     const setCopilotActionRequest = useSetAtom(copilotActionRequestAtom);
     if (!message) return null;
+
+    const isProductionGuard = errorCode === 'ProductionWriteBlocked';
 
     const handleAiFix = () => {
         const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -19,6 +33,24 @@ export function SQLErrorAlert({ title, message, tabId, onOpenCopilot }: { title?
         else setCopilotPanelOpen(true);
         setCopilotActionRequest({ id: requestId, tabId, intent: 'fix-sql-error' });
     };
+
+    if (isProductionGuard) {
+        return (
+            <div className="flex h-full min-h-0 overflow-auto p-3 sm:p-5">
+                <Alert
+                    variant="destructive"
+                    className="m-auto min-w-0 max-w-xl gap-y-1.5 border-destructive/35 bg-destructive/5 dark:bg-destructive/10"
+                    data-testid="production-guard-alert"
+                >
+                    <ShieldAlert aria-hidden="true" />
+                    <AlertTitle className="line-clamp-none text-base leading-5 font-semibold">{t('Toolbar.ProductionGuard')}</AlertTitle>
+                    <AlertDescription className="min-w-0 wrap-break-word">
+                        <p>{t('Toolbar.ProductionGuardBlocked')}</p>
+                    </AlertDescription>
+                </Alert>
+            </div>
+        );
+    }
 
     return (
         <Alert variant="destructive" className="border-none bg-transparent flex flex-col max-h-full" data-testid="sql-error-alert">

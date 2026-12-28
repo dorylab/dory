@@ -91,7 +91,9 @@ Which five BBC posts made the top ten? Select **Continue analysis** in the repor
 brew install dorylab/dory/dory
 ```
 
-For **macOS or Windows**, you can also [download an installer](https://github.com/dorylab/dory/releases). Open Dory, select **Try Dory without an account** on the sign-in screen, and add a database connection.
+For **macOS, Windows or Linux**, you can also [download an installer](https://github.com/dorylab/dory/releases). On **Linux**, choose the file for your CPU (x64 or ARM64). Make the AppImage executable and launch it from a writable folder for in-app updates. On Debian or Ubuntu, you can install the `.deb` instead. Dory will prompt you to download new versions for manual installation.
+
+Open Dory, select **Try Dory without an account** on the sign-in screen, and add a database connection.
 
 Run your first query in the SQL workspace, or choose a data source in Work and ask the agent a question you’d usually answer with SQL. If your team has its own definition of a metric, add it to the project knowledge base for the agent to use.
 

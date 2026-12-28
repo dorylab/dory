@@ -14,6 +14,7 @@ export const workProjects = pgTable(
         name: text('name').notNull(),
         instructions: text('instructions').notNull().default(''),
         revision: integer('revision').notNull().default(1),
+        pinnedAt: timestamp('pinned_at', { withTimezone: true }),
         createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
         updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     },

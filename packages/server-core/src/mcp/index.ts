@@ -1,3 +1,4 @@
+import { pluginWriteInput } from '@dory/app-host/work-agent';
 import { workImportInput, workWriteInput } from '@dory/drivers/work-writes';
 import type { Readable, Writable } from 'node:stream';
 import { normalizeLocale } from '@dory/i18n/locale-storage';
@@ -39,6 +40,11 @@ export function createDoryMcpServer(context: DoryMcpServerContext) {
     if (write)
         server.registerTool('dory_work_write', { description: write.description, inputSchema: write.importOnly ? workImportInput : workWriteInput }, async (input: unknown) => ({
             content: [{ type: 'text' as const, text: JSON.stringify(await write.execute(input)) }],
+        }));
+    const plugin = context.workWrite?.plugin;
+    if (context.agentTurn && plugin)
+        server.registerTool('dory_plugin_write', { description: plugin.description, inputSchema: pluginWriteInput }, async (input: unknown) => ({
+            content: [{ type: 'text' as const, text: JSON.stringify(await plugin.execute(input)) }],
         }));
     const tools = getPublicDoryMcpTools(context.locale);
 

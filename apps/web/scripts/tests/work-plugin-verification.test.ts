@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
-import { verifyStudio } from '@dory/app-host/studio-agent';
+import { verifyStudio } from '@dory/app-host/legacy-work-verification';
 
 const require = createRequire(import.meta.url);
 const serverOnlyPath = require.resolve('server-only');
 require.cache[serverOnlyPath] = { id: serverOnlyPath, filename: serverOnlyPath, loaded: true, exports: {} } as NodeJS.Module;
-const { verifyWithModel } = await import('@/lib/server/work-studio-verification');
+const { verifyWithModel } = await import('@/lib/server/work-plugin-verification');
 const signal = new AbortController().signal;
 
 test('a repeated model tool call performs a single read and cannot override contradictory evidence', async () => {

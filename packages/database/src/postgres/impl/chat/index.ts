@@ -24,12 +24,17 @@ import { getChartOverride, readStoredChart, validateChartPresentation } from '@d
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { lockWorkProject } from '../work-projects';
+import { searchWorkHistory } from './search';
 import { readWorkSources } from './work-sources';
 
 type DBLike = PostgresDBClient;
 
 export class PostgresChatRepository implements ChatRepository {
     private db!: PostgresDBClient;
+
+    searchHistory(input: Parameters<typeof searchWorkHistory>[1]) {
+        return searchWorkHistory(this.db, input);
+    }
 
     get writes() {
         return new WorkWriteRepository(this.db);
@@ -221,6 +226,28 @@ export class PostgresChatRepository implements ChatRepository {
             .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), historyOwner(chatSessions, params.userId)));
 
         return (record as ChatSessionRecord | undefined) ?? null;
+    }
+
+    async setWorkPinned(params: Parameters<ChatRepository['setWorkPinned']>[0]): Promise<void> {
+        this.assertInited();
+        const [row] = await this.db
+            .update(chatSessions)
+            .set({
+                pinnedAt: params.pinned ? sql`coalesce(${chatSessions.pinnedAt}, now())` : null,
+                // Override the automatic update timestamp so pins do not change Work recency.
+                updatedAt: chatSessions.updatedAt,
+            })
+            .where(
+                and(
+                    eq(chatSessions.organizationId, params.organizationId),
+                    historyOwner(chatSessions, params.userId),
+                    eq(chatSessions.id, params.sessionId),
+                    eq(chatSessions.type, 'global'),
+                    isNull(chatSessions.archivedAt),
+                ),
+            )
+            .returning({ id: chatSessions.id });
+        if (!row) throw new DatabaseError(translateDatabase('Database.Errors.ChatSessionNotFound'), 404);
     }
 
     async setWorkModelConfig(params: { organizationId: string; userId: string; sessionId: string; configId: string | null; modelId?: string | null; effort?: WorkReasoningEffort }) {

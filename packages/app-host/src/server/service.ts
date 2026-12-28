@@ -238,16 +238,11 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
         async session(scope, id) {
             return { ...active(scope, id), page: sessions.get(id)!.page, fingerprint: sessions.get(id)!.fingerprint };
         },
-        async call(scope, id, requestId, call) {
+        async call(scope, id, requestId, call, workWrite = false) {
             const session = active(scope, id);
-            const result = await drivers.call(id, requestId, call, isRemoteConsolePage(session, sessions.get(id)?.page));
+            const result = await drivers.call(id, requestId, call, workWrite ? { workWrite: true } : isRemoteConsolePage(session, sessions.get(id)?.page));
             active(scope, id);
             return result;
-        },
-        async approvedStudioChange(scope, id, requestId, input) {
-            const session = active(scope, id);
-            if (session.connection.id !== input.connectionId || session.connection.driverId !== input.driver) throw Error('FORBIDDEN');
-            return drivers.approvedStudioChange(id, requestId, input);
         },
         async cancel(scope, id, requestId) {
             active(scope, id);

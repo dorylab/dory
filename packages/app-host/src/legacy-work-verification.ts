@@ -1,7 +1,45 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import type { DriverCall } from '@getdory/app-protocol';
-import { documentTarget, type StudioChange } from '@dory/drivers/studio';
+// Compatibility for signed releases predating workVerify_*. New apps supply their own verifier.
+type StudioChange = {
+    driver: 'mongodb' | 'elasticsearch' | 'lancedb';
+    table: string;
+    operation: 'insert' | 'update' | 'delete';
+    id?: unknown;
+    version?: unknown;
+    values?: Row;
+};
+
+function documentTarget(driver: 'mongodb' | 'elasticsearch', table: string, id: unknown) {
+    if (driver === 'elasticsearch') return { index: table, id };
+    const [database, ...collection] = table.split('.');
+    if (!collection.length) throw Error('INVALID_REQUEST');
+    return { database, collection: collection.join('.'), id };
+}
+
+export function legacyChange(app: { id: string; version: string }, method: string, args: Row): StudioChange | undefined {
+    const release = app.id + '@' + app.version;
+    const driver =
+        release === 'dory.mongodb-studio@0.3.1'
+            ? 'mongodb'
+            : release === 'dory.elasticsearch-studio@0.3.0'
+              ? 'elasticsearch'
+              : release === 'dory.lancedb-studio@1.2.0'
+                ? 'lancedb'
+                : undefined;
+    const operation = method.slice('workWrite_'.length);
+    if (!driver || (operation !== 'insert' && operation !== 'update' && operation !== 'delete')) return;
+    const table = driver === 'mongodb' ? String(args.database) + '.' + String(args.collection) : String(args.table ?? args.index);
+    return {
+        driver,
+        table,
+        operation,
+        id: args.rowId ?? args.id,
+        version: args.version,
+        values: operation === 'delete' ? {} : record.parse(operation === 'update' ? args.patch : (args.document ?? args.row)),
+    };
+}
 
 type Call = (request: DriverCall) => Promise<unknown>;
 const record = z.record(z.string(), z.unknown());
@@ -20,6 +58,11 @@ function same(actual: unknown, expected: unknown, driver: StudioChange['driver']
             if (type.includes('Float32')) return actual === Math.fround(expected);
             if (type.endsWith('Int64') && Number.isSafeInteger(expected)) return actual === String(expected) || actual === expected;
         }
+    }
+    if (expected && typeof expected === 'object') {
+        if (!actual || typeof actual !== 'object' || Array.isArray(actual)) return false;
+        if (driver !== 'elasticsearch' && Object.keys(actual).length !== Object.keys(expected).length) return false;
+        return matches(record.parse(actual), record.parse(expected), driver);
     }
     return actual === expected;
 }
@@ -70,7 +113,7 @@ async function check(input: StudioChange, call: Call, signal: AbortSignal): Prom
     if (input.operation !== 'delete') {
         const { document } = z.object({ document: record }).parse(await call({ method: 'invoke', params: { method: 'getDocument', args: documentTarget(driver, table, id) } }));
         if (driver === 'mongodb' && !same(document._id, id, driver)) return 'mismatch';
-        return matches(document, input.values, driver) ? 'matched' : 'mismatch';
+        return matches(document, record.parse(input.values), driver) ? 'matched' : 'mismatch';
     }
     // A failed getDocument is not evidence of deletion. Require an explicit empty result.
     if (driver === 'mongodb') {

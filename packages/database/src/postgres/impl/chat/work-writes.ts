@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, lt, ne, sql } from 'drizzle-orm';
 import { workActionApprovals, workWriteBatches as batches, workWritePolicies as policies, workWriteSessions as sessions } from '@dory/database/postgres/schemas';
 import type { PostgresDBClient } from '@dory/shared';
-import type { WorkWritePolicy, WorkWriteStep, WorkWriteBatchStatus } from '@dory/shared/types/work-write';
+import type { WorkVerification, WorkWritePolicy, WorkWriteStep, WorkWriteBatchStatus } from '@dory/shared/types/work-write';
 import { newEntityId } from '@dory/shared/id';
 
 type Owner = { organizationId: string; userId: string; sessionId: string };
@@ -33,7 +33,7 @@ export class WorkWriteRepository {
                 .where(
                     and(
                         eq(workActionApprovals.organizationId, organizationId),
-                        inArray(workActionApprovals.actionId, ['connection.createLocalSample', 'migration.execute', 'schema.renameTable', 'query.studioChange']),
+                        inArray(workActionApprovals.actionId, ['connection.createLocalSample', 'migration.execute', 'schema.renameTable']),
                         eq(workActionApprovals.status, 'pending'),
                     ),
                 );
@@ -96,6 +96,7 @@ export class WorkWriteRepository {
         return this.db
             .select({
                 id: batches.id,
+                updatedAt: batches.updatedAt,
                 requestId: batches.requestId,
                 connectionId: batches.connectionId,
                 connection: batches.connection,
@@ -129,6 +130,21 @@ export class WorkWriteRepository {
             )
             .returning();
         return row;
+    }
+
+    async pluginOutcomes(owner: Owner, ids: string[]) {
+        return this.db
+            .select({ id: batches.id, connectionId: batches.connectionId, steps: batches.steps, updatedAt: batches.updatedAt })
+            .from(batches)
+            .innerJoin(sessions, eq(sessions.sessionId, batches.sessionId))
+            .where(and(owned(owner), inArray(batches.id, ids), eq(batches.status, 'success')));
+    }
+
+    async finishVerification(id: string, verification: WorkVerification) {
+        await this.db
+            .update(batches)
+            .set({ steps: sql`jsonb_set(${batches.steps}, '{0,verification}', ${JSON.stringify(verification)}::jsonb)`, updatedAt: new Date() })
+            .where(and(eq(batches.id, id), eq(batches.status, 'success'), sql`${batches.steps} #>> '{0,verification,status}' = 'checking'`));
     }
 
     async progress(id: string, steps: WorkWriteStep[], status: WorkWriteBatchStatus) {

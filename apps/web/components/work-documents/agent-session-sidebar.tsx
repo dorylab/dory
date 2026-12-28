@@ -1,26 +1,38 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { AgentWorkSummary } from '@dory/shared/types/agent-work';
 import type { WorkProject } from '@dory/shared/types/work-project';
+import type { WorkHistoryMatch } from '@dory/shared/types/work-turn';
 import { useFormatter, useTranslations } from 'next-intl';
-import { ChevronRight, Folder, FolderOpen, FolderPlus, MoreHorizontal, Plus, Search } from 'lucide-react';
+import { ChevronRight, CircleAlert, Folder, FolderInput, FolderOpen, FolderPlus, LoaderCircle, MoreHorizontal, Pencil, Pin, PinOff, Plus, Search, Trash2, X } from 'lucide-react';
+import { toast } from 'sonner';
 
-import { apiDeleteSession, apiRenameSession } from '@/app/(app)/[organization]/[connectionId]/chatbot/core/api';
-import { searchWorks } from '@/lib/work-documents/work-summary';
 import { workRequest } from '@/lib/work-documents/client';
+import { sidebarPreview, workSidebarLists } from '@/lib/work-documents/work-sidebar';
+import { useIsMobile } from '@/hooks/use-mobile';
+import { DelayedLoader } from '@/components/ui/delayed-loader';
+import { apiDeleteSession, apiRenameSession } from '@/app/(app)/[organization]/[connectionId]/chatbot/core/api';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
-import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
+
+import { useWorkHistorySearch, WorkHistorySearch } from './work-history-search';
 import type { ProjectAction } from './work-project-dialog';
 
 export function useAgentWorkActions(organization: string, chatId: string, onCreate: () => void, projects: WorkProject[], onMoved: (projectId: string | null) => void) {
     const client = useQueryClient();
+    const t = useTranslations('WorkDocuments.Works');
+    const pin = useMutation({
+        mutationFn: (input: { kind: 'work' | 'project'; id: string; pinned: boolean }) => workRequest('/api/data-agent/pin', input),
+        onSuccess: () => client.invalidateQueries({ queryKey: ['data-agent', organization] }),
+        onError: () => toast.error(t('PinError')),
+    });
     const [target, setTarget] = useState<{ work: AgentWorkSummary; action: 'rename' | 'delete' | 'move' } | null>(null);
     const [projectId, setProjectId] = useState<string | null>(null);
     const [title, setTitle] = useState('');
@@ -42,6 +54,7 @@ export function useAgentWorkActions(organization: string, chatId: string, onCrea
         },
     });
     return {
+        pin,
         target,
         title,
         projects,
@@ -79,24 +92,41 @@ export function WorkMetadata({ work }: { work: AgentWorkSummary }) {
     );
 }
 
-export function WorkMenu({ work, actions, disabled }: { work: AgentWorkSummary; actions: Actions; disabled: boolean }) {
+function PinItem({ kind, item, actions }: { kind: 'work' | 'project'; item: AgentWorkSummary | WorkProject; actions: Actions }) {
+    const t = useTranslations('WorkDocuments');
+    const pinned = Boolean(item.pinnedAt);
+    return (
+        <DropdownMenuItem disabled={actions.pin.isPending} onSelect={() => actions.pin.mutate({ kind, id: item.id, pinned: !pinned })}>
+            {pinned ? <PinOff /> : <Pin />}
+            {t(`${kind === 'project' ? 'Projects' : 'Works'}.${pinned ? 'Unpin' : 'Pin'}`)}
+        </DropdownMenuItem>
+    );
+}
+
+export function WorkMenu({ work, actions, disabled, compact }: { work: AgentWorkSummary; actions: Actions; disabled: boolean; compact?: boolean }) {
     const t = useTranslations('WorkDocuments.Works');
     const p = useTranslations('WorkDocuments.Projects');
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" disabled={disabled} aria-label={t('Actions')}>
+                <Button variant="ghost" size={compact ? 'icon-sm' : 'icon'} disabled={disabled} aria-label={t('Actions')} className={compact ? rowActions : undefined}>
                     <MoreHorizontal className="size-4" />
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => actions.open(work, 'rename')}>{t('Rename')}</DropdownMenuItem>
+                <PinItem kind="work" item={work} actions={actions} />
+                <DropdownMenuItem onSelect={() => actions.open(work, 'rename')}>
+                    <Pencil />
+                    {t('Rename')}
+                </DropdownMenuItem>
                 {actions.projects.length > 0 && (
                     <DropdownMenuItem disabled={work.status === 'running'} onSelect={() => actions.open(work, 'move')}>
+                        <FolderInput />
                         {p('Move')}
                     </DropdownMenuItem>
                 )}
-                <DropdownMenuItem className="text-destructive" disabled={work.status === 'running'} onSelect={() => actions.open(work, 'delete')}>
+                <DropdownMenuItem variant="destructive" disabled={work.status === 'running'} onSelect={() => actions.open(work, 'delete')}>
+                    <Trash2 />
                     {t('Delete')}
                 </DropdownMenuItem>
             </DropdownMenuContent>
@@ -178,6 +208,15 @@ export function WorkActionDialog({ actions, disabled, discardsDraft }: { actions
     );
 }
 
+const rowActions = 'text-muted-foreground md:pointer-fine:opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 data-[state=open]:opacity-100';
+
+function toggleItem(items: Set<string>, id: string, include = !items.has(id)) {
+    const next = new Set(items);
+    if (include) next.add(id);
+    else next.delete(id);
+    return next;
+}
+
 export function AgentSessionSidebar({
     works,
     loading,
@@ -187,6 +226,7 @@ export function AgentSessionSidebar({
     readOnly,
     onCreate,
     onSelect,
+    onLocate,
     onProjectAction,
     projectId,
     busy,
@@ -203,218 +243,356 @@ export function AgentSessionSidebar({
     projectId: string | null;
     busy: boolean;
     onSelect: (id: string) => void;
+    onLocate?: (match: WorkHistoryMatch) => void;
     actions: Actions;
 }) {
     const t = useTranslations('WorkDocuments.Works');
-    const [search, setSearch] = useState('');
-    const [searchIndex, setSearchIndex] = useState(0);
-    const [mobileOpen, setMobileOpen] = useState(false);
     const p = useTranslations('WorkDocuments.Projects');
+    const [search, setSearch] = useState('');
+    const [scopeId, setScopeId] = useState<string>();
+    const [searchIndex, setSearchIndex] = useState(0);
+    const mobile = useIsMobile();
+    const [mobileOpen, setMobileOpen] = useState(false);
     const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-    const toggle = (id: string, expand = false) =>
-        setCollapsed(previous => {
-            const next = new Set(previous);
-            if (next.has(id) || expand) next.delete(id);
-            else next.add(id);
-            return next;
-        });
+    const [expandedLists, setExpandedLists] = useState<Set<string>>(() => new Set());
+    const input = useRef<HTMLInputElement>(null);
+    const highlighted = useRef<HTMLDivElement>(null);
     const query = search.trim().toLocaleLowerCase();
-    const groups = actions.projects
-        .map(project => {
-            const members = works.filter(work => work.projectId === project.id);
-            const matches = project.name.toLocaleLowerCase().includes(query);
-            return {
-                project,
-                matches,
-                running: members.some(work => work.status === 'running') || (project.id === projectId && busy),
-                rows: searchWorks(members, matches ? '' : query),
-            };
-        })
-        .filter(group => group.matches || group.rows.length);
-    const ungrouped = searchWorks(
-        works.filter(work => !work.projectId),
-        query,
-    );
-    const results = [...groups.flatMap(group => group.rows), ...ungrouped];
+    const scope = actions.projects.find(project => project.id === scopeId);
+    const searching = Boolean(query || scope);
+    const history = useWorkHistorySearch(onLocate ? query : '', scope?.id);
+    const { pinned, groups, ungrouped } = workSidebarLists(actions.projects, works, query, scope);
+    const projects = sidebarPreview(groups, searching || expandedLists.has('projects'), ({ project }) => Boolean(project.pinnedAt) || project.id === projectId);
+    const results = query ? [...groups.flatMap(group => group.rows), ...ungrouped] : [];
+    const count = results.length + history.rows.length;
+    const index = Math.min(searchIndex, count - 1);
+    const highlightedId = results[index]?.work.id;
+    const emptyList = !pinned.length && !ungrouped.length && (scope ? !groups[0]?.rows.length : !groups.length);
+
+    useEffect(() => {
+        if (highlightedId) highlighted.current?.scrollIntoView({ block: 'nearest' });
+    }, [highlightedId, query]);
+
+    const updateSearch = (value: string, project: string | null = scope?.id ?? null) => {
+        setSearch(value);
+        setScopeId(project ?? undefined);
+        setSearchIndex(0);
+    };
+    const clearScope = () => {
+        updateSearch(search, null);
+        input.current?.focus();
+    };
     const select = (work: AgentWorkSummary) => {
-        if (work.projectId) toggle(work.projectId, true);
+        const id = work.projectId;
+        if (id) setCollapsed(previous => toggleItem(previous, id, false));
         onSelect(work.id);
         setMobileOpen(false);
     };
+    const locate = (match: WorkHistoryMatch) => {
+        const id = works.find(work => work.id === match.sessionId)?.projectId;
+        if (id) setCollapsed(previous => toggleItem(previous, id, false));
+        setMobileOpen(false);
+        onLocate?.(match);
+    };
     const projectAction = (target: ProjectAction) => {
-        if (target.action === 'create') setSearch('');
+        if (target.action === 'create') updateSearch('', null);
         setMobileOpen(false);
         onProjectAction(target);
     };
-    const startProjectWork = (id: string) => {
-        toggle(id, true);
-        setSearch('');
+    const startWork = (id?: string) => {
+        if (id) setCollapsed(previous => toggleItem(previous, id, false));
+        updateSearch('', null);
         onCreate(id);
         setMobileOpen(false);
     };
-    const renderWork = ({ work, matchedOutput }: (typeof results)[number]) => (
-        <div
-            key={work.id}
-            className={`mb-1 flex items-start rounded-lg ${work.id === chatId ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50'} ${query && results[searchIndex]?.work.id === work.id ? 'ring-1 ring-ring' : ''}`}
+    const showMore = (key: string) => (
+        <Button
+            variant="ghost"
+            size="sm"
+            className="w-full justify-start px-2 font-normal text-muted-foreground"
+            aria-expanded={expandedLists.has(key)}
+            onClick={() => setExpandedLists(previous => toggleItem(previous, key))}
         >
-            <button
-                type="button"
-                disabled={disabled}
-                aria-current={work.id === chatId ? 'page' : undefined}
-                className="min-w-0 flex-1 cursor-pointer rounded-lg p-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60"
-                onClick={() => select(work)}
-            >
-                <span className="block truncate text-sm font-medium">
-                    <WorkTitle work={work} />
-                </span>
-                <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-                    <WorkMetadata work={work} />
-                </span>
-                {matchedOutput ? <span className="mt-1 block truncate text-xs text-primary">{matchedOutput}</span> : null}
-            </button>
-            <WorkMenu work={work} actions={actions} disabled={disabled || readOnly} />
-        </div>
+            {t(expandedLists.has(key) ? 'ShowLess' : 'ShowMore')}
+        </Button>
     );
+    const renderWork = ({ work, matchedOutput }: (typeof results)[number]) => {
+        const current = work.id === chatId;
+        const active = highlightedId === work.id;
+        const projectName = work.pinnedAt && !searching && actions.projects.find(project => project.id === work.projectId)?.name;
+        return (
+            <div
+                key={work.id}
+                ref={active ? highlighted : undefined}
+                className={`group/row flex items-center rounded-md ${current ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50'} ${active ? 'ring-1 ring-inset ring-ring' : ''}`}
+            >
+                <Tooltip delayDuration={500}>
+                    <TooltipTrigger asChild>
+                        <button
+                            type="button"
+                            disabled={disabled}
+                            aria-current={current ? 'page' : undefined}
+                            className="min-w-0 flex-1 cursor-pointer rounded-md px-2 py-1.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60"
+                            onClick={() => select(work)}
+                        >
+                            <span className="flex items-center gap-1.5">
+                                {work.pinnedAt && searching && <Pin className="size-3.5 shrink-0 text-muted-foreground" aria-label={t('Pinned')} />}
+                                <span className="truncate">
+                                    <WorkTitle work={work} />
+                                </span>
+                                {work.status === 'running' && <LoaderCircle className="size-3.5 shrink-0 motion-safe:animate-spin" aria-label={t('Status.running')} />}
+                                {(work.status === 'failed' || work.status === 'partial') && (
+                                    <CircleAlert
+                                        className={`size-3.5 shrink-0 ${work.status === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}
+                                        aria-label={t(`Status.${work.status}`)}
+                                    />
+                                )}
+                            </span>
+                            {projectName && <span className="block truncate text-xs text-muted-foreground">{projectName}</span>}
+                            {matchedOutput && <span className="block truncate text-xs text-primary">{matchedOutput}</span>}
+                        </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="right" className="max-w-72 break-words">
+                        <div className="font-medium">
+                            <WorkTitle work={work} />
+                        </div>
+                        <WorkMetadata work={work} />
+                    </TooltipContent>
+                </Tooltip>
+                <WorkMenu compact work={work} actions={actions} disabled={disabled || readOnly} />
+            </div>
+        );
+    };
+    const renderList = (key: string, rows: typeof results) => {
+        const list = sidebarPreview(rows, searching || expandedLists.has(key), ({ work }) => work.id === chatId);
+        return (
+            <>
+                {list.items.map(renderWork)}
+                {!searching && list.canToggle && showMore(key)}
+            </>
+        );
+    };
+    const renderProject = ({ project, rows, empty, running }: (typeof groups)[number]) => {
+        const expanded = Boolean(query) || !collapsed.has(project.id);
+        const FolderIcon = expanded ? FolderOpen : Folder;
+        const active = project.id === projectId;
+        return (
+            <section key={project.id} aria-label={project.name} className="mb-1">
+                <div className={`group/row flex items-center rounded-md hover:bg-accent/50 ${active ? 'text-foreground' : 'text-muted-foreground'}`}>
+                    <button
+                        type="button"
+                        aria-expanded={expanded}
+                        aria-label={p('Toggle', { name: project.name })}
+                        className="flex h-8 w-6 shrink-0 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                        disabled={Boolean(query)}
+                        onClick={() => setCollapsed(previous => toggleItem(previous, project.id))}
+                    >
+                        <ChevronRight className={`size-3.5 shrink-0 transition-transform motion-reduce:transition-none ${expanded ? 'rotate-90' : ''}`} />
+                    </button>
+                    <button
+                        type="button"
+                        aria-label={project.name}
+                        title={p('NewWork', { name: project.name })}
+                        disabled={disabled || readOnly}
+                        onClick={() => startWork(project.id)}
+                        className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-2 text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                        <FolderIcon className={`size-4 shrink-0 ${active ? 'text-primary' : ''}`} />
+                        <span className="truncate">{project.name}</span>
+                        {project.pinnedAt && <Pin className="size-3.5 shrink-0" aria-label={t('Pinned')} />}
+                    </button>
+                    <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className={rowActions}
+                        disabled={disabled || readOnly}
+                        aria-label={p('NewWork', { name: project.name })}
+                        title={p('NewWork', { name: project.name })}
+                        onClick={() => startWork(project.id)}
+                    >
+                        <Plus className="size-4" />
+                    </Button>
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon-sm" className={rowActions} aria-label={p('Actions', { name: project.name })} disabled={disabled}>
+                                <MoreHorizontal className="size-4" />
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                            {!readOnly && <PinItem kind="project" item={project} actions={actions} />}
+                            <DropdownMenuItem
+                                onSelect={() => {
+                                    updateSearch('', project.id);
+                                    requestAnimationFrame(() => input.current?.focus());
+                                }}
+                            >
+                                <Search />
+                                {p('Search')}
+                            </DropdownMenuItem>
+                            {!readOnly && (
+                                <>
+                                    <DropdownMenuItem onSelect={() => projectAction({ action: 'edit', project })}>
+                                        <Pencil />
+                                        {p('Edit')}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem variant="destructive" disabled={running || (active && busy)} onSelect={() => projectAction({ action: 'delete', project })}>
+                                        <Trash2 />
+                                        {p('Delete')}
+                                    </DropdownMenuItem>
+                                </>
+                            )}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                </div>
+                {expanded && (
+                    <div className="ml-9.5">
+                        {rows.length ? renderList('project:' + project.id, rows) : <p className="px-2 py-1.5 text-xs text-muted-foreground">{p(empty ? 'Empty' : 'AllPinned')}</p>}
+                    </div>
+                )}
+            </section>
+        );
+    };
     const content = (
         <>
             <div className="flex items-center justify-between p-3">
                 <h2 className="text-sm font-semibold">{t('Heading')}</h2>
-                <Button
-                    size="icon"
-                    variant="ghost"
-                    disabled={disabled || readOnly}
-                    aria-label={t('New')}
-                    title={t('New')}
-                    onClick={() => {
-                        onCreate();
-                        setMobileOpen(false);
-                    }}
-                >
+                <Button size="icon" variant="ghost" disabled={disabled || readOnly} aria-label={t('New')} title={t('New')} onClick={() => startWork()}>
                     <Plus className="size-4" />
                 </Button>
             </div>
-            <div className="relative mx-3 mb-3">
+            <div className="relative mx-3 mb-2">
                 <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
                 <Input
-                    className="pl-8"
+                    ref={input}
+                    className={search ? 'pr-8 pl-8' : 'pl-8'}
                     placeholder={t('Search')}
                     aria-label={t('Search')}
+                    maxLength={160}
                     value={search}
-                    onChange={event => {
-                        setSearch(event.target.value);
-                        setSearchIndex(0);
-                    }}
+                    onChange={event => updateSearch(event.target.value)}
                     onKeyDown={event => {
-                        if (disabled || !search.trim() || !results.length) return;
+                        if (event.nativeEvent.isComposing) return;
+                        if (event.key === 'Escape' && (search || scope)) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            if (search) updateSearch('');
+                            else clearScope();
+                            return;
+                        }
+                        if (disabled || !query || !count) return;
                         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                             event.preventDefault();
-                            setSearchIndex(index => (index + (event.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length);
+                            setSearchIndex((index + (event.key === 'ArrowDown' ? 1 : -1) + count) % count);
                         } else if (event.key === 'Enter') {
                             event.preventDefault();
-                            select(results[Math.min(searchIndex, results.length - 1)].work);
+                            if (index < results.length) select(results[index].work);
+                            else locate(history.rows[index - results.length]);
                         }
                     }}
                 />
-            </div>
-            <div className="min-h-0 flex-1 overflow-auto p-2">
-                <div className="mb-1 flex items-center justify-between pl-2">
-                    <h3 className="text-xs font-medium text-muted-foreground">{p('Heading')}</h3>
+                {search && (
                     <Button
+                        size="icon-xs"
                         variant="ghost"
-                        size="icon-sm"
-                        title={p('Create')}
-                        aria-label={p('Create')}
-                        disabled={disabled || readOnly || loading}
-                        onClick={() => projectAction({ action: 'create' })}
+                        className="absolute top-1.5 right-1.5 text-muted-foreground"
+                        aria-label={t('ClearSearch')}
+                        onClick={() => {
+                            updateSearch('');
+                            input.current?.focus();
+                        }}
                     >
-                        <FolderPlus className="size-4" />
+                        <X />
+                    </Button>
+                )}
+            </div>
+            {scope && (
+                <div className="mx-3 mb-1 flex max-w-[calc(100%_-_1.5rem)] items-center gap-1.5 self-start rounded-md bg-muted py-0.5 pr-0.5 pl-2 text-xs">
+                    <Folder className="size-3.5 shrink-0" />
+                    <span className="truncate">{scope.name}</span>
+                    <Button variant="ghost" size="icon-xs" title={p('ClearScope')} aria-label={p('ClearScope')} onClick={clearScope}>
+                        <X />
                     </Button>
                 </div>
-                {groups.map(({ project, rows, running }) => {
-                    const expanded = Boolean(query) || !collapsed.has(project.id);
-                    const FolderIcon = expanded ? FolderOpen : Folder;
-                    const active = project.id === projectId;
-                    return (
-                        <section key={project.id} aria-label={project.name} className="mb-1">
-                            <div className={`flex items-center rounded-md hover:bg-accent/50 ${active ? 'text-foreground' : 'text-muted-foreground'}`}>
-                                <button
-                                    type="button"
-                                    aria-expanded={expanded}
-                                    aria-label={p('Toggle', { name: project.name })}
-                                    className="flex h-8 w-6 shrink-0 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-                                    disabled={Boolean(query)}
-                                    onClick={() => toggle(project.id)}
-                                >
-                                    <ChevronRight className={`size-3.5 shrink-0 transition-transform motion-reduce:transition-none ${expanded ? 'rotate-90' : ''}`} />
-                                </button>
-                                <button
-                                    type="button"
-                                    aria-label={project.name}
-                                    title={p('NewWork', { name: project.name })}
-                                    disabled={disabled || readOnly}
-                                    onClick={() => startProjectWork(project.id)}
-                                    className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-2 text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                >
-                                    <FolderIcon className={`size-4 shrink-0 ${active ? 'text-primary' : ''}`} />
-                                    <span className="truncate">{project.name}</span>
-                                </button>
+            )}
+            <div className="min-h-0 flex-1 overflow-auto p-2">
+                {pinned.length > 0 && (
+                    <section aria-label={t('Pinned')} className="mb-3">
+                        <h3 className="mb-1 flex h-7 items-center gap-1.5 px-2 text-xs font-medium text-muted-foreground">
+                            <Pin className="size-3.5" />
+                            {t('Pinned')}
+                        </h3>
+                        {pinned.map(renderWork)}
+                    </section>
+                )}
+                {scope ? (
+                    <section aria-label={scope.name}>{groups[0]?.rows.map(renderWork)}</section>
+                ) : (
+                    (!query || groups.length > 0) && (
+                        <section aria-label={p('Heading')}>
+                            <div className="mb-1 flex items-center justify-between pl-2">
+                                <h3 className="text-xs font-medium text-muted-foreground">{p('Heading')}</h3>
                                 <Button
                                     variant="ghost"
                                     size="icon-sm"
-                                    disabled={disabled || readOnly}
-                                    aria-label={p('NewWork', { name: project.name })}
-                                    title={p('NewWork', { name: project.name })}
-                                    onClick={() => startProjectWork(project.id)}
+                                    title={p('Create')}
+                                    aria-label={p('Create')}
+                                    disabled={disabled || readOnly || loading}
+                                    onClick={() => projectAction({ action: 'create' })}
                                 >
-                                    <Plus className="size-4" />
+                                    <FolderPlus className="size-4" />
                                 </Button>
-                                <DropdownMenu>
-                                    <DropdownMenuTrigger asChild>
-                                        <Button variant="ghost" size="icon-sm" aria-label={p('Actions', { name: project.name })} disabled={disabled || readOnly}>
-                                            <MoreHorizontal className="size-4" />
-                                        </Button>
-                                    </DropdownMenuTrigger>
-                                    <DropdownMenuContent align="end">
-                                        <DropdownMenuItem onSelect={() => projectAction({ action: 'edit', project })}>{p('Edit')}</DropdownMenuItem>
-                                        <DropdownMenuItem variant="destructive" disabled={running} onSelect={() => projectAction({ action: 'delete', project })}>
-                                            {p('Delete')}
-                                        </DropdownMenuItem>
-                                    </DropdownMenuContent>
-                                </DropdownMenu>
                             </div>
-                            {expanded && (
-                                <div className="ml-3 border-l pl-1">
-                                    {rows.length ? rows.map(renderWork) : <p className="px-3 py-2 text-xs text-muted-foreground">{p('Empty')}</p>}
-                                </div>
-                            )}
+                            {projects.items.map(renderProject)}
+                            {!query && projects.canToggle && showMore('projects')}
                         </section>
-                    );
-                })}
-                {ungrouped.length > 0 && <h3 className="mt-3 mb-1 border-t px-2 pt-4 text-xs font-medium text-muted-foreground">{p('Ungrouped')}</h3>}
-                {loading ? (
-                    <DelayedLoader variant="skeleton" className="p-3" label={t('Loading')} />
-                ) : !groups.length && !ungrouped.length ? (
-                    <p className="p-3 text-sm text-muted-foreground">{t(query ? 'NoMatches' : 'Empty')}</p>
+                    )
+                )}
+                {ungrouped.length > 0 && (
+                    <section aria-label={p('Ungrouped')} className="mt-3">
+                        <h3 className="mb-1 px-2 py-1.5 text-xs font-medium text-muted-foreground">{p('Ungrouped')}</h3>
+                        {renderList('ungrouped', ungrouped)}
+                    </section>
+                )}
+                {history.rows.length > 0 && (
+                    <WorkHistorySearch rows={history.rows} disabled={disabled} activeIndex={index - results.length} scoped={Boolean(scope)} onSelect={locate} />
+                )}
+                {history.error && (
+                    <p role="alert" className="p-2 text-xs text-muted-foreground">
+                        {t('HistoryError')}
+                    </p>
+                )}
+                {loading || history.loading ? (
+                    <DelayedLoader variant={loading ? 'skeleton' : 'spinner'} className="p-3" label={t('Loading')} />
+                ) : emptyList && !history.rows.length && !history.error ? (
+                    <p className="p-3 text-sm text-muted-foreground">{query ? t('NoMatches') : scope ? p('Empty') : t('Empty')}</p>
                 ) : null}
-                {ungrouped.map(renderWork)}
             </div>
         </>
     );
-    return (
-        <>
-            <aside aria-label={t('Heading')} className={hidden ? 'hidden' : 'hidden h-full w-72 shrink-0 flex-col border-r md:flex'}>
+    if (hidden) return null;
+    if (!mobile) {
+        return (
+            <aside aria-label={t('Heading')} className="hidden h-full w-72 shrink-0 flex-col border-r md:flex">
                 {content}
             </aside>
-            <div className={hidden ? 'hidden' : 'border-b p-2 md:hidden'}>
-                <Popover open={mobileOpen && !hidden} onOpenChange={setMobileOpen}>
-                    <PopoverTrigger asChild>
-                        <Button variant="ghost">{t('Heading')}</Button>
-                    </PopoverTrigger>
-                    <PopoverContent align="start" className="flex max-h-[70dvh] w-[min(22rem,calc(100vw-2rem))] flex-col p-0">
-                        {content}
-                    </PopoverContent>
-                </Popover>
-            </div>
-        </>
+        );
+    }
+    return (
+        <div className="border-b p-2 md:hidden">
+            <Popover open={mobileOpen} onOpenChange={setMobileOpen}>
+                <PopoverTrigger asChild>
+                    <Button variant="ghost">{t('Heading')}</Button>
+                </PopoverTrigger>
+                <PopoverContent
+                    align="start"
+                    className="flex max-h-[70dvh] w-[min(22rem,calc(100vw-2rem))] flex-col p-0"
+                    onEscapeKeyDown={event => {
+                        if (event.target === input.current && (search || scope)) event.preventDefault();
+                    }}
+                >
+                    {content}
+                </PopoverContent>
+            </Popover>
+        </div>
     );
 }

@@ -17,6 +17,7 @@ export type ExecMeta = {
     startedAt?: number;
     finishedAt?: number;
     errorMessage?: string;
+    errorCode?: string | null;
     source?: string;
 };
 

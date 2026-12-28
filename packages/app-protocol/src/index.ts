@@ -203,11 +203,13 @@ const driver = featureSet
                 method =>
                     driver.methods.includes(method) &&
                     !sqlMethodAccess(method) &&
+                    !isWorkVerifier(method) &&
                     !['listDatabases', 'listTables', 'describeTable', 'scan', 'executeSql', 'browserSession', 'collectWithBrowser', 'snapshotSqlPage', 'querySnapshotSql'].includes(
                         method,
                     ),
             ) &&
-            driver.methods.every(method => !isWorkWrite(method) || methods.includes(method))
+            driver.methods.every(method => !isWorkWrite(method) || methods.includes(method)) &&
+            driver.methods.every(method => !isWorkVerifier(method) || methods.some(write => isWorkWrite(write) && workVerifierFor(write) === method))
         );
     }, 'Work methods must be unique, declared and may not use reserved operations')
     .refine(
@@ -440,6 +442,20 @@ function canInvokeSql(capabilities: AppFeatures['capabilities'], method: string)
 export function isWorkWrite(method: string) {
     return method.startsWith('workWrite_');
 }
+
+// A verifier accepts the same arguments as its paired write, but never a write grant.
+// Only the verdict is allowed across the Work boundary.
+export function isWorkVerifier(method: string) {
+    return method.startsWith('workVerify_');
+}
+
+export function workVerifierFor(write: string) {
+    if (!isWorkWrite(write)) throw Error('FORBIDDEN');
+    return 'workVerify_' + write.slice('workWrite_'.length);
+}
+
+export const workVerificationSchema = z.strictObject({ verdict: z.enum(['matched', 'mismatch', 'inconclusive']) });
+export type WorkVerificationResult = z.infer<typeof workVerificationSchema>;
 
 export function authorizeCall(features: AppFeatures, input: unknown, nativeConsole = false, workWrite = false): ParsedCall {
     const call = callSchema.parse(input);

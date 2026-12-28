@@ -128,6 +128,7 @@ export function useSqlQueryRunner({
             try {
                 let payload: QueryExecutePayload | null = null;
                 if (plugin) {
+                    const sources = plugin.snapshot?.pinned(tabId);
                     const input = { sessionId, tabId, connectionId: plugin.connectionId, database, sqlText, startedAt: Date.now() };
                     // Keep only the latest result per open tab. Inline rows never go through window events or server persistence.
                     const publish = (update: SqlConsoleResultUpdatePayload) => {
@@ -143,7 +144,7 @@ export function useSqlQueryRunner({
                     publish({ session: { ...input, status: 'running' }, queryResultSets: [], meta: { plannedResultSets: [{ setIndex: 0, sqlText }] } });
                     try {
                         if (queryConnectionId !== plugin.connectionId || tab.tabType !== 'sql') throw Error('INVALID_REQUEST');
-                        const result = await plugin.execute(sqlText, database, options?.limit, controller.signal);
+                        const result = await plugin.execute(sqlText, database, options?.limit, controller.signal, tabId);
                         payload = sqlSourceResult(input, result);
                     } catch (error) {
                         payload = sqlSourceResult(input, undefined, errorLabel(controller.signal.aborted ? 'CANCELLED' : error), controller.signal.aborted);
@@ -155,6 +156,7 @@ export function useSqlQueryRunner({
                             [
                                 {
                                     id: sessionId,
+                                    sources,
                                     sql_text: sqlText,
                                     status,
                                     subtitle: database ?? undefined,

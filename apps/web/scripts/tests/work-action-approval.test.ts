@@ -241,7 +241,7 @@ test('Work action approvals are private, turn-bound and single use even with no 
             })),
         },
     });
-    const history = await workActionStatus(user, [source]);
+    const history = await workActionStatus(user, [{ connectionId: source.id, connection: source.name }]);
     assert.deepEqual(history.find(item => item.id === 'original')?.result, {
         kind: 'studio',
         connectionId: source.id,

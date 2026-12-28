@@ -53,6 +53,7 @@ Common commands:
 yarn dev
 yarn admin:dev
 yarn electron:dev
+yarn electron:build:linux
 yarn build
 yarn lint
 yarn typecheck
@@ -77,6 +78,12 @@ yarn pglite:studio
 yarn pglite:migrate:generate
 yarn pglite:migrate:compile
 ```
+
+### Linux desktop packages
+
+Run `yarn electron:build:linux` on a Linux host matching the target CPU with Node 24, Bun, Yarn, and the desktop environment settings in `apps/web/.env` (`DORY_RUNTIME=desktop`, `NEXT_PUBLIC_DORY_RUNTIME=desktop`, `DB_TYPE=pglite`). The build produces an AppImage and a Debian package in `apps/electron/dist`. SQLite, DuckDB and Polars require native binaries for the target CPU.
+
+For both architectures, run [linux-package](../.github/workflows/linux-package.yml) in GitHub Actions. Choose `stable` or `beta` and leave `release_tag` empty for downloadable workflow artifacts. To rebuild an existing release, select its distribution and enter its tag (for example, `v0.43.0` or `v0.43.1-beta.0`). This builds the tagged source and replaces the Linux assets on that release. The Release and Beta workflows dispatch this automatically when building desktop packages.
 
 ## Contribution Guidelines
 

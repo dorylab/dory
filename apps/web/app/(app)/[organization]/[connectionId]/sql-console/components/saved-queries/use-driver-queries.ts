@@ -11,7 +11,9 @@ type Entry = z.infer<typeof entry>;
 
 // Store only explicit saves in the user's built-in console view, never in the app's iframe or the server connection library.
 export function useDriverQueries() {
-    const source = useSqlSource();
+    const plugin = useSqlSource();
+    // Snapshots keep versioned entries in a different format in the same view.
+    const source = plugin?.snapshot ? null : plugin;
     const { bridge } = useFrameBridge();
     const client = useQueryClient();
     const canWrite = useOrganizationPermissions()?.workspace.write;

@@ -4,6 +4,7 @@ import type { AnalysisScope } from '@dory/shared/types/work-document';
 import type { WorkProject } from '@dory/shared/types/work-project';
 import { isAnalysisDatabaseAllowed } from '@dory/shared/utils/analysis-scope';
 import { isWorkScopeCompatible, resolveProjectSelection } from '@dory/shared/utils/work-project';
+import { isPluginConnection } from '@getdory/app-protocol';
 import { z } from 'zod';
 
 import { withOrganizationPermission } from '@/app/api/utils/with-organization-handler';
@@ -20,7 +21,10 @@ export const workProjectFields = z.object({
     name: z.string().trim().min(1).max(120),
     instructions: z.string().trim().max(8000),
     connectionIds: z.array(resourceId).max(12),
-    databasesByConnection: z.record(resourceId, z.array(z.string().min(1)).min(1)),
+    databasesByConnection: z.record(
+        resourceId.refine(id => !isPluginConnection(id), 'Plugin data sources can only be selected as a whole connection.'),
+        z.array(z.string().min(1)).min(1),
+    ),
     knowledgeModelIds: z.array(resourceId),
 });
 

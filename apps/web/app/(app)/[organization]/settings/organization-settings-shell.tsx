@@ -57,6 +57,8 @@ const sections: Section[] = [
     { slug: 'members', label: 'members', icon: Users, group: 'Workspace', directory: true },
     { slug: 'roles', label: 'roles', icon: ShieldCheck, group: 'Workspace', directory: true, capability: 'ac.read' },
     { slug: 'agent-access', label: 'AgentAccess', icon: Cable, group: 'Developer' },
+    { slug: 'skills', label: 'Skills', icon: SquareTerminal, group: 'Developer' },
+    { slug: 'external-mcp', label: 'ExternalMcp', icon: Cable, group: 'Developer' },
     { slug: 'cli', label: 'DoryCli', icon: SquareTerminal, group: 'Developer' },
     { slug: 'billing', label: 'Billing', icon: CreditCard, group: 'Dory' },
     { slug: 'about', label: 'About', icon: Info, group: 'Dory' },
@@ -64,6 +66,7 @@ const sections: Section[] = [
 
 export function OrganizationSettingsShell({ guest, showBilling, children }: { guest: boolean; showBilling: boolean; children: ReactNode }) {
     const t = useTranslations('DoryUI.Settings');
+    const extensions = useTranslations('UserExtensions');
     const { organization } = useParams<{ organization: string }>();
     const segment = useSelectedLayoutSegment();
     const router = useRouter();
@@ -80,7 +83,7 @@ export function OrganizationSettingsShell({ guest, showBilling, children }: { gu
         if (guest && !(desktop && member.source === 'local')) return false;
         return !section.capability || hasCapability(member.permissions, section.capability);
     });
-    const label = (section: Section) => t(`Categories.${section.label}.Label`);
+    const label = (section: Section) => (section.label === 'Skills' || section.label === 'ExternalMcp' ? extensions(section.label) : t(`Categories.${section.label}.Label`));
     const href = (slug: string) => `/${organization}/settings/${slug}`;
     const general = visible.find(section => section.slug === 'organization');
     const navigation = visible.filter(section => !section.directory || !general);

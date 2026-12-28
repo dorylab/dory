@@ -1,6 +1,6 @@
 import { and, desc, eq, exists, inArray, isNull, not, notExists, sql } from 'drizzle-orm';
 import type { PostgresDBClient } from '@dory/shared';
-import type { StudioActionResult, WorkActionApproval, WorkActionResult } from '@dory/shared/types/work-write';
+import type { WorkActionApproval, WorkActionResult } from '@dory/shared/types/work-write';
 import { chatMessages, chatSessions, workActionApprovals as approvals, workWriteSessions as sessions, works } from '@dory/database/postgres/schemas';
 import { historyOwner } from '../organization/history-access';
 
@@ -76,27 +76,19 @@ export class WorkActionRepository {
         return this.db
             .select({
                 id: approvals.id,
+                fingerprint: approvals.fingerprint,
+                updatedAt: approvals.updatedAt,
                 requestId: approvals.requestId,
                 actionId: approvals.actionId,
                 status: approvals.status,
                 encryptedInput: approvals.encryptedInput,
                 result: approvals.result,
-                fingerprint: approvals.fingerprint,
-                updatedAt: approvals.updatedAt,
                 reason: approvals.reason,
             })
             .from(approvals)
             .where(owned(owner))
             .orderBy(desc(sql`${approvals.status} in ('pending','running')`), desc(approvals.updatedAt))
             .limit(20);
-    }
-
-    async studioOutcomes(owner: Owner, ids: string[]) {
-        if (!ids.length) return [];
-        return this.db
-            .select({ id: approvals.id, result: approvals.result, updatedAt: approvals.updatedAt })
-            .from(approvals)
-            .where(and(owned(owner), inArray(approvals.id, ids), eq(approvals.actionId, 'query.studioChange'), eq(approvals.status, 'success')));
     }
 
     async claim(owner: Owner, id: string, approve: boolean) {
@@ -106,22 +98,6 @@ export class WorkActionRepository {
             .where(and(owned(owner), eq(approvals.id, id), eq(approvals.status, 'pending'), this.current(owner)))
             .returning();
         return row;
-    }
-
-    // A completed write cannot be claimed again. Verification can only finalize its own pending check.
-    async finishStudioVerification(owner: Owner, id: string, result: StudioActionResult) {
-        await this.db
-            .update(approvals)
-            .set({ result, updatedAt: sql`now()` })
-            .where(
-                and(
-                    owned(owner),
-                    eq(approvals.id, id),
-                    eq(approvals.actionId, 'query.studioChange'),
-                    eq(approvals.status, 'success'),
-                    sql`${approvals.result}->'verification'->>'status' = 'checking'`,
-                ),
-            );
     }
 
     async settle(owner: Owner, id: string, status: 'success' | 'failed' | 'unknown', result?: WorkActionResult, reason?: WorkActionApproval['reason']) {

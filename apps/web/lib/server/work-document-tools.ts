@@ -8,7 +8,6 @@ import { resolveOrganizationAccess } from './authz';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { workDraftSchema, workPatchSchema } from '@/lib/work-documents/schema';
 
-import { assertWorkOutputWrite } from './work-write-turn';
 import { assertProjectReport } from './work-project-context';
 import { assertDocumentWrite, emptyWorkContent, patchWorkDocument, saveWorkDraft } from './work-documents';
 
@@ -39,7 +38,7 @@ export function createWorkDocumentTools(options: {
     requestId: string;
     scope: AnalysisScope;
     documentId?: string | null;
-    workReadOnly?: boolean;
+    reportReadOnly?: boolean;
     requireReport?: boolean;
     requireUpdate?: boolean;
     requireChart?: boolean;
@@ -72,12 +71,8 @@ export function createWorkDocumentTools(options: {
             return false;
         return document.status === 'ready';
     };
-    const assertWritable = async () => {
-        if (options.workReadOnly) throw new DatabaseError('This Work conversation is read-only.', 403);
-        if (options.workReadOnly === false) await assertWorkOutputWrite(options.db, { ...owner, sessionId: options.chatId }, options.requestId);
-    };
     const assertActive = async () => {
-        await assertWritable();
+        if (options.reportReadOnly) throw new DatabaseError('This request does not allow report changes.', 403);
         const workId = await options.runId();
         await options.db.works.assertChatTurn({ ...owner, workId, requestId: options.requestId });
         return workId;
@@ -104,7 +99,7 @@ export function createWorkDocumentTools(options: {
         },
         assertReady: async () => {
             if (!options.requireReport && !options.requireUpdate && !producedId) return;
-            await assertWritable();
+            await assertActive();
             await assertDocumentWrite(owner);
             if (!currentId && options.requireReport) {
                 currentId = (await options.db.workDocuments.findByCreationKey({ ...owner, creationKey: options.creationKey }))?.id ?? null;
@@ -142,7 +137,7 @@ export function createWorkDocumentTools(options: {
             if (currentId) await assertReportRead();
             const current = currentId ? await options.db.workDocuments.agentView({ ...owner, requestId: options.requestId, documentId: currentId }) : null;
             if (current) await assertProjectReport(options.db, owner, options.scope, current, options.chatId);
-            if (options.workReadOnly) {
+            if (options.reportReadOnly) {
                 if (!current) return '';
                 const read = local ? 'dory_finish_work with report.read=true and empty findings' : 'readWorkReport';
                 return `Read the current report with ${read} using documentId ${JSON.stringify(current.id)}. Do not save changes.`;
@@ -163,7 +158,7 @@ export function createWorkDocumentTools(options: {
                 'Query selected sources separately with explicit connectionId, never cross-source SQL joins. Read schemas before SQL. Cite only returned Artifact IDs. Never invent figures or causal claims. For refreshes rerun relevant queries and update prose with new evidence. Keep the old ready report on failure; explain missing work in chat.',
                 'Updates use patch: {edits:[{oldText,newText}],appendText?:string,visuals?:[...],title?:string,status:draft|ready}. Keep edits small and use the shortest unique anchor; avoid copying entire sections or tables. Each oldText must match EXACTLY ONCE in the latest editable text identified by editTarget; use an empty oldText ONLY when the document is empty. To append, use edits:[] and appendText with only the new section; do not copy or match the previous ending. For replacements, copy oldText from the exact editTarget field returned by the latest readWorkReport, not from a prior tool input or rendered preview. Preserve human edits and untouched prose. visuals, if supplied, upserts only the listed IDs; new visual IDs are embedded automatically and existing visuals are retained. To create a table card for the same query as a chart, use a NEW visual ID with type:table and the SAME evidenceId. Unreferenced visuals are removed automatically. Use explicit dory://evidence links, never footnotes such as [^1]. Read the current version before every edit and use expectedRevision. Conflicts require a fresh read and reconciliation.',
                 local
-                    ? 'Use dory_finish_work report: {draft:{title,markdown,visuals,status}} for creation; to update use report:{documentId,expectedRevision,patch}. Save a draft early without finalAnswer. Before each update or after conflicts, read the latest report via dory_finish_work with status:active, findings:[], steps:["Read latest report"], report:{documentId,read:true}, without finalAnswer. Reading does not save or finish. Use returned reportDocumentId/reportRevision; include finalAnswer to finish a ready report. Do not call host-only report tools. Use dory_list_connections, dory_explore_schema, dory_run_readonly_sql, dory_search_assets, dory_read_asset; generic dory_read/dory_write are unavailable.'
+                    ? 'Use dory_finish_work with findings:[] and report: {draft:{title,markdown,visuals,status}} for creation; to update use report:{documentId,expectedRevision,patch}. Save a draft early without finalAnswer. Before each update or after conflicts, read the latest report via dory_finish_work with status:active, findings:[], steps:["Read latest report"], report:{documentId,read:true}, without finalAnswer. Reading does not save or finish. Use returned reportDocumentId/reportRevision; include finalAnswer to finish a ready report. Do not call host-only report tools. Use dory_list_connections, dory_explore_schema, dory_run_readonly_sql, dory_search_assets, dory_read_asset; generic dory_read/dory_write are unavailable.'
                     : options.requireUpdate
                       ? 'Read the current report before editing it. Call updateWorkReport on the current document ID. For adding charts use patch:{edits:[],visuals:[...],embedVisualIds:[VISUAL_ID],status:"ready"}; the server appends the visual reference and preserves all prose. A chartBuilder preview alone does not update the report; persist its actual Artifact and configuration with updateWorkReport.'
                       : 'Call createWorkReport early with {title,markdown:"",visuals:[],status:"draft"}. Then readWorkReport, updateWorkReport with documentId, expectedRevision and patch, save the completed patch with status:"ready", and then answer the user directly. Do not call finishAnalysis just to finish a report. Never mark a requested report complete without saving it. If a conflict occurs, read again.',

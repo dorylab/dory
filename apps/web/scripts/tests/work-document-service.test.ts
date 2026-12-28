@@ -1083,6 +1083,9 @@ test('report tools preserve human edits, validate and retain evidence, reject in
             metadata: {
                 source: 'internal_chat',
                 chatId: 'reports',
+                workReadOnly: true,
+                reportReadOnly: false,
+                outputIntent: 'report',
                 reportCreationKey: 'reports:local-message',
                 analysisScope: { connectionIds: ['orders', 'ads'] },
             },
@@ -1095,6 +1098,7 @@ test('report tools preserve human edits, validate and retain evidence, reject in
             steps: ['Prepare report'],
             report: { draft: { ...draft, status: 'draft', markdown: '', visuals: [] } },
         };
+        await assert.rejects(finish.execute(context, { ...draftInput, findings: ['Extra finding'] }), /Cannot save findings/);
         const partial = (await finish.execute(context, draftInput)) as { reportDocumentId: string; reportRevision: number; incomplete: boolean };
         assert.equal(partial.incomplete, true);
         assert.equal((await db.works.getById({ ...owner, workId: localTurn.workId }))?.status, 'active');
@@ -1300,6 +1304,30 @@ test('report tools preserve human edits, validate and retain evidence, reject in
         });
         context.services.agentTurn = { ...context.services.agentTurn, requestId: 'missing-report', responseMessageId: 'msg_missing-report' };
         await assert.rejects(finish.execute(context, { workId: localTurn.workId, status: 'completed', findings: [], steps: ['Finish'], finalAnswer: 'Done' }), /requested report/);
+        await t.test('explaining a report never permits a report write through SDK or bound MCP', async () => {
+            const requestId = 'explain-report';
+            const turn = await db.works.startChatTurn({
+                ...owner,
+                requestId,
+                externalSessionId: 'chat:reports',
+                metadata: { source: 'internal_chat', chatId: 'reports', workReadOnly: true, reportReadOnly: true },
+            });
+            const explain = createWorkDocumentTools({
+                db,
+                ...owner,
+                chatId: 'reports',
+                requestId,
+                creationKey: 'reports:explain',
+                scope: { connectionIds: [] },
+                documentId: created.id,
+                reportReadOnly: true,
+                runId: async () => turn.workId,
+            });
+            assert.match(await explain.instructions(), /Do not save changes/);
+            await assert.rejects(explain.tools.createWorkReport.execute!(draft, call) as Promise<unknown>, /does not allow report changes/);
+            const services = { db, agentTurn: { workId: turn.workId, requestId, responseMessageId: 'msg_explain' } };
+            await assert.rejects(finish.execute({ ...context, services }, draftInput), /Do not modify reports/);
+        });
         await t.test('external MCP saves completed reports and requires write scope', async () => {
             const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
             const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');

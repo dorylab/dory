@@ -153,7 +153,7 @@ jobs:
           cache-to: type=registry,ref=${{ env.IMAGE_NAME }}:buildcache,mode=max
           build-args: |
             DORY_APP_CATALOG_PUBLIC_KEY=${{ steps.catalog.outputs.pem }}
-            DORY_APP_CATALOG_URL=${{ vars.DORY_APP_CATALOG_V4_PUBLIC_KEY && 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v4.json' || vars.DORY_APP_CATALOG_URL }}
+            DORY_APP_CATALOG_URL=${{ vars.DORY_APP_CATALOG_V4_PUBLIC_KEY && 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v5.json' || vars.DORY_APP_CATALOG_URL }}
             VERSION=${{ steps.git.outputs.full_sha }}
             BUILD_DATE=${{ github.event.release.published_at || github.event.head_commit.timestamp || github.run_id }}
             GIT_COMMIT=${{ steps.git.outputs.full_sha }}

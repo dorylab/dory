@@ -1,5 +1,6 @@
 // yarn workspace dory compile
 // node --import tsx scripts/acceptance/lance-playground-desktop.mjs ../lancedb-studio [release directory]
+// Set DORY_TEST_LANCE_SQL_ONLY=1 to exercise native SQL tabs with a disposable versioned fixture.
 // Unsigned source build only. A disposable profile, test catalog key, generated
 // project and loopback AI fixture keep the user's installed Dory out of this run.
 import assert from 'node:assert/strict';
@@ -21,8 +22,7 @@ const source = JSON.parse(await readFile(path.join(studio, 'dory.manifest.json')
 const studioId = 'dory.lancedb-studio';
 assert.equal(source.id, studioId);
 const release = path.resolve(process.argv[3] ?? path.join(studio, 'dist'));
-const fixture = await realpath(path.join(studio, 'fixtures/retrieval/data'));
-assert.equal(fixture, path.join(studio, 'fixtures/retrieval/data'));
+const sqlOnly = process.env.DORY_TEST_LANCE_SQL_ONLY === '1';
 const { fixtureServer } = await import(pathToFileURL(path.join(studio, 'fixtures/retrieval-server.mjs')).href);
 const local = fixtureServer();
 const calls = { embed: 0, rank: 0 };
@@ -37,7 +37,7 @@ await mkdir('.tmp', { recursive: true });
 const base = await mkdtemp(path.resolve('.tmp/lance-test-'));
 const webRoot = await mkdtemp(path.resolve('apps/.tmp-lance-test-'));
 const project = path.join(base, 'studio');
-let app, page, web, cli, profile, root;
+let app, page, web, cli, profile, root, fixture;
 
 async function copySource(source, destination, skip) {
     // macOS copy-on-write also isolates dependency caches and generated types.
@@ -99,6 +99,7 @@ async function launch() {
     console.log('Waiting for guest workspace');
     await page.waitForURL(/\/[^/]+\/(connections|work)$/, { timeout: 150000 });
     root = new URL('/' + new URL(page.url()).pathname.split('/')[1] + '/', page.url());
+    if (sqlOnly) return;
     console.log('Workspace ready. Configuring native AI');
     const status = await page.evaluate(async port => {
         const body = {
@@ -178,8 +179,67 @@ async function install() {
         const { handle } = await window.doryApps.chooseDirectory();
         return window.doryApps.saveConnection({ appId, handle, name: 'Playground fixture' });
     }, studioId);
+    if (sqlOnly) return testSnapshotConsole(connection.id);
     await page.goto(new URL(connection.id + '/apps/datasets', root).href);
     await testRetrieval(page.frameLocator('iframe[title="LanceDB Studio"]'), 'installed');
+}
+
+async function testSnapshotConsole(connectionId) {
+    const directSql = [];
+    page.on('request', request => {
+        if (new URL(request.url()).pathname === '/api/sql-console/query/stream') directSql.push(request.method());
+    });
+    const picker = page.getByRole('combobox', { name: /products/ }).first();
+    const total = page.locator('[aria-hidden=false] > [data-testid=result-table] [data-cell="0@@total"]').first();
+    const checkVersion = async version => {
+        await expect(picker).toHaveText('v' + version, { timeout: 30000 });
+        await expect.poll(() => new URL(page.url()).searchParams.get('version')).toBe(String(version));
+    };
+    const execute = async (version, count) => {
+        const query = 'SELECT count(*) AS total FROM products /* snapshot ' + version + ' */';
+        await page.waitForFunction(() => !!window.__DORY_E2E_MONACO__?.setValue);
+        await page.evaluate(sql => window.__DORY_E2E_MONACO__.setValue(sql), query);
+        await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__.getValue())).toBe(query);
+        await page.getByTestId('run-query').filter({ visible: true }).first().click();
+        await expect(total).toHaveText(String(count), { timeout: 30000 });
+    };
+    await page.goto(new URL(connectionId + '/sql-console?table=products&version=1', root).href);
+    await page.getByTestId('sql-editor').locator('.monaco-editor').first().waitFor();
+    await checkVersion(1);
+    await execute(1, 100);
+    await page
+        .getByRole('button', { name: /^(New console|Add tab|新建控制台|新建标签页|新建查询)$/ })
+        .first()
+        .click();
+    await expect(page.getByText('products · v1', { exact: true })).toHaveCount(2);
+    await picker.click();
+    await page.getByRole('option', { name: 'v2', exact: true }).click();
+    await checkVersion(2);
+    await execute(2, 123);
+    for (const [version, count] of [
+        [1, 100],
+        [2, 123],
+    ]) {
+        await page
+            .getByText('products · v' + version, { exact: true })
+            .first()
+            .click();
+        await checkVersion(version);
+        await expect(total).toHaveText(String(count));
+        await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__.getValue())).toContain('snapshot ' + version);
+    }
+    for (const view of ['explorer', 'sql-console']) {
+        await page
+            .locator('a[href*="/' + connectionId + '/' + view + '"]')
+            .first()
+            .click();
+        await page.waitForURL(url => url.pathname.endsWith('/' + view));
+        if (view === 'explorer') await page.getByText('products', { exact: true }).first().waitFor();
+    }
+    await checkVersion(2);
+    await expect(total).toHaveText('123', { timeout: 15000 });
+    assert.deepEqual(directSql, []);
+    console.log('Native snapshot SQL, tab isolation and Explorer navigation passed');
 }
 
 async function testRetrieval(frame, mode) {
@@ -218,11 +278,18 @@ async function testRetrieval(frame, mode) {
 }
 
 try {
-    local.listen(0, '127.0.0.1');
-    await once(local, 'listening');
+    if (sqlOnly) {
+        const { createFixture } = await import(pathToFileURL(path.join(studio, 'fixtures/create.mjs')).href);
+        fixture = await createFixture(base, 'sample', 0);
+    } else {
+        fixture = await realpath(path.join(studio, 'fixtures/retrieval/data'));
+        assert.equal(fixture, path.join(studio, 'fixtures/retrieval/data'));
+        local.listen(0, '127.0.0.1');
+        await once(local, 'listening');
+    }
     await launch();
-    if (!process.env.DORY_TEST_DEV_ONLY) await install();
-    if (!process.env.DORY_TEST_INSTALLED_ONLY) {
+    if (sqlOnly || !process.env.DORY_TEST_DEV_ONLY) await install();
+    if (!sqlOnly && !process.env.DORY_TEST_INSTALLED_ONLY) {
         await page.goto(new URL('apps', root).href);
         await develop();
     }
@@ -250,7 +317,7 @@ try {
         web.kill('SIGTERM');
         await closed;
     }
-    local.close();
+    if (local.listening) local.close();
     if (profile && path.basename(profile) === id) await rm(profile, { recursive: true, force: true });
     await rm(base, { recursive: true, force: true });
     await rm(webRoot, { recursive: true, force: true });

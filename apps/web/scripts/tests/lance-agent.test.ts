@@ -90,6 +90,12 @@ test('scoped web lease closes on success and discards a result if access is revo
 });
 
 test('Desktop replay is private, expiring and contains no parameters in its URL', async t => {
+    const runtime = process.env.DORY_RUNTIME;
+    process.env.DORY_RUNTIME = 'desktop';
+    t.after(() => {
+        if (runtime === undefined) delete process.env.DORY_RUNTIME;
+        else process.env.DORY_RUNTIME = runtime;
+    });
     const descriptors = ['connected', 'send'].map(key => [key, Object.getOwnPropertyDescriptor(process, key)] as const);
     t.after(() => {
         for (const [key, descriptor] of descriptors)

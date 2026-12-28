@@ -224,6 +224,7 @@ export async function querySnapshotSql(features: AppFeatures, args: unknown, rea
                 const out = {
                     sources,
                     columns: result.columnNames(),
+                    columnTypes: result.columnTypes().map(type => type.toString()),
                     rows: boundedRows(db, result, signal, limit),
                     more: result.currentRowCount > limit,
                     ms: Math.round(performance.now() - start),

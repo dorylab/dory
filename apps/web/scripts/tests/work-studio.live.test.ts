@@ -12,6 +12,7 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 
+// This test writes to disposable remote fixtures. Require explicit ports instead of using local database defaults.
 const lance = process.env.DORY_STUDIO_TEST_LANCE;
 test('Work Studio actions use the installed drivers and review every change to the demo orders', { skip: !lance }, async t => {
     const require = createRequire(import.meta.url);
@@ -51,9 +52,9 @@ test('Work Studio actions use the installed drivers and review every change to t
     const { resolveBackgroundAccess } = await import('@/lib/server/authz/background');
     const { validateAnalysisScope } = await import('@/lib/server/work-documents');
     const { createChatAnalysis } = await import('@/lib/server/chat-analysis');
-    const { prepareWorkWriteTurn } = await import('@/lib/server/work-writes');
+    const { prepareWorkWriteTurn, decideWrite } = await import('@/lib/server/work-writes');
+    const { withPluginOutcomes } = await import('@/lib/server/work-plugin-verification');
     const { writeStatus } = await import('@/lib/server/work-write-access');
-    const { decideWorkAction, withStudioOutcomes } = await import('@/lib/server/work-action-approval');
     const owner = { organizationId: 'org', userId: 'user' };
     await database.insert(schema.user).values({ id: 'user', name: 'User', email: 'user@example.test', isAnonymous: false });
     await database.insert(schema.organizations).values({ id: 'org', name: 'Test', ownerUserId: 'user' });
@@ -70,18 +71,8 @@ test('Work Studio actions use the installed drivers and review every change to t
         stopAppHost();
         await resetPgliteClient();
     });
-    const esPort = z.coerce
-        .number()
-        .int()
-        .min(1)
-        .max(65535)
-        .parse(process.env.DORY_STUDIO_TEST_ES_PORT ?? 9200);
-    const mongoPort = z.coerce
-        .number()
-        .int()
-        .min(1)
-        .max(65535)
-        .parse(process.env.DORY_STUDIO_TEST_MONGO_PORT ?? 27017);
+    const esPort = z.coerce.number().int().min(1).max(65535).parse(process.env.DORY_STUDIO_TEST_ES_PORT);
+    const mongoPort = z.coerce.number().int().min(1).max(65535).parse(process.env.DORY_STUDIO_TEST_MONGO_PORT);
     const sources = [];
     const handle = [...(await discoverDirectories()).keys()][0];
     for (const [driver, table, config] of [
@@ -93,7 +84,7 @@ test('Work Studio actions use the installed drivers and review every change to t
         sources.push({ driver, table, connectionId: z.object({ id: z.string() }).parse(result).id });
     }
     const ids = sources.map(s => s.connectionId);
-    process.env.DORY_WORK_STUDIO_WRITE_IDS = ids.join(',');
+    process.env.DORY_WORK_PLUGIN_WRITE_IDS = ids.join(',');
     const analysisScope = await validateAnalysisScope(db, owner, { connectionIds: ids, connectionMode: 'manual', knowledgeMode: 'none' });
     assert.deepEqual(new Set(analysisScope.connectionIds), new Set(ids));
     for (const source of sources) {
@@ -128,18 +119,59 @@ test('Work Studio actions use the installed drivers and review every change to t
             sdk.bindWorkWrites(bind(work.workId, 'message'));
             const invoke = async (name: string, input: Record<string, unknown>) =>
                 sdk.tools[name]!.execute!(input, { toolCallId: randomUUID(), context: undefined, messages: [], abortSignal: new AbortController().signal });
-            const listed = JSON.stringify(await invoke('listConnections', {}));
+            const listed = JSON.stringify(await invoke('pluginSource', { operation: 'list' }));
             for (const id of ids) assert.ok(listed.includes(id));
             const { driver } = source;
             const key = 'work_test_' + randomUUID();
-            const query = (input: object) => invoke('dory_read', { operation: 'run', actionId: 'query.studioRead', input });
-            const list = await query({ driver, connectionId: source.connectionId, operation: 'list_tables' });
-            assert.ok(JSON.stringify(list).includes(source.table), JSON.stringify(list).slice(0, 300));
-            const description = await query({ ...source, operation: 'describe' });
-            assert.ok(JSON.stringify(description).includes('order_id'), JSON.stringify(description).slice(0, 300));
+            const connectionId = source.connectionId;
+            const description = await invoke('pluginSource', { operation: 'describe', connectionId });
+            assert.match(JSON.stringify(description), /workWrite_insert/);
+            const target = driver === 'lancedb' ? { table: 'orders' } : driver === 'mongodb' ? { database: 'dory_work', collection: 'orders' } : { index: 'dory-orders' };
+            const query = async (method: string, args: object) => {
+                const result = await invoke('pluginSource', { connectionId, operation: 'read', method, args: JSON.stringify({ ...target, ...args }) });
+                assert.ok(result && typeof result === 'object' && 'data' in result, JSON.stringify(result).slice(0, 240));
+                return z.object({ data: z.unknown() }).parse(result).data;
+            };
             const read = async (filter: Record<string, string>) => {
-                const result = await query({ ...source, operation: 'query', columns: ['order_id', 'status'], filter, limit: 3 });
-                return z.object({ ok: z.literal(true), data: z.object({ rows: z.array(z.record(z.string(), z.unknown())), version: z.number().optional() }) }).parse(result).data;
+                const version =
+                    driver === 'lancedb'
+                        ? Math.max(
+                              ...z
+                                  .array(z.object({ version: z.number() }))
+                                  .parse(await query('listVersions', {}))
+                                  .map(v => v.version),
+                          )
+                        : undefined;
+                const data =
+                    driver === 'lancedb'
+                        ? await query('queryRows', {
+                              version,
+                              offset: 0,
+                              limit: 3,
+                              columns: ['order_id', 'status'],
+                              filter: Object.entries(filter).map(([column, value]) => ({ column, op: 'eq', value })),
+                          })
+                        : driver === 'mongodb'
+                          ? await query('find', { body: { filter, limit: 3 } })
+                          : await query('search', { body: { size: 3, query: { term: filter } } });
+                return {
+                    version,
+                    rows: z
+                        .object({ rows: z.array(z.record(z.string(), z.unknown())) })
+                        .parse(data)
+                        .rows.slice(0, 3),
+                };
+            };
+            const propose = async (operation: string, args: object) => {
+                const tool = bind(work.workId, randomUUID()).plugin!;
+                const result = await tool.execute({ connectionId, method: 'workWrite_' + operation, args: JSON.stringify({ ...target, ...args }) });
+                assert.equal(result.status, 'pending', JSON.stringify(result));
+                const { id } = z.object({ id: z.string() }).parse(result);
+                const batch = (await writeStatus(ctx)).batches.find(b => b.id === id);
+                assert.equal(batch?.status, 'pending');
+                assert.equal(batch.connection, driver);
+                assert.equal(batch.steps[0].table, source.table);
+                return id;
             };
             const sample = await read({ status: 'paid' });
             assert.equal(sample.rows.length, 3);
@@ -149,29 +181,28 @@ test('Work Studio actions use the installed drivers and review every change to t
             const values = { order_id: key, amount: 18, sku: 'coffee', region: 'east', quantity: 1, status: 'paid', ...(driver === 'lancedb' && { vector: [1, 1.8, 1] }) };
             const change = async (operation: string, fields?: object, approve = true, affected = 1) => {
                 const version =
-                    driver !== 'lancedb' && operation !== 'insert'
-                        ? z.object({ data: z.object({ version: z.unknown() }) }).parse(await query({ ...source, operation: 'get_document', id: key })).data.version
-                        : undefined;
-                const target =
-                    driver === 'lancedb'
-                        ? { version: snapshot.version, ...(operation !== 'insert' && { id: snapshot.rows[0].rowId }) }
-                        : { id: key, ...(version !== undefined && { version }) };
-                const input = { ...source, operation, ...target, ...(fields && { values: fields }) };
-                const result = await invoke('dory_write', { operation: 'run', actionId: 'query.studioChange', input });
-                const { id } = z.object({ status: z.literal('pending'), id: z.string() }).parse(result);
-                assert.ok((await writeStatus(ctx)).actions?.some(a => a.id === id && a.status === 'pending' && a.connectionName === driver));
-                // The no-op already has both a version read and an independent post-approval probe.
-                if (affected !== 0) assert.deepEqual(await probe(), snapshot);
-                const decision = await decideWorkAction(ctx, id, approve);
-                if (approve) assert.equal(decision?.status, 'success', JSON.stringify(decision));
-                await assert.rejects(decideWorkAction(ctx, id, true));
-                const saved = (await writeStatus(ctx)).actions?.find(a => a.id === id);
+                    driver !== 'lancedb' && operation !== 'insert' ? z.object({ version: z.unknown() }).parse(await query('getDocument', { id: key })).version : undefined;
+                const id = await propose(operation, {
+                    ...(driver === 'lancedb'
+                        ? { version: snapshot.version, ...(operation !== 'insert' && { rowId: snapshot.rows[0].rowId }) }
+                        : { id: key, ...(version !== undefined && { version }) }),
+                    ...(fields && { [operation === 'update' ? 'patch' : driver === 'lancedb' ? 'row' : 'document']: fields }),
+                });
+                if (operation === 'insert') assert.deepEqual(await probe(), snapshot);
+                const decision = await decideWrite(ctx, id, approve);
+                if (approve) assert.equal(decision.status, 'success', JSON.stringify(decision));
+                await assert.rejects(decideWrite(ctx, id, true));
+                const saved = (await writeStatus(ctx)).batches.find(a => a.id === id);
                 assert.equal(saved?.status, approve ? 'success' : 'rejected');
-                assert.equal(saved.input, undefined);
-                assert.ok(saved.result?.kind === 'studio');
-                const { verification, ...summary } = saved.result;
-                assert.deepEqual(summary, { kind: 'studio', name: driver, connectionId: source.connectionId, operation, table: source.table, ...(approve && { affected }) });
-                assert.equal(verification?.status, approve ? 'matched' : undefined, JSON.stringify(saved.result));
+                const step = saved.steps[0];
+                if (approve) {
+                    assert.equal(step.table, source.table);
+                    assert.equal(step.pluginMethod, 'workWrite_' + operation);
+                    assert.equal(step.affected, affected);
+                    assert.deepEqual(step.params, []);
+                }
+                const verification = step?.verification;
+                assert.equal(verification?.status, approve ? 'matched' : undefined, JSON.stringify(saved));
                 if (approve && process.env.DORY_STUDIO_REQUIRE_MODEL) {
                     assert.ok(verification?.model, JSON.stringify(verification));
                     t.diagnostic([driver, operation, affected, verification.model].join(' '));
@@ -180,13 +211,13 @@ test('Work Studio actions use the installed drivers and review every change to t
                     {
                         id: 'reply',
                         role: 'assistant' as const,
-                        parts: [{ type: 'tool-dory_write' as const, toolCallId: 'propose', state: 'output-available' as const, input, output: result }],
+                        parts: [{ type: 'tool-pluginWrite' as const, toolCallId: 'propose', state: 'output-available' as const, input: {}, output: { status: 'pending', id } }],
                     },
                 ];
-                const followup = await withStudioOutcomes(ctx, history, ids);
+                const followup = await withPluginOutcomes(ctx, history, ids);
                 assert.equal(followup[0].parts.length, approve ? 2 : 1);
                 if (approve) assert.match(JSON.stringify(followup[0].parts.at(-1)), /matched/);
-                assert.deepEqual(await withStudioOutcomes(ctx, history, []), history);
+                assert.deepEqual(await withPluginOutcomes(ctx, history, []), history);
                 // Elasticsearch search is near real time. Poll reads only, never repeat a submission.
                 for (let attempt = 0; ; attempt++) {
                     snapshot = await probe();
@@ -207,13 +238,8 @@ test('Work Studio actions use the installed drivers and review every change to t
             assert.equal(snapshot.rows.length, 1);
             assert.match(JSON.stringify(snapshot.rows), /"status":"paid"/);
             if (driver === 'lancedb') {
-                const stale = await invoke('dory_write', {
-                    operation: 'run',
-                    actionId: 'query.studioChange',
-                    input: { ...source, operation: 'delete', version: sample.version, id: snapshot.rows[0].rowId },
-                });
-                const { id } = z.object({ status: z.literal('pending'), id: z.string() }).parse(stale);
-                const decision = await decideWorkAction(ctx, id, true);
+                const id = await propose('delete', { version: sample.version, rowId: snapshot.rows[0].rowId });
+                const decision = await decideWrite(ctx, id, true);
                 assert.ok(decision && decision.status !== 'success');
                 assert.deepEqual(await probe(), snapshot);
             }
@@ -222,21 +248,14 @@ test('Work Studio actions use the installed drivers and review every change to t
             if (driver === 'mongodb') await change('update', { status: 'refunded', amount: 18 }, true, 0);
             await change('delete');
             assert.equal(snapshot.rows.length, 0);
-            await assert.rejects(query({ ...source, operation: 'query', connectionId: 'app_other' }), { code: 'SCOPE_MISMATCH', status: 403 });
-            const target = driver === 'lancedb' ? { version: snapshot.version } : { id: key };
-            const pending = await invoke('dory_write', {
-                operation: 'run',
-                actionId: 'query.studioChange',
-                input: { ...source, operation: 'insert', ...target, values: { ...values, status: 'revoked' } },
-            });
-            const { id } = z.object({ status: z.literal('pending'), id: z.string() }).parse(pending);
-            process.env.DORY_WORK_STUDIO_WRITE_IDS = ids.filter(i => i !== source.connectionId).join(',');
+            await assert.rejects(invoke('pluginSource', { operation: 'read', connectionId: 'app_other', method: 'listTables' }));
+            const id = await propose('insert', driver === 'lancedb' ? { version: snapshot.version, row: values } : { id: key, document: values });
+            process.env.DORY_WORK_PLUGIN_WRITE_IDS = ids.filter(i => i !== source.connectionId).join(',');
             try {
-                const revoked = await decideWorkAction(ctx, id, true);
-                assert.equal(revoked?.status, 'failed');
+                await assert.rejects(decideWrite(ctx, id, true));
                 assert.deepEqual(await probe(), snapshot);
             } finally {
-                process.env.DORY_WORK_STUDIO_WRITE_IDS = ids.join(',');
+                process.env.DORY_WORK_PLUGIN_WRITE_IDS = ids.join(',');
             }
         });
     }

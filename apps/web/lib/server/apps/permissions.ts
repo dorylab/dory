@@ -1,12 +1,12 @@
 import { getRuntimeForServer } from '@dory/shared/runtime';
 import { includesSources } from '@dory/shared/types/source-scope';
-import type { OrganizationAccess } from '../authz/types';
+import type { ActionAccess } from '@dory/actions';
 
-export function allowsSource(access: OrganizationAccess | null, id: string, level: 'read' | 'write' = 'read') {
+export function allowsSource(access: ActionAccess | null, id: string, level: 'read' | 'write' = 'read') {
     return !!access?.isMember && includesSources(access.sourceScope, [id], level);
 }
 
-export function appPermissions(access: OrganizationAccess | null) {
+export function appPermissions(access: ActionAccess | null) {
     const permissions = access?.permissions;
     const browse = !!(access?.isMember && permissions?.workspace.read);
     const read = !!(browse && access?.sourceScope !== undefined && permissions?.connection.read && permissions.data.read);

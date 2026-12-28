@@ -1,4 +1,3 @@
-import { studioChange, studioWriteCall, type StudioChange } from '@dory/drivers/studio';
 import { driverConfig } from '../storage.js';
 import { randomUUID } from 'node:crypto';
 import {
@@ -24,7 +23,7 @@ export { remoteSqlRequest } from './remote-sql.js';
 import { checkedCall } from './wire.js';
 
 type Shared = { appId: string; host: DriverHost; refs: number };
-type Session = { writable?: boolean; shared: Shared; lifetime: AbortController; features?: Features; requests: Map<string, AbortController> };
+type Session = { shared: Shared; lifetime: AbortController; features?: Features; requests: Map<string, AbortController> };
 
 function config(manifest: Manifest, source: string | RemoteConnectionConfig | RemoteCredentials) {
     const fields = remoteFieldsOf(manifest);
@@ -104,7 +103,7 @@ export class DriverRuntime {
     ): Promise<Features> {
         if (!sessionId || this.sessions.has(sessionId)) throw new Error('INVALID_REQUEST');
         const shared = this.acquire(root, manifest, scope);
-        const session: Session = { shared, writable: sqlRead && sqlWrite, lifetime: new AbortController(), requests: new Map() };
+        const session: Session = { shared, lifetime: new AbortController(), requests: new Map() };
         this.sessions.set(sessionId, session);
         try {
             const offered = await shared.host.ready;
@@ -121,17 +120,6 @@ export class DriverRuntime {
             }
             throw error;
         }
-    }
-
-    // Only the trusted Work approval executor can submit this private command.
-    // The write authorization travels in trusted context, never in renderer arguments.
-    async approvedStudioChange(sessionId: string, requestId: string, input: StudioChange) {
-        const session = this.sessions.get(sessionId);
-        const change = studioChange.parse(input);
-        if (!session?.writable || !session.features || session.shared.appId !== 'dory.' + change.driver + '-studio' || session.requests.has(requestId)) throw Error('FORBIDDEN');
-        const result = await this.call(sessionId, requestId, studioWriteCall(change), { workWrite: true });
-        if (!result || typeof result !== 'object' || !('affected' in result) || (result.affected !== 0 && result.affected !== 1)) throw Error('DRIVER_ERROR');
-        return { affected: result.affected };
     }
 
     async call(sessionId: string, requestId: string, input: DriverCall, contextOrConsole?: DriverInvocationContext | boolean): Promise<unknown> {

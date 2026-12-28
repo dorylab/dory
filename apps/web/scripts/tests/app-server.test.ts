@@ -11,17 +11,7 @@ import { drizzle as drizzlePg } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
 import type { AppHost, ServerSession } from '@dory/app-host/client';
-import { isStudio, studioRead, studioChange } from '@dory/drivers/studio';
-import {
-    authorizeCall,
-    callSchema,
-    grantedDriverFeatures,
-    manifestSchema,
-    type AppSession,
-    type AppSnapshot,
-    type DirectoryOverview,
-    type PluginConnection,
-} from '@getdory/app-protocol';
+import { grantedDriverFeatures, manifestSchema, type AppSession, type AppSnapshot, type DirectoryOverview, type PluginConnection } from '@getdory/app-protocol';
 import { PostgresAppsRepository } from '@dory/database/postgres/impl/apps';
 import { PostgresOrganizationsRepository } from '@dory/database/postgres/impl/organization';
 import type { PostgresDBClient } from '@dory/shared';
@@ -32,35 +22,6 @@ import { isSameOrigin, requests } from '../../lib/server/apps/requests';
 import { handleAppRequest, type AppContext } from '../../lib/server/apps/service';
 import { handleAppUpload } from '../../lib/server/apps/imports';
 import { isPlatformAdmin } from '../../lib/server/platform-admin';
-
-test('Work Studio changes stay private and are bound to a single record', () => {
-    const source = { connectionId: 'app_test', driver: 'mongodb', table: 'dory_work.orders' };
-    const update = { ...source, operation: 'update', version: 'a'.repeat(64), id: 'D1001', values: { status: 'paid' } };
-    assert.ok(studioChange.safeParse(update).success);
-    const method = 'workWrite_update';
-    const call = { method: 'invoke', params: { method, args: {} } };
-    const features = { methods: [method], capabilities: [] };
-    assert.throws(() => authorizeCall(features, call), /FORBIDDEN/);
-    assert.deepEqual(authorizeCall(features, call, false, true), call);
-    assert.equal(studioChange.safeParse({ ...update, version: undefined }).success, false);
-    assert.equal(isStudio({ appId: 'local.mongodb-studio', driverId: 'mongodb' }), false);
-    assert.equal(callSchema.safeParse({ method: 'approvedStudioChange', params: update }).success, false);
-    for (const request of Object.values(requests)) assert.equal(request.safeParse({ action: 'approvedStudioChange', input: update }).success, false);
-    for (const input of [
-        { ...update, id: undefined },
-        { ...update, values: { _id: 'D1002' } },
-        { ...update, values: { $unset: 'status' } },
-        { ...update, filter: {} },
-        { ...update, table: 'admin.users' },
-        { ...update, driver: 'elasticsearch', id: '../_bulk' },
-        { ...update, driver: 'lancedb', id: '1' },
-        { ...update, driver: 'lancedb', id: '1 OR true', version: 2 },
-    ])
-        assert.equal(studioChange.safeParse(input).success, false);
-    for (const options of [{ limit: 21 }, { filter: { $where: 'true' } }, { filter: { amount: { $gt: 1 } } }, { sql: 'select 1' }]) {
-        assert.equal(studioRead.safeParse({ ...source, operation: 'query', ...options }).success, false);
-    }
-});
 
 const appId = 'dory.sample';
 const manifest = manifestSchema.parse({
@@ -199,7 +160,6 @@ test('server connections follow source permissions, isolate view state and revok
                 calls++;
                 return ['items'];
             },
-            approvedStudioChange: unexpected,
             manage: unexpected,
             startImport: unexpected,
             importChunk: unexpected,

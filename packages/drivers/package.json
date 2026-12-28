@@ -17,7 +17,6 @@
         "./database": "./src/database/index.ts",
         "./database/register": "./src/database/register.ts",
         "./database/clickhouse/privileges": "./src/database/clickhouse/capabilities/privileges.ts",
-        "./studio": "./src/studio.ts",
         "./work-writes": "./src/work-writes.ts",
         "./table-mutations": "./src/table-mutations.ts",
         "./config": "./src/config/index.ts",

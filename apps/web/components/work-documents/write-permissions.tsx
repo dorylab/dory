@@ -9,7 +9,7 @@ import { ArrowUpRight, Check, CircleAlert, CircleCheck, CircleHelp, Clock3, Data
 import { useTranslations } from 'next-intl';
 import { isDesktopRuntime } from '@dory/shared/runtime';
 import type { ChatMessageMetadata } from '@dory/shared/types/chat';
-import type { WorkActionApproval, WorkWriteBatch, WorkWriteChoice, WorkWriteMode, WorkWriteState } from '@dory/shared/types/work-write';
+import type { WorkVerification, WorkActionApproval, WorkWriteBatch, WorkWriteChoice, WorkWriteMode, WorkWriteState } from '@dory/shared/types/work-write';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 import { useOrganizationId, useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
 import { Confirmation, ConfirmationAction, ConfirmationActions, ConfirmationRequest, ConfirmationTitle } from '@/components/ai-elements/confirmation';
@@ -63,7 +63,12 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
         enabled: canQuery,
         refetchInterval: q => {
             const items = [...(q.state.data?.batches ?? []), ...(q.state.data?.actions ?? [])];
-            if (deciding || q.state.data?.actions?.some(a => a.result?.kind === 'studio' && a.result.verification?.status === 'checking')) return 1500;
+            if (
+                deciding ||
+                q.state.data?.batches.some(b => b.steps.some(step => step.verification?.status === 'checking')) ||
+                q.state.data?.actions?.some(a => a.result?.kind === 'studio' && a.result.verification?.status === 'checking')
+            )
+                return 1500;
             if (busy || items.some(b => b.status === 'running')) return 2500;
             return items.some(b => b.status === 'pending') ? 15000 : false;
         },
@@ -144,6 +149,7 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
                     </PopoverTrigger>
                     <PopoverContent align="start" side="top" className="max-w-[85vw] space-y-2 text-sm">
                         <p>{hint}</p>
+                        {mode === 'read' && restriction === 'scope' && <p>{t('readHint')}</p>}
                         <p className="text-muted-foreground">{t('workspaceActions')}</p>
                     </PopoverContent>
                 </Popover>
@@ -189,11 +195,11 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
     }
     function renderReply(messageId: string, content: ReactNode) {
         const actions = state?.actions?.filter(action => replies.get(action.requestId) === messageId);
-        if (
-            !actions?.some(a => a.status === 'success' && a.result?.kind === 'studio' && a.result.affected !== undefined) ||
-            actions.some(a => a.status === 'pending' || a.status === 'running')
-        )
-            return content;
+        const batches = state?.batches.filter(batch => replies.get(batch.requestId) === messageId);
+        const completed =
+            actions?.some(a => a.status === 'success' && a.result?.kind === 'studio' && a.result.affected !== undefined) ||
+            batches?.some(b => b.status === 'success' && b.steps.some(step => step.kind === 'plugin'));
+        if (!completed || [...(actions ?? []), ...(batches ?? [])].some(a => a.status === 'pending' || a.status === 'running')) return content;
         return (
             <details className="mt-2 min-w-0">
                 <summary className="cursor-pointer text-sm text-muted-foreground">{t('beforeApproval')}</summary>
@@ -312,14 +318,7 @@ function ActionCard({ item, disabled, decide }: { item: WorkActionApproval; disa
             </AlertTitle>
             <AlertDescription className="min-w-0 wrap-anywhere">
                 {status === 'success' && summary?.affected !== undefined && <span>{t('affected', { count: summary.affected })}</span>}
-                {check && (
-                    <div role="status" className="space-y-1">
-                        <p className="font-medium text-foreground">
-                            {t(check.status === 'matched' && summary?.operation === 'delete' ? 'verifiedDelete' : `verification.${check.status}`)}
-                        </p>
-                        {check.status !== 'checking' && <p className="text-xs text-muted-foreground">{check.model ? t('modelCheck', { model: check.model }) : t('directCheck')}</p>}
-                    </div>
-                )}
+                {check && <Verification check={check} operation={summary?.operation} />}
                 {reason && <p className="text-xs text-destructive">{t('reasons.' + reason)}</p>}
                 {result && target && (
                     <>
@@ -349,20 +348,38 @@ function ActionCard({ item, disabled, decide }: { item: WorkActionApproval; disa
     );
 }
 
+function Verification({ check, operation }: { check: WorkVerification; operation?: string }) {
+    const t = useTranslations('WorkWrites');
+    return (
+        <div role="status" className="space-y-1">
+            <p className={check.status === 'mismatch' || check.status === 'inconclusive' ? 'font-medium text-destructive' : 'font-medium text-foreground'}>
+                {t(check.status === 'matched' && operation === 'delete' ? 'verifiedDelete' : `verification.${check.status}`)}
+            </p>
+            {check.status !== 'checking' && <p className="text-xs text-muted-foreground">{check.model ? t('modelCheck', { model: check.model }) : t('directCheck')}</p>}
+        </div>
+    );
+}
+
 function BatchCard({ batch, disabled, decide }: { batch: WorkWriteBatch; disabled: boolean; decide: (approve: boolean) => void }) {
     const t = useTranslations('WorkWrites');
     const pending = batch.status === 'pending';
+    const plugin = batch.steps[0]?.kind === 'plugin' ? batch.steps[0] : undefined;
+    const operation = plugin && (plugin.pluginMethod ?? plugin.table).replace(/^workWrite_/, '');
+    const label = operation === 'insert' || operation === 'update' || operation === 'delete' ? t('operations.' + operation) : operation?.replaceAll('_', ' ');
+    const table = plugin ? (plugin.pluginMethod ? plugin.table : '') : batch.database;
     const affected = batch.steps.length === 1 && batch.status === 'success' ? batch.steps[0].affected : undefined;
     const title = (
         <span className="font-medium [overflow-wrap:anywhere]">
-            {t(batch.status)} · {batch.connection} / {batch.database}
+            {t(batch.status)} · {batch.connection}
+            {table && ' / ' + table}
+            {label && ' · ' + label}
             {affected !== undefined && <> · {t('affected', { count: affected })}</>}
         </span>
     );
     const steps = batch.steps.map((step, i) => (
-        <details key={i} className="border-t py-2">
+        <details key={i} open={pending && step.kind === 'plugin'} className="border-t py-2">
             <summary className="cursor-pointer [overflow-wrap:anywhere]">
-                {i + 1}. {t('operations.' + step.kind)} {step.table}
+                {i + 1}. {plugin ? label : t('operations.' + step.kind)} {plugin ? table : step.table}
                 <span className="ml-2 text-muted-foreground">
                     {step.status
                         ? t(step.status === 'running' && batch.status === 'unknown' ? 'unknown' : step.status)
@@ -379,7 +396,7 @@ function BatchCard({ batch, disabled, decide }: { batch: WorkWriteBatch; disable
             </summary>
             <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap break-all">
                 {step.sql}
-                {step.params.length ? '\n' + JSON.stringify(step.params) : ''}
+                {step.kind === 'plugin' ? step.params[0] : step.params.length ? '\n' + JSON.stringify(step.params) : ''}
             </pre>
         </details>
     ));
@@ -408,6 +425,11 @@ function BatchCard({ batch, disabled, decide }: { batch: WorkWriteBatch; disable
                 <summary className="cursor-pointer">{title}</summary>
                 {steps}
             </details>
+            {plugin?.verification && (
+                <AlertDescription>
+                    <Verification check={plugin.verification} operation={operation} />
+                </AlertDescription>
+            )}
         </Alert>
     );
 }

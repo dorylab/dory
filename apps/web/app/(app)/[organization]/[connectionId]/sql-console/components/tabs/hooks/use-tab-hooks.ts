@@ -1,5 +1,6 @@
 'use client';
 
+import type { SnapshotSource } from '@/lib/apps/snapshot-draft';
 import { useSqlSource } from '@/components/app-workspace/sql-source';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
@@ -55,7 +56,9 @@ function toPersistedTabPayload(tab: UITabPayload, index: number, connectionId: s
 }
 
 export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
-    const driverSessionId = useSqlSource()?.sessionId;
+    const plugin = useSqlSource();
+    const driverSessionId = plugin?.sessionId;
+    const snapshot = plugin?.snapshot;
     const currentConnection = useAtomValue(currentConnectionAtom);
     const normalizedWorkspaceScope = useMemo(() => normalizeSqlWorkspaceScope(workspaceScope), [workspaceScope]);
     const routeConnectionId = useRouteConnectionId();
@@ -81,8 +84,8 @@ export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
     const tabsConnectionKey = isArtifactWorkspaceDraft
         ? `${connectionId ?? DEFAULT_CONNECTION_KEY}:artifact:${normalizedWorkspaceScope.artifactId ?? 'unknown'}`
         : (connectionId ?? DEFAULT_CONNECTION_KEY);
-    const [tabsByConnection, setTabsByConnection] = useAtom(tabsByConnectionAtom);
-    const [activeTabIdByConnection, setActiveTabIdByConnection] = useAtom(activeTabIdByConnectionAtom);
+    const [tabsByConnection, setTabsByConnection] = useAtom(snapshot?.tabsAtom ?? tabsByConnectionAtom);
+    const [activeTabIdByConnection, setActiveTabIdByConnection] = useAtom(snapshot?.activeAtom ?? activeTabIdByConnectionAtom);
     const tabs = tabsByConnection[tabsConnectionKey] ?? EMPTY_TABS;
     const activeTabId = activeTabIdByConnection[tabsConnectionKey] ?? '';
     const setTabs = useCallback(
@@ -210,6 +213,7 @@ export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
         }
 
         internalSetActiveTabId(id);
+        if (snapshot) return;
 
         if (connectionId) {
             try {
@@ -255,6 +259,12 @@ export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
     // ---------------------------------------------------
 
     // ---------------------------------------------------
+    // A version change also updates the URL. Only restore results when entering
+    // a snapshot session, never on a re-render of the route's workspace scope.
+    useLayoutEffect(() => {
+        if (snapshot) setSessionIdMap(snapshot.sessions);
+    }, [snapshot, setSessionIdMap]);
+
     useLayoutEffect(() => {
         if (!scopedRouteConnectionId || !connectionId) {
             setIsLoading(false);
@@ -265,6 +275,11 @@ export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
             return;
         }
 
+        // Snapshot tabs pair SQL with pinned versions and must remain in connection-scoped memory.
+        if (snapshot) {
+            setHydratedTabsStorageKey(tabsStorageKey);
+            return;
+        }
         setIsLoading(true);
         let cachedTabs: UITabPayload[] = [];
         try {
@@ -298,10 +313,10 @@ export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
         setSessionIdMap(cachedSessionIds);
         tabsChangedDuringLoadRef.current = false;
         setHydratedTabsStorageKey(tabsStorageKey);
-    }, [activeStorageKey, connectionId, internalSetActiveTabId, scopedRouteConnectionId, setSessionIdMap, setTabs, storageScope, tabsStorageKey, driverSessionId]);
+    }, [activeStorageKey, connectionId, internalSetActiveTabId, scopedRouteConnectionId, setSessionIdMap, setTabs, storageScope, tabsStorageKey, driverSessionId, snapshot]);
 
     useEffect(() => {
-        if (!areTabsHydrated || !connectionId) return;
+        if (!areTabsHydrated || !connectionId || snapshot) return;
 
         try {
             sessionStorage.setItem(
@@ -311,7 +326,7 @@ export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
         } catch {
             // A server refresh remains the fallback when browser storage is unavailable.
         }
-    }, [areTabsHydrated, connectionId, tabs, tabsStorageKey, workId]);
+    }, [areTabsHydrated, connectionId, tabs, tabsStorageKey, workId, snapshot]);
 
     useEffect(() => {
         if (!areTabsHydrated) return;
@@ -520,7 +535,7 @@ export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
     // ---------------------------------------------------
 
     // ---------------------------------------------------
-    const addTab = async (payload?: { tabName?: string; content?: string; activate?: boolean }) => {
+    const addTab = async (payload?: { tabName?: string; content?: string; activate?: boolean; sources?: SnapshotSource[] }) => {
         tabsChangedDuringLoadRef.current = true;
         const tabId = uuidv4();
 
@@ -536,6 +551,7 @@ export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
             workId,
             orderIndex: tabs.length,
             createdAt: new Date().toISOString(),
+            ...snapshot?.newTab(activeTabId, payload),
         };
 
         setTabs(prev => [...prev, newTab]);
@@ -623,7 +639,7 @@ export function useSQLTabs(workspaceScope?: SqlWorkspaceScope) {
             } else {
                 internalSetActiveTabId('');
                 try {
-                    if (connectionId) {
+                    if (connectionId && !snapshot) {
                         localStorage.removeItem(activeStorageKey);
                     }
                 } catch {

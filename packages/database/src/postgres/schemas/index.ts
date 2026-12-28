@@ -33,7 +33,9 @@ import * as artifactsSchema from './artifacts';
 import * as findingsSchema from './findings';
 import * as knowledgeSchema from './knowledge';
 import * as writebackSchema from './knowledge-writeback';
+import * as userExtensionsSchema from './user-extensions';
 export * from './knowledge-writeback';
+export * from './user-extensions';
 export * from './work-documents';
 export * from './work-projects';
 
@@ -94,6 +96,7 @@ export const schema = {
     ...findingsSchema,
     ...knowledgeSchema,
     ...writebackSchema,
+    ...userExtensionsSchema,
 };
 
 export type DBSchema = typeof schema;

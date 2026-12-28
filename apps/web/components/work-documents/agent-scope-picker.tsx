@@ -14,22 +14,19 @@ import {
     PromptInputTools,
 } from '@/components/ai-elements/prompt-input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
-import type { ConnectionType } from '@dory/shared/types/connections';
+import type { AgentConnection } from '@/lib/work-documents/analysis-scope';
 import { getAnalysisDatabases } from '@dory/shared/utils/analysis-scope';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 import type { WorkProject } from '@dory/shared/types/work-project';
 import { useQueries } from '@tanstack/react-query';
-import { Brain, Check, ChevronDown, ChevronRight, Database, Layers, Sparkles } from 'lucide-react';
+import { Brain, Check, ChevronDown, ChevronRight, Database, Layers, Plug, Sparkles } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { executeActionClient } from '@/lib/actions/client';
 import { getSidebarConfig } from '@/app/(app)/[organization]/components/sql-console-sidebar/sidebar-config';
 import { isHiddenDatabase, normalizeOption } from '@/app/(app)/[organization]/components/sql-console-sidebar/utils';
 
-export type AgentConnection = { id: string; name: string; defaultDatabase?: string | null } & (
-    | { studio?: false; type: ConnectionType }
-    | { studio: true; type: import('@dory/drivers/studio').StudioDriver }
-);
+export type { AgentConnection };
 export type AgentKnowledge = { id: string; name: string; connectionIds: string[] };
 
 export function useAgentDatabases(organization: string, connections: AgentConnection[], scope: AnalysisScope, project?: WorkProject) {
@@ -41,10 +38,10 @@ export function useAgentDatabases(organization: string, connections: AgentConnec
         queries: connections.map(connection => ({
             queryKey: ['data-agent-databases', organization, connection.id],
             enabled:
-                !connection.studio &&
+                !connection.plugin &&
                 (browseAll || expandedId === connection.id || (selectedIds.includes(connection.id) && getAnalysisDatabases(scope, connection.id) !== undefined)),
             queryFn: async ({ signal }: { signal: AbortSignal }) => {
-                if (connection.studio) return [];
+                if (connection.plugin) return [];
                 const result = await executeActionClient<{ databases: Array<{ value?: string; label?: string; name?: string }> }>(
                     'schema.listDatabases',
                     { connectionId: connection.id },
@@ -79,7 +76,7 @@ export function useAgentDatabases(organization: string, connections: AgentConnec
         expandedId,
         setExpandedId,
         setBrowseAll,
-        checking: groups.some(group => group.selected && group.values !== undefined && group.query.isPending),
+        checking: groups.some(group => !group.connection.plugin && group.selected && group.values !== undefined && group.query.isPending),
         ready:
             automatic ||
             scope.connectionMode === 'none' ||
@@ -121,15 +118,15 @@ export function AgentScopePicker({
     const selectedDatabases = selectedIds.flatMap(id => getAnalysisDatabases(scope, id) ?? []);
     const automaticSources = selectedIds.filter(id => getAnalysisDatabases(scope, id) === undefined);
     const selectionLabel = selectedDatabases.length === 1 ? selectedDatabases[0] : t('DatabaseCount', { count: selectedDatabases.length });
-    const autoLabel = t('AutoSourceCount', { count: automaticSources.length });
-    const singleStudio = selectedIds.length === 1 ? connections.find(c => c.studio && c.id === selectedIds[0]) : undefined;
-    const sourceLabel = singleStudio
-        ? singleStudio.name
-        : selectedIds.length > 1 && (project || selectedIds.every(id => connections.some(c => c.studio && c.id === id)))
-          ? t('SourceCount', { count: selectedIds.length })
-          : automatic
-            ? t('Auto')
-            : [selectedDatabases.length ? selectionLabel : null, automaticSources.length ? autoLabel : null].filter(Boolean).join(' · ') || p('NoSources');
+    const autoLabel =
+        (automaticSources.length === 1 && connections.find(connection => connection.plugin && connection.id === automaticSources[0])?.name) ||
+        t('AutoSourceCount', { count: automaticSources.length });
+    const sourceLabel =
+        project && selectedIds.length > 1
+            ? t('SourceCount', { count: selectedIds.length })
+            : automatic
+              ? t('Auto')
+              : [selectedDatabases.length ? selectionLabel : null, automaticSources.length ? autoLabel : null].filter(Boolean).join(' · ') || p('NoSources');
     const knowledgeIds = multiple ? (scope.knowledgeModelIds ?? []) : scope.knowledgeModelId ? [scope.knowledgeModelId] : [];
     const missingModels = knowledgeIds.filter(id => !models.some(model => model.id === id));
     const knowledgeLabel =
@@ -162,7 +159,7 @@ export function AgentScopePicker({
     const unavailableIds = selectedIds.filter(id => !connections.some(connection => connection.id === id));
     const visibleUnavailableIds = unavailableIds.filter(id => matches(id) || matches(t('UnavailableSource', { id })));
     const visibleGroups = databases.groups.flatMap(group => {
-        const sourceMatches = matches(group.connection.name) || (group.connection.studio && matches(group.connection.type));
+        const sourceMatches = matches(group.connection.name) || matches(group.connection.type);
         const saved = group.selected ? (group.values ?? []) : [];
         const missing = saved.filter(value => !group.databases.some(database => database.value === value));
         const items = [...group.databases, ...missing.map(value => ({ value, label: value }))];
@@ -334,20 +331,20 @@ export function AgentScopePicker({
                                         <div className="flex items-center gap-0.5">
                                             <PromptInputCommandItem
                                                 value={JSON.stringify([connection.id, 'auto'])}
-                                                aria-label={connection.studio ? connection.name : `${connection.name}: ${allowed ? p('ProjectDatabases') : t('AutoDatabases')}`}
+                                                aria-label={`${connection.name}: ${connection.plugin ? connection.type : allowed ? p('ProjectDatabases') : t('AutoDatabases')}`}
                                                 aria-checked={allAllowed}
                                                 className="min-w-0 flex-1"
                                                 disabled={disabled || atLimit}
                                                 onSelect={() => changeSource(connection.id, allAllowed ? [] : allowed)}
                                             >
-                                                <Layers className="size-4 shrink-0" />
+                                                {connection.plugin ? <Plug className="size-4 shrink-0" /> : <Layers className="size-4 shrink-0" />}
                                                 <span className="min-w-0 flex-1 truncate" title={connection.name}>
                                                     {connection.name}
                                                 </span>
-                                                {connection.studio && <span className="shrink-0 text-xs text-muted-foreground">{connection.type}</span>}
+                                                {connection.plugin && <span className="max-w-28 truncate text-xs text-muted-foreground">{connection.type}</span>}
                                                 {automaticDatabases && (
                                                     <>
-                                                        {!connection.studio && <span className="shrink-0 text-xs text-muted-foreground">{t('AutoDatabases')}</span>}
+                                                        {!connection.plugin && <span className="shrink-0 text-xs text-muted-foreground">{t('AutoDatabases')}</span>}
                                                         <Check aria-hidden className="size-4 text-foreground" />
                                                     </>
                                                 )}
@@ -358,7 +355,7 @@ export function AgentScopePicker({
                                                 )}
                                                 {allowed && allAllowed && <Check aria-hidden className="size-4" />}
                                             </PromptInputCommandItem>
-                                            {!query && !connection.studio && (
+                                            {!connection.plugin && !query && (
                                                 <Button
                                                     type="button"
                                                     variant="ghost"
@@ -372,7 +369,7 @@ export function AgentScopePicker({
                                                 </Button>
                                             )}
                                         </div>
-                                        {!connection.studio && (expanded || query) && (
+                                        {!connection.plugin && (expanded || query) && (
                                             <div className="ml-4 border-l pl-1">
                                                 {result.isSuccess && items.length > 1 && (
                                                     <div className="flex justify-end px-1">

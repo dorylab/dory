@@ -10,6 +10,7 @@ import { Popover, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
 import { Chat, useChat } from '@ai-sdk/react';
 import type { WorkReasoningEffort } from '@dory/shared/types/chat';
 import type { SqlHandoffPreview } from '@dory/shared/types/sql-handoff';
+import type { WorkHistoryMatch } from '@dory/shared/types/work-turn';
 import type { AgentWorkSummary } from '@dory/shared/types/agent-work';
 import type { AnalysisScope, WorkDocumentSummary, WorkDocumentView } from '@dory/shared/types/work-document';
 import type { WorkProject } from '@dory/shared/types/work-project';
@@ -120,6 +121,7 @@ export function DataAgent() {
         revision: parseAsInteger,
         publication: parseAsString,
         panel: parseAsStringLiteral(['resources', 'report', 'query', 'artifact', 'closed'] as const),
+        message: parseAsString,
         queryRun: parseAsString,
         querySession: parseAsString,
         artifact: parseAsString,
@@ -258,7 +260,7 @@ export function DataAgent() {
         knowledgeIds: value.knowledgeModelIds ?? null,
         databases: value.databasesByConnection ?? {},
     });
-    const openChat = (id: string | null, targetProjectId: string | null) => {
+    const openChat = (id: string | null, targetProjectId: string | null, match?: WorkHistoryMatch) => {
         if (editingReport) return;
         setBusy(false);
         setPrompt(null);
@@ -268,13 +270,14 @@ export function DataAgent() {
         void setState({
             project: targetProjectId,
             chat: id,
+            message: match?.messageId ?? null,
             handoff: null,
             document: null,
             revision: null,
             publication: null,
-            panel: null,
-            queryRun: null,
-            querySession: null,
+            panel: match?.querySession ? 'query' : null,
+            queryRun: match?.workId ?? null,
+            querySession: match?.querySession ?? null,
             artifact: null,
             resourcePage: 0,
             ...(id ? { sources: null, connectionMode: null, knowledgeMode: null, databases: null, knowledge: null, knowledgeIds: null } : scopeState(inheritScope)),
@@ -309,6 +312,11 @@ export function DataAgent() {
         if (!current || !latestCompletion || item.status === 'failed' || item.status === 'stopped') return item;
         return { ...item, status: latestCompletion.status === 'aborted' ? 'stopped' : latestCompletion.status };
     });
+    const locateMatch = (match: WorkHistoryMatch) => {
+        const target = options.data?.sessions.find(item => item.id === match.sessionId);
+        if (!target) return;
+        openChat(target.id, target.projectId ?? null, match);
+    };
     const currentWork = visibleWorks.find(item => item.id === chatId);
     const actions = useAgentWorkActions(
         organization,
@@ -333,6 +341,7 @@ export function DataAgent() {
                 onCreate={id => switchChat(null, id ?? null)}
                 projectId={projectId}
                 busy={busy}
+                onLocate={locateMatch}
                 onProjectAction={setProjectDialog}
                 actions={actions}
                 onSelect={id => switchChat(id, options.data?.sessions.find(item => item.id === id)?.projectId ?? null)}

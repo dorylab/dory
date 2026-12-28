@@ -31,7 +31,7 @@ export function SqlWorkspace({
     defaultLayout,
     onLayoutChanged,
 }: {
-    mode: 'agent' | 'report' | 'snapshot';
+    mode: 'agent' | 'report';
     reportContext?: ReportContext;
     sidebar: { tables: ReactNode; queries: ReactNode };
     tabs?: ComponentProps<typeof SQLTabs>;

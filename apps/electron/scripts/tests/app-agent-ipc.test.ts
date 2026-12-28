@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
 
-import { bindLanceAgent } from '../../main/lance-ipc.js';
+import { bindAppAgents } from '../../main/app-agent-ipc.js';
 
 function standIn() {
     const replies: unknown[] = [];
@@ -19,10 +19,13 @@ test('only scoped Lance requests are dispatched and native errors never cross th
     const ok = request(),
         denied = request();
     let count = 0;
-    bindLanceAgent(child, async (user, org, input) => {
-        count++;
-        if (user !== 'u' || org !== 'org') throw Error('private native detail');
-        return input;
+    bindAppAgents(child, {
+        runPluginAgent: async () => assert.fail(),
+        readLanceAgent: async (user, org, input) => {
+            count++;
+            if (user !== 'u' || org !== 'org') throw Error('private native detail');
+            return input;
+        },
     });
     child.emit('message', { ...ok, id: 'invalid' });
     child.emit('message', { ...ok, organizationId: undefined });
@@ -41,10 +44,13 @@ test('only scoped Lance requests are dispatched and native errors never cross th
 test('cancel, disconnect and capacity all fail closed', async () => {
     const { child, replies, request } = standIn();
     const signals: AbortSignal[] = [];
-    bindLanceAgent(child, async (_user, _org, _input, signal) => {
-        signals.push(signal);
-        await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
-        return 'private result';
+    bindAppAgents(child, {
+        runPluginAgent: async () => assert.fail(),
+        readLanceAgent: async (_user, _org, _input, signal) => {
+            signals.push(signal);
+            await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+            return 'private result';
+        },
     });
     const calls = Array.from({ length: 5 }, () => request());
     for (const call of calls) child.emit('message', call);
@@ -60,22 +66,34 @@ test('cancel, disconnect and capacity all fail closed', async () => {
     assert.doesNotMatch(JSON.stringify(replies), /private/);
 });
 
-test('Studio requests use a separate private channel and only return results for the current actor', async () => {
+test('plugin requests have a private request, result and cancellation channel', async () => {
     const { child, replies, request } = standIn();
-    const input = { kind: 'sources' };
-    const msg = { ...request(), type: 'dory:studio-request', input };
-    bindLanceAgent(
-        child,
-        async () => assert.fail('unexpected Lance request'),
-        async (user, org, value) => {
-            if (user !== 'u' || org !== 'org') throw Error('private detail');
-            return value;
+    const ok = { ...request(), type: 'dory:plugin-request', input: { operation: 'list' } };
+    const denied = { ...ok, id: randomUUID(), userId: 'other' };
+    const cancelled = { ...ok, id: randomUUID(), input: { operation: 'write' } };
+    let count = 0;
+    bindAppAgents(child, {
+        readLanceAgent: async () => assert.fail(),
+        runPluginAgent: async (user, org, input, signal) => {
+            count++;
+            if (user !== 'u' || org !== 'org') throw Error('private credentials');
+            if (input === cancelled.input) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+            return input;
         },
-    );
-    child.emit('message', msg);
-    child.emit('message', { ...msg, id: randomUUID(), userId: 'other' });
+    });
+    child.emit('message', { ...ok, id: 'invalid' });
+    child.emit('message', { ...ok, organizationId: undefined });
+    child.emit('message', ok);
+    child.emit('message', ok);
+    child.emit('message', { type: 'dory:lance-cancel', id: ok.id });
+    child.emit('message', denied);
+    child.emit('message', cancelled);
+    child.emit('message', { type: 'dory:plugin-cancel', id: cancelled.id });
     await setImmediate();
-    assert.deepEqual(replies[0], { type: 'dory:studio-result', id: msg.id, result: input });
-    assert.equal(replies.length, 2);
-    assert.equal(JSON.stringify(replies[1]).includes('private'), false);
+    assert.equal(count, 3);
+    assert.deepEqual(replies, [
+        { type: 'dory:plugin-result', id: ok.id, result: ok.input },
+        { type: 'dory:plugin-result', id: denied.id, result: undefined },
+        { type: 'dory:plugin-result', id: cancelled.id, result: undefined },
+    ]);
 });

@@ -164,8 +164,6 @@ export const agentActionPolicies: Partial<Record<ActionId, AgentActionPolicy>> =
     'query.auditSearch': read,
     'query.cancel': session,
     'query.change': approve,
-    'query.studioRead': read,
-    'query.studioChange': approve,
     'query.execute': sqlEditor,
     'query.explain': handoff('Open the SQL console to inspect the execution plan.', 'read'),
     'query.readOnlyExecute': read,

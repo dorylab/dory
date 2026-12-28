@@ -1,5 +1,6 @@
 'use client';
 
+import { useSqlSource } from '@/components/app-workspace/sql-source';
 import { useCallback, useEffect } from 'react';
 import type { SqlResultManualExecutionMode } from '@/components/@dory/ui/ai/sql-result/type';
 import { useTranslations } from 'next-intl';
@@ -24,12 +25,12 @@ export function useSqlChatHandoff({
     isLoading: boolean;
 }) {
     const t = useTranslations('SqlConsole');
+    // Global chat handoffs have no pinned versions and may name an unrelated database.
+    const snapshot = useSqlSource()?.snapshot;
     const applyPendingSqlFromChat = useCallback(async () => {
-        if (isLoading) return;
+        if (isLoading || snapshot) return;
 
-        let payload:
-            | { sql?: string; database?: string | null; mode?: SqlResultManualExecutionMode; tabName?: string | null }
-            | null = null;
+        let payload: { sql?: string; database?: string | null; mode?: SqlResultManualExecutionMode; tabName?: string | null } | null = null;
         try {
             const raw = localStorage.getItem('chatbot:pending-sql');
             if (raw) {
@@ -87,7 +88,7 @@ export function useSqlChatHandoff({
         });
 
         applyDatabaseSelection();
-    }, [activeTabId, addTab, isLoading, setActiveDatabase, setActiveTabId, t, tabs.length, updateTab]);
+    }, [activeTabId, addTab, isLoading, snapshot, setActiveDatabase, setActiveTabId, t, tabs.length, updateTab]);
 
     useEffect(() => {
         void applyPendingSqlFromChat();

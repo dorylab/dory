@@ -7,14 +7,15 @@ import { usePathname } from 'next/navigation';
 import { useFrameBridge } from '@/components/app-development/frame';
 import { viewTarget } from '@/lib/apps/workspace';
 import { hasRemoteConsole, type AppSession } from '@getdory/app-protocol';
-import { createSqlSource, type SqlSource } from '@/lib/apps/sql-source';
+import { createSnapshotSqlSource, createSqlSource, type HistoryEntry, type SqlSource } from '@/lib/apps/sql-source';
+import type { SnapshotBinding } from '@/lib/apps/snapshot-tabs';
 import type { SqlConsoleResultSnapshot } from '@/lib/client/sql-console-result-snapshot';
 import { activeDatabaseAtom } from '@/shared/stores/app.store';
 import { useDriverRequest } from './driver-query';
 
-type HistoryEntry = { id: string; sql_text: string; status: 'success' | 'error' | 'canceled'; duration_ms?: number | null; subtitle?: string; created_at: string };
 const Source = createContext<
     | (SqlSource & {
+          snapshot?: SnapshotBinding;
           consoleView?: string;
           previewPath?: string;
           consoleUrl?: (organization: string, database?: string) => string;
@@ -32,11 +33,11 @@ export function useDatabaseAtom() {
     return useSqlSource()?.databaseAtom ?? activeDatabaseAtom;
 }
 
-export function SqlSourceProvider({ session, children }: { session: AppSession; children: ReactNode }) {
+export function SqlSourceProvider({ session, snapshot, children }: { session: AppSession; snapshot?: SnapshotBinding; children: ReactNode }) {
     const [{ database, table }] = useQueryStates({ database: parseAsString, table: parseAsString });
-    const [databaseAtom] = useState(() => atom(database ?? ''));
-    const [results] = useState(() => atom<Record<string, SqlConsoleResultSnapshot>>({}));
-    const [history] = useState(() => atom<HistoryEntry[]>([]));
+    const [databaseAtom] = useState(() => atom(snapshot ? '' : (database ?? '')));
+    const [results] = useState(() => atom<Record<string, SqlConsoleResultSnapshot>>(snapshot?.results ?? {}));
+    const [history] = useState(() => atom<HistoryEntry[]>(snapshot?.initial.history ?? []));
     const { dev } = useFrameBridge();
     const path = usePathname();
     const previewPath = dev ? path : undefined;
@@ -44,11 +45,14 @@ export function SqlSourceProvider({ session, children }: { session: AppSession; 
     const consoleView = session.manifest.workspace.views.find(v => 'builtin' in v && v.builtin === 'dory.sql-console')?.id;
     const request = useDriverRequest(session.sessionId);
     const value = useMemo(() => {
-        const slug = database ? ['database', encodeURIComponent(database), ...(table ? ['table', encodeURIComponent(table)] : [])] : undefined;
+        const slug = !snapshot && database ? ['database', encodeURIComponent(database), ...(table ? ['table', encodeURIComponent(table)] : [])] : undefined;
         const consoleUrl = hasRemoteConsole(session)
             ? (organization: string, database?: string) => viewTarget(organization, session, 'dory.sql-console', undefined, devId, undefined, database).url
             : undefined;
-        return { previewPath, consoleUrl, ...createSqlSource(session.connection.id, session.sessionId, request), databaseAtom, slug, consoleView, history, results };
-    }, [session, devId, previewPath, request, databaseAtom, database, table, consoleView, history, results]);
+        const source = snapshot
+            ? createSnapshotSqlSource(session.connection.id, session.sessionId, request, snapshot.pinned)
+            : createSqlSource(session.connection.id, session.sessionId, request);
+        return { previewPath, consoleUrl, ...source, snapshot, databaseAtom, slug, consoleView, history, results };
+    }, [session, snapshot, devId, previewPath, request, databaseAtom, database, table, consoleView, history, results]);
     return <Source.Provider value={value}>{children}</Source.Provider>;
 }

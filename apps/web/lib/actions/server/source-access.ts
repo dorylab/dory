@@ -1,5 +1,7 @@
 import { ActionError, isAgentActor, type ActionContext } from '@dory/actions';
 import { isPluginConnection } from '@getdory/app-protocol';
+
+import { isProductionEnvironment, productionWriteError } from '@/lib/server/production-guard';
 import type { WebActionServices } from './types';
 
 function forbidden(): never {
@@ -26,7 +28,26 @@ const snapshotRegistration = new Set([
 ]);
 const snapshotLibrary = new Set(['knowledge.listConnectionQueries', 'knowledge.collectQuery', 'knowledge.listQueryMembershipOptions', 'knowledge.queryOptions']);
 
+// Write actions that target a single connection and must never mutate a production source.
+// query.execute is guarded at statement level in execute-operation so read-only SQL still works.
+const productionGuardedWriteActions = new Set(['table.commitUpdates', 'schema.renameTable', 'schema.tableDesign.apply', 'migration.execute']);
+
+async function assertProductionWriteGuard(ctx: ActionContext<WebActionServices>, action: string, raw: unknown) {
+    if (!productionGuardedWriteActions.has(action)) return;
+    const input = (raw ?? {}) as { connectionId?: string; target?: { connectionId?: string } };
+    const connectionId =
+        action === 'migration.execute'
+            ? input.target?.connectionId
+            : typeof input.connectionId === 'string' && input.connectionId.trim()
+              ? input.connectionId.trim()
+              : ctx.currentConnectionId?.trim();
+    if (!connectionId) return;
+    const record = await ctx.services.db.connections.getById(ctx.organizationId, connectionId);
+    if (isProductionEnvironment(record?.connection.environment)) throw productionWriteError();
+}
+
 export async function authorizeSourceAction(ctx: ActionContext<WebActionServices>, action: string, raw: unknown) {
+    await assertProductionWriteGuard(ctx, action, raw);
     await authorizeScopedAction(ctx, action, raw);
     const personal = action.startsWith('savedQuery.');
     const register = snapshotRegistration.has(action);
@@ -286,20 +307,7 @@ async function authorizeScopedAction(ctx: ActionContext<WebActionServices>, acti
             action.startsWith('table.') ||
             action.startsWith('savedQuery.') ||
             (agent && ['ai.savedQueryMetadata', 'ai.schemaExplanations', 'ai.schemaTags'].includes(action)) ||
-            [
-                'query.change',
-                'query.studioRead',
-                'query.studioChange',
-                'query.execute',
-                'query.readOnlyExecute',
-                'query.explain',
-                'query.cancel',
-                'connection.connect',
-                'tab.list',
-                'tab.create',
-                'tab.save',
-                'tab.delete',
-            ].includes(action)
+            ['query.change', 'query.execute', 'query.readOnlyExecute', 'query.explain', 'query.cancel', 'connection.connect', 'tab.list', 'tab.create', 'tab.save', 'tab.delete'].includes(action)
         )
     ) {
         // Id-addressed resources need their own persisted provenance before they can
@@ -307,10 +315,7 @@ async function authorizeScopedAction(ctx: ActionContext<WebActionServices>, acti
         forbidden();
     }
     if (!id || !allowed.includes(id)) forbidden();
-    if (
-        ['query.change', 'query.studioChange', 'schema.renameTable', 'table.commitUpdates'].includes(action) &&
-        (!ctx.access.permissions.sql.write || !allowedSources(ctx, 'write')?.includes(id))
-    )
+    if (['query.change', 'schema.renameTable', 'table.commitUpdates'].includes(action) && (!ctx.access.permissions.sql.write || !allowedSources(ctx, 'write')?.includes(id)))
         forbidden();
 }
 

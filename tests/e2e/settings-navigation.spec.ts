@@ -40,6 +40,8 @@ test('settings use a single history entry and keep deep links for each panel', a
         'AI Providers',
         'Storage',
         'MCP Server',
+        'Skills',
+        'External MCP',
         'CLI',
         'About',
     ]);

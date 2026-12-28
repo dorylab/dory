@@ -1,4 +1,3 @@
-import { isPluginConnection } from '@getdory/app-protocol';
 import { ActionError, assertActionAllowed, getActionAvailability, type ActionContext, type ActionId } from '@dory/actions';
 import type { DBService } from '@dory/database';
 import { getRuntimeForServer } from '@dory/shared/runtime';
@@ -44,7 +43,7 @@ export function workActionScope(work: { connectionId?: string | null; metadata?:
     return { connectionMode: 'manual', connectionIds: [work.connectionId], ...(database ? { databasesByConnection: { [work.connectionId]: [database] } } : {}) };
 }
 const knowledgeSearch = new Set(['knowledge.searchKnowledge', 'knowledge.getKnowledgeSource', 'knowledge.getVerifiedQuery', 'knowledge.searchVerifiedQueries']);
-const databaseActions = new Set(['query.change', 'query.studioChange', 'connection.createLocalSample', ...reviewedDatabaseChanges]);
+const databaseActions = new Set(['query.change', 'connection.createLocalSample', ...reviewedDatabaseChanges]);
 
 export function agentActionAvailability(ctx: Context, action: Action, writable?: boolean) {
     const policy = getAgentActionPolicy(action);
@@ -56,11 +55,6 @@ export function agentActionAvailability(ctx: Context, action: Action, writable?:
     if (databaseActions.has(action.id) && writable === false) reason = 'Work AI database access is read-only.';
     if (connectionManagement.has(action.id) && (allowedSources(ctx) || allowedSources(ctx, 'write')))
         reason = 'This grant is limited to existing sources. Connection management needs unrestricted source access.';
-    if (action.id === 'query.studioRead' || action.id === 'query.studioChange') {
-        if (!work || !scope?.connectionIds.some(isPluginConnection)) reason = 'Select a Studio source in Work.';
-        else if (action.id === 'query.studioChange' && !ctx.services.approvedStudioSource && ctx.services.workGrant?.mode !== 'ask')
-            reason = 'Select Ask before writing to review Studio changes.';
-    }
     if (work) {
         if (policy.access === 'write' && !ctx.services.workGrant && !ctx.services.approvedDatabaseRevision) reason = 'This Work conversation is read-only.';
         if (policy.access === 'write' && (!ctx.access.permissions.work?.write || ctx.actor.metadata?.principalType === 'service'))
@@ -80,7 +74,7 @@ export function agentActionAvailability(ctx: Context, action: Action, writable?:
             Object.keys(scope.databasesByConnection ?? {}).length &&
             !reviewedDatabaseChanges.has(action.id) &&
             !databaseReads.has(action.id) &&
-            !['query.change', 'query.studioRead', 'query.studioChange', 'catalog.search', 'catalog.read', 'catalog.workspace'].includes(action.id) &&
+            !['query.change', 'catalog.search', 'catalog.read', 'catalog.workspace'].includes(action.id) &&
             !action.id.startsWith('work.project.') &&
             !knowledgeSearch.has(action.id)
         ) {
@@ -184,17 +178,12 @@ export async function executeApprovedWorkAction(params: {
     if ((scope?.projectId ?? null) !== (chat.projectId ?? null)) forbidden('Project changed.');
     if (scope?.projectId && (await db.workProjects.get({ ...owner, projectId: scope.projectId })).revision !== scope.projectRevision) forbidden('Project changed.');
     const parsed = action.inputSchema.parse(input);
-    let approvedStudioSource: WebActionServices['approvedStudioSource'];
-    if (params.automatic || reviewedDatabaseChanges.has(action.id) || actionId === 'query.studioChange') {
+    if (params.automatic || reviewedDatabaseChanges.has(action.id)) {
         const { writeAccess } = await import('./work-write-access');
         const current = await writeAccess({ ...owner, db, req: params.req, sessionId: chatId }, { expectedRevision: params.writeRevision }).catch(() =>
             forbidden('Database grant changed.'),
         );
         const target = parsed.target ?? parsed;
-        if (actionId === 'query.studioChange') {
-            approvedStudioSource = current.studios.find(s => s.id === target.connectionId && s.type === target.driver);
-            if (params.automatic || current.state.mode !== 'ask' || !approvedStudioSource) forbidden('Studio approval changed.');
-        }
         if (
             current.requestId !== requestId ||
             current.state.mode === 'read' ||
@@ -217,7 +206,6 @@ export async function executeApprovedWorkAction(params: {
         services: {
             db,
             approvedDatabaseRevision: params.writeRevision,
-            approvedStudioSource,
             analysisScope: scope,
             knowledgeAccess: resolveKnowledgeAccess(runKnowledgeScope(scope, work.connectionId), access.sourceScope?.read ?? null),
             agentTurn: { workId, requestId, responseMessageId: 'msg_' + requestId },
