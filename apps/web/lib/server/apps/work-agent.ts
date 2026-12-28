@@ -3,7 +3,7 @@ import { ActionError, hasActionScope, type ActionAccess, type ActionContext } fr
 import { pluginCall, pluginInfo, pluginReadInput, runPluginCall, type PluginInfo, type PluginRequest } from '@dory/app-host/work-agent';
 import type { DBService } from '@dory/database';
 import { getRuntimeForServer, isServerAppsEnabled } from '@dory/shared/runtime';
-import type { AppSnapshot, AppSession } from '@getdory/app-protocol';
+import { validateDataTarget, workVerificationSchema, type AppSnapshot, type AppSession } from '@getdory/app-protocol';
 import { z } from 'zod';
 import type { WebActionServices } from '@/lib/actions/server/types';
 import { resolveBackgroundAccess } from '../authz/background';
@@ -44,23 +44,31 @@ export async function serverPlugin(app: AppContext, input: PluginRequest, signal
     const { sessionId } = session;
     try {
         signal.throwIfAborted();
-        return await runPluginCall(input, session.connection, session.manifest, session, rights.canWriteSql(id), async call => {
-            await active(app, await permissions(app), sessionId);
-            signal.throwIfAborted();
-            const requestId = randomUUID();
-            const cancel = () => {
-                void host.cancel(scope, sessionId, requestId).catch(() => {});
-            };
-            signal.addEventListener('abort', cancel, { once: true });
-            try {
-                const result = await host.call(scope, sessionId, requestId, call, write);
+        return await runPluginCall(
+            input,
+            session.connection,
+            session.manifest,
+            session,
+            rights.canWriteSql(id),
+            async call => {
                 await active(app, await permissions(app), sessionId);
                 signal.throwIfAborted();
-                return result;
-            } finally {
-                signal.removeEventListener('abort', cancel);
-            }
-        });
+                const requestId = randomUUID();
+                const cancel = () => {
+                    void host.cancel(scope, sessionId, requestId).catch(() => {});
+                };
+                signal.addEventListener('abort', cancel, { once: true });
+                try {
+                    const result = await host.call(scope, sessionId, requestId, call, write);
+                    await active(app, await permissions(app), sessionId);
+                    signal.throwIfAborted();
+                    return result;
+                } finally {
+                    signal.removeEventListener('abort', cancel);
+                }
+            },
+            signal,
+        );
     } finally {
         await host.close(scope, sessionId).catch(() => {});
     }
@@ -70,7 +78,7 @@ async function request(db: DBService, access: Access, input: PluginRequest, abor
     const rights = appPermissions(access);
     if (!rights.read || !access.permissions.work?.read) throw forbidden();
     if (input.operation !== 'list' && !rights.canRead(input.connectionId)) throw forbidden();
-    if (input.operation === 'write' && (!rights.canWriteSql(input.connectionId) || !access.permissions.work.write)) throw forbidden();
+    if ((input.operation === 'write' || input.operation === 'verify') && (!rights.canWriteSql(input.connectionId) || !access.permissions.work.write)) throw forbidden();
     const signal = AbortSignal.any([AbortSignal.timeout(30000), ...(abort ? [abort] : [])]);
     if (getRuntimeForServer() === 'desktop') return desktopAgent(access, 'plugin', input, signal);
     if (!isServerAppsEnabled()) throw forbidden();
@@ -84,7 +92,7 @@ async function request(db: DBService, access: Access, input: PluginRequest, abor
             loginId: 'work:' + randomUUID(),
             resolveAccess: async (org, user) => {
                 const current = await resolveBackgroundAccess(db, org, user);
-                if (!current?.permissions.work?.read || (input.operation === 'write' && !current.permissions.work.write)) return null;
+                if (!current?.permissions.work?.read || ((input.operation === 'write' || input.operation === 'verify') && !current.permissions.work.write)) return null;
                 return current;
             },
         },
@@ -104,6 +112,11 @@ export async function listWorkPlugins(db: DBService, access: Access) {
     // An offline App Host must not prevent Work from listing native sources.
     const sources = await workPluginSources(db, access).catch(() => []);
     return sources.map(({ id, name, driverId }) => ({ id, name, type: driverId, defaultDatabase: null }));
+}
+
+function pluginWriteAllowed(id: string) {
+    const allowlist = process.env.DORY_WORK_PLUGIN_WRITE_IDS ?? process.env.DORY_WORK_STUDIO_WRITE_IDS;
+    return allowlist === undefined || allowlist.split(',').some(item => item.trim() === id);
 }
 
 export async function executePluginRead(ctx: ActionContext<WebActionServices>, input: z.infer<typeof pluginReadInput>, workConnections?: string[]) {
@@ -136,7 +149,7 @@ export async function executePluginRead(ctx: ActionContext<WebActionServices>, i
         const call = input.operation === 'read' ? pluginCall(input.method!, input.args) : undefined;
         const result = await request(db, access, { operation: input.operation, connectionId: id, call }, ctx.signal);
         const response = z.record(z.string(), z.unknown()).parse(result);
-        if (input.operation === 'describe' && !ctx.services.workGrant) response.write = [];
+        if (input.operation === 'describe' && (!ctx.services.workGrant || !pluginWriteAllowed(id))) response.write = [];
         return { connectionId: id, ...response };
     } catch (error) {
         if (error instanceof ActionError) throw error;
@@ -154,17 +167,23 @@ async function writeWorkPlugin(db: DBService, access: Access, connectionId: stri
 export async function pluginWriteTargets(db: DBService, access: Access, ids: string[]) {
     const sources = await workPluginSources(db, access);
     return sources
-        .filter(c => c.writable && ids.includes(c.id))
+        .filter(c => c.writable && ids.includes(c.id) && pluginWriteAllowed(c.id))
         .map(c => ({
             connectionId: c.id,
             connection: c.name,
             database: c.appId,
             revision: c.revision,
             async validate(method: string, args: string, signal: AbortSignal) {
-                pluginCall(method, args, true);
+                const call = pluginCall(method, args, true);
                 const result = await request(db, access, { operation: 'describe', connectionId: c.id, revision: c.revision }, signal);
-                const { write } = z.object({ write: z.array(z.object({ method: z.string() })) }).parse(result);
+                const { write, snapshots } = z.object({ write: z.array(z.object({ method: z.string() })), snapshots: z.boolean().optional() }).parse(result);
+                validateDataTarget(call, !!snapshots);
                 if (!write.some(entry => entry.method === method)) throw forbidden();
+            },
+            async verify(method: string, args: string, signal: AbortSignal) {
+                const call = pluginCall(method, args, true);
+                const result = await request(db, access, { operation: 'verify', connectionId: c.id, revision: c.revision, call }, signal);
+                return workVerificationSchema.parse(result).verdict;
             },
             execute: (method: string, args: string, signal: AbortSignal) => writeWorkPlugin(db, access, c.id, c.revision, method, args, signal),
         }));

@@ -964,38 +964,41 @@ function AgentConversation({
                                         </div>
                                     )}
                                 <WorkSqlMessage.Provider value={message.id}>
-                                    <MessageRenderer
-                                        sessionId={chatId}
-                                        onChartUpdated={(toolCallId, entry) =>
-                                            setMessages(previous =>
-                                                previous.map(item =>
-                                                    item.id === message.id
-                                                        ? {
-                                                              ...item,
-                                                              metadata: {
-                                                                  ...(item.metadata as Record<string, unknown> | undefined),
-                                                                  chartOverrides: {
-                                                                      ...((item.metadata as { chartOverrides?: Record<string, unknown> } | undefined)?.chartOverrides ?? {}),
-                                                                      [toolCallId]: entry,
+                                    {writes.renderReply(
+                                        message.id,
+                                        <MessageRenderer
+                                            sessionId={chatId}
+                                            onChartUpdated={(toolCallId, entry) =>
+                                                setMessages(previous =>
+                                                    previous.map(item =>
+                                                        item.id === message.id
+                                                            ? {
+                                                                  ...item,
+                                                                  metadata: {
+                                                                      ...(item.metadata as Record<string, unknown> | undefined),
+                                                                      chartOverrides: {
+                                                                          ...((item.metadata as { chartOverrides?: Record<string, unknown> } | undefined)?.chartOverrides ?? {}),
+                                                                          [toolCallId]: entry,
+                                                                      },
                                                                   },
-                                                              },
-                                                          }
-                                                        : item,
-                                                ),
-                                            )
-                                        }
-                                        message={message}
-                                        userAttachment={sqlChanges.has(message.id) ? <SqlHandoffHistoryCard key="sql-handoff" card={sqlChanges.get(message.id)} /> : null}
-                                        messageIndex={index}
-                                        messages={thread}
-                                        status={preparing ? 'submitted' : status}
-                                        showRunLinks={false}
-                                        onSelectSuggestion={text => void submit({ text, files: [] })}
-                                        suggestionsDisabled={Boolean(preparing) || busy || blocked || !ready}
-                                        onOpenReport={onOpenReport}
-                                        onContinue={messageId => void submit({ text: t('ContinueUnfinished'), files: [] }, messageId)}
-                                        onCopySql={sql => navigator.clipboard.writeText(sql)}
-                                    />
+                                                              }
+                                                            : item,
+                                                    ),
+                                                )
+                                            }
+                                            message={message}
+                                            userAttachment={sqlChanges.has(message.id) ? <SqlHandoffHistoryCard key="sql-handoff" card={sqlChanges.get(message.id)} /> : null}
+                                            messageIndex={index}
+                                            messages={thread}
+                                            status={preparing ? 'submitted' : status}
+                                            showRunLinks={false}
+                                            onSelectSuggestion={text => void submit({ text, files: [] })}
+                                            suggestionsDisabled={Boolean(preparing) || busy || blocked || !ready}
+                                            onOpenReport={onOpenReport}
+                                            onContinue={messageId => void submit({ text: t('ContinueUnfinished'), files: [] }, messageId)}
+                                            onCopySql={sql => navigator.clipboard.writeText(sql)}
+                                        />,
+                                    )}
                                 </WorkSqlMessage.Provider>
                                 {writes.cardsFor(message.id)}
                                 {message.role === 'assistant' && index < messages.length && (!busy || index < messages.length - 1) && (

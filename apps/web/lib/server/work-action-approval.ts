@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { ActionError, type ActionContext, type ActionId } from '@dory/actions';
 import { newEntityId } from '@dory/shared/id';
-import type { WorkActionApproval, WorkActionResult } from '@dory/shared/types/work-write';
+import type { StudioActionResult, WorkActionApproval, WorkActionResult } from '@dory/shared/types/work-write';
 import { decrypt, encrypt } from '@dory/shared/utils/crypto';
 import { z } from 'zod';
 import type { WebActionServices } from '@/lib/actions/server/types';
@@ -9,7 +9,7 @@ import type { WriteContext } from './work-write-access';
 
 // Do not put credentials into a human review card, even if storage is encrypted.
 // For credential-bearing changes, direct the user to the existing settings form.
-function reviewable(value: unknown, depth = 0): boolean {
+export function reviewable(value: unknown, depth = 0): boolean {
     if (depth > 20) return false;
     if (typeof value === 'string')
         return !/-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----|:\/\/[^/\s]+:[^/\s]+@|\bbearer\s+\S+|(?:password|secret|private[_-]?key|token|api[_-]?key)["']?\s*[:=]/i.test(value);
@@ -52,10 +52,7 @@ export async function queueWorkAction(ctx: ActionContext<WebActionServices>, act
     const automatic = grant.mode === 'full';
     const payload = JSON.stringify({ id, actionId, input, writeRevision: grant.revision });
     if (payload.length > 256000) throw new Error('The action is too large to review.');
-    const canonical = JSON.stringify(input, (_key, value: unknown) =>
-        value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value,
-    );
-    const fingerprint = createHash('sha256').update(canonical).digest('hex');
+    const fingerprint = inputFingerprint(input);
     const encryptedInput = await encrypt(payload);
     ctx.signal?.throwIfAborted();
     // Reserve automatic work as running so polling can never expose a second, manual approval.
@@ -66,12 +63,77 @@ export async function queueWorkAction(ctx: ActionContext<WebActionServices>, act
     return { status: 'pending', id, actionId, instruction: 'Waiting for the user to approve the action in Work. Nothing has executed. End this turn.' };
 }
 
-export async function workActionStatus(ctx: WriteContext): Promise<WorkActionApproval[]> {
+type StudioSource = { connectionId: string; connection: string };
+
+function inputFingerprint(input: unknown) {
+    const canonical = JSON.stringify(input, (_key, value: unknown) =>
+        value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value,
+    );
+    return createHash('sha256').update(canonical).digest('hex');
+}
+
+// Project just the display fields. Older requests used different version constraints.
+const studioTarget = z.object({
+    connectionId: z.string(),
+    driver: z.string(),
+    table: z.string().min(1),
+    operation: z.enum(['insert', 'update', 'delete']),
+});
+
+function studioSummary(input: unknown, sources: StudioSource[]): StudioActionResult | undefined {
+    const parsed = studioTarget.safeParse(input);
+    if (!parsed.success) return;
+    const { connectionId, table, operation } = parsed.data;
+    const source = sources.find(item => item.connectionId === connectionId);
+    if (source) return { kind: 'studio', connectionId, name: source.connection, table, operation };
+}
+
+// Older approvals erased the input on settlement without storing a summary.
+// Only accept the matching tool call, never text from the conversation.
+async function legacyStudioResults(ctx: WriteContext, rows: Awaited<ReturnType<WriteContext['db']['chat']['actions']['list']>>, sources: StudioSource[]) {
+    const results = new Map<string, StudioActionResult>();
+    const missing = new Map(rows.filter(r => r.actionId === 'query.studioChange' && r.status === 'success' && !r.result).map(r => [r.id, r.fingerprint]));
+    if (!missing.size || !sources.length) return results;
+    const tool = z.object({
+        type: z.enum(['tool-dory_write', 'dynamic-tool']),
+        toolName: z.literal('dory_write').optional(),
+        input: z.object({ actionId: z.literal('query.studioChange'), input: z.record(z.string(), z.unknown()) }),
+        output: z.object({ id: z.string(), status: z.literal('pending') }),
+    });
+    const messages = await ctx.db.chat.listMessages({ sessionId: ctx.sessionId, organizationId: ctx.organizationId, userId: ctx.userId });
+    for (const message of messages) {
+        if (message.role !== 'assistant' || !Array.isArray(message.parts)) continue;
+        for (const part of message.parts) {
+            const parsed = tool.safeParse(part);
+            if (!parsed.success) continue;
+            const {
+                output: { id },
+                input: { input },
+            } = parsed.data;
+            if (!missing.has(id) || missing.get(id) !== inputFingerprint(input)) continue;
+            const summary = studioSummary(input, sources);
+            // The legacy driver accepted success only when exactly one record changed.
+            if (summary) results.set(id, { ...summary, affected: 1 });
+        }
+    }
+    return results;
+}
+
+function visibleResult(row: { result: WorkActionResult | null; updatedAt: Date }) {
+    const { result } = row;
+    if (result?.kind === 'studio' && result.verification?.status === 'checking' && Date.now() - row.updatedAt.getTime() > 60000)
+        return { ...result, verification: { status: 'inconclusive' as const } };
+    return result;
+}
+
+export async function workActionStatus(ctx: WriteContext, sources: StudioSource[] = []): Promise<WorkActionApproval[]> {
     const rows = await ctx.db.chat.actions.list(ctx);
+    const legacy = await legacyStudioResults(ctx, rows, sources);
     const session = rows.some(row => row.status === 'pending') ? await ctx.db.chat.writes.session(ctx) : undefined;
     return Promise.all(
         rows.map(async row => {
             const { id, requestId, actionId, status } = row;
+            if (actionId === 'query.studioChange' && status === 'pending') return { id, requestId, actionId, status: 'expired' as const };
             if (status === 'pending') {
                 const input = await readInput(row)
                     .then(payload => (session?.mode === 'ask' && payload.writeRevision === session.revision ? payload.input : null))
@@ -79,7 +141,7 @@ export async function workActionStatus(ctx: WriteContext): Promise<WorkActionApp
                 if (!input) return { id, requestId, actionId, status: 'expired' as const, reason: 'invalid' as const };
                 return { id, requestId, actionId, status, input };
             }
-            return { id, requestId, actionId, status, result: row.result ?? undefined, reason: row.reason ?? undefined };
+            return { id, requestId, actionId, status, result: visibleResult(row) ?? legacy.get(id), reason: row.reason ?? undefined };
         }),
     );
 }

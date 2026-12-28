@@ -2093,8 +2093,13 @@ test('Work plugin discovery and reads are scoped, writes use the persisted appro
             if (input.operation === 'list') result = [source, { ...source, id: 'app_unselected' }];
             else {
                 assert.equal(input.connectionId, connectionId);
-                if (input.operation === 'describe') result = { read: [], write: [{ method }] };
+                if (input.operation === 'describe') result = { read: [{ method: 'query' }], write: [{ method }, { method: 'insert' }] };
                 if (input.operation === 'read') result = { data: ['notes'] };
+                if (input.operation === 'verify') {
+                    assert.equal(input.revision, source.revision);
+                    assert.deepEqual(input.call, changes.at(-1));
+                    result = { verdict: 'matched' };
+                }
                 if (input.operation === 'write') {
                     assert.equal(input.revision, source.revision);
                     changes.push(input.call);
@@ -2140,7 +2145,9 @@ test('Work plugin discovery and reads are scoped, writes use the persisted appro
     assert.equal((await service.decideWrite(ctx, batch.id, true)).status, 'success');
     await assert.rejects(service.decideWrite(ctx, batch.id, true));
     assert.deepEqual(changes, [{ method: 'invoke', params: { method, args: { value: 42 } } }]);
-    assert.deepEqual((await repo.list(owner, 'ask'))[0].steps[0].params, []);
+    const [completed] = await repo.list(owner, 'ask');
+    assert.deepEqual(completed.steps[0].params, []);
+    assert.equal(completed.steps[0].verification?.status, 'matched');
     await (await prepare('second'))!.execute(input);
     source.revision = 'b'.repeat(64);
     const stale = (await repo.list(owner, 'ask')).find(b => b.status === 'pending')!;
@@ -2151,4 +2158,18 @@ test('Work plugin discovery and reads are scoped, writes use the persisted appro
     assert.equal(changes.length, 2);
     await repo.save({ ...grant, revision: 'read', mode: 'read' }, 'full');
     assert.equal(await prepare('last'), undefined);
+
+    await repo.save({ ...grant, revision: 'records', mode: 'ask' }, 'read');
+    const records = (await prepare('records'))!;
+    const insert = { connectionId, method: 'insert', args: JSON.stringify({ table: 'notes', id: 'n1', values: { value: 42 } }) };
+    assert.equal((await records.execute({ ...insert, args: '{"table":"notes","values":{"value":42}}' })).status, 'unavailable');
+    assert.equal((await records.execute(insert)).status, 'pending');
+    const [pending] = await repo.list(owner, 'records');
+    assert.equal(pending.steps[0].table, 'notes');
+    assert.equal(changes.length, 2);
+    assert.equal((await service.decideWrite(ctx, pending.id, true)).status, 'success');
+    assert.deepEqual(changes.at(-1), { method: 'insert', params: JSON.parse(insert.args) });
+    const [verified] = await repo.list(owner, 'records');
+    assert.equal(verified.steps[0].verification?.status, 'matched');
+    await assert.rejects(service.decideWrite(ctx, pending.id, true));
 });

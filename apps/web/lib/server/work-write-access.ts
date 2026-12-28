@@ -176,7 +176,7 @@ export async function writeStatus(ctx: WriteContext, preview?: AnalysisScope) {
     const owner = ownerOf(ctx);
     const chat = owner.sessionId ? await ctx.db.chat.readSession(owner) : null;
     const { state, targets, plugins, requestId } = await writeAccess(ctx, chat ? {} : { preview });
-    if (chat) state.actions = await workActionStatus(ctx);
+    if (chat) state.actions = await workActionStatus(ctx, plugins);
     if (state.revision) {
         const batches = await ctx.db.chat.writes.list(owner, state.revision);
         // A draft selection is not a grant. Hide approvals outside the current
@@ -195,9 +195,13 @@ export async function writeStatus(ctx: WriteContext, preview?: AnalysisScope) {
                         (!b.steps.some(step => step.kind === 'plugin') || requestId === b.requestId) &&
                         visible.some(t => t.connectionId === b.connectionId && t.database === b.database)),
             )
-            .map(({ connectionId: _id, ...b }) => ({
+            .map(({ connectionId: _id, updatedAt, ...b }) => ({
                 ...b,
-                steps: b.steps.map(({ check: _check, append: _append, ...step }) => ({ ...step, params: b.status === 'pending' ? step.params : [] })),
+                steps: b.steps.map(({ check: _check, append: _append, ...step }) => ({
+                    ...step,
+                    params: b.status === 'pending' ? step.params : [],
+                    ...(step.verification?.status === 'checking' && Date.now() - updatedAt.getTime() > 60000 && { verification: { status: 'inconclusive' as const } }),
+                })),
             }));
     }
     return state;

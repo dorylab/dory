@@ -3,7 +3,7 @@ import { generateKeyPairSync, sign } from 'node:crypto';
 import test from 'node:test';
 import { decodeCatalog, decodeInstalledCatalog, readMediaProof, serverCatalogTrust } from '../src/manager/catalog.ts';
 
-for (const channel of ['v2', 'v3', 'v4', 'v5']) {
+for (const channel of ['v2', 'v3', 'v4', 'v5', 'v6']) {
     test(channel + ' uses the matching media channel for both requests', async () => {
         const urls = [];
         await readMediaProof(async url => {
@@ -26,13 +26,15 @@ test('custom catalogs still require their own key for installed proofs', () => {
     assert.throws(() => decodeCatalog(proof, trust), /VERIFICATION_FAILED/);
 });
 
-test('only unconfigured macOS development servers default to the signed v5 catalog', () => {
+test('only unconfigured macOS development servers default to the signed v6 catalog', () => {
     const empty = { url: '', publicKey: '' };
     const dev = serverCatalogTrust(empty, true);
-    assert.equal(dev.url, 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v5.json');
-    const v4 = { ...dev, url: dev.url.replace('catalog-v5.json', 'catalog-v4.json') };
-    assert.deepEqual(serverCatalogTrust(v4, true), v4);
-    assert.deepEqual(serverCatalogTrust(v4, false), v4);
+    assert.equal(dev.url, 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v6.json');
+    for (const channel of ['v4', 'v5']) {
+        const pinned = { ...dev, url: dev.url.replace('v6.json', channel + '.json') };
+        assert.deepEqual(serverCatalogTrust(pinned, true), pinned);
+        assert.deepEqual(serverCatalogTrust(pinned, false), pinned);
+    }
     assert.match(dev.publicKey, /BEGIN PUBLIC KEY/);
     const production = serverCatalogTrust(empty, false);
     assert.match(production.url, /catalog-v3\.json$/);

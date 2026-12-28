@@ -1,5 +1,7 @@
 import { pluginWriteInput } from '@dory/app-host/work-agent';
 import { tool } from 'ai';
+import { verifyPluginWrite } from './work-plugin-verification';
+import { reviewable } from './work-action-approval';
 import { directWorkChange } from './work-change';
 import { compileWorkWrites, executeWorkStep, workImportInput, workWriteInput } from '@dory/drivers/work-writes';
 import { newEntityId } from '@dory/shared/id';
@@ -11,7 +13,16 @@ import { runWithSqlAudit } from './sql-audit';
 
 type Turn = { requestId: string; workId: string; messageId: string };
 type Batch = NonNullable<Awaited<ReturnType<WriteContext['db']['chat']['writes']['claim']>>>;
-const summary = ({ kind, table, status, estimate, affected, warnings, reason }: WorkWriteStep) => ({ kind, table, status, estimate, affected, warnings, reason });
+const summary = ({ kind, table, status, estimate, affected, warnings, reason, verification, pluginMethod }: WorkWriteStep) => ({
+    kind,
+    table,
+    status,
+    estimate,
+    affected,
+    warnings,
+    reason,
+    ...(pluginMethod && { operation: pluginMethod.replace(/^workWrite_/, ''), verification }),
+});
 async function record(ctx: WriteContext, batch: Batch, status: WorkWriteBatchStatus) {
     await ctx.db.works.recordEvent({
         ...ownerOf(ctx),
@@ -59,7 +70,9 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
                     const args = step.params[0];
                     if (!target || typeof args !== 'string' || current.requestId !== batch.requestId || batch.steps.length !== 1) throw new Error('Write access changed.');
                     submitted = true;
-                    step.affected = (await target.execute(step.table, args, ctx.req.signal)).affected;
+                    const method = step.pluginMethod ?? step.table;
+                    step.affected = (await target.execute(method, args, ctx.req.signal)).affected;
+                    step.verification = { status: 'checking' };
                 } else {
                     const target = current.targets.find(item => item.key === batch.target && item.database === batch.database && item.connectionId === batch.connectionId);
                     if (!target) throw new Error('Write access changed.');
@@ -99,6 +112,20 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
             await repo.progress(id, batch.steps, 'running');
         }
         await repo.progress(id, batch.steps, status);
+        const step = batch.steps[0];
+        if (status === 'success' && step?.kind === 'plugin' && step.affected !== undefined && typeof step.params[0] === 'string') {
+            // Success and the affected count are durable before any model or read failure.
+            const method = step.pluginMethod ?? step.table;
+            const args = step.params[0];
+            step.verification = await verifyPluginWrite(ctx, method, step.affected, async signal => {
+                signal.throwIfAborted();
+                const current = await resolveAccess(ctx, { expectedRevision: batch.revision });
+                const target = current.plugins.find(t => t.key === batch.target && t.database === batch.database && t.connectionId === batch.connectionId);
+                if (!target || current.requestId !== batch.requestId || current.state.mode !== state.mode || current.state.revision !== batch.revision) return 'inconclusive';
+                return target.verify(method, args, signal);
+            }).catch(() => ({ status: 'inconclusive' as const }));
+            await repo.finishVerification(id, step.verification);
+        }
         await record(ctx, batch, status);
         return { status, steps: batch.steps.map(summary) };
     }
@@ -125,7 +152,7 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
 
     function pluginTool(ctx: WriteContext, turn: Turn, mode: 'ask' | 'full', revision: string) {
         const description =
-            'Submit one explicitly requested plugin change per connection each turn. Use a workWrite_ method returned by pluginSource describe and its exact arguments. ' +
+            'Submit one explicitly requested plugin change per connection each turn. Use insert, update or delete as advertised by pluginSource describe. Copy the table, ID and version from query. For older drivers use the exact advertised method and arguments. ' +
             (mode === 'ask' ? 'Wait for approval in Work.' : 'Authorized changes execute immediately.');
         const execute = async (raw: unknown) => {
             try {
@@ -136,7 +163,14 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
                     throw new Error('Inactive turn.');
                 await target.validate(method, args, ctx.req.signal);
                 // Show exactly the canonical JSON that will be sent to the driver.
-                const steps: WorkWriteStep[] = [{ kind: 'plugin', table: method, sql: '', params: [JSON.stringify(JSON.parse(args))] }];
+                const params: Record<string, unknown> = JSON.parse(args);
+                if (!reviewable(params)) throw Error('Sensitive parameters');
+                const name = params.table ?? params.index ?? params.collection;
+                const table = [params.database, name]
+                    .filter((s): s is string => typeof s === 'string' && !!s)
+                    .join('.')
+                    .slice(0, 512);
+                const steps: WorkWriteStep[] = [{ kind: 'plugin', pluginMethod: method, table, sql: '', params: [JSON.stringify(params)] }];
                 const batch = await ctx.db.chat.writes.propose({
                     ...turn,
                     sessionId: ctx.sessionId,
@@ -152,7 +186,7 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
                 if (!batch) return { status: 'duplicate', instruction: 'Already proposed. Do not repeat. Check the Work card.' };
                 await record(ctx, batch, 'pending');
                 if (mode === 'full') return await decideWrite(ctx, batch.id, true, revision);
-                return { status: 'pending', instruction: 'No change executed. Await user approval in Work. End this turn.' };
+                return { status: 'pending', id: batch.id, instruction: 'No change executed. Await user approval in Work. End this turn.' };
             } catch {
                 return { status: 'unavailable', instruction: 'Check the Work card and source. Do not retry or claim success.' };
             }

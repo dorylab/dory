@@ -53,3 +53,109 @@ test('writes require a current grant, opt-in, matching revision and the private 
     await assert.rejects(runPluginCall(input, source, { ...manifest, version: '99.1.0' }, driver, true, skip), /FORBIDDEN/);
     assert.deepEqual(await runPluginCall(input, source, manifest, driver, true, async () => ({ affected: 1, other: 'private' })), { affected: 1 });
 });
+
+test('a new notes plugin can verify its own writes with only a paired read method', async () => {
+    const verifier = 'workVerify_add';
+    const features = { ...driver, methods: [...driver.methods, verifier] };
+    const app = manifestSchema.parse({ ...old, driver: features });
+    const info = pluginInfo(source, app, true);
+    const input = { operation: 'verify', connectionId, revision: info.revision, call: pluginCall(method, '{"id":2}', true) };
+    const calls = [];
+    const invoke = async call => {
+        calls.push(call);
+        return { verdict: 'matched' };
+    };
+    const description = await runPluginCall({ operation: 'describe', connectionId }, source, app, features, true, invoke);
+    assert.ok(!JSON.stringify(description).includes(verifier));
+    assert.deepEqual(await runPluginCall(input, source, app, features, true, invoke), { verdict: 'matched' });
+    assert.deepEqual(calls, [{ method: 'invoke', params: { method: verifier, args: { id: 2 } } }]);
+    assert.throws(() => pluginCall(verifier));
+    assert.throws(() => manifestSchema.parse({ ...old, driver: { ...features, work: [...work, { method: verifier, description: 'private' }] } }));
+    assert.throws(() => manifestSchema.parse({ ...old, driver: { ...features, methods: [...features.methods, 'workVerify_missing'] } }));
+    await assert.rejects(runPluginCall(input, source, app, features, false, invoke), /FORBIDDEN/);
+    await assert.rejects(runPluginCall(input, source, app, driver, true, invoke), /FORBIDDEN/);
+    await assert.rejects(runPluginCall({ ...input, revision }, source, app, features, true, invoke), /FORBIDDEN/);
+    await assert.rejects(runPluginCall({ ...input, call: pluginCall('findNote') }, source, app, features, true, invoke), /FORBIDDEN/);
+    await assert.rejects(runPluginCall(input, source, app, features, true, async () => ({ verdict: 'matched', private: 'secret' })));
+    assert.deepEqual(await runPluginCall({ ...input, revision }, source, manifest, driver, true, invoke), { verdict: 'inconclusive' });
+    assert.equal(calls.length, 1);
+});
+
+function records(snapshot = false) {
+    const capabilities = [...old.driver.capabilities, 'data.query', 'data.insert', 'data.update', 'data.delete', ...(snapshot ? ['data.snapshots'] : [])];
+    const app = manifestSchema.parse({ ...old, driver: { ...old.driver, capabilities, methods: [] } });
+    const { revision } = pluginInfo(source, app, true);
+    return (operation, call, invoke, write = true) => runPluginCall({ operation, connectionId, revision, call }, source, app, app.driver, write, invoke);
+}
+
+test('a driver without Work hooks gets query, approval-gated changes and read-only verification', async () => {
+    const run = records();
+    const skip = () => assert.fail('unexpected driver call');
+    const offered = await run('describe', undefined, skip);
+    assert.ok(offered.read.some(m => m.method === 'query'));
+    assert.deepEqual(
+        offered.write.map(m => m.method),
+        ['insert', 'update', 'delete'],
+    );
+    assert.deepEqual((await run('describe', undefined, skip, false)).write, []);
+    const insert = pluginCall('insert', JSON.stringify({ table: 'notes', id: '1', values: { text: 'a' } }), true);
+    const remove = pluginCall('delete', JSON.stringify({ table: 'notes', id: '1', version: 2 }), true);
+    await assert.rejects(run('read', insert, skip), /FORBIDDEN/);
+    await assert.rejects(run('write', insert, skip, false), /FORBIDDEN/);
+    await assert.rejects(run('verify', insert, skip, false), /FORBIDDEN/);
+    assert.deepEqual(
+        await run('write', insert, call => {
+            assert.deepEqual(call, insert);
+            return { affected: 1 };
+        }),
+        { affected: 1 },
+    );
+    const read =
+        (rows, hasMore = false) =>
+        call => {
+            assert.deepEqual(call, { method: 'query', params: { table: 'notes', id: '1', limit: 1 } });
+            return { rows, hasMore };
+        };
+    const note = { id: '1', values: { text: 'a', private: 'do not expose' } };
+    assert.deepEqual(await run('verify', insert, read([note])), { verdict: 'matched' });
+    assert.deepEqual(await run('verify', insert, read([{ ...note, values: { text: 'b' } }])), { verdict: 'mismatch' });
+    assert.deepEqual(await run('verify', remove, read([note])), { verdict: 'mismatch' });
+    assert.deepEqual(await run('verify', remove, read([])), { verdict: 'matched' });
+    assert.deepEqual(await run('verify', remove, read([], true)), { verdict: 'inconclusive' });
+    assert.deepEqual(await run('verify', remove, read([{ ...note, id: 'other' }])), { verdict: 'inconclusive' });
+    await assert.rejects(run('verify', remove, () => ({ rows: [] })));
+});
+
+test('snapshot comparison requires adjacent versions, a complete page and a unique candidate', async () => {
+    const run = records(true);
+    const insert = pluginCall('insert', JSON.stringify({ table: 'notes', version: 1, values: { score: 1.8 } }), true);
+    const verify = (rows, version = 2, hasMore = false) =>
+        run('verify', insert, call => {
+            if (call.method === 'describeTable') return [{ name: 'score', type: 'Float32' }];
+            assert.equal(call.method, 'query');
+            return call.params.version ? { rows: [], version: 1, total: 0, hasMore: false } : { rows, total: 1, version, hasMore };
+        });
+    const row = { id: '1', values: { score: Math.fround(1.8) } };
+    assert.deepEqual(await verify([row]), { verdict: 'matched' });
+    assert.deepEqual(await verify([row], 3), { verdict: 'inconclusive' });
+    assert.deepEqual(await verify([row], 2, true), { verdict: 'inconclusive' });
+    assert.deepEqual(await verify([row, { ...row, id: '2' }]), { verdict: 'inconclusive' });
+});
+
+test('a matching snapshot candidate cannot stand in for a different record', async () => {
+    const run = records(true);
+    const update = pluginCall('update', JSON.stringify({ table: 'notes', version: 1, id: '7', values: { text: 'new' } }), true);
+    const oldRow = { id: '7', values: { text: 'old' } };
+    const candidate = { id: '8', values: { text: 'new' } };
+    const verify = (remaining, previous = []) =>
+        run('verify', update, call => {
+            if (call.method === 'describeTable') return [{ name: 'text', type: 'Utf8' }];
+            assert.equal(call.method, 'query');
+            const { id, version } = call.params;
+            const rows = id === '7' ? (version === 1 ? [oldRow] : remaining) : version === 1 ? previous : [candidate];
+            return { rows, total: 2, version: version ?? 2, hasMore: false };
+        });
+    assert.deepEqual(await verify([]), { verdict: 'matched' });
+    assert.deepEqual(await verify([oldRow]), { verdict: 'inconclusive' });
+    assert.deepEqual(await verify([], [{ ...candidate, id: '9' }]), { verdict: 'inconclusive' });
+});

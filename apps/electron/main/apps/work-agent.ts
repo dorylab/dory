@@ -75,7 +75,7 @@ export async function runDesktopAgent(host: AgentHost, request: { plugin: unknow
     try {
         const config = host.config(entry, manifest);
         const features = await drivers.open(installed.root, manifest, config, session, host.organizationId, !!plugin && host.sqlRead, !!plugin && canWrite);
-        const result = plugin ? await runPluginCall(plugin, connection, manifest, features, canWrite, invoke) : await readLance(lance!, invoke);
+        const result = plugin ? await runPluginCall(plugin, connection, manifest, features, canWrite, invoke, signal) : await readLance(lance!, invoke);
         await check();
         return result;
     } finally {

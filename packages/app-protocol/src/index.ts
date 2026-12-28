@@ -53,7 +53,28 @@ const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const unique = <T>(items: T[]) => new Set(items).size === items.length;
 export const BUILTIN_VIEW_ORDER = ['dory.sql-console', 'dory.explorer'] as const;
 const builtin = z.enum(BUILTIN_VIEW_ORDER);
-export const capability = z.enum(['catalog.list', 'catalog.databases', 'schema.read', 'data.scan', 'sql.query', 'sql.execute', 'sql.write']);
+export const dataMethods = ['query', 'insert', 'update', 'delete'] as const;
+export type DataMethod = (typeof dataMethods)[number];
+export function isDataMethod(method: string): method is DataMethod {
+    return dataMethods.some(name => name === method);
+}
+export function isDataMutation(method: string): method is Exclude<DataMethod, 'query'> {
+    return isDataMethod(method) && method !== 'query';
+}
+export const capability = z.enum([
+    'catalog.list',
+    'catalog.databases',
+    'schema.read',
+    'data.scan',
+    'data.query',
+    'data.insert',
+    'data.update',
+    'data.delete',
+    'data.snapshots',
+    'sql.query',
+    'sql.execute',
+    'sql.write',
+]);
 export const featureSet = z.strictObject({
     capabilities: z.array(capability).refine(unique),
     methods: z.array(key).max(64).refine(unique),
@@ -173,8 +194,12 @@ export type BrowserSite = z.infer<typeof browserSite>;
 
 const driver = featureSet
     .extend({
-        // Custom agent operations are opt-in. Standard catalog/schema/scan calls
-        // already have a fixed read-only contract, including for older apps.
+        // Optional bounded, source-specific reads. CRUD needs no custom method list.
+        reads: z
+            .array(z.strictObject({ method: key, description: z.string().trim().min(1).max(1024) }))
+            .max(64)
+            .optional(),
+        // Legacy v5 manifests only.
         work: z
             .array(z.strictObject({ method: key, description: z.string().trim().min(1).max(1024) }))
             .max(64)
@@ -196,20 +221,24 @@ const driver = featureSet
         httpEndpoint: remoteKey.optional(),
     })
     .refine(driver => {
-        const methods = (driver.work ?? []).map(entry => entry.method);
+        const methods = [...(driver.work ?? []), ...(driver.reads ?? [])].map(entry => entry.method);
         return (
             unique(methods) &&
+            (!driver.reads || driver.reads.every(entry => !isWorkWrite(entry.method) && !isDataMethod(entry.method))) &&
+            (!driver.capabilities.includes('data.snapshots') || driver.capabilities.includes('data.query')) &&
             methods.every(
                 method =>
                     driver.methods.includes(method) &&
                     !sqlMethodAccess(method) &&
+                    !isWorkVerifier(method) &&
                     !['listDatabases', 'listTables', 'describeTable', 'scan', 'executeSql', 'browserSession', 'collectWithBrowser', 'snapshotSqlPage', 'querySnapshotSql'].includes(
                         method,
                     ),
             ) &&
-            driver.methods.every(method => !isWorkWrite(method) || methods.includes(method))
+            driver.methods.every(method => !isWorkWrite(method) || methods.includes(method)) &&
+            driver.methods.every(method => !isWorkVerifier(method) || methods.some(write => isWorkWrite(write) && workVerifierFor(write) === method))
         );
-    }, 'Work methods must be unique, declared and may not use reserved operations')
+    }, 'Invalid driver capabilities or reserved, duplicate or undeclared method')
     .refine(
         driver => !driver.browserSites || (driver.capabilities.includes('data.scan') && driver.methods.includes('browserSession') && driver.methods.includes('collectWithBrowser')),
         'Browser sessions require data.scan and both browser methods',
@@ -414,11 +443,47 @@ export const scanParams = z.strictObject({
     offset: z.int().nonnegative().default(0),
     limit: z.int().positive().max(MAX_ROWS).default(DEFAULT_ROWS),
 });
+const recordId = z.union([z.string().min(1).max(1024), z.int(), z.record(key.or(z.literal('$oid')), z.string().max(1024)).refine(v => Object.keys(v).length > 0)]);
+const recordVersion = z.union([z.int().nonnegative(), z.string().min(1).max(1024), z.record(key, z.union([z.int(), z.string().max(1024)]))]);
+const values = z.record(z.string().min(1).max(1024), z.json()).refine(v => Object.keys(v).length > 0);
+const recordTarget = { table, id: recordId, version: recordVersion };
+export const queryParams = z
+    .strictObject({
+        table,
+        id: recordId.optional(),
+        version: z.int().positive().optional(),
+        filter: z.record(z.string().min(1).max(1024), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
+        limit: z.int().min(1).max(50).default(20),
+    })
+    .refine(p => p.id === undefined || p.filter === undefined);
+export const insertParams = z.strictObject({ table, id: recordId.optional(), version: z.int().positive().optional(), values });
+export const updateParams = z.strictObject({ ...recordTarget, values });
+export const deleteParams = z.strictObject(recordTarget);
+export const queryResult = z.strictObject({
+    rows: z.array(z.strictObject({ id: recordId, values: z.record(z.string(), z.json()), version: recordVersion.optional() })).max(50),
+    hasMore: z.boolean(),
+    version: z.int().positive().optional(),
+    total: z.int().nonnegative().optional(),
+});
+export const mutationResult = z.strictObject({ affected: z.int().min(0).max(1) });
+export type QueryParams = z.output<typeof queryParams>;
+export type QueryResult = z.output<typeof queryResult>;
+// Drivers can return native objects at this boundary. Only validated JSON reaches callers.
+export type DriverQueryPage = Omit<QueryResult, 'rows'> & { rows: { id: QueryResult['rows'][number]['id']; values: Record<string, unknown>; version?: UpdateParams['version'] }[] };
+export type InsertParams = z.output<typeof insertParams>;
+export type UpdateParams = z.output<typeof updateParams>;
+export type DeleteParams = z.output<typeof deleteParams>;
+export type MutationResult = z.output<typeof mutationResult>;
+
 export const callSchema = z.discriminatedUnion('method', [
     z.strictObject({ method: z.literal('listDatabases'), params: z.strictObject({}) }),
     z.strictObject({ method: z.literal('listTables'), params: z.strictObject({ database }) }),
     z.strictObject({ method: z.literal('describeTable'), params: z.strictObject({ table, database }) }),
     z.strictObject({ method: z.literal('scan'), params: scanParams }),
+    z.strictObject({ method: z.literal('query'), params: queryParams }),
+    z.strictObject({ method: z.literal('insert'), params: insertParams }),
+    z.strictObject({ method: z.literal('update'), params: updateParams }),
+    z.strictObject({ method: z.literal('delete'), params: deleteParams }),
     z.strictObject({ method: z.literal('executeSql'), params: remoteSqlParams }),
     z.strictObject({ method: z.literal('invoke'), params: z.strictObject({ method: key, args: z.record(z.string(), z.unknown()) }) }),
 ]);
@@ -441,9 +506,33 @@ export function isWorkWrite(method: string) {
     return method.startsWith('workWrite_');
 }
 
-export function authorizeCall(features: AppFeatures, input: unknown, nativeConsole = false, workWrite = false): ParsedCall {
+// A verifier accepts the same arguments as its paired write, but never a write grant.
+// Only the verdict is allowed across the Work boundary.
+export function isWorkVerifier(method: string) {
+    return method.startsWith('workVerify_');
+}
+
+export function workVerifierFor(write: string) {
+    if (!isWorkWrite(write)) throw Error('FORBIDDEN');
+    return 'workVerify_' + write.slice('workWrite_'.length);
+}
+
+export const workVerificationSchema = z.strictObject({ verdict: z.enum(['matched', 'mismatch', 'inconclusive']) });
+export type WorkVerificationResult = z.infer<typeof workVerificationSchema>;
+
+export function validateDataTarget(call: ParsedCall, snapshots: boolean) {
+    if (call.method === 'insert') {
+        if (snapshots ? call.params.version === undefined || call.params.id !== undefined : call.params.id === undefined || call.params.version !== undefined)
+            throw Error('INVALID_REQUEST');
+    }
+    if (snapshots && (call.method === 'update' || call.method === 'delete') && (typeof call.params.version !== 'number' || call.params.version < 1)) throw Error('INVALID_REQUEST');
+    if (!snapshots && call.method === 'query' && call.params.version !== undefined) throw Error('INVALID_REQUEST');
+}
+
+export function authorizeCall(features: AppFeatures, input: unknown, nativeConsole = false, allowMutation = false): ParsedCall {
     const call = callSchema.parse(input);
-    if ((call.method === 'invoke' && isWorkWrite(call.params.method)) !== workWrite) throw new Error('FORBIDDEN');
+    if ((call.method === 'invoke' ? isWorkWrite(call.params.method) : isDataMutation(call.method)) !== allowMutation) throw new Error('FORBIDDEN');
+    validateDataTarget(call, features.capabilities.includes('data.snapshots'));
     if (call.method === 'executeSql' && !nativeConsole) throw new Error('FORBIDDEN');
     if ('database' in call.params && call.params.database !== undefined && call.method !== 'executeSql' && !features.capabilities.includes('catalog.databases'))
         throw new Error('FORBIDDEN');
@@ -451,9 +540,19 @@ export function authorizeCall(features: AppFeatures, input: unknown, nativeConso
         call.method === 'invoke'
             ? !features.methods.includes(call.params.method) || !canInvokeSql(features.capabilities, call.params.method)
             : !features.capabilities.includes(
-                  ({ listDatabases: 'catalog.databases', listTables: 'catalog.list', describeTable: 'schema.read', scan: 'data.scan', executeSql: 'sql.execute' } as const)[
-                      call.method
-                  ],
+                  (
+                      {
+                          listDatabases: 'catalog.databases',
+                          listTables: 'catalog.list',
+                          describeTable: 'schema.read',
+                          scan: 'data.scan',
+                          query: 'data.query',
+                          insert: 'data.insert',
+                          update: 'data.update',
+                          delete: 'data.delete',
+                          executeSql: 'sql.execute',
+                      } as const
+                  )[call.method],
               )
     )
         throw new Error('FORBIDDEN');
@@ -461,7 +560,11 @@ export function authorizeCall(features: AppFeatures, input: unknown, nativeConso
 }
 export function grantedDriverFeatures(features: Features, sqlRead: boolean, sqlWrite = false): Features {
     const capabilities = features.capabilities.filter(cap =>
-        cap === 'sql.write' ? sqlRead && sqlWrite && features.capabilities.includes('sql.execute') : (cap !== 'sql.query' && cap !== 'sql.execute') || sqlRead,
+        cap === 'data.insert' || cap === 'data.update' || cap === 'data.delete'
+            ? sqlRead && sqlWrite
+            : cap === 'sql.write'
+              ? sqlRead && sqlWrite && features.capabilities.includes('sql.execute')
+              : (cap !== 'sql.query' && cap !== 'sql.execute') || sqlRead,
     );
     return { ...features, capabilities, methods: features.methods.filter(method => canInvokeSql(capabilities, method) && (!isWorkWrite(method) || (sqlRead && sqlWrite))) };
 }
@@ -526,6 +629,10 @@ export interface DriverConnection {
     describeTable?(params: { table: string; database?: string }, signal: AbortSignal): MaybeAsync<Column[]>;
     executeSql?(params: z.output<typeof remoteSqlParams> & { readOnly: boolean }, signal: AbortSignal): MaybeAsync<RemoteSqlResult>;
     scan?(params: z.output<typeof scanParams>, signal: AbortSignal): MaybeAsync<ScanPage>;
+    query?(params: QueryParams, signal: AbortSignal): MaybeAsync<DriverQueryPage>;
+    insert?(params: InsertParams, signal: AbortSignal): MaybeAsync<MutationResult>;
+    update?(params: UpdateParams, signal: AbortSignal): MaybeAsync<MutationResult>;
+    delete?(params: DeleteParams, signal: AbortSignal): MaybeAsync<MutationResult>;
     invoke?(params: { method: string; args: Record<string, unknown> }, signal: AbortSignal, context?: DriverInvocationContext): MaybeAsync<unknown>;
     close(): MaybeAsync<void>;
 }

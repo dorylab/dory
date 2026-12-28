@@ -8,7 +8,7 @@ import { runDesktopAgent } from '../../main/apps/work-agent.js';
 function setup() {
     const sample = JSON.parse(readFileSync(new URL('../../../../tests/fixtures/apps/memory/dory.manifest.json', import.meta.url), 'utf8'));
     const method = 'workWrite_insert';
-    const features = { ...sample.driver, methods: [method], work: [{ method, description: 'Add a single note' }] };
+    const features = { ...sample.driver, methods: [method, 'workVerify_insert'], work: [{ method, description: 'Add a single note' }] };
     const manifest = manifestSchema.parse({ ...sample, driver: features });
     const installed = { manifest, root: '/plugin' };
     const connection = { id: 'app_notes', name: 'Notes', driverId: 'notes', appId: manifest.id, appName: manifest.name, configVersion: 1 };
@@ -42,6 +42,10 @@ function setup() {
             },
             call: async (_session, _id, call, context) => {
                 calls.push(context);
+                if (call.method === 'invoke' && call.params.method === 'workVerify_insert') {
+                    assert.deepEqual(call.params.args, { title: 'test' });
+                    return { verdict: 'matched' };
+                }
                 return call.method === 'invoke' ? { affected: 1 } : ['notes'];
             },
             cancel: () => {},
@@ -72,8 +76,9 @@ test('the private write context is issued only for authorized plugin writes', as
     await assert.rejects(send({ ...write, revision: '0'.repeat(64) }), /FORBIDDEN/);
     assert.deepEqual(await send({ ...write, operation: 'read', call: pluginCall('listTables') }), { data: ['notes'] });
     assert.deepEqual(await send(write), { affected: 1 });
-    assert.deepEqual(calls, [undefined, { workWrite: true }]);
-    assert.deepEqual(counts(), [4, 4]);
+    assert.deepEqual(await send({ ...write, operation: 'verify' }), { verdict: 'matched' });
+    assert.deepEqual(calls, [undefined, { workWrite: true }, undefined]);
+    assert.deepEqual(counts(), [5, 5]);
 });
 
 test('a changed connection blocks execution and revoked access discards results', async () => {

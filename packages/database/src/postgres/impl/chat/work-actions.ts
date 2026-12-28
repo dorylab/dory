@@ -76,6 +76,8 @@ export class WorkActionRepository {
         return this.db
             .select({
                 id: approvals.id,
+                fingerprint: approvals.fingerprint,
+                updatedAt: approvals.updatedAt,
                 requestId: approvals.requestId,
                 actionId: approvals.actionId,
                 status: approvals.status,

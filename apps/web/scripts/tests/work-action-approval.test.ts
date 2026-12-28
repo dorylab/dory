@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -171,7 +171,8 @@ test('Work action approvals are private, turn-bound and single use even with no 
     assert.equal(completed?.status, 'success', JSON.stringify(completed));
     assert.equal(completed.requestId, 'request');
     assert.equal(completed.input, undefined);
-    assert.equal(completed.result?.rowCount, 10);
+    assert.ok(completed.result && completed.result.kind !== 'studio');
+    assert.equal(completed.result.rowCount, 10);
     assert.equal(completed.result?.table, 'samples');
     const [saved] = await connections.list('org');
     assert.equal(saved.connection.id, completed.result.connectionId);
@@ -192,7 +193,8 @@ test('Work action approvals are private, turn-bound and single use even with no 
     await decideWorkAction(user, duplicate, true);
     const renamed = (await workActionStatus(user)).find(item => item.id === duplicate);
     assert.equal(renamed?.status, 'success', JSON.stringify(renamed));
-    assert.equal(renamed.result?.name, 'Approve this (2)');
+    assert.ok(renamed.result && renamed.result.kind !== 'studio');
+    assert.equal(renamed.result.name, 'Approve this (2)');
     assert.equal(renamed.result.renamed, true);
     assert.equal(renamed.result.rowCount, 10);
     assert.notEqual(renamed.result.connectionId, saved.connection.id);
@@ -213,4 +215,41 @@ test('Work action approvals are private, turn-bound and single use even with no 
     await assert.rejects(decideWorkAction(user, superseded, true));
     assert.equal((await workActionStatus(user)).find(item => item.id === superseded)?.status, 'expired');
     assert.equal((await connections.list('org')).length, 2);
+
+    // Pre-summary approvals must match the original tool payload even after the input was erased.
+    const source = { id: 'app_mongo', type: 'mongodb' as const, name: 'Orders DB', configVersion: 1, version: '0.3.0', writable: true };
+    const actionId = 'query.studioChange';
+    const input = { connectionId: source.id, driver: source.type, id: 'abc', operation: 'update', table: 'shop.orders', values: { status: 'paid' } };
+    const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+    const legacy = { ...owner, sessionId, workId, requestId: 'legacy', actionId, status: 'success' as const };
+    await chat.actions.propose({ ...legacy, id: 'original', fingerprint });
+    await chat.actions.propose({ ...legacy, id: 'different', fingerprint: 'does-not-match' });
+    await chat.appendMessage({
+        ...owner,
+        sessionId,
+        message: {
+            ...owner,
+            sessionId,
+            id: 'legacy-answer',
+            role: 'assistant',
+            parts: ['original', 'different'].map(id => ({
+                type: 'tool-dory_write' as const,
+                toolCallId: id,
+                state: 'output-available' as const,
+                input: { actionId, input },
+                output: { id, status: 'pending' },
+            })),
+        },
+    });
+    const history = await workActionStatus(user, [{ connectionId: source.id, connection: source.name }]);
+    assert.deepEqual(history.find(item => item.id === 'original')?.result, {
+        kind: 'studio',
+        connectionId: source.id,
+        name: source.name,
+        table: 'shop.orders',
+        operation: 'update',
+        affected: 1,
+    });
+    assert.equal(history.find(item => item.id === 'different')?.result, undefined);
+    assert.equal((await workActionStatus(user)).find(item => item.id === 'original')?.result, undefined);
 });

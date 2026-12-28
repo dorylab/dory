@@ -91,7 +91,7 @@ export class DriverHost {
             const access = method === 'invoke' ? sqlMethodAccess(params.method) : undefined;
             const query = method === 'executeSql' || !!access;
             const timer = query ? setTimeout(() => abort('QUERY_TIMEOUT'), REMOTE_SQL_TIMEOUT_MS) : setTimeout(() => this.end('DRIVER_TIMEOUT'), method === 'close' ? 3000 : 25000);
-            const mayWrite = access === 'sql.write' || (method === 'executeSql' && params.readOnly === false);
+            const mayWrite = context?.workWrite || access === 'sql.write' || (method === 'executeSql' && params.readOnly === false);
             const finish = (error?: string, result?: unknown) => {
                 clearTimeout(timer);
                 signal?.removeEventListener('abort', cancel);
