@@ -1,6 +1,8 @@
 # Manifiesto
 
-Usa `schemaVersion: 2` y `apiVersion: 1` en `dory.manifest.json`. Asigna identificadores y rutas únicos. Ejecuta `npm run check`. El host rechaza manifiestos y archivos antiguos.
+`dory.manifest.json` · `schemaVersion: 2` · `npm run check`
+
+Usa `remote-driver` para un servidor (API v2) o `directory-driver` para archivos (API v1). Ambos abren Dory Explorer directamente sin un proyecto de interfaz.
 
 ```json
 {
@@ -43,6 +45,6 @@ Usa `schemaVersion: 2` y `apiVersion: 1` en `dory.manifest.json`. Asigna identif
 }
 ```
 
-Apunta `defaultView` a una página local. Las extensiones usan `composed`. Una fuente también puede usar `full` para dibujar su propia navegación.
+Para la extensión de conexión anterior, usa `defaultView: "events"`. Las plantillas de controlador usan `defaultView: "explorer"`, `mode: "composed"`, `minHostVersion: "0.44.0"`. [datasource](datasource.md)
 
 Más información · [permissions](permissions.md) · [i18n](i18n.md) · [backend.permissions](backend.permissions.md) · [backend.contracts](backend.contracts.md)

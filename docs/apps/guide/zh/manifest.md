@@ -1,6 +1,8 @@
 # 应用清单
 
-在 `dory.manifest.json` 使用 `schemaVersion: 2` 和 `apiVersion: 1`。页面 ID 和路径各自唯一。运行 `npm run check` 验证。旧清单及安装包无法加载。
+`dory.manifest.json` · `schemaVersion: 2` · `npm run check`
+
+远程服务选 `remote-driver`（API v2），本地目录选 `directory-driver`（API v1）。两者都直接打开 Dory Explorer，无需创建前端工程。
 
 ```json
 {
@@ -43,6 +45,6 @@
 }
 ```
 
-`defaultView` 指向应用页面。连接扩展使用 `composed` 导航。数据源应用还可用 `full` 自行渲染导航。
+上面的连接扩展使用 `defaultView: "events"`. 纯驱动模板使用 `defaultView: "explorer"`, `mode: "composed"`, `minHostVersion: "0.44.0"`. [datasource](datasource.md)
 
 相关文档 · [permissions](permissions.md) · [i18n](i18n.md) · [backend.permissions](backend.permissions.md) · [backend.contracts](backend.contracts.md)

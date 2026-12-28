@@ -8,6 +8,7 @@ npm run typecheck
 npm run lint
 npm run format:check
 npm test
+# 仅适用于自定义页面
 npm run test:ui
 npm run check
 ```

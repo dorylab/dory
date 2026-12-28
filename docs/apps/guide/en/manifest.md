@@ -1,6 +1,8 @@
 # Manifest
 
-Use `schemaVersion: 2` with `apiVersion: 1` in `dory.manifest.json`. Assign unique page IDs and paths. Run `npm run check`. Older manifests and archives are rejected.
+`dory.manifest.json` · `schemaVersion: 2` · `npm run check`
+
+Use `remote-driver` for a server (API v2) or `directory-driver` for files (API v1). Both open Dory Explorer directly without a frontend project.
 
 ```json
 {
@@ -43,6 +45,6 @@ Use `schemaVersion: 2` with `apiVersion: 1` in `dory.manifest.json`. Assign uniq
 }
 ```
 
-Set `defaultView` to a local page. A connection app uses `composed` navigation. A data source can also choose `full` and render its own navigation.
+For the connection extension above, set `defaultView: "events"`. The driver templates use `defaultView: "explorer"`, `mode: "composed"`, `minHostVersion: "0.44.0"`. [datasource](datasource.md)
 
 See also · [permissions](permissions.md) · [i18n](i18n.md) · [backend.permissions](backend.permissions.md) · [backend.contracts](backend.contracts.md)

@@ -8,6 +8,7 @@ npm run typecheck
 npm run lint
 npm run format:check
 npm test
+# For custom pages only
 npm run test:ui
 npm run check
 ```

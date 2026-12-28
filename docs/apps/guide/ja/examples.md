@@ -2,6 +2,8 @@
 
 作成時に `--template` で選択します。Vite テンプレートには React、TypeScript、テスト、プロジェクトガイドが含まれます。
 
+サーバーには `remote-driver`（API v2）、ローカルファイルには `directory-driver`（API v1）を使います。どちらもフロントエンドの開発なしで Dory Explorer を直接開きます。 [datasource](datasource.md)
+
 - `event-explorer` — イベントの検索とビューの集計。
 - `blank` — 読み取り専用メタデータ。
 - `local-notes` — ノートのページ表示と `countPinned`。

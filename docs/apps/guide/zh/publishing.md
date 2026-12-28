@@ -1,9 +1,13 @@
 # 审核与发布
 
-提交安装包、发布者信息、所需权限、更新说明和测试记录，等待审核。正式签名密钥不得进入应用、构建日志及提示词。
+数据源正式发布前，选择非 `local.*` 的稳定 ID，填写发布者和 `package.json` 的 `description`，将两份锁文件与新版本号提交到 `main`。获得发布授权后再执行工作流。
 
-审核通过后，发布者替换占位地址并签名目录。在各支持平台的 App Center 验证安装、升级、禁用和重装。Web/Docker 需开启 App Center。Headless 保持关闭。
+```bash
+gh workflow run ci.yml --ref main -f publish=true
+```
 
-App Center 的公开发行版有两个独立签名的通道。默认原样保留旧通道的目录、媒体索引及签名文件。只有用户明确同意、更新兼容旧协议且已在 Dory 0.40.0 上验证通过，才可单独更新旧通道。仅合并已批准的条目，保留其余条目，同步递增目录和媒体索引的修订号，再分别签名。
+工作流测试并打包 macOS arm64、Linux x64 和 Linux arm64，生成校验和与来源证明并发布到 GitHub。首次上架时，将生成的 `<id>.registration.json` 和 `<id>.manifest.json` 提交到 [dorylab/dory-apps](https://github.com/dorylab/dory-apps) 的 `catalog/requests/`。维护者审核仓库、工作流、清单和权限。
+
+审核通过后由 App Center 集中签署目录。常规版本校验通过后自动上架。变更权限、来源、工作流或其他审核项需重新提交。校验失败保留上一版目录。保持旧通道不变，插件仓库不保存目录私钥。
 
 相关文档 · [packaging](packaging.md) · [permissions](permissions.md)

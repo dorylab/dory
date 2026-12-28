@@ -8,6 +8,7 @@ npm run typecheck
 npm run lint
 npm run format:check
 npm test
+# カスタム画面のみ
 npm run test:ui
 npm run check
 ```

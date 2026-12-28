@@ -1,6 +1,6 @@
 ---
 name: dory-app-dev
-description: Create, edit, debug, localize, test and package Dory Apps. Use for a Dory App idea, a connection extension, a data source driver, a TypeScript backend, a manifest or a preview issue. For live SQL analysis use the separate dory skill.
+description: Create, edit, debug, localize, test and package Dory Apps. Use for a Dory App idea, a connection extension, a remote or directory data source driver, a TypeScript backend, a manifest or a preview issue. For live SQL analysis use the separate dory skill.
 ---
 
 # Dory App development
@@ -9,15 +9,23 @@ Use the user's language. Select `references/en/index.md`, `references/zh/index.m
 
 ## Choose the smallest project
 
-Inspect the target directory, AGENTS.md, manifest, config, package scripts and lockfiles. Identify an observable task and an edge case. Preserve user work. Current projects use `schemaVersion: 2` and `apiVersion: 1`. For old formats use a fresh project and keep the original intact.
+Inspect the target directory, AGENTS.md, manifest, config, package scripts and lockfiles. Identify an observable task and an edge case. Preserve user work. Current projects use `schemaVersion: 2` with API v1 for directories and extensions, or v2 for remote fields. For old formats use a fresh project and keep the original intact.
 
 - For an existing connection use `event-explorer` for named view queries or `blank` for metadata. Read `connection.md`. Request only the required drivers and capabilities.
-- For a new data source use `local-notes` or `blank-datasource`. Read `datasource.md`. Keep Node and native dependencies in `driver/` with a separate lockfile.
-- For multi-step work, persistent business data, service calls or streams, add `--backend typescript` to either app type. For a compatible project without a backend use `npx dory-app add backend --language typescript`. For a simple UI omit it.
+- For a new data source read `datasource.md`. Use `remote-driver` or `directory-driver` with kit 1.1.0+ and host support level 0.44.0+. They use Explorer directly. Use `local-notes` or `blank-datasource` for a custom page. Keep Node and native dependencies in `driver/` with a separate lockfile.
+- For multi-step work, persistent business data, service calls or streams, add `--backend typescript` to a compatible Vite template. For a compatible project without a backend use `npx dory-app add backend --language typescript`. For a simple UI omit it.
 
 Use Node.js 24 and npm. After publication, a full-stack example starts with `npx --yes @getdory/create-app@latest my-events --template event-explorer --backend typescript --locale en --yes --json`. For the portable kit use `node /path/to/kit/create.mjs` with the same arguments. Use an unused directory and inspect the result. Third-party npm dependencies can still need network access.
 
-## Implement and verify
+## Build a data source without a frontend
+
+1. Start with `npx --yes @getdory/create-app@latest my-db --template remote-driver --yes --json` or choose `directory-driver`. With a portable kit, replace the npx invocation with `node /path/to/kit/create.mjs`. Check the installed host compatibility first. Use fixtures if the user has an older release.
+2. Declare connection fields and capabilities once in `dory.manifest.json`. Use `defineDriver` from `@getdory/app-protocol/driver`. Replace the sample items with native operations. Respect aborts, release native clients and reduce live capabilities for read-only accounts. Keep the manifest free of secrets.
+3. Implement `listTables`, `describeTable`, `scan` for Explorer. For writes provide exact `query`, then only supported single-record mutations. Reject duplicate IDs and stale versions. Use `data.snapshots` for versioned table IDs. Work owns approval, model review and read-back. Never add custom writes to `invoke` or generate per-plugin Work tools.
+4. Use synthetic fixtures. Run `npm test`, `npm run typecheck`, `npm run check`, `npm run build` and `npm run package`. Exercise cancellation, denied writes and invalid input. Distinguish fixture preview from installed Desktop and self-hosted Web checks. Only use real targets when authorized. Leave user approvals to the user.
+5. For authorized distribution read `publishing.md`. Verify three platform packages and provenance. Submit first registrations and sensitive changes for human review. Keep catalog signing in App Center. Return the artifact paths, results and any untested targets.
+
+## Implement and verify apps with custom pages
 
 1. Keep declarations in `dory.manifest.json` and local tooling in `dory.config.json`. For backends read `backend.contracts.md` and `backend.generated.md`. Define Zod schemas once in `shared/contract.ts`. Match method names, allowed views and permissions to handlers in `backend/src/index.ts`. Run `npm run generate`. Import `BackendMethods` as a type from `@dory/generated` in the frontend. Keep generated files untracked.
 2. Implement the user scenario under `frontend/src`. Keep one DoryProvider, theme tokens, keyboard access, locale-aware formatting and all four dictionaries. Cover loading, empty and failed states. Use structured queries, segmented field paths and the current driver through authorized APIs. Keep raw SQL, private paths and credentials out of the page.

@@ -3,7 +3,7 @@
 Replace the bracketed task, then paste this prompt into your coding agent. For example, filter ClickHouse API logs by status and expand a record.
 
 ```text
-Build a Dory App for [describe the task]. Use the dory-app-dev skill or the project AGENTS.md. Implement all four languages, preview with sample data, test and package locally. Share the preview, commands, checks and artifact path. Ask before using real data, signing or publishing. Add an isolated TypeScript backend if needed. Mock external services and ask before sending data.
+Build a Dory App for [describe the task]. Use the dory-app-dev skill or the project AGENTS.md. For a new data source use remote-driver or directory-driver with the built-in Explorer. For a custom page implement all four languages. Preview with sample data, test and package locally. Share the preview, commands, checks and artifact path. Ask before using real data, signing or publishing. Add an isolated TypeScript backend if needed. Mock external services and ask before sending data.
 ```
 
 Install the development skill after publication. Before publication use the bundled `skills/dory-app-dev` directory or the project’s `AGENTS.md`.

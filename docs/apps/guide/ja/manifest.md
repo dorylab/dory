@@ -1,6 +1,8 @@
 # マニフェスト
 
-`dory.manifest.json` に `schemaVersion: 2` と `apiVersion: 1` を指定します。ページ ID とパスは一意にし、`npm run check` で確認します。旧形式は読み込めません。
+`dory.manifest.json` · `schemaVersion: 2` · `npm run check`
+
+サーバーには `remote-driver`（API v2）、ローカルファイルには `directory-driver`（API v1）を使います。どちらもフロントエンドの開発なしで Dory Explorer を直接開きます。
 
 ```json
 {
@@ -43,6 +45,6 @@
 }
 ```
 
-`defaultView` はアプリ内のページです。接続アプリは `composed` を使います。データソースは `full` で自前のナビゲーションも描画できます。
+上の接続拡張の設定 `defaultView: "events"`. ドライバーテンプレートの設定 `defaultView: "explorer"`, `mode: "composed"`, `minHostVersion: "0.44.0"`. [datasource](datasource.md)
 
 関連ガイド · [permissions](permissions.md) · [i18n](i18n.md) · [backend.permissions](backend.permissions.md) · [backend.contracts](backend.contracts.md)

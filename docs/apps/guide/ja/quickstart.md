@@ -2,6 +2,8 @@
 
 空のディレクトリで Node.js 24 以上と npm を使います。npm 公開前は最初の行を `node /path/to/kit/create.mjs my-events --template event-explorer --yes` に置き換えます。キットには Dory の 6 パッケージがあり、他の依存関係には通信が必要な場合があります。
 
+サーバーには `remote-driver`（API v2）、ローカルファイルには `directory-driver`（API v1）を使います。どちらもフロントエンドの開発なしで Dory Explorer を直接開きます。 [datasource](datasource.md)
+
 ```bash
 npx @getdory/create-app@latest my-events --template event-explorer --locale ja --yes
 cd my-events

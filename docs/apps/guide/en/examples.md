@@ -2,6 +2,8 @@
 
 Use `--template` when creating a project. Each Vite template ships with React, TypeScript, tests and a project guide.
 
+Use `remote-driver` for a server (API v2) or `directory-driver` for files (API v1). Both open Dory Explorer directly without a frontend project. [datasource](datasource.md)
+
 - `event-explorer` — query events and aggregate a named view.
 - `blank` — start with read-only metadata.
 - `local-notes` — scan sample notes and call `countPinned`.

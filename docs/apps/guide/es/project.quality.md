@@ -8,6 +8,7 @@ npm run typecheck
 npm run lint
 npm run format:check
 npm test
+# Solo para páginas propias
 npm run test:ui
 npm run check
 ```
