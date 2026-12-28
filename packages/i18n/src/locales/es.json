@@ -40,6 +40,9 @@
         "studioChange": "Cambio en la fuente de datos",
         "beforeApproval": "Ver la respuesta anterior a la aprobación",
         "verifiedDelete": "Se confirmó que se eliminó el registro.",
+        "viewPayload": "Ver JSON completo",
+        "rowImpact": "{count, plural, one {# fila afectada} other {# filas afectadas}}",
+        "reviewedBy": "Revisado por {model}",
         "modelCheck": "Verificado por {model}",
         "directCheck": "No se pudo completar la revisión del modelo. Se muestra la comprobación directa.",
         "verification": {

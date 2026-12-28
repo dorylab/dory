@@ -40,6 +40,9 @@
         "studioChange": "数据源变更",
         "beforeApproval": "查看审批前的回复",
         "verifiedDelete": "回读已确认，目标记录已删除。",
+        "viewPayload": "查看完整 JSON",
+        "rowImpact": "影响 {count} 行",
+        "reviewedBy": "核验模型 · {model}",
         "modelCheck": "模型验证 · {model}",
         "directCheck": "模型未能完成核验，以上为系统回读结果。",
         "verification": {

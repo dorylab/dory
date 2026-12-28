@@ -40,6 +40,9 @@
         "studioChange": "データソースの変更",
         "beforeApproval": "承認前の回答を表示",
         "verifiedDelete": "再取得してレコードの削除を確認しました。",
+        "viewPayload": "JSON 全体を表示",
+        "rowImpact": "対象行数 {count} 行",
+        "reviewedBy": "確認モデル · {model}",
         "modelCheck": "検証モデル · {model}",
         "directCheck": "モデルによる確認ができなかったため、直接照合した結果を表示しています。",
         "verification": {

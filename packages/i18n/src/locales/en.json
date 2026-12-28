@@ -40,6 +40,9 @@
         "studioChange": "Data source change",
         "beforeApproval": "View reply before approval",
         "verifiedDelete": "Read-back confirmed the record was deleted.",
+        "viewPayload": "View full JSON",
+        "rowImpact": "{count, plural, one {# row affected} other {# rows affected}}",
+        "reviewedBy": "Reviewed by {model}",
         "modelCheck": "Verified by {model}",
         "directCheck": "Model review unavailable. Showing the direct check.",
         "verification": {
