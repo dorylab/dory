@@ -21,7 +21,7 @@ const summary = ({ kind, table, status, estimate, affected, warnings, reason, ve
     affected,
     warnings,
     reason,
-    ...(pluginMethod && { operation: pluginMethod.slice('workWrite_'.length), verification }),
+    ...(pluginMethod && { operation: pluginMethod.replace(/^workWrite_/, ''), verification }),
 });
 async function record(ctx: WriteContext, batch: Batch, status: WorkWriteBatchStatus) {
     await ctx.db.works.recordEvent({
@@ -152,7 +152,7 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
 
     function pluginTool(ctx: WriteContext, turn: Turn, mode: 'ask' | 'full', revision: string) {
         const description =
-            'Submit one explicitly requested plugin change per connection each turn. Use a workWrite_ method returned by pluginSource describe and its exact arguments. ' +
+            'Submit one explicitly requested plugin change per connection each turn. Use insert, update or delete as advertised by pluginSource describe. Copy the table, ID and version from query. For older drivers use the exact advertised method and arguments. ' +
             (mode === 'ask' ? 'Wait for approval in Work.' : 'Authorized changes execute immediately.');
         const execute = async (raw: unknown) => {
             try {

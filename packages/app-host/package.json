@@ -12,6 +12,7 @@
         "./snapshot-source": "./src/snapshot-source.ts",
         "./storage": "./src/storage.ts",
         "./client": "./src/client.ts",
+        "./data-verification": "./src/data-verification.ts",
         "./legacy-work-verification": "./src/legacy-work-verification.ts",
         "./work-agent": "./src/work-agent.ts",
         "./lance-agent": "./src/lance-agent.ts",

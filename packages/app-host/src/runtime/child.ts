@@ -8,6 +8,9 @@ import {
     objectStorage,
     remoteCredentials,
     commonFeatures,
+    dataMethods,
+    mutationResult,
+    queryResult,
     remoteSqlParams,
     remoteSqlResult,
     featureSet,
@@ -83,6 +86,7 @@ async function dispatch({ sessionId, method, params, context }: DriverRequest, s
                 (features.capabilities.includes('catalog.databases') && !connection.listDatabases) ||
                 (features.capabilities.includes('sql.execute') && !connection.executeSql) ||
                 (features.capabilities.includes('schema.read') && !connection.describeTable) ||
+                dataMethods.some(name => features.capabilities.includes(`data.${name}`) && typeof connection?.[name] !== 'function') ||
                 (features.capabilities.includes('data.scan') && !connection.scan) ||
                 (features.methods.length && !connection.invoke) ||
                 typeof connection.close !== 'function'
@@ -159,6 +163,17 @@ async function dispatch({ sessionId, method, params, context }: DriverRequest, s
                 throw new Error('DRIVER_ERROR');
             return page;
         }
+        case 'query': {
+            const page = queryResult.parse(await connection.query!(call.params, signal));
+            if (page.rows.length > call.params.limit || (call.params.id !== undefined && (page.hasMore || page.rows.length > 1))) throw Error('DRIVER_ERROR');
+            return page;
+        }
+        case 'insert':
+            return mutationResult.parse(await connection.insert!(call.params, signal));
+        case 'update':
+            return mutationResult.parse(await connection.update!(call.params, signal));
+        case 'delete':
+            return mutationResult.parse(await connection.delete!(call.params, signal));
         case 'invoke':
             return connection.invoke?.(call.params, signal, context);
     }

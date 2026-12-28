@@ -15,57 +15,37 @@ Work checks the organization, user, source policy, selected Work sources and pro
 
 Only pass a database when the driver supports `catalog.databases`. Each call gets a fresh session. Return bounded results and use stateless cursors or offsets for pagination. Work truncates serialized read results above 48,000 characters. Treat a truncated result as a preview.
 
-## Add custom operations
+## Add record operations
 
-Build with a version of the App Protocol that contains `driver.work`. Add these fields inside `driver` in `dory.manifest.json` and increment the app version.
+A saved connection is sufficient for discovery. Implement the optional methods on `DriverConnection` that the data source supports. Advertise matching capabilities in the manifest, handshake and live connection. Return only the supported subset for a read-only connection. Work creates the tool descriptions, restricts access and manages approvals. No per-app registration or verification method is needed.
+
+| Capability | Method | Arguments | Result |
+| --- | --- | --- | --- |
+| `data.query` | `query` | `table`, optional exact `id` or scalar equality `filter`, optional `limit` (1–50, default 20) | `{ rows: [{ id, values, version? }], hasMore }` |
+| `data.insert` | `insert` | `table, id, values` | `{ affected: 0 or 1 }` |
+| `data.update` | `update` | `table, id, version, values` | Same |
+| `data.delete` | `delete` | `table, id, version` | Same |
+
+Use the exact table name from `listTables`. A MongoDB table is a qualified collection such as `shop.orders`. An Elasticsearch table is a concrete index. Each row has an opaque ID and, when updates or deletions are supported, a version token. An exact query must return zero or one row. Throw on read errors. Inserts must reject duplicate IDs. Check the expected version before modifying a single record and reject stale writes. Validate identifiers, fields, filters, value types and limits in the driver. Observe the abort signal and report the actual affected count, including zero for a no-op.
+
+For example, a notes driver with query and insert support can declare the following fields inside `driver`.
 
 ```json
 {
-    "methods": ["findNote", "workWrite_addNote", "workVerify_addNote"],
-    "work": [
-        { "method": "findNote", "description": "Read one note with {id}, a string." },
-        { "method": "workWrite_addNote", "description": "Create one note with {id, text}. Both fields are strings. Existing IDs fail." }
-    ]
+    "capabilities": ["catalog.list", "schema.read", "data.scan", "data.query", "data.insert"],
+    "methods": []
 }
 ```
 
-Return the same method names from `hello()` and the applicable subset from the connection's `capabilities()`. Omit write methods for read-only connections. Only list safe, bounded reads and dedicated writes in `driver.work`. Generic SQL execution, browser sessions and internal snapshot calls are reserved. Every write must have the `workWrite_` prefix. The host rejects that prefix in ordinary page, backend and read requests.
-
-Implement the driver's `invoke` handler. This example assumes a storage client called `notes` whose create operation rejects duplicate IDs.
-
-```ts
-async invoke({ method, args }, signal, context) {
-    signal.throwIfAborted();
-    if (method === 'findNote') {
-        const { id } = z.strictObject({ id: z.string().min(1).max(64) }).parse(args);
-        return notes.find(id, signal);
-    }
-    const note = z.strictObject({ id: z.string().min(1).max(64), text: z.string().max(1024) }).parse(args);
-    if (method === 'workVerify_addNote' && !context?.workWrite) {
-        const saved = await notes.find(note.id, signal);
-        return { verdict: saved?.id === note.id && saved.text === note.text ? 'matched' : 'mismatch' };
-    }
-    if (method !== 'workWrite_addNote' || context?.workWrite !== true) throw Error('FORBIDDEN');
-    await notes.create(note, signal);
-    return { affected: 1 };
-}
-```
-
-Validate fields and enforce the target in the driver. For updates and deletes, use an expected version and a conditional operation. Never accept credentials, executable fragments, a write flag or a replacement endpoint in tool arguments. The trusted invocation context is supplied separately by the host. Install only trusted drivers. Native plugin code is responsible for honoring the declared read and write contract.
+A query for `{"table":"notes","id":"n1"}` might return `{"rows":[{"id":"n1","values":{"text":"Hello"}}],"hasMore":false}`. Work uses this same method for read-back. Optional specialized reads such as aggregation can be listed in `driver.methods` and described in `driver.reads` as `{ "method": "aggregate", "description": "..." }` entries. Keep them bounded and read-only. Never route a change through `invoke`.
 
 ## Verify a completed change
 
-Pair each `workWrite_<operation>` with a read-only `workVerify_<operation>`. Declare both in `driver.methods`, the handshake and the connection capabilities. Only the write belongs in `driver.work`. The verifier has the same arguments as the approved write. It runs in a fresh session without a write grant, so use a stable identifier or a pinned version in the original request. Work checks the connection configuration, plugin version and access again before reading. For the approval card, supply `table`, `collection` or `index` and optionally `database`. Operations named `insert`, `update` and `delete` have localized labels.
+Work requires `data.query` before exposing a record mutation. After the host executes an approved change, it saves the affected count and performs a fresh exact read. The host compares the requested fields, or confirms absence after deletion. A failed, incomplete or ambiguous read cannot confirm success. The model can request the bound check once and sees only its outcome. If the model is unavailable, the host completes the same check directly. Verification never retries the write.
 
-Return exactly one field matching `workVerificationSchema`.
+For tables with snapshot-scoped row IDs, also declare `data.snapshots` and `schema.read`. Queries accept an optional positive integer `version` and return a page-level `version` and `total` for the whole table before filtering. Without a version, read the latest snapshot. All mutations require the current table version. Inserts omit the ID and include every field. Updates and deletes use the internal row ID from the same version. Work compares adjacent snapshots, allowing a relocated row and requiring a unique match. A version gap or truncated candidate set leaves the result unconfirmed.
 
-| Verdict | Required evidence |
-| --- | --- |
-| `matched` | The target has the requested values, or a successful read proves the deleted record is absent. |
-| `mismatch` | A complete read contradicts the request. |
-| `inconclusive` | Access changed, the read failed or the available evidence is ambiguous. |
-
-Never infer deletion from a timeout or a driver error. Compare native values using the data source's type semantics. Never return rows, credentials or query text. Work saves the affected count independently, including zero. The Work model can request one bound read and receives only the comparison outcome. A failed model call falls back to the same check. The model cannot turn a mismatch into success or repeat a write. Apps without a verifier retain their write result with an inconclusive check. The host also supports the previous signed Elasticsearch Studio 0.3.0, MongoDB Studio 0.3.1 and LanceDB Studio 1.2.0 read methods during migration.
+Legacy `driver.work`, `workWrite_*` and `workVerify_*` remain supported for already installed apps. Build new drivers against the updated protocol and release them only to compatible hosts. Earlier hosts reject the new capability names and `driver.reads`.
 
 ## Try it in Work
 

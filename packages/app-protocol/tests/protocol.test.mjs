@@ -230,3 +230,35 @@ test('managed networking requires a declared HTTP endpoint and accepts certifica
         assert.throws(() => checkedRemoteConnection(manifest, remote, { tls }), /INVALID_REQUEST/);
     }
 });
+
+test('record operations grant reads separately and only the host can authorize one versioned mutation', () => {
+    const features = { capabilities: ['data.query', 'data.insert', 'data.update', 'data.delete'], methods: [] };
+    const read = grantedDriverFeatures(features, true, false);
+    assert.deepEqual(read.capabilities, ['data.query']);
+    assert.equal(authorizeCall(read, { method: 'query', params: { table: 'notes' } }).params.limit, 20);
+    for (const params of [{ limit: 51 }, { id: 1, filter: {} }, { version: 1 }, { workWrite: true }, { filter: { id: { $gt: 0 } } }])
+        assert.throws(() => authorizeCall(read, { method: 'query', params: { table: 'notes', ...params } }));
+    const table = 'notes',
+        id = 4,
+        values = { flag: false },
+        version = 2;
+    for (const call of [
+        { method: 'insert', params: { table, id, values } },
+        { method: 'update', params: { table, id, values, version } },
+        { method: 'delete', params: { table, id, version } },
+    ]) {
+        assert.throws(() => authorizeCall(features, call, true), /FORBIDDEN/);
+        assert.throws(() => authorizeCall(read, call, false, true), /FORBIDDEN/);
+        assert.deepEqual(authorizeCall(features, call, false, true), call);
+        assert.throws(() => authorizeCall(features, { ...call, params: { ...call.params, workWrite: true } }, false, true));
+    }
+    const snapshots = { ...features, capabilities: [...features.capabilities, 'data.snapshots'] };
+    const insert = { method: 'insert', params: { table, version, values } };
+    assert.throws(() => authorizeCall(features, insert, false, true));
+    assert.deepEqual(authorizeCall(snapshots, insert, false, true), insert);
+    assert.throws(() => authorizeCall(snapshots, { method: 'delete', params: { table, id, version: 'old' } }, false, true));
+    assert.throws(() => authorizeCall(features, { method: 'update', params: { table, id, values } }, false, true));
+    for (const method of ['insert', 'workWrite_add', 'workVerify_add', 'query', 'sqlWrite_add']) {
+        assert.throws(() => manifestSchema.parse({ ...base, driver: { ...base.driver, methods: [method], reads: [{ method, description: 'Not an extension' }] } }));
+    }
+});

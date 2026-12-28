@@ -3,7 +3,7 @@ import { ActionError, hasActionScope, type ActionAccess, type ActionContext } fr
 import { pluginCall, pluginInfo, pluginReadInput, runPluginCall, type PluginInfo, type PluginRequest } from '@dory/app-host/work-agent';
 import type { DBService } from '@dory/database';
 import { getRuntimeForServer, isServerAppsEnabled } from '@dory/shared/runtime';
-import { workVerificationSchema, type AppSnapshot, type AppSession } from '@getdory/app-protocol';
+import { validateDataTarget, workVerificationSchema, type AppSnapshot, type AppSession } from '@getdory/app-protocol';
 import { z } from 'zod';
 import type { WebActionServices } from '@/lib/actions/server/types';
 import { resolveBackgroundAccess } from '../authz/background';
@@ -174,9 +174,10 @@ export async function pluginWriteTargets(db: DBService, access: Access, ids: str
             database: c.appId,
             revision: c.revision,
             async validate(method: string, args: string, signal: AbortSignal) {
-                pluginCall(method, args, true);
+                const call = pluginCall(method, args, true);
                 const result = await request(db, access, { operation: 'describe', connectionId: c.id, revision: c.revision }, signal);
-                const { write } = z.object({ write: z.array(z.object({ method: z.string() })) }).parse(result);
+                const { write, snapshots } = z.object({ write: z.array(z.object({ method: z.string() })), snapshots: z.boolean().optional() }).parse(result);
+                validateDataTarget(call, !!snapshots);
                 if (!write.some(entry => entry.method === method)) throw forbidden();
             },
             async verify(method: string, args: string, signal: AbortSignal) {

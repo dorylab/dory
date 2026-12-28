@@ -16,7 +16,7 @@
 
 Work 从已启用的数据源插件发现连接。通过 `pluginSource` 查看可用方法并查询，通过 `pluginWrite` 提交变更。写入前确认模式下，审批卡展示连接、表或集合、操作和参数。成功后先保存影响行数，再用当前 Work 模型触发只读验证。验证结果区分一致、不一致和暂时无法确认。模型不可用时，系统直接回读。验证失败不会重试写入。
 
-插件按[回读协议](apps/work.md#verify-a-completed-change)声明配对方法即可接入。自托管实例可用 `DORY_WORK_PLUGIN_WRITE_IDS` 限制允许写入的连接，多个 ID 以逗号分隔。未配置时兼容原有 `DORY_WORK_STUDIO_WRITE_IDS`。两个变量都未设置时使用 Work 和数据源权限。
+数据源按[统一驱动协议](apps/work.md#add-record-operations)提供查询和支持的增删改方法。宿主自动生成 Work 工具，用相同的查询接口回读并比对结果。自托管实例可用 `DORY_WORK_PLUGIN_WRITE_IDS` 限制允许写入的连接，多个 ID 以逗号分隔。未配置时兼容原有 `DORY_WORK_STUDIO_WRITE_IDS`。两个变量都未设置时使用 Work 和数据源权限。
 
 ## 新建 SQLite 和工作区操作
 

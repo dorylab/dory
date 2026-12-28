@@ -125,14 +125,27 @@ test('Work Studio actions use the installed drivers and review every change to t
             const key = 'work_test_' + randomUUID();
             const connectionId = source.connectionId;
             const description = await invoke('pluginSource', { operation: 'describe', connectionId });
-            assert.match(JSON.stringify(description), /workWrite_insert/);
-            const target = driver === 'lancedb' ? { table: 'orders' } : driver === 'mongodb' ? { database: 'dory_work', collection: 'orders' } : { index: 'dory-orders' };
+            const standard = JSON.stringify(description).includes('"method":"insert"');
+            if (!standard) assert.match(JSON.stringify(description), /workWrite_insert/);
+            const target = standard
+                ? { table: source.table }
+                : driver === 'lancedb'
+                  ? { table: 'orders' }
+                  : driver === 'mongodb'
+                    ? { database: 'dory_work', collection: 'orders' }
+                    : { index: 'dory-orders' };
             const query = async (method: string, args: object) => {
                 const result = await invoke('pluginSource', { connectionId, operation: 'read', method, args: JSON.stringify({ ...target, ...args }) });
                 assert.ok(result && typeof result === 'object' && 'data' in result, JSON.stringify(result).slice(0, 240));
                 return z.object({ data: z.unknown() }).parse(result).data;
             };
             const read = async (filter: Record<string, string>) => {
+                if (standard) {
+                    const page = z
+                        .object({ version: z.number().optional(), rows: z.array(z.object({ id: z.unknown(), values: z.record(z.string(), z.unknown()) })) })
+                        .parse(await query('query', { filter, limit: 3 }));
+                    return { version: page.version, rows: page.rows.map(r => ({ ...r.values, rowId: r.id })) };
+                }
                 const version =
                     driver === 'lancedb'
                         ? Math.max(
@@ -162,9 +175,10 @@ test('Work Studio actions use the installed drivers and review every change to t
                         .rows.slice(0, 3),
                 };
             };
-            const propose = async (operation: string, args: object) => {
+            const propose = async (operation: string, args: Record<string, unknown>) => {
                 const tool = bind(work.workId, randomUUID()).plugin!;
-                const result = await tool.execute({ connectionId, method: 'workWrite_' + operation, args: JSON.stringify({ ...target, ...args }) });
+                const params = standard ? { id: args.rowId ?? args.id, version: args.version, values: args.document ?? args.row ?? args.patch } : args;
+                const result = await tool.execute({ connectionId, method: standard ? operation : 'workWrite_' + operation, args: JSON.stringify({ ...target, ...params }) });
                 assert.equal(result.status, 'pending', JSON.stringify(result));
                 const { id } = z.object({ id: z.string() }).parse(result);
                 const batch = (await writeStatus(ctx)).batches.find(b => b.id === id);
@@ -181,7 +195,11 @@ test('Work Studio actions use the installed drivers and review every change to t
             const values = { order_id: key, amount: 18, sku: 'coffee', region: 'east', quantity: 1, status: 'paid', ...(driver === 'lancedb' && { vector: [1, 1.8, 1] }) };
             const change = async (operation: string, fields?: object, approve = true, affected = 1) => {
                 const version =
-                    driver !== 'lancedb' && operation !== 'insert' ? z.object({ version: z.unknown() }).parse(await query('getDocument', { id: key })).version : undefined;
+                    driver !== 'lancedb' && operation !== 'insert'
+                        ? standard
+                            ? z.object({ rows: z.array(z.object({ version: z.unknown() })).length(1) }).parse(await query('query', { id: key })).rows[0].version
+                            : z.object({ version: z.unknown() }).parse(await query('getDocument', { id: key })).version
+                        : undefined;
                 const id = await propose(operation, {
                     ...(driver === 'lancedb'
                         ? { version: snapshot.version, ...(operation !== 'insert' && { rowId: snapshot.rows[0].rowId }) }
@@ -197,7 +215,7 @@ test('Work Studio actions use the installed drivers and review every change to t
                 const step = saved.steps[0];
                 if (approve) {
                     assert.equal(step.table, source.table);
-                    assert.equal(step.pluginMethod, 'workWrite_' + operation);
+                    assert.equal(step.pluginMethod, standard ? operation : 'workWrite_' + operation);
                     assert.equal(step.affected, affected);
                     assert.deepEqual(step.params, []);
                 }

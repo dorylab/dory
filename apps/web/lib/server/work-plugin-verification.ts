@@ -68,7 +68,7 @@ export async function verifyWithModel(read: () => Promise<Verdict>, verify: Veri
 }
 
 export async function verifyPluginWrite(ctx: WriteContext, method: string, affected: number, read: (signal: AbortSignal) => Promise<Verdict>) {
-    const operation = method.slice('workWrite_'.length);
+    const operation = method.replace(/^workWrite_/, '');
     const signal = AbortSignal.any([ctx.req.signal, AbortSignal.timeout(45000)]);
     return verifyWithModel(
         () => read(signal),
