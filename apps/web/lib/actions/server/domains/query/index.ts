@@ -1,3 +1,4 @@
+import { studioReadAction, studioChangeAction } from './studio';
 import { queryChangeAction } from './change';
 import { queryExecuteAction } from './execute';
 import { queryExplainAction } from './explain';
@@ -10,6 +11,8 @@ import { querySessionGetAction } from './session-get';
 
 export const queryActions = [
     queryChangeAction,
+    studioReadAction,
+    studioChangeAction,
     queryExecuteAction,
     queryExplainAction,
     queryReadOnlyExecuteAction,

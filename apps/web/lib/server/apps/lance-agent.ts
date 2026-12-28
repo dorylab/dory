@@ -76,9 +76,14 @@ export async function readServerLance(app: AppContext, input: LanceInput, signal
 
 // A forked Desktop runtime has an authenticated private IPC channel to Main.
 // Standalone web processes must never load the desktop registry or its credentials.
-async function desktopRead(ctx: Context, input: LanceInput, signal: AbortSignal): Promise<LanceRead> {
+export async function desktopAgentRequest(
+    ctx: { userId: string; organizationId: string },
+    input: LanceInput | import('@dory/app-host/studio-agent').StudioRequest,
+    signal: AbortSignal,
+): Promise<LanceRead> {
     if (!process.connected || !process.send) throw forbidden();
     const id = randomUUID();
+    const channel = 'kind' in input ? 'studio' : 'lance';
     return new Promise<LanceRead>((resolve, reject) => {
         function clear() {
             signal.removeEventListener('abort', abort);
@@ -87,12 +92,12 @@ async function desktopRead(ctx: Context, input: LanceInput, signal: AbortSignal)
         }
         function abort() {
             clear();
-            if (process.connected) process.send?.({ type: 'dory:lance-cancel', id }, () => {});
+            if (process.connected) process.send?.({ type: `dory:${channel}-cancel`, id }, () => {});
             reject(Error('CANCELLED'));
         }
         function message(data: unknown) {
             const response = data as { type: string; id: string; result?: LanceRead };
-            if (response?.type !== 'dory:lance-result' || response.id !== id) return;
+            if (response?.type !== `dory:${channel}-result` || response.id !== id) return;
             clear();
             if (response.result) resolve(response.result);
             else reject(forbidden());
@@ -101,7 +106,7 @@ async function desktopRead(ctx: Context, input: LanceInput, signal: AbortSignal)
         process.on('message', message);
         process.once('disconnect', abort);
         signal.addEventListener('abort', abort, { once: true });
-        process.send?.({ type: 'dory:lance-read', id, userId: ctx.userId, organizationId: ctx.organizationId, input }, error => {
+        process.send?.({ type: channel === 'studio' ? 'dory:studio-request' : 'dory:lance-read', id, userId: ctx.userId, organizationId: ctx.organizationId, input }, error => {
             if (error) abort();
         });
     });
@@ -113,7 +118,7 @@ export async function executeLanceRead(ctx: Context, input: LanceInput, workConn
     const signal = AbortSignal.any([AbortSignal.timeout(30000), ...(ctx.signal ? [ctx.signal] : [])]);
     let reply: LanceRead;
     try {
-        if (ctx.runtime === 'desktop') reply = await desktopRead(ctx, input, signal);
+        if (ctx.runtime === 'desktop') reply = await desktopAgentRequest(ctx, input, signal);
         else {
             if (!isServerAppsEnabled()) throw forbidden();
             reply = await readServerLance(

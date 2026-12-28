@@ -53,10 +53,10 @@ export function checkSize(value: unknown) {
     if (length > MAX_MESSAGE) throw new Error('MESSAGE_TOO_LARGE');
 }
 
-export function checkedCall(features: Features, input: unknown, nativeConsole = false): ParsedCall {
+export function checkedCall(features: Features, input: unknown, nativeConsole = false, workWrite = false): ParsedCall {
     checkSize(input);
     try {
-        return authorizeCall(features, input, nativeConsole);
+        return authorizeCall(features, input, nativeConsole, workWrite);
     } catch (error) {
         throw new Error(errorCode(error, 'INVALID_REQUEST'));
     }

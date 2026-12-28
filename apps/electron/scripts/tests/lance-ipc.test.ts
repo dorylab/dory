@@ -59,3 +59,23 @@ test('cancel, disconnect and capacity all fail closed', async () => {
     assert.ok(signals.every(signal => signal.aborted));
     assert.doesNotMatch(JSON.stringify(replies), /private/);
 });
+
+test('Studio requests use a separate private channel and only return results for the current actor', async () => {
+    const { child, replies, request } = standIn();
+    const input = { kind: 'sources' };
+    const msg = { ...request(), type: 'dory:studio-request', input };
+    bindLanceAgent(
+        child,
+        async () => assert.fail('unexpected Lance request'),
+        async (user, org, value) => {
+            if (user !== 'u' || org !== 'org') throw Error('private detail');
+            return value;
+        },
+    );
+    child.emit('message', msg);
+    child.emit('message', { ...msg, id: randomUUID(), userId: 'other' });
+    await setImmediate();
+    assert.deepEqual(replies[0], { type: 'dory:studio-result', id: msg.id, result: input });
+    assert.equal(replies.length, 2);
+    assert.equal(JSON.stringify(replies[1]).includes('private'), false);
+});

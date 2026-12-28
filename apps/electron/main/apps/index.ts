@@ -42,6 +42,7 @@ import { AppManager } from './manager/index.js';
 import { fetchScreenshot } from './screenshot.js';
 import type { Trust } from './manager/catalog.js';
 import { DriverRuntime } from './runtime/index.js';
+import { studioRequest, readStudio, verifyStudio, isStudio, studioSource, supportsStudioWrites } from '@dory/app-host/studio-agent';
 import { lanceInput, readLance, studioId } from '@dory/app-host/lance-agent';
 import { errorCode } from '@dory/app-host/runtime/wire';
 import { CollectionBrowser, confirmAccess } from './collection-browser.js';
@@ -819,5 +820,84 @@ export function registerApps(host: Host) {
             await drivers.close(session).catch(() => {});
         }
     }
-    return { reset, attach: (id: string) => development.attach(id), readLanceAgent };
+    async function studioAgent(userId: string, organizationId: string, value: unknown, signal: AbortSignal) {
+        const sender = host.window()?.webContents;
+        if (!sender || sender.isDestroyed()) throw Error('SESSION_CLOSED');
+        const actor = { sender, senderFrame: sender.mainFrame };
+        const request = studioRequest.parse(value);
+        const user = await authorize(actor);
+        ensure(user.read && user.userId === userId && user.organizationId === organizationId);
+        const manager = await getManager(userId);
+        const store = new DesktopAppStore(host.root, userId, organizationId);
+        const sources = store
+            .list()
+            .filter(isStudio)
+            .flatMap(c => {
+                const installed = manager.list().find(a => a.enabled && a.manifest.id === c.appId);
+                return installed && installed.manifest.type === 'datasource' && installed.manifest.driver.id === c.driverId
+                    ? [studioSource.parse({ ...c, type: c.driverId, version: installed.manifest.version, writable: supportsStudioWrites(installed.manifest.driver.work) })]
+                    : [];
+            });
+        if (request.kind === 'sources') return { data: { sources } };
+        const { input } = request;
+        const source = sources.find(c => c.id === input.connectionId && c.type === input.driver);
+        if (!source) throw Error('FORBIDDEN');
+        const { connection, directory, sealed } = store.resolve(source.id);
+        const installed = manager.get(connection.appId);
+        let config: string | RemoteConnectionConfig;
+        if (sealed) {
+            ensure(safeStorage.isEncryptionAvailable(), 'CREDENTIALS_UNAVAILABLE');
+            const data = JSON.parse(safeStorage.decryptString(Buffer.from(sealed, 'base64')));
+            ensure(data.appId === connection.appId && data.userId === userId && data.organizationId === organizationId);
+            config = checkedRemoteConnection(installed.manifest, data.remote, data.network);
+        } else if (directory) config = directory;
+        else throw Error('INVALID_DIRECTORY');
+        const change = request.kind === 'change';
+        if (request.kind !== 'read')
+            ensure(
+                source.writable &&
+                    user.sqlRead &&
+                    user.sqlWrite &&
+                    request.source.id === source.id &&
+                    request.source.version === source.version &&
+                    request.source.configVersion === source.configVersion,
+            );
+        const check = async () => {
+            signal.throwIfAborted();
+            ensure(
+                contextKey(await authorize(actor)) === contextKey(user) &&
+                    manager.get(connection.appId) === installed &&
+                    store.resolve(source.id).connection.configVersion === source.configVersion,
+                'SESSION_CLOSED',
+            );
+            signal.throwIfAborted();
+        };
+        const session = randomUUID();
+        const run = async (execute: (id: string) => Promise<unknown>) => {
+            const id = randomUUID();
+            await check();
+            const cancel = () => drivers.cancel(session, id);
+            signal.addEventListener('abort', cancel, { once: true });
+            try {
+                return await execute(id);
+            } finally {
+                signal.removeEventListener('abort', cancel);
+            }
+        };
+        try {
+            await check();
+            await drivers.open(installed.root, installed.manifest, config, session, organizationId, user.sqlRead, change);
+            const data =
+                request.kind === 'change'
+                    ? await run(id => drivers.approvedStudioChange(session, id, request.input))
+                    : request.kind === 'verify'
+                      ? await verifyStudio(request.input, call => run(id => drivers.call(session, id, call)), signal)
+                      : await readStudio(request.input, call => run(id => drivers.call(session, id, call)));
+            await check();
+            return { data };
+        } finally {
+            await drivers.close(session).catch(() => {});
+        }
+    }
+    return { reset, attach: (id: string) => development.attach(id), readLanceAgent, studioAgent };
 }

@@ -1,3 +1,5 @@
+import { isPluginConnection } from '@getdory/app-protocol';
+import { workStudios } from '@/lib/server/apps/work-studio';
 import { ActionError, type ActionContext } from '@dory/actions';
 import type { WorkProjectDraft } from '@dory/shared/types/work-project';
 import { getAnalysisDatabases } from '@dory/shared/utils/analysis-scope';
@@ -62,6 +64,7 @@ async function visible<T extends WorkProjectDraft & { id?: string }>(ctx: Contex
         knowledgeModelIds.length ? db.knowledge.listModels({ organizationId: ctx.organizationId, knowledgeModelIds, forAnalysis: true }) : [],
     ]);
     const sources = new Set(active);
+    if (connectionIds.some(isPluginConnection)) for (const source of await workStudios(db, owner(ctx))) sources.add(source.id);
     const bases = new Set(
         models
             .filter(

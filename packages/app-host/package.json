@@ -12,6 +12,8 @@
         "./snapshot-source": "./src/snapshot-source.ts",
         "./storage": "./src/storage.ts",
         "./client": "./src/client.ts",
+        "./studio-verification": "./src/studio-verification.ts",
+        "./studio-agent": "./src/studio-agent.ts",
         "./lance-agent": "./src/lance-agent.ts",
         "./manager": "./src/manager/index.ts",
         "./manager/catalog": "./src/manager/catalog.ts",

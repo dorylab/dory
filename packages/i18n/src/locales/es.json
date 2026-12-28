@@ -2,6 +2,17 @@
     "WorkWrites": {
         "why": "¿Por qué?",
         "workspaceActions": "El acceso completo permite ejecutar acciones autorizadas del espacio de trabajo sin confirmación. Para escribir en una base de datos se requieren permisos verificados.",
+        "studioChange": "Cambio en la fuente de datos",
+        "beforeApproval": "Ver la respuesta anterior a la aprobación",
+        "verifiedDelete": "Se confirmó que se eliminó el registro.",
+        "modelCheck": "Verificado por {model}",
+        "directCheck": "No se pudo completar la revisión del modelo. Se muestra la comprobación directa.",
+        "verification": {
+            "checking": "Escritura completada. Verificando los datos…",
+            "matched": "El registro coincide con los cambios aprobados.",
+            "mismatch": "El registro no coincide con los cambios aprobados. Revísalo antes de volver a escribir.",
+            "inconclusive": "La escritura terminó, pero no se pudo verificar. Consulta el registro antes de volver a escribir."
+        },
         "newSqlite": "Crear una conexión SQLite",
         "sqliteCreated": "Conexión SQLite creada",
         "awaitingApproval": "Pendiente de aprobación",

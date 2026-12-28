@@ -244,6 +244,11 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
             active(scope, id);
             return result;
         },
+        async approvedStudioChange(scope, id, requestId, input) {
+            const session = active(scope, id);
+            if (session.connection.id !== input.connectionId || session.connection.driverId !== input.driver) throw Error('FORBIDDEN');
+            return drivers.approvedStudioChange(id, requestId, input);
+        },
         async cancel(scope, id, requestId) {
             active(scope, id);
             drivers.cancel(id, requestId);

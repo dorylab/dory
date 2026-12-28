@@ -1,3 +1,4 @@
+import { isPluginConnection } from '@getdory/app-protocol';
 import { validateWorkEffort } from '@/lib/ai/model/work-reasoning';
 import { cloudflareWorkError, modelErrorKind } from '@/lib/ai/model-errors';
 import { z } from 'zod';
@@ -24,6 +25,7 @@ import 'server-only';
 import { bindWriteTurn } from './work-write-turn';
 import { prepareWorkWriteTurn } from './work-writes';
 import { writeChoice } from './work-write-access';
+import { withStudioOutcomes } from './work-action-approval';
 import type { NextRequest } from 'next/server';
 
 import { after } from 'next/server';
@@ -252,6 +254,13 @@ export async function handleChatRequest(
     }
 
     const isWork = Boolean(analysisScope && !tabId && !copilotEnvelope);
+    if (isWork && db && owner && existingWork && analysisScope?.connectionIds.some(isPluginConnection)) {
+        historyMessagesForAgent = await withStudioOutcomes(
+            { ...owner, db, req: req as NextRequest, sessionId: existingWork.id },
+            historyMessagesForAgent,
+            analysisScope.connectionIds,
+        );
+    }
     if (
         body.workModelConfigId !== undefined &&
         (!isWork || (body.workModelConfigId !== null && (typeof body.workModelConfigId !== 'string' || !body.workModelConfigId.trim() || body.workModelConfigId.length > 160)))
@@ -814,6 +823,9 @@ export async function handleChatRequest(
                 ? `Analysis scope: ${JSON.stringify(promptScope(analysisScope))}. Each databasesByConnection entry is an allowed database list (legacy strings mean a single database). Use only databases in that list and explicitly name one for each schema or SQL operation when multiple are selected. A missing databasesByConnection entry means automatic database selection. Discover the relevant database using list_databases or the connection default, then supply its explicit name before schema inspection or SQL. Do not query every database. ${analysisScope.connectionMode === 'auto' ? 'Data sources are automatic: these IDs are authorized candidates, not selected evidence. Infer relevant connections from the question, explicit table references and conversation; list connections to inspect names. Only inspect and query relevant sources. For knowledge-only or attachment-only questions no database query is required. If genuinely ambiguous, ask in the answer.' : 'Explore schema for the relevant selected connections before querying.'} For empty lookups verify entity identifiers and filter casing in the current source. Ground every amount in returned rows. For coverage questions inspect the source’s coverage metadata and distinguish period ends from filing dates. Execute queries separately using the correct SQL dialect. Use only these connections. Do not infer cross-source causality or combine incompatible currencies/time windows.`
                 : null,
             currentTurnExecutionInstruction,
+            analysisScope?.connectionIds.some(isPluginConnection)
+                ? 'For app_ sources use listConnections for exact IDs and driver types. Use dory_read with actionId query.studioRead (describe then run) for list_tables, describe and query. MongoDB tables use database.collection. Use lanceDB for advanced LanceDB searches. Never send SQL or workWrite to these sources. For explicit single-record changes use dory_write query.studioChange in Ask before writing mode. Inspect the record first. Use the exact _id and the version from get_document for Elasticsearch or MongoDB updates and deletes. Use the LanceDB rowId and current table version. Stop on pending approval.'
+                : null,
             analysisScope?.knowledgeMode !== 'none'
                 ? 'For a knowledge question, a new business metric or new SQL, use the ranked Knowledge candidates or search Knowledge before planning SQL. Open applicable rules and the relevant document or shared query. If lookup finds no relevant source, continue with schema; clarify a missing definition when it would change the answer. Read relevant search results before using them. For formatting, adding a chart to an existing report, or other work adequately supported by the existing report and evidence, do not search merely because Knowledge is enabled. If Knowledge is needed but unavailable or inconclusive, explain the limitation and ask for clarification when the definition is material; never invent it.'
                 : null,

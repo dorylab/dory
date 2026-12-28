@@ -2,6 +2,17 @@
     "WorkWrites": {
         "why": "Why?",
         "workspaceActions": "Full access skips approval for permitted workspace actions. Database writes still require a verified writable target.",
+        "studioChange": "Data source change",
+        "beforeApproval": "View reply before approval",
+        "verifiedDelete": "Read-back confirmed the record was deleted.",
+        "modelCheck": "Verified by {model}",
+        "directCheck": "Model review unavailable. Showing the direct check.",
+        "verification": {
+            "checking": "Write completed. Checking the saved data…",
+            "matched": "The saved record matches the approved changes.",
+            "mismatch": "The record differs from the approved change. Inspect it before retrying.",
+            "inconclusive": "The write completed, but its result could not be verified. Check the record before retrying."
+        },
         "newSqlite": "Create a SQLite connection",
         "sqliteCreated": "SQLite connection created",
         "awaitingApproval": "Awaiting approval",

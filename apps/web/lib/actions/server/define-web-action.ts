@@ -75,6 +75,8 @@ const LOCAL_WORKSPACE_ACTION_IDS = new Set<ActionId>([
     'chart.buildResultContext',
     'query.cancel',
     'query.change',
+    'query.studioRead',
+    'query.studioChange',
     'query.execute',
     'query.resultSet.viewState.update',
     'query.resultSets.list',

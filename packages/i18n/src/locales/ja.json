@@ -2,6 +2,17 @@
     "WorkWrites": {
         "why": "理由を確認",
         "workspaceActions": "完全アクセスでは、許可されたワークスペース操作に承認は不要です。データベースへの書き込みには、対象の書き込み権限の確認が必要です。",
+        "studioChange": "データソースの変更",
+        "beforeApproval": "承認前の回答を表示",
+        "verifiedDelete": "再取得してレコードの削除を確認しました。",
+        "modelCheck": "検証モデル · {model}",
+        "directCheck": "モデルによる確認ができなかったため、直接照合した結果を表示しています。",
+        "verification": {
+            "checking": "書き込みが完了しました。データを再取得して確認しています…",
+            "matched": "再取得したレコードは承認内容と一致しています。",
+            "mismatch": "再取得したレコードが承認内容と異なります。再実行する前に確認してください。",
+            "inconclusive": "書き込みが完了しましたが、結果を確認できませんでした。再実行する前にレコードを確認してください。"
+        },
         "newSqlite": "SQLite 接続を作成",
         "sqliteCreated": "SQLite 接続を作成しました",
         "awaitingApproval": "承認待ち",

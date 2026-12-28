@@ -1,3 +1,5 @@
+import { isPluginConnection } from '@getdory/app-protocol';
+import { workStudios } from './apps/work-studio';
 import { createHash } from 'node:crypto';
 import { translate } from '@dory/i18n/translate';
 import { routing, type Locale } from '@dory/i18n/routing';
@@ -35,6 +37,18 @@ export async function validateAnalysisScope(db: DBService, owner: Owner, raw: un
     const modelIds = getAnalysisKnowledgeModelIds(scope);
     const knowledgeMode = scope.knowledgeMode ?? (modelIds.length ? 'manual' : scope.knowledgeModelIds ? 'none' : 'auto');
     const allowed = new Set(available.map(item => item.connection.id).filter(id => !access.sourceScope || access.sourceScope.read.includes(id)));
+    if (
+        feature !== 'report' &&
+        connectionMode !== 'none' &&
+        access.permissions.connection.read &&
+        access.permissions.data.read &&
+        (connectionMode === 'auto' || scope.connectionIds.some(isPluginConnection))
+    ) {
+        for (const studio of await workStudios(db, owner)) {
+            if (scope.databasesByConnection?.[studio.id] !== undefined) throw new DatabaseError('Select the whole Studio connection.', 400);
+            if (!access.sourceScope || access.sourceScope.read.includes(studio.id)) allowed.add(studio.id);
+        }
+    }
     const connectionIds = connectionMode === 'auto' ? [...allowed] : [...new Set(scope.connectionIds)];
     if (connectionIds.some(id => !allowed.has(id))) throw new DatabaseError('A selected data source is unavailable.', 403);
     const canReadKnowledge = access.permissions.knowledge?.read && access.permissions.connection.read;

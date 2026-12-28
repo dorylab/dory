@@ -33,7 +33,7 @@ export class WorkWriteRepository {
                 .where(
                     and(
                         eq(workActionApprovals.organizationId, organizationId),
-                        inArray(workActionApprovals.actionId, ['connection.createLocalSample', 'migration.execute', 'schema.renameTable']),
+                        inArray(workActionApprovals.actionId, ['connection.createLocalSample', 'migration.execute', 'schema.renameTable', 'query.studioChange']),
                         eq(workActionApprovals.status, 'pending'),
                     ),
                 );

@@ -7,6 +7,7 @@ import type { AnalysisScope } from '@dory/shared/types/work-document';
 import type { WorkWriteChoice, WorkWriteMode, WorkWriteState } from '@dory/shared/types/work-write';
 import { getAnalysisDatabases } from '@dory/shared/utils/analysis-scope';
 import { z } from 'zod';
+import { workStudios, studioTargetKey, studioWriteEnabled } from './apps/work-studio';
 import { allowsSource } from './apps/permissions';
 import { resolveOrganizationAccess } from './authz';
 import { ensureConnection } from './ensure-connection';
@@ -74,8 +75,14 @@ async function inspect(ctx: WriteContext, scope: AnalysisScope) {
             targets.push(...sources.flat());
         }
     }
-    const restricted: WorkWriteState['restricted'] = !policy.writable ? 'workspace' : !eligible ? 'member' : !targets.length ? 'scope' : undefined;
-    return { policy, targets, keys: targets.map(t => t.key).sort(), restricted };
+    const studios =
+        policy.writable && canWriteSql && scope.connectionIds.some(studioWriteEnabled)
+            ? (await workStudios(db, ctx)).filter(
+                  s => s.writable && studioWriteEnabled(s.id) && scope.connectionIds.includes(s.id) && allowsSource(access, s.id) && allowsSource(access, s.id, 'write'),
+              )
+            : [];
+    const restricted: WorkWriteState['restricted'] = !policy.writable ? 'workspace' : !eligible ? 'member' : !targets.length && !studios.length ? 'scope' : undefined;
+    return { policy, targets, studios, keys: [...targets.map(t => t.key), ...studios.map(studioTargetKey)].sort(), restricted };
 }
 
 async function scopeFor(ctx: WriteContext, preview?: AnalysisScope) {
@@ -114,7 +121,7 @@ export async function writeAccess(ctx: WriteContext, options: { preview?: Analys
         throw error;
     });
     if (options.expectedRevision && previous?.revision !== options.expectedRevision) throw new Error('Stale write session.');
-    const { policy, targets, keys, restricted } = await inspect(ctx, scope);
+    const { policy, targets, studios, keys, restricted } = await inspect(ctx, scope);
     // The mode controls confirmation. Only verified targets can receive SQL, and
     // a change to their identity or scope invalidates in-flight grants below.
     const canChoose = !restricted || restricted === 'scope';
@@ -153,14 +160,21 @@ export async function writeAccess(ctx: WriteContext, options: { preview?: Analys
         targets: keys,
         policyRevision: policy.revision,
     };
-    return { state, targets, requestId: options.requestId ?? previous?.requestId, changed };
+    return { state, targets, studios, requestId: options.requestId ?? previous?.requestId, changed };
 }
 
 export async function writeStatus(ctx: WriteContext, preview?: AnalysisScope) {
     const owner = ownerOf(ctx);
     const chat = owner.sessionId ? await ctx.db.chat.readSession(owner) : null;
-    const { state, targets } = await writeAccess(ctx, chat ? {} : { preview });
-    if (chat) state.actions = await workActionStatus(ctx);
+    const { state, targets, studios } = await writeAccess(ctx, chat ? {} : { preview });
+    if (chat) {
+        state.actions = (await workActionStatus(ctx, studios)).flatMap(action => {
+            if (action.actionId !== 'query.studioChange' || action.status !== 'pending') return [action];
+            const source = studios.find(s => s.id === action.input?.connectionId);
+            if (!source || preview?.connectionMode === 'none' || (preview?.connectionMode === 'manual' && !preview.connectionIds.includes(source.id))) return [];
+            return [{ ...action, connectionName: source.name }];
+        });
+    }
     if (state.revision) {
         const batches = await ctx.db.chat.writes.list(owner, state.revision);
         // A draft selection is not a grant. Hide approvals outside the current

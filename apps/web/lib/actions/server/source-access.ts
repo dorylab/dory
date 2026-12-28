@@ -286,7 +286,20 @@ async function authorizeScopedAction(ctx: ActionContext<WebActionServices>, acti
             action.startsWith('table.') ||
             action.startsWith('savedQuery.') ||
             (agent && ['ai.savedQueryMetadata', 'ai.schemaExplanations', 'ai.schemaTags'].includes(action)) ||
-            ['query.change', 'query.execute', 'query.readOnlyExecute', 'query.explain', 'query.cancel', 'connection.connect', 'tab.list', 'tab.create', 'tab.save', 'tab.delete'].includes(action)
+            [
+                'query.change',
+                'query.studioRead',
+                'query.studioChange',
+                'query.execute',
+                'query.readOnlyExecute',
+                'query.explain',
+                'query.cancel',
+                'connection.connect',
+                'tab.list',
+                'tab.create',
+                'tab.save',
+                'tab.delete',
+            ].includes(action)
         )
     ) {
         // Id-addressed resources need their own persisted provenance before they can
@@ -294,7 +307,10 @@ async function authorizeScopedAction(ctx: ActionContext<WebActionServices>, acti
         forbidden();
     }
     if (!id || !allowed.includes(id)) forbidden();
-    if (['query.change', 'schema.renameTable', 'table.commitUpdates'].includes(action) && (!ctx.access.permissions.sql.write || !allowedSources(ctx, 'write')?.includes(id)))
+    if (
+        ['query.change', 'query.studioChange', 'schema.renameTable', 'table.commitUpdates'].includes(action) &&
+        (!ctx.access.permissions.sql.write || !allowedSources(ctx, 'write')?.includes(id))
+    )
         forbidden();
 }
 

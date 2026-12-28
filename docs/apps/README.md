@@ -20,6 +20,14 @@ Desktop installs locally on macOS arm64. Self-hosted Web and Docker share one in
 
 Use the signed catalog channel for your Dory version. Update each app from **App Center** when a compatible release is available. Connection apps and directory drivers use API v1. [Remote data sources](remote-datasources.md) use API v2 and require a compatible host. Use a fresh test profile for development.
 
+## Studio connections in Work
+
+Select an enabled Elasticsearch Studio, MongoDB Studio or LanceDB Studio connection in the Work data source menu. Work can list tables, inspect a schema and read up to 20 rows per query using equality filters and column selection. Use an index name for Elasticsearch, `database.collection` for MongoDB and a table name for LanceDB.
+
+To allow single-record inserts, updates and deletes, set `DORY_WORK_STUDIO_WRITE_IDS` to a comma-separated list of connection IDs in the Dory server environment and restart the server. Leave it unset for read-only access. Select **Ask before writing**. Each change requires a separate Work approval, including when the workspace allows full access. Read-only and full-access sessions cannot submit Studio changes. The approver needs write access to Work and the source, including SQL read and write permissions. The database account or local dataset must also permit writes.
+
+Elasticsearch uses an exact string document ID. MongoDB uses string or integer IDs. For Elasticsearch and MongoDB, read the current document with `get_document` before requesting an update or deletion. Pass the returned version with the change. LanceDB writes require a local table and its current version. Updates and deletes also require the row ID returned by the query. Work requires the installed driver to declare its write methods. The host invokes them in the isolated driver process after approval. Completed cards show the source name, table, operation and affected row count. The Work model then calls a read-only tool bound to that approval. It receives only the comparison result. If model review is unavailable, Work displays the direct read-back result. A failed check never resubmits a write. LanceDB checks consecutive snapshots and reports ambiguous matches as unverified. If a result is uncertain, read back the record before taking further action.
+
 ## Try an app
 
 For an unpublished `local.*` app, choose **Install from local files**. You can select a project with a completed `.dory/build`, a built folder, or a matching `.doryapp` package. See [private app installation](local-install/en.md) for native driver approval and manual updates.
@@ -43,7 +51,7 @@ Run `yarn dev` with arm64 Node 24 from the repository root. App Center is enable
 
 Signed-in workspace members connecting directly from this Mac can manage app packages without a platform administrator. Connections belong to the active organization. For connections they can read, members can also enable or disable app backends, approve methods and storage, configure and test external services, bind or remove credentials, and grant or revoke shared access without an administrator. Connection, export and personal consent checks still apply. Local native drivers still require enabling native trust and approving the individual build. To disable App Center, set `DORY_APPS_ENABLED=false` in `apps/web/.env.development.local`.
 
-The development server uses the signed official v4 catalog when no catalog URL or key is configured. It accepts macOS arm64 packages, including local Desktop builds. It serves their assets under the Web sandbox's versioned path and keeps Web permissions and organization assignments. Storage defaults to `apps/web/localdata/apps`. For directory drivers, point `DORY_APP_DATA_ROOT` at a separate absolute directory containing test datasets. Production Web deployments still require Linux.
+The development server uses the signed official v5 catalog when no catalog URL or key is configured. It accepts macOS arm64 packages, including local Desktop builds. It serves their assets under the Web sandbox's versioned path and keeps Web permissions and organization assignments. Storage defaults to `apps/web/localdata/apps`. For directory drivers, point `DORY_APP_DATA_ROOT` at a separate absolute directory containing test datasets. Production Web deployments still require Linux.
 
 ### Docker Compose
 
@@ -121,7 +129,9 @@ Use `--primary` for the user's chosen color. Dory reserves `--accent` for neutra
 
 Desktop and Docker builds consume the public Ed25519 SPKI PEM in `DORY_APP_CATALOG_PUBLIC_KEY` and the HTTPS URL in `DORY_APP_CATALOG_URL`. Configure these as GitHub Actions variables in the appropriate distribution environment. The URL defaults to `https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v3.json`. If the public v3 index has not been published, Dory loads the signed v2 index. Without a key, the build disables catalog installation. Desktop key changes require a new host build. Web operators can override the server trust configuration at launch. Keep private keys outside Dory.
 
-The [public release](https://github.com/dorylab/dory-apps/releases/latest) carries independently signed schema 2 channels. Official builds with the repository variable `DORY_APP_CATALOG_V4_PUBLIC_KEY` use `catalog-v4.json` and `catalog-media-v4.json`. The old public key is accepted only when reopening installed releases from revisions 1–5 on this official channel. The catalog cache and fresh downloads require the current signature. Keep both earlier channels (`catalog.json` and `catalog-v2.json`), their media and signatures byte for byte. Do not override earlier host builds with the rotated key.
+The [public release](https://github.com/dorylab/dory-apps/releases/latest) carries independently signed schema 2 channels. Official builds use `catalog-v5.json` and `catalog-media-v5.json` with the existing public key in `DORY_APP_CATALOG_V4_PUBLIC_KEY`. The v5 channel includes apps that declare `driver.work`. Older hosts reject this manifest field. Preserve `catalog.json`, `catalog-v2.json` and `catalog-v4.json`, their media and their signatures byte for byte.
+
+The official v5 and v4 channels accept the pre-rotation key only when reopening installed releases from revisions 1–5. The catalog cache and fresh downloads require the current signature. Custom catalogs retain their configured trust settings.
 
 Publish reviewed updates through the [App Center workflow](https://github.com/dorylab/dory-apps/actions/workflows/catalog.yml). Verify the release checksums and channel signatures before rolling out host builds.
 

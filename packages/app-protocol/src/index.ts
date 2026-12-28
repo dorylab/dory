@@ -173,6 +173,12 @@ export type BrowserSite = z.infer<typeof browserSite>;
 
 const driver = featureSet
     .extend({
+        // Custom agent operations are opt-in. Standard catalog/schema/scan calls
+        // already have a fixed read-only contract, including for older apps.
+        work: z
+            .array(z.strictObject({ method: key, description: z.string().trim().min(1).max(1024) }))
+            .max(64)
+            .optional(),
         browserSites: z
             .array(browserSite)
             .min(1)
@@ -189,6 +195,21 @@ const driver = featureSet
         ]),
         httpEndpoint: remoteKey.optional(),
     })
+    .refine(driver => {
+        const methods = (driver.work ?? []).map(entry => entry.method);
+        return (
+            unique(methods) &&
+            methods.every(
+                method =>
+                    driver.methods.includes(method) &&
+                    !sqlMethodAccess(method) &&
+                    !['listDatabases', 'listTables', 'describeTable', 'scan', 'executeSql', 'browserSession', 'collectWithBrowser', 'snapshotSqlPage', 'querySnapshotSql'].includes(
+                        method,
+                    ),
+            ) &&
+            driver.methods.every(method => !isWorkWrite(method) || methods.includes(method))
+        );
+    }, 'Work methods must be unique, declared and may not use reserved operations')
     .refine(
         driver => !driver.browserSites || (driver.capabilities.includes('data.scan') && driver.methods.includes('browserSession') && driver.methods.includes('collectWithBrowser')),
         'Browser sessions require data.scan and both browser methods',
@@ -416,8 +437,13 @@ function canInvokeSql(capabilities: AppFeatures['capabilities'], method: string)
     return !required || (capabilities.includes('sql.execute') && capabilities.includes(required));
 }
 
-export function authorizeCall(features: AppFeatures, input: unknown, nativeConsole = false): ParsedCall {
+export function isWorkWrite(method: string) {
+    return method.startsWith('workWrite_');
+}
+
+export function authorizeCall(features: AppFeatures, input: unknown, nativeConsole = false, workWrite = false): ParsedCall {
     const call = callSchema.parse(input);
+    if ((call.method === 'invoke' && isWorkWrite(call.params.method)) !== workWrite) throw new Error('FORBIDDEN');
     if (call.method === 'executeSql' && !nativeConsole) throw new Error('FORBIDDEN');
     if ('database' in call.params && call.params.database !== undefined && call.method !== 'executeSql' && !features.capabilities.includes('catalog.databases'))
         throw new Error('FORBIDDEN');
@@ -437,7 +463,7 @@ export function grantedDriverFeatures(features: Features, sqlRead: boolean, sqlW
     const capabilities = features.capabilities.filter(cap =>
         cap === 'sql.write' ? sqlRead && sqlWrite && features.capabilities.includes('sql.execute') : (cap !== 'sql.query' && cap !== 'sql.execute') || sqlRead,
     );
-    return { ...features, capabilities, methods: features.methods.filter(method => canInvokeSql(capabilities, method)) };
+    return { ...features, capabilities, methods: features.methods.filter(method => canInvokeSql(capabilities, method) && (!isWorkWrite(method) || (sqlRead && sqlWrite))) };
 }
 export function commonFeatures(declared: Features, actual: Features): Features {
     return { capabilities: declared.capabilities.filter(c => actual.capabilities.includes(c)), methods: declared.methods.filter(m => actual.methods.includes(m)) };
@@ -482,7 +508,7 @@ export function canOpenView(view: AppView, features: AppFeatures, sqlAuthorized 
 }
 export type DriverMethod = DriverCall['method'] | 'hello' | 'test' | 'open' | 'capabilities' | 'cancel' | 'close';
 // Only a trusted host may supply this transient context. It is deliberately absent from DriverCall.
-export type DriverInvocationContext = { browser: { site: string; endpoint: string } };
+export type DriverInvocationContext = { browser: { site: string; endpoint: string }; workWrite?: never } | { workWrite: true; browser?: never };
 export type DriverRequest = {
     context?: DriverInvocationContext;
     protocolVersion: typeof DRIVER_PROTOCOL_VERSION;

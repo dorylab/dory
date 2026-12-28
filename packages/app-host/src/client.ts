@@ -1,5 +1,6 @@
 // The Next server imports only this module. Native driver packages and the
 // registry are owned exclusively by the local App Host.
+import type { StudioChange } from '@dory/drivers/studio';
 import { REMOTE_SQL_TIMEOUT_MS } from '@getdory/app-protocol';
 export { dataOperation, readRerankDocuments } from '@dory/app-host/backend-data';
 import { tunnel, type BackendTunnel } from '@dory/app-host/backend-wire';
@@ -46,6 +47,7 @@ export interface AppHost {
     open(input: OpenRequest): Promise<AppSession>;
     session(scope: Scope, sessionId: string): Promise<ServerSession>;
     call(scope: Scope, sessionId: string, requestId: string, call: DriverCall): Promise<unknown>;
+    approvedStudioChange(scope: Scope, sessionId: string, requestId: string, input: StudioChange): Promise<{ affected: number }>;
     cancel(scope: Scope, sessionId: string, requestId: string): Promise<void>;
     close(scope: Scope, sessionId: string): Promise<void>;
     revoke(filter: SessionFilter): Promise<void>;
@@ -112,6 +114,7 @@ export function connectHost(path: string, token: string): AppHost {
         open: rpc('open'),
         session: rpc('session'),
         call: rpc('call'),
+        approvedStudioChange: rpc('approvedStudioChange'),
         cancel: rpc('cancel'),
         close: rpc('close'),
         revoke: rpc('revoke'),

@@ -1,4 +1,6 @@
+import { isPluginConnection } from '@getdory/app-protocol';
 import type { ActionContext, ActionDefinition, ActionId } from '@dory/actions';
+import { workStudios } from './apps/work-studio';
 import { lanceInput } from '@dory/app-host/lance-agent';
 import { checkLanceScope, executeLanceRead } from './apps/lance-agent';
 import {
@@ -2271,10 +2273,20 @@ export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowle
             execute: async (ctx, rawInput) =>
                 executeWithOptionalWork(ctx, 'dory_list_connections', rawInput, async (_input, work) => {
                     const output = await executeInternal<UnknownRecord>(ctx, 'connection.list', {});
+                    const studios =
+                        ctx.services.agentTurn && ctx.access.permissions.data?.read && ctx.services.analysisScope?.connectionIds.some(isPluginConnection)
+                            ? (await workStudios(ctx.services.db, ctx)).filter(s => ctx.services.analysisScope?.connectionIds.includes(s.id))
+                            : [];
                     return withOptionalWork(
                         {
-                            connections: (Array.isArray(output.connections) ? output.connections : [])
-                                .map(toPublicConnection)
+                            connections: [
+                                ...(Array.isArray(output.connections) ? output.connections : []).map(toPublicConnection),
+                                ...studios.map(source => ({
+                                    ...toPublicConnection(source),
+                                    permissionsSummary:
+                                        'Studio source. Use dory_read query.studioRead for list_tables, describe and query. For explicit writes submit dory_write query.studioChange for review.',
+                                })),
+                            ]
                                 .map(item => {
                                     const databases = getAnalysisDatabases(ctx.services.analysisScope, item.connectionId);
                                     return databases ? { ...item, defaultDatabase: databases.length === 1 ? databases[0] : null } : item;

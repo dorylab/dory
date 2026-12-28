@@ -3,14 +3,16 @@ import { generateKeyPairSync, sign } from 'node:crypto';
 import test from 'node:test';
 import { decodeCatalog, decodeInstalledCatalog, readMediaProof, serverCatalogTrust } from '../src/manager/catalog.ts';
 
-test('v4 uses the matching media channel for both requests', async () => {
-    const urls = [];
-    await readMediaProof(async url => {
-        urls.push(url);
-        return new Response('fixture');
-    }, 'https://example.org/catalog-v4.json');
-    assert.deepEqual(urls, ['https://example.org/catalog-media-v4.json', 'https://example.org/catalog-media-v4.json.sig']);
-});
+for (const channel of ['v2', 'v3', 'v4', 'v5']) {
+    test(channel + ' uses the matching media channel for both requests', async () => {
+        const urls = [];
+        await readMediaProof(async url => {
+            urls.push(url);
+            return new Response('fixture');
+        }, `https://example.org/catalog-${channel}.json`);
+        assert.deepEqual(urls, [`https://example.org/catalog-media-${channel}.json`, `https://example.org/catalog-media-${channel}.json.sig`]);
+    });
+}
 
 test('custom catalogs still require their own key for installed proofs', () => {
     const pair = generateKeyPairSync('ed25519');
@@ -24,10 +26,13 @@ test('custom catalogs still require their own key for installed proofs', () => {
     assert.throws(() => decodeCatalog(proof, trust), /VERIFICATION_FAILED/);
 });
 
-test('only unconfigured macOS development servers default to the signed v4 catalog', () => {
+test('only unconfigured macOS development servers default to the signed v5 catalog', () => {
     const empty = { url: '', publicKey: '' };
     const dev = serverCatalogTrust(empty, true);
-    assert.match(dev.url, /catalog-v4\.json$/);
+    assert.equal(dev.url, 'https://github.com/dorylab/dory-apps/releases/latest/download/catalog-v5.json');
+    const v4 = { ...dev, url: dev.url.replace('catalog-v5.json', 'catalog-v4.json') };
+    assert.deepEqual(serverCatalogTrust(v4, true), v4);
+    assert.deepEqual(serverCatalogTrust(v4, false), v4);
     assert.match(dev.publicKey, /BEGIN PUBLIC KEY/);
     const production = serverCatalogTrust(empty, false);
     assert.match(production.url, /catalog-v3\.json$/);

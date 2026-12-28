@@ -26,7 +26,10 @@ import { executeActionClient } from '@/lib/actions/client';
 import { getSidebarConfig } from '@/app/(app)/[organization]/components/sql-console-sidebar/sidebar-config';
 import { isHiddenDatabase, normalizeOption } from '@/app/(app)/[organization]/components/sql-console-sidebar/utils';
 
-export type AgentConnection = { id: string; name: string; type: ConnectionType; defaultDatabase?: string | null };
+export type AgentConnection = { id: string; name: string; defaultDatabase?: string | null } & (
+    | { studio?: false; type: ConnectionType }
+    | { studio: true; type: import('@dory/drivers/studio').StudioDriver }
+);
 export type AgentKnowledge = { id: string; name: string; connectionIds: string[] };
 
 export function useAgentDatabases(organization: string, connections: AgentConnection[], scope: AnalysisScope, project?: WorkProject) {
@@ -37,8 +40,11 @@ export function useAgentDatabases(organization: string, connections: AgentConnec
     const queries = useQueries({
         queries: connections.map(connection => ({
             queryKey: ['data-agent-databases', organization, connection.id],
-            enabled: browseAll || expandedId === connection.id || (selectedIds.includes(connection.id) && getAnalysisDatabases(scope, connection.id) !== undefined),
+            enabled:
+                !connection.studio &&
+                (browseAll || expandedId === connection.id || (selectedIds.includes(connection.id) && getAnalysisDatabases(scope, connection.id) !== undefined)),
             queryFn: async ({ signal }: { signal: AbortSignal }) => {
+                if (connection.studio) return [];
                 const result = await executeActionClient<{ databases: Array<{ value?: string; label?: string; name?: string }> }>(
                     'schema.listDatabases',
                     { connectionId: connection.id },
@@ -116,12 +122,14 @@ export function AgentScopePicker({
     const automaticSources = selectedIds.filter(id => getAnalysisDatabases(scope, id) === undefined);
     const selectionLabel = selectedDatabases.length === 1 ? selectedDatabases[0] : t('DatabaseCount', { count: selectedDatabases.length });
     const autoLabel = t('AutoSourceCount', { count: automaticSources.length });
-    const sourceLabel =
-        project && selectedIds.length > 1
-            ? t('SourceCount', { count: selectedIds.length })
-            : automatic
-              ? t('Auto')
-              : [selectedDatabases.length ? selectionLabel : null, automaticSources.length ? autoLabel : null].filter(Boolean).join(' · ') || p('NoSources');
+    const singleStudio = selectedIds.length === 1 ? connections.find(c => c.studio && c.id === selectedIds[0]) : undefined;
+    const sourceLabel = singleStudio
+        ? singleStudio.name
+        : selectedIds.length > 1 && (project || selectedIds.every(id => connections.some(c => c.studio && c.id === id)))
+          ? t('SourceCount', { count: selectedIds.length })
+          : automatic
+            ? t('Auto')
+            : [selectedDatabases.length ? selectionLabel : null, automaticSources.length ? autoLabel : null].filter(Boolean).join(' · ') || p('NoSources');
     const knowledgeIds = multiple ? (scope.knowledgeModelIds ?? []) : scope.knowledgeModelId ? [scope.knowledgeModelId] : [];
     const missingModels = knowledgeIds.filter(id => !models.some(model => model.id === id));
     const knowledgeLabel =
@@ -154,7 +162,7 @@ export function AgentScopePicker({
     const unavailableIds = selectedIds.filter(id => !connections.some(connection => connection.id === id));
     const visibleUnavailableIds = unavailableIds.filter(id => matches(id) || matches(t('UnavailableSource', { id })));
     const visibleGroups = databases.groups.flatMap(group => {
-        const sourceMatches = matches(group.connection.name);
+        const sourceMatches = matches(group.connection.name) || (group.connection.studio && matches(group.connection.type));
         const saved = group.selected ? (group.values ?? []) : [];
         const missing = saved.filter(value => !group.databases.some(database => database.value === value));
         const items = [...group.databases, ...missing.map(value => ({ value, label: value }))];
@@ -326,7 +334,7 @@ export function AgentScopePicker({
                                         <div className="flex items-center gap-0.5">
                                             <PromptInputCommandItem
                                                 value={JSON.stringify([connection.id, 'auto'])}
-                                                aria-label={`${connection.name}: ${allowed ? p('ProjectDatabases') : t('AutoDatabases')}`}
+                                                aria-label={connection.studio ? connection.name : `${connection.name}: ${allowed ? p('ProjectDatabases') : t('AutoDatabases')}`}
                                                 aria-checked={allAllowed}
                                                 className="min-w-0 flex-1"
                                                 disabled={disabled || atLimit}
@@ -336,9 +344,10 @@ export function AgentScopePicker({
                                                 <span className="min-w-0 flex-1 truncate" title={connection.name}>
                                                     {connection.name}
                                                 </span>
+                                                {connection.studio && <span className="shrink-0 text-xs text-muted-foreground">{connection.type}</span>}
                                                 {automaticDatabases && (
                                                     <>
-                                                        <span className="shrink-0 text-xs text-muted-foreground">{t('AutoDatabases')}</span>
+                                                        {!connection.studio && <span className="shrink-0 text-xs text-muted-foreground">{t('AutoDatabases')}</span>}
                                                         <Check aria-hidden className="size-4 text-foreground" />
                                                     </>
                                                 )}
@@ -349,7 +358,7 @@ export function AgentScopePicker({
                                                 )}
                                                 {allowed && allAllowed && <Check aria-hidden className="size-4" />}
                                             </PromptInputCommandItem>
-                                            {!query && (
+                                            {!query && !connection.studio && (
                                                 <Button
                                                     type="button"
                                                     variant="ghost"
@@ -363,7 +372,7 @@ export function AgentScopePicker({
                                                 </Button>
                                             )}
                                         </div>
-                                        {(expanded || query) && (
+                                        {!connection.studio && (expanded || query) && (
                                             <div className="ml-4 border-l pl-1">
                                                 {result.isSuccess && items.length > 1 && (
                                                     <div className="flex justify-end px-1">

@@ -17,6 +17,7 @@ export type WebActionServices = {
     analysisScope?: AnalysisScope;
     agentPreflight?: boolean;
     approvedDatabaseRevision?: string;
+    approvedStudioSource?: import('@dory/drivers/studio').StudioSource;
     workWrite?: (input: unknown) => Promise<unknown>;
     workGrant?: WorkWriteTurn['grant'];
     knowledgeAccess?: KnowledgeAccess;

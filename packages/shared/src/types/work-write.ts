@@ -22,12 +22,28 @@ export type WorkWriteBatch = {
     steps: WorkWriteStep[];
     status: WorkWriteBatchStatus;
 };
-export type WorkActionResult = { connectionId: string; name: string; database: string; table: string | null; rowCount: number; renamed?: boolean };
+export type StudioVerification = {
+    status: 'checking' | 'matched' | 'mismatch' | 'inconclusive';
+    model?: string;
+};
+export type StudioActionResult = {
+    verification?: StudioVerification;
+    kind: 'studio';
+    connectionId: string;
+    name: string;
+    table: string;
+    operation: 'insert' | 'update' | 'delete';
+    affected?: number;
+};
+export type WorkActionResult =
+    | StudioActionResult
+    | { kind?: 'sqlite'; connectionId: string; name: string; database: string; table: string | null; rowCount: number; renamed?: boolean };
 export type WorkActionApproval = {
     id: string;
     requestId: string;
     actionId: string;
     status: WorkWriteBatchStatus;
+    connectionName?: string;
     input?: Record<string, unknown>;
     result?: WorkActionResult;
     reason?: 'access' | 'invalid' | 'unknown' | 'duplicateName' | 'sqliteCreation';

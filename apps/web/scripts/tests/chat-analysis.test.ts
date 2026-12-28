@@ -1801,6 +1801,7 @@ test('Work writes protect a single approval, preserve partial results and do not
             state: { mode: session.mode, revision: session.revision, writable: true, allowFull: true, batches: [] },
             requestId: 'turn',
             changed: false,
+            studios: [],
             targets: [{ key: 'key', driver, connectionId: 'connection', connection: 'test', database, identityId: null }],
         };
     });
@@ -1956,6 +1957,7 @@ test('Work full access is independent of SQL targets and local grants expire wit
         state: { ...original, revision: 'rev', batches: [] },
         changed: false,
         targets: [],
+        studios: [],
         requestId: 't',
     }));
     const f = await fixture();

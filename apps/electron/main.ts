@@ -385,7 +385,7 @@ if (!gotLock) {
       runtimeSecret: serverManager.getRuntimeSecret,
     });
     resetApps = apps.reset;
-    serverManager.setLanceAgent(apps.readLanceAgent);
+    serverManager.setLanceAgent(apps.readLanceAgent, apps.studioAgent);
     attachProject = apps.attach;
     for (const session of pendingProjects) attachProject(session);
     pendingProjects.clear();

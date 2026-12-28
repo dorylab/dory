@@ -58,6 +58,7 @@ export function createStandaloneServerManager({ isDev, userDataPath, databasePat
     let cachedServerUrl: string | null = null;
     let pendingServerUrlPromise: Promise<string> | null = null;
     let nextProc: ChildProcess | null = null;
+    let studioAgent: LanceAgentHandler | undefined;
     let lanceAgent: LanceAgentHandler | undefined;
     let localRuntimeCleanup: (() => void) | null = null;
 
@@ -205,7 +206,7 @@ export function createStandaloneServerManager({ isDev, userDataPath, databasePat
             stdio: 'pipe',
         });
 
-        if (lanceAgent) bindLanceAgent(nextProc, lanceAgent);
+        if (lanceAgent) bindLanceAgent(nextProc, lanceAgent, studioAgent);
         nextProc.stdout?.on('data', buf => log('[next stdout]', String(buf).trimEnd()));
         nextProc.stderr?.on('data', buf => logWarn('[next stderr]', String(buf).trimEnd()));
 
@@ -257,7 +258,8 @@ export function createStandaloneServerManager({ isDev, userDataPath, databasePat
 
     return {
         getAppUrl,
-        setLanceAgent: (read: LanceAgentHandler) => {
+        setLanceAgent: (read: LanceAgentHandler, studio: LanceAgentHandler) => {
+            studioAgent = studio;
             lanceAgent = read;
         },
         getRuntimeSecret: () => {

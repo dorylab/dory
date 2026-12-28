@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { UIMessage } from 'ai';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, Check, CircleAlert, CircleCheck, CircleHelp, Clock3, Database, LockKeyhole, ShieldAlert, ShieldCheck, Table2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { isDesktopRuntime } from '@dory/shared/runtime';
@@ -55,6 +55,7 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
     const send = (action: Action | { action: 'status'; scope: AnalysisScope }) =>
         request<WorkWriteState>('/api/chat/work-writes', organizationId, 'POST', { sessionId, ...action });
     const canQuery = enabled && !!viewer.data?.permissions.work.write;
+    const deciding = useIsMutating({ mutationKey: queryKey }) > 0;
     const query = useQuery({
         queryKey,
         queryFn: () => send({ action: 'status', scope }),
@@ -62,6 +63,7 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
         enabled: canQuery,
         refetchInterval: q => {
             const items = [...(q.state.data?.batches ?? []), ...(q.state.data?.actions ?? [])];
+            if (deciding || q.state.data?.actions?.some(a => a.result?.kind === 'studio' && a.result.verification?.status === 'checking')) return 1500;
             if (busy || items.some(b => b.status === 'running')) return 2500;
             return items.some(b => b.status === 'pending') ? 15000 : false;
         },
@@ -72,6 +74,7 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
         if (!busy && canQuery) void invalidate();
     }, [busy, invalidate, canQuery]);
     const mutation = useMutation({
+        mutationKey: queryKey,
         mutationFn: (action: Action) => send(action),
         retry: false,
         onSuccess: (data, action) => {
@@ -184,7 +187,21 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
         const group = cards.get(messageId);
         return group ? <div className="mt-2 min-w-0 space-y-2">{group}</div> : null;
     }
-    return { cardsFor, unmatchedCards: cardsFor(), composer: { notice, selector, choice, pending: mutation.isPending } };
+    function renderReply(messageId: string, content: ReactNode) {
+        const actions = state?.actions?.filter(action => replies.get(action.requestId) === messageId);
+        if (
+            !actions?.some(a => a.status === 'success' && a.result?.kind === 'studio' && a.result.affected !== undefined) ||
+            actions.some(a => a.status === 'pending' || a.status === 'running')
+        )
+            return content;
+        return (
+            <details className="mt-2 min-w-0">
+                <summary className="cursor-pointer text-sm text-muted-foreground">{t('beforeApproval')}</summary>
+                {content}
+            </details>
+        );
+    }
+    return { renderReply, cardsFor, unmatchedCards: cardsFor(), composer: { notice, selector, choice, pending: mutation.isPending } };
 }
 
 function SqliteReview({ input }: { input: Record<string, unknown> }) {
@@ -224,11 +241,21 @@ function SqliteReview({ input }: { input: Record<string, unknown> }) {
 function ActionCard({ item, disabled, decide }: { item: WorkActionApproval; disabled: boolean; decide: (approve: boolean) => void }) {
     const t = useTranslations('WorkWrites');
     const { organization } = useParams<{ organization: string }>();
-    const { input, result, actionId, status, reason } = item;
+    const { input, actionId, status, reason } = item;
+    const summary = item.result?.kind === 'studio' ? item.result : undefined;
+    const result = item.result?.kind !== 'studio' ? item.result : undefined;
     const sqlite = actionId === 'connection.createLocalSample';
     const target = result && { organization, connectionId: result.connectionId };
-    const title = sqlite ? t('newSqlite') : actionId;
-    const Icon = sqlite ? Database : ShieldCheck;
+    const operation = actionId === 'query.studioChange' ? (summary?.operation ?? input?.operation) : undefined;
+    const studio = operation === 'insert' || operation === 'update' || operation === 'delete';
+    const title = sqlite
+        ? t('newSqlite')
+        : studio
+          ? [t(`operations.${operation}`), summary?.name ?? item.connectionName, summary?.table ?? input?.table].filter(Boolean).join(' · ')
+          : actionId === 'query.studioChange'
+            ? t('studioChange')
+            : actionId;
+    const Icon = sqlite || studio ? Database : ShieldCheck;
     if (status === 'pending' && input) {
         return (
             <Confirmation approval={{ id: item.id }} state="approval-requested" data-testid="work-action-approval" className="@container gap-0 rounded-xl p-0 shadow-xs">
@@ -238,7 +265,7 @@ function ActionCard({ item, disabled, decide }: { item: WorkActionApproval; disa
                             <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
                                 <Icon aria-hidden className="size-4" />
                             </span>
-                            <ConfirmationTitle className="flex-1 font-semibold">{title}</ConfirmationTitle>
+                            <ConfirmationTitle className="min-w-0 flex-1 font-semibold wrap-anywhere">{title}</ConfirmationTitle>
                             <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">{t('awaitingApproval')}</span>
                         </div>
                         {sqlite ? (
@@ -268,9 +295,11 @@ function ActionCard({ item, disabled, decide }: { item: WorkActionApproval; disa
             </Confirmation>
         );
     }
-    const StatusIcon = reason ? CircleAlert : status === 'success' ? CircleCheck : Icon;
+    const check = summary?.verification;
+    const warning = check?.status === 'inconclusive' || check?.status === 'mismatch';
+    const StatusIcon = warning || reason ? CircleAlert : status === 'success' ? CircleCheck : Icon;
     return (
-        <Alert data-testid="work-action-approval" className={reason ? 'rounded-xl [&>svg]:text-destructive' : 'rounded-xl [&>svg]:text-primary'}>
+        <Alert data-testid="work-action-approval" className={warning || reason ? 'rounded-xl [&>svg]:text-destructive' : 'rounded-xl [&>svg]:text-primary'}>
             <StatusIcon aria-hidden />
             <AlertTitle className="line-clamp-none wrap-anywhere">
                 {sqlite && status === 'success' ? (
@@ -282,6 +311,15 @@ function ActionCard({ item, disabled, decide }: { item: WorkActionApproval; disa
                 )}
             </AlertTitle>
             <AlertDescription className="min-w-0 wrap-anywhere">
+                {status === 'success' && summary?.affected !== undefined && <span>{t('affected', { count: summary.affected })}</span>}
+                {check && (
+                    <div role="status" className="space-y-1">
+                        <p className="font-medium text-foreground">
+                            {t(check.status === 'matched' && summary?.operation === 'delete' ? 'verifiedDelete' : `verification.${check.status}`)}
+                        </p>
+                        {check.status !== 'checking' && <p className="text-xs text-muted-foreground">{check.model ? t('modelCheck', { model: check.model }) : t('directCheck')}</p>}
+                    </div>
+                )}
                 {reason && <p className="text-xs text-destructive">{t('reasons.' + reason)}</p>}
                 {result && target && (
                     <>
