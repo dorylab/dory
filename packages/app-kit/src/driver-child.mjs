@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises';
-import { build } from 'esbuild';
+import { bundleDriver } from './driver-bundle.mjs';
 import { authorizeCall, commonFeatures, DRIVER_PROTOCOL_VERSION, featureSet, MAX_MESSAGE, remoteCredentials, remoteSqlParams, remoteSqlResult } from '@getdory/app-protocol';
 
 const [entry, directory, remoteConfig] = process.argv.slice(2);
@@ -15,7 +15,7 @@ async function load(driver) {
         const tmp = await mkdtemp(join(dirname(entry), '.dory-dev-'));
         try {
             const outfile = join(tmp, 'index.cjs');
-            await build({ entryPoints: [entry], outfile, bundle: true, packages: 'external', platform: 'node', format: 'cjs', logLevel: 'silent' });
+            await bundleDriver(entry, outfile);
             api = require(outfile);
         } finally {
             await rm(tmp, { recursive: true, force: true });

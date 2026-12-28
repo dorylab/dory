@@ -41,6 +41,7 @@ export async function addBackend(root, noInstall, language) {
     };
     const manifest = await read('dory.manifest.json');
     const config = await read('dory.config.json');
+    if (!config.frontend) throw issue('INVALID_PROJECT');
     const project = await read('tsconfig.json');
     const pkg = await read('package.json');
     if (manifest.backend || config.backend || project.references?.some(({ path }) => /^(?:\.\/)?(?:backend|shared)(?:\/|$)/.test(path))) {
@@ -54,7 +55,7 @@ export async function addBackend(root, noInstall, language) {
     if (!Array.isArray(project.references)) throw issue('INVALID_MANIFEST', 'tsconfig.json');
     project.references.push({ path: 'backend' }, { path: 'shared' });
     pkg.dependencies ??= {};
-    for (const [name, version] of Object.entries({ '@getdory/app-backend': '1.0.0', zod: '^4.6.7' })) {
+    for (const [name, version] of Object.entries({ '@getdory/app-backend': '1.1.0', zod: '^4.6.7' })) {
         const pinned = pkg.dependencies[name] ?? pkg.devDependencies?.[name];
         if (pinned && pinned !== version) throw issue('BACKEND_EXISTS', name);
         if (!pinned) pkg.dependencies[name] = version;

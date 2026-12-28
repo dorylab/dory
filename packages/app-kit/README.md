@@ -4,7 +4,7 @@
 [English](https://getdory.dev/docs/apps/cli) · [简体中文](https://getdory.dev/zh/docs/apps/cli) · [日本語](https://getdory.dev/ja/docs/apps/cli) · [Español](https://getdory.dev/es/docs/apps/cli)
 <!-- /app-docs -->
 
-Develop a Dory App API v1 project with Node.js 24+ and npm. For integrated debugging use a Developer Kit enabled build of Dory Desktop on macOS Apple Silicon. Browser preview works without Dory.
+Develop a Dory App API v1 or v2 project with Node.js 24+ and npm. For integrated debugging use a Developer Kit enabled build of Dory Desktop on macOS Apple Silicon. Browser preview works without Dory.
 
 ```sh
 npx @getdory/create-app@latest my-events --template event-explorer --yes
@@ -14,7 +14,7 @@ npm run dev
 
 Accept the project in Dory. Start with Sample Events, enter text, and edit the heading in `frontend/src/App.tsx`. Compatible edits keep React state. Changes to the entry point, module graph or manifest can reload the page. A failed build leaves the last working bundle visible. Review the error, save a fix and continue. The terminal must stay open.
 
-For a data source, use `--template local-notes`. Edit `driver/src/index.ts` to restart your local driver. A developer driver runs as your OS user in a separate CLI child process. Only run development, validation or build commands in trusted projects. The driver is not installed in Dory.
+For a data source, use `--template remote-driver` or `--template directory-driver` (kit 1.1.0+). Both use the host Explorer (0.44.0+) without a frontend project. Use `local-notes` for a custom page. Edit `driver/src/index.ts` to restart your local driver. A developer driver runs as your OS user in a separate CLI child process. Only run development, validation or build commands in trusted projects. The driver is not installed in Dory.
 
 ## Commands
 
@@ -40,7 +40,7 @@ Data source apps use `fixtures/data/` for samples. To test your own driver again
 
 ## Standard projects
 
-Use `dory.manifest.json` schema 2 and Dory App API v1. Configure Vite in `vite.config.ts` with entry pages in `frontend/`. Native Vite HMR runs in an isolated browser frame. Desktop receives build snapshots over the paired channel. Keep private files out of `frontend/public`.
+Use `dory.manifest.json` schema 2. Connection extensions and directories use API v1. Remote fields use API v2. For apps with custom pages, configure Vite in `vite.config.ts` with entry pages in `frontend/`. Native Vite HMR runs in an isolated browser frame. Desktop receives build snapshots over the paired channel. Keep private files out of `frontend/public`.
 
 Use `--backend typescript` when creating a project, or run `npx dory-app add backend --language typescript` at the root of a compatible app. Edit `shared/contract.ts` and `backend/src/index.ts`, run `npm run generate` and use the generated `BackendMethods` in the frontend. Run `npm run typecheck`, `npm run lint`, `npm run format:check` and `npm test` before packaging. Install Chromium only when running Playwright.
 

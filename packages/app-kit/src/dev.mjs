@@ -9,24 +9,25 @@ import { compile, pages, refresh } from './compile.mjs';
 import { pair, socketDirectory } from './desktop.mjs';
 import { launchDriver, sampleDirectory } from './driver.mjs';
 import { contractDigest, serializeArtifact } from './execution.mjs';
-import { checkProject, readProject } from './project.mjs';
+import { checkProject, explorerEntry, readProject } from './project.mjs';
 import { issue } from './i18n.mjs';
 
 export async function doctor({ root, channel, manifest, output: { log, t } }) {
+    const project = await readProject(root);
     const diagnostics = {
         node: process.version,
         platform: process.platform,
         arch: process.arch,
-        project: 'vite',
+        project: project.config.frontend ? 'vite' : 'driverOnly',
         desktopSupported: process.platform === 'darwin' && process.arch === 'arm64',
         desktopInstalled: false,
     };
     log('Node', process.version, process.platform, process.arch);
     log(t('project'), root, '(' + t(diagnostics.project) + ')');
-    const required = ['tsconfig.json', 'vite.config.ts', 'dory.config.json', 'frontend/tsconfig.json', ...pages(manifest).map(page => 'frontend' + page + 'index.html')];
+    const required = ['tsconfig.json', 'dory.config.json'];
+    if (project.config.frontend) required.push('vite.config.ts', 'frontend/tsconfig.json', ...pages(manifest).map(page => 'frontend' + page + 'index.html'));
     if (manifest.backend) {
         diagnostics.backend = Object.keys(manifest.backend.methods);
-        const project = await readProject(root);
         diagnostics.toolchain = await project.toolchain.detect(project);
         diagnostics.runtime = { id: manifest.backend.runtime, abiVersion: manifest.backend.abiVersion };
         required.push(project.config.backend.entry, project.config.backend.contract, 'node_modules/@getdory/app-backend');
@@ -137,7 +138,7 @@ export async function start({ root, readManifest, manifest, browser, desktop, di
             preview = await opening;
             if (closed) return preview.close();
             log(t('browser'), preview.url);
-            emit('ready', { target: 'browser', url: preview.url, sample: !remoteConfig, hmr: 'vite', revision: current.revision });
+            emit('ready', { target: 'browser', url: preview.url, sample: !remoteConfig, hmr: preview.hmr, revision: current.revision });
         }
         await launch(preview.url).catch(() => log(t('open'), preview.url));
     }
@@ -165,7 +166,7 @@ export async function start({ root, readManifest, manifest, browser, desktop, di
                 const restart = dirty.has('vite') || dirty.has('shared');
                 const verifiedContract = !full && !dirty.has('contract') && !dirty.has('shared') ? current.backend?.contract : undefined;
                 const [assets, backend, driverDigest] = await Promise.all([
-                    uiDirty ? compile(root, controller.signal, next) : current.assets,
+                    !uiDirty ? current.assets : project.config.frontend ? compile(root, controller.signal, next) : { '/index.html': Buffer.from(explorerEntry).toString('base64') },
                     backendDirty ? project.toolchain?.build(project, { development: true, verifiedContract }) : current.backend,
                     next.driver && driverDirty ? driverFingerprint(root) : current?.driverDigest,
                 ]);
@@ -173,7 +174,7 @@ export async function start({ root, readManifest, manifest, browser, desktop, di
                 const changedContract = backend && contractDigest(backend.contract) !== current?.contractDigest;
                 if (full || restart || driverDirty || changedContract) await checkProject(root, next, backend);
                 else {
-                    if (uiDirty) await checkFrontend(root);
+                    if (uiDirty && project.config.frontend) await checkFrontend(root);
                     if (backendDirty) await project.toolchain?.check(project, { cache, backendOnly: !!verifiedContract });
                 }
                 if (sequence !== revision || closed) continue;
@@ -237,7 +238,7 @@ export async function start({ root, readManifest, manifest, browser, desktop, di
     }
     try {
         process.env.NODE_ENV = 'development';
-        log(t('compiling') + ' · ' + t('vite') + '…');
+        log(t('compiling') + ' · ' + t((await readProject(root)).config.frontend ? 'vite' : 'driverOnly') + '…');
         await rebuild();
         if (closed) return;
         watcher = watch(root, { recursive: true, signal: controller.signal }, (_, filename) => {

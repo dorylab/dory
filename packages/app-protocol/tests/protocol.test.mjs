@@ -262,3 +262,26 @@ test('record operations grant reads separately and only the host can authorize o
         assert.throws(() => manifestSchema.parse({ ...base, driver: { ...base.driver, methods: [method], reads: [{ method, description: 'Not an extension' }] } }));
     }
 });
+
+test('directory and remote record drivers can use Explorer without SQL on compatible hosts', () => {
+    const workspace = { mode: 'composed', defaultView: 'explorer', views: [{ id: 'explorer', builtin: 'dory.explorer' }] };
+    const required = ['catalog.list', 'schema.read', 'data.scan'];
+    for (const apiVersion of [1, 2]) {
+        const fields = apiVersion === 1 ? base.driver.fields : [{ key: 'endpoint', label: 'Endpoint', kind: 'text', required: true }];
+        const driver = { ...base.driver, fields, capabilities: required, methods: [] };
+        const input = { ...base, apiVersion, workspace, driver, minHostVersion: '0.44.0' };
+        const manifest = manifestSchema.parse(input);
+        assert.deepEqual(getAvailableBuiltinViews({ manifest, ...driver }), ['dory.explorer']);
+        for (const minHostVersion of [undefined, '0.43.9', '99.0.0']) {
+            assert.throws(() => manifestSchema.parse({ ...input, minHostVersion }));
+        }
+        for (const missing of required) {
+            const limited = { ...driver, capabilities: required.filter(c => c !== missing) };
+            assert.throws(() => manifestSchema.parse({ ...input, driver: limited }));
+            assert.deepEqual(getAvailableBuiltinViews({ manifest, ...limited }), []);
+        }
+        for (const extra of [{ id: 'home', title: 'Custom', path: '/' }, { id: 'sql', builtin: 'dory.sql-console' }]) {
+            assert.throws(() => manifestSchema.parse({ ...input, workspace: { ...workspace, views: [...workspace.views, extra] } }));
+        }
+    }
+});

@@ -120,12 +120,13 @@ export async function run(write) {
             appId: manifest.id,
             type: manifest.type,
             apiVersion: manifest.apiVersion,
+            minHostVersion: manifest.minHostVersion,
             toolchain: toolchain?.language,
             runtime: manifest.backend?.runtime,
             abiVersion: manifest.backend?.abiVersion,
             contract: toolchain ? 1 : undefined,
         };
-        log('✓ ' + manifest.name + ' · ' + manifest.type + ' · Dory App API v' + manifest.apiVersion);
+        log('✓ ' + manifest.name + ' · ' + manifest.type + ' · Dory App API v' + manifest.apiVersion + (manifest.minHostVersion ? ' · Dory ≥ ' + manifest.minHostVersion : ''));
         if (command === 'generate' || command === 'typecheck') {
             let generated;
             if (command === 'generate') generated = await generateProject(project);
@@ -150,7 +151,7 @@ export async function run(write) {
             const remote = manifest.type === 'datasource' && manifest.driver.fields[0].kind === 'remote';
             const remoteConfig = values['remote-config'];
             if (remoteConfig !== undefined && (!remoteConfig || !remote || values.directory)) throw issue('INVALID_ARGUMENTS');
-            if (remote && values.directory) throw issue('INVALID_ARGUMENTS');
+            if (manifest.type === 'datasource' && manifest.driver.fields[0].kind !== 'directory' && values.directory) throw issue('INVALID_ARGUMENTS');
             if (values.directory !== undefined && (!values.directory || manifest.type !== 'datasource' || browser || process.platform !== 'darwin' || process.arch !== 'arm64'))
                 throw issue('INVALID_DIRECTORY');
             return await start({

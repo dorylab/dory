@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { cp, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
 import type { AppContext } from '@/lib/server/apps/service';
+import type { Tool } from 'ai';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
@@ -14,7 +18,12 @@ import { z } from 'zod';
 
 // This test writes to disposable remote fixtures. Require explicit ports instead of using local database defaults.
 const lance = process.env.DORY_STUDIO_TEST_LANCE;
-test('Work Studio actions use the installed drivers and review every change to the demo orders', { skip: !lance }, async t => {
+// The generated projects must be owned by the test runner. Import executes native driver code.
+const projects = process.env.DORY_EXPLORER_TEST_PROJECTS;
+const scenario = projects
+    ? 'Work uses packaged Explorer drivers without a custom page'
+    : 'Work Studio actions use the installed drivers and review every change to the demo orders';
+test(scenario, { skip: !projects && !lance }, async t => {
     const require = createRequire(import.meta.url);
     const serverOnlyPath = require.resolve('server-only');
     require.cache[serverOnlyPath] = { id: serverOnlyPath, filename: serverOnlyPath, loaded: true, exports: {} } as NodeJS.Module;
@@ -22,8 +31,12 @@ test('Work Studio actions use the installed drivers and review every change to t
     const storage = join(dir, 'apps');
     const root = join(dir, 'datasets');
     t.after(() => rm(dir, { recursive: true, force: true }));
-    for (const file of ['installed', 'registry.json']) await cp(join('localdata/apps', file), join(storage, file), { recursive: true });
-    await cp(join(lance!, 'orders.lance'), join(root, 'demo/orders.lance'), { recursive: true });
+    if (projects) {
+        await cp(join(projects, 'directory-driver/fixtures/data'), join(root, 'demo'), { recursive: true });
+    } else {
+        for (const file of ['installed', 'registry.json']) await cp(join('localdata/apps', file), join(storage, file), { recursive: true });
+        await cp(join(lance!, 'orders.lance'), join(root, 'demo/orders.lance'), { recursive: true });
+    }
     Object.assign(process.env, {
         NODE_ENV: 'development',
         DORY_RUNTIME: 'web',
@@ -71,17 +84,72 @@ test('Work Studio actions use the installed drivers and review every change to t
         stopAppHost();
         await resetPgliteClient();
     });
-    const esPort = z.coerce.number().int().min(1).max(65535).parse(process.env.DORY_STUDIO_TEST_ES_PORT);
-    const mongoPort = z.coerce.number().int().min(1).max(65535).parse(process.env.DORY_STUDIO_TEST_MONGO_PORT);
-    const sources = [];
+    const sources: { driver: string; table: string; connectionId: string }[] = [];
     const handle = [...(await discoverDirectories()).keys()][0];
-    for (const [driver, table, config] of [
-        ['elasticsearch', 'dory-orders', { fields: { endpoint: `http://127.0.0.1:${esPort}`, auth: 'None', index: 'dory-orders', privateNetwork: 'true' } }],
-        ['mongodb', 'dory_work.orders', { fields: { mode: 'URI', uri: `mongodb://127.0.0.1:${mongoPort}/dory_work`, database: 'dory_work', privateNetwork: 'true' } }],
-        ['lancedb', 'orders', { handle }],
-    ] as const) {
-        const result = await handleAppRequest(app, { action: 'saveConnection', input: { appId: 'dory.' + driver + '-studio', name: driver, ...config } });
-        sources.push({ driver, table, connectionId: z.object({ id: z.string() }).parse(result).id });
+    const rows = [
+        { id: 'apple', name: 'Apple' },
+        { id: 'pear', name: 'Pear' },
+    ];
+    if (projects) {
+        const server = createServer(async (req, res) => {
+            if (req.url !== '/items') return res.writeHead(404).end();
+            if (req.method === 'GET') return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(rows));
+            if (req.method !== 'POST') return res.writeHead(405).end();
+            let body = '';
+            for await (const chunk of req) body += chunk;
+            const item = z.strictObject({ id: z.string(), name: z.string() }).parse(JSON.parse(body));
+            if (rows.some(row => row.id === item.id)) return res.writeHead(409).end();
+            rows.push(item);
+            res.writeHead(201).end();
+        });
+        server.listen(0, '127.0.0.1');
+        await once(server, 'listening');
+        t.after(() => {
+            server.close();
+        });
+        const address = server.address();
+        assert.ok(address && typeof address !== 'string');
+        const actor = { ...owner, loginId: app.loginId };
+        const host = app.host;
+        await host.setNativeTrust(true);
+        for (const driver of ['directory-driver', 'remote-driver']) {
+            const dist = join(projects, driver, 'dist');
+            const files = (await readdir(dist)).filter(name => name.endsWith('.doryapp'));
+            assert.equal(files.length, 1);
+            const bytes = await readFile(join(dist, files[0]));
+            const token = await host.startImport('archive', actor);
+            const size = 128 * 1024;
+            for (let offset = 0; offset < bytes.length; offset += size) await host.importChunk(token, 'package.doryapp', offset, bytes.subarray(offset, offset + size), actor);
+            const { manifest } = await host.prepareImport(token, actor);
+            assert.equal(manifest.id, 'local.' + driver);
+            assert.equal(manifest.workspace.defaultView, 'explorer');
+            await host.approveImport(token, true, actor);
+            for (let i = 0; i < 400; i++) {
+                const state = await host.list(owner.userId);
+                assert.equal(state.probe, undefined);
+                assert.deepEqual(state.failures, {});
+                if (!state.jobs?.length) {
+                    assert.ok(state.installed.some(item => item.manifest.id === manifest.id && item.enabled));
+                    break;
+                }
+                assert.ok(i < 399, 'Explorer installation timed out');
+                await delay(25);
+            }
+            const config = driver === 'directory-driver' ? { handle } : { fields: { endpoint: 'http://127.0.0.1:' + address.port } };
+            const result = await handleAppRequest(app, { action: 'saveConnection', input: { appId: manifest.id, name: driver, ...config } });
+            sources.push({ driver, table: 'items', connectionId: z.object({ id: z.string() }).parse(result).id });
+        }
+    } else {
+        const esPort = z.coerce.number().int().min(1).max(65535).parse(process.env.DORY_STUDIO_TEST_ES_PORT);
+        const mongoPort = z.coerce.number().int().min(1).max(65535).parse(process.env.DORY_STUDIO_TEST_MONGO_PORT);
+        for (const [driver, table, config] of [
+            ['elasticsearch', 'dory-orders', { fields: { endpoint: `http://127.0.0.1:${esPort}`, auth: 'None', index: 'dory-orders', privateNetwork: 'true' } }],
+            ['mongodb', 'dory_work.orders', { fields: { mode: 'URI', uri: `mongodb://127.0.0.1:${mongoPort}/dory_work`, database: 'dory_work', privateNetwork: 'true' } }],
+            ['lancedb', 'orders', { handle }],
+        ] as const) {
+            const result = await handleAppRequest(app, { action: 'saveConnection', input: { appId: 'dory.' + driver + '-studio', name: driver, ...config } });
+            sources.push({ driver, table, connectionId: z.object({ id: z.string() }).parse(result).id });
+        }
     }
     const ids = sources.map(s => s.connectionId);
     process.env.DORY_WORK_PLUGIN_WRITE_IDS = ids.join(',');
@@ -134,8 +202,38 @@ test('Work Studio actions use the installed drivers and review every change to t
                   : driver === 'mongodb'
                     ? { database: 'dory_work', collection: 'orders' }
                     : { index: 'dory-orders' };
+            // Send only fixture inputs to the model. Require exactly one matching call
+            // before dispatching it through the real scoped Work tool.
+            const modelInput = async <T extends { connectionId: string; method: string; args: string }>(name: string, definition: Tool, expected: T) => {
+                const { resolveAiLanguageModel } = await import('@/lib/ai/execution/resolver');
+                const { generateText } = await import('@/lib/ai/gateway');
+                const execution = await resolveAiLanguageModel({ db, req: ctx.req, organizationId: owner.organizationId, role: 'chat' });
+                const response = await generateText({
+                    model: execution.model,
+                    prompt:
+                        'Call ' +
+                        name +
+                        ' exactly once on this test database. Use the following input. Keep args a JSON string. Do not approve anything.\n' +
+                        JSON.stringify(expected),
+                    tools: { [name]: { description: definition.description, inputSchema: definition.inputSchema } },
+                    toolChoice: 'required',
+                    maxOutputTokens: 768,
+                    maxRetries: 0,
+                    context: { ...owner, feature: 'work_driver_test', provider: execution.providerKey, model: execution.modelName, gateway: execution.gateway },
+                });
+                assert.equal(response.toolCalls.length, 1);
+                const [call] = response.toolCalls;
+                assert.equal(call.toolName, name);
+                const input = z.looseObject({ connectionId: z.string(), method: z.string(), args: z.string() }).parse(call.input);
+                assert.deepEqual({ ...input, args: JSON.parse(input.args) }, { ...expected, args: JSON.parse(expected.args) });
+                t.diagnostic([driver, name, input.method, execution.modelName].join(' '));
+                return input;
+            };
+            let modelQuery = standard && !!process.env.DORY_STUDIO_MODEL_ACTIONS;
             const query = async (method: string, args: object) => {
-                const result = await invoke('pluginSource', { connectionId, operation: 'read', method, args: JSON.stringify({ ...target, ...args }) });
+                const input = { connectionId, operation: 'read', method, args: JSON.stringify({ ...target, ...args }) };
+                const result = await invoke('pluginSource', modelQuery ? await modelInput('pluginSource', sdk.tools.pluginSource!, input) : input);
+                modelQuery = false;
                 assert.ok(result && typeof result === 'object' && 'data' in result, JSON.stringify(result).slice(0, 240));
                 return z.object({ data: z.unknown() }).parse(result).data;
             };
@@ -175,10 +273,12 @@ test('Work Studio actions use the installed drivers and review every change to t
                         .rows.slice(0, 3),
                 };
             };
-            const propose = async (operation: string, args: Record<string, unknown>) => {
+            const propose = async (operation: string, args: Record<string, unknown>, useModel = false) => {
                 const tool = bind(work.workId, randomUUID()).plugin!;
                 const params = standard ? { id: args.rowId ?? args.id, version: args.version, values: args.document ?? args.row ?? args.patch } : args;
-                const result = await tool.execute({ connectionId, method: standard ? operation : 'workWrite_' + operation, args: JSON.stringify({ ...target, ...params }) });
+                const input = { connectionId, method: standard ? operation : 'workWrite_' + operation, args: JSON.stringify({ ...target, ...params }) };
+                const modelWrite = standard && useModel && !!process.env.DORY_STUDIO_MODEL_ACTIONS;
+                const result = await tool.execute(modelWrite ? await modelInput('pluginWrite', tool.definition, input) : input);
                 assert.equal(result.status, 'pending', JSON.stringify(result));
                 const { id } = z.object({ id: z.string() }).parse(result);
                 const batch = (await writeStatus(ctx)).batches.find(b => b.id === id);
@@ -187,6 +287,32 @@ test('Work Studio actions use the installed drivers and review every change to t
                 assert.equal(batch.steps[0].table, source.table);
                 return id;
             };
+            if (projects) {
+                assert.equal(standard, true);
+                const id = 'orange';
+                const values = { id, name: 'Orange' };
+                const probe = async () => (await read({ id })).rows;
+                const outside = async () =>
+                    driver === 'directory-driver' ? (await readdir(join(root, 'demo'))).filter(name => name === id + '.json').length : rows.filter(row => row.id === id).length;
+                assert.ok((await read({ id: 'apple' })).rows.length);
+                assert.deepEqual(await probe(), []);
+                for (const allow of [false, true]) {
+                    const batch = await propose('insert', { id, document: values }, allow);
+                    assert.equal(await outside(), 0);
+                    const decision = await decideWrite(ctx, batch, allow);
+                    assert.equal(decision.status, allow ? 'success' : 'rejected');
+                    await assert.rejects(decideWrite(ctx, batch, true));
+                    assert.equal(await outside(), Number(allow));
+                    assert.equal((await probe()).length, Number(allow));
+                    const step = (await writeStatus(ctx)).batches.find(b => b.id === batch)?.steps[0];
+                    assert.equal(step?.verification?.status, allow ? 'matched' : undefined);
+                    if (allow) {
+                        assert.equal(step?.affected, 1);
+                        if (process.env.DORY_STUDIO_REQUIRE_MODEL) assert.ok(step?.verification?.model);
+                    }
+                }
+                return;
+            }
             const sample = await read({ status: 'paid' });
             assert.equal(sample.rows.length, 3);
             assert.ok(sample.rows.every(row => JSON.stringify(row).includes('"status":"paid"')));
@@ -200,12 +326,16 @@ test('Work Studio actions use the installed drivers and review every change to t
                             ? z.object({ rows: z.array(z.object({ version: z.unknown() })).length(1) }).parse(await query('query', { id: key })).rows[0].version
                             : z.object({ version: z.unknown() }).parse(await query('getDocument', { id: key })).version
                         : undefined;
-                const id = await propose(operation, {
-                    ...(driver === 'lancedb'
-                        ? { version: snapshot.version, ...(operation !== 'insert' && { rowId: snapshot.rows[0].rowId }) }
-                        : { id: key, ...(version !== undefined && { version }) }),
-                    ...(fields && { [operation === 'update' ? 'patch' : driver === 'lancedb' ? 'row' : 'document']: fields }),
-                });
+                const id = await propose(
+                    operation,
+                    {
+                        ...(driver === 'lancedb'
+                            ? { version: snapshot.version, ...(operation !== 'insert' && { rowId: snapshot.rows[0].rowId }) }
+                            : { id: key, ...(version !== undefined && { version }) }),
+                        ...(fields && { [operation === 'update' ? 'patch' : driver === 'lancedb' ? 'row' : 'document']: fields }),
+                    },
+                    approve && operation === 'insert',
+                );
                 if (operation === 'insert') assert.deepEqual(await probe(), snapshot);
                 const decision = await decideWrite(ctx, id, approve);
                 if (approve) assert.equal(decision.status, 'success', JSON.stringify(decision));

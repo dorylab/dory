@@ -2,7 +2,7 @@
 
 Use Node.js 24 or later with npm. For integrated debugging install a Developer Kit enabled Dory Desktop on an Apple Silicon Mac. Keep your editor and terminal open. You can start with a browser alone and sample data. No Dory checkout, signing key, database credentials or custom Electron build is needed once the npm packages and Desktop release are available.
 
-For a pre-release kit, unpack the archive and run `node /path/to/kit/create.mjs my-events --template event-explorer --yes` in place of the npx command below. The launcher uses the bundled npm packages and a temporary loopback registry. Other dependencies still come from npm. Keep the installed dependencies until the packages are published.
+For the [portable 1.1.0 kit](https://github.com/dorylab/dory-apps/releases/download/app-kit-v1.1.0/Dory-App-Kit-1.1.0.zip), unpack the archive and run `node /path/to/kit/create.mjs my-events --template event-explorer --yes` in place of the npx command below. The launcher uses the bundled npm packages and a temporary loopback registry. Other dependencies still come from npm. Commit the generated `vendor/` directory and lockfiles for reproducible installs.
 
 ## First ten minutes
 
@@ -22,7 +22,7 @@ npm run dev
 
 If you do not have Dory installed, run `npm run preview`. Use the printed localhost URL in a regular browser. Keep the terminal running while debugging. Closing a browser tab leaves the CLI running. Press **q** or **Ctrl+C** to end it.
 
-The setup wizard runs interactively if you omit `--template` and `--yes`. Choose `event-explorer` for an existing connection or `local-notes` to build a data source with a Node driver. Use `blank` or `blank-datasource` for a minimal page. Each project contains a manifest, TypeScript, React, Vite, tests, build workflow and local documentation. Start with `frontend/src/App.tsx` and `dory.manifest.json`.
+The setup wizard runs interactively if you omit `--template` and `--yes`. Choose `remote-driver` or `directory-driver` for a [data source in Explorer](guide/en/datasource.md). Choose `event-explorer` for an existing connection or `local-notes` for a data source with a custom page. Use `blank` or `blank-datasource` for a minimal page. Projects with custom pages include React and Vite. For those projects start with `frontend/src/App.tsx` and `dory.manifest.json`.
 
 ## What the six npm packages do
 
@@ -35,11 +35,11 @@ The setup wizard runs interactively if you omit `--template` and `--yes`. Choose
 | `@getdory/app-backend`  | Define shared contracts and typed handlers that run on demand.                                          |
 | `@getdory/app-protocol` | Validate manifests and type your driver and query requests.                                             |
 
-All templates use [Dory App API v1](api.md). Package versions change independently. A connection app declares target engines and permissions. A data source declares its driver, capabilities and methods. Check the effective capabilities in `dory.app.getContext()` before showing optional actions.
+Remote drivers use API v2. Directory drivers and connection extensions use [API v1](api.md). Package versions change independently. A connection app declares target engines and permissions. A data source declares its driver, capabilities and methods. Check the effective capabilities in `dory.app.getContext()` before showing optional actions.
 
 ## Add a backend
 
-Use `--backend typescript` with any template or run `npx dory-app add backend --language typescript` inside a project. Share the procedure types in `shared/contract.ts`, implement handlers in `backend/src/index.ts` and declare per-method access in `dory.manifest.json`. Run `npm run generate` and import `BackendMethods` as a type from `@dory/generated`. See [generated types](guide/en/backend.generated.md). Run `npm run preview` to test with sample data and mock services or `npm run dev` to pair with Desktop. Dory executes the compiled JavaScript in isolated QuickJS runtimes and mediates access to host capabilities.
+Use `--backend typescript` with a Vite template or run `npx dory-app add backend --language typescript` inside a project. Share the procedure types in `shared/contract.ts`, implement handlers in `backend/src/index.ts` and declare per-method access in `dory.manifest.json`. Run `npm run generate` and import `BackendMethods` as a type from `@dory/generated`. See [generated types](guide/en/backend.generated.md). Run `npm run preview` to test with sample data and mock services or `npm run dev` to pair with Desktop. Dory executes the compiled JavaScript in isolated QuickJS runtimes and mediates access to host capabilities.
 
 Read the walkthrough in [English](guide/en/backend.md), [简体中文](guide/zh/backend.md), [日本語](guide/ja/backend.md) or [Español](guide/es/backend.md). Run `npx dory-app docs backend.contracts --locale en` for the version shipped with the project.
 
@@ -49,7 +49,21 @@ A connection app starts with an isolated DuckDB sample in Desktop. Open the sour
 
 The grant covers one table through a temporary view. Debugging cannot change shared views. Switch back to the sample to revoke access. Changing the data binding clears development storage. Reader simulation can only reduce the current permissions. The browser preview uses an in-memory adapter and samples only. Verify database-specific behavior in Desktop.
 
-## Work on a driver
+## Start with the built-in Explorer
+
+Use kit 1.1.0+ with a host supporting Explorer drivers (0.44.0+). Set up Node.js 24, then run these commands in an empty parent directory.
+
+```sh
+npx @getdory/create-app@latest my-db --template remote-driver --yes
+cd my-db
+npm test
+npm run check
+npm run package
+```
+
+Choose `directory-driver` for directory storage. Replace the sample `items` operations with database calls. Keep the manifest capabilities and native handlers aligned. The SDK validates requests and results, and the host performs Work approvals and read-back. See [Data source apps](guide/en/datasource.md) and [Work access](work.md).
+
+## Work on a driver with a custom page
 
 ```sh
 npx @getdory/create-app@latest my-notes --template local-notes --yes
@@ -90,7 +104,7 @@ Use a fresh [standard project](guide/en/project.structure.md) with `schemaVersio
 
 ## Maintainer verification before publication
 
-Download the `dory-app-kit` workflow artifact or run `node scripts/pack-app-kit.mjs` in a checkout with dependencies installed to assemble a portable candidate in `.tmp/dory-app-kit/`. For a clean install test, run `node --import tsx scripts/acceptance/app-kit-smoke.mjs`. It packs all six npm packages, starts a loopback registry scoped to `@getdory`, runs npx in a fresh temporary directory and checks the four templates with the host archive verifier. No npm credentials or public release are required. For hot refresh stress testing run `DORY_HOT_UPDATES=100 node --test packages/app-kit/tests/hmr.mjs` after building the SDK and UI packages and installing Playwright Chromium.
+Download the `dory-app-kit` workflow artifact or run `node scripts/pack-app-kit.mjs` in a checkout with dependencies installed to assemble a portable candidate in `.tmp/dory-app-kit/`. For a clean install test, run `node --import tsx scripts/acceptance/app-kit-smoke.mjs`. It packs all six npm packages, starts a loopback registry scoped to `@getdory`, runs npx in a fresh temporary directory and checks the templates with the host archive verifier. No npm credentials or public release are required. For hot refresh stress testing run `DORY_HOT_UPDATES=100 node --test packages/app-kit/tests/hmr.mjs` after building the SDK and UI packages and installing Playwright Chromium.
 
 Run the smoke test a second time with `KIT_BACKEND=1` for the four full-stack combinations. Set `KIT_E2E=1` after installing Chromium to include each generated project's own Playwright test. Set `KIT_CANDIDATE` to the absolute directory of the reviewed tarballs to reuse a specific build.
 

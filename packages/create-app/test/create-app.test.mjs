@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -124,7 +124,7 @@ test('every backend template ships contract tests and scopes method permissions 
         const manifest = resolveProjectManifest(await json(join(root, 'dory.manifest.json')));
         for (const method of Object.values(manifest.backend.methods)) assert.deepEqual(method.views, [manifest.workspace.defaultView]);
         const pkg = await json(join(root, 'package.json'));
-        assert.equal(pkg.dependencies['@getdory/app-backend'], '1.0.0');
+        assert.equal(pkg.dependencies['@getdory/app-backend'], '1.1.0');
         const config = projectConfigSchema.parse(await json(join(root, 'dory.config.json')));
         assert.equal(config.backend.language, 'typescript');
         assert.equal((await json(join(root, 'dory.manifest.json'))).backend.runtime, undefined);
@@ -152,4 +152,68 @@ test('unsupported backend languages and the previous boolean option fail before 
         );
     }
     assert.deepEqual(await readdir(cwd), []);
+});
+
+test('Explorer drivers share a single manifest with their SDK, without UI or backend projects', async t => {
+    const cwd = await mkdtemp(join(tmpdir(), 'dory-explorer-'));
+    t.after(() => rm(cwd, { recursive: true, force: true }));
+    for (const template of ['remote-driver', 'directory-driver']) {
+        assert.throws(() => generate(cwd, template, '--template', template, '--backend', 'typescript'), /Omit --backend/);
+        generate(cwd, template, '--template', template);
+        const root = join(cwd, template);
+        const app = resolveProjectManifest(await json(join(root, 'dory.manifest.json')));
+        const config = projectConfigSchema.parse(await json(join(root, 'dory.config.json')));
+        const pkg = await json(join(root, 'package.json'));
+        assert.equal(app.type, 'datasource');
+        assert.equal(app.apiVersion, template === 'remote-driver' ? 2 : 1);
+        assert.equal(app.minHostVersion, '0.44.0');
+        assert.equal(app.workspace.defaultView, 'explorer');
+        assert.deepEqual(app.workspace.views, [{ id: 'explorer', builtin: 'dory.explorer' }]);
+        assert.equal(app.driver.httpEndpoint, template === 'remote-driver' ? 'endpoint' : undefined);
+        assert.deepEqual(app.driver.capabilities, ['catalog.list', 'schema.read', 'data.scan', 'data.query', 'data.insert']);
+        assert.deepEqual(app.driver.methods, []);
+        assert.equal(config.backend, undefined);
+        assert.equal(config.frontend, undefined);
+        assert.equal(pkg.dependencies['@getdory/app-protocol'], '1.1.0');
+        assert.equal(pkg.devDependencies['@getdory/app-kit'], '1.1.0');
+        assert.equal(pkg.dependencies.react, undefined);
+        assert.equal(pkg.devDependencies.vite, undefined);
+        assert.match(pkg.scripts.test, /^node --test /);
+        const files = await readdir(root, { recursive: true });
+        for (const file of ['frontend', 'backend', 'vite.config.ts', 'tests/frontend', 'playwright.config.ts']) assert.equal(files.includes(file), false, file);
+        for (const file of [
+            'driver/src/index.ts',
+            'driver/src/items.ts',
+            'driver/package-lock.json',
+            'tests/driver/items.test.ts',
+            'tests/driver/fixture.ts',
+            '.github/workflows/ci.yml',
+            'scripts/release.mjs',
+            'AGENTS.md',
+            'CLAUDE.md',
+            'README.md',
+            'README.zh.md',
+            'README.ja.md',
+            'README.es.md',
+        ])
+            assert.ok(files.includes(file), file);
+        assert.match(await readFile(join(root, 'driver/src/index.ts'), 'utf8'), /features: manifest.driver/);
+    }
+});
+
+test('portable projects keep their own pinned copies when the temporary registry exits', async t => {
+    const cwd = await mkdtemp(join(tmpdir(), 'dory-portable-'));
+    t.after(() => rm(cwd, { recursive: true, force: true }));
+    const version = (await json(new URL('../package.json', import.meta.url))).version;
+    const files = ['app-protocol', 'app-kit'].map(name => 'getdory-' + name + '-' + version + '.tgz');
+    for (const file of files) await writeFile(join(cwd, file), file);
+    execFileSync(process.execPath, [cli, 'sample', '--template', 'remote-driver', '--yes', '--no-install'], {
+        cwd,
+        env: { ...process.env, DORY_PORTABLE_APP_KIT: cwd },
+    });
+    const root = join(cwd, 'sample');
+    const project = await json(join(root, 'package.json'));
+    assert.equal(project.dependencies['@getdory/app-protocol'], 'file:vendor/' + files[0]);
+    assert.equal(project.devDependencies['@getdory/app-kit'], 'file:vendor/' + files[1]);
+    for (const file of files) assert.equal(await readFile(join(root, 'vendor', file), 'utf8'), file);
 });

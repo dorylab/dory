@@ -1,6 +1,6 @@
 {
     "name": "@getdory/app-protocol",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "type": "module",
     "exports": {
         ".": {
@@ -10,6 +10,10 @@
         "./core": {
             "types": "./dist/core.d.ts",
             "default": "./dist/core.js"
+        },
+        "./driver": {
+            "types": "./dist/driver.d.ts",
+            "default": "./dist/driver.js"
         }
     },
     "files": [

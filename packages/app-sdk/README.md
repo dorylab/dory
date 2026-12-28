@@ -4,7 +4,7 @@
 [English](https://getdory.dev/docs/apps/api-app) · [简体中文](https://getdory.dev/zh/docs/apps/api-app) · [日本語](https://getdory.dev/ja/docs/apps/api-app) · [Español](https://getdory.dev/es/docs/apps/api-app)
 <!-- /app-docs -->
 
-Use the browser client inside a Dory App API v1 frame. The SDK supports both connection extensions and data sources. React projects can use `DoryProvider` from `@getdory/app-ui` to manage the client lifetime.
+Use the browser client inside a Dory App frame. For a driver without a custom page, use `@getdory/app-protocol/driver` and the host Explorer. The SDK supports both connection extensions and data sources. React projects can use `DoryProvider` from `@getdory/app-ui` to manage the client lifetime.
 
 ```ts
 import { createDoryApp } from '@getdory/app-sdk';

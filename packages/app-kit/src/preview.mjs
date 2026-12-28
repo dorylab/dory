@@ -31,6 +31,12 @@ summary { cursor:pointer; font-weight:500 }
 #calls span { white-space:pre-wrap; overflow-wrap:anywhere }
 #calls button { padding:2px 6px }
 pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:20vh; overflow:auto }
+#explorer { padding:16px; overflow:auto }
+#explorer label { display:inline-flex; align-items:center; gap:8px; margin:0 12px 16px 0 }
+#explorer table { border-collapse:collapse; width:100% }
+#explorer th, #explorer td { text-align:start; padding:8px; border-bottom:1px solid color-mix(in srgb,CanvasText 14%,transparent); vertical-align:top; overflow-wrap:anywhere }
+#explorer th { background:ButtonFace }
+#explorer small { display:block; margin-top:4px; font-weight:400 }
 iframe { border:0; height:100%; width:100% }
 </style></head><body>
 <nav><strong>Dory</strong><span id="caption"></span>
@@ -42,6 +48,7 @@ iframe { border:0; height:100%; width:100% }
 <select id="theme"><option value="light"></option><option value="dark"></option></select>
 <button id="reload" disabled></button></nav>
 <output role="alert"></output><iframe title="App" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+<main id="explorer" hidden></main>
 <details id="inspector">
 <summary></summary>
 <section>
@@ -58,8 +65,10 @@ export async function createPreview({ root, snapshot, locale = 'en', emit, remot
     const clients = new Set();
     const states = new Map();
     let adapter, driver, opened;
+    const explorer = snapshot().manifest.workspace.views.every(view => view.builtin);
     const views = () => {
         const { workspace } = snapshot().manifest;
+        if (explorer) return [{ id: workspace.defaultView, path: '', titles: Object.fromEntries(locales.map(lang => [lang, 'Explorer'])) }];
         return workspace.views
             .filter(view => view.path)
             .sort((a, b) => Number(b.id === workspace.defaultView) - Number(a.id === workspace.defaultView))
@@ -98,7 +107,10 @@ export async function createPreview({ root, snapshot, locale = 'en', emit, remot
     };
     async function handle({ viewId, method, params, locale: requested, theme }, res, signal) {
         const { manifest } = snapshot();
-        if (!manifest.workspace.views.some(view => view.path && view.id === viewId)) throw Error('INVALID_VIEW');
+        if (explorer) {
+            if (viewId !== manifest.workspace.defaultView) throw Error('INVALID_VIEW');
+            if (!['listDatabases', 'listTables', 'describeTable', 'scan'].includes(method)) throw Error('FORBIDDEN');
+        } else if (!manifest.workspace.views.some(view => view.path && view.id === viewId)) throw Error('INVALID_VIEW');
         if (method === 'ready' || method === 'ai.openSettings') return;
         if (method === 'ai.authorize') {
             const context = await handle({ viewId, method: 'getContext' }, res);
@@ -252,7 +264,7 @@ export async function createPreview({ root, snapshot, locale = 'en', emit, remot
     await once(server, 'listening');
     origin = 'http://127.0.0.1:' + server.address().port;
     try {
-        frontend = await nativePreview(root, origin);
+        frontend = explorer ? { origin: "'none'", base: '', close() {}, configure() {} } : await nativePreview(root, origin);
     } catch (error) {
         server.close();
         throw error;
@@ -260,6 +272,7 @@ export async function createPreview({ root, snapshot, locale = 'en', emit, remot
     let identity = JSON.stringify(snapshot().manifest);
     return {
         url: origin + path,
+        hmr: explorer ? 'reload' : 'vite',
         configure: frontend.configure,
         publish({ manifest, update, backend: nextBackend }, { navigation = !update, changedDriver } = {}) {
             if (changedDriver) restart();

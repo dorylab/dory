@@ -4,14 +4,14 @@ import { readdir, copyFile, cp, lstat, mkdir, mkdtemp, readFile, realpath, renam
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
-import { build as bundle } from 'esbuild';
+import { bundleDriver } from './src/driver-bundle.mjs';
 import { build as viteBuild } from 'vite';
 import { canOpenView, catalogSchema, manifestSchema } from '@getdory/app-protocol';
 
 import { driverInstallSpec } from './src/native-bindings.mjs';
 import { archive, validateIcon } from './src/archive.mjs';
 import { compileBackend } from './src/backend.mjs';
-import { checkProject } from './src/project.mjs';
+import { checkProject, explorerEntry } from './src/project.mjs';
 import { appViteConfig, frontendPublicFiles } from './src/vite.mjs';
 import { launchDriver } from './src/driver.mjs';
 import { issue } from './src/i18n.mjs';
@@ -72,11 +72,14 @@ async function checkedProject({ root, manifest, version }) {
         }
         for (const file of [driverTs, 'driver/package.json', 'driver/package-lock.json']) await regularFile(join(root, file));
     }
-    for (const page of paths(app)) await regularFile(join(root, 'frontend', page, 'index.html'));
     const backend = await compileBackend(root, app);
-    await checkProject(root, app, backend);
+    const { config } = await checkProject(root, app, backend);
+    const frontend = Boolean(config.frontend);
+    if (frontend) {
+        for (const page of paths(app)) await regularFile(join(root, 'frontend', page, 'index.html'));
+    }
     if (app.type === 'datasource') await verifyDriver(root, app.driver);
-    return { app, backend };
+    return { app, backend, frontend };
 }
 
 export async function check(options) {
@@ -154,21 +157,18 @@ async function stageDriver(root, driver, dest, identity) {
         }
     }
 
-    await bundle({
-        entryPoints: [join(root, driverTs)],
-        outfile: join(dest, driver.entry),
-        bundle: true,
-        platform: 'node',
-        format: 'cjs',
-        target: 'node24',
-        packages: 'external',
-    });
+    await bundleDriver(join(root, driverTs), join(dest, driver.entry));
     await verifyDriver(dest, driver);
 }
 
-async function stage(root, app, dest, web, backend, identity) {
+async function stage(root, app, dest, web, backend, frontend, identity) {
     if (identity !== undefined && (!identity.trim() || web || app.type !== 'datasource' || process.platform !== 'darwin')) throw issue('INVALID_ARGUMENTS');
-    await stageFrontend(root, app, dest, web);
+    if (frontend) await stageFrontend(root, app, dest, web);
+    else {
+        const output = join(dest, app.ui.root);
+        await mkdir(output, { recursive: true });
+        await writeFile(join(output, 'index.html'), explorerEntry, { flag: 'wx' });
+    }
     if (backend) {
         await mkdir(join(dest, 'backend'));
         await writeFile(join(dest, app.backend.entry), backend.files.get(backend.entry));
@@ -223,10 +223,10 @@ async function outputFile(directory, name, data) {
 
 export async function build(options) {
     const { root, target } = options;
-    const { app, backend } = await checkedProject(options);
+    const { app, backend, frontend } = await checkedProject(options);
     const [platform] = targets(app, target, false);
     await staging(async dest => {
-        await stage(root, app, dest, platform === 'linux', backend, options.identity);
+        await stage(root, app, dest, platform === 'linux', backend, frontend, options.identity);
         const parent = join(root, '.dory');
         if ((await realpath(parent)) !== parent) throw issue('UNSAFE_LINK', parent);
         const dir = join(parent, 'build');
@@ -244,7 +244,7 @@ export async function build(options) {
 
 export async function pack(options) {
     const { root, output = 'dist', target } = options;
-    const { app, backend } = await checkedProject(options);
+    const { app, backend, frontend } = await checkedProject(options);
     {
         const lock = existsSync(join(root, 'package-lock.json')) ? 'package-lock.json' : undefined;
         if (!lock) throw issue('LOCKFILE_MISSING');
@@ -265,7 +265,7 @@ export async function pack(options) {
         const artifacts = [];
         for (const platform of stages) {
             const src = join(temp, platform);
-            await stage(root, app, src, platform === 'linux', backend, options.identity);
+            await stage(root, app, src, platform === 'linux', backend, frontend, options.identity);
             const file = src + '.doryapp';
             const digests = await archive(src, file);
             const { type, name, id, version, publisher, apiVersion } = app;

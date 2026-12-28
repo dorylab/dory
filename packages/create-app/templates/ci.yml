@@ -1,5 +1,13 @@
 name: Verify and package
-on: [push, pull_request, workflow_dispatch]
+on:
+    push:
+    pull_request:
+    workflow_dispatch:
+        inputs:
+            publish:
+                type: boolean
+                default: false
+                description: Publish an attested data source release and App Center review files
 permissions:
     contents: read
 jobs:
@@ -24,9 +32,9 @@ jobs:
             - run: npm test
             - run: npm run check
             - run: npx playwright install --with-deps chromium
-              if: matrix.runner == 'ubuntu-24.04'
+              if: matrix.runner == 'ubuntu-24.04' && hashFiles('playwright.config.ts') != ''
             - run: npm run test:e2e
-              if: matrix.runner == 'ubuntu-24.04'
+              if: matrix.runner == 'ubuntu-24.04' && hashFiles('playwright.config.ts') != ''
             - run: npm run build
             - run: npm run package
             - uses: actions/upload-artifact@v4
@@ -34,3 +42,33 @@ jobs:
                   name: dory-app-${{ matrix.runner }}
                   path: dist/
                   if-no-files-found: error
+
+    release:
+        needs: build
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+        runs-on: ubuntu-24.04
+        permissions:
+            contents: write
+            id-token: write
+            attestations: write
+        steps:
+            - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+              with:
+                  persist-credentials: false
+            - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+              with:
+                  pattern: dory-app-*
+                  path: packages
+            - name: Check all targets and prepare App Center registration files
+              run: |
+                  node scripts/release.mjs
+                  (cd release && sha256sum * > ../SHA256SUMS && mv ../SHA256SUMS .)
+            - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
+              with:
+                  subject-path: 'release/*.doryapp'
+            - name: Publish release from the verified main commit
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  version=$(jq -er .version dory.manifest.json)
+                  gh release create "v$version" --target "$GITHUB_SHA" --generate-notes release/*

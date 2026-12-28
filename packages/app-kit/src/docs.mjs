@@ -13,8 +13,8 @@ const read = async path => {
 // directly from the command line, a project manifest or the current directory.
 export async function docs({ topic, search, locale, t, log }) {
     if ((topic !== undefined && search !== undefined) || (search !== undefined && !search.trim())) throw issue('INVALID_ARGUMENTS');
-    const { sdkVersion, apiVersion, kitVersion, topics } = JSON.parse(await read('index.json'));
-    const versions = { sdkVersion, apiVersion, kitVersion };
+    const { sdkVersion, apiVersion, apiVersions = [apiVersion], kitVersion, topics } = JSON.parse(await read('index.json'));
+    const versions = { sdkVersion, apiVersion, apiVersions, kitVersion };
     const index = topics.map(({ id, titles }) => ({ id, title: titles[locale] }));
     const content = ({ id }) => read(locale + '/' + id + '.md');
     if (topic !== undefined) {
@@ -30,7 +30,7 @@ export async function docs({ topic, search, locale, t, log }) {
         if (needle && ![item.id, item.title, await content(item)].some(value => value.toLocaleLowerCase(locale).includes(needle))) continue;
         matches.push(item);
     }
-    log(t('docs') + ' · SDK ' + sdkVersion + ' · App API v' + apiVersion);
+    log(t('docs') + ' · SDK ' + sdkVersion + ' · App API v' + apiVersions.join('/v'));
     for (const item of matches) log('  ' + item.id.padEnd(24) + item.title);
     log(t(matches.length ? 'docsHint' : 'noResults'));
     return { ...versions, topics: matches };

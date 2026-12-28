@@ -96,6 +96,7 @@ const strings = {
     hot: ['Hot update', '热更新', 'ホットアップデート', 'Actualización en caliente'],
     reload: ['Reload', '重新加载', '再読み込み', 'Recargar'],
     compiling: ['Building', '正在构建', 'ビルド中', 'Compilando'],
+    driverOnly: ['Explorer driver', 'Explorer 驱动', 'Explorer ドライバー', 'Controlador de Explorer'],
     vite: ['Vite development assets', 'Vite 开发资源', 'Vite 開発用アセット', 'Recursos de desarrollo de Vite'],
     pairing: ['Waiting for approval in Dory', '正在等待 Dory 授权', 'Dory での承認を待っています', 'Esperando autorización en Dory'],
     connected: ['Dory Desktop connected', '已连接 Dory Desktop', 'Dory Desktop に接続しました', 'Conexión con Dory Desktop establecida'],

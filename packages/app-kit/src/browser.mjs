@@ -2,6 +2,7 @@
 // and receives a one-time channel using the same handshake as self-hosted Dory.
 import { saveTextDownload } from '../../app-protocol/src/download.ts';
 const frame = document.querySelector('iframe');
+const explorer = document.querySelector('#explorer');
 const alert = document.querySelector('output');
 const menu = document.querySelector('#page');
 const language = document.querySelector('#locale');
@@ -25,6 +26,10 @@ const messages = {
         dark: 'Dark',
         caption: 'Browser preview · Sample data',
         page: 'Page',
+        database: 'Database',
+        table: 'Table',
+        sample: 'First 25 sample rows',
+        empty: 'No data',
         language: 'Language',
         reload: 'Reload',
         builtin: 'Open in Dory Desktop to use built-in views.',
@@ -43,6 +48,10 @@ const messages = {
         dark: '深色',
         caption: '浏览器预览 · 示例数据',
         page: '页面',
+        database: '数据库',
+        table: '表',
+        sample: '前 25 行示例数据',
+        empty: '暂无数据',
         language: '语言',
         reload: '重新加载',
         builtin: '请在 Dory Desktop 中打开应用以使用内置视图。',
@@ -61,6 +70,10 @@ const messages = {
         dark: 'ダーク',
         caption: 'ブラウザーでプレビュー · サンプルデータ',
         page: 'ページ',
+        database: 'データベース',
+        table: 'テーブル',
+        sample: 'サンプルの先頭 25 行',
+        empty: 'データなし',
         language: '言語',
         reload: '再読み込み',
         builtin: '組み込みビューを使うには Dory Desktop でアプリを開いてください。',
@@ -79,6 +92,10 @@ const messages = {
         dark: 'Oscuro',
         caption: 'Vista previa en el navegador · Datos de ejemplo',
         page: 'Página',
+        database: 'Base de datos',
+        table: 'Tabla',
+        sample: 'Primeras 25 filas de ejemplo',
+        empty: 'Sin datos',
         language: 'Idioma',
         reload: 'Recargar',
         builtin: 'Abre la aplicación en Dory Desktop para usar las vistas integradas.',
@@ -106,7 +123,7 @@ function describe(data) {
     build = data;
     inspector.textContent = [
         text.inspector,
-        'Vite',
+        preview ? 'Vite' : 'Explorer',
         data.runtime && 'TypeScript / QuickJS ABI ' + data.abiVersion,
         '#' + (data.revision ?? 1),
         Number.isFinite(data.buildDurationMs) && data.buildDurationMs + ' ms',
@@ -243,12 +260,91 @@ async function backend(input, channel, controller) {
     }
 }
 
+// Driver-only projects have no iframe. Exercise the actual sample driver using
+// the preview session's read-only methods and render all source values as text.
+function showExplorer() {
+    const controller = new AbortController();
+    const { signal } = controller;
+    pending.set('explorer', controller);
+    const database = explorer.querySelector('#database')?.value;
+    const table = explorer.querySelector('#table')?.value;
+    explorer.replaceChildren();
+    async function call(method, params) {
+        const response = await post({ method, params }, signal);
+        const reply = await response.json();
+        signal.throwIfAborted();
+        if (reply.error) throw Error(reply.error);
+        return reply.result;
+    }
+    function select(key, names, previous) {
+        const label = document.createElement('label');
+        label.textContent = text[key];
+        const input = document.createElement('select');
+        input.id = key;
+        input.onchange = reload;
+        for (const name of names) input.add(new Option(name, name));
+        if (names.includes(previous)) input.value = previous;
+        input.disabled = !names.length;
+        label.append(input);
+        explorer.append(label);
+        return input.value;
+    }
+    async function render() {
+        const args = {};
+        if (build.permissions.includes('catalog.databases')) {
+            const databases = await call('listDatabases', {});
+            args.database = select(
+                'database',
+                databases.map(row => row.database),
+                database,
+            );
+            if (!args.database) return explorer.append(text.empty);
+        }
+        args.table = select('table', await call('listTables', args), table);
+        if (!args.table) return explorer.append(text.empty);
+        const fields = await call('describeTable', args);
+        const { rows, hasMore } = await call('scan', { ...args, offset: 0, limit: 25 });
+        signal.throwIfAborted();
+        const grid = document.createElement('table');
+        const header = grid.createTHead().insertRow();
+        for (const field of fields) {
+            const th = document.createElement('th');
+            const type = document.createElement('small');
+            type.textContent = field.type;
+            th.append(field.name, type);
+            header.append(th);
+        }
+        const body = grid.createTBody();
+        for (const record of rows) {
+            const row = body.insertRow();
+            for (const { name } of fields) {
+                const value = Object.hasOwn(record, name) ? record[name] : undefined;
+                row.insertCell().textContent = typeof value === 'object' ? JSON.stringify(value) : String(value ?? '');
+            }
+        }
+        explorer.append(grid);
+        if (!rows.length || hasMore) {
+            const status = document.createElement('p');
+            status.textContent = hasMore ? text.sample : text.empty;
+            explorer.append(status);
+        }
+    }
+    render().catch(error => {
+        if (!signal.aborted) alert.textContent = error.message;
+    });
+}
+
 function reload() {
     if (!menu.selectedOptions.length) return;
     alert.textContent = '';
     port?.close();
     for (const controller of pending.values()) controller.abort();
     pending.clear();
+    if (!preview) {
+        frame.hidden = true;
+        explorer.hidden = false;
+        return showExplorer();
+    }
     nonce = crypto.randomUUID();
     // A new fragment alone would reuse the old document and its stale SDK port.
     const url = new URL(preview + menu.selectedOptions[0].dataset.path);

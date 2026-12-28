@@ -42,12 +42,13 @@ export function checkTarget(root, target, generated, cache) {
     }
     const program = ts.createProgram(fileNames, options, host, oldProgram);
     cache?.set(target, { key, program });
+    const driverManifest = name => target === 'driver' && name === 'dory.manifest.json';
     if (isolated) {
         for (const file of program.getSourceFiles()) {
             if (program.isSourceFileDefaultLibrary(file)) continue;
             const name = relative(root, ts.sys.realpath(file.fileName)).replaceAll('\\', '/');
             if (guest && (/\/@types\/node\//.test('/' + name) || /\/lib\.(dom|webworker)/.test('/' + name))) throw issue('BACKEND_IMPORT', name);
-            if (name.includes('node_modules/')) continue;
+            if (name.includes('node_modules/') || driverManifest(name)) continue;
             const shared = name.startsWith('shared/');
             if ((!name.startsWith(target + '/') && !shared && !(browser && resolve(file.fileName) === dts)) || (browser && /^shared\/contract\./.test(name)))
                 throw issue('PRIVATE_IMPORT', name);
@@ -57,7 +58,7 @@ export function checkTarget(root, target, generated, cache) {
                     throw issue(guest ? 'BACKEND_IMPORT' : 'PRIVATE_IMPORT', spec);
                 if (spec.startsWith('.')) {
                     const name = relative(root, resolve(file.fileName, '..', spec)).replaceAll('\\', '/');
-                    if (!name.startsWith(target + '/') && !name.startsWith('shared/')) throw issue('PRIVATE_IMPORT', name);
+                    if (!name.startsWith(target + '/') && !name.startsWith('shared/') && !driverManifest(name)) throw issue('PRIVATE_IMPORT', name);
                 }
             }
         }

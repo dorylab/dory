@@ -1,6 +1,6 @@
 {
     "name": "@getdory/app-kit",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "Run, debug, build and package Dory apps",
     "license": "Apache-2.0",
     "engines": {
@@ -31,7 +31,7 @@
     },
     "dependencies": {
         "@duckdb/node-api": "^1.5.2-r.1",
-        "@getdory/app-protocol": "1.0.0",
+        "@getdory/app-protocol": "1.1.0",
         "@vitejs/plugin-react": "6.3.1",
         "esbuild": "0.28.1",
         "react-refresh": "0.19.0",

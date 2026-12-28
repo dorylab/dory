@@ -80,7 +80,7 @@ jobs:
                   node_modules/.bin/electron scripts/acceptance/app-health-smoke.mjs
             - name: Assemble the Developer Kit for local review
               run: node scripts/pack-app-kit.mjs
-            - name: Create, check and package all eight template combinations from the tarballs
+            - name: Create, check and package all ten template combinations from the tarballs
               run: |
                   yarn playwright install chromium
                   export KIT_CANDIDATE="$PWD/.tmp/dory-app-kit" KIT_E2E=1

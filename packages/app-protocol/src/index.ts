@@ -30,15 +30,17 @@ export const version = z
     .regex(/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/);
 // Highest host release understood by this SDK. Keep in sync with the
 // matching Desktop/Web release. Future catalog entries remain readable.
-export const APP_HOST_VERSION = '0.42.2';
-export function supportsHostVersion(minimum?: string) {
-    if (minimum === undefined) return true;
-    if (!version.safeParse(minimum).success) return false;
+export const EXPLORER_DRIVER_MIN_HOST = '0.44.0';
+export const APP_HOST_VERSION = EXPLORER_DRIVER_MIN_HOST;
+function atLeast(actual: string, minimum: string) {
     const parts = minimum.split('.').map(Number);
-    for (const [i, current] of APP_HOST_VERSION.split('.').map(Number).entries()) {
+    for (const [i, current] of actual.split('.').map(Number).entries()) {
         if (current !== parts[i]) return current > parts[i];
     }
     return true;
+}
+export function supportsHostVersion(minimum?: string) {
+    return minimum === undefined || (version.safeParse(minimum).success && atLeast(APP_HOST_VERSION, minimum));
 }
 const key = z
     .string()
@@ -292,16 +294,13 @@ export const manifestSchema = z
         const entry = views.find(view => view.id === defaultView);
         if (!entry) return false;
         if ('path' in entry) return true;
-        // Native-only remote workspaces must remain accessible to readers without SQL permission.
-        return (
-            app.type === 'datasource' &&
-            app.apiVersion === REMOTE_API_VERSION &&
-            mode === 'composed' &&
-            entry.builtin === 'dory.explorer' &&
-            app.driver.capabilities.includes('catalog.databases') &&
-            app.driver.capabilities.includes('sql.execute') &&
-            views.every(view => 'builtin' in view && canOpenView(view, app.driver, true))
-        );
+        // The native entry skips iframe startup. Never allow local pages to be hidden behind it.
+        if (app.type !== 'datasource' || mode !== 'composed' || entry.builtin !== 'dory.explorer') return false;
+        if (!views.every(view => 'builtin' in view && canOpenView(view, app.driver, true))) return false;
+        // Existing SQL workspaces keep their original host compatibility and catalog requirements.
+        if (app.driver.capabilities.includes('sql.execute'))
+            return app.apiVersion === REMOTE_API_VERSION && app.driver.capabilities.includes('catalog.databases');
+        return !!app.minHostVersion && atLeast(app.minHostVersion, EXPLORER_DRIVER_MIN_HOST);
     }, 'Invalid workspace navigation')
     .refine(
         m =>
@@ -331,7 +330,7 @@ const sourceFields = {
 export const projectManifestSchema = z.discriminatedUnion('type', [manifestSchema.options[0].extend(sourceFields), manifestSchema.options[1].extend(sourceFields)]);
 export const projectConfigSchema = z.strictObject({
     $schema: z.literal('./.dory/generated/config.schema.json').optional(),
-    frontend: z.strictObject({ toolchain: z.literal('vite'), root: z.literal('frontend') }),
+    frontend: z.strictObject({ toolchain: z.literal('vite'), root: z.literal('frontend') }).optional(),
     backend: z.strictObject({ language: z.literal('typescript'), entry: z.literal('backend/src/index.ts'), contract: z.literal('shared/contract.ts') }).optional(),
     development: z.strictObject({ data: z.literal('fixtures/data'), services: z.literal('fixtures/services') }),
 });

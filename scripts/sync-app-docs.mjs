@@ -103,6 +103,7 @@ function index(stamp) {
         kitVersion: version('app-kit'),
         backendVersion: version('app-backend'),
         apiVersion: 1,
+        apiVersions: [1, 2],
         manifestSchemaVersion: 2,
         contractVersion: 1,
         topics: ids.map(id => ({ id, titles: Object.fromEntries(locales.map(locale => [locale, md(locale, id).split('\n')[0].slice(2)])) })),
@@ -169,6 +170,17 @@ export function syncDocs({ website, skills, portable, check, stamp, kitOnly } = 
                 .replace(/\]\(([\w.]+)\.md\)/g, (_, name) => '](' + url(locale, name) + ')');
             const topicLink = name => '[' + snapshot.topics.find(topic => topic.id === name).titles[locale] + '](' + url(locale, name) + ')';
             body = body.replace(/\[([\w.]+)\]\(\/(?:zh\/|ja\/|es\/)?docs\/apps[^)]*\)/g, (original, name) => (ids.includes(name) ? topicLink(name) : original));
+            if (id === 'datasource') {
+                const kit = 'Dory-App-Kit-' + snapshot.kitVersion + '.zip';
+                const download = '[' + kit + '](https://github.com/dorylab/dory-apps/releases/download/app-kit-v' + snapshot.kitVersion + '/' + kit + ')';
+                const portable = [
+                    'For a portable install, extract ' + download + ' and run this command in place of npx. Commit the vendor directory and both lockfiles.',
+                    '也可以解压 ' + download + '，用下方命令替换 npx 创建命令。提交时包含 vendor 目录和两份锁文件。',
+                    download + ' を展開し、npx の代わりに次のコマンドを実行できます。vendor と両方のロックファイルもコミットしてください。',
+                    'Para una instalación portátil, extrae ' + download + ' y usa este comando en lugar de npx. Incluye vendor y ambos archivos de bloqueo en el commit.',
+                ];
+                body = body.replace('\n\n```bash', '\n\n' + portable[i] + '\n\n```bash\nnode /path/to/kit/create.mjs my-db --template remote-driver --locale ' + locale + ' --yes\n```\n\n```bash');
+            }
             if (id === 'index') {
                 const [intro, ...sections] = body.split('\n\n');
                 const cards = [0, 1].map(n => {
@@ -205,7 +217,7 @@ export function syncDocs({ website, skills, portable, check, stamp, kitOnly } = 
         const links = locales.map(locale => '[' + languages[locale] + '](https://getdory.dev' + url(locale, id) + ')');
         emit(file, header + '\n\n<!-- app-docs -->\n' + links.join(' · ') + '\n<!-- /app-docs -->\n\n' + lines.join('\n').trimStart());
     }
-    console.log('Dory App API v1 · SDK ' + snapshot.sdkVersion + ' · ' + snapshot.topics.length + ' topics × ' + locales.length + ' languages');
+    console.log('Dory App API v1/v2 · SDK ' + snapshot.sdkVersion + ' · ' + snapshot.topics.length + ' topics × ' + locales.length + ' languages');
 }
 
 if (import.meta.main) {

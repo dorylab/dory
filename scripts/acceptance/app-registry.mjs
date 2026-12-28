@@ -53,6 +53,7 @@ if (import.meta.main) {
             stdio: 'inherit',
             env: {
                 ...process.env,
+                DORY_PORTABLE_APP_KIT: import.meta.dirname,
                 npm_config_userconfig: npmrc,
                 npm_config_cache: path.join(temp, 'cache'),
                 npm_config_audit: 'false',

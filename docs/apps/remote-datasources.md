@@ -1,6 +1,6 @@
 # Remote data sources
 
-Elasticsearch Studio and MongoDB Studio are independent read-only Dory apps. Both require a host, SDK and App Kit with remote data source API v2. Existing directory drivers and connection apps keep API v1. The two workspaces accept JSON and run their own drivers. They do not use the SQL console.
+Elasticsearch Studio and MongoDB Studio provide queries and support [approved writes through Work](work.md) when the connection and account allow them. Both require a host, SDK and App Kit with remote data source API v2. Existing directory drivers and connection apps keep API v1. The two workspaces accept JSON and run their own drivers. They do not use the SQL console.
 
 ## Install and connect
 

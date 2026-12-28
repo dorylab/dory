@@ -26,8 +26,9 @@ test('the table can be filtered by pinned notes', async () => {
             <App />
         </DoryProvider>,
     );
-    const select = await screen.findByRole<HTMLSelectElement>('combobox');
+    const select = await screen.findByRole<HTMLButtonElement>('combobox');
     await waitFor(() => expect(select.disabled).toBe(false));
-    await user.selectOptions(select, 'pinned');
-    expect(select.value).toBe('pinned');
+    select.focus();
+    await user.keyboard('p');
+    await waitFor(() => expect(select.textContent).toMatch(/^Pinned/));
 });

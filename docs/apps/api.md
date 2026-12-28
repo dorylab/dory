@@ -11,7 +11,7 @@ Use one browser SDK for both kinds of app. The manifest describes what the app a
 | `version`          | Independent release number of the app, for example `0.3.2`                |
 | `minHostVersion`   | Optional minimum Dory release required by the app                         |
 
-Start with the [Dory App Developer Kit](developer-kit.md). The public packages for this release are `@getdory/app-sdk@1.0.0`, `@getdory/app-protocol@1.0.0` and `@getdory/app-backend@1.0.0`. Independent apps pin npm versions and integrity hashes in their lockfiles. Keep host source and credentials outside the app bundle.
+Start with the [Dory App Developer Kit](developer-kit.md). The 1.1.0 kit includes the driver helpers in `@getdory/app-protocol/driver`. For a [data source without a custom page](guide/en/datasource.md), use `remote-driver` or `directory-driver`. Both require host support level 0.44.0 or later. Independent apps pin npm versions and integrity hashes in their lockfiles. Keep host source and credentials outside the app bundle.
 
 See [Work access for data source apps](work.md) to expose custom reads and approved writes.
 

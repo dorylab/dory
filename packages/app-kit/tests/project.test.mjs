@@ -100,3 +100,26 @@ test('binary-only test toolchain produces usable frontend types with no handler 
     );
     checkTarget(root, 'frontend');
 });
+
+test('projects with local pages still require a frontend, and only drivers can import the root manifest', async t => {
+    const root = await scratch(t);
+    await minimalProject(root, source);
+    await writeFile(join(root, 'dory.config.json'), JSON.stringify({ development: { data: 'fixtures/data', services: 'fixtures/services' } }));
+    await assert.rejects(readProject(root), { code: 'INVALID_PROJECT' });
+    for (const target of ['frontend', 'driver']) {
+        const project = join(root, target);
+        await writeFile(
+            join(project, 'tsconfig.json'),
+            JSON.stringify({
+                compilerOptions: { strict: true, module: 'ESNext', moduleResolution: 'Bundler', resolveJsonModule: true, types: [], lib: ['ES2022'], skipLibCheck: true },
+                files: ['entry.ts'],
+            }),
+        );
+        const entry = join(project, 'entry.ts');
+        await writeFile(entry, 'import manifest from "../dory.manifest.json"; export default manifest;');
+        if (target === 'driver') checkTarget(root, target);
+        else assert.throws(() => checkTarget(root, target), { code: 'PRIVATE_IMPORT' });
+        await writeFile(entry, 'import config from "../dory.config.json"; export default config;');
+        assert.throws(() => checkTarget(root, target), { code: 'PRIVATE_IMPORT' });
+    }
+});

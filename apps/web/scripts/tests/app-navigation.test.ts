@@ -269,3 +269,26 @@ test('a native-only remote workspace opens Explorer directly and has no local si
     assert.throws(() => manifestSchema.parse({ ...full, workspace }));
     assert.throws(() => manifestSchema.parse({ ...app, driver: { ...driver, capabilities: ['sql.execute'] } }));
 });
+
+test('directory and remote drivers can open Explorer without a custom page or SQL access', () => {
+    for (const apiVersion of [1, 2]) {
+        const fields = apiVersion === 1 ? full.driver.fields : [{ key: 'endpoint', label: 'Endpoint', kind: 'text', required: true }];
+        const app = manifestSchema.parse({
+            ...full,
+            apiVersion,
+            minHostVersion: '0.44.0',
+            driver: { ...full.driver, fields, methods: [] },
+            workspace: { mode: 'composed', defaultView: 'explorer', views: [{ id: 'explorer', builtin: 'dory.explorer' }] },
+        });
+        if (app.type !== 'datasource') throw Error();
+        const active: AppSession = { ...session, manifest: app, ...app.driver };
+        const url = workspaceEntry(appEntry('team', connection, { manifest: app, enabled: true }), app);
+        assert.equal(url, '/team/app_123/explorer');
+        assert.equal(viewTarget('team', active, 'explorer').url, url);
+        assert.deepEqual(
+            sidebarNavigation(active).views.map(view => view.id),
+            ['explorer'],
+        );
+        assert.throws(() => viewTarget('team', { ...active, capabilities: ['catalog.list'] }, 'explorer'), /FORBIDDEN/);
+    }
+});
