@@ -9,7 +9,7 @@ import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 
 import { executeActionClient } from '@/lib/actions/client';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { hasDirectoryPicker, readDirectory, readDirectoryInput, rememberedDirectory, saveDirectoryHandle, readLocalSnapshot, type LocalTree } from './local-folder';
 import type { KnowledgeConnectorView } from './linear-connector-dialog';
@@ -278,11 +278,9 @@ export function DriveFolderDialog({
                         <p role="status" className="text-sm text-muted-foreground">
                             {t('WaitingForGoogle')}
                         </p>
-                        <Button asChild variant="outline">
-                            <a href={begin.data.url} target="_blank" rel="noopener noreferrer">
-                                {t('Authorize')}
-                            </a>
-                        </Button>
+                        <a href={begin.data.url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'outline' })}>
+                            {t('Authorize')}
+                        </a>
                     </>
                 ) : (
                     <Button disabled={begin.isPending} onClick={openAuthorization}>

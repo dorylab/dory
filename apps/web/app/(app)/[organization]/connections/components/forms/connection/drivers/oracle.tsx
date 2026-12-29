@@ -122,9 +122,7 @@ export function OracleConnectionFields({ form }: { form: UseFormReturn<any> }) {
                                 </span>
                                 <FieldHelp text="Use your Oracle hostname, IP address, or Easy Connect host form." />
                             </FormLabel>
-                            <FormControl>
-                                <Input placeholder="db.example.com or oracle://db.example.com:1521/ORCLPDB1" {...field} />
-                            </FormControl>
+                            <FormControl render={<Input placeholder="db.example.com or oracle://db.example.com:1521/ORCLPDB1" {...field} />} />
                             <FormMessage />
                         </FormItem>
                     )}
@@ -151,9 +149,7 @@ export function OracleConnectionFields({ form }: { form: UseFormReturn<any> }) {
                             </span>
                             <FieldHelp text="Oracle service name, for example ORCLPDB1 or a pluggable database service." />
                         </FormLabel>
-                        <FormControl>
-                            <Input placeholder="ORCLPDB1" {...field} value={field.value ?? ''} />
-                        </FormControl>
+                        <FormControl render={<Input placeholder="ORCLPDB1" {...field} value={field.value ?? ''} />} />
                         <FormMessage />
                     </FormItem>
                 )}
@@ -168,9 +164,7 @@ export function OracleConnectionFields({ form }: { form: UseFormReturn<any> }) {
                             <span>Connect String</span>
                             <FieldHelp text="Optional Easy Connect string override for advanced Oracle listener setups." />
                         </FormLabel>
-                        <FormControl>
-                            <Input placeholder="db.example.com:1521/ORCLPDB1" {...field} value={field.value ?? ''} />
-                        </FormControl>
+                        <FormControl render={<Input placeholder="db.example.com:1521/ORCLPDB1" {...field} value={field.value ?? ''} />} />
                         <FormMessage />
                     </FormItem>
                 )}

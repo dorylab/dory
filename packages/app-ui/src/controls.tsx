@@ -1,8 +1,9 @@
 import { Children, isValidElement, Fragment, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { Dialog as Modal } from '@base-ui/react/dialog';
+import { Select as Menu } from '@base-ui/react/select';
 import type { RetrievalModel } from '@getdory/app-sdk';
-import * as Menu from '@radix-ui/react-select';
-import * as Modal from '@radix-ui/react-dialog';
 import { Check, ChevronDown, LoaderCircle, X } from 'lucide-react';
+
 import { useUiMessages } from './i18n.js';
 
 export function Button({
@@ -26,25 +27,27 @@ export function Progress({ className = '', ...props }: ComponentProps<'progress'
     return <progress className={`dory-progress ${className}`} {...props} />;
 }
 
-// Prefix every value so the empty option remains selectable (Radix reserves '').
-function menuItems(children: ReactNode, disabled = false): ReactNode {
+// Resolve labels even before the portal mounts. A missing option must not show its raw model ID.
+function menuItems(children: ReactNode, labels: Map<string, ReactNode>, disabled = false): ReactNode {
     return Children.map(children, child => {
         if (!isValidElement<ComponentProps<'option'> & { label?: string }>(child)) return null;
         const p = child.props;
-        if (child.type === Fragment) return menuItems(p.children, disabled);
+        if (child.type === Fragment) return menuItems(p.children, labels, disabled);
         if (child.type === 'optgroup')
             return (
                 <Menu.Group>
-                    <Menu.Label className="dory-select-label">{p.label}</Menu.Label>
-                    {menuItems(p.children, disabled || p.disabled)}
+                    <Menu.GroupLabel className="dory-select-label">{p.label}</Menu.GroupLabel>
+                    {menuItems(p.children, labels, disabled || p.disabled)}
                 </Menu.Group>
             );
         if (child.type !== 'option') return null;
         const value = String(p.value ?? Children.toArray(p.children).join(''));
+        const label = p.label ?? p.children;
+        labels.set(value, label);
         return (
-            <Menu.Item className="dory-select-item" data-slot="select-item" value={'v:' + value} disabled={disabled || p.disabled} title={p.title}>
-                <Menu.ItemText>{p.label ?? p.children}</Menu.ItemText>
-                <Menu.ItemIndicator>
+            <Menu.Item className="dory-select-item" data-slot="select-item" value={value} disabled={disabled || p.disabled} title={p.title}>
+                <Menu.ItemText>{label}</Menu.ItemText>
+                <Menu.ItemIndicator className="dory-select-indicator">
                     <Check size={16} />
                 </Menu.ItemIndicator>
             </Menu.Item>
@@ -62,14 +65,17 @@ export function Select({ onValueChange, children, className = '', ...props }: Se
                 {children}
             </select>
         );
+    const labels = new Map<string, ReactNode>();
+    const options = menuItems(children, labels);
     return (
-        <Menu.Root
-            value={value === undefined ? undefined : 'v:' + value}
-            defaultValue={defaultValue === undefined ? undefined : 'v:' + defaultValue}
+        <Menu.Root<string>
+            value={value === undefined ? undefined : String(value)}
+            defaultValue={defaultValue === undefined ? undefined : String(defaultValue)}
             disabled={disabled}
             required={required}
-            onValueChange={key => {
-                const next = key.slice(2);
+            form={form}
+            onValueChange={next => {
+                if (next === null) return;
                 onValueChange?.(next);
                 if (native.current) {
                     native.current.value = next;
@@ -91,15 +97,15 @@ export function Select({ onValueChange, children, className = '', ...props }: Se
                 aria-describedby={props['aria-describedby']}
                 aria-invalid={props['aria-invalid']}
             >
-                <Menu.Value />
-                <Menu.Icon asChild>
-                    <ChevronDown size={16} />
-                </Menu.Icon>
+                <Menu.Value>{(selected: string | null) => (selected === null ? null : labels.get(selected))}</Menu.Value>
+                <ChevronDown aria-hidden size={16} />
             </Menu.Trigger>
             <Menu.Portal>
-                <Menu.Content position="popper" align="start" sideOffset={4} collisionPadding={6} data-slot="select-content" className="dory-select-menu">
-                    <Menu.Viewport className="dory-select-items">{menuItems(children)}</Menu.Viewport>
-                </Menu.Content>
+                <Menu.Positioner alignItemWithTrigger={false} align="start" sideOffset={4} collisionPadding={6} className="dory-select-positioner">
+                    <Menu.Popup data-slot="select-content" className="dory-select-menu">
+                        <Menu.List className="dory-select-items">{options}</Menu.List>
+                    </Menu.Popup>
+                </Menu.Positioner>
             </Menu.Portal>
             {/* Existing SDK callers expect a real HTMLSelectElement change event and unencoded form values. */}
             {(onChange || name) && (
@@ -159,18 +165,16 @@ export function Dialog({
             }}
         >
             <Modal.Portal>
-                <Modal.Overlay className="dory-dialog-overlay" />
-                <Modal.Content aria-describedby={undefined} className={`dory-dialog ${className}`}>
+                <Modal.Backdrop className="dory-dialog-overlay" />
+                <Modal.Popup className={`dory-dialog ${className}`}>
                     <div className="dory-dialog-header">
                         <Modal.Title>{title}</Modal.Title>
-                        <Modal.Close asChild>
-                            <Button size="icon" variant="ghost" aria-label={closeLabel}>
-                                <X size={16} />
-                            </Button>
+                        <Modal.Close className="dory-button" data-size="icon" data-variant="ghost" aria-label={closeLabel}>
+                            <X size={16} />
                         </Modal.Close>
                     </div>
                     <div className="dory-dialog-body">{children}</div>
-                </Modal.Content>
+                </Modal.Popup>
             </Modal.Portal>
         </Modal.Root>
     );

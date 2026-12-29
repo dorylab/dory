@@ -30,7 +30,7 @@ import {
     AlertDialogTitle,
 } from '@/registry/new-york-v4/ui/alert-dialog';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Card } from '@/registry/new-york-v4/ui/card';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Progress } from '@/registry/new-york-v4/ui/progress';
@@ -88,10 +88,8 @@ function InstallButton({ compact, retry, onInstall }: { compact: boolean; retry:
 
     return (
         <Tooltip>
-            <TooltipTrigger asChild>
-                <Button type="button" variant="ghost" size="icon-xs" className={iconActionClass} aria-label={label} onClick={onInstall}>
-                    <Download className="size-4" strokeWidth={1.75} />
-                </Button>
+            <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-xs" className={iconActionClass} aria-label={label} onClick={onInstall} />}>
+                <Download className="size-4" strokeWidth={1.75} />
             </TooltipTrigger>
             <TooltipContent sideOffset={4}>{label}</TooltipContent>
         </Tooltip>
@@ -234,9 +232,9 @@ export function AppCard({ item, apps, mediaLoading, onPick, showDetails, pending
             ) : (
                 <>
                     {standalone && (
-                        <Button asChild size="sm" variant="outline">
-                            <Link href={standalonePath(organization, id, standalone.workspace.defaultView)}>{t('open')}</Link>
-                        </Button>
+                        <Link href={standalonePath(organization, id, standalone.workspace.defaultView)} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                            {t('open')}
+                        </Link>
                     )}
                     {update && canManage && (!showDetails || installed.enabled) && (
                         <Button type="button" size="sm" variant={showDetails ? 'default' : 'outline'} onClick={() => setConfirm('update')}>
@@ -257,28 +255,30 @@ export function AppCard({ item, apps, mediaLoading, onPick, showDetails, pending
                     {local && canManage && !onPick && !showDetails && <LocalInstall apps={apps} appId={id} />}
                     {(canManage || ((showDetails || standalone) && canConnect)) && (
                         <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    className={`${iconActionClass} ${showDetails ? 'ml-auto' : ''}`}
-                                    aria-label={tc('More actions')}
-                                >
-                                    <MoreHorizontal className="size-4" strokeWidth={1.75} />
-                                </Button>
+                            <DropdownMenuTrigger
+                                render={
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-xs"
+                                        className={`${iconActionClass} ${showDetails ? 'ml-auto' : ''}`}
+                                        aria-label={tc('More actions')}
+                                    />
+                                }
+                            >
+                                <MoreHorizontal className="size-4" strokeWidth={1.75} />
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                                {(showDetails || standalone) && canConnect && <DropdownMenuItem onSelect={createConnection}>{t('newConnection')}</DropdownMenuItem>}
+                                {(showDetails || standalone) && canConnect && <DropdownMenuItem onClick={createConnection}>{t('newConnection')}</DropdownMenuItem>}
                                 {canManage && (
                                     <>
-                                        {installed.enabled && <DropdownMenuItem onSelect={() => setConfirm('disable')}>{t('disable')}</DropdownMenuItem>}
+                                        {installed.enabled && <DropdownMenuItem onClick={() => setConfirm('disable')}>{t('disable')}</DropdownMenuItem>}
                                         {installed.lastGoodVersion && (
-                                            <DropdownMenuItem disabled={nativeBlocked} onSelect={() => setConfirm('rollback')}>
+                                            <DropdownMenuItem disabled={nativeBlocked} onClick={() => setConfirm('rollback')}>
                                                 {t('rollback')}
                                             </DropdownMenuItem>
                                         )}
-                                        <DropdownMenuItem variant="destructive" onSelect={() => setConfirm('uninstall')}>
+                                        <DropdownMenuItem variant="destructive" onClick={() => setConfirm('uninstall')}>
                                             {t('uninstall')}
                                         </DropdownMenuItem>
                                     </>
@@ -472,7 +472,7 @@ export function AppCard({ item, apps, mediaLoading, onPick, showDetails, pending
                 {feedback}
             </div>
             {release && <AppScreenshots key={release.sha256} name={name} appId={release.id} sha256={release.sha256} images={appScreenshots(item)} mediaLoading={mediaLoading} />}
-            <Accordion type="multiple" defaultValue={['information']} className="border-y">
+            <Accordion multiple defaultValue={['information']} className="border-y">
                 {(capabilityItems.length > 0 || details?.backend) && (
                     <DetailSection id="permissions" icon={ShieldCheck} title={t('permissionsAndCapabilities')}>
                         {capabilityItems.length > 0 && (

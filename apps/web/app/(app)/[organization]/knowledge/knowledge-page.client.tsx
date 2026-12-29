@@ -17,7 +17,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/registry/new-york-v4/ui/alert-dialog';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Card, CardContent } from '@/registry/new-york-v4/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/registry/new-york-v4/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
@@ -103,15 +103,15 @@ export function CreateKnowledgeModelDialog({
     controlledOpen,
     onOpenChange,
     onCreated,
-    onCloseAutoFocus,
+    finalFocus,
 }: {
     connections: SourceChoice[];
-    trigger?: React.ReactNode;
+    trigger?: React.ReactElement;
     initialConnectionId?: string;
     controlledOpen?: boolean;
     onOpenChange?: (value: boolean) => void;
     onCreated?: (model: KnowledgeModelView) => void;
-    onCloseAutoFocus?: React.ComponentProps<typeof DialogContent>['onCloseAutoFocus'];
+    finalFocus?: React.ComponentProps<typeof DialogContent>['finalFocus'];
 }) {
     const t = useTranslations('Knowledge');
     const [ownOpen, setOwnOpen] = useState(false);
@@ -134,16 +134,18 @@ export function CreateKnowledgeModelDialog({
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             {controlledOpen === undefined && (
-                <DialogTrigger asChild>
-                    {trigger ?? (
-                        <Button>
-                            <Plus />
-                            {t('NewModel')}
-                        </Button>
-                    )}
-                </DialogTrigger>
+                <DialogTrigger
+                    render={
+                        trigger ?? (
+                            <Button>
+                                <Plus />
+                                {t('NewModel')}
+                            </Button>
+                        )
+                    }
+                />
             )}
-            <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
+            <DialogContent finalFocus={finalFocus}>
                 <DialogHeader>
                     <DialogTitle>{t('NewModel')}</DialogTitle>
                     <DialogDescription>{t('CreateDescription')}</DialogDescription>
@@ -283,19 +285,19 @@ function DeleteKnowledgeModelDialog({
     isPending,
     onCancel,
     onConfirm,
-    onCloseAutoFocus,
+    finalFocus,
 }: {
     modelName: string | null;
     isPending: boolean;
     onCancel: () => void;
     onConfirm: () => void;
-    onCloseAutoFocus?: (event: Event) => void;
+    finalFocus?: React.ComponentProps<typeof AlertDialogContent>['finalFocus'];
 }) {
     const t = useTranslations('Knowledge');
 
     return (
         <AlertDialog open={modelName !== null} onOpenChange={open => !open && !isPending && onCancel()}>
-            <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus}>
+            <AlertDialogContent finalFocus={finalFocus}>
                 <AlertDialogHeader>
                     <AlertDialogTitle>{t('DeleteModelTitle')}</AlertDialogTitle>
                     <AlertDialogDescription>{t('DeleteModelDescription', { name: modelName ?? '' })}</AlertDialogDescription>
@@ -303,9 +305,9 @@ function DeleteKnowledgeModelDialog({
                 <AlertDialogFooter>
                     <AlertDialogCancel disabled={isPending}>{t('Cancel')}</AlertDialogCancel>
                     <AlertDialogAction
-                        className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                        variant="destructive"
                         onClick={event => {
-                            event.preventDefault();
+                            event.preventBaseUIHandler();
                             onConfirm();
                         }}
                         disabled={isPending}
@@ -358,12 +360,10 @@ function KnowledgeLanding({ organizationSlug, navigation }: { organizationSlug: 
         nextStep = (
             <>
                 <p className="text-sm text-muted-foreground">{t('Landing.SourceRequired')}</p>
-                <Button asChild>
-                    <Link href={`/${organizationSlug}/connections`}>
-                        {t('Landing.GoToSources')}
-                        <ArrowRight />
-                    </Link>
-                </Button>
+                <Link href={`/${organizationSlug}/connections`} className={buttonVariants()}>
+                    {t('Landing.GoToSources')}
+                    <ArrowRight />
+                </Link>
             </>
         );
     } else if (navigation.canWrite && connections.isError) {
@@ -425,10 +425,7 @@ function KnowledgeLanding({ organizationSlug, navigation }: { organizationSlug: 
                     connections={sources}
                     controlledOpen={creating}
                     onOpenChange={setCreating}
-                    onCloseAutoFocus={event => {
-                        event.preventDefault();
-                        createTrigger.current?.focus();
-                    }}
+                    finalFocus={createTrigger}
                     onCreated={model => {
                         void client.invalidateQueries({ queryKey: ['knowledge-models', organization] });
                         router.push('/' + organizationSlug + '/knowledge/' + model.id);
@@ -600,14 +597,12 @@ function KnowledgeModelDetail({ organizationSlug, knowledgeModelId, navigation }
                                     {addContent}
                                     {navigation.canWrite && (
                                         <DropdownMenu>
-                                            <DropdownMenuTrigger asChild>
-                                                <Button ref={modelActionsRef} variant="outline" size="icon" aria-label={t('ModelActions')}>
-                                                    <MoreHorizontal />
-                                                </Button>
+                                            <DropdownMenuTrigger render={<Button ref={modelActionsRef} variant="outline" size="icon" aria-label={t('ModelActions')} />}>
+                                                <MoreHorizontal />
                                             </DropdownMenuTrigger>
                                             <DropdownMenuContent align="end">
-                                                <DropdownMenuItem onSelect={() => setEditingModel(model)}>{common('edit')}</DropdownMenuItem>
-                                                <DropdownMenuItem variant="destructive" onSelect={() => setDeleteDialogOpen(true)}>
+                                                <DropdownMenuItem onClick={() => setEditingModel(model)}>{common('edit')}</DropdownMenuItem>
+                                                <DropdownMenuItem variant="destructive" onClick={() => setDeleteDialogOpen(true)}>
                                                     {common('delete')}
                                                 </DropdownMenuItem>
                                             </DropdownMenuContent>
@@ -768,10 +763,7 @@ function KnowledgeModelDetail({ organizationSlug, knowledgeModelId, navigation }
                     isPending={deleteModel.isPending}
                     onCancel={() => setDeleteDialogOpen(false)}
                     onConfirm={() => deleteModel.mutate()}
-                    onCloseAutoFocus={event => {
-                        event.preventDefault();
-                        modelActionsRef.current?.focus();
-                    }}
+                    finalFocus={modelActionsRef}
                 />
             </main>
         </div>

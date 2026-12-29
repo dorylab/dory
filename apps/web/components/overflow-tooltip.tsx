@@ -58,11 +58,10 @@ export const OverflowTooltip = React.forwardRef<HTMLSpanElement, OverflowTooltip
 
         if (!text || !overflowing) return baseSpan;
 
-        return (
-            <Tooltip>
-                <TooltipTrigger asChild>{baseSpan}</TooltipTrigger>
-                <TooltipContent className="max-w-90 wrap-break-word text-xs">{text}</TooltipContent>
-            </Tooltip>
-        );
-    }
-);
+    return (
+        <Tooltip>
+            <TooltipTrigger render={baseSpan} />
+            <TooltipContent className="max-w-90 wrap-break-word text-xs">{text}</TooltipContent>
+        </Tooltip>
+    );
+});

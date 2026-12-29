@@ -1,4 +1,19 @@
-import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+async function openChartDownloads(page: Page, more: Locator) {
+    await more.press('Enter');
+    const download = page.getByRole('menuitem', { name: 'Download', exact: true });
+    await expect(download).toBeVisible();
+    await page.keyboard.press('Home');
+    const count = await page.getByRole('menuitem').count();
+    for (let i = 0; i < count && !(await download.evaluate(el => el === document.activeElement)); i++) {
+        await page.keyboard.press('ArrowDown');
+    }
+    await expect(download).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('menuitem', { name: 'Copy PNG', exact: true })).toBeFocused();
+}
 
 test('10,000 log rows open as an average-duration trend and chart controls stay responsive', async ({ page }) => {
     test.setTimeout(180000);
@@ -84,13 +99,35 @@ test('10,000 log rows open as an average-duration trend and chart controls stay 
         await page.getByRole('button', { name: 'Count', exact: true }).click();
         await expect(results.locator('.recharts-line-curve').first()).toBeVisible();
         await expect(results.getByRole('combobox', { name: 'Y', exact: true })).toHaveText('Count');
-        await results.getByRole('button', { name: 'More chart actions' }).click();
+        const more = results.getByRole('button', { name: 'More chart actions', exact: true });
+        await expect(more).toHaveCount(1);
+        await more.hover();
+        await expect(page.locator('[data-slot="tooltip-content"]').filter({ hasText: /^More$/ })).toBeVisible();
+        await openChartDownloads(page, more);
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('menuitem', { name: 'Download', exact: true })).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(more).toBeFocused();
+
+        const downloads: string[] = [];
+        page.on('download', file => downloads.push(file.suggestedFilename()));
+        await openChartDownloads(page, more);
+        await page.keyboard.press('ArrowDown');
+        await expect(page.getByRole('menuitem', { name: 'PNG', exact: true })).toBeFocused();
+        const downloading = page.waitForEvent('download', { timeout: 10000 });
+        await page.keyboard.press('Enter');
+        const file = await downloading;
+        const png = await readFile(await file.path());
+        expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+        await expect(more).toBeFocused();
+        await more.click();
         await page.getByRole('menuitem', { name: 'Reset chart' }).click();
         await expect(results.getByRole('combobox', { name: 'X', exact: true })).toHaveText('timestamp');
         await expect(results.getByRole('combobox', { name: 'Y', exact: true })).toHaveText('Avg(duration_ms)');
 
         await page.getByTestId('run-query').click();
         await expect(table).toHaveAttribute('aria-selected', 'true', { timeout: 30000 });
+        expect(downloads).toEqual([expect.stringMatching(/\.png$/i)]);
     } finally {
         release();
         await action('tab.delete', { connectionId, tabId });

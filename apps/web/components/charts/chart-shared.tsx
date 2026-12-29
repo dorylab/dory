@@ -21,7 +21,6 @@ export type ChartState = Omit<WorkspaceChartSpec, 'version' | 'filters' | 'searc
 
 export const NONE_VALUE = '__none__';
 export const ALL_SERIES_KEY = '__value__';
-export { CHART_COLOR_PRESETS } from '@dory/shared/types/workspace-chart';
 
 export function ChartEmptyState({ message }: { message: string }) {
     return (

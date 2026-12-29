@@ -149,7 +149,7 @@ function MermaidActionButton({ label, children, className, disabled, ...props }:
 
     return (
         <Tooltip>
-            <TooltipTrigger asChild>{button}</TooltipTrigger>
+            <TooltipTrigger render={button} />
             <TooltipContent side="bottom">{label}</TooltipContent>
         </Tooltip>
     );

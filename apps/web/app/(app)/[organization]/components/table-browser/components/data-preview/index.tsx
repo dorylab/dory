@@ -1049,13 +1049,11 @@ function DataPreviewInner({
                             if (open) setIdentityDraft(identityColumns);
                         }}
                     >
-                        <PopoverTrigger asChild>
-                            <Button variant="outline" size="sm" className="h-7 max-w-64 gap-1.5 px-2 text-xs">
-                                <KeyRound className="size-3.5 shrink-0" />
-                                <span className="truncate">
-                                    {identityColumns.length > 0 ? t('Editor.IdentitySummary', { columns: identityColumns.join(', ') }) : t('Editor.SelectIdentity')}
-                                </span>
-                            </Button>
+                        <PopoverTrigger render={<Button variant="outline" size="sm" className="h-7 max-w-64 gap-1.5 px-2 text-xs" />}>
+                            <KeyRound className="size-3.5 shrink-0" />
+                            <span className="truncate">
+                                {identityColumns.length > 0 ? t('Editor.IdentitySummary', { columns: identityColumns.join(', ') }) : t('Editor.SelectIdentity')}
+                            </span>
                         </PopoverTrigger>
                         <PopoverContent align="start" className="w-80 space-y-3">
                             <div>
@@ -1091,9 +1089,7 @@ function DataPreviewInner({
                 ) : null}
                 {columns.length > 0 && !tableIsEditable ? (
                     <Tooltip>
-                        <TooltipTrigger asChild>
-                            <span className="shrink-0 cursor-help text-xs text-muted-foreground">{t('Editor.ReadOnly')}</span>
-                        </TooltipTrigger>
+                        <TooltipTrigger render={<span className="shrink-0 cursor-help text-xs text-muted-foreground" />}>{t('Editor.ReadOnly')}</TooltipTrigger>
                         <TooltipContent>
                             {resolvedDriver === 'clickhouse' && !clickhouseMutationAllowed
                                 ? t('Editor.UnsupportedClickHouseEngine')
@@ -1123,13 +1119,11 @@ function DataPreviewInner({
                     <div className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground">
                         {showSelectionEditTooltip ? (
                             <Tooltip open>
-                                <TooltipTrigger asChild>
-                                    <span>
-                                        {t('Editor.SelectionSummary', {
-                                            cells: selectionSummary.cellCount,
-                                            rows: selectionSummary.rowCount,
-                                        })}
-                                    </span>
+                                <TooltipTrigger render={<span />}>
+                                    {t('Editor.SelectionSummary', {
+                                        cells: selectionSummary.cellCount,
+                                        rows: selectionSummary.rowCount,
+                                    })}
                                 </TooltipTrigger>
                                 <TooltipContent side="bottom" align="start" sideOffset={8} className="flex items-center gap-2">
                                     <span>{t('Editor.SelectionEditTooltip')}</span>
@@ -1154,20 +1148,16 @@ function DataPreviewInner({
                     <div className="flex items-center">
                         {canUndo && (
                             <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <Button variant="ghost" size="icon-sm" aria-label={t('Editor.Undo')} onClick={() => updateEditSession(undoTableEdit)}>
-                                        <Undo2 className="h-4 w-4" />
-                                    </Button>
+                                <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label={t('Editor.Undo')} onClick={() => updateEditSession(undoTableEdit)} />}>
+                                    <Undo2 className="h-4 w-4" />
                                 </TooltipTrigger>
                                 <TooltipContent side="bottom">{t('Editor.Undo')}</TooltipContent>
                             </Tooltip>
                         )}
                         {canRedo && (
                             <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <Button variant="ghost" size="icon-sm" aria-label={t('Editor.Redo')} onClick={() => updateEditSession(redoTableEdit)}>
-                                        <Redo2 className="h-4 w-4" />
-                                    </Button>
+                                <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label={t('Editor.Redo')} onClick={() => updateEditSession(redoTableEdit)} />}>
+                                    <Redo2 className="h-4 w-4" />
                                 </TooltipTrigger>
                                 <TooltipContent side="bottom">{t('Editor.Redo')}</TooltipContent>
                             </Tooltip>
@@ -1180,12 +1170,8 @@ function DataPreviewInner({
                 </Button>
                 <Popover>
                     <Tooltip>
-                        <TooltipTrigger asChild>
-                            <PopoverTrigger asChild>
-                                <Button variant="ghost" size="icon-sm" aria-label={t('Current SQL')}>
-                                    <FileText />
-                                </Button>
-                            </PopoverTrigger>
+                        <TooltipTrigger render={<PopoverTrigger render={<Button variant="ghost" size="icon-sm" aria-label={t('Current SQL')} />} />}>
+                            <FileText />
                         </TooltipTrigger>
                         <TooltipContent>{t('Current SQL')}</TooltipContent>
                     </Tooltip>
@@ -1324,7 +1310,7 @@ function DataPreviewInner({
                         <AlertDialogAction
                             disabled={commitMutation.isPending || !updateBatch}
                             onClick={event => {
-                                event.preventDefault();
+                                event.preventBaseUIHandler();
                                 commitMutation.mutate();
                             }}
                         >

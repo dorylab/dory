@@ -80,7 +80,7 @@ export function DataTablePagination({ total, pageIndex, pageSize, onPageChange, 
                 {onPageSizeChange && (
                     <div className="mr-8 flex items-center gap-2">
                         {t('Pagination.PerPage')}
-                        <Select value={String(pageSize)} onValueChange={handleChangePageSize}>
+                        <Select value={String(pageSize)} onValueChange={value => value !== null && handleChangePageSize(value)}>
                             <SelectTrigger size="sm">
                                 <SelectValue placeholder={t('Pagination.PageSizePlaceholder')} />
                             </SelectTrigger>
@@ -141,7 +141,7 @@ export function DataTablePagination({ total, pageIndex, pageSize, onPageChange, 
 
                 <div className="flex items-center gap-2">
                     <span>{t('Pagination.GoTo')}</span>
-                    <Select value={String(currentPageIndex)} onValueChange={handleSelectPage}>
+                    <Select value={String(currentPageIndex)} onValueChange={value => value !== null && handleSelectPage(value)}>
                         <SelectTrigger size="sm" className="min-w-22">
                             <SelectValue />
                         </SelectTrigger>

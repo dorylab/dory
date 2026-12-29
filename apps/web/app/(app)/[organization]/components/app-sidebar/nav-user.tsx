@@ -9,7 +9,7 @@ import { ClipboardList, CloudOff } from 'lucide-react';
 import { toast } from 'sonner';
 import { Avatar, AvatarImage } from '@/registry/new-york-v4/ui/avatar';
 import BoringAvatar from 'boring-avatars';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarTrigger, useSidebar } from '@/registry/new-york-v4/ui/sidebar';
 import { signOut } from '@/lib/auth-client';
 import { AuthLinkSheet } from '@/components/auth/auth-link-sheet';
@@ -84,8 +84,8 @@ export function NavUser({ user, organizationId, enterpriseLicense }: { user: Use
     }
 
     const renderMenuContent = () => (
-        <DropdownMenuContent className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg" side={isMobile ? 'bottom' : 'right'} align="end" sideOffset={4}>
-            <DropdownMenuLabel className="p-0 font-normal">
+        <DropdownMenuContent className="w-(--anchor-width) min-w-56 rounded-lg" side={isMobile ? 'bottom' : 'right'} align="end" sideOffset={4}>
+            <div className="p-0 text-sm font-normal">
                 <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
                     <Avatar className="h-8 w-8 rounded-lg">
                         <AvatarImage src={user?.image || ''} alt={displayName} />
@@ -96,22 +96,22 @@ export function NavUser({ user, organizationId, enterpriseLicense }: { user: Use
                         <span className="text-muted-foreground truncate text-xs">{displaySubtitle}</span>
                     </div>
                 </div>
-            </DropdownMenuLabel>
+            </div>
             {user && !isAnonymous && organizationSlug && roleLabel ? (
                 <>
                     <DropdownMenuSeparator />
-                    <DropdownMenuLabel className="text-muted-foreground text-xs">{roleLabel}</DropdownMenuLabel>
+                    <div className="px-2 py-1.5 text-xs text-muted-foreground">{roleLabel}</div>
                 </>
             ) : null}
             {isAnonymous && guestAi.guest && guestAi.enabled && (
-                <DropdownMenuItem onSelect={guestAi.revoke}>
+                <DropdownMenuItem onClick={guestAi.revoke}>
                     <CloudOff />
                     {aiText('revoke')}
                 </DropdownMenuItem>
             )}
             {isAnonymous ? (
                 <DropdownMenuItem
-                    onSelect={() => {
+                    onClick={() => {
                         handleSignIn();
                     }}
                 >
@@ -130,7 +130,7 @@ export function NavUser({ user, organizationId, enterpriseLicense }: { user: Use
             ) : null}
             <DropdownMenuItem
                 disabled={signingOut}
-                onSelect={async () => {
+                onClick={async () => {
                     await handleSignOut();
                 }}
             >
@@ -148,22 +148,24 @@ export function NavUser({ user, organizationId, enterpriseLicense }: { user: Use
                         <SidebarTrigger className="size-8 shrink-0" />
                     </div>
                     <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-                        <DropdownMenuTrigger asChild>
-                            <SidebarMenuButton
-                                size="lg"
-                                aria-label={displayName}
-                                className="w-full justify-center px-0 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
-                            >
-                                <Avatar className="h-8 w-8 rounded-lg">
-                                    <AvatarImage src={user?.image || ''} alt={displayName} />
-                                    <BoringAvatar size={32} name={displayName || ''} variant="beam" />
-                                </Avatar>
-                                <div className="grid flex-1 text-left text-sm leading-tight">
-                                    <span className="min-w-0 flex-1 truncate font-medium">{displayName}</span>
-                                    {/* <span className="text-muted-foreground truncate text-xs">{user?.email}</span> */}
-                                </div>
-                                <IconDotsVertical className="ml-auto size-4" />
-                            </SidebarMenuButton>
+                        <DropdownMenuTrigger
+                            render={
+                                <SidebarMenuButton
+                                    size="lg"
+                                    aria-label={displayName}
+                                    className="w-full justify-center px-0 data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-accent-foreground"
+                                />
+                            }
+                        >
+                            <Avatar className="h-8 w-8 rounded-lg">
+                                <AvatarImage src={user?.image || ''} alt={displayName} />
+                                <BoringAvatar size={32} name={displayName || ''} variant="beam" />
+                            </Avatar>
+                            <div className="grid flex-1 text-left text-sm leading-tight">
+                                <span className="min-w-0 flex-1 truncate font-medium">{displayName}</span>
+                                {/* <span className="text-muted-foreground truncate text-xs">{user?.email}</span> */}
+                            </div>
+                            <IconDotsVertical className="ml-auto size-4" />
                         </DropdownMenuTrigger>
                         {renderMenuContent()}
                     </DropdownMenu>
@@ -179,26 +181,28 @@ export function NavUser({ user, organizationId, enterpriseLicense }: { user: Use
                 <SidebarMenuItem>
                     <div className="flex w-full min-w-0 items-center gap-0.5">
                         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-                            <DropdownMenuTrigger asChild>
-                                <SidebarMenuButton
-                                    size="lg"
-                                    className="h-10 w-auto min-w-0 flex-1 basis-0 gap-1.5 px-1.5 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
-                                >
-                                    <Avatar className="h-7 w-7 rounded-md">
-                                        <AvatarImage src={user?.image || ''} alt={displayName} />
-                                        <BoringAvatar size={28} name={displayName || ''} variant="beam" />
-                                    </Avatar>
-                                    <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
-                                        <div className="flex min-w-0 items-center gap-1">
-                                            <span className="min-w-0 truncate font-medium">{displayName}</span>
-                                        </div>
-                                        {!isAnonymous && roleLabel && (
-                                            <span className="truncate text-xs text-muted-foreground" title={roleLabel}>
-                                                {roleLabel}
-                                            </span>
-                                        )}
+                            <DropdownMenuTrigger
+                                render={
+                                    <SidebarMenuButton
+                                        size="lg"
+                                        className="h-10 w-auto min-w-0 flex-1 basis-0 gap-1.5 px-1.5 data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-accent-foreground"
+                                    />
+                                }
+                            >
+                                <Avatar className="h-7 w-7 rounded-md">
+                                    <AvatarImage src={user?.image || ''} alt={displayName} />
+                                    <BoringAvatar size={28} name={displayName || ''} variant="beam" />
+                                </Avatar>
+                                <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
+                                    <div className="flex min-w-0 items-center gap-1">
+                                        <span className="min-w-0 truncate font-medium">{displayName}</span>
                                     </div>
-                                </SidebarMenuButton>
+                                    {!isAnonymous && roleLabel && (
+                                        <span className="truncate text-xs text-muted-foreground" title={roleLabel}>
+                                            {roleLabel}
+                                        </span>
+                                    )}
+                                </div>
                             </DropdownMenuTrigger>
                             {renderMenuContent()}
                         </DropdownMenu>

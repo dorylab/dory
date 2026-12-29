@@ -28,24 +28,15 @@ export function SummaryCard({ summary, detail, loading }: SummaryCardProps) {
                     </div>
                 ) : (
                     <Collapsible open={open} onOpenChange={setOpen}>
-                        <CollapsibleTrigger asChild>
-                            <button
-                                type="button"
-                                className="group w-full text-left"
-                                aria-label={t('Toggle detailed description')}
-                            >
-                                <div className="flex items-start gap-2">
-                                    <p className="text-sm cursor-pointer text-muted-foreground leading-relaxed whitespace-pre-line group-hover:underline underline-offset-2 transition">
-                                        {summary}
-                                    </p>
-                                    <ChevronDown
-                                        className={cn(
-                                            'mt-0.5 h-4 w-4 text-muted-foreground transition-transform duration-200 flex-shrink-0',
-                                            open ? 'rotate-180' : 'rotate-0',
-                                        )}
-                                    />
-                                </div>
-                            </button>
+                        <CollapsibleTrigger render={<button type="button" className="group w-full text-left" aria-label={t('Toggle detailed description')} />}>
+                            <div className="flex items-start gap-2">
+                                <p className="text-sm cursor-pointer text-muted-foreground leading-relaxed whitespace-pre-line group-hover:underline underline-offset-2 transition">
+                                    {summary}
+                                </p>
+                                <ChevronDown
+                                    className={cn('mt-0.5 h-4 w-4 text-muted-foreground transition-transform duration-200 flex-shrink-0', open ? 'rotate-180' : 'rotate-0')}
+                                />
+                            </div>
                         </CollapsibleTrigger>
 
                         <CollapsibleContent className="mt-3 border-l border-dashed pl-3">

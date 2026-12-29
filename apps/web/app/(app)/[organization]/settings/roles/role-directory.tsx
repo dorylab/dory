@@ -45,7 +45,7 @@ function RoleDialog({
     editable: boolean;
     canManageSources: boolean;
     close: () => void;
-    restoreFocus: (event: Event) => void;
+    restoreFocus: React.ComponentProps<typeof DialogContent>['finalFocus'];
 }) {
     const t = useTranslations('OrganizationSettings.Management');
     const roleLabel = useOrganizationRoleLabel();
@@ -99,7 +99,7 @@ function RoleDialog({
             }}
         >
             <DialogContent
-                onCloseAutoFocus={restoreFocus}
+                finalFocus={restoreFocus}
                 showCloseButton={false}
                 aria-describedby={undefined}
                 className="max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)] overflow-hidden sm:max-w-2xl"
@@ -182,11 +182,7 @@ function RoleDialog({
                         </p>
                     )}
                     <DialogFooter>
-                        <DialogClose asChild>
-                            <Button type="button" variant="outline" disabled={busy}>
-                                {t(editable ? 'Cancel' : 'Close')}
-                            </Button>
-                        </DialogClose>
+                        <DialogClose render={<Button type="button" variant="outline" disabled={busy} />}>{t(editable ? 'Cancel' : 'Close')}</DialogClose>
                         {editable && (
                             <Button type="submit" disabled={busy || !validRoleKey(key) || isBuiltinRole(key)}>
                                 {createdId ? sourceLabels('save') : t('Save')}
@@ -202,10 +198,7 @@ function RoleDialog({
                     canRead={grants.data?.includes('read') ?? false}
                     formDraft={{ existingRole: role?.role, policy: scope, apply: setScope }}
                     close={() => setConfiguring(false)}
-                    restoreFocus={event => {
-                        event.preventDefault();
-                        scopeTrigger.current?.focus();
-                    }}
+                    restoreFocus={scopeTrigger}
                 />
             )}
         </Dialog>
@@ -235,11 +228,6 @@ export function RoleDirectory({
         if (trigger) returnFocus.current = trigger;
         controls.resetError();
         setDialog(next);
-    }
-
-    function restoreFocus(event: Event) {
-        event.preventDefault();
-        returnFocus.current?.focus();
     }
 
     function canEdit(role: RoleOption) {
@@ -289,35 +277,36 @@ export function RoleDirectory({
                                     <TableCell className="pr-4 text-right">
                                         {(showEdit || showDelete) && (
                                             <DropdownMenu>
-                                                <DropdownMenuTrigger asChild>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon-sm"
-                                                        disabled={controls.busy}
-                                                        aria-label={t('Manage') + ' · ' + roleLabel(role.role)}
-                                                        onPointerDownCapture={event => {
-                                                            returnFocus.current = event.currentTarget;
-                                                        }}
-                                                        onFocus={event => {
-                                                            returnFocus.current = event.currentTarget;
-                                                        }}
-                                                    >
-                                                        <EllipsisVertical aria-hidden />
-                                                    </Button>
+                                                <DropdownMenuTrigger
+                                                    render={
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="icon-sm"
+                                                            disabled={controls.busy}
+                                                            aria-label={t('Manage') + ' · ' + roleLabel(role.role)}
+                                                            onPointerDownCapture={event => {
+                                                                returnFocus.current = event.currentTarget;
+                                                            }}
+                                                            onFocus={event => {
+                                                                returnFocus.current = event.currentTarget;
+                                                            }}
+                                                        />
+                                                    }
+                                                >
+                                                    <EllipsisVertical aria-hidden />
                                                 </DropdownMenuTrigger>
                                                 <DropdownMenuContent
                                                     align="end"
-                                                    onCloseAutoFocus={event => {
-                                                        if (openingEdit.current) {
-                                                            event.preventDefault();
-                                                            openingEdit.current = false;
-                                                            openPermissions({ mode: 'edit', role });
-                                                        }
+                                                    finalFocus={() => {
+                                                        if (!openingEdit.current) return true;
+                                                        openingEdit.current = false;
+                                                        openPermissions({ mode: 'edit', role });
+                                                        return false;
                                                     }}
                                                 >
                                                     {showEdit && (
                                                         <DropdownMenuItem
-                                                            onSelect={() => {
+                                                            onClick={() => {
                                                                 openingEdit.current = true;
                                                             }}
                                                         >
@@ -328,7 +317,7 @@ export function RoleDirectory({
                                                         <DropdownMenuItem
                                                             variant="destructive"
                                                             disabled={role.count > 0}
-                                                            onSelect={() => confirm(t('DeleteRole') + ' · ' + role.role, () => api.deleteRole(controls.org, role.role))}
+                                                            onClick={() => confirm(t('DeleteRole') + ' · ' + role.role, () => api.deleteRole(controls.org, role.role))}
                                                         >
                                                             {t('DeleteRole')}
                                                         </DropdownMenuItem>
@@ -350,7 +339,7 @@ export function RoleDirectory({
                     role={dialog.role}
                     editable={dialog.mode === 'create' ? controls.permissions.ac.create : dialog.mode === 'edit' && canEdit(dialog.role)}
                     close={() => setDialog(null)}
-                    restoreFocus={restoreFocus}
+                    restoreFocus={returnFocus}
                 />
             )}
         </section>

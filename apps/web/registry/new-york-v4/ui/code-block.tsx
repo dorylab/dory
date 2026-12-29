@@ -1,7 +1,7 @@
 'use client';
 
 /*
- * Adapted from shadcn/ui Code Block (radix-nova) for the Dory theme.
+ * Adapted from shadcn/ui Code Block (base-nova) for the Dory theme.
  * MIT License
  *
  * Copyright (c) 2023 shadcn
@@ -31,12 +31,34 @@ import { Check, Copy, AlertCircle } from 'lucide-react';
 import { cn } from '@dory/web-utils';
 import { Button } from '@/registry/new-york-v4/ui/button';
 
-export function CodeBlock({ className, ...props }: React.ComponentProps<'div'>) {
+const codeBlockVariants = cva(
+    'group/code-block relative flex w-full min-w-0 flex-col overflow-hidden rounded-lg border bg-code text-xs focus-within:ring-2 focus-within:ring-ring/50',
+    {
+        variants: {
+            variant: {
+                default: 'text-code-foreground',
+                destructive: 'border-destructive/30 text-destructive dark:border-destructive/40',
+            },
+        },
+        defaultVariants: { variant: 'default' },
+    },
+);
+
+export function CodeBlock({
+    className,
+    variant = 'default',
+    size = 'default',
+    ...props
+}: React.ComponentProps<'div'> & VariantProps<typeof codeBlockVariants> & { size?: 'default' | 'sm' }) {
+    return <div data-slot="code-block" data-variant={variant} data-size={size} className={cn(codeBlockVariants({ variant }), className)} {...props} />;
+}
+
+export function CodeBlockHeader({ className, ...props }: React.ComponentProps<'div'>) {
     return (
         <div
-            data-slot="code-block"
+            data-slot="code-block-header"
             className={cn(
-                'relative flex w-full min-w-0 flex-col overflow-hidden rounded-lg border bg-code text-xs text-code-foreground focus-within:ring-2 focus-within:ring-ring/50',
+                'flex min-w-0 shrink-0 items-center justify-between gap-2 border-b bg-card px-3 py-1 text-muted-foreground group-data-[size=sm]/code-block:px-2.5 group-data-[variant=destructive]/code-block:text-destructive',
                 className,
             )}
             {...props}
@@ -44,17 +66,40 @@ export function CodeBlock({ className, ...props }: React.ComponentProps<'div'>) 
     );
 }
 
-export function CodeBlockHeader({ className, ...props }: React.ComponentProps<'div'>) {
+export function CodeBlockTitle({ className, ...props }: React.ComponentProps<'div'>) {
     return (
         <div
-            data-slot="code-block-header"
-            className={cn('flex min-w-0 shrink-0 items-center justify-between gap-2 border-b bg-card px-3 py-1 text-muted-foreground', className)}
+            data-slot="code-block-title"
+            className={cn(
+                "min-w-0 truncate font-sans text-sm font-medium text-foreground group-data-[size=sm]/code-block:text-xs group-data-[variant=destructive]/code-block:text-destructive [&_svg]:pointer-events-none [&_svg]:inline-block [&_svg]:align-middle [&_svg:not([class*='size-'])]:size-3.5 *:[svg]:me-1.5",
+                className,
+            )}
             {...props}
         />
     );
 }
 
-export function CodeBlockCopyButton({ value, label, copied, failed }: { value: string; label: string; copied: string; failed: string }) {
+export function CodeBlockActions({ className, ...props }: React.ComponentProps<'div'>) {
+    return (
+        <div
+            data-slot="code-block-actions"
+            className={cn(
+                '-my-1 ms-auto -me-1.5 flex shrink-0 items-center gap-1 [[data-slot=code-block]>&]:absolute [[data-slot=code-block]>&]:end-2 [[data-slot=code-block]>&]:top-2 [[data-slot=code-block]>&]:z-10 [[data-slot=code-block]>&]:m-0 [[data-slot=code-block]>&]:opacity-0 [[data-slot=code-block]>&]:transition-opacity [[data-slot=code-block]>&]:group-focus-within/code-block:opacity-100 [[data-slot=code-block]>&]:group-hover/code-block:opacity-100 group-data-[size=sm]/code-block:[[data-slot=code-block]>&]:end-1.5 group-data-[size=sm]/code-block:[[data-slot=code-block]>&]:top-1.5 [[data-slot=code-block]>&]:pointer-coarse:opacity-100 [[data-slot=code-block]>&]:*:[button]:bg-background [[data-slot=code-block]>&]:*:[button]:ring-1 [[data-slot=code-block]>&]:*:[button]:ring-foreground/10',
+                className,
+            )}
+            {...props}
+        />
+    );
+}
+
+export function CodeBlockCopyButton({
+    value,
+    label,
+    copied,
+    failed,
+    onClick,
+    ...props
+}: React.ComponentProps<typeof Button> & { value: string; label: string; copied: string; failed: string }) {
     const [feedback, setFeedback] = React.useState<'copied' | 'failed' | null>(null);
     React.useEffect(() => {
         if (!feedback) return;
@@ -87,7 +132,20 @@ export function CodeBlockCopyButton({ value, label, copied, failed }: { value: s
 
     const notice = feedback === 'copied' ? copied : feedback === 'failed' ? failed : '';
     return (
-        <Button type="button" variant="ghost" size="icon-xs" data-slot="code-block-copy-button" aria-label={notice || label} title={notice || label} onClick={copy}>
+        <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            data-slot="code-block-copy-button"
+            data-copied={feedback === 'copied' || undefined}
+            aria-label={notice || label}
+            title={notice || label}
+            onClick={event => {
+                onClick?.(event);
+                if (!event.defaultPrevented) void copy();
+            }}
+            {...props}
+        >
             {feedback === 'copied' ? <Check /> : feedback === 'failed' ? <AlertCircle /> : <Copy />}
             <span aria-live="polite" className="sr-only">
                 {notice}
@@ -116,17 +174,20 @@ export function CodeBlockContent({ className, children, wrap = false, ...props }
     );
 }
 
-const codeBlockLineVariants = cva('relative block min-h-lh px-3 before:absolute before:start-2 before:top-0 before:select-none before:font-bold', {
-    variants: {
-        variant: {
-            default: '',
-            added: "bg-primary/10 ps-6 before:text-primary before:content-['+']",
-            removed: "bg-destructive/10 ps-6 before:text-destructive before:content-['−']",
-            highlighted: 'bg-code-highlight',
+const codeBlockLineVariants = cva(
+    'relative block min-h-lh px-3 group-data-[size=sm]/code-block:px-2.5 before:absolute before:start-2 before:top-0 before:select-none before:font-bold',
+    {
+        variants: {
+            variant: {
+                default: '',
+                added: "bg-primary/10 ps-6 before:text-primary before:content-['+']",
+                removed: "bg-destructive/10 ps-6 before:text-destructive before:content-['−']",
+                highlighted: 'bg-code-highlight',
+            },
         },
+        defaultVariants: { variant: 'default' },
     },
-    defaultVariants: { variant: 'default' },
-});
+);
 
 export function CodeBlockLine({ className, variant = 'default', children, ...props }: React.ComponentProps<'span'> & VariantProps<typeof codeBlockLineVariants>) {
     return (
@@ -135,5 +196,18 @@ export function CodeBlockLine({ className, variant = 'default', children, ...pro
                 {children === '' || children == null ? '\n' : children}
             </span>
         </span>
+    );
+}
+
+export function CodeBlockFooter({ className, ...props }: React.ComponentProps<'div'>) {
+    return (
+        <div
+            data-slot="code-block-footer"
+            className={cn(
+                'flex min-w-0 shrink-0 items-center gap-2 px-3 pb-3 text-muted-foreground group-data-[size=sm]/code-block:px-2.5 group-data-[size=sm]/code-block:pb-2.5',
+                className,
+            )}
+            {...props}
+        />
     );
 }

@@ -88,7 +88,7 @@ export function ChartLineDotsCustom() {
                     y={cy - r / 2}
                     width={r}
                     height={r}
-                    fill="hsl(var(--background))"
+                    fill="var(--background)"
                     stroke="var(--color-desktop)"
                   />
                 )

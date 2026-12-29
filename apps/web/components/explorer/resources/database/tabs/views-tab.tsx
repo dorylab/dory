@@ -125,9 +125,7 @@ export default function DatabaseViews({ database }: DatabaseViewsProps) {
                                 <OverflowTooltip text={displayName} className="block max-w-[300px] truncate font-medium text-foreground" />
                                 {row.original.recentQueries ? (
                                     <Tooltip>
-                                        <TooltipTrigger asChild>
-                                            <span className="inline-flex size-2 rounded-full bg-sky-300/60" />
-                                        </TooltipTrigger>
+                                        <TooltipTrigger render={<span className="inline-flex size-2 rounded-full bg-sky-300/60" />} />
                                         <TooltipContent className="text-xs">{row.original.recentQueries}</TooltipContent>
                                     </Tooltip>
                                 ) : null}
@@ -190,7 +188,7 @@ export default function DatabaseViews({ database }: DatabaseViewsProps) {
     });
 
     return (
-        <TooltipProvider delayDuration={200}>
+        <TooltipProvider delay={200}>
             <div className="space-y-3 pt-1">
                 <div className="flex w-full flex-row gap-3 sm:w-auto sm:justify-between sm:items-center sm:gap-4">
                     <div className="relative w-full sm:w-56">

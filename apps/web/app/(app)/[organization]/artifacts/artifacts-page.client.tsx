@@ -115,28 +115,26 @@ function ArtifactRowActions({
     };
     return (
         <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" aria-label={t('MoreActions')}>
-                    <MoreHorizontal />
-                </Button>
+            <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={t('MoreActions')} />}>
+                <MoreHorizontal />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => void openArtifact()}>
+                <DropdownMenuItem onClick={() => void openArtifact()}>
                     <PanelTop />
                     {t('Open')}
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => void continueWithAgent()}>
+                <DropdownMenuItem onClick={() => void continueWithAgent()}>
                     <Bot />
                     {t('ContinueWithAgent')}
                 </DropdownMenuItem>
                 {artifact.sourceResultSetId ? (
                     artifact.pinnedAt ? (
-                        <DropdownMenuItem onSelect={onUnpin}>
+                        <DropdownMenuItem onClick={onUnpin}>
                             <PinOff />
                             {t('Unpin')}
                         </DropdownMenuItem>
                     ) : (
-                        <DropdownMenuItem onSelect={onPin}>
+                        <DropdownMenuItem onClick={onPin}>
                             <Pin />
                             {t('Pin')}
                         </DropdownMenuItem>
@@ -144,22 +142,22 @@ function ArtifactRowActions({
                 ) : null}
                 {artifact.type === 'result_set' ? (
                     <>
-                        <DropdownMenuItem disabled={!permissions?.exports.run} onSelect={() => void exportArtifact('csv')}>
+                        <DropdownMenuItem disabled={!permissions?.exports.run} onClick={() => void exportArtifact('csv')}>
                             <Download />
                             {t('Export')} CSV
                         </DropdownMenuItem>
-                        <DropdownMenuItem disabled={!permissions?.exports.run} onSelect={() => void exportArtifact('parquet')}>
+                        <DropdownMenuItem disabled={!permissions?.exports.run} onClick={() => void exportArtifact('parquet')}>
                             <Download />
                             {t('Export')} Parquet
                         </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => router.push(artifactPath)}>
+                        <DropdownMenuItem onClick={() => router.push(artifactPath)}>
                             <BarChart3 />
                             {t('CreateChart')}
                         </DropdownMenuItem>
                     </>
                 ) : null}
                 <DropdownMenuSeparator />
-                <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={onDelete}>
+                <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={onDelete}>
                     <Trash2 />
                     {t('Delete')}
                 </DropdownMenuItem>
@@ -254,16 +252,18 @@ export function ArtifactsPageClient({ organization }: { organization: string }) 
                             </Button>
                         ))}
                         <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant={state.pinned ? 'secondary' : 'ghost'}
-                                    aria-label={t('PinnedOnly')}
-                                    onClick={() => void setState({ pinned: !state.pinned, page: 1 })}
-                                >
-                                    <Star className={state.pinned ? 'fill-current' : undefined} />
-                                </Button>
+                            <TooltipTrigger
+                                render={
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant={state.pinned ? 'secondary' : 'ghost'}
+                                        aria-label={t('PinnedOnly')}
+                                        onClick={() => void setState({ pinned: !state.pinned, page: 1 })}
+                                    />
+                                }
+                            >
+                                <Star className={state.pinned ? 'fill-current' : undefined} />
                             </TooltipTrigger>
                             <TooltipContent>{t('PinnedOnly')}</TooltipContent>
                         </Tooltip>
@@ -332,8 +332,8 @@ export function ArtifactsPageClient({ organization }: { organization: string }) 
                                                             <dt className="mb-1 text-muted-foreground lg:hidden">{t('Columns.Created')}</dt>
                                                             <dd className="text-muted-foreground">
                                                                 <Tooltip>
-                                                                    <TooltipTrigger asChild>
-                                                                        <span className="cursor-default">{formatArtifactRelativeTime(artifact.createdAt, locale) ?? '—'}</span>
+                                                                    <TooltipTrigger render={<span className="cursor-default" />}>
+                                                                        {formatArtifactRelativeTime(artifact.createdAt, locale) ?? '—'}
                                                                     </TooltipTrigger>
                                                                     <TooltipContent>{formatExactTimestamp(artifact.createdAt, locale)}</TooltipContent>
                                                                 </Tooltip>
@@ -343,12 +343,10 @@ export function ArtifactsPageClient({ organization }: { organization: string }) 
                                                             <dt className="mb-1 text-muted-foreground lg:hidden">{t('Columns.Freshness')}</dt>
                                                             <dd>
                                                                 <Tooltip>
-                                                                    <TooltipTrigger asChild>
-                                                                        <span className="cursor-default">
-                                                                            <Badge variant="outline" className="capitalize">
-                                                                                {t(`Freshness.${getArtifactFreshness(artifact.updatedAt)}`)}
-                                                                            </Badge>
-                                                                        </span>
+                                                                    <TooltipTrigger render={<span className="cursor-default" />}>
+                                                                        <Badge variant="outline" className="capitalize">
+                                                                            {t(`Freshness.${getArtifactFreshness(artifact.updatedAt)}`)}
+                                                                        </Badge>
                                                                     </TooltipTrigger>
                                                                     <TooltipContent>
                                                                         {t('UpdatedAt', { updatedAt: formatExactTimestamp(artifact.updatedAt, locale) })}
@@ -405,10 +403,10 @@ export function ArtifactsPageClient({ organization }: { organization: string }) 
                     <AlertDialogFooter>
                         <AlertDialogCancel>{t('DeleteDialog.Cancel')}</AlertDialogCancel>
                         <AlertDialogAction
-                            className="bg-destructive text-white hover:bg-destructive/90"
+                            variant="destructive"
                             disabled={deleteMutation.isPending}
                             onClick={event => {
-                                event.preventDefault();
+                                event.preventBaseUIHandler();
                                 if (artifactToDelete) deleteMutation.mutate(artifactToDelete.id);
                             }}
                         >

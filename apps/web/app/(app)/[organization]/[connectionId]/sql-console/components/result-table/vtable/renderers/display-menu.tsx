@@ -50,19 +50,21 @@ export function DisplayMenu({ column, mode, onChange }: { column: string; mode: 
     const t = useTranslations('SqlConsole.VTable.Display');
     return (
         <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <button
-                    type="button"
-                    aria-label={t('Title') + ' · ' + column}
-                    title={t('Title') + ' · ' + t(mode)}
-                    className={mode === 'auto' ? 'p-1 text-muted-foreground hover:text-foreground' : 'p-1 text-primary'}
-                >
-                    <ScanEye size={14} />
-                </button>
+            <DropdownMenuTrigger
+                render={
+                    <button
+                        type="button"
+                        aria-label={t('Title') + ' · ' + column}
+                        title={t('Title') + ' · ' + t(mode)}
+                        className={mode === 'auto' ? 'p-1 text-muted-foreground hover:text-foreground' : 'p-1 text-primary'}
+                    />
+                }
+            >
+                <ScanEye size={14} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" onKeyDown={e => e.stopPropagation()}>
-                <DropdownMenuLabel>{t('Title')}</DropdownMenuLabel>
                 <DropdownMenuRadioGroup value={mode} onValueChange={value => onChange(value as DisplayMode)}>
+                    <DropdownMenuLabel>{t('Title')}</DropdownMenuLabel>
                     {modes.map(item => (
                         <div key={item}>
                             {item === 'vector' && <DropdownMenuSeparator />}

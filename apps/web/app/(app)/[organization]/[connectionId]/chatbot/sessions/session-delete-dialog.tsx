@@ -46,9 +46,9 @@ export default function SessionDeleteDialog({ open, sessionTitle, loading, onCon
                     <AlertDialogCancel disabled={loading}>{t('Sessions.Cancel')}</AlertDialogCancel>
                     <AlertDialogAction
                         disabled={loading}
-                        className="bg-destructive text-destructive-foreground hover:bg-destructive/90 focus:bg-destructive/90"
+                        variant="destructive"
                         onClick={event => {
-                            event.preventDefault();
+                            event.preventBaseUIHandler();
                             if (!loading) {
                                 onConfirm();
                             }

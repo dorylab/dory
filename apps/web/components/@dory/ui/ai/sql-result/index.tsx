@@ -451,13 +451,11 @@ export const SqlResultCard = React.memo(function SqlResultCard({
                                 {metaInfoItems.length > 0 ? (
                                     <TooltipProvider>
                                         <Tooltip>
-                                            <TooltipTrigger asChild>
-                                                <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                                                    <span className={statusDotClass} aria-hidden>
-                                                        ●
-                                                    </span>
-                                                    <span>{statusText}</span>
+                                            <TooltipTrigger render={<span className="flex items-center gap-1.5 text-xs text-muted-foreground" />}>
+                                                <span className={statusDotClass} aria-hidden>
+                                                    ●
                                                 </span>
+                                                <span>{statusText}</span>
                                             </TooltipTrigger>
                                             <TooltipContent side="bottom" className="max-w-xs">
                                                 <div className="flex flex-col gap-1">
@@ -481,11 +479,9 @@ export const SqlResultCard = React.memo(function SqlResultCard({
                             </CardTitle>
                             <div className="flex items-center">
                                 <DropdownMenu>
-                                    <DropdownMenuTrigger asChild>
-                                        <Button variant="ghost" size="sm" className={actionStyles.iconBtn} type="button">
-                                            <MoreHorizontal className={actionStyles.icon} />
-                                            <span className={actionStyles.srOnly}>{t('SqlResult.Actions.More')}</span>
-                                        </Button>
+                                    <DropdownMenuTrigger render={<Button variant="ghost" size="sm" className={actionStyles.iconBtn} type="button" />}>
+                                        <MoreHorizontal className={actionStyles.icon} />
+                                        <span className={actionStyles.srOnly}>{t('SqlResult.Actions.More')}</span>
                                     </DropdownMenuTrigger>
                                     <DropdownMenuContent align="end" side="bottom" className={actionStyles.menu}>
                                         <DropdownMenuItem onClick={() => onManualExecute({ sql, database, mode: 'editor' })}>
@@ -511,17 +507,21 @@ export const SqlResultCard = React.memo(function SqlResultCard({
                                 </DropdownMenu>
                                 <TooltipProvider>
                                     <Tooltip>
-                                        <TooltipTrigger asChild>
-                                            <CollapsibleTrigger asChild>
-                                                <Button
-                                                    type="button"
-                                                    variant="ghost"
-                                                    className={actionStyles.iconBtn}
-                                                    aria-label={open ? t('SqlResult.Collapse') : t('SqlResult.Expand')}
-                                                >
-                                                    <ChevronsUpDown className={actionStyles.icon} />
-                                                </Button>
-                                            </CollapsibleTrigger>
+                                        <TooltipTrigger
+                                            render={
+                                                <CollapsibleTrigger
+                                                    render={
+                                                        <Button
+                                                            type="button"
+                                                            variant="ghost"
+                                                            className={actionStyles.iconBtn}
+                                                            aria-label={open ? t('SqlResult.Collapse') : t('SqlResult.Expand')}
+                                                        />
+                                                    }
+                                                />
+                                            }
+                                        >
+                                            <ChevronsUpDown className={actionStyles.icon} />
                                         </TooltipTrigger>
                                         <TooltipContent side="bottom">{open ? t('SqlResult.Collapse') : t('SqlResult.Expand')}</TooltipContent>
                                     </Tooltip>

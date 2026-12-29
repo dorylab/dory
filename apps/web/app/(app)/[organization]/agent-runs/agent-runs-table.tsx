@@ -22,7 +22,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/registry/new-york-v4/ui/alert-dialog';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/registry/new-york-v4/ui/table';
 
@@ -145,34 +145,34 @@ export function AgentRunsTable({
                                     <TableCell className="text-right" onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
                                         <div className="flex items-center justify-end gap-2">
                                             {run.hasWorkspace ? (
-                                                <Button asChild size="sm" variant="outline">
-                                                    <Link href={run.workspaceHref}>{t('Actions.OpenWorkspace')}</Link>
-                                                </Button>
+                                                <Link href={run.workspaceHref} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                                                    {t('Actions.OpenWorkspace')}
+                                                </Link>
                                             ) : (
                                                 <Button size="sm" variant="outline" disabled>
                                                     {t('Actions.OpenWorkspace')}
                                                 </Button>
                                             )}
                                             <DropdownMenu>
-                                                <DropdownMenuTrigger asChild>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        className="h-8 w-8 cursor-pointer"
-                                                        aria-label={t('Accessibility.ActionsForRun', { title: run.title })}
-                                                    >
-                                                        <MoreHorizontal className="h-4 w-4" />
-                                                    </Button>
+                                                <DropdownMenuTrigger
+                                                    render={
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            className="h-8 w-8 cursor-pointer"
+                                                            aria-label={t('Accessibility.ActionsForRun', { title: run.title })}
+                                                        />
+                                                    }
+                                                >
+                                                    <MoreHorizontal className="h-4 w-4" />
                                                 </DropdownMenuTrigger>
                                                 <DropdownMenuContent align="end" className="w-44">
-                                                    <DropdownMenuItem asChild>
-                                                        <Link href={run.detailHref}>
-                                                            <Info className="h-4 w-4" />
-                                                            {t('Actions.ViewDetails')}
-                                                        </Link>
+                                                    <DropdownMenuItem render={<Link href={run.detailHref} />}>
+                                                        <Info className="h-4 w-4" />
+                                                        {t('Actions.ViewDetails')}
                                                     </DropdownMenuItem>
                                                     <DropdownMenuItem
-                                                        onSelect={() => {
+                                                        onClick={() => {
                                                             void copyText(run.workId).then(() => toast.success(t('Toasts.RunIdCopied')));
                                                         }}
                                                     >
@@ -182,8 +182,8 @@ export function AgentRunsTable({
                                                     <DropdownMenuSeparator />
                                                     <DropdownMenuItem
                                                         variant="destructive"
-                                                        onSelect={event => {
-                                                            event.preventDefault();
+                                                        closeOnClick={false}
+                                                        onClick={() => {
                                                             setPendingDelete(run);
                                                         }}
                                                     >
@@ -231,11 +231,11 @@ export function AgentRunsTable({
                         <AlertDialogAction
                             disabled={!pendingDelete || deleteMutation.isPending}
                             onClick={event => {
-                                event.preventDefault();
+                                event.preventBaseUIHandler();
                                 if (!pendingDelete) return;
                                 deleteMutation.mutate(pendingDelete.workId);
                             }}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            variant="destructive"
                         >
                             {deleteMutation.isPending ? <DelayedLoader variant="inline" className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
                             {t('Actions.Delete')}

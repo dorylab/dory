@@ -4,7 +4,7 @@ import * as React from 'react';
 import type { ChangeEvent, KeyboardEvent, TextareaHTMLAttributes } from 'react';
 import { useTranslations } from 'next-intl';
 
-import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
+import { Popover, PopoverContent } from '@/registry/new-york-v4/ui/popover';
 import { Command, CommandGroup, CommandList } from '@/registry/new-york-v4/ui/command';
 import { cn } from '@/registry/new-york-v4/lib/utils';
 import { Table } from 'lucide-react';
@@ -13,7 +13,7 @@ type TableMentionTextareaProps = {
     value: string;
     onChange: (value: string) => void;
     tables: string[];
-    children: any;
+    children: React.ReactElement<React.ComponentPropsWithRef<'textarea'>>;
     autoFocus?: boolean;
 } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'>;
 
@@ -24,20 +24,17 @@ export function TableMentionTextarea({ value, onChange, tables, children, autoFo
         if (autoFocus && textareaRef.current) {
             textareaRef.current.focus();
         }
-    }, []);
+    }, [autoFocus]);
     const t = useTranslations('Chatbot');
 
     const [open, setOpen] = React.useState(false);
-    const [query, setQuery] = React.useState('');
     const [filteredTables, setFilteredTables] = React.useState<string[]>([]);
     const [activeIndex, setActiveIndex] = React.useState(0);
 
-    
     const itemRefs = React.useRef<(HTMLDivElement | null)[]>([]);
 
     const closePopover = () => {
         setOpen(false);
-        setQuery('');
         setFilteredTables([]);
         setActiveIndex(0);
         itemRefs.current = [];
@@ -50,14 +47,12 @@ export function TableMentionTextarea({ value, onChange, tables, children, autoFo
         const cursor = e.target.selectionStart ?? text.length;
         const before = text.slice(0, cursor);
 
-        
         const match = before.match(/@([\w_]*)$/);
 
         if (!match) {
             closePopover();
         } else {
             const q = match[1] ?? '';
-            setQuery(q);
 
             const list = q === '' ? tables : tables.filter(name => name.toLowerCase().includes(q.toLowerCase()));
             setFilteredTables(list);
@@ -66,9 +61,7 @@ export function TableMentionTextarea({ value, onChange, tables, children, autoFo
             itemRefs.current = [];
         }
 
-        
-        const originalOnChange = children.props.onChange as ((e: ChangeEvent<HTMLTextAreaElement>) => void) | undefined;
-        originalOnChange?.(e);
+        children.props.onChange?.(e);
     };
 
     const insertTableName = (name: string) => {
@@ -92,12 +85,9 @@ export function TableMentionTextarea({ value, onChange, tables, children, autoFo
         });
     };
 
-    
     const handleKeyDownCapture = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-        
         if (!open) return;
 
-        
         if (e.key === 'ArrowDown') {
             e.preventDefault();
             e.stopPropagation();
@@ -125,12 +115,10 @@ export function TableMentionTextarea({ value, onChange, tables, children, autoFo
         }
 
         if (e.key === 'Enter') {
-            
             if (e.shiftKey) {
-                return; 
+                return;
             }
 
-            
             e.preventDefault();
             e.stopPropagation();
             const target = filteredTables[activeIndex];
@@ -144,35 +132,31 @@ export function TableMentionTextarea({ value, onChange, tables, children, autoFo
             closePopover();
             return;
         }
-
-        
     };
 
-    
-    const childRef = (children as any).ref;
+    const childRef = children.props.ref;
     const setMergedRef = (el: HTMLTextAreaElement | null) => {
         textareaRef.current = el;
         if (typeof childRef === 'function') {
             childRef(el);
         } else if (childRef && typeof childRef === 'object') {
-            (childRef as React.MutableRefObject<HTMLTextAreaElement | null>).current = el;
+            childRef.current = el;
         }
     };
 
-    
     const clonedTextarea = React.cloneElement(children, {
         ref: setMergedRef,
         onChange: handleChange,
-        
+
         onKeyDownCapture: handleKeyDownCapture,
     });
 
     return (
         <Popover open={open} onOpenChange={setOpen} modal={false}>
-            <PopoverTrigger asChild>{clonedTextarea}</PopoverTrigger>
+            {clonedTextarea}
 
             {open && filteredTables.length > 0 && (
-                <PopoverContent side="top" align="start" className="w-72 p-0" onOpenAutoFocus={event => event.preventDefault()}>
+                <PopoverContent anchor={textareaRef} side="top" align="start" className="w-72 p-0" initialFocus={false}>
                     <Command shouldFilter={false}>
                         <CommandList className="max-h-60 overflow-y-auto">
                             <CommandGroup heading={t('TableMention.Heading')}>
@@ -183,18 +167,15 @@ export function TableMentionTextarea({ value, onChange, tables, children, autoFo
                                             itemRefs.current[index] = el;
                                         }}
                                         role="option"
-                                        
                                         aria-selected={index === activeIndex}
-                                        
                                         onMouseDown={e => {
                                             e.preventDefault();
                                             insertTableName(name);
                                         }}
-                                        
                                         onMouseEnter={() => setActiveIndex(index)}
                                         className={cn(
                                             'flex cursor-pointer items-center gap-2 px-2 py-1 text-sm hover:bg-accent hover:text-accent-foreground',
-                                            index === activeIndex && 'bg-accent text-accent-foreground'
+                                            index === activeIndex && 'bg-accent text-accent-foreground',
                                         )}
                                     >
                                         <Table className="size-4 text-emerald-600" />

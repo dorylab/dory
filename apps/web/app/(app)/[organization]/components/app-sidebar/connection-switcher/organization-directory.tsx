@@ -230,24 +230,26 @@ export function OrganizationDirectory({ user, current, currentDirectory, current
                         onOpenChange(next);
                     }}
                 >
-                    <PopoverTrigger asChild>
-                        <SidebarMenuButton
-                            ref={trigger}
-                            className="h-10 gap-2 data-[state=open]:bg-sidebar-accent group-data-[collapsible=icon]:p-0! [&>svg:first-child]:size-7"
-                            aria-label={sidebar('SwitchOrganization')}
-                            aria-describedby={directoryId}
-                            title={label}
-                            disabled={!current}
-                        >
-                            {current ? <TeamMark teamId={current.id} /> : <Users aria-hidden className="size-5 shrink-0" />}
-                            <span className="grid min-w-0 flex-1 text-left group-data-[collapsible=icon]:hidden">
-                                <span id={directoryId} className="truncate font-semibold">
-                                    {label}
-                                </span>
-                                {currentSource && <span className="truncate text-xs text-muted-foreground">{currentSource}</span>}
+                    <PopoverTrigger
+                        render={
+                            <SidebarMenuButton
+                                ref={trigger}
+                                className="h-10 gap-2 data-popup-open:bg-sidebar-accent group-data-[collapsible=icon]:p-0! [&>svg:first-child]:size-7"
+                                aria-label={sidebar('SwitchOrganization')}
+                                aria-describedby={directoryId}
+                                title={label}
+                                disabled={!current}
+                            />
+                        }
+                    >
+                        {current ? <TeamMark teamId={current.id} /> : <Users aria-hidden className="size-5 shrink-0" />}
+                        <span className="grid min-w-0 flex-1 text-left group-data-[collapsible=icon]:hidden">
+                            <span id={directoryId} className="truncate font-semibold">
+                                {label}
                             </span>
-                            <ChevronsUpDown className="ml-auto size-4 shrink-0 group-data-[collapsible=icon]:hidden" />
-                        </SidebarMenuButton>
+                            {currentSource && <span className="truncate text-xs text-muted-foreground">{currentSource}</span>}
+                        </span>
+                        <ChevronsUpDown className="ml-auto size-4 shrink-0 group-data-[collapsible=icon]:hidden" />
                     </PopoverTrigger>
                     <PopoverContent
                         align="start"
@@ -255,14 +257,9 @@ export function OrganizationDirectory({ user, current, currentDirectory, current
                         aria-label={sidebar('SwitchOrganization')}
                         ref={popover}
                         tabIndex={-1}
-                        onCloseAutoFocus={event => {
-                            if (creating) event.preventDefault();
-                        }}
-                        onOpenAutoFocus={event => {
-                            event.preventDefault();
-                            (isMobile ? popover.current : searchBox.current)?.focus();
-                        }}
-                        className="flex max-h-[var(--radix-popover-content-available-height)] w-auto max-w-[calc(100vw-1rem)] flex-col overflow-y-auto p-0 sm:flex-row"
+                        finalFocus={!creating}
+                        initialFocus={isMobile ? popover : searchBox}
+                        className="flex max-h-[var(--available-height)] w-auto max-w-[calc(100vw-1rem)] flex-col overflow-y-auto p-0 sm:flex-row"
                     >
                         <div className="flex min-h-0 w-[19rem] max-w-full flex-col">
                             <Command label={t('Search')} value={highlighted} onValueChange={setHighlighted} shouldFilter={false} loop className="h-auto flex-1 rounded-none">
@@ -421,13 +418,7 @@ export function OrganizationDirectory({ user, current, currentDirectory, current
                 </Popover>
                 {user && !anonymous && (
                     <Dialog open={creating} onOpenChange={setCreating}>
-                        <DialogContent
-                            className="sm:max-w-sm"
-                            onCloseAutoFocus={event => {
-                                event.preventDefault();
-                                trigger.current?.focus();
-                            }}
-                        >
+                        <DialogContent className="sm:max-w-sm" finalFocus={trigger}>
                             <DialogHeader>
                                 <DialogTitle>{t('Create')}</DialogTitle>
                                 <DialogDescription>{t('CreateHint')}</DialogDescription>

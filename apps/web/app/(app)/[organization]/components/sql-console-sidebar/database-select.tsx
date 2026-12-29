@@ -42,19 +42,15 @@ export function DatabaseSelect({ value, databases, onChange, className, loading 
     return (
         <TooltipProvider>
             <Popover open={open} onOpenChange={setOpen}>
-                <PopoverTrigger asChild>
-                    <Button variant="outline" role="combobox" aria-expanded={open} className={cn('h-8 w-full justify-between', className)}>
-                        <span className="flex min-w-0 items-center gap-2">
-                            <Database className="h-4 w-4 shrink-0" />
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <span className="max-w-55 truncate text-sm">{selected ? selected.label : t('Select database')}</span>
-                                </TooltipTrigger>
-                                <TooltipContent side="right">{selected ? selected.label : t('Select database')}</TooltipContent>
-                            </Tooltip>
-                        </span>
-                        <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
-                    </Button>
+                <PopoverTrigger render={<Button variant="outline" role="combobox" aria-expanded={open} className={cn('h-8 w-full justify-between', className)} />}>
+                    <span className="flex min-w-0 items-center gap-2">
+                        <Database className="h-4 w-4 shrink-0" />
+                        <Tooltip>
+                            <TooltipTrigger render={<span className="max-w-55 truncate text-sm" />}>{selected ? selected.label : t('Select database')}</TooltipTrigger>
+                            <TooltipContent side="right">{selected ? selected.label : t('Select database')}</TooltipContent>
+                        </Tooltip>
+                    </span>
+                    <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
                 </PopoverTrigger>
 
                 <PopoverContent align="start" className="w-80 p-0">
@@ -70,9 +66,7 @@ export function DatabaseSelect({ value, databases, onChange, className, loading 
                                     <CommandItem key={database.value} value={database.value} onSelect={handleSelect} className="flex items-center gap-2">
                                         <Database className="h-4 w-4 shrink-0" />
                                         <Tooltip>
-                                            <TooltipTrigger asChild>
-                                                <span className="max-w-50 truncate text-sm">{database.label}</span>
-                                            </TooltipTrigger>
+                                            <TooltipTrigger render={<span className="max-w-50 truncate text-sm" />}>{database.label}</TooltipTrigger>
                                             <TooltipContent side="right">{database.label}</TooltipContent>
                                         </Tooltip>
                                         <Check className={cn('ml-auto h-4 w-4', value === database.value ? 'opacity-100' : 'opacity-0')} />

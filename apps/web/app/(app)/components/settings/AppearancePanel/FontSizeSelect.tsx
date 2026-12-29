@@ -42,7 +42,7 @@ export function FontSizeSelect() {
     }, [ready, value]);
 
     return (
-        <Select value={value} onValueChange={setValue}>
+        <Select value={value} onValueChange={value => value !== null && setValue(value)}>
             <SelectTrigger className="h-8 w-[180px] justify-between">
                 <SelectValue placeholder={t('FontSize.Default')} />
             </SelectTrigger>

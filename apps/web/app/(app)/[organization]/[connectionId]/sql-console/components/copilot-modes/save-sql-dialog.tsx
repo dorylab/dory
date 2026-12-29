@@ -310,7 +310,7 @@ export function SaveSqlDialog({
                                         placeholder={t('SaveSql.FolderPlaceholder')}
                                         emptyText={folderEmptyText}
                                         groupLabel={t('SaveSql.FolderGroupLabel')}
-                                        popoverClassName="w-[var(--radix-popover-trigger-width)]"
+                                        popoverClassName="w-[var(--anchor-width)]"
                                         triggerSize="default"
                                     />
                                 </div>

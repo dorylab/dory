@@ -21,7 +21,7 @@ export const Checkpoint = ({
   <div
     className={cn(
       "flex items-center gap-0.5 overflow-hidden text-muted-foreground",
-      className
+      className,
     )}
     {...props}
   >
@@ -55,10 +55,12 @@ export const CheckpointTrigger = ({
 }: CheckpointTriggerProps) =>
   tooltip ? (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <Button size={size} type="button" variant={variant} {...props}>
-          {children}
-        </Button>
+      <TooltipTrigger
+        render={
+          <Button size={size} type="button" variant={variant} {...props} />
+        }
+      >
+        {children}
       </TooltipTrigger>
       <TooltipContent align="start" side="bottom">
         {tooltip}

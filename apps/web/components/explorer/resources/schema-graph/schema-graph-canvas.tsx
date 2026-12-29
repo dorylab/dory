@@ -37,6 +37,7 @@ import {
     DropdownMenuCheckboxItem,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuGroup,
     DropdownMenuLabel,
     DropdownMenuSeparator,
     DropdownMenuTrigger,
@@ -59,8 +60,8 @@ const COLUMN_MODES = ['all', 'keys'] as const;
 
 function ToolbarTooltip({ label, children }: { label: string; children: React.ReactElement }) {
     return (
-        <Tooltip delayDuration={250}>
-            <TooltipTrigger asChild>{children}</TooltipTrigger>
+        <Tooltip>
+            <TooltipTrigger delay={250} render={children} />
             <TooltipContent side="bottom" sideOffset={6}>
                 {label}
             </TooltipContent>
@@ -463,25 +464,25 @@ function SchemaGraphCanvasInner({ baseParams, database, schema }: SchemaGraphCan
                 {!schema && availableSchemas.length > 0 ? (
                     <DropdownMenu>
                         <ToolbarTooltip label={t('Schemas')}>
-                            <DropdownMenuTrigger asChild>
-                                <Button variant="outline" size="sm" className="h-8">
-                                    {t('Schemas')} ({effectiveSchemas.length || availableSchemas.length})
-                                </Button>
+                            <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="h-8" />}>
+                                {t('Schemas')} ({effectiveSchemas.length || availableSchemas.length})
                             </DropdownMenuTrigger>
                         </ToolbarTooltip>
                         <DropdownMenuContent align="start" className="max-h-72 overflow-y-auto">
-                            <DropdownMenuLabel>{t('Schemas')}</DropdownMenuLabel>
-                            <DropdownMenuSeparator />
-                            {availableSchemas.map(option => (
-                                <DropdownMenuCheckboxItem
-                                    key={option.value}
-                                    checked={effectiveSchemas.includes(option.value)}
-                                    onCheckedChange={checked => toggleSchema(option.value, checked === true)}
-                                    onSelect={event => event.preventDefault()}
-                                >
-                                    {option.label}
-                                </DropdownMenuCheckboxItem>
-                            ))}
+                            <DropdownMenuGroup>
+                                <DropdownMenuLabel>{t('Schemas')}</DropdownMenuLabel>
+                                <DropdownMenuSeparator />
+                                {availableSchemas.map(option => (
+                                    <DropdownMenuCheckboxItem
+                                        key={option.value}
+                                        checked={effectiveSchemas.includes(option.value)}
+                                        onCheckedChange={checked => toggleSchema(option.value, checked === true)}
+                                        closeOnClick={false}
+                                    >
+                                        {option.label}
+                                    </DropdownMenuCheckboxItem>
+                                ))}
+                            </DropdownMenuGroup>
                         </DropdownMenuContent>
                     </DropdownMenu>
                 ) : null}
@@ -515,16 +516,14 @@ function SchemaGraphCanvasInner({ baseParams, database, schema }: SchemaGraphCan
                 </ToolbarTooltip>
                 <DropdownMenu>
                     <ToolbarTooltip label={t('Export')}>
-                        <DropdownMenuTrigger asChild>
-                            <Button variant="outline" size="sm" className="h-8" disabled={!graph?.tables.length}>
-                                <Download className="h-4 w-4" />
-                                {t('Export')}
-                            </Button>
+                        <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="h-8" disabled={!graph?.tables.length} />}>
+                            <Download className="h-4 w-4" />
+                            {t('Export')}
                         </DropdownMenuTrigger>
                     </ToolbarTooltip>
                     <DropdownMenuContent align="end">
-                        <DropdownMenuItem onSelect={() => void exportGraph('png')}>PNG</DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => void exportGraph('svg')}>SVG</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => void exportGraph('png')}>PNG</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => void exportGraph('svg')}>SVG</DropdownMenuItem>
                     </DropdownMenuContent>
                 </DropdownMenu>
             </div>
@@ -587,8 +586,15 @@ function SchemaGraphCanvasInner({ baseParams, database, schema }: SchemaGraphCan
     return (
         <>
             {isFullscreen ? null : graphWorkspace}
-            <Drawer direction="bottom" dismissible={false} handleOnly open={isFullscreen} onOpenChange={setIsFullscreen}>
-                <DrawerContent className="!inset-0 !m-0 !h-dvh !max-h-none !w-screen !max-w-none !rounded-none !border-0 !p-0 [&>div:first-child]:!hidden">
+            <Drawer
+                disablePointerDismissal
+                open={isFullscreen}
+                onOpenChange={(open, details) => {
+                    if (details.reason === 'swipe') details.cancel();
+                    else setIsFullscreen(open);
+                }}
+            >
+                <DrawerContent data-base-ui-swipe-ignore="" className="!inset-0 !m-0 !h-dvh !max-h-none !w-screen !max-w-none !rounded-none !border-0 !p-0">
                     <div className="flex h-12 shrink-0 items-center justify-between border-b px-4">
                         <DrawerTitle className="font-mono text-sm font-semibold">
                             {t('Graph')} · {database}

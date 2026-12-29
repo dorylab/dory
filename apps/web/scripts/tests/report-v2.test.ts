@@ -283,3 +283,24 @@ test('Workspace selects the exact version snapshot, validates attachment ownersh
     assert.throws(() => selectReportEvidence(document, reference, 'bob'), /Private/);
     assert.throws(() => selectReportEvidence({ ...document, chatId: 'another' }, reference, 'alice'), /Private/);
 });
+
+test('report charts use theme tokens with standalone colors unless a palette is explicitly saved', () => {
+    const source = { ...evidence, rows: [{ year: '2025', value: 10 }] };
+    const chart: WorkVisual = {
+        id: 'trend',
+        type: 'chart',
+        title: 'Trend',
+        evidenceId: source.artifactId,
+        chartSpec: { version: 1, chartType: 'bar', xKey: 'year', yKey: 'sum:value', groupKey: '__none__' },
+        chartData: { data: [{ xLabel: '2025', amount: 10 }], series: [{ key: 'amount', label: 'A & B' }] },
+    };
+    const svg = workChartSvg(chart, source);
+    assert.match(svg, /fill="var\(--chart-1,oklch\(/);
+    assert.match(svg, /fill="currentColor"[^>]*>A &amp; B<\/text>/);
+
+    const blue = workChartSvg({ ...chart, chartSpec: { ...chart.chartSpec!, chartColorPreset: 'blue' } }, source);
+    assert.match(blue, /fill="#2563eb"/);
+    assert.doesNotMatch(blue, /--chart-/);
+    const legacy = workChartSvg({ ...chart, chartSpec: undefined, chart: { type: 'bar', xKey: 'year', yKey: 'value', options: { colorPreset: 'emerald' } } }, source);
+    assert.match(legacy, /fill="#059669"/);
+});

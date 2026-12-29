@@ -1,6 +1,6 @@
 'use client';
 
-import { useControllableState } from '@radix-ui/react-use-controllable-state';
+import { useControllableValue } from '@/hooks/use-controllable-value';
 import {
     TraceCollapsible as Collapsible,
     TraceCollapsibleContent as CollapsibleContent,
@@ -33,7 +33,7 @@ export const useReasoning = () => {
     return context;
 };
 
-export type ReasoningProps = ComponentProps<typeof Collapsible> & {
+export type ReasoningProps = Omit<ComponentProps<typeof Collapsible>, 'onOpenChange'> & {
     isStreaming?: boolean;
     open?: boolean;
     defaultOpen?: boolean;
@@ -45,15 +45,8 @@ const AUTO_CLOSE_DELAY = 1000;
 const MS_IN_S = 1000;
 
 export const Reasoning = memo(({ className, isStreaming = false, open, defaultOpen = true, onOpenChange, duration: durationProp, children, ...props }: ReasoningProps) => {
-    const [isOpen, setIsOpen] = useControllableState({
-        prop: open,
-        defaultProp: defaultOpen,
-        onChange: onOpenChange,
-    });
-    const [duration, setDuration] = useControllableState({
-        prop: durationProp,
-        defaultProp: undefined,
-    });
+    const [isOpen, setIsOpen] = useControllableValue(open, defaultOpen, onOpenChange);
+    const [duration, setDuration] = useControllableValue(durationProp, undefined);
 
     const [hasAutoClosed, setHasAutoClosed] = useState(false);
     const [startTime, setStartTime] = useState<number | null>(null);

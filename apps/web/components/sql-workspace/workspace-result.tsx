@@ -248,14 +248,12 @@ export function WorkspaceResult({
                 actions={
                     <>
                         <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <Button size="sm" variant="ghost" disabled={!permissions?.exports.run || !resultSetId || exportResult.isPending}>
-                                    {t('Export')}
-                                </Button>
+                            <DropdownMenuTrigger render={<Button size="sm" variant="ghost" disabled={!permissions?.exports.run || !resultSetId || exportResult.isPending} />}>
+                                {t('Export')}
                             </DropdownMenuTrigger>
                             <DropdownMenuContent>
                                 {(['csv', 'parquet'] as const).map(format => (
-                                    <DropdownMenuItem key={format} onSelect={() => exportResult.mutate(format)}>
+                                    <DropdownMenuItem key={format} onClick={() => exportResult.mutate(format)}>
                                         {format.toUpperCase()}
                                     </DropdownMenuItem>
                                 ))}

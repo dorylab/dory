@@ -541,14 +541,30 @@ test('Report chart fields are searchable and the series layout updates before an
     await expect(page.getByRole('option', { name: 'profit', exact: true })).toHaveCount(0);
     await page.getByRole('option', { name: 'category', exact: true }).click();
     await expect(columnSearch).toHaveCount(0);
-    await dialog.getByRole('combobox', { name: 'Y', exact: true }).click();
-    await columnSearch.fill('rev');
+    const type = dialog.getByRole('combobox', { name: 'Chart type', exact: true });
+    const y = dialog.getByRole('combobox', { name: 'Y', exact: true });
     const revenue = page.getByRole('option', { name: 'revenue', exact: true });
+    const profit = page.getByRole('option', { name: 'profit', exact: true });
+
+    // Pie charts allow one series. The selected field must remain removable at that limit.
+    await type.click();
+    await page.getByRole('option', { name: 'pie', exact: true }).click();
+    await y.click();
+    await revenue.click();
+    await expect(profit).toBeDisabled();
+    await expect(revenue).toHaveAttribute('aria-checked', 'true');
+    await revenue.click();
+    await expect(revenue).toHaveAttribute('aria-checked', 'false');
+    await expect(profit).toBeEnabled();
+    await columnSearch.press('Escape');
+    await type.click();
+    await page.getByRole('option', { name: 'bar', exact: true }).click();
+    await y.click();
+    await columnSearch.fill('rev');
     await revenue.click();
     await expect(revenue).toHaveAttribute('aria-checked', 'true');
     await expect(preview.locator('.recharts-bar')).toHaveCount(1);
     await columnSearch.fill('prof');
-    const profit = page.getByRole('option', { name: 'profit', exact: true });
     await profit.click();
     await expect(preview.locator('.recharts-bar')).toHaveCount(2);
     await expect(preview.locator('.recharts-wrapper')).toHaveCount(2);
@@ -563,7 +579,7 @@ test('Report chart fields are searchable and the series layout updates before an
     await page.getByRole('option', { name: 'One chart', exact: true }).click();
     await expect(preview.locator('.recharts-wrapper')).toHaveCount(1);
     await expect(preview.locator('.recharts-bar')).toHaveCount(2);
-    await dialog.getByRole('combobox', { name: 'Chart type', exact: true }).click();
+    await type.click();
     await page.getByRole('option', { name: 'line', exact: true }).click();
     await expect(preview.locator('.recharts-line-curve')).toHaveCount(2);
     expect(rowRequests).toBe(1);

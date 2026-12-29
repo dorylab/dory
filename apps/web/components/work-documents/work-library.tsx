@@ -12,7 +12,7 @@ import { useQueryStates } from 'nuqs';
 import { MoreHorizontal } from 'lucide-react';
 import { toast } from 'sonner';
 import type { WorkDocumentSummary } from '@dory/shared/types/work-document';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
@@ -103,6 +103,7 @@ export function WorkLibrary() {
                     <Select
                         value={state.connectionId || ALL_SOURCES}
                         onValueChange={value => {
+                            if (value === null) return;
                             setRenaming(null);
                             void setState({ connectionId: value === ALL_SOURCES ? null : value });
                         }}
@@ -124,7 +125,7 @@ export function WorkLibrary() {
                         </SelectContent>
                     </Select>
                 )}
-                <Select value={archiveState} onValueChange={value => changeArchiveState(value as typeof archiveState)}>
+                <Select value={archiveState} onValueChange={value => value !== null && changeArchiveState(value as typeof archiveState)}>
                     <SelectTrigger aria-label={t('Library.Filter')}>
                         <SelectValue />
                     </SelectTrigger>
@@ -162,9 +163,9 @@ export function WorkLibrary() {
                                 </Button>
                             ) : null}
                             {firstReport && canCreateInWork ? (
-                                <Button variant="link" asChild>
-                                    <Link href={`/${organization}/work`}>{t('Library.GoToWork')}</Link>
-                                </Button>
+                                <Link href={`/${organization}/work`} className={buttonVariants({ variant: 'link' })}>
+                                    {t('Library.GoToWork')}
+                                </Link>
                             ) : null}
                         </>
                     )}
@@ -226,20 +227,26 @@ export function WorkLibrary() {
                                         </Link>
                                         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                                             <Tooltip>
-                                                <TooltipTrigger asChild>
-                                                    <span tabIndex={0} className="max-w-full truncate rounded-sm focus-visible:outline-2 focus-visible:outline-ring">
-                                                        {labels[0] ?? t('Library.NoSources')}
-                                                        {labels.length > 1 ? ` +${labels.length - 1}` : ''}
-                                                    </span>
+                                                <TooltipTrigger
+                                                    render={<span tabIndex={0} className="max-w-full truncate rounded-sm focus-visible:outline-2 focus-visible:outline-ring" />}
+                                                >
+                                                    {labels[0] ?? t('Library.NoSources')}
+                                                    {labels.length > 1 ? ` +${labels.length - 1}` : ''}
                                                 </TooltipTrigger>
                                                 <TooltipContent className="max-w-xs break-words">{labels.join(', ') || t('Library.NoSources')}</TooltipContent>
                                             </Tooltip>
                                             <span aria-hidden="true">·</span>
                                             <Tooltip>
-                                                <TooltipTrigger asChild>
-                                                    <time tabIndex={0} dateTime={document.updatedAt} className="rounded-sm focus-visible:outline-2 focus-visible:outline-ring">
-                                                        {updated.toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}
-                                                    </time>
+                                                <TooltipTrigger
+                                                    render={
+                                                        <time
+                                                            tabIndex={0}
+                                                            dateTime={document.updatedAt}
+                                                            className="rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+                                                        />
+                                                    }
+                                                >
+                                                    {updated.toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}
                                                 </TooltipTrigger>
                                                 <TooltipContent>{updated.toLocaleString(locale, { dateStyle: 'full', timeStyle: 'long' })}</TooltipContent>
                                             </Tooltip>
@@ -249,33 +256,27 @@ export function WorkLibrary() {
                                     </div>
                                 )}
                                 <DropdownMenu>
-                                    <DropdownMenuTrigger asChild>
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="shrink-0"
-                                            aria-label={t('Library.Actions', { title: document.title })}
-                                            disabled={!permissions?.report?.write || Boolean(renaming) || archive.isPending}
-                                        >
-                                            <MoreHorizontal className="size-4" />
-                                        </Button>
-                                    </DropdownMenuTrigger>
-                                    <DropdownMenuContent
-                                        align="end"
-                                        onCloseAutoFocus={event => {
-                                            if (renaming) {
-                                                event.preventDefault();
-                                                renameInput.current?.focus();
-                                            }
-                                        }}
+                                    <DropdownMenuTrigger
+                                        render={
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                className="shrink-0"
+                                                aria-label={t('Library.Actions', { title: document.title })}
+                                                disabled={!permissions?.report?.write || Boolean(renaming) || archive.isPending}
+                                            />
+                                        }
                                     >
+                                        <MoreHorizontal className="size-4" />
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="end" finalFocus={renaming ? renameInput : true}>
                                         <DropdownMenuItem
                                             disabled={Boolean(document.archivedAt)}
-                                            onSelect={() => setRenaming({ id: document.id, title: document.title, revision: document.revision })}
+                                            onClick={() => setRenaming({ id: document.id, title: document.title, revision: document.revision })}
                                         >
                                             {t('Rename')}
                                         </DropdownMenuItem>
-                                        <DropdownMenuItem onSelect={() => archive.mutate(document)}>{document.archivedAt ? t('Unarchive') : t('Archive')}</DropdownMenuItem>
+                                        <DropdownMenuItem onClick={() => archive.mutate(document)}>{document.archivedAt ? t('Unarchive') : t('Archive')}</DropdownMenuItem>
                                     </DropdownMenuContent>
                                 </DropdownMenu>
                             </div>

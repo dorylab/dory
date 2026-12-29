@@ -169,18 +169,8 @@ async function openSavedQueriesSidebar(page: Page) {
     await page.goto('/' + organization + '/' + data.connections[0].connection.id + '/sql-console');
     const tab = page.getByRole('tab', { name: /^Queries$/i });
     await expect(tab).toBeVisible();
-    await tab.click({ force: true });
-    if ((await tab.getAttribute('data-state')) !== 'active') {
-        await tab.focus();
-        await page.keyboard.press('Enter');
-    }
-    if ((await tab.getAttribute('data-state')) !== 'active') {
-        await page.evaluate(() => {
-            const trigger = document.querySelector<HTMLButtonElement>('[role="tab"][aria-controls$="content-saved"]');
-            trigger?.click();
-        });
-    }
-    await expect(tab).toHaveAttribute('data-state', 'active');
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('combobox').filter({ hasText: /My Queries/i })).toBeVisible();
     await expect(page.getByPlaceholder(/Search/i)).toBeVisible();
 }
@@ -205,7 +195,7 @@ test.describe('Saved Query Folders', () => {
         await openSavedQueriesSidebar(page);
 
         await expect(page.getByText('Analytics')).toBeVisible();
-        await expect(page.getByText('Debug')).toBeVisible();
+        await expect(page.getByText('Debug', { exact: true })).toBeVisible();
         await expect(page.getByText('Actor count')).toBeVisible();
 
         await page

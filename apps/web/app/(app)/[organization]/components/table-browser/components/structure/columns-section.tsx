@@ -49,14 +49,16 @@ export function ColumnsSection({ tableName, loading, columns }: ColumnsSectionPr
                             </OverflowTooltip>
                             {hasDetails ? (
                                 <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <button
-                                            type="button"
-                                            aria-label={t('Field details')}
-                                            className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#9460FF]/14 text-[10px] font-semibold leading-none text-[#9460FF] shadow-[inset_0_0_0_1px_rgba(148,96,255,0.24)] transition-colors hover:bg-[#9460FF]/22"
-                                        >
-                                            !
-                                        </button>
+                                    <TooltipTrigger
+                                        render={
+                                            <button
+                                                type="button"
+                                                aria-label={t('Field details')}
+                                                className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#9460FF]/14 text-[10px] font-semibold leading-none text-[#9460FF] shadow-[inset_0_0_0_1px_rgba(148,96,255,0.24)] transition-colors hover:bg-[#9460FF]/22"
+                                            />
+                                        }
+                                    >
+                                        !
                                     </TooltipTrigger>
                                     <TooltipContent className="max-w-xs space-y-3 px-3 py-2 text-xs leading-snug">
                                         <div className="flex items-start gap-1.5">
@@ -155,7 +157,7 @@ export function ColumnsSection({ tableName, loading, columns }: ColumnsSectionPr
     });
 
     return (
-        <TooltipProvider delayDuration={200}>
+        <TooltipProvider delay={200}>
             <div className="space-y-3 pt-1">
                 <div className="flex items-center justify-between">
                     <h3 className="text-sm font-medium">{t('Columns')}</h3>

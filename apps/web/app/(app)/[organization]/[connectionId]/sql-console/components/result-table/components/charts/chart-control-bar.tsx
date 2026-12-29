@@ -77,7 +77,7 @@ export function ChartControlBar(props: {
                         </>
                     )}
                 </div>
-                <TooltipProvider delayDuration={150}>
+                <TooltipProvider delay={150}>
                     <div className="flex shrink-0 items-center gap-0.5 pt-0.5">
                         {onSaveArtifact && saveArtifactPlacement === 'inline' ? (
                             <Button type="button" size="sm" className="mr-1 h-7 gap-1.5" onClick={onSaveArtifact} disabled={saveArtifactPending || saveArtifactDisabled}>
@@ -86,34 +86,40 @@ export function ChartControlBar(props: {
                             </Button>
                         ) : null}
                         <Tooltip>
-                            <TooltipTrigger asChild>
-                                <span
-                                    aria-label={hint}
-                                    className={cn(
-                                        'flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/45',
-                                        bucketHint && 'text-muted-foreground/65',
-                                    )}
-                                    role="status"
-                                >
-                                    <CircleDotDashed className="h-3.5 w-3.5" />
-                                </span>
+                            <TooltipTrigger
+                                render={
+                                    <span
+                                        aria-label={hint}
+                                        className={cn(
+                                            'flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/45',
+                                            bucketHint && 'text-muted-foreground/65',
+                                        )}
+                                        role="status"
+                                    />
+                                }
+                            >
+                                <CircleDotDashed className="h-3.5 w-3.5" />
                             </TooltipTrigger>
                             <TooltipContent side="top">{hint}</TooltipContent>
                         </Tooltip>
                         <Popover>
                             <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <PopoverTrigger asChild>
-                                        <Button
-                                            type="button"
-                                            size="icon"
-                                            variant="ghost"
-                                            aria-label={t('ChartSettings')}
-                                            className="h-6 w-6 cursor-pointer text-muted-foreground hover:text-foreground"
-                                        >
-                                            <Settings2 className="h-3.5 w-3.5" />
-                                        </Button>
-                                    </PopoverTrigger>
+                                <TooltipTrigger
+                                    render={
+                                        <PopoverTrigger
+                                            render={
+                                                <Button
+                                                    type="button"
+                                                    size="icon"
+                                                    variant="ghost"
+                                                    aria-label={t('ChartSettings')}
+                                                    className="h-6 w-6 cursor-pointer text-muted-foreground hover:text-foreground"
+                                                />
+                                            }
+                                        />
+                                    }
+                                >
+                                    <Settings2 className="h-3.5 w-3.5" />
                                 </TooltipTrigger>
                                 <TooltipContent side="top">{t('Settings')}</TooltipContent>
                             </Tooltip>
@@ -136,30 +142,34 @@ export function ChartControlBar(props: {
                         </Popover>
                         <DropdownMenu>
                             <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <DropdownMenuTrigger asChild>
-                                        <Button
-                                            type="button"
-                                            size="icon"
-                                            variant="ghost"
-                                            aria-label={t('MoreActions')}
-                                            className="h-6 w-6 cursor-pointer text-muted-foreground hover:text-foreground"
-                                        >
-                                            <EllipsisVertical className="h-3.5 w-3.5" />
-                                        </Button>
-                                    </DropdownMenuTrigger>
+                                <TooltipTrigger
+                                    render={
+                                        <DropdownMenuTrigger
+                                            render={
+                                                <Button
+                                                    type="button"
+                                                    size="icon"
+                                                    variant="ghost"
+                                                    aria-label={t('MoreActions')}
+                                                    className="h-6 w-6 cursor-pointer text-muted-foreground hover:text-foreground"
+                                                />
+                                            }
+                                        />
+                                    }
+                                >
+                                    <EllipsisVertical className="h-3.5 w-3.5" />
                                 </TooltipTrigger>
                                 <TooltipContent side="top">{t('More')}</TooltipContent>
                             </Tooltip>
                             <DropdownMenuContent align="end">
                                 {quickControls && (
-                                    <DropdownMenuItem onSelect={onEdit}>
+                                    <DropdownMenuItem onClick={onEdit}>
                                         <Pencil />
                                         {t('Edit')}
                                     </DropdownMenuItem>
                                 )}
                                 {onSaveArtifact && saveArtifactPlacement === 'menu' ? (
-                                    <DropdownMenuItem onSelect={onSaveArtifact}>
+                                    <DropdownMenuItem onClick={onSaveArtifact}>
                                         <Archive />
                                         {t('SaveArtifact')}
                                     </DropdownMenuItem>
@@ -170,21 +180,21 @@ export function ChartControlBar(props: {
                                         {t('Download')}
                                     </DropdownMenuSubTrigger>
                                     <DropdownMenuSubContent>
-                                        <DropdownMenuItem onSelect={onCopyPng} disabled={!canExportChart}>
+                                        <DropdownMenuItem onClick={onCopyPng} disabled={!canExportChart}>
                                             <Copy />
                                             {t('CopyPng')}
                                         </DropdownMenuItem>
-                                        <DropdownMenuItem onSelect={onExportPng} disabled={!canExportChart}>
+                                        <DropdownMenuItem onClick={onExportPng} disabled={!canExportChart}>
                                             <FileImage />
                                             PNG
                                         </DropdownMenuItem>
-                                        <DropdownMenuItem onSelect={onExportSvg} disabled={!canExportChart}>
+                                        <DropdownMenuItem onClick={onExportSvg} disabled={!canExportChart}>
                                             <FileImage />
                                             SVG
                                         </DropdownMenuItem>
                                     </DropdownMenuSubContent>
                                 </DropdownMenuSub>
-                                <DropdownMenuItem onSelect={onResetAuto} disabled={chartStateIsAuto}>
+                                <DropdownMenuItem onClick={onResetAuto} disabled={chartStateIsAuto}>
                                     <RotateCcw />
                                     {t('ResetChart')}
                                 </DropdownMenuItem>

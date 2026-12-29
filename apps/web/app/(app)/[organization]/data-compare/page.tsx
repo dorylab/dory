@@ -108,7 +108,7 @@ function Picker({
     return (
         <div className="space-y-2">
             <Label htmlFor={id}>{label}</Label>
-            <Select value={options.some(option => option.value === value) ? value : ''} onValueChange={onChange} disabled={disabled}>
+            <Select value={options.some(option => option.value === value) ? value : ''} onValueChange={value => value !== null && onChange(value)} disabled={disabled}>
                 <SelectTrigger id={id} className="w-full">
                     <SelectValue placeholder={t('select')} />
                 </SelectTrigger>

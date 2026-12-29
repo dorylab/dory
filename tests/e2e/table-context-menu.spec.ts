@@ -128,17 +128,22 @@ test('SQL Console right click temporarily highlights a table and exposes the uni
 
     const tableButton = page.getByRole('button', { name: /Insert select for.*numbers/i });
     await expect(tableButton).toBeVisible();
-    const trigger = page.locator('div.group\\/table-row').filter({ hasText: 'numbers' });
+    const row = page.locator('div.group\\/table-row').filter({ hasText: 'numbers' }).locator(':scope > div').first();
+    const idleBackground = await row.evaluate(el => getComputedStyle(el).backgroundColor);
     await tableButton.click({ button: 'right' });
 
-    await expect(trigger).toHaveAttribute('data-state', 'open');
     await expectUnifiedMenu(page);
+    await page.mouse.move(0, 0);
+    await expect(row).not.toHaveCSS('background-color', idleBackground);
     await page.keyboard.press('Escape');
-    await expect(trigger).not.toHaveAttribute('data-state', 'open');
+    await expect(page.getByTestId('table-context-menu')).toBeHidden();
+    await expect(row).toHaveCSS('background-color', idleBackground);
 
     await tableButton.click({ button: 'right' });
     await page.getByTestId('table-context-menu').getByRole('menuitem', { name: 'Rename' }).click();
-    await expect(page.getByRole('dialog', { name: 'Rename table' })).toBeVisible();
+    const rename = page.getByRole('dialog', { name: 'Rename table' });
+    await expect(rename).toBeVisible();
+    await expect(rename.locator(':focus')).toHaveCount(1);
     await page.getByRole('button', { name: 'Cancel' }).click();
 
     const pathnameBeforeImport = new URL(page.url()).pathname;
@@ -168,11 +173,13 @@ test('Explorer keeps its route selection while right-clicking and hands Quick Qu
 
     const tableButton = page.getByRole('button', { name: 'numbers', exact: true });
     await expect(tableButton).toBeVisible();
-    const trigger = page.locator('button[title="numbers"]');
+    const row = page.locator('button[title="numbers"]');
+    const idleBackground = await row.evaluate(el => getComputedStyle(el).backgroundColor);
     const explorerUrl = page.url();
     await tableButton.click({ button: 'right' });
 
-    await expect(trigger).toHaveAttribute('data-state', 'open');
+    await page.mouse.move(0, 0);
+    await expect(row).not.toHaveCSS('background-color', idleBackground);
     await expect(page).toHaveURL(explorerUrl);
     await expectUnifiedMenu(page);
 

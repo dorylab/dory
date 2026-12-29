@@ -13,7 +13,7 @@ import { formatPreviewValue, getPreviewColumnNames } from '@/lib/agent-runs/repo
 import type { ArtifactDetail } from '@/lib/artifacts/types';
 import { buildArtifactWorkspacePath } from '@/lib/artifacts/workspace-url';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Skeleton } from '@/registry/new-york-v4/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/registry/new-york-v4/ui/table';
 
@@ -117,19 +117,18 @@ export function AgentRunEvidence({ artifact, organization, workId }: { artifact:
                 )
             ) : null}
             <div className="flex flex-wrap items-center gap-2">
-                <Button asChild variant="outline" size="sm">
-                    <Link href={href}>
-                        {t('Findings.ViewResult')}
+                <Link href={href} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                    {t('Findings.ViewResult')}
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+                {detail?.workspaceTarget ? (
+                    <Link
+                        href={buildArtifactWorkspacePath(organization, artifact.id, detail.workspaceTarget.connectionId)}
+                        className={buttonVariants({ variant: 'ghost', size: 'sm' })}
+                    >
+                        {t('Report.ContinueWorkspace')}
                         <ArrowUpRight className="h-3.5 w-3.5" />
                     </Link>
-                </Button>
-                {detail?.workspaceTarget ? (
-                    <Button asChild variant="ghost" size="sm">
-                        <Link href={buildArtifactWorkspacePath(organization, artifact.id, detail.workspaceTarget.connectionId)}>
-                            {t('Report.ContinueWorkspace')}
-                            <ArrowUpRight className="h-3.5 w-3.5" />
-                        </Link>
-                    </Button>
                 ) : null}
             </div>
             {detailQuery.isError && resultSetId ? (

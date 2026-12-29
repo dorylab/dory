@@ -34,39 +34,39 @@ export default function PartitionsCard({ stats, loading }: PartitionsCardProps) 
         <div className="space-y-3">
             <h3 className="text-sm font-medium">{t('Partitions')}</h3>
             <Card>
-            <CardContent className="space-y-4">
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    <MetricItem label={t('Partition count')} value={formatNumber(stats?.partitionCount ?? 0)} />
-                </div>
-
-                {loading ? (
-                    <div className="space-y-2">
-                        <Skeleton className="h-10" />
-                        <Skeleton className="h-10" />
-                        <Skeleton className="h-10" />
+                <CardContent className="space-y-4">
+                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        <MetricItem label={t('Partition count')} value={formatNumber(stats?.partitionCount ?? 0)} />
                     </div>
-                ) : partitions.length === 0 ? (
-                    <div className="text-sm text-muted-foreground">{t('No active partitions')}</div>
-                ) : (
-                    <Accordion type="multiple" className="rounded-md border px-4">
-                        {partitions.map(partition => (
-                            <AccordionItem key={partition.name} value={partition.name}>
-                                <AccordionTrigger>
-                                    <div className="flex flex-col gap-1 text-left">
-                                        <div className="font-medium">{partition.name}</div>
-                                        <div className="text-xs text-muted-foreground">
-                                            {t('Rows count', { count: formatNumber(partition.rowCount) })} · {formatBytes(partition.compressedBytes)}
+
+                    {loading ? (
+                        <div className="space-y-2">
+                            <Skeleton className="h-10" />
+                            <Skeleton className="h-10" />
+                            <Skeleton className="h-10" />
+                        </div>
+                    ) : partitions.length === 0 ? (
+                        <div className="text-sm text-muted-foreground">{t('No active partitions')}</div>
+                    ) : (
+                        <Accordion multiple className="rounded-md border px-4">
+                            {partitions.map(partition => (
+                                <AccordionItem key={partition.name} value={partition.name}>
+                                    <AccordionTrigger>
+                                        <div className="flex flex-col gap-1 text-left">
+                                            <div className="font-medium">{partition.name}</div>
+                                            <div className="text-xs text-muted-foreground">
+                                                {t('Rows count', { count: formatNumber(partition.rowCount) })} · {formatBytes(partition.compressedBytes)}
+                                            </div>
                                         </div>
-                                    </div>
-                                </AccordionTrigger>
-                                <AccordionContent>
-                                    <PartitionItem partition={partition} t={t} />
-                                </AccordionContent>
-                            </AccordionItem>
-                        ))}
-                    </Accordion>
-                )}
-            </CardContent>
+                                    </AccordionTrigger>
+                                    <AccordionContent>
+                                        <PartitionItem partition={partition} t={t} />
+                                    </AccordionContent>
+                                </AccordionItem>
+                            ))}
+                        </Accordion>
+                    )}
+                </CardContent>
             </Card>
         </div>
     );

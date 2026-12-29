@@ -3,7 +3,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/registry/new-york-v4/ui/card';
 import { acceptInvitation, getInvitation, listUserInvitations, rejectInvitation, type OrganizationInvitation } from '@/lib/organization/api';
 import { useOrganizationRoleLabel } from '@/lib/organization/use-role-label';
@@ -68,13 +68,13 @@ export default function AcceptInvitationClient({ invitationId, emailVerified }: 
                     {decision.isError && <p role="alert">{decision.error.message}</p>}
                     <div className="flex gap-3">
                         {invitationId && (
-                            <Button variant="outline" asChild>
-                                <Link href="/">{common('backToHome')}</Link>
-                            </Button>
+                            <Link href="/" className={buttonVariants({ variant: 'outline' })}>
+                                {common('backToHome')}
+                            </Link>
                         )}
-                        <Button variant="outline" asChild>
-                            <Link href="/create-organization">{t('Create')}</Link>
-                        </Button>
+                        <Link href="/create-organization" className={buttonVariants({ variant: 'outline' })}>
+                            {t('Create')}
+                        </Link>
                     </div>
                 </CardContent>
             </Card>

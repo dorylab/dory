@@ -122,15 +122,13 @@ export function ConnectionImportDialog({ bridge, existing, onClose, onEdit }: Pr
     };
     return (
         <Dialog
+            disablePointerDismissal
             open
             onOpenChange={open => {
                 if (!open) close();
             }}
         >
-            <DialogContent
-                className="flex max-h-[min(90dvh,52rem)] w-[calc(100%-2rem)] flex-col gap-3 overflow-y-auto p-4 text-card-foreground sm:max-w-3xl sm:p-6"
-                onInteractOutside={event => event.preventDefault()}
-            >
+            <DialogContent className="flex max-h-[min(90dvh,52rem)] w-[calc(100%-2rem)] flex-col gap-3 overflow-y-auto p-4 text-card-foreground sm:max-w-3xl sm:p-6">
                 <DialogHeader className="shrink-0 pr-6 text-left">
                     <DialogTitle>{t(step)}</DialogTitle>
                     <DialogDescription>{descriptions[step]}</DialogDescription>

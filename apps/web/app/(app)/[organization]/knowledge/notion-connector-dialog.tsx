@@ -141,6 +141,7 @@ export function NotionConnectorDialog({ organization, knowledgeModelId, connecto
                                         value={credentialId}
                                         disabled={busy}
                                         onValueChange={id => {
+                                            if (id === null) return;
                                             setChosen(id);
                                             setSelection({});
                                             setConfirmed(false);

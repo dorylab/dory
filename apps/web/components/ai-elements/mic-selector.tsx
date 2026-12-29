@@ -1,6 +1,6 @@
 "use client";
 
-import { useControllableState } from "@radix-ui/react-use-controllable-state";
+import { useControllableValue } from "@/hooks/use-controllable-value";
 import { Button } from "@/registry/new-york-v4/ui/button";
 import {
   Command,
@@ -49,7 +49,10 @@ const MicSelectorContext = createContext<MicSelectorContextType>({
   setWidth: undefined,
 });
 
-export type MicSelectorProps = ComponentProps<typeof Popover> & {
+export type MicSelectorProps = Omit<
+  ComponentProps<typeof Popover>,
+  "onOpenChange"
+> & {
   defaultValue?: string;
   value?: string | undefined;
   onValueChange?: (value: string | undefined) => void;
@@ -66,16 +69,16 @@ export const MicSelector = ({
   onOpenChange: controlledOnOpenChange,
   ...props
 }: MicSelectorProps) => {
-  const [value, onValueChange] = useControllableState<string | undefined>({
-    defaultProp: defaultValue,
-    prop: controlledValue,
-    onChange: controlledOnValueChange,
-  });
-  const [open, onOpenChange] = useControllableState({
-    defaultProp: defaultOpen,
-    prop: controlledOpen,
-    onChange: controlledOnOpenChange,
-  });
+  const [value, onValueChange] = useControllableValue<string | undefined>(
+    controlledValue,
+    defaultValue,
+    controlledOnValueChange,
+  );
+  const [open, onOpenChange] = useControllableValue(
+    controlledOpen,
+    defaultOpen,
+    controlledOnOpenChange,
+  );
   const [width, setWidth] = useState(200);
   const { devices, loading, hasPermission, loadDevices } = useAudioDevices();
 
@@ -133,14 +136,12 @@ export const MicSelectorTrigger = ({
   }, [setWidth]);
 
   return (
-    <PopoverTrigger asChild>
-      <Button variant="outline" {...props} ref={ref}>
-        {children}
-        <ChevronsUpDownIcon
-          className="shrink-0 text-muted-foreground"
-          size={16}
-        />
-      </Button>
+    <PopoverTrigger render={<Button variant="outline" {...props} ref={ref} />}>
+      {children}
+      <ChevronsUpDownIcon
+        className="shrink-0 text-muted-foreground"
+        size={16}
+      />
     </PopoverTrigger>
   );
 };
@@ -287,7 +288,7 @@ export const useAudioDevices = () => {
 
       const deviceList = await navigator.mediaDevices.enumerateDevices();
       const audioInputs = deviceList.filter(
-        (device) => device.kind === "audioinput"
+        (device) => device.kind === "audioinput",
       );
 
       setDevices(audioInputs);
@@ -321,7 +322,7 @@ export const useAudioDevices = () => {
 
       const deviceList = await navigator.mediaDevices.enumerateDevices();
       const audioInputs = deviceList.filter(
-        (device) => device.kind === "audioinput"
+        (device) => device.kind === "audioinput",
       );
 
       setDevices(audioInputs);
@@ -355,7 +356,7 @@ export const useAudioDevices = () => {
     return () => {
       navigator.mediaDevices.removeEventListener(
         "devicechange",
-        handleDeviceChange
+        handleDeviceChange,
       );
     };
   }, [hasPermission, loadDevicesWithPermission, loadDevicesWithoutPermission]);

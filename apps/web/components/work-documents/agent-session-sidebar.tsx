@@ -96,7 +96,7 @@ function PinItem({ kind, item, actions }: { kind: 'work' | 'project'; item: Agen
     const t = useTranslations('WorkDocuments');
     const pinned = Boolean(item.pinnedAt);
     return (
-        <DropdownMenuItem disabled={actions.pin.isPending} onSelect={() => actions.pin.mutate({ kind, id: item.id, pinned: !pinned })}>
+        <DropdownMenuItem disabled={actions.pin.isPending} onClick={() => actions.pin.mutate({ kind, id: item.id, pinned: !pinned })}>
             {pinned ? <PinOff /> : <Pin />}
             {t(`${kind === 'project' ? 'Projects' : 'Works'}.${pinned ? 'Unpin' : 'Pin'}`)}
         </DropdownMenuItem>
@@ -108,24 +108,24 @@ export function WorkMenu({ work, actions, disabled, compact }: { work: AgentWork
     const p = useTranslations('WorkDocuments.Projects');
     return (
         <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size={compact ? 'icon-sm' : 'icon'} disabled={disabled} aria-label={t('Actions')} className={compact ? rowActions : undefined}>
-                    <MoreHorizontal className="size-4" />
-                </Button>
+            <DropdownMenuTrigger
+                render={<Button variant="ghost" size={compact ? 'icon-sm' : 'icon'} disabled={disabled} aria-label={t('Actions')} className={compact ? rowActions : undefined} />}
+            >
+                <MoreHorizontal className="size-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
                 <PinItem kind="work" item={work} actions={actions} />
-                <DropdownMenuItem onSelect={() => actions.open(work, 'rename')}>
+                <DropdownMenuItem onClick={() => actions.open(work, 'rename')}>
                     <Pencil />
                     {t('Rename')}
                 </DropdownMenuItem>
                 {actions.projects.length > 0 && (
-                    <DropdownMenuItem disabled={work.status === 'running'} onSelect={() => actions.open(work, 'move')}>
+                    <DropdownMenuItem disabled={work.status === 'running'} onClick={() => actions.open(work, 'move')}>
                         <FolderInput />
                         {p('Move')}
                     </DropdownMenuItem>
                 )}
-                <DropdownMenuItem variant="destructive" disabled={work.status === 'running'} onSelect={() => actions.open(work, 'delete')}>
+                <DropdownMenuItem variant="destructive" disabled={work.status === 'running'} onClick={() => actions.open(work, 'delete')}>
                     <Trash2 />
                     {t('Delete')}
                 </DropdownMenuItem>
@@ -155,7 +155,7 @@ export function WorkActionDialog({ actions, disabled, discardsDraft }: { actions
                 {moving ? (
                     <Select
                         value={actions.projectId ?? '__ungrouped__'}
-                        onValueChange={value => actions.setProjectId(value === '__ungrouped__' ? null : value)}
+                        onValueChange={value => value !== null && actions.setProjectId(value === '__ungrouped__' ? null : value)}
                         disabled={disabled || actions.mutation.isPending}
                     >
                         <SelectTrigger aria-label={p('Destination')} className="w-full">
@@ -208,7 +208,7 @@ export function WorkActionDialog({ actions, disabled, discardsDraft }: { actions
     );
 }
 
-const rowActions = 'text-muted-foreground md:pointer-fine:opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 data-[state=open]:opacity-100';
+const rowActions = 'text-muted-foreground md:pointer-fine:opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 data-popup-open:opacity-100';
 
 function toggleItem(items: Set<string>, id: string, include = !items.has(id)) {
     const next = new Set(items);
@@ -326,31 +326,34 @@ export function AgentSessionSidebar({
                 ref={active ? highlighted : undefined}
                 className={`group/row flex items-center rounded-md ${current ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50'} ${active ? 'ring-1 ring-inset ring-ring' : ''}`}
             >
-                <Tooltip delayDuration={500}>
-                    <TooltipTrigger asChild>
-                        <button
-                            type="button"
-                            disabled={disabled}
-                            aria-current={current ? 'page' : undefined}
-                            className="min-w-0 flex-1 cursor-pointer rounded-md px-2 py-1.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60"
-                            onClick={() => select(work)}
-                        >
-                            <span className="flex items-center gap-1.5">
-                                {work.pinnedAt && searching && <Pin className="size-3.5 shrink-0 text-muted-foreground" aria-label={t('Pinned')} />}
-                                <span className="truncate">
-                                    <WorkTitle work={work} />
-                                </span>
-                                {work.status === 'running' && <LoaderCircle className="size-3.5 shrink-0 motion-safe:animate-spin" aria-label={t('Status.running')} />}
-                                {(work.status === 'failed' || work.status === 'partial') && (
-                                    <CircleAlert
-                                        className={`size-3.5 shrink-0 ${work.status === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}
-                                        aria-label={t(`Status.${work.status}`)}
-                                    />
-                                )}
+                <Tooltip>
+                    <TooltipTrigger
+                        delay={500}
+                        render={
+                            <button
+                                type="button"
+                                disabled={disabled}
+                                aria-current={current ? 'page' : undefined}
+                                className="min-w-0 flex-1 cursor-pointer rounded-md px-2 py-1.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60"
+                                onClick={() => select(work)}
+                            />
+                        }
+                    >
+                        <span className="flex items-center gap-1.5">
+                            {work.pinnedAt && searching && <Pin className="size-3.5 shrink-0 text-muted-foreground" aria-label={t('Pinned')} />}
+                            <span className="truncate">
+                                <WorkTitle work={work} />
                             </span>
-                            {projectName && <span className="block truncate text-xs text-muted-foreground">{projectName}</span>}
-                            {matchedOutput && <span className="block truncate text-xs text-primary">{matchedOutput}</span>}
-                        </button>
+                            {work.status === 'running' && <LoaderCircle className="size-3.5 shrink-0 motion-safe:animate-spin" aria-label={t('Status.running')} />}
+                            {(work.status === 'failed' || work.status === 'partial') && (
+                                <CircleAlert
+                                    className={`size-3.5 shrink-0 ${work.status === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}
+                                    aria-label={t(`Status.${work.status}`)}
+                                />
+                            )}
+                        </span>
+                        {projectName && <span className="block truncate text-xs text-muted-foreground">{projectName}</span>}
+                        {matchedOutput && <span className="block truncate text-xs text-primary">{matchedOutput}</span>}
                     </TooltipTrigger>
                     <TooltipContent side="right" className="max-w-72 break-words">
                         <div className="font-medium">
@@ -413,15 +416,15 @@ export function AgentSessionSidebar({
                         <Plus className="size-4" />
                     </Button>
                     <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon-sm" className={rowActions} aria-label={p('Actions', { name: project.name })} disabled={disabled}>
-                                <MoreHorizontal className="size-4" />
-                            </Button>
+                        <DropdownMenuTrigger
+                            render={<Button variant="ghost" size="icon-sm" className={rowActions} aria-label={p('Actions', { name: project.name })} disabled={disabled} />}
+                        >
+                            <MoreHorizontal className="size-4" />
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                             {!readOnly && <PinItem kind="project" item={project} actions={actions} />}
                             <DropdownMenuItem
-                                onSelect={() => {
+                                onClick={() => {
                                     updateSearch('', project.id);
                                     requestAnimationFrame(() => input.current?.focus());
                                 }}
@@ -431,11 +434,11 @@ export function AgentSessionSidebar({
                             </DropdownMenuItem>
                             {!readOnly && (
                                 <>
-                                    <DropdownMenuItem onSelect={() => projectAction({ action: 'edit', project })}>
+                                    <DropdownMenuItem onClick={() => projectAction({ action: 'edit', project })}>
                                         <Pencil />
                                         {p('Edit')}
                                     </DropdownMenuItem>
-                                    <DropdownMenuItem variant="destructive" disabled={running || (active && busy)} onSelect={() => projectAction({ action: 'delete', project })}>
+                                    <DropdownMenuItem variant="destructive" disabled={running || (active && busy)} onClick={() => projectAction({ action: 'delete', project })}>
                                         <Trash2 />
                                         {p('Delete')}
                                     </DropdownMenuItem>
@@ -579,17 +582,18 @@ export function AgentSessionSidebar({
     }
     return (
         <div className="border-b p-2 md:hidden">
-            <Popover open={mobileOpen} onOpenChange={setMobileOpen}>
-                <PopoverTrigger asChild>
-                    <Button variant="ghost">{t('Heading')}</Button>
-                </PopoverTrigger>
-                <PopoverContent
-                    align="start"
-                    className="flex max-h-[70dvh] w-[min(22rem,calc(100vw-2rem))] flex-col p-0"
-                    onEscapeKeyDown={event => {
-                        if (event.target === input.current && (search || scope)) event.preventDefault();
-                    }}
-                >
+            <Popover
+                open={mobileOpen}
+                onOpenChange={(next, details) => {
+                    if (details.reason === 'escape-key' && details.event.target === input.current && (search || scope)) {
+                        details.cancel();
+                        return;
+                    }
+                    setMobileOpen(next);
+                }}
+            >
+                <PopoverTrigger render={<Button variant="ghost" />}>{t('Heading')}</PopoverTrigger>
+                <PopoverContent align="start" className="flex max-h-[70dvh] w-[min(22rem,calc(100vw-2rem))] flex-col p-0">
                     {content}
                 </PopoverContent>
             </Popover>

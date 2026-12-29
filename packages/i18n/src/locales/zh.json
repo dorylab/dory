@@ -4413,7 +4413,7 @@
                 "LanguageLabel": "语言",
                 "LanguageDescription": "选择应用界面显示语言。",
                 "ThemeLabel": "配色主题",
-                "ThemeDescription": "默认 / 蓝色 / 绿色 / 琥珀 / …",
+                "ThemeDescription": "选择界面配色。紧凑模式会在宽屏上缩小控件和间距。",
                 "FontSizeLabel": "字体大小",
                 "FontSizeDescription": "调整整个界面的文字大小。"
             },
@@ -4430,8 +4430,8 @@
             "ColorTheme": {
                 "Placeholder": "选择主题",
                 "Groups": {
-                    "Default": "默认",
-                    "Scaled": "缩放",
+                    "Default": "常规",
+                    "Scaled": "紧凑",
                     "Monospaced": "等宽"
                 },
                 "Options": {

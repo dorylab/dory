@@ -8,7 +8,8 @@ import { useTranslations } from 'next-intl';
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
 import { executeActionClient } from '@/lib/actions/client';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { cn } from '@dory/web-utils';
+import { buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/registry/new-york-v4/ui/card';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { riskBadgeClass } from './comparison-status';
@@ -52,12 +53,13 @@ export function ComparisonHighlights({ organization, comparisonId, runId, result
             <CardHeader className="items-center px-4 pt-4 pb-3">
                 <CardTitle className="text-base">{t('Detail.Highlights')}</CardTitle>
                 <CardAction>
-                    <Button asChild variant="ghost" size="sm" className="whitespace-nowrap">
-                        <Link href={`/${encodeURIComponent(organization)}/comparisons/${encodeURIComponent(comparisonId)}/runs/${encodeURIComponent(runId)}`}>
-                            {t('Detail.ViewDiff')}
-                            <ArrowRight />
-                        </Link>
-                    </Button>
+                    <Link
+                        href={`/${encodeURIComponent(organization)}/comparisons/${encodeURIComponent(comparisonId)}/runs/${encodeURIComponent(runId)}`}
+                        className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'whitespace-nowrap')}
+                    >
+                        {t('Detail.ViewDiff')}
+                        <ArrowRight />
+                    </Link>
                 </CardAction>
             </CardHeader>
             <CardContent className="px-4 pb-4">

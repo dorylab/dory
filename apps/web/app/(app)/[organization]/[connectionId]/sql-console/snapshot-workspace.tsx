@@ -21,7 +21,8 @@ import { useSnapshotMemory } from '@/components/app-workspace/workspace-memory';
 import { restoreSnapshotDraft, type SnapshotSource as Source } from '@/lib/apps/snapshot-draft';
 import { viewTarget } from '@/lib/apps/workspace';
 import { useFrameBridge } from '@/components/app-development/frame';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { cn } from '@dory/web-utils';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { AppFailure } from '@/components/app-workspace/session';
@@ -290,7 +291,11 @@ export function SnapshotControls({ binding, client, children }: { binding: Snaps
         return (
             <div className="flex shrink-0 items-center gap-0.5">
                 {desc.data ? (
-                    <Select value={String(pinned[i].version)} disabled={running} onValueChange={v => change(pinned.map((s, j) => (j === i ? { ...s, version: Number(v) } : s)))}>
+                    <Select
+                        value={String(pinned[i].version)}
+                        disabled={running}
+                        onValueChange={v => v !== null && change(pinned.map((s, j) => (j === i ? { ...s, version: Number(v) } : s)))}
+                    >
                         <SelectTrigger size="sm" className="h-6 gap-1 px-1.5 text-xs data-[size=sm]:h-6" aria-label={t('version') + ' ' + name}>
                             <SelectValue />
                         </SelectTrigger>
@@ -340,12 +345,10 @@ export function SnapshotControls({ binding, client, children }: { binding: Snaps
         tables: (
             <div className="flex h-full min-h-0 flex-col">
                 {back && (
-                    <Button asChild variant="ghost" size="sm" className="justify-start">
-                        <Link href={back}>
-                            <ArrowLeft />
-                            {connection.name}
-                        </Link>
-                    </Button>
+                    <Link href={back} className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'justify-start')}>
+                        <ArrowLeft />
+                        {connection.name}
+                    </Link>
                 )}
                 <SqlSourceSidebar
                     filter={filter}

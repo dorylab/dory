@@ -288,22 +288,21 @@ export function AgentRunWorkspacePanel({
 
                 {generatedTabCount > 0 ? (
                     <Collapsible open={generatedTabsOpen} onOpenChange={setGeneratedTabsOpen} className="rounded-md border bg-background">
-                        <CollapsibleTrigger asChild>
-                            <button
-                                type="button"
-                                className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-t-md px-3 py-2 text-left transition-colors hover:bg-muted/50"
-                            >
-                                <div className="min-w-0">
-                                    <div className="text-sm font-medium">{t('WorkspacePanel.GeneratedTabs.Title')}</div>
-                                    <div className="text-xs text-muted-foreground">{t('Counts.Tabs', { count: generatedTabCount })}</div>
-                                </div>
-                                {generatedTabs.length ? (
-                                    <ChevronDown
-                                        className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', !generatedTabsOpen && '-rotate-90')}
-                                        aria-hidden="true"
-                                    />
-                                ) : null}
-                            </button>
+                        <CollapsibleTrigger
+                            render={
+                                <button
+                                    type="button"
+                                    className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-t-md px-3 py-2 text-left transition-colors hover:bg-muted/50"
+                                />
+                            }
+                        >
+                            <div className="min-w-0">
+                                <div className="text-sm font-medium">{t('WorkspacePanel.GeneratedTabs.Title')}</div>
+                                <div className="text-xs text-muted-foreground">{t('Counts.Tabs', { count: generatedTabCount })}</div>
+                            </div>
+                            {generatedTabs.length ? (
+                                <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', !generatedTabsOpen && '-rotate-90')} aria-hidden="true" />
+                            ) : null}
                         </CollapsibleTrigger>
                         {generatedTabs.length ? (
                             <CollapsibleContent>

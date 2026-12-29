@@ -67,18 +67,20 @@ export function CertificateField({ form, label, sourceName, pathName, contentNam
                         )}
                     </div>
                     {hasContent && !contentValue ? <span className="text-xs text-muted-foreground">Saved content will be reused.</span> : null}
-                    <FormControl>
-                        <Textarea
-                            rows={4}
-                            placeholder={placeholder}
-                            {...field}
-                            value={field.value ?? ''}
-                            onChange={event => {
-                                form.setValue(sourceName, 'content', { shouldDirty: true, shouldValidate: false });
-                                field.onChange(event);
-                            }}
-                        />
-                    </FormControl>
+                    <FormControl
+                        render={
+                            <Textarea
+                                rows={4}
+                                placeholder={placeholder}
+                                {...field}
+                                value={field.value ?? ''}
+                                onChange={event => {
+                                    form.setValue(sourceName, 'content', { shouldDirty: true, shouldValidate: false });
+                                    field.onChange(event);
+                                }}
+                            />
+                        }
+                    />
                     <FormMessage />
                 </FormItem>
             )}

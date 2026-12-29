@@ -1,25 +1,28 @@
 "use client";
 
 import { Button } from "@/registry/new-york-v4/ui/button";
-import {
-  ScrollArea,
-  ScrollBar,
-} from "@/registry/new-york-v4/ui/scroll-area";
+import { ScrollArea } from "@/registry/new-york-v4/ui/scroll-area";
 import { cn } from "@dory/web-utils";
 import type { ComponentProps } from "react";
 
-export type SuggestionsProps = ComponentProps<typeof ScrollArea>;
+export type SuggestionsProps = Omit<
+  ComponentProps<typeof ScrollArea>,
+  "className"
+> & { className?: string };
 
 export const Suggestions = ({
   className,
   children,
   ...props
 }: SuggestionsProps) => (
-  <ScrollArea className="w-full overflow-x-auto whitespace-nowrap" {...props}>
+  <ScrollArea
+    scrollbarProps={null}
+    className="w-full whitespace-nowrap"
+    {...props}
+  >
     <div className={cn("flex w-max flex-nowrap items-center gap-2", className)}>
       {children}
     </div>
-    <ScrollBar className="hidden" orientation="horizontal" />
   </ScrollArea>
 );
 

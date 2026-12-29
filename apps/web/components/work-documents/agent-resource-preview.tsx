@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { buildArtifactWorkspacePath } from '@/lib/artifacts/workspace-url';
 import dynamic from 'next/dynamic';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Skeleton } from '@/registry/new-york-v4/ui/skeleton';
 import { useQuery } from '@tanstack/react-query';
 import { Download } from 'lucide-react';
@@ -98,17 +98,21 @@ export function AgentArtifactPreview({
                 </p>
                 {showOriginal && (
                     <div className="flex flex-wrap gap-2">
-                        <Button size="sm" variant="outline" asChild>
-                            <Link prefetch={false} href={'/' + encodeURIComponent(organization) + '/artifacts/' + encodeURIComponent(artifactId)}>
-                                {links('Artifact')}
-                            </Link>
-                        </Button>
+                        <Link
+                            prefetch={false}
+                            href={'/' + encodeURIComponent(organization) + '/artifacts/' + encodeURIComponent(artifactId)}
+                            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                        >
+                            {links('Artifact')}
+                        </Link>
                         {artifact.workspaceTarget && (
-                            <Button size="sm" variant="outline" asChild>
-                                <Link prefetch={false} href={buildArtifactWorkspacePath(organization, artifactId, artifact.workspaceTarget.connectionId)}>
-                                    {links('Workspace')}
-                                </Link>
-                            </Button>
+                            <Link
+                                prefetch={false}
+                                href={buildArtifactWorkspacePath(organization, artifactId, artifact.workspaceTarget.connectionId)}
+                                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                            >
+                                {links('Workspace')}
+                            </Link>
                         )}
                     </div>
                 )}
@@ -126,12 +130,10 @@ export function AgentArtifactPreview({
                     <p className="break-words font-medium">{artifact.fileName}</p>
                     <p className="text-sm text-muted-foreground">{viewerT('FileDescription', { format: artifact.fileFormat?.toUpperCase() ?? '' })}</p>
                     {artifact.downloadUrl && artifact.status === 'ready' ? (
-                        <Button asChild variant="outline">
-                            <a href={artifact.downloadUrl} download>
-                                <Download className="size-4" />
-                                {viewerT('Download')}
-                            </a>
-                        </Button>
+                        <a href={artifact.downloadUrl} download className={buttonVariants({ variant: 'outline' })}>
+                            <Download className="size-4" />
+                            {viewerT('Download')}
+                        </a>
                     ) : null}
                 </div>
             ) : null}

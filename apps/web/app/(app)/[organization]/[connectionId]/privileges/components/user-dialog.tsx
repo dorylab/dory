@@ -163,9 +163,7 @@ export function UserDialog({
                             render={({ field }) => (
                                 <FormItem>
                                     <FormLabel>{t('UserDialog.NameLabel')}</FormLabel>
-                                    <FormControl>
-                                        <Input placeholder={t('UserDialog.NamePlaceholder')} {...field} />
-                                    </FormControl>
+                                    <FormControl render={<Input placeholder={t('UserDialog.NamePlaceholder')} {...field} />} />
                                     <FormMessage />
                                 </FormItem>
                             )}
@@ -177,21 +175,21 @@ export function UserDialog({
                             render={({ field }) => (
                                 <FormItem>
                                     <FormLabel>{t('UserDialog.PasswordLabel')}</FormLabel>
-                                    <FormControl>
-                                        <Input
-                                            type="password"
-                                            placeholder={mode === 'create' ? t('UserDialog.PasswordPlaceholderCreate') : t('UserDialog.PasswordPlaceholderEdit')}
-                                            disabled={isSubmitting}
-                                            {...field}
-                                            onChange={event => {
-                                                setPasswordChanged(true);
-                                                field.onChange(event);
-                                            }}
-                                        />
-                                    </FormControl>
-                                    <FormDescription>
-                                        {mode === 'create' ? t('UserDialog.PasswordHintCreate') : t('UserDialog.PasswordHintEdit')}
-                                    </FormDescription>
+                                    <FormControl
+                                        render={
+                                            <Input
+                                                type="password"
+                                                placeholder={mode === 'create' ? t('UserDialog.PasswordPlaceholderCreate') : t('UserDialog.PasswordPlaceholderEdit')}
+                                                disabled={isSubmitting}
+                                                {...field}
+                                                onChange={event => {
+                                                    setPasswordChanged(true);
+                                                    field.onChange(event);
+                                                }}
+                                            />
+                                        }
+                                    />
+                                    <FormDescription>{mode === 'create' ? t('UserDialog.PasswordHintCreate') : t('UserDialog.PasswordHintEdit')}</FormDescription>
                                     <FormMessage />
                                 </FormItem>
                             )}
@@ -203,9 +201,7 @@ export function UserDialog({
                             render={({ field }) => (
                                 <FormItem>
                                     <FormLabel>{t('UserDialog.AllowedHostsLabel')}</FormLabel>
-                                    <FormControl>
-                                        <Textarea placeholder={t('UserDialog.AllowedHostsPlaceholder')} rows={3} {...field} />
-                                    </FormControl>
+                                    <FormControl render={<Textarea placeholder={t('UserDialog.AllowedHostsPlaceholder')} rows={3} {...field} />} />
                                     <FormMessage />
                                 </FormItem>
                             )}
@@ -234,15 +230,17 @@ export function UserDialog({
                                 <FormItem>
                                     <FormLabel>{t('UserDialog.DefaultRoleLabel')}</FormLabel>
                                     <Select
-                                        onValueChange={value => field.onChange(value === NONE_DEFAULT_ROLE ? null : value)}
+                                        onValueChange={value => value !== null && field.onChange(value === NONE_DEFAULT_ROLE ? null : value)}
                                         value={field.value ?? NONE_DEFAULT_ROLE}
                                         disabled={isSubmitting || selectedRoles.length === 0}
                                     >
-                                        <FormControl>
-                                            <SelectTrigger className="w-full">
-                                                <SelectValue placeholder={t('UserDialog.DefaultRolePlaceholder')} />
-                                            </SelectTrigger>
-                                        </FormControl>
+                                        <FormControl
+                                            render={
+                                                <SelectTrigger className="w-full">
+                                                    <SelectValue placeholder={t('UserDialog.DefaultRolePlaceholder')} />
+                                                </SelectTrigger>
+                                            }
+                                        />
                                         <SelectContent className="w-full">
                                             <SelectItem value={NONE_DEFAULT_ROLE}>{t('UserDialog.DefaultRoleNone')}</SelectItem>
                                             {selectedRoles.map(role => (
@@ -286,26 +284,26 @@ export function UserDialog({
                                 render={({ field }) => (
                                     <FormItem>
                                         <FormLabel>{t('UserDialog.ClusterLabel')}</FormLabel>
-                                        <FormControl>
-                                            <Select
-                                                onValueChange={value => field.onChange(value)}
-                                                value={field.value ?? ''}
-                                                disabled={isClustersLoading || availableClusters.length === 0}
-                                            >
-                                                <FormControl>
+                                        <Select
+                                            onValueChange={value => value !== null && field.onChange(value)}
+                                            value={field.value ?? ''}
+                                            disabled={isClustersLoading || availableClusters.length === 0}
+                                        >
+                                            <FormControl
+                                                render={
                                                     <SelectTrigger className="w-full">
                                                         <SelectValue placeholder={t('UserDialog.ClusterPlaceholder')} />
                                                     </SelectTrigger>
-                                                </FormControl>
-                                                <SelectContent className="w-full">
-                                                    {availableClusters.map(cluster => (
-                                                        <SelectItem key={cluster} value={cluster}>
-                                                            {cluster}
-                                                        </SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
-                                        </FormControl>
+                                                }
+                                            />
+                                            <SelectContent className="w-full">
+                                                {availableClusters.map(cluster => (
+                                                    <SelectItem key={cluster} value={cluster}>
+                                                        {cluster}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
                                         <FormDescription>
                                             {isClustersLoading ? (
                                                 <DelayedLoader label={t('UserDialog.ClusterLoading')} />
@@ -371,20 +369,11 @@ function RolesMultiSelect({ value, onChange, options, disabled }: RolesMultiSele
 
     return (
         <Popover open={open} onOpenChange={handleOpenChange}>
-            <PopoverTrigger asChild>
-                <Button
-                    type="button"
-                    variant="outline"
-                    role="combobox"
-                    aria-expanded={open}
-                    className="w-full justify-between"
-                    disabled={disabled}
-                >
-                    <span className="truncate text-sm">{buttonLabel}</span>
-                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                </Button>
+            <PopoverTrigger render={<Button type="button" variant="outline" role="combobox" aria-expanded={open} className="w-full justify-between" disabled={disabled} />}>
+                <span className="truncate text-sm">{buttonLabel}</span>
+                <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
             </PopoverTrigger>
-            <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
+            <PopoverContent className="w-(--anchor-width) p-0" align="start">
                 <Command>
                     <CommandInput placeholder={t('UserDialog.RolesSearchPlaceholder')} value={search} onValueChange={setSearch} />
                     <CommandList>

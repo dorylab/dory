@@ -4409,7 +4409,7 @@
                 "LanguageLabel": "Language",
                 "LanguageDescription": "Choose the app display language.",
                 "ThemeLabel": "Color theme",
-                "ThemeDescription": "Default / Blue / Green / Amber / …",
+                "ThemeDescription": "Choose a palette. Compact themes use smaller controls and spacing on wide screens.",
                 "FontSizeLabel": "Font size",
                 "FontSizeDescription": "Scale the overall UI text size."
             },
@@ -4426,8 +4426,8 @@
             "ColorTheme": {
                 "Placeholder": "Select a theme",
                 "Groups": {
-                    "Default": "Default",
-                    "Scaled": "Scaled",
+                    "Default": "Standard",
+                    "Scaled": "Compact",
                     "Monospaced": "Monospaced"
                 },
                 "Options": {

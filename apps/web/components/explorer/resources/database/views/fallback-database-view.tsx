@@ -104,31 +104,31 @@ export function FallbackDatabaseView({ baseParams, catalog, resource }: Fallback
                 </TabsList>
                 <div className="mt-1 flex-1 min-h-0">
                     {availableTabs.includes('summary') ? (
-                        <TabsContent value="summary" className="h-full mt-0 data-[state=inactive]:hidden" forceMount>
+                        <TabsContent value="summary" className="h-full mt-0 data-hidden:hidden" keepMounted>
                             <Activity mode={currentTab === 'summary' ? 'visible' : 'hidden'}>
                                 <DatabaseSummary catalog={catalog} database={resource.database} />
                             </Activity>
                         </TabsContent>
                     ) : null}
                     {availableTabs.includes('tables') ? (
-                        <TabsContent value="tables" className="h-full mt-0 data-[state=inactive]:hidden" forceMount>
+                        <TabsContent value="tables" className="h-full mt-0 data-hidden:hidden" keepMounted>
                             <Activity mode={currentTab === 'tables' ? 'visible' : 'hidden'}>
                                 <DatabaseTables catalog={catalog} database={resource.database} />
                             </Activity>
                         </TabsContent>
                     ) : null}
-                    <TabsContent value="graph" className="h-full mt-0 data-[state=inactive]:hidden">
+                    <TabsContent value="graph" className="h-full mt-0 data-hidden:hidden">
                         <SchemaGraphTab baseParams={baseParams} database={resource.database} />
                     </TabsContent>
                     {availableTabs.includes('views') ? (
-                        <TabsContent value="views" className="h-full mt-0 data-[state=inactive]:hidden" forceMount>
+                        <TabsContent value="views" className="h-full mt-0 data-hidden:hidden" keepMounted>
                             <Activity mode={currentTab === 'views' ? 'visible' : 'hidden'}>
                                 <DatabaseViews database={resource.database} />
                             </Activity>
                         </TabsContent>
                     ) : null}
                     {availableTabs.includes('materialized-views') ? (
-                        <TabsContent value="materialized-views" className="h-full mt-0 data-[state=inactive]:hidden" forceMount>
+                        <TabsContent value="materialized-views" className="h-full mt-0 data-hidden:hidden" keepMounted>
                             <Activity mode={currentTab === 'materialized-views' ? 'visible' : 'hidden'}>
                                 <DatabaseMaterializedViews database={resource.database} />
                             </Activity>

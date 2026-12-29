@@ -28,10 +28,11 @@ Use `useAppLocale()` under `DoryProvider` for Intl formatting. Pass matching `en
 
 Keep `DoryProvider` in `frontend/src/main.tsx` outside the editable App component. In the sample preview change language and theme, edit a React component and verify state is preserved.
 
-## Typography and scaling
+## Theme, typography and scaling
 
 The provider updates `data-theme` on the frame root. The SDK updates its CSS variables without reloading the frame. The stylesheet includes the host's local Geist, Geist Mono and Inter files and supplies defaults for standalone previews. Portaled dialogs and menus share the same variables.
 
+- Use `--primary` and `--primary-foreground` for actions, `--ring` for focus and `--accent` for highlighted items. Navigation uses `--sidebar-foreground`, `--sidebar-accent`, `--sidebar-accent-foreground` and `--sidebar-ring`. Use `--chart-1` through `--chart-5` for data series.
 - Use `--font-sans` for UI and `--font-mono` for code. The host's `--app-font-size` sets the root size. Use `--text-sm` with `--text-sm--line-height` for controls and `--text-xs` with `--text-xs--line-height` for compact tables.
 - Use `--font-weight-medium`, `--font-weight-semibold`, `--spacing`, `--control-spacing` and `--radius-md` for custom controls. Set shadows with a fallback such as `var(--app-shadow, 0 1px 2px #0001)` so the mono theme can suppress them.
 - For code editors, apply `--editor-font-family`, `--editor-font-size` and `--editor-line-height`. Custom font families use locally installed fonts.

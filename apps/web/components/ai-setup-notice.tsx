@@ -6,7 +6,8 @@ import { useTranslations } from 'next-intl';
 import { useAiSettings } from '@/lib/client/ai-settings';
 import { useGuestAi } from '@/components/guest-ai';
 import { Alert } from '@/registry/new-york-v4/ui/alert';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { cn } from '@dory/web-utils';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 
 export function AiSetupNotice({ canManage, consentRequired = false }: { canManage?: boolean; consentRequired?: boolean }) {
     const t = useTranslations('AiSetup');
@@ -33,9 +34,15 @@ export function AiSetupNotice({ canManage, consentRequired = false }: { canManag
                         </Button>
                     )}
                     {editable && (
-                        <Button asChild size="sm" variant={consentRequired ? 'ghost' : 'default'} className="h-auto min-h-7 max-w-full whitespace-normal px-2.5 py-1 text-xs">
-                            <Link href={settings.href}>{consentRequired ? t('OwnModel') : t('Action')}</Link>
-                        </Button>
+                        <Link
+                            href={settings.href}
+                            className={cn(
+                                buttonVariants({ variant: consentRequired ? 'ghost' : 'default', size: 'sm' }),
+                                'h-auto min-h-7 max-w-full whitespace-normal px-2.5 py-1 text-xs',
+                            )}
+                        >
+                            {consentRequired ? t('OwnModel') : t('Action')}
+                        </Link>
                     )}
                 </div>
             )}

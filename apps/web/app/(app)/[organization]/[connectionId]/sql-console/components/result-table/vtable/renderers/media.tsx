@@ -172,8 +172,8 @@ function MediaContent({ file, name, open }: Props) {
         );
         if (file.kind === 'image' && src && !failed)
             return (
-                <HoverCard openDelay={220}>
-                    <HoverCardTrigger asChild>{action}</HoverCardTrigger>
+                <HoverCard>
+                    <HoverCardTrigger delay={220} render={action} />
                     <HoverCardContent className="w-auto p-1">
                         <img alt={name} src={src} className="max-h-72 max-w-80 object-contain" />
                     </HoverCardContent>

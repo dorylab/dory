@@ -16,13 +16,25 @@ function fontFamily(raw: string) {
     return raw.replace(/__(fontSans|fontMono|fontInter)(_Fallback)?_[a-f0-9]+/gi, (_, name, fallback) => name + (fallback ? ' Fallback' : ''));
 }
 
+// Custom properties retain color-mix() even after var() substitution. Let the
+// browser resolve the color without inserting probes or forcing page layout.
+// The SDK still validates the resulting literal against its public allowlist.
+let colorContext: CanvasRenderingContext2D | null | undefined;
+function resolveMix(value: string) {
+    if (!value.startsWith('color-mix(') || /(?:var|env|attr|url)\(/i.test(value) || typeof CSS === 'undefined' || !CSS.supports('color', value)) return value;
+    if (colorContext === undefined) colorContext = document.createElement('canvas').getContext('2d');
+    if (!colorContext) return value;
+    colorContext.fillStyle = value;
+    return colorContext.fillStyle;
+}
+
 // next-themes sets the mode on html. ActiveThemeProvider applies the palette to body.
 export function readAppTheme(store: Store): AppTheme {
     const style = getComputedStyle(document.body);
     const values: Record<string, string> = {};
     for (const name of THEME_TOKEN_NAMES) {
-        const raw = style.getPropertyValue(name);
-        values[name] = name.endsWith('--line-height') ? lineHeight(raw) : raw;
+        const raw = style.getPropertyValue(name).trim();
+        values[name] = name.endsWith('--line-height') ? lineHeight(raw) : resolveMix(raw);
     }
     values['--app-font-size'] = getComputedStyle(document.documentElement).fontSize;
     values['--app-font-weight'] = style.fontWeight;
@@ -30,13 +42,7 @@ export function readAppTheme(store: Store): AppTheme {
     values['--font-synthesis-weight'] = style.getPropertyValue('font-synthesis-weight');
     values['--font-sans'] = fontFamily(style.fontFamily);
     values['--font-mono'] = fontFamily(values['--font-mono']);
-    // themes.css applies these to specific descendants rather than the body.
-    const classes = document.body.classList;
-    values['--control-spacing'] = classes.contains('theme-scaled') ? '0.222222rem' : values['--spacing'];
-    if (classes.contains('theme-mono') || classes.contains('theme-mono-scaled')) {
-        values['--radius'] = '0px';
-        values['--app-shadow'] = 'none';
-    }
+    values['--control-spacing'] ||= values['--spacing'];
     const editor = buildSqlEditorOptions(store.get(sqlEditorSettingsAtom));
     values['--editor-font-family'] = editor.fontFamily;
     values['--editor-font-size'] = editor.fontSize + 'px';

@@ -71,12 +71,14 @@ export function TLSConnectionForm({
                 render={({ field }) => (
                     <FormItem className="grid gap-2 md:grid-cols-[12rem_minmax(0,1fr)] md:items-center">
                         <FormLabel className="text-sm font-medium">{t('TLS mode')}</FormLabel>
-                        <Select value={field.value ?? 'disable'} onValueChange={field.onChange} disabled={disabled}>
-                            <FormControl>
-                                <SelectTrigger className="w-full md:max-w-80" aria-label="TLS mode">
-                                    <SelectValue />
-                                </SelectTrigger>
-                            </FormControl>
+                        <Select value={field.value ?? 'disable'} onValueChange={value => value !== null && field.onChange(value)} disabled={disabled}>
+                            <FormControl
+                                render={
+                                    <SelectTrigger className="w-full md:max-w-80" aria-label="TLS mode">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                }
+                            />
                             <SelectContent>
                                 {modeOptions.map(option => (
                                     <SelectItem key={option.value} value={option.value}>
@@ -142,9 +144,7 @@ export function TLSConnectionForm({
                                 render={({ field }) => (
                                     <FormItem className="flex flex-col gap-2">
                                         <FormLabel>{t('Private Key Passphrase')}</FormLabel>
-                                        <FormControl>
-                                            <Input type="password" autoComplete="new-password" placeholder="Optional" {...field} value={field.value ?? ''} />
-                                        </FormControl>
+                                        <FormControl render={<Input type="password" autoComplete="new-password" placeholder="Optional" {...field} value={field.value ?? ''} />} />
                                         {form.watch('tls.hasClientPrivateKeyPassphrase') && !field.value ? (
                                             <span className="text-xs text-muted-foreground">Saved passphrase will be reused.</span>
                                         ) : null}
@@ -159,9 +159,7 @@ export function TLSConnectionForm({
                                     render={({ field }) => (
                                         <FormItem className="flex flex-col gap-2">
                                             <FormLabel>Server name</FormLabel>
-                                            <FormControl>
-                                                <Input placeholder="db.example.com" {...field} value={field.value ?? ''} />
-                                            </FormControl>
+                                            <FormControl render={<Input placeholder="db.example.com" {...field} value={field.value ?? ''} />} />
                                             <FormMessage />
                                         </FormItem>
                                     )}
@@ -178,9 +176,7 @@ export function TLSConnectionForm({
                                 render={({ field }) => (
                                     <FormItem className="flex flex-col gap-2">
                                         <FormLabel>Cipher suites</FormLabel>
-                                        <FormControl>
-                                            <Input placeholder="Optional" {...field} value={field.value ?? ''} />
-                                        </FormControl>
+                                        <FormControl render={<Input placeholder="Optional" {...field} value={field.value ?? ''} />} />
                                         <FormMessage />
                                     </FormItem>
                                 )}
@@ -191,9 +187,7 @@ export function TLSConnectionForm({
                                 render={({ field }) => (
                                     <FormItem className="flex flex-col gap-2">
                                         <FormLabel>Min TLS</FormLabel>
-                                        <FormControl>
-                                            <Input placeholder="TLSv1.2" {...field} value={field.value ?? ''} />
-                                        </FormControl>
+                                        <FormControl render={<Input placeholder="TLSv1.2" {...field} value={field.value ?? ''} />} />
                                         <FormMessage />
                                     </FormItem>
                                 )}
@@ -204,9 +198,7 @@ export function TLSConnectionForm({
                                 render={({ field }) => (
                                     <FormItem className="flex flex-col gap-2">
                                         <FormLabel>Max TLS</FormLabel>
-                                        <FormControl>
-                                            <Input placeholder="TLSv1.3" {...field} value={field.value ?? ''} />
-                                        </FormControl>
+                                        <FormControl render={<Input placeholder="TLSv1.3" {...field} value={field.value ?? ''} />} />
                                         <FormMessage />
                                     </FormItem>
                                 )}

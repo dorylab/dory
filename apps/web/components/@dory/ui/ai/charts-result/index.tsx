@@ -1,11 +1,11 @@
 'use client';
 
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactElement } from 'react';
 import dynamic from 'next/dynamic';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { ChartCanvas } from '@/components/charts/chart-canvas';
-import { NONE_VALUE, CHART_COLOR_PRESETS } from '@/components/charts/chart-shared';
+import { NONE_VALUE } from '@/components/charts/chart-shared';
 import { chartPlot } from '@dory/shared/utils/chart-plot';
 import { useTheme } from 'next-themes';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
@@ -17,6 +17,7 @@ import { BarChart3, Code2, Download, Pencil, RefreshCw, Table2 } from 'lucide-re
 import { useLocale, useTranslations } from 'next-intl';
 import { flushSync } from 'react-dom';
 
+import { chartPalette } from '@/lib/charts/palette';
 import { executeActionClient } from '@/lib/actions/client';
 import { shareCsv, shareFilename } from '@/lib/work-documents/share';
 
@@ -35,12 +36,11 @@ export type ChartResultCardProps = {
     organizationId?: string;
     interactive?: boolean;
 };
-const COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)'];
 
-function IconHint({ label, children }: { label: string; children: ReactNode }) {
+function IconHint({ label, children }: { label: string; children: ReactElement }) {
     return (
         <Tooltip>
-            <TooltipTrigger asChild>{children}</TooltipTrigger>
+            <TooltipTrigger render={children} />
             <TooltipContent>{label}</TooltipContent>
         </Tooltip>
     );
@@ -62,11 +62,11 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
     const x = chartAxis(result);
     const series = chartSeries(result);
     const { resolvedTheme } = useTheme();
-    const preset = CHART_COLOR_PRESETS.find(item => item.value === result.options?.colorPreset);
-    const palette = preset?.colors[resolvedTheme === 'dark' ? 'dark' : 'light'] ?? COLORS;
+    const preset = result.options?.colorPreset;
+    const palette = chartPalette(preset, resolvedTheme);
     const plot = useMemo(() => chartPlot(result, t('Count')), [result, t]);
     const colors = Object.fromEntries(
-        plot.series.map((item, index) => [item.key, (!preset && result.chartType !== 'heatmap' && series[index]?.color) || palette[index % palette.length]]),
+        plot.series.map((item, index) => [item.key, result.chartType === 'heatmap' ? palette[0] : (!preset && series[index]?.color) || palette[index % palette.length]]),
     );
     const config = Object.fromEntries(plot.series.map(item => [item.key, { label: item.label, color: colors[item.key] }]));
     const columns = [...new Set([x, result.chartType === 'heatmap' ? result.groupKey : undefined, ...series.map(item => item.key)].filter((key): key is string => Boolean(key)))];
@@ -138,7 +138,7 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
                 {result.chartType === 'pie'
                     ? rows.map((row, index) => (
                           <span key={index} className="flex items-center gap-2 text-xs">
-                              <span className="size-2 rounded-sm" style={{ backgroundColor: palette[index % palette.length] }} />
+                              <span className="size-2.5 shrink-0 rounded-sm ring-1 ring-foreground/10" style={{ backgroundColor: palette[index % palette.length] }} />
                               {String(row[x ?? ''])}
                           </span>
                       ))
@@ -150,7 +150,7 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
                               aria-pressed={!hidden.includes(item.key)}
                               onClick={() => setHidden(previous => (previous.includes(item.key) ? previous.filter(key => key !== item.key) : [...previous, item.key]))}
                           >
-                              <span className="size-2 rounded-sm" style={{ backgroundColor: colors[item.key] }} />
+                              <span className="size-2.5 shrink-0 rounded-sm ring-1 ring-foreground/10" style={{ backgroundColor: colors[item.key] }} />
                               {item.label ?? item.key}
                           </button>
                       ))}
@@ -163,11 +163,7 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
             <header className="flex min-w-0 items-center gap-2 px-3 py-2" data-chart-header>
                 {interactive ? (
                     <Tooltip>
-                        <TooltipTrigger asChild>
-                            <h3 tabIndex={0} className="!m-0 min-w-0 flex-1 truncate !text-sm font-semibold">
-                                {result.title ?? t('Title')}
-                            </h3>
-                        </TooltipTrigger>
+                        <TooltipTrigger render={<h3 tabIndex={0} className="!m-0 min-w-0 flex-1 truncate !text-sm font-semibold" />}>{result.title ?? t('Title')}</TooltipTrigger>
                         <TooltipContent className="max-w-sm whitespace-normal">
                             <p>{result.title ?? t('Title')}</p>
                             {result.description && <p>{result.description}</p>}
@@ -217,15 +213,13 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
                         </IconHint>
                         <DropdownMenu>
                             <IconHint label={t('Download')}>
-                                <DropdownMenuTrigger asChild>
-                                    <Button size="icon" className="size-8" variant="ghost" aria-label={t('Download')} disabled={exporting}>
-                                        <Download className="size-4" />
-                                    </Button>
+                                <DropdownMenuTrigger render={<Button size="icon" className="size-8" variant="ghost" aria-label={t('Download')} disabled={exporting} />}>
+                                    <Download className="size-4" />
                                 </DropdownMenuTrigger>
                             </IconHint>
                             <DropdownMenuContent align="end">
-                                <DropdownMenuItem onSelect={() => void exportPng()}>{t('DownloadPng')}</DropdownMenuItem>
-                                <DropdownMenuItem onSelect={exportCsv}>{t('DownloadCsv')}</DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => void exportPng()}>{t('DownloadPng')}</DropdownMenuItem>
+                                <DropdownMenuItem onClick={exportCsv}>{t('DownloadCsv')}</DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
                         {onRefresh && (

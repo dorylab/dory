@@ -10,6 +10,7 @@ import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuGroup,
     DropdownMenuLabel,
     DropdownMenuSeparator,
     DropdownMenuShortcut,
@@ -76,45 +77,41 @@ export function OrganizationSwitcher() {
         <SidebarMenu>
             <SidebarMenuItem>
                 <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                        <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground">
-                            <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
-                                <Building2 className="size-4" />
-                            </div>
-                            <div className="grid flex-1 text-left text-sm leading-tight">
-                                <span className="truncate font-semibold">{activeOrganization.name}</span>
-                                <span className="truncate text-xs">{activeOrganization.slug}</span>
-                            </div>
-                            {organizationsQuery.isLoading || submitting ? <DelayedLoader variant="inline" className="ml-auto size-4" /> : <ChevronsUpDown className="ml-auto" />}
-                        </SidebarMenuButton>
+                    <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className="data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-accent-foreground" />}>
+                        <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
+                            <Building2 className="size-4" />
+                        </div>
+                        <div className="grid flex-1 text-left text-sm leading-tight">
+                            <span className="truncate font-semibold">{activeOrganization.name}</span>
+                            <span className="truncate text-xs">{activeOrganization.slug}</span>
+                        </div>
+                        {organizationsQuery.isLoading || submitting ? <DelayedLoader variant="inline" className="ml-auto size-4" /> : <ChevronsUpDown className="ml-auto" />}
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg" align="start" side={isMobile ? 'bottom' : 'right'} sideOffset={4}>
-                        <DropdownMenuLabel className="text-muted-foreground text-xs">{sidebar('SwitchOrganization')}</DropdownMenuLabel>
-                        {organizations.map((organization, index) => (
-                            <DropdownMenuItem key={organization.id} onClick={() => void handleSwitch(organization.id, organization.slug)} className="gap-2 p-2">
-                                <div className="flex size-6 items-center justify-center rounded-xs border">
-                                    <Building2 className="size-4 shrink-0" />
-                                </div>
-                                {organization.name}
-                                <DropdownMenuShortcut>⌘{index + 1}</DropdownMenuShortcut>
-                            </DropdownMenuItem>
-                        ))}
+                    <DropdownMenuContent className="w-(--anchor-width) min-w-56 rounded-lg" align="start" side={isMobile ? 'bottom' : 'right'} sideOffset={4}>
+                        <DropdownMenuGroup>
+                            <DropdownMenuLabel className="text-muted-foreground text-xs">{sidebar('SwitchOrganization')}</DropdownMenuLabel>
+                            {organizations.map((organization, index) => (
+                                <DropdownMenuItem key={organization.id} onClick={() => void handleSwitch(organization.id, organization.slug)} className="gap-2 p-2">
+                                    <div className="flex size-6 items-center justify-center rounded-xs border">
+                                        <Building2 className="size-4 shrink-0" />
+                                    </div>
+                                    {organization.name}
+                                    <DropdownMenuShortcut>⌘{index + 1}</DropdownMenuShortcut>
+                                </DropdownMenuItem>
+                            ))}
+                        </DropdownMenuGroup>
                         <DropdownMenuSeparator />
                         {session?.user && !isAnonymousUser(session.user) && (
-                            <DropdownMenuItem className="gap-2 p-2" asChild>
-                                <Link href="/create-organization">
-                                    <Plus className="size-4" />
-                                    {t('Create')}
-                                </Link>
+                            <DropdownMenuItem className="gap-2 p-2" render={<Link href="/create-organization" />}>
+                                <Plus className="size-4" />
+                                {t('Create')}
                             </DropdownMenuItem>
                         )}
-                        <DropdownMenuItem className="gap-2 p-2" asChild>
-                            <Link href={`/${activeOrganization.slug}/settings/organization`}>
-                                <div className="bg-background flex size-6 items-center justify-center rounded-md border">
-                                    <Settings className="size-4" />
-                                </div>
-                                <div className="text-muted-foreground font-medium">{sidebar('OrganizationSetting')}</div>
-                            </Link>
+                        <DropdownMenuItem className="gap-2 p-2" render={<Link href={`/${activeOrganization.slug}/settings/organization`} />}>
+                            <div className="bg-background flex size-6 items-center justify-center rounded-md border">
+                                <Settings className="size-4" />
+                            </div>
+                            <div className="text-muted-foreground font-medium">{sidebar('OrganizationSetting')}</div>
                         </DropdownMenuItem>
                     </DropdownMenuContent>
                 </DropdownMenu>

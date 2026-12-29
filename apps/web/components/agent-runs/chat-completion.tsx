@@ -63,13 +63,17 @@ export function ChatCompletionCard({
             )}
             <div className="flex flex-wrap gap-2">
                 {completion.report?.documentId && onOpenReport && (
-                    <Button asChild size="sm" variant="outline">
-                        <ChatReportButton
-                            onOpen={onOpenReport}
-                            report={{ id: completion.report.documentId, revision: completion.report.saved ? completion.report.revision : undefined }}
-                        >
-                            {t('viewReport')}
-                        </ChatReportButton>
+                    <Button
+                        render={
+                            <ChatReportButton
+                                onOpen={onOpenReport}
+                                report={{ id: completion.report.documentId, revision: completion.report.saved ? completion.report.revision : undefined }}
+                            />
+                        }
+                        size="sm"
+                        variant="outline"
+                    >
+                        {t('viewReport')}
                     </Button>
                 )}
                 {completion.canContinue && onContinue && (

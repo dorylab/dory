@@ -140,9 +140,7 @@ export default function ConnectionForm({ form, isEditMode, app, onChangeDriver, 
                                 {t('Connection Name')}
                                 <RequiredMark />
                             </FormLabel>
-                            <FormControl>
-                                <Input placeholder={t('Connection Name Placeholder')} {...field} maxLength={app.appId ? 120 : undefined} disabled={app.busy} />
-                            </FormControl>
+                            <FormControl render={<Input placeholder={t('Connection Name Placeholder')} {...field} maxLength={app.appId ? 120 : undefined} disabled={app.busy} />} />
                             <FormMessage />
                         </FormItem>
                     )}
@@ -158,37 +156,41 @@ export default function ConnectionForm({ form, isEditMode, app, onChangeDriver, 
                                 <RequiredMark />
                             </FormLabel>
                             {!isEditMode && !app.editing ? (
-                                <FormControl>
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        disabled={busy}
-                                        className="w-full min-w-0 justify-between font-normal"
-                                        onClick={onChangeDriver}
-                                        data-testid="change-database"
-                                    >
-                                        <ConnectionTypeOptionLabel
-                                            value={app.appId ? 'app:' + app.appId : field.value}
-                                            label={manifest?.type === 'datasource' ? manifest.driver.name : (app.appId ?? driver.label)}
-                                            icon={app.installed?.icon}
-                                        />
-                                        <span className="text-xs text-muted-foreground">{t('Change Database')}</span>
-                                    </Button>
-                                </FormControl>
+                                <FormControl
+                                    render={
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            disabled={busy}
+                                            className="w-full min-w-0 justify-between font-normal"
+                                            onClick={onChangeDriver}
+                                            data-testid="change-database"
+                                        >
+                                            <ConnectionTypeOptionLabel
+                                                value={app.appId ? 'app:' + app.appId : field.value}
+                                                label={manifest?.type === 'datasource' ? manifest.driver.name : (app.appId ?? driver.label)}
+                                                icon={app.installed?.icon}
+                                            />
+                                            <span className="text-xs text-muted-foreground">{t('Change Database')}</span>
+                                        </Button>
+                                    }
+                                />
                             ) : (
                                 <Select
                                     disabled={busy || app.editing}
                                     value={app.appId ? 'app:' + app.appId : field.value}
-                                    onValueChange={value => handleTypeChange(value, field.onChange)}
+                                    onValueChange={value => value !== null && handleTypeChange(value, field.onChange)}
                                 >
-                                    <FormControl>
-                                        <SelectTrigger className="w-full min-w-0">
-                                            <SelectValue placeholder={t('Select Database Type')} />
-                                        </SelectTrigger>
-                                    </FormControl>
+                                    <FormControl
+                                        render={
+                                            <SelectTrigger className="w-full min-w-0">
+                                                <SelectValue placeholder={t('Select Database Type')} />
+                                            </SelectTrigger>
+                                        }
+                                    />
                                     <SelectContent>
                                         {options.map(option => (
-                                            <SelectItem key={option.value} value={option.value} textValue={option.label}>
+                                            <SelectItem key={option.value} value={option.value} label={option.label}>
                                                 <ConnectionTypeOptionLabel {...option} />
                                             </SelectItem>
                                         ))}
@@ -232,16 +234,18 @@ export function ConnectionMetadataForm({ form }: { form: UseFormReturn<FieldValu
                             <FormLabel>{tc('Environment')}</FormLabel>
                             <Select
                                 value={environmentValue || EMPTY_ENVIRONMENT_SELECT_VALUE}
-                                onValueChange={value => field.onChange(value === EMPTY_ENVIRONMENT_SELECT_VALUE ? '' : value)}
+                                onValueChange={value => value !== null && field.onChange(value === EMPTY_ENVIRONMENT_SELECT_VALUE ? '' : value)}
                             >
-                                <FormControl>
-                                    <SelectTrigger className="w-full max-w-64">
-                                        <span className="flex min-w-0 items-center gap-2">
-                                            <SelectedEnvironmentIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                                            <SelectValue>{tc(selectedEnvironmentOption.translationKey)}</SelectValue>
-                                        </span>
-                                    </SelectTrigger>
-                                </FormControl>
+                                <FormControl
+                                    render={
+                                        <SelectTrigger className="w-full max-w-64">
+                                            <span className="flex min-w-0 items-center gap-2">
+                                                <SelectedEnvironmentIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                                                <SelectValue>{tc(selectedEnvironmentOption.translationKey)}</SelectValue>
+                                            </span>
+                                        </SelectTrigger>
+                                    }
+                                />
                                 <SelectContent align="start">
                                     {CONNECTION_ENVIRONMENT_OPTIONS.map(option => {
                                         const Icon = ENVIRONMENT_OPTION_ICONS[option.value];
@@ -270,40 +274,42 @@ export function ConnectionMetadataForm({ form }: { form: UseFormReturn<FieldValu
                     return (
                         <FormItem className="space-y-2">
                             <FormLabel>{tc('Tag')}</FormLabel>
-                            <FormControl>
-                                <div role="radiogroup" aria-label={tc('Tag')} className="flex min-h-9 min-w-0 flex-wrap items-center gap-2">
-                                    {CONNECTION_TAG_COLOR_OPTIONS.map(option => {
-                                        const selected = tagValue === option.value;
-                                        const isEmptyOption = option.value === '';
+                            <FormControl
+                                render={
+                                    <div role="radiogroup" aria-label={tc('Tag')} className="flex min-h-9 min-w-0 flex-wrap items-center gap-2">
+                                        {CONNECTION_TAG_COLOR_OPTIONS.map(option => {
+                                            const selected = tagValue === option.value;
+                                            const isEmptyOption = option.value === '';
 
-                                        return (
-                                            <button
-                                                key={option.value || 'none'}
-                                                type="button"
-                                                role="radio"
-                                                aria-checked={selected}
-                                                aria-label={tc(option.translationKey)}
-                                                title={tc(option.translationKey)}
-                                                className={cn(
-                                                    'inline-flex h-7 cursor-pointer items-center justify-center rounded-full border text-xs transition-[color,box-shadow,background-color,border-color] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-                                                    isEmptyOption ? 'px-2.5' : 'w-7 px-0',
-                                                    selected ? option.selectedClassName : 'border-border bg-background text-muted-foreground hover:bg-muted',
-                                                )}
-                                                onClick={() => field.onChange(option.value)}
-                                            >
-                                                {isEmptyOption ? (
-                                                    <span className="font-medium">{tc(option.translationKey)}</span>
-                                                ) : (
-                                                    <span className="relative flex h-4 w-4 items-center justify-center">
-                                                        <span className={cn('absolute inset-0 rounded-full', option.swatchClassName)} />
-                                                        {selected ? <Check className="relative h-3 w-3 text-white drop-shadow-sm" /> : null}
-                                                    </span>
-                                                )}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            </FormControl>
+                                            return (
+                                                <button
+                                                    key={option.value || 'none'}
+                                                    type="button"
+                                                    role="radio"
+                                                    aria-checked={selected}
+                                                    aria-label={tc(option.translationKey)}
+                                                    title={tc(option.translationKey)}
+                                                    className={cn(
+                                                        'inline-flex h-7 cursor-pointer items-center justify-center rounded-full border text-xs transition-[color,box-shadow,background-color,border-color] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                                                        isEmptyOption ? 'px-2.5' : 'w-7 px-0',
+                                                        selected ? option.selectedClassName : 'border-border bg-background text-muted-foreground hover:bg-muted',
+                                                    )}
+                                                    onClick={() => field.onChange(option.value)}
+                                                >
+                                                    {isEmptyOption ? (
+                                                        <span className="font-medium">{tc(option.translationKey)}</span>
+                                                    ) : (
+                                                        <span className="relative flex h-4 w-4 items-center justify-center">
+                                                            <span className={cn('absolute inset-0 rounded-full', option.swatchClassName)} />
+                                                            {selected ? <Check className="relative h-3 w-3 text-white drop-shadow-sm" /> : null}
+                                                        </span>
+                                                    )}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                }
+                            />
                             <FormMessage />
                         </FormItem>
                     );

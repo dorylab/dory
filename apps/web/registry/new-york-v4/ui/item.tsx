@@ -1,12 +1,13 @@
 import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@dory/web-utils';
-import { Slot } from 'radix-ui';
+import { mergeProps } from '@base-ui/react/merge-props';
+import { useRender } from '@base-ui/react/use-render';
 
 import { Separator } from '@/registry/new-york-v4/ui/separator';
 
 function ItemGroup({ className, ...props }: React.ComponentProps<'div'>) {
-    return <div role="list" data-slot="item-group" className={cn('group/item-group flex flex-col', className)} {...props} />;
+    return <div role="list" data-slot="item-group" className={cn('group/item-group flex w-full flex-col', className)} {...props} />;
 }
 
 function ItemSeparator({ className, ...props }: React.ComponentProps<typeof Separator>) {
@@ -25,6 +26,7 @@ const itemVariants = cva(
             size: {
                 default: 'gap-4 p-4',
                 sm: 'gap-2.5 px-4 py-3',
+                xs: 'gap-2 px-2.5 py-2',
             },
         },
         defaultVariants: {
@@ -34,15 +36,22 @@ const itemVariants = cva(
     },
 );
 
-function Item({
-    className,
-    variant = 'default',
-    size = 'default',
-    asChild = false,
-    ...props
-}: React.ComponentProps<'div'> & VariantProps<typeof itemVariants> & { asChild?: boolean }) {
-    const Comp = asChild ? Slot.Root : 'div';
-    return <Comp data-slot="item" data-variant={variant} data-size={size} className={cn(itemVariants({ variant, size, className }))} {...props} />;
+function Item({ className, variant = 'default', size = 'default', render, ...props }: useRender.ComponentProps<'div'> & VariantProps<typeof itemVariants>) {
+    return useRender({
+        defaultTagName: 'div',
+        props: mergeProps<'div'>(
+            {
+                className: cn(itemVariants({ variant, size }), className),
+            },
+            props,
+        ),
+        render,
+        state: {
+            slot: 'item',
+            variant,
+            size,
+        },
+    });
 }
 
 const itemMediaVariants = cva(
@@ -62,7 +71,7 @@ const itemMediaVariants = cva(
 );
 
 function ItemMedia({ className, variant = 'default', ...props }: React.ComponentProps<'div'> & VariantProps<typeof itemMediaVariants>) {
-    return <div data-slot="item-media" data-variant={variant} className={cn(itemMediaVariants({ variant, className }))} {...props} />;
+    return <div data-slot="item-media" data-variant={variant} className={cn(itemMediaVariants({ variant }), className)} {...props} />;
 }
 
 function ItemContent({ className, ...props }: React.ComponentProps<'div'>) {

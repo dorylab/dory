@@ -300,24 +300,26 @@ export default function ChatSessionSidebar({
                                                 })()}
                                             </button>
                                             <DropdownMenu>
-                                                <DropdownMenuTrigger asChild>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        onClick={event => event.stopPropagation()}
-                                                        className={cn(
-                                                            'absolute right-1.5 top-1.5 h-6 w-6 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto group-focus-within:pointer-events-auto',
-                                                            listVariant === 'compact' ? 'bg-background/80 backdrop-blur' : undefined,
-                                                        )}
-                                                    >
-                                                        <MoreHorizontal className="h-4 w-4" />
-                                                    </Button>
+                                                <DropdownMenuTrigger
+                                                    render={
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            onClick={event => event.stopPropagation()}
+                                                            className={cn(
+                                                                'absolute right-1.5 top-1.5 h-6 w-6 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto group-focus-within:pointer-events-auto',
+                                                                listVariant === 'compact' ? 'bg-background/80 backdrop-blur' : undefined,
+                                                            )}
+                                                        />
+                                                    }
+                                                >
+                                                    <MoreHorizontal className="h-4 w-4" />
                                                 </DropdownMenuTrigger>
                                                 <DropdownMenuContent side="right" align="start">
-                                                    <DropdownMenuItem onSelect={() => onRenameStart(session.id)}>
+                                                    <DropdownMenuItem onClick={() => onRenameStart(session.id)}>
                                                         <span>{t('Sessions.Rename')}</span>
                                                     </DropdownMenuItem>
-                                                    <DropdownMenuItem onSelect={() => onDelete(session.id)}>
+                                                    <DropdownMenuItem onClick={() => onDelete(session.id)}>
                                                         <span>{t('Sessions.Delete')}</span>
                                                     </DropdownMenuItem>
                                                 </DropdownMenuContent>
@@ -339,15 +341,17 @@ export default function ChatSessionSidebar({
         return (
             <div className="flex items-center gap-2">
                 <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
-                    <PopoverTrigger asChild>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            className="max-w-[260px] justify-between gap-2 rounded-lg border-muted-foreground/20 bg-background/80 text-sm font-medium shadow-sm"
-                        >
-                            <span className="truncate">{selectedTitle}</span>
-                            {loadingSessions ? <DelayedLoader variant="inline" className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
-                        </Button>
+                    <PopoverTrigger
+                        render={
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                className="max-w-[260px] justify-between gap-2 rounded-lg border-muted-foreground/20 bg-background/80 text-sm font-medium shadow-sm"
+                            />
+                        }
+                    >
+                        <span className="truncate">{selectedTitle}</span>
+                        {loadingSessions ? <DelayedLoader variant="inline" className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
                     </PopoverTrigger>
                     <PopoverContent align="end" className="w-72 p-0">
                         <div className="p-2">

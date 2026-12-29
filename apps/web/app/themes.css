@@ -1,123 +1,121 @@
-/* =============================
-   Global Theme + Liquid Glass
-   Complete CSS File
-   ============================= */
-
-@custom-variant dark (&:is(.dark *));
-
-body {
-    @apply overscroll-none bg-transparent;
-}
-
 :root {
-    --font-sans: var(--font-inter);
     --header-height: calc(var(--spacing) * 12 + 1px);
 }
 
-/* =============================
-   Base Scaled Theme Tokens
-   ============================= */
-.theme-scaled {
-    @media (min-width: 1024px) {
-        --radius: 0.6rem;
-        --text-lg: 1.05rem;
-        --text-base: 0.85rem;
-        --text-sm: 0.8rem;
-        --spacing: 0.222222rem;
-    }
-
-    [data-slot='card'] {
-        --spacing: 0.16rem;
-    }
-
-    [data-slot='select-trigger'],
-    [data-slot='input'],
-    [data-slot='button'],
-    [data-slot='toggle-group-item'] {
-        --spacing: 0.222222rem;
-    }
+/* next-themes sets the mode on html. Resolve aliases on body, where the
+   selected palette, compact spacing and Base UI portals share a scope. */
+body {
+    --control-spacing: var(--spacing);
+    --ring: var(--primary);
+    --accent: color-mix(in oklab, var(--primary) 9%, var(--background));
+    --accent-foreground: var(--foreground);
+    --selection: color-mix(in oklab, var(--primary) 22%, var(--background));
+    --selection-foreground: var(--foreground);
+    --sidebar-primary: var(--primary);
+    --sidebar-primary-foreground: var(--primary-foreground);
+    --sidebar-accent: color-mix(in oklab, var(--primary) 10%, var(--sidebar));
+    --sidebar-accent-foreground: var(--sidebar-foreground);
+    --sidebar-ring: var(--ring);
+    --chart-1: var(--primary);
 }
 
-/* =============================
-   Color Themes
-   ============================= */
+.dark body {
+    --accent: color-mix(in oklab, var(--primary) 16%, var(--card));
+    --selection: color-mix(in oklab, var(--primary) 32%, var(--background));
+    --sidebar-accent: color-mix(in oklab, var(--primary) 16%, var(--sidebar));
+}
+
 .theme-default,
 .theme-default-scaled {
-    --primary: var(--color-neutral-600);
-    --primary-foreground: var(--color-neutral-50);
+    --primary: oklch(0.371 0 0);
 
     @variant dark {
-        --primary: var(--color-neutral-500);
-        --primary-foreground: var(--color-neutral-50);
+        --primary: oklch(0.87 0 0);
     }
 }
 
 .theme-blue,
 .theme-blue-scaled {
     --primary: var(--color-blue-600);
-    --primary-foreground: var(--color-blue-50);
 
     @variant dark {
-        --primary: var(--color-blue-500);
-        --primary-foreground: var(--color-blue-50);
+        --primary: var(--color-blue-400);
     }
 }
 
 .theme-green,
 .theme-green-scaled {
-    --primary: var(--color-lime-600);
-    --primary-foreground: var(--color-lime-50);
+    --primary: var(--color-lime-700);
+    --chart-2: var(--color-sky-600);
+    --chart-3: var(--color-orange-600);
 
     @variant dark {
-        --primary: var(--color-lime-600);
-        --primary-foreground: var(--color-lime-50);
+        --primary: var(--color-lime-400);
+        --chart-2: var(--color-sky-400);
+        --chart-3: var(--color-orange-400);
     }
 }
 
 .theme-amber,
 .theme-amber-scaled {
-    --primary: var(--color-amber-600);
-    --primary-foreground: var(--color-amber-50);
+    --primary: var(--color-amber-700);
+    --chart-3: var(--color-blue-600);
 
     @variant dark {
-        --primary: var(--color-amber-500);
-        --primary-foreground: var(--color-amber-50);
+        --primary: var(--color-amber-400);
+        --chart-3: var(--color-blue-400);
     }
 }
 
-/* =============================
-   Mono Theme
-   ============================= */
-.theme-mono,
-.theme-mono-scaled {
-    --font-sans: var(--font-mono);
-    --primary: var(--color-neutral-600);
-    --primary-foreground: var(--color-neutral-50);
+.theme-liquid,
+.theme-liquid-scaled {
+    --primary: var(--color-cyan-700);
+    --sidebar: oklch(0.976 0.012 221);
+    --surface: oklch(0.985 0.006 221);
+    --code: var(--surface);
+    --chart-2: var(--color-indigo-500);
+    --chart-4: var(--color-emerald-600);
 
     @variant dark {
-        --primary: var(--color-neutral-500);
-        --primary-foreground: var(--color-neutral-50);
+        --primary: var(--color-cyan-400);
+        --sidebar: oklch(0.21 0.024 234);
+        --surface: oklch(0.205 0.018 234);
+        --chart-2: var(--color-indigo-400);
+        --chart-4: var(--color-emerald-400);
+    }
+}
+
+@media (min-width: 1024px) {
+    .theme-scaled {
+        --radius: 0.6rem;
+        --text-lg: 1.05rem;
+        --text-base: 0.85rem;
+        --text-sm: 0.8rem;
+        --spacing: 0.222222rem;
+        --header-height: calc(var(--spacing) * 12 + 1px);
     }
 
-    .rounded-xs,
-    .rounded-sm,
-    .rounded-md,
-    .rounded-lg,
-    .rounded-xl {
-        @apply !rounded-none;
-        border-radius: 0;
+    .theme-scaled [data-slot='card'] {
+        --spacing: 0.16rem;
     }
 
-    .shadow-xs,
-    .shadow-sm,
-    .shadow-md,
-    .shadow-lg,
-    .shadow-xl {
-        @apply !shadow-none;
+    .theme-scaled :is([data-slot='select-trigger'], [data-slot='input'], [data-slot='textarea'], [data-slot='button'], [data-slot='toggle-group-item']) {
+        --spacing: var(--control-spacing);
+    }
+}
+
+.theme-mono-scaled {
+    --font-sans: var(--font-mono);
+    --primary: oklch(0.205 0 0);
+    --radius: 0px;
+    --radius-xs: 0px;
+    --app-shadow: none;
+
+    @variant dark {
+        --primary: oklch(0.97 0 0);
     }
 
-    [data-slot='toggle-group'],
-    [data-slot='toggle-group-item'] {
-        @apply !rounded-none !shadow-none;
+    :is(.shadow-2xs, .shadow-xs, .shadow-sm, .shadow-md, .shadow-lg, .shadow-xl, .shadow-2xl) {
+        @apply shadow-none;
     }
 }

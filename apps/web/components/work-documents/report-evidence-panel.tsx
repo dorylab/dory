@@ -14,7 +14,7 @@ import { reportEvidenceGroupText } from '@/lib/work-documents/evidence-groups';
 import { hasCompleteReportSnapshot, hasQueryLimit } from '@/lib/work-documents/evidence-preview';
 import { formatWorkValue } from '@/lib/work-documents/render';
 import { buildReportWorkspacePath, reportRunWorkspacePath, type ReportRunOrigin } from '@/lib/work-documents/workspace-url';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
@@ -261,32 +261,30 @@ function EvidenceData({
             {(inspection.artifactAvailable || inspection.canOpenWorkspace) && (
                 <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t bg-card px-6 py-4">
                     {inspection.artifactAvailable && (
-                        <Button variant="outline" size="sm" asChild>
-                            <Link
-                                data-report-evidence-navigation
-                                href={artifactHref}
-                                onClick={event => {
-                                    event.preventDefault();
-                                    onBeforeNavigate(artifactHref);
-                                }}
-                            >
-                                {t('OpenArtifact')}
-                            </Link>
-                        </Button>
+                        <Link
+                            data-report-evidence-navigation
+                            href={artifactHref}
+                            onClick={event => {
+                                event.preventDefault();
+                                onBeforeNavigate(artifactHref);
+                            }}
+                            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                        >
+                            {t('OpenArtifact')}
+                        </Link>
                     )}
                     {inspection.canOpenWorkspace && !evidence.pluginSource && (
-                        <Button size="sm" asChild>
-                            <Link
-                                data-report-evidence-navigation
-                                href={workspaceHref}
-                                onClick={event => {
-                                    event.preventDefault();
-                                    onBeforeNavigate(workspaceHref);
-                                }}
-                            >
-                                {t('EditSql')}
-                            </Link>
-                        </Button>
+                        <Link
+                            data-report-evidence-navigation
+                            href={workspaceHref}
+                            onClick={event => {
+                                event.preventDefault();
+                                onBeforeNavigate(workspaceHref);
+                            }}
+                            className={buttonVariants({ size: 'sm' })}
+                        >
+                            {t('EditSql')}
+                        </Link>
                     )}
                 </div>
             )}
@@ -350,12 +348,7 @@ export function ReportEvidencePanel({
             <DialogContent
                 className="flex max-h-[90dvh] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[960px]"
                 data-testid="report-evidence-panel"
-                onCloseAutoFocus={event => {
-                    if (returnFocusRef?.current?.isConnected) {
-                        event.preventDefault();
-                        returnFocusRef.current.focus({ preventScroll: true });
-                    }
-                }}
+                finalFocus={() => (returnFocusRef?.current?.isConnected ? returnFocusRef.current : true)}
             >
                 <DialogHeader className="shrink-0 px-6 pt-6 pb-4 pr-12">
                     <DialogTitle>{t(group ? 'SupportingEvidence' : 'Title')}</DialogTitle>

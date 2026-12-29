@@ -4407,7 +4407,7 @@
                 "LanguageLabel": "Idioma",
                 "LanguageDescription": "Elige el idioma de la interfaz.",
                 "ThemeLabel": "Tema de color",
-                "ThemeDescription": "Predeterminado / Azul / Verde / Ámbar / …",
+                "ThemeDescription": "Elige una paleta. En pantallas anchas, el modo compacto reduce el tamaño de los controles y los espacios.",
                 "FontSizeLabel": "Tamaño de fuente",
                 "FontSizeDescription": "Ajusta el tamaño del texto de toda la interfaz."
             },
@@ -4424,8 +4424,8 @@
             "ColorTheme": {
                 "Placeholder": "Selecciona un tema",
                 "Groups": {
-                    "Default": "Predeterminado",
-                    "Scaled": "Escalado",
+                    "Default": "Normal",
+                    "Scaled": "Compacto",
                     "Monospaced": "Monoespaciado"
                 },
                 "Options": {

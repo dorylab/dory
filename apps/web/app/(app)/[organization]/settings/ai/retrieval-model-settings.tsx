@@ -76,13 +76,13 @@ export function RetrievalModelSettings({ provider, disabled, models, onChange, o
                         <div className="flex flex-wrap items-center gap-2">
                             <Select
                                 value={model.protocol}
-                                onValueChange={protocol => update(i, { ...newRetrievalModel(protocol as Protocol), model: '' })}
+                                onValueChange={protocol => protocol !== null && update(i, { ...newRetrievalModel(protocol as Protocol), model: '' })}
                                 disabled={busy || protocols.length === 1}
                             >
                                 <SelectTrigger aria-label={t('Retrieval.Protocol')}>
                                     <SelectValue />
                                 </SelectTrigger>
-                                <SelectContent className="z-[70]" position="popper">
+                                <SelectContent positionerClassName="z-[70]">
                                     {protocols.map(protocol => (
                                         <SelectItem key={protocol} value={protocol}>
                                             {protocol === 'openai'

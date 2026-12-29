@@ -1,6 +1,6 @@
 'use client';
 
-import { useControllableState } from '@radix-ui/react-use-controllable-state';
+import { useControllableValue } from '@/hooks/use-controllable-value';
 import { cn } from '@dory/web-utils';
 import type { TranscriptionResult } from 'ai';
 import type { ComponentProps, ReactNode } from 'react';
@@ -33,11 +33,7 @@ export type TranscriptionProps = Omit<ComponentProps<'div'>, 'children'> & {
 };
 
 export const Transcription = ({ segments, currentTime: externalCurrentTime, onSeek, className, children, ...props }: TranscriptionProps) => {
-    const [currentTime, setCurrentTime] = useControllableState({
-        prop: externalCurrentTime,
-        defaultProp: 0,
-        onChange: onSeek,
-    });
+    const [currentTime, setCurrentTime] = useControllableValue(externalCurrentTime, 0, onSeek);
 
     return (
         <TranscriptionContext.Provider

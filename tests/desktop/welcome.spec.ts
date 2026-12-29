@@ -694,6 +694,11 @@ test('offline Work lets users choose permissions in the conversation', async ({ 
     await exerciseWorkWritePermissions(page);
 });
 
+async function openConnectionImport(page: Page) {
+    await page.getByTestId('add-connection').click();
+    await page.getByRole('dialog').getByTestId('import-connections').click();
+}
+
 test('desktop import reviews multiple sources before saving to the local workspace', async ({ page, cloud }) => {
     cloud.unavailable = true;
     const name = 'Import fixture ' + Date.now();
@@ -748,7 +753,7 @@ test('desktop import reviews multiple sources before saving to the local workspa
     await start(page);
     const access = await page.request.get('/api/desktop/app-context');
     expect(await access.json()).toMatchObject({ create: true, loginId: expect.any(String) });
-    await page.getByTestId('import-connections').click();
+    await openConnectionImport(page);
     const dialog = page.getByRole('dialog');
     await dialog.getByText('TablePlus', { exact: true }).click();
     await dialog.getByText('DBeaver', { exact: true }).click();
@@ -814,7 +819,7 @@ test('native Electron import scans an isolated profile and saves through the des
             await native.context().addCookies([{ name: 'locale', value: 'en', url: page.url() }]);
             await native.goto(page.url());
             await native.getByTestId('release-album').getByRole('button', { name: en.ReleaseAlbum.Close, exact: true }).click();
-            await native.getByTestId('import-connections').click();
+            await openConnectionImport(native);
             const dialog = native.getByRole('dialog');
             await expect(dialog.getByText('TablePlus', { exact: true })).toBeVisible({ timeout: 10000 });
             await native.evaluate(() => window.history.replaceState(window.history.state, '', '#import'));
@@ -828,7 +833,7 @@ test('native Electron import scans an isolated profile and saves through the des
             await expect(dialog.getByText('TablePlus · Added', { exact: true })).toBeVisible();
             await dialog.getByRole('button', { name: 'Done' }).click();
             await expect(native.getByTestId('connection-card').filter({ hasText: name })).toHaveCount(1);
-            await native.getByTestId('import-connections').click();
+            await openConnectionImport(native);
             await dialog.getByText('TablePlus', { exact: true }).click();
             await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
             await expect(dialog.getByText('Possible duplicate')).toBeVisible();
@@ -905,7 +910,7 @@ test('DBeaver credential preview distinguishes preferences from usernames withou
     });
     await page.goto('/');
     await start(page);
-    await page.getByTestId('import-connections').click();
+    await openConnectionImport(page);
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('button', { name: 'DBeaver data-sources.json' })).toBeVisible();
     await dialog.getByText('DBeaver', { exact: true }).click();

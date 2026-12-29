@@ -21,7 +21,6 @@ export function AgentResources({
     open,
     detailVisible,
     activeDocumentId,
-    editing,
     reports,
     messages,
     busy,
@@ -39,7 +38,6 @@ export function AgentResources({
     open: boolean;
     detailVisible: boolean;
     activeDocumentId: string | null;
-    editing: boolean;
     reports: WorkDocumentSummary[];
     messages: UIMessage[];
     busy: boolean;
@@ -146,15 +144,13 @@ export function AgentResources({
                     <section aria-label={t('Executions')} className="border-t pt-4">
                         <Collapsible open={executionsOpen} onOpenChange={setExecutionsOpen} className="space-y-2">
                             <h3>
-                                <CollapsibleTrigger asChild>
-                                    <Button variant="ghost" className="h-auto w-full justify-start gap-2 p-0 py-1 hover:bg-transparent">
-                                        <Terminal className="size-4 shrink-0" />
-                                        <span className="flex-1 text-left">{t('Executions')}</span>
-                                        <Badge variant="secondary" data-testid="executions-count">
-                                            {resources.queries.length}
-                                        </Badge>
-                                        <ChevronDown className={`size-4 shrink-0 transition-transform ${executionsOpen ? 'rotate-180' : ''}`} />
-                                    </Button>
+                                <CollapsibleTrigger render={<Button variant="ghost" className="h-auto w-full justify-start gap-2 p-0 py-1 hover:bg-transparent" />}>
+                                    <Terminal className="size-4 shrink-0" />
+                                    <span className="flex-1 text-left">{t('Executions')}</span>
+                                    <Badge variant="secondary" data-testid="executions-count">
+                                        {resources.queries.length}
+                                    </Badge>
+                                    <ChevronDown className={`size-4 shrink-0 transition-transform ${executionsOpen ? 'rotate-180' : ''}`} />
                                 </CollapsibleTrigger>
                             </h3>
                             <p className="text-xs text-muted-foreground" data-testid="execution-summary">
@@ -179,25 +175,15 @@ export function AgentResources({
             side="bottom"
             sideOffset={8}
             collisionPadding={12}
-            className={`flex max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-xl p-0 shadow-xl ${detailVisible ? 'h-[min(48rem,var(--radix-popover-content-available-height))] w-[48rem]' : 'max-h-[min(36rem,var(--radix-popover-content-available-height))] w-[22rem]'}`}
-            onOpenAutoFocus={() => {
+            className={`flex max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-xl p-0 shadow-xl ${detailVisible ? 'h-[min(48rem,var(--available-height))] w-[48rem]' : 'max-h-[min(36rem,var(--available-height))] w-[22rem]'}`}
+            initialFocus={closeButton}
+            finalFocus={interaction => {
+                const restore = restoreFocus.current || interaction === 'keyboard';
                 restoreFocus.current = false;
-            }}
-            onEscapeKeyDown={() => {
-                restoreFocus.current = true;
-            }}
-            onCloseAutoFocus={event => {
-                if (restoreFocus.current) {
-                    event.preventDefault();
-                    // Wait for nested dialogs to finish restoring their own focus.
-                    requestAnimationFrame(onRestoreFocus);
-                }
-                restoreFocus.current = false;
-            }}
-            onInteractOutside={event => {
-                // Nested editor dialogs must not dismiss the report or lose changes.
-                if (editing) event.preventDefault();
-                else if (event.detail.originalEvent.type === 'pointerdown') restoreFocus.current = false;
+                if (!restore) return true;
+                // Nested dialogs may still be restoring focus.
+                requestAnimationFrame(onRestoreFocus);
+                return false;
             }}
             data-testid="agent-resources"
         >

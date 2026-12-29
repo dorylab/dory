@@ -567,7 +567,7 @@ export function ExplorerSidebar({
                                                       'flex w-full cursor-pointer items-center gap-2 truncate rounded px-2 py-1 text-left text-sm',
                                                       item.selected
                                                           ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
-                                                          : 'text-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground',
+                                                          : 'text-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-accent-foreground',
                                                   )}
                                                   onClick={() => {
                                                       setActiveDatabase(item.target.database);

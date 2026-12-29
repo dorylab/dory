@@ -42,35 +42,37 @@ export function CertificateField({ form, label, sourceName, pathName, contentNam
             render={({ field }) => (
                 <FormItem className="space-y-2">
                     <FormLabel className="text-sm font-medium">{label}</FormLabel>
-                    <FormControl>
-                        <div className="flex gap-2">
-                            <Input
-                                placeholder="/path/to/certificate.pem"
-                                {...field}
-                                value={field.value ?? ''}
-                                onChange={event => {
-                                    form.setValue(sourceName, 'path', { shouldDirty: true, shouldValidate: false });
-                                    field.onChange(event);
-                                }}
-                            />
-                            {canPickFile ? (
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    className="shrink-0"
-                                    onClick={async () => {
-                                        const selectedPath = await window.electron?.selectLocalFile?.();
-                                        if (!selectedPath) return;
+                    <FormControl
+                        render={
+                            <div className="flex gap-2">
+                                <Input
+                                    placeholder="/path/to/certificate.pem"
+                                    {...field}
+                                    value={field.value ?? ''}
+                                    onChange={event => {
                                         form.setValue(sourceName, 'path', { shouldDirty: true, shouldValidate: false });
-                                        form.setValue(pathName, selectedPath, { shouldDirty: true, shouldValidate: true });
+                                        field.onChange(event);
                                     }}
-                                >
-                                    <FolderOpen className="h-4 w-4" />
-                                    Browse
-                                </Button>
-                            ) : null}
-                        </div>
-                    </FormControl>
+                                />
+                                {canPickFile ? (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        className="shrink-0"
+                                        onClick={async () => {
+                                            const selectedPath = await window.electron?.selectLocalFile?.();
+                                            if (!selectedPath) return;
+                                            form.setValue(sourceName, 'path', { shouldDirty: true, shouldValidate: false });
+                                            form.setValue(pathName, selectedPath, { shouldDirty: true, shouldValidate: true });
+                                        }}
+                                    >
+                                        <FolderOpen className="h-4 w-4" />
+                                        Browse
+                                    </Button>
+                                ) : null}
+                            </div>
+                        }
+                    />
                     {preservesSavedContent ? <span className="text-xs text-muted-foreground">Saved content will be reused until a path is selected.</span> : null}
                     <FormMessage />
                 </FormItem>

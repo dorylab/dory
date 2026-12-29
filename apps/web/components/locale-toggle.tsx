@@ -38,11 +38,9 @@ export function LocaleToggle() {
 
     return (
         <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="cursor-pointer" disabled={isPending}>
-                    <Languages className="h-[1.2rem] w-[1.2rem]" />
-                    <span className="sr-only">{t('ToggleLanguage')}</span>
-                </Button>
+            <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="cursor-pointer" disabled={isPending} />}>
+                <Languages className="h-[1.2rem] w-[1.2rem]" />
+                <span className="sr-only">{t('ToggleLanguage')}</span>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="right">
                 {LANGUAGE_OPTIONS.map(option => (

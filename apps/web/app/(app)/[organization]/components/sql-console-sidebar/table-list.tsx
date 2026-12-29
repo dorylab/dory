@@ -105,7 +105,7 @@ export function TableList({
                                     <div
                                         className={cn(
                                             'mx-1 min-w-0 overflow-hidden rounded-md',
-                                            !isSelected && 'hover:bg-muted/50 group-data-[state=open]/table-row:bg-muted/50',
+                                            !isSelected && 'hover:bg-muted/50 group-data-popup-open/table-row:bg-muted/50',
                                             isSelected && 'bg-primary/10 text-foreground ring-1 ring-primary/30',
                                         )}
                                     >

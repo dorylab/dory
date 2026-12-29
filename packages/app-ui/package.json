@@ -36,11 +36,10 @@
         "test": "tsc -p tsconfig.json && node --test test/*.test.mjs"
     },
     "dependencies": {
+        "@base-ui/react": "^1.10.0",
         "@getdory/app-sdk": "1.2.0",
-        "@radix-ui/react-dialog": "1.1.15",
-        "@radix-ui/react-select": "2.2.6",
         "@tanstack/react-query": "^5.108.4",
-        "lucide-react": "^1.7.0"
+        "lucide-react": "^1.96.0"
     },
     "peerDependencies": {
         "react": ">=18.2",

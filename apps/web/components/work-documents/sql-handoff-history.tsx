@@ -131,7 +131,7 @@ export function SqlHandoffHistoryCard({ card }: { card?: Card }) {
                     <CollapsibleTrigger className="group/attachment flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-start font-medium hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                         <FileDiff className="size-4 shrink-0 text-muted-foreground" />
                         {t('Attachment', { count: items.length })}
-                        <ChevronDown className="ms-auto size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/attachment:rotate-180" />
+                        <ChevronDown className="ms-auto size-3.5 shrink-0 text-muted-foreground transition-transform group-aria-expanded/attachment:rotate-180" />
                     </CollapsibleTrigger>
                     <CollapsibleContent className="grid w-[40rem] max-w-full min-w-0 gap-3 border-t p-3">
                         {items.map(item => (

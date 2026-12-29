@@ -17,7 +17,7 @@ import { copilotActionRequestAtom, copilotPanelOpenAtom } from '../../sql-consol
 import { AISparkIcon } from '@/components/@dory/ui/ai-spark-icon';
 
 interface SqlEditorContextMenuProps {
-    children: React.ReactNode;
+    children: React.ReactElement;
     hasSelection: boolean;
     onCopy: () => void;
     onPaste: () => void;
@@ -54,48 +54,48 @@ export function SqlEditorContextMenu({
 
     return (
         <ContextMenu>
-            <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+            <ContextMenuTrigger render={children} />
             <ContextMenuContent className="w-64">
-                <ContextMenuItem disabled={!hasSelection} onSelect={onCopy}>
+                <ContextMenuItem disabled={!hasSelection} onClick={onCopy}>
                     <Copy className="w-4 h-4" />
                     <span>{t('ContextMenu.Copy')}</span>
                 </ContextMenuItem>
-                <ContextMenuItem onSelect={onPaste}>
+                <ContextMenuItem onClick={onPaste}>
                     <Clipboard className="w-4 h-4" />
                     <span>{t('ContextMenu.Paste')}</span>
                 </ContextMenuItem>
-                <ContextMenuItem disabled={!hasSelection} onSelect={onCut}>
+                <ContextMenuItem disabled={!hasSelection} onClick={onCut}>
                     <Scissors className="w-4 h-4" />
                     <span>{t('ContextMenu.Cut')}</span>
                 </ContextMenuItem>
                 <ContextMenuSeparator />
-                <ContextMenuItem onSelect={onFormat}>
+                <ContextMenuItem onClick={onFormat}>
                     <Wand2 className="w-4 h-4" />
                     <span>{t('ContextMenu.Format')}</span>
                 </ContextMenuItem>
-                <ContextMenuItem onSelect={onToggleCase}>
+                <ContextMenuItem onClick={onToggleCase}>
                     <CaseSensitive className="w-4 h-4" />
                     <span>{t('ContextMenu.ToggleCase')}</span>
                 </ContextMenuItem>
                 <ContextMenuSeparator />
-                <ContextMenuItem disabled={!hasSelection} onSelect={onExecuteSelection}>
+                <ContextMenuItem disabled={!hasSelection} onClick={onExecuteSelection}>
                     <Play className="w-4 h-4" />
                     <span>{t('ContextMenu.ExecuteSelection')}</span>
                 </ContextMenuItem>
-                <ContextMenuItem onSelect={onExecuteSql}>
+                <ContextMenuItem onClick={onExecuteSql}>
                     <Play className="w-4 h-4" />
                     <span>{t('ContextMenu.ExecuteSQL')}</span>
                 </ContextMenuItem>
                 <ContextMenuSeparator />
-                <ContextMenuItem onSelect={() => openCopilotAction('rewrite-sql')} className='group'>
+                <ContextMenuItem onClick={() => openCopilotAction('rewrite-sql')} className="group">
                     <AISparkIcon className="w-4 h-4 group-hover:text-violet-400" />
                     <span>{t('Copilot.QuickActions.RewriteSql.Title')}</span>
                 </ContextMenuItem>
-                <ContextMenuItem onSelect={() => openCopilotAction('optimize-performance')} className='group'>
+                <ContextMenuItem onClick={() => openCopilotAction('optimize-performance')} className="group">
                     <AISparkIcon className="w-4 h-4 group-hover:text-violet-400" />
                     <span>{t('Copilot.QuickActions.OptimizePerformance.Title')}</span>
                 </ContextMenuItem>
-                <ContextMenuItem onSelect={() => openCopilotAction('to-aggregation')} className='group'>
+                <ContextMenuItem onClick={() => openCopilotAction('to-aggregation')} className="group">
                     <AISparkIcon className="w-4 h-4 group-hover:text-violet-400" />
                     <span>{t('Copilot.QuickActions.ToAggregation.Title')}</span>
                 </ContextMenuItem>

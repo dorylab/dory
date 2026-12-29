@@ -50,11 +50,7 @@ export function DeleteConfirmationDialog({
                     <AlertDialogDescription>{description}</AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                    <AlertDialogCancel asChild>
-                        <Button variant="outline" disabled={loading} onClick={() => onOpenChange(false)}>
-                            {cancelLabel}
-                        </Button>
-                    </AlertDialogCancel>
+                    <AlertDialogCancel render={<Button variant="outline" disabled={loading} onClick={() => onOpenChange(false)} />}>{cancelLabel}</AlertDialogCancel>
                     <Button variant="destructive" disabled={loading} onClick={() => void onConfirm()}>
                         {loading ? (loadingLabel ?? confirmLabel) : confirmLabel}
                     </Button>

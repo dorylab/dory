@@ -44,9 +44,7 @@ export default function SSHConnectionForm(props: { form: UseFormReturn<any> }) {
                     render={({ field }) => (
                         <FormItem className="flex-1">
                             <FormLabel>{t('SSH Host')}</FormLabel>
-                            <FormControl>
-                                <Input placeholder={t('Hostname or IP address')} {...field} />
-                            </FormControl>
+                            <FormControl render={<Input placeholder={t('Hostname or IP address')} {...field} />} />
                             <FormMessage />
                         </FormItem>
                     )}
@@ -59,18 +57,20 @@ export default function SSHConnectionForm(props: { form: UseFormReturn<any> }) {
                     render={({ field }) => (
                         <FormItem className="flex-1">
                             <FormLabel>{t('SSH Port')}</FormLabel>
-                            <FormControl>
-                                <Input
-                                    inputMode="numeric"
-                                    placeholder="22"
-                                    value={field.value?.toString() ?? ''}
-                                    onChange={e => {
-                                        const raw = e.target.value;
-                                        const next = raw === '' ? null : Number(raw);
-                                        field.onChange(Number.isNaN(next) ? field.value : next);
-                                    }}
-                                />
-                            </FormControl>
+                            <FormControl
+                                render={
+                                    <Input
+                                        inputMode="numeric"
+                                        placeholder="22"
+                                        value={field.value?.toString() ?? ''}
+                                        onChange={e => {
+                                            const raw = e.target.value;
+                                            const next = raw === '' ? null : Number(raw);
+                                            field.onChange(Number.isNaN(next) ? field.value : next);
+                                        }}
+                                    />
+                                }
+                            />
                             <FormMessage />
                         </FormItem>
                     )}
@@ -84,9 +84,7 @@ export default function SSHConnectionForm(props: { form: UseFormReturn<any> }) {
                 render={({ field }) => (
                     <FormItem className="w-full">
                         <FormLabel>{t('SSH User')}</FormLabel>
-                        <FormControl>
-                            <Input placeholder={t('SSH User')} {...field} />
-                        </FormControl>
+                        <FormControl render={<Input placeholder={t('SSH User')} {...field} />} />
                         <FormMessage />
                     </FormItem>
                 )}
@@ -99,18 +97,24 @@ export default function SSHConnectionForm(props: { form: UseFormReturn<any> }) {
                 render={({ field }) => (
                     <FormItem className="w-full">
                         <FormLabel>{t('Authentication Method')}</FormLabel>
-                        <FormControl>
-                            <RadioGroup className="flex flex-row gap-4" value={field.value} onValueChange={field.onChange}>
-                                <div className="flex items-center space-x-2">
-                                    <RadioGroupItem value="password" id="ssh-auth-password" className="cursor-pointer" />
-                                    <Label htmlFor="ssh-auth-password" className="cursor-pointer">{t('Password')}</Label>
-                                </div>
-                                <div className="flex items-center space-x-2">
-                                    <RadioGroupItem value="private_key" id="ssh-auth-key" className="cursor-pointer" />
-                                    <Label htmlFor="ssh-auth-key" className="cursor-pointer">{t('Private Key')}</Label>
-                                </div>
-                            </RadioGroup>
-                        </FormControl>
+                        <FormControl
+                            render={
+                                <RadioGroup className="flex flex-row gap-4" value={field.value} onValueChange={field.onChange}>
+                                    <div className="flex items-center space-x-2">
+                                        <RadioGroupItem value="password" id="ssh-auth-password" className="cursor-pointer" />
+                                        <Label htmlFor="ssh-auth-password" className="cursor-pointer">
+                                            {t('Password')}
+                                        </Label>
+                                    </div>
+                                    <div className="flex items-center space-x-2">
+                                        <RadioGroupItem value="private_key" id="ssh-auth-key" className="cursor-pointer" />
+                                        <Label htmlFor="ssh-auth-key" className="cursor-pointer">
+                                            {t('Private Key')}
+                                        </Label>
+                                    </div>
+                                </RadioGroup>
+                            }
+                        />
                         <FormMessage />
                     </FormItem>
                 )}
@@ -123,9 +127,7 @@ export default function SSHConnectionForm(props: { form: UseFormReturn<any> }) {
                     render={({ field }) => (
                         <FormItem className="w-full">
                             <FormLabel>{t('SSH Password')}</FormLabel>
-                            <FormControl>
-                                <Input type="password" autoComplete="new-password" {...field} />
-                            </FormControl>
+                            <FormControl render={<Input type="password" autoComplete="new-password" {...field} />} />
                             <FormMessage />
                         </FormItem>
                     )}
@@ -149,16 +151,9 @@ export default function SSHConnectionForm(props: { form: UseFormReturn<any> }) {
                                         <FileUp className="h-3.5 w-3.5" />
                                         {t('Select File')}
                                     </Button>
-                                    <input
-                                        ref={fileInputRef}
-                                        type="file"
-                                        className="hidden"
-                                        onChange={handleFileSelect}
-                                    />
+                                    <input ref={fileInputRef} type="file" className="hidden" onChange={handleFileSelect} />
                                 </div>
-                                <FormControl>
-                                    <Textarea rows={4} placeholder={t('SSH Private Key Placeholder')} {...field} />
-                                </FormControl>
+                                <FormControl render={<Textarea rows={4} placeholder={t('SSH Private Key Placeholder')} {...field} />} />
                                 <FormMessage />
                             </FormItem>
                         )}
@@ -169,9 +164,7 @@ export default function SSHConnectionForm(props: { form: UseFormReturn<any> }) {
                         render={({ field }) => (
                             <FormItem className="w-full">
                                 <FormLabel>{t('Private Key Passphrase')}</FormLabel>
-                                <FormControl>
-                                    <Input placeholder={t('Private Key Passphrase (optional)')} type="password" {...field} />
-                                </FormControl>
+                                <FormControl render={<Input placeholder={t('Private Key Passphrase (optional)')} type="password" {...field} />} />
                                 <FormMessage />
                             </FormItem>
                         )}
