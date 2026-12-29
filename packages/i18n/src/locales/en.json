@@ -38,7 +38,6 @@
         "why": "Why?",
         "workspaceActions": "Full access skips approval for permitted workspace actions. Database writes still require a verified writable target.",
         "studioChange": "Data source change",
-        "beforeApproval": "View reply before approval",
         "verifiedDelete": "Read-back confirmed the record was deleted.",
         "viewPayload": "View full JSON",
         "rowImpact": "{count, plural, one {# row affected} other {# rows affected}}",

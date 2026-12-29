@@ -38,7 +38,6 @@
         "why": "为什么？",
         "workspaceActions": "完全访问会自动执行有权限的工作区操作。写入数据库仍需通过目标库的写权限校验。",
         "studioChange": "数据源变更",
-        "beforeApproval": "查看审批前的回复",
         "verifiedDelete": "回读已确认，目标记录已删除。",
         "viewPayload": "查看完整 JSON",
         "rowImpact": "影响 {count} 行",

@@ -195,21 +195,7 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
         const group = cards.get(messageId);
         return group ? <div className="mt-2 min-w-0 space-y-2">{group}</div> : null;
     }
-    function renderReply(messageId: string, content: ReactNode) {
-        const actions = state?.actions?.filter(action => replies.get(action.requestId) === messageId);
-        const batches = state?.batches.filter(batch => replies.get(batch.requestId) === messageId);
-        const completed =
-            actions?.some(a => a.status === 'success' && a.result?.kind === 'studio' && a.result.affected !== undefined) ||
-            batches?.some(b => b.status === 'success' && b.steps.some(step => step.kind === 'plugin'));
-        if (!completed || [...(actions ?? []), ...(batches ?? [])].some(a => a.status === 'pending' || a.status === 'running')) return content;
-        return (
-            <details className="mt-2 min-w-0">
-                <summary className="cursor-pointer text-sm text-muted-foreground">{t('beforeApproval')}</summary>
-                {content}
-            </details>
-        );
-    }
-    return { renderReply, cardsFor, unmatchedCards: cardsFor(), composer: { notice, selector, choice, pending: mutation.isPending } };
+    return { cardsFor, unmatchedCards: cardsFor(), composer: { notice, selector, choice, pending: mutation.isPending } };
 }
 
 function SqliteReview({ input }: { input: Record<string, unknown> }) {

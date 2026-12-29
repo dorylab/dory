@@ -38,7 +38,6 @@
         "why": "¿Por qué?",
         "workspaceActions": "El acceso completo permite ejecutar acciones autorizadas del espacio de trabajo sin confirmación. Para escribir en una base de datos se requieren permisos verificados.",
         "studioChange": "Cambio en la fuente de datos",
-        "beforeApproval": "Ver la respuesta anterior a la aprobación",
         "verifiedDelete": "Se confirmó que se eliminó el registro.",
         "viewPayload": "Ver JSON completo",
         "rowImpact": "{count, plural, one {# fila afectada} other {# filas afectadas}}",

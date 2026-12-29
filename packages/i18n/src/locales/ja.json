@@ -38,7 +38,6 @@
         "why": "理由を確認",
         "workspaceActions": "完全アクセスでは、許可されたワークスペース操作に承認は不要です。データベースへの書き込みには、対象の書き込み権限の確認が必要です。",
         "studioChange": "データソースの変更",
-        "beforeApproval": "承認前の回答を表示",
         "verifiedDelete": "再取得してレコードの削除を確認しました。",
         "viewPayload": "JSON 全体を表示",
         "rowImpact": "対象行数 {count} 行",
