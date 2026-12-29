@@ -1,4 +1,4 @@
-import { pluginWriteInput } from '@dory/app-host/work-agent';
+import { pluginWriteInput, singleRecordValues } from '@dory/app-host/work-agent';
 import { tool } from 'ai';
 import { verifyPluginWrite } from './work-plugin-verification';
 import { reviewable } from './work-action-approval';
@@ -152,7 +152,9 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
 
     function pluginTool(ctx: WriteContext, turn: Turn, mode: 'ask' | 'full', revision: string) {
         const description =
-            'Submit one explicitly requested plugin change per connection each turn. Use insert, update or delete as advertised by pluginSource describe. Copy the table, ID and version from query. For older drivers use the exact advertised method and arguments. ' +
+            'Submit one explicitly requested plugin change per connection each turn. Use insert, update or delete as advertised by pluginSource describe. Use the exact table from listTables and follow the advertised ID and version requirements. ' +
+            singleRecordValues +
+            ' For older drivers use the exact advertised method and arguments. ' +
             (mode === 'ask' ? 'Wait for approval in Work.' : 'Authorized changes execute immediately.');
         const execute = async (raw: unknown) => {
             try {
@@ -161,9 +163,21 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
                 const target = current.plugins.find(t => t.connectionId === connectionId);
                 if (!target || current.requestId !== turn.requestId || current.state.mode !== mode || current.state.revision !== revision || ctx.req.signal.aborted)
                     throw new Error('Inactive turn.');
+                const params: Record<string, unknown> = JSON.parse(args);
+                if ((method === 'insert' || method === 'update') && Array.isArray(params?.values)) {
+                    const [record] = params.values;
+                    const retryable = params.values.length === 1 && record !== null && typeof record === 'object' && !Array.isArray(record);
+                    return {
+                        status: 'denied' as const,
+                        retryable,
+                        error: { code: 'INVALID_INPUT', message: singleRecordValues },
+                        instruction: retryable
+                            ? 'Nothing submitted. Retry with the single record as values, removing only the outer array. Keep the target and fields unchanged.'
+                            : 'Nothing submitted. Do not split a batch or select a record. Ask the user to specify one record.',
+                    };
+                }
                 await target.validate(method, args, ctx.req.signal);
                 // Show exactly the canonical JSON that will be sent to the driver.
-                const params: Record<string, unknown> = JSON.parse(args);
                 if (!reviewable(params)) throw Error('Sensitive parameters');
                 const name = params.table ?? params.index ?? params.collection;
                 const table = [params.database, name]

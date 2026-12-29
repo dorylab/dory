@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { authorizeCall, grantedDriverFeatures, manifestSchema } from '@getdory/app-protocol';
-import { pluginCall, pluginInfo, runPluginCall } from '../src/work-agent.ts';
+import { pluginCall, pluginInfo, pluginWriteInput, runPluginCall } from '../src/work-agent.ts';
 
 const old = JSON.parse(readFileSync(new URL('../../../tests/fixtures/apps/memory/dory.manifest.json', import.meta.url)));
 const method = 'workWrite_add';
@@ -87,6 +87,20 @@ function records(snapshot = false) {
     const { revision } = pluginInfo(source, app, true);
     return (operation, call, invoke, write = true) => runPluginCall({ operation, connectionId, revision, call }, source, app, app.driver, write, invoke);
 }
+
+test('standard write hints distinguish one record from its array fields on both driver models', async () => {
+    assert.match(pluginWriteInput.shape.args.description, /one JSON object, never an array/);
+    for (const snapshot of [false, true]) {
+        const { write } = await records(snapshot)('describe', undefined, () => assert.fail('unexpected driver call'));
+        const hints = Object.fromEntries(write.map(({ method, description }) => [method, description]));
+        for (const method of ['insert', 'update']) {
+            assert.match(hints[method], /one JSON object, never an array/);
+            assert.match(hints[method], /"vector":\[1,2\]/);
+        }
+        assert.match(hints.insert, snapshot ? /omit id/ : /new unique ID/);
+        assert.doesNotMatch(hints.delete, /values/);
+    }
+});
 
 test('a driver without Work hooks gets query, approval-gated changes and read-only verification', async () => {
     const run = records();

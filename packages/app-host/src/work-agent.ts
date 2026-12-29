@@ -31,7 +31,12 @@ export const pluginReadInput = z.strictObject({
     args: args.optional(),
 });
 const mutation = (name: string) => isDataMutation(name) || isWorkWrite(name);
-export const pluginWriteInput = z.strictObject({ connectionId, method: method.refine(mutation), args });
+export const singleRecordValues = 'For insert and update, values must be one JSON object, never an array. Array fields belong inside the object, e.g. "values":{"vector":[1,2]}.';
+export const pluginWriteInput = z.strictObject({
+    connectionId,
+    method: method.refine(mutation),
+    args: args.describe(args.description + ' ' + singleRecordValues),
+});
 export const pluginRequest = z.discriminatedUnion('operation', [
     z.strictObject({ operation: z.literal('list') }),
     z.strictObject({
@@ -119,7 +124,9 @@ export async function runPluginCall(
     const canVerify = query && (!snapshots || read.some(entry => entry.method === 'describeTable'));
     if (info.writable && canVerify) {
         const descriptions = {
-            insert: snapshots ? '{table, version, values} with the latest table version and every field.' : '{table, id, values} with a new unique ID.',
+            insert: snapshots
+                ? '{table, version, values: {field: value}}. Use the latest table version, include every field and omit id.'
+                : '{table, id, values: {field: value}}. Use a new unique ID.',
             update: '{table, id, version, values} with only the fields to change.',
             delete: '{table, id, version}.',
         };
@@ -129,9 +136,12 @@ export async function runPluginCall(
                 method: name,
                 description:
                     descriptions[name] +
-                    (snapshots
-                        ? ' Use the latest query page version and exact row id from that version.'
-                        : ' For changes to an existing record, query its exact id and copy its row version.'),
+                    (name === 'delete' ? '' : ' ' + singleRecordValues) +
+                    (name === 'insert'
+                        ? ''
+                        : snapshots
+                          ? ' Use the latest query page version and exact row id from that version.'
+                          : ' For changes to an existing record, query its exact id and copy its row version.'),
             });
         }
     }
