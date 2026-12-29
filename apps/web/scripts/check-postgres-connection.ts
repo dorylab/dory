@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { normalizePostgresConnectionString } from '@dory/database/postgres/client/connection-string';
 import { Client } from 'pg';
 
 const DEFAULT_CONNECTION_TIMEOUT_MS = 30000;
@@ -13,17 +14,6 @@ function parseConnectionTimeoutMillis(): number {
     }
 
     return value;
-}
-
-function normalizeConnectionString(connectionString: string): string {
-    const url = new URL(connectionString);
-    const sslMode = url.searchParams.get('sslmode')?.toLowerCase();
-
-    if (sslMode === 'prefer' || sslMode === 'require' || sslMode === 'verify-ca') {
-        url.searchParams.set('sslmode', 'verify-full');
-    }
-
-    return url.toString();
 }
 
 function describeConnection(connectionString: string) {
@@ -43,7 +33,7 @@ async function main() {
         throw new Error('DATABASE_URL is missing');
     }
 
-    const connectionString = normalizeConnectionString(configuredConnectionString);
+    const connectionString = normalizePostgresConnectionString(configuredConnectionString);
     const connectionTimeoutMillis = parseConnectionTimeoutMillis();
     const connection = describeConnection(connectionString);
 

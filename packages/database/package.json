@@ -14,6 +14,7 @@
         "./types": "./src/types/index.ts",
         "./utils": "./src/utils.ts",
         "./postgres/client": "./src/postgres/client/index.ts",
+        "./postgres/client/connection-string": "./src/postgres/client/connection-string.ts",
         "./postgres/client/pg": "./src/postgres/client/pg.ts",
         "./postgres/client/pglite": "./src/postgres/client/pglite.ts",
         "./postgres/schemas": "./src/postgres/schemas/index.ts",

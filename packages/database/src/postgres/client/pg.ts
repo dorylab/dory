@@ -3,6 +3,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import * as schemas from '../schemas';
 import type { PostgresDBClient } from '@dory/shared';
 import { translateDatabase } from '@dory/database/i18n';
+import { normalizePostgresConnectionString } from './connection-string';
 
 const globalForPg = globalThis as typeof globalThis & {
     __postgresDbPromise?: Promise<PostgresDBClient>;
@@ -18,7 +19,7 @@ function getConnectionString(): string {
     if (!conn) {
         throw new Error(translateDatabase('Database.Errors.MissingDatabaseUrl'));
     }
-    return conn;
+    return normalizePostgresConnectionString(conn);
 }
 
 function buildPoolConfig(): PoolConfig {
