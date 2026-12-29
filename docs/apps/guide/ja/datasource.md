@@ -5,12 +5,14 @@
 Node.js 24 以降、開発キット 1.1.0 以降、対応ホスト（0.44.0 以降）が必要です。対応版の公開前は開発ビルドでインストールを検証します。独自の画面が必要なら `local-notes` または `blank-datasource` を選びます。
 
 ```bash
-npx @getdory/create-app@1.1.0 my-db --template remote-driver --locale ja --yes
+npx @getdory/create-app@1.2.0 my-db --template remote-driver --locale ja --yes
 cd my-db
 npm test
 npm run check
 npm run package
 ```
+
+開発キット 1.2.0 と Dory 0.45.0 以降では、`orders-example` テンプレートで Work、Chart、Report の間でクエリ結果を共有できます。宣言した読み取りメソッドで `tableResult` または `tableResultPage` を返します。Knowledge には `describeMetadata` で `tableMetadata` を返します。部分的な結果とサンプリングしたフィールドを明示してください。手動更新は安全に再実行できる読み取り専用クエリに限ります。
 
 サンプルの `items` を実際のデータベース操作に置き換えます。`dory.manifest.json` にフィールド、機能、メソッドを宣言します。`driver/src/index.ts` で `@getdory/app-protocol/driver` の `defineDriver` に `features` として `manifest.driver` を渡します。`open` は操作と `close` を返します。既定の接続テストは接続後に切断します。中断シグナルを渡し、読み取り専用の接続では書き込みを無効にします。
 

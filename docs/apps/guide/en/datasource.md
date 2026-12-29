@@ -5,12 +5,14 @@ Use `remote-driver` for a server (API v2) or `directory-driver` for files (API v
 Use Node.js 24+, kit 1.1.0+ and a host that supports Explorer drivers (0.44.0+). Until a compatible host ships, test installation on the development build. For a custom page use `local-notes` or `blank-datasource`.
 
 ```bash
-npx @getdory/create-app@1.1.0 my-db --template remote-driver --locale en --yes
+npx @getdory/create-app@1.2.0 my-db --template remote-driver --locale en --yes
 cd my-db
 npm test
 npm run check
 npm run package
 ```
+
+With kit 1.2.0 and Dory 0.45.0 or later, try the `orders-example` template to share query results with Work, Chart and Report. Return `tableResult` or `tableResultPage` from declared read methods. Use `tableMetadata` in `describeMetadata` for Knowledge. Report partial results and sampled fields explicitly. Only enable manual refresh for repeatable, read-only queries.
 
 Replace the sample `items` store with a database client. Declare fields, capabilities and methods in `dory.manifest.json`. In `driver/src/index.ts`, pass `manifest.driver` as `features` to `defineDriver` from `@getdory/app-protocol/driver`. Supply `open` and return operations plus `close`. The default connection test opens and closes the client. Propagate cancellation and restrict capabilities for read-only accounts.
 

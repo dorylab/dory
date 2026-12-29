@@ -5,12 +5,14 @@ Usa `remote-driver` para un servidor (API v2) o `directory-driver` para archivos
 Usa Node.js 24+, el kit 1.1.0+ y un host compatible (0.44.0+). Hasta que se publique el host, verifica la instalación con una compilación de desarrollo. Para crear una interfaz propia usa `local-notes` o `blank-datasource`.
 
 ```bash
-npx @getdory/create-app@1.1.0 my-db --template remote-driver --locale es --yes
+npx @getdory/create-app@1.2.0 my-db --template remote-driver --locale es --yes
 cd my-db
 npm test
 npm run check
 npm run package
 ```
+
+Con el kit 1.2.0 y Dory 0.45.0 o posterior, usa la plantilla `orders-example` para compartir resultados entre Work, Chart y Report. Devuelve `tableResult` o `tableResultPage` desde los métodos de lectura declarados. Para Knowledge, devuelve `tableMetadata` desde `describeMetadata`. Indica si los resultados son parciales o los campos proceden de una muestra. Activa la actualización manual solo para consultas de lectura que se puedan repetir de forma segura.
 
 Sustituye el almacén de ejemplo `items` por llamadas al cliente de la base de datos. Declara campos, capacidades y métodos en `dory.manifest.json`. En `driver/src/index.ts` usa `defineDriver` de `@getdory/app-protocol/driver` y pasa `manifest.driver` como `features`. Implementa `open` para devolver las operaciones y `close`. La prueba predeterminada abre y cierra el cliente. Propaga la cancelación y limita las cuentas de lectura.
 
