@@ -1,6 +1,35 @@
+export type KnowledgeTableSchema = {
+    coverage: 'complete' | 'partial';
+    origin: 'declared' | 'sampled' | 'unknown';
+    access: string;
+    columns: { name: string; type: string; nullable?: boolean }[];
+};
+
+export type KnowledgeTableObservation = { database: string; name: string; schema: KnowledgeTableSchema };
+export type KnowledgeInspection = {
+    baseline: KnowledgeTableObservation[];
+    current: KnowledgeTableObservation[];
+    partial: boolean;
+};
+export type KnowledgeFieldChange = {
+    database: string;
+    table: string;
+    field: string;
+    kind: 'added' | 'removed' | 'changed' | 'unknown';
+    before?: string;
+    after?: string;
+};
+export type KnowledgeInspectionStatus = {
+    connectionId: string;
+    daily: boolean;
+    checkedAt: string | null;
+    state: 'checking' | 'partial' | 'unavailable' | 'paused' | 'ready';
+    changes: { sourceId: string | null; fileName: string | null; fields: KnowledgeFieldChange[] }[];
+};
+
 export type SchemaEvidence = {
     database: string;
-    tables: { name: string; digest: string }[];
+    tables: { name: string; digest: string; schema?: KnowledgeTableSchema }[];
     references: { kind: 'document' | 'query'; id: string }[];
 };
 

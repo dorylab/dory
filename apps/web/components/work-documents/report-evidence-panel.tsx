@@ -43,6 +43,7 @@ function EvidenceData({
     onBeforeNavigate: (href: string) => void;
 }) {
     const t = useTranslations('WorkDocuments.Evidence');
+    const chartText = useTranslations('DoryUI.ChartResult');
     const reportT = useTranslations('WorkDocuments.Report');
     const organizationId = useOrganizationId();
     const [mode, setMode] = useState<'snapshot' | 'full'>('snapshot');
@@ -96,6 +97,7 @@ function EvidenceData({
                         {sourceLabel(evidence)} · {new Date(evidence.capturedAt).toLocaleString()}
                     </p>
                     <p>{complete ? t('CompleteRows', { count: evidence.rows.length }) : t('SnapshotRows', { count: evidence.rows.length })}</p>
+                    {evidence.pluginSource?.scope === 'topK' && <p className="text-xs text-muted-foreground">{chartText('TopK')}</p>}
                     {!inspection.fullResultAvailable && <p className="text-muted-foreground">{t('SnapshotOnly')}</p>}
                     {evidence.rowCount == null && <p className="text-muted-foreground">{t('UnknownRange', { shown: evidence.rows.length })}</p>}
                     {sql && hasQueryLimit(sql) && (
@@ -148,7 +150,7 @@ function EvidenceData({
                             )}
                         </>
                     ) : (
-                        <p className="text-sm text-muted-foreground">{t('NoSql')}</p>
+                        <p className="text-sm text-muted-foreground">{evidence.pluginSource?.method ?? t('NoSql')}</p>
                     )}
                 </div>
                 <div className="space-y-3" data-testid="report-data-preview">
@@ -272,7 +274,7 @@ function EvidenceData({
                             </Link>
                         </Button>
                     )}
-                    {inspection.canOpenWorkspace && (
+                    {inspection.canOpenWorkspace && !evidence.pluginSource && (
                         <Button size="sm" asChild>
                             <Link
                                 data-report-evidence-navigation

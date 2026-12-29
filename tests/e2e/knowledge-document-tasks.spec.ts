@@ -66,3 +66,41 @@ test('database document task is persisted and background table failures survive 
         await action('knowledge.delete', { knowledgeModelId: model.id }, 'knowledge.delete');
     }
 });
+
+test('schema checks are on demand by default and enabling or disabling the daily check leaves Markdown untouched', async ({ page, request }) => {
+    async function action<T>(actionId: string, input: Record<string, unknown>, confirmationToken?: string): Promise<T> {
+        const response = await request.post('/api/actions/execute', { data: { actionId, input, confirmationToken } });
+        const body = await response.json();
+        expect(body.ok, actionId + ' ' + body.message).toBe(true);
+        return body.data;
+    }
+    const { connections } = await action<{ connections: { connection: { id: string } }[] }>('connection.list', {});
+    const connectionId = connections[0]!.connection.id;
+    const model = await action<{ id: string; organizationId: string }>('knowledge.create', { name: 'Schema checks ' + randomUUID(), connectionIds: [connectionId] });
+    const knowledgeModelId = model.id;
+    try {
+        const contentText = '# Revenue\n\nOnly valid orders count.';
+        const { id } = await action<{ id: string }>('knowledge.createKnowledgeSource', { knowledgeModelId, connectionId, fileName: 'Revenue.md', contentText });
+        await page.goto('/' + model.organizationId + '/knowledge/' + model.id);
+        const open = page.getByRole('button', { name: 'Schema checks', exact: true });
+        await open.click();
+        const dialog = page.getByRole('dialog', { name: 'Schema checks' });
+        const daily = dialog.getByRole('checkbox', { name: 'Check this source daily' });
+        await expect(daily).toBeEnabled({ timeout: 30000 });
+        await expect(daily).not.toBeChecked();
+        await dialog.getByRole('button', { name: 'Check now' }).click();
+        await expect(daily).toBeEnabled({ timeout: 30000 });
+        await daily.click();
+        await expect(daily).toBeChecked({ timeout: 30000 });
+        await page.reload();
+        await open.click();
+        await expect(daily).toBeChecked();
+        await daily.click();
+        await expect(daily).not.toBeChecked({ timeout: 30000 });
+        const saved = await action<{ contentText: string; currentRevision: number }>('knowledge.getKnowledgeSource', { knowledgeModelId, id });
+        expect(saved.contentText).toBe(contentText);
+        expect(saved.currentRevision).toBe(1);
+    } finally {
+        await action('knowledge.delete', { knowledgeModelId }, 'knowledge.delete');
+    }
+});

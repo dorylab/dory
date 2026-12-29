@@ -19,6 +19,7 @@ import { chatReferenceSchema, referenceKey } from '@/lib/chat-context/types';
 import { AssistantFallbackCard } from '@/components/@dory/ui/ai/assistant-fallback';
 import { ChartResultCard, ChartResultPart } from '@/components/@dory/ui/ai/charts-result';
 import { ChatChart } from '@/components/@dory/ui/ai/charts-result/chat-chart';
+import { SaveResultDefinition } from '@/components/knowledge/save-result-definition';
 import { SqlResultBody, SqlStatementBlock } from '@/components/@dory/ui/ai/sql-result';
 import { SqlResultManualExecutionMode, SqlResultPart } from '@/components/@dory/ui/ai/sql-result/type';
 import { buildAutoChartFromSql } from '@/components/@dory/ui/ai/utils/auto-charts';
@@ -318,7 +319,9 @@ const MessageRenderer = ({
                 ) : undefined
             }
             footerActions={
-                showCopilotSqlActions && !sqlResult.manualExecution?.required && sqlResult.sql?.trim() ? (
+                sqlResult.plugin?.connectionId ? (
+                    <SaveResultDefinition artifactId={sqlResult.plugin.artifactId} connectionId={sqlResult.plugin.connectionId} />
+                ) : showCopilotSqlActions && !sqlResult.manualExecution?.required && sqlResult.sql?.trim() ? (
                     <>
                         <Button size="sm" className="h-9 rounded-full px-4 text-sm font-medium" onClick={() => onExecuteAction?.({ type: 'sql.replace', sql: sqlResult.sql })}>
                             {t('Tools.ReplaceSql')}

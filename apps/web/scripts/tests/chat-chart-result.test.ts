@@ -185,3 +185,38 @@ test('long-form and mixed-period duplicates require a new query rather than impl
     // Inferred axes cannot silently aggregate the same ambiguous source either.
     assert.equal(buildQueryChart({ chartType: 'line' }, history).dataState, 'duplicate-x');
 });
+
+test('plugin queries and LanceDB searches use the saved result, distinguish previews and topK, and ignore metadata', async () => {
+    const pluginSource = { appId: 'test', driverId: 'future', method: 'aggregate', scope: 'complete' as const, replayable: true };
+    const preview = { artifactId: 'plugin', resultSetId: 'set', rows: rows.slice(0, 1), columns: saved.columns, previewTruncated: true, rowCount: 2, limited: false, pluginSource };
+    const tool = createChartBuilderTool('en', async artifactId => ({
+        source: { artifactId, toolCallId: undefined, pluginSource },
+        result: { type: 'sql-result', ok: true, sql: '', database: null, previewRows: rows, columns: [], rowCount: 2, truncated: false },
+    }));
+    for (const toolName of ['pluginSource', 'dory_plugin_source', 'lanceDB', 'dory_lancedb']) {
+        const parts = [{ type: 'tool-result', toolName, toolCallId: 'read', output: { type: 'json', value: preview } }];
+        const messages = [{ role: 'tool', content: parts }];
+        assert.equal(buildQueryChart(config, messages).source?.truncated, true);
+        const chart = await tool.execute!(config, { toolCallId: 'chart', context: {}, messages: messages as ModelMessage[] });
+        assert.ok('data' in chart);
+        assert.deepEqual(chart.data, rows);
+        assert.equal(chart.source?.artifactId, 'plugin');
+        assert.equal(chart.source?.pluginSource?.replayable, true);
+        assert.equal(chart.source?.truncated, false);
+        assert.equal(getChartResultFromPart({ output: chart })?.source?.pluginSource?.method, 'aggregate');
+        const pie = { ...config, chartType: 'pie' as const };
+        const build = (output: unknown) => buildQueryChart(pie, [{ role: 'assistant', parts: [{ type: 'tool-' + toolName, output }] }]);
+        const complete = { ...preview, rows, previewTruncated: false };
+        assert.equal(build(complete).dataState, 'ready');
+        assert.equal(build({ ...complete, limited: true }).dataState, 'incomplete');
+        assert.equal(build({ ...complete, pluginSource: { ...pluginSource, scope: 'topK', replayable: false } }).dataState, 'incomplete');
+        assert.equal(build({ data: { tables: [] } }).dataState, 'missing');
+        const failedRead = {
+            type: 'tool-' + toolName,
+            input: { operation: toolName.toLowerCase().includes('lance') ? 'search' : 'read', method: 'aggregate' },
+            state: 'output-error',
+        };
+        assert.equal(buildQueryChart(config, [...messages, { role: 'assistant', parts: [failedRead] }]).dataState, 'missing');
+        assert.equal(buildQueryChart(config, [...messages, { role: 'assistant', parts: [{ ...failedRead, input: { operation: 'describe' } }] }]).source?.artifactId, 'plugin');
+    }
+});

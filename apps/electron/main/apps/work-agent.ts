@@ -66,7 +66,7 @@ export async function runDesktopAgent(host: AgentHost, request: { plugin: unknow
         const cancel = () => drivers.cancel(session, requestId);
         signal.addEventListener('abort', cancel, { once: true });
         try {
-            return await drivers.call(session, requestId, call, write ? { workWrite: true } : undefined);
+            return await drivers.call(session, requestId, call, call.method === 'executeSql' ? 'workSqlRead' : write ? { workWrite: true } : undefined);
         } finally {
             signal.removeEventListener('abort', cancel);
         }

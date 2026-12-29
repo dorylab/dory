@@ -50,15 +50,23 @@ export function prepareChatHistory(messages: UIMessage[]): UIMessage[] {
                     }
                     if (!('toolCallId' in part) || typeof part.toolCallId !== 'string' || !readStoredChart(part)) return [part];
                     const saved = getChartOverride(message.metadata, part.toolCallId);
-                    return saved.presentation
+                    return saved.snapshot
                         ? [
                               part,
                               {
                                   type: 'text',
-                                  text: `User-saved chart presentation for ${part.toolCallId} (display settings only; query data unchanged): ${JSON.stringify(saved.presentation)}`,
+                                  text: `User refreshed chart ${part.toolCallId}. Read its current artifact ${saved.snapshot.source?.artifactId} before using it. Original tool rows are historical. Presentation: ${JSON.stringify(saved.presentation)}`,
                               },
                           ]
-                        : [part];
+                        : saved.presentation
+                          ? [
+                                part,
+                                {
+                                    type: 'text',
+                                    text: `User-saved chart presentation for ${part.toolCallId} (display settings only; query data unchanged): ${JSON.stringify(saved.presentation)}`,
+                                },
+                            ]
+                          : [part];
                 })
                 .filter(part => {
                     // The approval and its result are persisted separately from the model history.

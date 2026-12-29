@@ -26,6 +26,7 @@ export async function packKit(directory) {
         console.log(file);
     }
     await writeFile(path.join(directory, 'packages.json'), JSON.stringify(index, null, 4) + '\n');
+    await copyFile(path.join(root, 'docs/apps/work.md'), path.join(directory, 'work.md'));
     await copyFile(path.join(root, 'scripts/acceptance/app-registry.mjs'), path.join(directory, 'create.mjs'));
     await writeFile(
         path.join(directory, 'README.txt'),
@@ -45,6 +46,7 @@ export async function packKit(directory) {
             '',
             'Use npm run dev with a compatible Dory Desktop on macOS Apple Silicon.',
             'Use remote-driver for API v2 or directory-driver for API v1. Both open Explorer on host level 0.44.0+.',
+            'Use orders-example on host 0.45.0+ for Work, Chart, Report and Knowledge. See work.md.',
             'For custom pages use event-explorer, local-notes, blank or blank-datasource with optional --backend typescript.',
             'The launcher temporarily serves only the six bundled npm packages on loopback.',
             'It leaves global npm configuration unchanged. Commit the generated vendor/ folder',

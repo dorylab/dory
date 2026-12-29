@@ -1,3 +1,4 @@
+import type { PluginResultSource } from '@dory/shared/types/plugin-result';
 import { chartTimeBucketWidth, MAX_TIME_BUCKETS } from '@dory/shared/utils/chart-time-buckets';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
@@ -40,6 +41,7 @@ import {
 import type { PostgresDBClient } from '@dory/shared';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { newEntityId } from '@dory/shared/id';
+import { isDesktopRuntime } from '@dory/shared/runtime';
 import { canReadAttachmentSource, type ChatAttachmentSource } from '@dory/shared/types/chat-attachment';
 import type { NamingMetadata, NamingSource } from '@dory/shared/utils/sql-name';
 import { and, asc, eq, isNotNull, isNull, lte, ne, not, notInArray, sql } from 'drizzle-orm';
@@ -149,7 +151,24 @@ export type PersistDerivedResultSetOutput = Omit<PersistQueryResultSetOutput, 'e
     expiresAt: number | null;
 };
 
+export type PersistPluginResultInput = {
+    organizationId: string;
+    userId: string;
+    connectionId: string;
+    workId: string;
+    sessionId: string;
+    source: PluginResultSource;
+    encryptedReplay?: string;
+    refreshOfResultSetId?: string;
+    title: string;
+    columns: { name: string; type: string }[];
+    rows: Record<string, unknown>[];
+    sourceDatabaseName?: string | null;
+};
+
 export type ReadResultRowsOutput = {
+    pluginSource?: PluginResultSource | null;
+    limited?: boolean;
     resultSetId: string;
     rows: Record<string, unknown>[];
     offset: number;
@@ -791,9 +810,22 @@ function rowsBySchema(rows: unknown[][], columns: ResultSetColumn[]) {
     });
 }
 
-async function serializeResultRows(reader: import('@duckdb/node-api').DuckDBResultReader, columns: ResultSetColumn[]) {
+async function serializeResultRows(reader: import('@duckdb/node-api').DuckDBResultReader, columns: ResultSetColumn[], manifest: ResultSetManifest) {
     const { duckDbResultValue } = await import('@dory/data-plane/duckdb');
     const rows = reader.convertRows(duckDbResultValue);
+    if (manifest.kind === 'plugin-result-set') {
+        // Parquet already holds the lossless physical type. A second Arrow cast
+        // using the driver's logical type would overflow wide IDs and decimals.
+        const json = new Set(manifest.jsonColumns);
+        return rows.map(row =>
+            Object.fromEntries(
+                columns.map(({ name }, i) => {
+                    const value = row[i];
+                    return [name, json.has(name) && typeof value === 'string' ? JSON.parse(value) : value];
+                }),
+            ),
+        );
+    }
     const stream = rowDataStream({
         columns: dataColumnsForResultRows(rows, columns),
         rows,
@@ -811,6 +843,13 @@ function normalizeReadValue(value: unknown, column: ResultSetColumn | undefined)
     if (!integerLikeColumn || !/^-?\d+$/.test(value)) return value;
     const numberValue = Number(value);
     return Number.isSafeInteger(numberValue) ? numberValue : value;
+}
+
+// Internal storage operations have no viewer. Web reads must still match the
+// current source policy, even when a client already has the snapshot ID.
+function pluginVisibility(userId?: string) {
+    if (!userId || isDesktopRuntime()) return undefined;
+    return sql`(${resultSetsTable.pluginSource} IS NULL OR dory_history_visible(${resultSetsTable.organizationId}, ${userId}, ARRAY[${resultSetsTable.connectionId}]))`;
 }
 
 export class PostgresResultSetsRepository {
@@ -846,18 +885,78 @@ export class PostgresResultSetsRepository {
     }
 
     async persistDerivedResultSet(input: PersistDerivedResultSetInput): Promise<PersistDerivedResultSetOutput> {
+        return this.persistNonSqlResult(input);
+    }
+
+    async persistPluginResult(input: PersistPluginResultInput): Promise<PersistDerivedResultSetOutput> {
+        return this.persistNonSqlResult({ ...input, kind: 'plugin-result-set', agentRunId: input.workId, sourceConnectionType: input.source.driverId });
+    }
+
+    // Never include the encrypted query in the public artifact projection. Even a
+    // shared artifact can only be replayed by the original authorized actor.
+    async pluginReplay(input: { organizationId: string; userId: string; resultSetId: string }) {
+        const row = await this.getRecord(input.organizationId, input.resultSetId);
+        if (
+            !row.pluginSource?.replayable ||
+            !row.pluginReplay ||
+            row.createdByActorId !== input.userId ||
+            row.limited ||
+            row.status !== 'success' ||
+            !row.workId ||
+            !row.connectionId
+        )
+            return null;
+        return { encrypted: row.pluginReplay, connectionId: row.connectionId, workId: row.workId, source: row.pluginSource };
+    }
+
+    private async persistNonSqlResult(
+        input:
+            | PersistDerivedResultSetInput
+            | (PersistPluginResultInput & {
+                  kind: 'plugin-result-set';
+                  agentRunId: string;
+                  sourceConnectionType: string;
+              }),
+    ): Promise<PersistDerivedResultSetOutput> {
         this.assertInited();
+        const plugin = input.kind === 'plugin-result-set' ? input : null;
+        const comparisonId = input.kind === 'schema-diff' ? input.comparisonId : null;
+        const comparisonRunId = input.kind === 'schema-diff' ? input.comparisonRunId : null;
+        const sourceType = plugin ? 'plugin' : 'comparison';
+        const limited = plugin?.source.scope === 'partial';
         const rows = input.rows;
         const artifactId = `rs_${newEntityId()}`;
         const now = new Date();
-        const expiresAt = input.persistent ? null : addDays(now, await this.getRetentionDays(input.organizationId));
-        const columns = inferResultSetColumns(rows);
-        const schemaIpc = schemaIpcForResultColumns(columns, rows);
+        const expiresAt = input.kind === 'schema-diff' && input.persistent ? null : addDays(now, await this.getRetentionDays(input.organizationId));
+        const columns = inferResultSetColumns(rows, plugin?.columns);
+        // Preserve string-encoded decimals and IDs. The driver reports logical
+        // types, not physical types for the local Arrow/Parquet writer.
+        const jsonColumns = new Set<string>();
+        const storageColumns = plugin
+            ? columns.map(({ name }) => {
+                  const values = rows.map(row => row[name]).filter(v => v != null);
+                  const type = !values.length
+                      ? 'VARCHAR'
+                      : values.every(v => typeof v === 'number')
+                        ? 'DOUBLE'
+                        : values.every(v => typeof v === 'boolean')
+                          ? 'BOOLEAN'
+                          : values.every(v => typeof v === 'string')
+                            ? 'VARCHAR'
+                            : 'JSON';
+                  if (type === 'JSON') jsonColumns.add(name);
+                  return { name, databaseType: type };
+              })
+            : columns;
+        const physicalRows = jsonColumns.size
+            ? rows.map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, jsonColumns.has(key) && value != null ? JSON.stringify(value) : value])))
+            : rows;
+        const schemaIpc = schemaIpcForResultColumns(storageColumns, physicalRows);
         const preview = buildResultSetPreview({
             columns,
             rows,
             rowCount: rows.length,
-            maxRows: input.previewRows ?? DEFAULT_PREVIEW_ROWS,
+            maxRows: (input.kind === 'schema-diff' ? input.previewRows : undefined) ?? DEFAULT_PREVIEW_ROWS,
         });
         const manifest: ResultSetManifest = {
             format: 'dory.resultset.v2',
@@ -866,9 +965,8 @@ export class PostgresResultSetsRepository {
             kind: input.kind,
             status: 'success',
             source: {
-                type: 'comparison',
-                comparisonId: input.comparisonId,
-                comparisonRunId: input.comparisonRunId,
+                type: sourceType,
+                ...(plugin ? { connectionId: plugin.connectionId, pluginSource: plugin.source } : { comparisonId, comparisonRunId }),
                 connectionType: input.sourceConnectionType ?? null,
                 databaseName: input.sourceDatabaseName ?? null,
                 workId: input.workId ?? null,
@@ -877,20 +975,21 @@ export class PostgresResultSetsRepository {
                 actorId: input.userId,
             },
             schema: columns,
+            ...(jsonColumns.size && { jsonColumns: [...jsonColumns] }),
             rowCount: rows.length,
             previewRowCount: preview.previewRowCount,
-            limited: false,
+            limited,
             files: {},
-            lineage: {},
+            lineage: { refreshOfResultSetId: plugin?.refreshOfResultSetId },
             createdAt: now.toISOString(),
             updatedAt: now.toISOString(),
-            contentHash: input.contentHash ?? null,
+            contentHash: input.kind === 'schema-diff' ? (input.contentHash ?? null) : null,
         };
 
         const fullData = await this.writeFullDataArtifact({
             artifactId,
             status: 'success',
-            dataStream: dataStreamForResultRows(rows, columns, 'derived-result-set'),
+            dataStream: dataStreamForResultRows(physicalRows, storageColumns, input.kind),
         });
         manifest.batchCount = fullData?.batchCount ?? (rows.length ? 1 : 0);
         const maxStorageBytes = await this.getMaxStorageBytes(input.organizationId);
@@ -909,65 +1008,79 @@ export class PostgresResultSetsRepository {
             .finally(() => fullData?.cleanup?.().catch(() => undefined));
 
         try {
-            await this.db.insert(resultSetsTable).values({
-                id: artifactId,
-                organizationId: input.organizationId,
-                connectionId: null,
-                sourceConnectionType: input.sourceConnectionType ?? null,
-                sourceDatabaseName: input.sourceDatabaseName ?? null,
-                workId: input.workId ?? null,
-                agentRunId: input.agentRunId ?? null,
-                sourceQueryRunId: null,
-                comparisonId: input.comparisonId,
-                comparisonRunId: input.comparisonRunId,
-                sourceType: 'comparison',
-                kind: input.kind,
-                status: 'success',
-                rowCount: rows.length,
-                previewRowCount: preview.previewRowCount,
-                limited: false,
-                schemaJson: columns,
-                artifactRefJson: ref,
-                dataAvailability: resultSetDataAvailability(persistedManifest),
-                createdByActorType: input.agentRunId ? 'agent' : 'user',
-                createdByActorId: input.userId,
-                contentHash: input.contentHash ?? null,
-                byteSize: persistedManifest.byteSize ?? 0,
-                storageLimitApplied,
-                expiresAt,
-                createdAt: now,
-                updatedAt: now,
-            });
-            await this.registerResultSetArtifact({
-                organizationId: input.organizationId,
-                resultSetId: artifactId,
-                title: `Comparison result ${artifactId.slice(3, 11)}`,
-                connectionId: null,
-                workId: input.workId ?? null,
-                agentRunId: input.agentRunId ?? null,
-                comparisonId: input.comparisonId,
-                comparisonRunId: input.comparisonRunId,
-                sourceType: 'comparison',
-                actorType: input.agentRunId ? 'agent' : 'user',
-                actorId: input.userId,
-                byteSize: persistedManifest.byteSize ?? 0,
-                expiresAt,
-                createdAt: now,
-            });
-            if (input.agentRunId) {
-                await this.db.insert(agentRunResultSets).values({
-                    agentRunId: input.agentRunId,
-                    resultSetId: artifactId,
-                    queryRunId: null,
-                    role: 'derived',
+            await this.db.transaction(async tx => {
+                await tx.insert(resultSetsTable).values({
+                    id: artifactId,
+                    organizationId: input.organizationId,
+                    connectionId: plugin?.connectionId ?? null,
+                    sourceConnectionType: input.sourceConnectionType ?? null,
+                    sourceDatabaseName: input.sourceDatabaseName ?? null,
+                    workId: input.workId ?? null,
+                    agentRunId: input.agentRunId ?? null,
+                    sourceQueryRunId: null,
+                    pluginSource: plugin?.source,
+                    pluginReplay: plugin?.encryptedReplay,
+                    refreshOfResultSetId: plugin?.refreshOfResultSetId,
+                    sessionId: plugin?.sessionId,
+                    setIndex: plugin ? 0 : null,
+                    comparisonId,
+                    comparisonRunId,
+                    sourceType,
+                    kind: input.kind,
+                    status: 'success',
+                    rowCount: rows.length,
+                    previewRowCount: preview.previewRowCount,
+                    limited,
+                    schemaJson: columns,
+                    artifactRefJson: ref,
+                    dataAvailability: resultSetDataAvailability(persistedManifest),
+                    createdByActorType: input.agentRunId ? 'agent' : 'user',
+                    createdByActorId: input.userId,
+                    contentHash: input.kind === 'schema-diff' ? (input.contentHash ?? null) : null,
+                    byteSize: persistedManifest.byteSize ?? 0,
+                    storageLimitApplied,
+                    expiresAt,
                     createdAt: now,
+                    updatedAt: now,
                 });
-            }
+                await this.registerResultSetArtifact(
+                    {
+                        organizationId: input.organizationId,
+                        resultSetId: artifactId,
+                        title: plugin?.title ?? `Comparison result ${artifactId.slice(3, 11)}`,
+                        connectionId: plugin?.connectionId ?? null,
+                        workId: input.workId ?? null,
+                        agentRunId: input.agentRunId ?? null,
+                        comparisonId,
+                        comparisonRunId,
+                        sourceType,
+                        actorType: input.agentRunId ? 'agent' : 'user',
+                        actorId: input.userId,
+                        byteSize: persistedManifest.byteSize ?? 0,
+                        expiresAt,
+                        createdAt: now,
+                    },
+                    tx,
+                );
+                if (input.agentRunId) {
+                    await tx.insert(agentRunResultSets).values({
+                        agentRunId: input.agentRunId,
+                        resultSetId: artifactId,
+                        queryRunId: null,
+                        role: plugin ? 'generated' : 'derived',
+                        createdAt: now,
+                    });
+                }
+            });
         } catch (error) {
             await discardUnreferencedResultData(this.db, this.artifacts, input.organizationId, artifactId, ref).catch(() => undefined);
             throw error;
         }
 
+        if (plugin)
+            await this.enforceStorageLimit(input.organizationId, { protectedResultSetId: artifactId }).catch(() => {
+                console.warn('[resultSets] plugin storage cleanup deferred');
+            });
         const dataAvailability = resultSetDataAvailability(persistedManifest);
         return {
             resultSetId: artifactId,
@@ -1846,7 +1959,7 @@ export class PostgresResultSetsRepository {
             this.db
                 .select()
                 .from(resultSetsTable)
-                .where(and(eq(resultSetsTable.organizationId, params.organizationId), eq(resultSetsTable.sessionId, params.sessionId)))
+                .where(and(eq(resultSetsTable.organizationId, params.organizationId), eq(resultSetsTable.sessionId, params.sessionId), pluginVisibility(params.userId)))
                 .orderBy(asc(resultSetsTable.setIndex), asc(resultSetsTable.createdAt)),
         ]);
 
@@ -1908,7 +2021,7 @@ export class PostgresResultSetsRepository {
                     ),
                 )
                 .leftJoin(connections, and(eq(connections.id, resultSetsTable.connectionId), eq(connections.organizationId, resultSetsTable.organizationId)))
-                .where(and(eq(resultSetsTable.organizationId, params.organizationId), eq(resultSetsTable.sessionId, params.sessionId)))
+                .where(and(eq(resultSetsTable.organizationId, params.organizationId), eq(resultSetsTable.sessionId, params.sessionId), pluginVisibility(params.userId)))
                 .orderBy(asc(resultSetsTable.setIndex), asc(resultSetsTable.createdAt)),
             this.db
                 .select()
@@ -2051,7 +2164,7 @@ export class PostgresResultSetsRepository {
     ): Promise<ReadResultRowsOutput> {
         this.assertInited();
 
-        const record = await this.getRecord(params.organizationId, params.resultSetId);
+        const record = await this.getRecord(params.organizationId, params.resultSetId, params.userId);
         if (!canReadAttachmentSource(record.attachmentSource, params.userId, params.chatId)) throw new DatabaseError('Private attachment result unavailable.', 403);
 
         const offset = normalizeOffset(params.offset);
@@ -2084,6 +2197,8 @@ export class PostgresResultSetsRepository {
             const previewRows = preview?.rows ?? [];
             const output = {
                 resultSetId: params.resultSetId,
+                limited: record.limited,
+                pluginSource: record.pluginSource,
                 rows: previewRows.slice(offset, offset + limit),
                 offset,
                 limit,
@@ -2105,9 +2220,11 @@ export class PostgresResultSetsRepository {
             const filteredCount =
                 countSql != null ? Number(((await connection.runAndReadAll(countSql, query.params as any)).getRowsJson() as unknown[][])[0]?.[0] ?? 0) : unfilteredRowCount;
             const reader = await connection.runAndReadAll(`SELECT *${fromSql}${query.whereSql}${query.orderSql} LIMIT ${limit} OFFSET ${offset}`, query.params as any);
-            const rows = await serializeResultRows(reader, columns);
+            const rows = await serializeResultRows(reader, columns, manifest);
             return {
                 resultSetId: params.resultSetId,
+                limited: record.limited,
+                pluginSource: record.pluginSource,
                 rows,
                 offset,
                 limit,
@@ -2130,7 +2247,7 @@ export class PostgresResultSetsRepository {
     ): Promise<ResultSetExportCreateOutput> {
         this.assertInited();
 
-        const record = await this.getRecord(params.organizationId, params.resultSetId);
+        const record = await this.getRecord(params.organizationId, params.resultSetId, params.userId);
         if (!canReadAttachmentSource(record.attachmentSource, params.userId, params.chatId)) throw new DatabaseError('Private attachment result unavailable.', 403);
         const artifactRef = record.artifactRefJson as ResultSetArtifactRef;
         const manifest = await this.artifacts.resultSets.readManifest(artifactRef);
@@ -2243,7 +2360,7 @@ export class PostgresResultSetsRepository {
             .where(and(eq(resultSetExports.organizationId, params.organizationId), eq(resultSetExports.id, params.exportId)))
             .limit(1);
         if (record?.resultSetId) {
-            const source = await this.getRecord(params.organizationId, record.resultSetId);
+            const source = await this.getRecord(params.organizationId, record.resultSetId, params.userId);
             if (!canReadAttachmentSource(source.attachmentSource, params.userId, params.chatId)) throw new DatabaseError('Private attachment result unavailable.', 403);
         }
         if (record?.expiresAt && record.expiresAt.getTime() <= Date.now() && !(await isReportExportReferenced(this.db, params.organizationId, record.id))) {
@@ -2312,8 +2429,11 @@ export class PostgresResultSetsRepository {
     async readChart(params: ResultSetChartReadInput) {
         this.assertInited();
 
-        const record = await this.getRecord(params.organizationId, params.resultSetId);
+        const record = await this.getRecord(params.organizationId, params.resultSetId, params.userId);
         if (!canReadAttachmentSource(record.attachmentSource, params.userId, params.chatId)) throw new DatabaseError('Private attachment result unavailable.', 403);
+        if (record.pluginSource && record.pluginSource.scope !== 'complete' && params.chartType === 'pie') {
+            throw new DatabaseError('A pie chart requires a complete result.', 409);
+        }
         const artifactRef = record.artifactRefJson as ResultSetArtifactRef;
         const manifest = await this.artifacts.resultSets.readManifest(artifactRef);
         const columns = manifest.schema ?? record.schemaJson ?? [];
@@ -2484,7 +2604,7 @@ export class PostgresResultSetsRepository {
     }): Promise<ResultSetProfileReadOutput> {
         this.assertInited();
 
-        const record = await this.getRecord(params.organizationId, params.resultSetId);
+        const record = await this.getRecord(params.organizationId, params.resultSetId, params.userId);
         if (!canReadAttachmentSource(record.attachmentSource, params.userId, params.chatId)) throw new DatabaseError('Private attachment result unavailable.', 403);
         const artifactRef = record.artifactRefJson as ResultSetArtifactRef;
         const manifest = await this.artifacts.resultSets.readManifest(artifactRef);
@@ -2500,7 +2620,7 @@ export class PostgresResultSetsRepository {
 
         return this.withDuckDbResultSetData(params.organizationId, params.resultSetId, async ({ connection, parquetPath }) => {
             const reader = await connection.runAndReadAll(`SELECT * FROM read_parquet(${quoteLiteral(parquetPath)}) LIMIT ${sampleLimit}`);
-            const sampleRows = await serializeResultRows(reader, columns);
+            const sampleRows = await serializeResultRows(reader, columns, manifest);
             const rowCount = manifest.rowCount ?? record.rowCount ?? null;
             const allowlist = buildColumnAllowlist(columns);
             const columnStats = new Map<string, Record<string, unknown>>();
@@ -2583,25 +2703,28 @@ export class PostgresResultSetsRepository {
         await db.delete(resultSetsTable).where(and(eq(resultSetsTable.organizationId, organizationId), eq(resultSetsTable.id, resultSetId)));
     }
 
-    private async registerResultSetArtifact(input: {
-        temporary?: boolean;
-        organizationId: string;
-        resultSetId: string;
-        title: string;
-        namingSource?: NamingSource;
-        connectionId: string | null;
-        workId: string | null;
-        agentRunId: string | null;
-        comparisonId: string | null;
-        comparisonRunId: string | null;
-        sourceType: string;
-        actorType: string;
-        actorId: string | null;
-        byteSize: number;
-        expiresAt: Date | null;
-        createdAt: Date;
-    }) {
-        await this.db
+    private async registerResultSetArtifact(
+        input: {
+            temporary?: boolean;
+            organizationId: string;
+            resultSetId: string;
+            title: string;
+            namingSource?: NamingSource;
+            connectionId: string | null;
+            workId: string | null;
+            agentRunId: string | null;
+            comparisonId: string | null;
+            comparisonRunId: string | null;
+            sourceType: string;
+            actorType: string;
+            actorId: string | null;
+            byteSize: number;
+            expiresAt: Date | null;
+            createdAt: Date;
+        },
+        db: Pick<PostgresDBClient, 'insert'> = this.db,
+    ) {
+        await db
             .insert(artifactCatalogTable)
             .values({
                 id: `artifact_${input.resultSetId}`,
@@ -2676,11 +2799,11 @@ export class PostgresResultSetsRepository {
         return { scanned, deleted, bytesFreed, failures };
     }
 
-    private async getRecord(organizationId: string, resultSetId: string): Promise<ResultSetRecord> {
+    private async getRecord(organizationId: string, resultSetId: string, userId?: string): Promise<ResultSetRecord> {
         const [record] = await this.db
             .select()
             .from(resultSetsTable)
-            .where(and(eq(resultSetsTable.organizationId, organizationId), eq(resultSetsTable.id, resultSetId)))
+            .where(and(eq(resultSetsTable.organizationId, organizationId), eq(resultSetsTable.id, resultSetId), pluginVisibility(userId)))
             .limit(1);
 
         if (!record) throw new DatabaseError('Result set not found', 404);

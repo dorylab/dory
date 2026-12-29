@@ -15,6 +15,8 @@ import { assertLinearAdmin, assertLinearAvailable } from '@/lib/server/linear-cr
 
 import { defineWebAction } from '../../define-web-action';
 import { readKnowledge, writeKnowledge } from '../../policies';
+import { inspectKnowledgeSchema } from '@/lib/server/knowledge-schema-checks';
+import { knowledgeMetadataActions } from './metadata';
 import { knowledgeProposalActions } from './proposals';
 import { knowledgeHistoryActions } from './history';
 import { documentGenerationTaskActions } from './document-generation-tasks';
@@ -84,6 +86,24 @@ export const knowledgeGetAction = defineWebAction({
     handler: (ctx, input) => ctx.services.db.knowledge.getModel({ organizationId: ctx.organizationId, ...input }),
 });
 
+async function inspectBindings<T extends { id: string; dataSources: { connectionId: string }[] }>(ctx: ActionContext<WebActionServices>, result: Promise<T>) {
+    const model = await result;
+    const {
+        organizationId,
+        userId,
+        services: { db },
+    } = ctx;
+    // An unavailable source must not block binding it or reading existing Markdown.
+    const inspect = async () => {
+        for (const { connectionId } of model.dataSources) {
+            await inspectKnowledgeSchema(db, { organizationId, userId, knowledgeModelId: model.id, connectionId }, 'auto').catch(() => {});
+        }
+    };
+    if (ctx.services.defer) ctx.services.defer(inspect);
+    else void inspect();
+    return model;
+}
+
 export const knowledgeCreateAction = defineWebAction({
     id: 'knowledge.create',
     domain: 'knowledge',
@@ -95,7 +115,7 @@ export const knowledgeCreateAction = defineWebAction({
     permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
-    handler: (ctx, input) => ctx.services.db.knowledge.createModel({ organizationId: ctx.organizationId, ...input }),
+    handler: (ctx, input) => inspectBindings(ctx, ctx.services.db.knowledge.createModel({ organizationId: ctx.organizationId, ...input })),
 });
 
 export const knowledgeUpdateAction = defineWebAction({
@@ -144,7 +164,7 @@ export const knowledgeAddDataSourceAction = defineWebAction({
     permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
-    handler: (ctx, input) => ctx.services.db.knowledge.addDataSource({ organizationId: ctx.organizationId, ...input }),
+    handler: (ctx, input) => inspectBindings(ctx, ctx.services.db.knowledge.addDataSource({ organizationId: ctx.organizationId, ...input })),
 });
 
 export const knowledgeRemoveDataSourceAction = defineWebAction({
@@ -172,7 +192,7 @@ export const knowledgeReplaceDataSourcesAction = defineWebAction({
     permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
-    handler: (ctx, input) => ctx.services.db.knowledge.replaceDataSources({ organizationId: ctx.organizationId, ...input }),
+    handler: (ctx, input) => inspectBindings(ctx, ctx.services.db.knowledge.replaceDataSources({ organizationId: ctx.organizationId, ...input })),
 });
 
 const folderId = z.string().min(1).nullable();
@@ -896,6 +916,7 @@ export const knowledgeDeleteConnectorAction = defineWebAction({
 export const knowledgeActions = [
     ...unifiedQueryActions,
     ...documentGenerationActions,
+    ...knowledgeMetadataActions,
     ...knowledgeProposalActions,
     ...documentGenerationTaskActions,
     ...linearKnowledgeActions,

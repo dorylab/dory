@@ -39,6 +39,7 @@ test('chart edits persist in metadata, enforce ownership and revisions, and pres
         const owner = { organizationId: 'chart-org', userId: 'chart-user' };
         await database.insert(schema.user).values({ id: owner.userId, name: 'Chart tester', email: 'chart@example.test' });
         await database.insert(schema.organizations).values({ id: owner.organizationId, name: 'Charts', ownerUserId: owner.userId });
+        await database.insert(schema.organizationMembers).values({ ...owner, role: 'owner', status: 'active' });
         await db.chat.createGlobalSession({ ...owner, id: 'chart-chat', title: 'Test charts' });
         const output = {
             type: 'chart',

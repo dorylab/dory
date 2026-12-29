@@ -27,7 +27,7 @@ export async function reportWorkspaceContext(ctx: Context, reference: ReportEvid
     const { document, evidence } = await loadReportEvidence(ctx, reference);
     let source: ReportWorkspaceContext['source'] = { kind: 'unavailable', reason: 'The original query source is unavailable.' };
     if (evidence.attachmentSource) source = { kind: 'attachment', dialect: 'duckdb' };
-    else if (evidence.connectionId && ctx.access.permissions.connection.read) {
+    else if (!evidence.pluginSource && evidence.connectionId && ctx.access.permissions.connection.read) {
         const connection = await ctx.services.db.connections.getById(ctx.organizationId, evidence.connectionId);
         if (connection) {
             const artifact = await optionalArtifact(ctx, reference.artifactId);

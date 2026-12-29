@@ -57,6 +57,7 @@ import { buildDocumentDirectory, getRootFolders, ROOT, storedFolderId, type Dire
 import type { KnowledgeModelView } from './knowledge-page.client';
 import { DirectoryFolderIcon, SourceLogo } from './source-logo';
 import dynamic from 'next/dynamic';
+import { StructureChecks } from './structure-checks';
 import { KnowledgeGuide } from './knowledge-guide';
 import { SourceEditor, SourceViewer, UploadSourcesDialog, markdownFileAccept, useAcceptedUploadFiles, type KnowledgeSourceSummary } from './knowledge-sources-panel';
 
@@ -887,7 +888,14 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                             </span>
                         )}
                     </nav>
-                    {workspace.header(addContentMenu)}
+                    {workspace.header(
+                        <>
+                            {workspace.navigation.canWrite && data.canWrite && dataSources.length > 0 && (
+                                <StructureChecks key={modelId} organizationId={organization} knowledgeModelId={modelId} sources={dataSources} />
+                            )}
+                            {addContentMenu}
+                        </>,
+                    )}
                 </header>
                 <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain p-4 sm:p-5">
                     {loadError && (

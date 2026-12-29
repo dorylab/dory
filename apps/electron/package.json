@@ -28,7 +28,7 @@
         "@dory/database": "0.1.0",
         "@dory/shared": "0.1.0",
         "@electron/notarize": "^3.1.1",
-        "@getdory/app-protocol": "1.1.0",
+        "@getdory/app-protocol": "1.2.0",
         "@types/node": "^25.5.2",
         "@types/ws": "8.5.10",
         "electron": "42.11.16",

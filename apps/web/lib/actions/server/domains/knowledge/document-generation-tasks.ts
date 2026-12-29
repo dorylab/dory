@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { documentGenerationExecutionContext, getDocumentGenerationRunner } from '@/lib/server/knowledge-document-generation-worker';
 import { defineWebAction } from '../../define-web-action';
 import { readData, readKnowledge, writeKnowledge } from '../../policies';
-import { documentGenerationInputSchema } from './document-generation';
+import { documentGenerationInputSchema, evidence } from './document-generation';
 
 const id = z.string().uuid();
 const taskInput = documentGenerationInputSchema.extend({ id, submissionId: id, folderId: z.string().min(1).max(512).nullable() });
@@ -12,11 +12,7 @@ const draftFile = z.object({
     fileName: z.string(),
     contentText: z.string(),
     proof: z.string(),
-    evidence: z.object({
-        database: z.string(),
-        tables: z.array(z.object({ name: z.string(), digest: z.string() })),
-        references: z.array(z.object({ kind: z.enum(['query', 'document']), id: z.string() })),
-    }),
+    evidence,
 });
 const summary = z.object({
     id,

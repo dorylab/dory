@@ -75,7 +75,19 @@ type VerifiedQuery = {
 };
 
 const modelKey = (modelId: string) => ['knowledge-model', modelId] as const;
-const connectionIdOf = (item: ConnectionListItem) => item.connection.id!;
+type SourceChoice = { connection: { id?: string; name: string; engine: string } };
+function usePluginChoices(organizationId: string, enabled: boolean) {
+    const plugins = useQuery({
+        queryKey: ['knowledge-plugins', organizationId],
+        meta: { silentError: true },
+        enabled,
+        retry: false,
+        queryFn: ({ signal }) => executeActionClient<{ plugins: { id: string; name: string; driverId: string }[] }>('knowledge.listPlugins', {}, { organizationId, signal }),
+    });
+    return plugins.data?.plugins?.map(({ id, name, driverId }) => ({ connection: { id, name, engine: driverId } })) ?? [];
+}
+
+const connectionIdOf = (item: SourceChoice) => item.connection.id!;
 function relativeTime(value: string) {
     const seconds = Math.round((new Date(value).getTime() - Date.now()) / 1000);
     const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
@@ -93,7 +105,7 @@ export function CreateKnowledgeModelDialog({
     onCreated,
     onCloseAutoFocus,
 }: {
-    connections: ConnectionListItem[];
+    connections: SourceChoice[];
     trigger?: React.ReactNode;
     initialConnectionId?: string;
     controlledOpen?: boolean;
@@ -186,7 +198,7 @@ function EditKnowledgeModelDialog({
 }: {
     model: KnowledgeModelView | null;
     organization: string;
-    connections: ConnectionListItem[];
+    connections: SourceChoice[];
     onOpenChange: (open: boolean) => void;
     onUpdated: (model: KnowledgeModelView) => void;
 }) {
@@ -325,8 +337,9 @@ function KnowledgeLanding({ organizationSlug, navigation }: { organizationSlug: 
         enabled: !models.length && navigation.canWrite,
         queryFn: () => executeActionClient<{ connections: ConnectionListItem[] }>('connection.list', {}, { organizationId: organization }),
     });
+    const plugins = usePluginChoices(organization, navigation.canWrite && !models.length);
     if (models.length) return <DelayedLoader variant="skeleton" className="p-6" label={t('LoadingModel')} />;
-    const sources = connections.data?.connections;
+    const sources = connections.data || plugins.length ? [...(connections.data?.connections ?? []), ...plugins] : undefined;
     const canCreate = navigation.canWrite && Boolean(sources?.length);
     const openCreate = (event: React.MouseEvent<HTMLButtonElement>) => {
         createTrigger.current = event.currentTarget;
@@ -366,9 +379,7 @@ function KnowledgeLanding({ organizationSlug, navigation }: { organizationSlug: 
             </>
         );
     } else if (navigation.canWrite) {
-        nextStep = (
-            <DelayedLoader variant="skeleton" className="min-h-9 p-4" label={t('Landing.LoadingSources')} />
-        );
+        nextStep = <DelayedLoader variant="skeleton" className="min-h-9 p-4" label={t('Landing.LoadingSources')} />;
     }
     return (
         <main className="flex h-full min-h-0 flex-col overflow-y-auto md:flex-row">
@@ -480,6 +491,8 @@ function KnowledgeModelDetail({ organizationSlug, knowledgeModelId, navigation }
         queryKey: ['connections', organization],
         queryFn: () => executeActionClient<{ connections: ConnectionListItem[] }>('connection.list', {}, { organizationId: organization }),
     });
+    const plugins = usePluginChoices(organization, navigation.canWrite);
+    const choices = [...(connections.data?.connections ?? []), ...plugins];
     const setModel = (model: KnowledgeModelView) => queryClient.setQueryData(modelKey(knowledgeModelId), model);
     const deleteModel = useMutation({
         mutationFn: () => executeActionClient('knowledge.delete', { knowledgeModelId }, { organizationId: organization, confirmationToken: 'knowledge.delete' }),
@@ -714,7 +727,7 @@ function KnowledgeModelDetail({ organizationSlug, knowledgeModelId, navigation }
                 <CreateKnowledgeModelDialog
                     controlledOpen={creating}
                     onOpenChange={setCreating}
-                    connections={connections.data?.connections ?? []}
+                    connections={choices}
                     onCreated={created => {
                         void queryClient.invalidateQueries({ queryKey: ['knowledge-models', organization] });
                         router.push('/' + organizationSlug + '/knowledge/' + created.id);
@@ -723,7 +736,7 @@ function KnowledgeModelDetail({ organizationSlug, knowledgeModelId, navigation }
                 <EditKnowledgeModelDialog
                     model={editingModel}
                     organization={organization}
-                    connections={connections.data?.connections ?? []}
+                    connections={choices}
                     onOpenChange={open => !open && setEditingModel(null)}
                     onUpdated={updated => {
                         setModel(updated);

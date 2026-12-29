@@ -1,8 +1,28 @@
+import type { PluginResultSource } from '../types/plugin-result';
 import { CHART_TYPES, CHART_PALETTES } from '../types/chat-chart';
 import type { ChartOptions, ChartOverride, ChartPresentation, ChartResultPart, ChartValueFormat } from '../types/chat-chart';
 
 const record = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
 const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
+
+// Whitelist public provenance when reading historical tool output. Do not
+// copy plugin arguments, credentials, or cursors into a chart snapshot.
+export function readPluginResultSource(value: unknown): PluginResultSource | undefined {
+    const { appId, driverId, method, scope, replayable, version, topK, approximate, metric } = record(value);
+    if (typeof appId !== 'string' || typeof driverId !== 'string' || typeof method !== 'string' || !method || (scope !== 'complete' && scope !== 'partial' && scope !== 'topK'))
+        return;
+    return {
+        appId,
+        driverId,
+        method,
+        scope,
+        replayable: replayable === true,
+        ...(typeof version === 'string' || typeof version === 'number' ? { version } : {}),
+        ...(typeof topK === 'number' ? { topK } : {}),
+        ...(typeof approximate === 'boolean' ? { approximate } : {}),
+        ...(typeof metric === 'string' ? { metric } : {}),
+    };
+}
 
 export function chartNumber(value: unknown): number | null {
     if ((typeof value !== 'number' && typeof value !== 'string') || String(value).trim() === '') return null;
@@ -101,7 +121,7 @@ export function chartGrainDiagnostic(rows: Record<string, unknown>[], xKey: stri
     if (!duplicates.length) return null;
     const columns = [...new Set(rows.flatMap(row => Object.keys(row)))];
     const varying = columns.filter(key => key !== xKey && duplicates.some(group => new Set(group.map(row => JSON.stringify(row[key]))).size > 1));
-    return `Repeated X values in ${JSON.stringify(xKey)}: ${duplicates.length} repeated groups. Columns varying within those groups: ${JSON.stringify(varying.slice(0, 12))}. Query one row per X and one column per metric before charting; filter to comparable periods and pivot long-form metrics in SQL. Do not silently sum or discard rows.`;
+    return `Repeated X values in ${JSON.stringify(xKey)}: ${duplicates.length} repeated groups. Columns varying within those groups: ${JSON.stringify(varying.slice(0, 12))}. Query one row per X and one column per metric before charting; filter to comparable periods and pivot long-form metrics at the source when supported. Do not silently sum or discard rows.`;
 }
 
 export function validateChartPresentation(result: ChartResultPart): 'invalid-fields' | 'duplicate-x' | 'incomplete' | null {
@@ -127,7 +147,7 @@ export function validateChartPresentation(result: ChartResultPart): 'invalid-fie
         return 'invalid-fields';
     if (hasDuplicateChartX(result)) return 'duplicate-x';
     if (result.chartType === 'pie') {
-        if (result.source?.truncated) return 'incomplete';
+        if (result.source?.truncated || result.source?.pluginSource?.scope === 'topK') return 'incomplete';
         if (
             ys.length !== 1 ||
             result.data.some(row => chartNumber(row[ys[0].key]) === null || Number(row[ys[0].key]) < 0) ||
@@ -179,12 +199,33 @@ export function readChartOptions(value: unknown): ChartOptions | undefined {
     };
 }
 
+function readChartSnapshot(candidate: Record<string, unknown>): Pick<ChartResultPart, 'data' | 'source'> {
+    const data = Array.isArray(candidate.data)
+        ? candidate.data.filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === 'object' && !Array.isArray(row))
+        : [];
+    if (!candidate.source) return { data, source: undefined };
+    const source = record(candidate.source);
+    const plugin = readPluginResultSource(source.pluginSource);
+    return {
+        data,
+        source: {
+            artifactId: text(source.artifactId),
+            ...(plugin ? { pluginSource: plugin } : {}),
+            toolCallId: text(source.toolCallId),
+            rowCount: typeof source.rowCount === 'number' ? source.rowCount : undefined,
+            truncated: source.truncated === true || plugin?.scope === 'partial',
+            columns: Array.isArray(source.columns) ? source.columns.filter((v): v is string => typeof v === 'string') : undefined,
+            sql: text(source.sql),
+            database: text(source.database),
+        },
+    };
+}
+
 export function readStoredChart(value: unknown): ChartResultPart | null {
     const part = record(value);
     const wrapped = record(part.output ?? part.result ?? part.data ?? part.value);
     const candidate = wrapped.type === 'json' ? record(wrapped.value) : wrapped;
     if (candidate.type !== 'chart' || !CHART_TYPES.some(type => type === candidate.chartType)) return null;
-    const source = record(candidate.source);
     const result: ChartResultPart = {
         type: 'chart',
         chartType: candidate.chartType as ChartResultPart['chartType'],
@@ -201,20 +242,9 @@ export function readStoredChart(value: unknown): ChartResultPart | null {
                   .map(series => ({ key: String(series.key), label: text(series.label), color: text(series.color) }))
             : undefined,
         options: readChartOptions(candidate.options),
-        data: Array.isArray(candidate.data) ? candidate.data.filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === 'object' && !Array.isArray(row)) : [],
+        ...readChartSnapshot(candidate),
         dataState: ['ready', 'empty', 'missing', 'invalid-fields', 'incomplete', 'duplicate-x'].includes(String(candidate.dataState))
             ? (candidate.dataState as ChartResultPart['dataState'])
-            : undefined,
-        source: candidate.source
-            ? {
-                  artifactId: text(source.artifactId),
-                  toolCallId: text(source.toolCallId),
-                  rowCount: typeof source.rowCount === 'number' ? source.rowCount : undefined,
-                  truncated: source.truncated === true,
-                  columns: Array.isArray(source.columns) ? source.columns.filter((v): v is string => typeof v === 'string') : undefined,
-                  sql: text(source.sql),
-                  database: text(source.database),
-              }
             : undefined,
     };
     // Older tool outputs omitted fields and relied on renderer defaults. Infer
@@ -232,7 +262,12 @@ export function getChartOverride(metadata: unknown, toolCallId: string): ChartOv
     const entry = record(record(record(metadata).chartOverrides)[toolCallId]);
     const version = typeof entry.version === 'number' && Number.isInteger(entry.version) && entry.version >= 0 ? entry.version : 0;
     const parsed = readStoredChart({ output: { ...record(entry.presentation), type: 'chart', data: [] } });
-    return { version, presentation: parsed ? chartPresentation(parsed) : null };
+    const snapshot = entry.snapshot ? readChartSnapshot(record(entry.snapshot)) : undefined;
+    return {
+        version,
+        presentation: parsed ? chartPresentation(parsed) : null,
+        ...(snapshot?.data.length && snapshot.source?.artifactId && snapshot.source.pluginSource ? { snapshot } : {}),
+    };
 }
 export function chartPresentation(result: ChartPresentation): ChartPresentation {
     const { chartType, title, description, groupKey, xKey, yKeys, categoryKey, valueKey, options } = result;
@@ -240,5 +275,5 @@ export function chartPresentation(result: ChartPresentation): ChartPresentation 
 }
 export function effectiveChart(result: ChartResultPart, metadata: unknown, toolCallId: string): ChartResultPart {
     const override = getChartOverride(metadata, toolCallId);
-    return override.presentation ? { ...result, ...override.presentation } : result;
+    return override.presentation || override.snapshot ? { ...result, ...override.presentation, ...override.snapshot } : result;
 }

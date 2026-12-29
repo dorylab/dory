@@ -10,7 +10,7 @@ const inspections = new Map<string, string[]>([
     ['exploreSchema', ['listConnections']],
     ['getSchemaGraph', ['listConnections']],
     ['queryAttachment', ['readAttachment']],
-    ['chartBuilder', ['readArtifact', 'queryAttachment', 'sqlRunner']],
+    ['chartBuilder', ['readArtifact', 'queryAttachment', 'sqlRunner', 'pluginSource', 'lanceDB']],
     ['createWorkReport', ['readWorkReport', 'readArtifact']],
     ['updateWorkReport', ['readWorkReport', 'readArtifact']],
 ]);

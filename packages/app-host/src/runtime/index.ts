@@ -122,8 +122,10 @@ export class DriverRuntime {
         }
     }
 
-    async call(sessionId: string, requestId: string, input: DriverCall, contextOrConsole?: DriverInvocationContext | boolean): Promise<unknown> {
-        const nativeConsole = contextOrConsole === true;
+    async call(sessionId: string, requestId: string, input: DriverCall, contextOrConsole?: DriverInvocationContext | boolean | 'workSqlRead'): Promise<unknown> {
+        const workSqlRead = contextOrConsole === 'workSqlRead';
+        if (workSqlRead && input.method !== 'executeSql') throw Error('FORBIDDEN');
+        const nativeConsole = contextOrConsole === true || workSqlRead;
         const context = typeof contextOrConsole === 'object' ? contextOrConsole : undefined;
         const session = this.sessions.get(sessionId);
         if (!session?.features) throw new Error('SESSION_CLOSED');
@@ -143,7 +145,7 @@ export class DriverRuntime {
                     : await session.shared.host.send(
                           sessionId,
                           call.method,
-                          call.method === 'executeSql' ? remoteSqlRequest(session.features, call.params) : call.params,
+                          call.method === 'executeSql' ? remoteSqlRequest(session.features, call.params, workSqlRead) : call.params,
                           controller.signal,
                           context,
                       );

@@ -10,6 +10,7 @@ export * from './contract.ts';
 import { connectionPermission, connectionTarget, connectionCall, type ConnectionPermission, type ConnectionCall, type AppViewConfig } from './connection.ts';
 export * from './connection.ts';
 export * from './results.ts';
+export * from './analysis.ts';
 export const APP_API_VERSION = 1;
 export const DRIVER_PROTOCOL_VERSION = 1;
 export const REMOTE_API_VERSION = 2;
@@ -31,7 +32,8 @@ export const version = z
 // Highest host release understood by this SDK. Keep in sync with the
 // matching Desktop/Web release. Future catalog entries remain readable.
 export const EXPLORER_DRIVER_MIN_HOST = '0.44.0';
-export const APP_HOST_VERSION = EXPLORER_DRIVER_MIN_HOST;
+export const ANALYSIS_MIN_HOST = '0.45.0';
+export const APP_HOST_VERSION = ANALYSIS_MIN_HOST;
 function atLeast(actual: string, minimum: string) {
     const parts = minimum.split('.').map(Number);
     for (const [i, current] of actual.split('.').map(Number).entries()) {
@@ -231,7 +233,8 @@ const driver = featureSet
             methods.every(
                 method =>
                     driver.methods.includes(method) &&
-                    !sqlMethodAccess(method) &&
+                    (!sqlMethodAccess(method) ||
+                        (sqlMethodAccess(method) === 'sql.execute' && driver.capabilities.includes('sql.execute') && driver.reads?.some(read => read.method === method))) &&
                     !isWorkVerifier(method) &&
                     !['listDatabases', 'listTables', 'describeTable', 'scan', 'executeSql', 'browserSession', 'collectWithBrowser', 'snapshotSqlPage', 'querySnapshotSql'].includes(
                         method,
@@ -298,8 +301,7 @@ export const manifestSchema = z
         if (app.type !== 'datasource' || mode !== 'composed' || entry.builtin !== 'dory.explorer') return false;
         if (!views.every(view => 'builtin' in view && canOpenView(view, app.driver, true))) return false;
         // Existing SQL workspaces keep their original host compatibility and catalog requirements.
-        if (app.driver.capabilities.includes('sql.execute'))
-            return app.apiVersion === REMOTE_API_VERSION && app.driver.capabilities.includes('catalog.databases');
+        if (app.driver.capabilities.includes('sql.execute')) return app.apiVersion === REMOTE_API_VERSION && app.driver.capabilities.includes('catalog.databases');
         return !!app.minHostVersion && atLeast(app.minHostVersion, EXPLORER_DRIVER_MIN_HOST);
     }, 'Invalid workspace navigation')
     .refine(
@@ -319,6 +321,11 @@ export const manifestSchema = z
             m.driver.httpEndpoint === undefined ||
             (m.apiVersion === REMOTE_API_VERSION && m.driver.fields.some(f => f.kind === 'text' && f.required && f.key === m.driver.httpEndpoint)),
         'The HTTP endpoint must be a required text field of a remote driver',
+    )
+    .refine(
+        app =>
+            app.type !== 'datasource' || !app.driver.reads?.some(read => sqlMethodAccess(read.method)) || (!!app.minHostVersion && atLeast(app.minHostVersion, ANALYSIS_MIN_HOST)),
+        'SQL-backed Work reads require an analysis-compatible host',
     )
     .refine(validBackend, 'Invalid backend scope')
     .refine(app => supportsHostVersion(app.minHostVersion), 'Unsupported Dory host version');
@@ -477,7 +484,7 @@ export type MutationResult = z.output<typeof mutationResult>;
 export const callSchema = z.discriminatedUnion('method', [
     z.strictObject({ method: z.literal('listDatabases'), params: z.strictObject({}) }),
     z.strictObject({ method: z.literal('listTables'), params: z.strictObject({ database }) }),
-    z.strictObject({ method: z.literal('describeTable'), params: z.strictObject({ table, database }) }),
+    z.strictObject({ method: z.literal('describeTable'), params: z.strictObject({ table, database, metadata: z.literal(true).optional() }) }),
     z.strictObject({ method: z.literal('scan'), params: scanParams }),
     z.strictObject({ method: z.literal('query'), params: queryParams }),
     z.strictObject({ method: z.literal('insert'), params: insertParams }),

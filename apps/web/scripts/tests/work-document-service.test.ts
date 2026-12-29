@@ -410,6 +410,150 @@ test('report tools preserve human edits, validate and retain evidence, reject in
             );
             assert.match(JSON.stringify(sdk), /UNIQUE_TAIL_42/);
         });
+        await t.test('plugin refresh previews a new immutable artifact, requires confirmation and preserves previous chart and report snapshots', async () => {
+            const { refreshChatChart, refreshReportComponent } = await import('@/lib/server/result-refresh');
+            const { chatChartUpdateAction, chatChartRefreshAction } = await import('@/lib/actions/server/domains/chat');
+            const { getOrganizationPermissionMap } = await import('@/lib/auth/organization-ac');
+            const { readStoredChart, effectiveChart } = await import('@dory/shared/utils/chat-chart');
+            const connectionId = 'app_unlisted',
+                sessionId = 'plugin-chat';
+            const analysisScope = { connectionIds: [connectionId] };
+            await db.chat.createGlobalSession({ ...owner, id: sessionId, metadata: { analysisScope } });
+            const { workId } = await db.works.startChatTurn({
+                ...owner,
+                requestId: 'plugin-request',
+                externalSessionId: 'chat:' + sessionId,
+                metadata: { chatId: sessionId, source: 'internal_chat', analysisScope },
+            });
+            const source = { appId: 'test.unknown', driverId: 'future', method: 'aggregate', scope: 'complete' as const, replayable: true };
+            async function persist(amount: number, partial = false) {
+                const { resultSetId } = await db.resultSets.persistPluginResult({
+                    ...owner,
+                    workId,
+                    connectionId,
+                    sessionId: 'plugin-source-' + amount,
+                    source: partial ? { ...source, scope: 'partial', replayable: false } : source,
+                    encryptedReplay: partial ? undefined : 'private',
+                    title: 'Future',
+                    columns: [
+                        { name: 'region', type: 'TEXT' },
+                        { name: 'amount', type: 'DOUBLE' },
+                    ],
+                    rows: [{ region: 'East', amount }],
+                });
+                return { artifactId: 'artifact_' + resultSetId, resultSetId };
+            }
+            const original = await persist(5);
+            const artifact = await db.artifacts.get({ ...owner, artifactId: original.artifactId });
+            assert.equal(artifact.connectionId, connectionId);
+            assert.deepEqual(artifact.resultSet?.pluginSource, source);
+            assert.deepEqual((await db.chat.readSession({ ...owner, sessionId }))?.metadata?.analysisScope, analysisScope);
+            const changed = await persist(10);
+            const incomplete = await persist(15, true);
+            const input = { sessionId, messageId: 'msg-plugin', toolCallId: 'chart-plugin', expectedVersion: 0, artifactId: original.artifactId };
+            const output = {
+                type: 'chart',
+                chartType: 'bar',
+                dataState: 'ready',
+                xKey: 'region',
+                yKeys: [{ key: 'amount' }],
+                data: [{ region: 'East', amount: 5 }],
+                source: { artifactId: original.artifactId, pluginSource: source },
+            };
+            await db.chat.appendMessage({
+                ...owner,
+                sessionId,
+                message: {
+                    ...owner,
+                    sessionId,
+                    id: input.messageId,
+                    role: 'assistant',
+                    metadata: { responseStatus: 'completed' },
+                    parts: [{ type: 'tool-chartBuilder', toolCallId: input.toolCallId, input: {}, state: 'output-available', output }],
+                },
+            });
+            await db.works.finishChatTurn({ ...owner, workId, requestId: 'plugin-request', outcome: 'completed' });
+            const ctx = {
+                ...owner,
+                actor: { type: 'user' as const, scopes: ['read', 'write'] },
+                access: { isMember: true, permissions: getOrganizationPermissionMap('owner'), sourceScope: null },
+                services: { db },
+            };
+            let requests = 0;
+            const queries: NonNullable<Parameters<typeof refreshChatChart>[2]> = {
+                workPluginSources: async () => [{ id: connectionId, appId: source.appId, name: 'Future', driverId: source.driverId, writable: false, revision: 'test' }],
+                rerunPluginResult: async (_ctx, request) => {
+                    assert.deepEqual(request, { artifactId: original.artifactId, chatId: sessionId, connectionIds: [connectionId] });
+                    requests++;
+                    return changed;
+                },
+            };
+            const current = async () => {
+                const message = await db.chat.readChartMessage({ ...owner, ...input });
+                assert.deepEqual(readStoredChart(message!.parts[0])?.data, output.data);
+                return effectiveChart(readStoredChart(message!.parts[0])!, message!.metadata, input.toolCallId);
+            };
+            assert.equal(chatChartUpdateAction.inputSchema.safeParse({ ...input, presentation: null, snapshot: output }).success, false);
+            assert.equal(chatChartRefreshAction.inputSchema.safeParse({ ...input, rows: output.data }).success, false);
+            await assert.rejects(refreshChatChart(ctx, { ...input, artifactId: changed.artifactId }, queries));
+            await assert.rejects(refreshChatChart({ ...ctx, actor: { ...ctx.actor, metadata: { allowedConnectionIds: [] } } }, input, queries));
+            await assert.rejects(refreshChatChart(ctx, input, { ...queries, rerunPluginResult: async () => incomplete }), /incomplete/);
+            assert.equal(requests, 0);
+            const preview = await refreshChatChart(ctx, input, queries);
+            assert.ok('preview' in preview);
+            assert.equal(preview.preview.data[0].amount, 10);
+            assert.deepEqual((await current()).data, output.data);
+            await assert.rejects(refreshChatChart(ctx, { ...input, confirm: 'invalid' }, queries));
+            const apply = { ...input, confirm: preview.confirm };
+            await assert.rejects(refreshChatChart(ctx, apply, { ...queries, workPluginSources: async () => [] }));
+            assert.deepEqual((await current()).data, output.data);
+            const refreshed = await refreshChatChart(ctx, apply, queries);
+            assert.ok('entry' in refreshed);
+            assert.equal(requests, 1);
+            assert.equal((await current()).source?.artifactId, changed.artifactId);
+            await assert.rejects(refreshChatChart(ctx, apply, queries));
+            await db.chat.updateChartPresentation({ ...owner, ...input, expectedVersion: 1, presentation: null });
+            assert.equal((await current()).data[0].amount, 10);
+
+            const doc = await db.workDocuments.create({
+                ...owner,
+                title: 'Future',
+                scope: analysisScope,
+                chatId: sessionId,
+                creationKey: 'plugin-report',
+                content: { markdown: '', visuals: [], evidence: [], knowledge: [] },
+            });
+            const target = { ...owner, documentId: doc.id };
+            const save = (artifactId: string, expectedRevision: number) =>
+                saveWorkDraft(db, {
+                    ...target,
+                    expectedRevision,
+                    source: 'user',
+                    draft: {
+                        title: 'Regional totals',
+                        status: 'ready',
+                        format: 'restricted-mdx',
+                        markdown: '<Chart source="totals" />',
+                        visuals: [{ id: 'totals', title: 'Totals', type: 'chart', chart: { type: 'bar', xKey: 'region', yKey: 'amount' }, evidenceId: artifactId }],
+                    },
+                });
+            const first = await save(original.artifactId, doc.revision);
+            const component = { documentId: doc.id, componentId: 'totals', artifactId: original.artifactId };
+            assert.deepEqual(first.content.evidence[0].pluginSource, source);
+            assert.equal(first.content.evidence[0].sql, null);
+            await assert.rejects(refreshReportComponent(ctx, { ...component, componentId: 'other' }, queries));
+            await assert.rejects(refreshReportComponent(ctx, { ...component, artifactId: changed.artifactId }, queries));
+            await assert.rejects(refreshReportComponent(ctx, component, { ...queries, rerunPluginResult: async () => incomplete }), /incomplete/);
+            const next = await refreshReportComponent(ctx, component, queries);
+            assert.equal((await db.workDocuments.get(target)).revision, first.revision);
+            assert.equal(next.rows[0].amount, 10);
+            const saved = await save(next.artifactId, first.revision);
+            assert.equal(saved.content.evidence[0].rows[0].amount, 10);
+            assert.equal((await db.workDocuments.getVersion({ ...target, revision: first.revision })).content.evidence[0].rows[0].amount, 5);
+            await assert.rejects(refreshReportComponent(ctx, component, queries));
+            await db.workDocuments.archive({ ...owner, documentId: doc.id, archived: true });
+            await db.chat.archiveSession({ ...owner, sessionId });
+        });
         const start = (requestId: string, progressCheckpoints = false) =>
             db.works.startChatTurn({
                 ...owner,

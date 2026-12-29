@@ -59,6 +59,7 @@ export const agentActionPolicies: Partial<Record<ActionId, AgentActionPolicy>> =
     'chart.buildResultContext': read,
     'chart.runAnalysis': read,
 
+    'chat.chart.refresh': handoff('Open the chart to preview and confirm a refreshed snapshot.'),
     'chat.chart.update': approve,
 
     'comparison.create': write,
@@ -83,6 +84,14 @@ export const agentActionPolicies: Partial<Record<ActionId, AgentActionPolicy>> =
     'connection.test': approve,
     'connection.update': approve,
 
+    'knowledge.listPlugins': connectorRead,
+    'knowledge.resultTargets': handoff('Choose a knowledge base from the result in Work.', 'read'),
+    'knowledge.metadata': connectorRead,
+    'knowledge.inspectSchema': connectorSetup,
+    'knowledge.scheduleSchema': connectorSetup,
+    'knowledge.previewSchema': connectorRead,
+    'knowledge.applySchema': review,
+    'knowledge.saveResultDefinition': review,
     'knowledge.addDataSource': approve,
     'knowledge.beginDriveAuthorization': connectorSetup,
     'knowledge.changeDirectory': approve,
@@ -171,6 +180,7 @@ export const agentActionPolicies: Partial<Record<ActionId, AgentActionPolicy>> =
     'query.resultSets.list': read,
     'query.session.get': read,
 
+    'report.component.refresh': handoff('Open the report editor to refresh a result and review the component.'),
     'report.component.sources': read,
     'report.create': write,
     'report.evidence.candidates': read,

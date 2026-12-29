@@ -9,6 +9,10 @@ import {
     mutationResult,
     workVerifierFor,
     workVerificationSchema,
+    tableMetadataSchema,
+    sqlMethodAccess,
+    remoteSqlResult,
+    tableResult,
     authorizeCall,
     callSchema,
     isWorkWrite,
@@ -17,6 +21,9 @@ import {
     type Manifest,
 } from '@getdory/app-protocol';
 import { z } from 'zod';
+import { readStatement } from './runtime/remote-sql.js';
+
+export { normalizePluginResult, normalizeLanceResult, type PluginTableResult } from '@dory/app-host/work-result';
 
 const connectionId = z.string().startsWith('app_').min(5).max(160);
 const method = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/);
@@ -29,6 +36,7 @@ export const pluginReadInput = z.strictObject({
     operation: z.enum(['list', 'describe', 'read']),
     method: method.optional(),
     args: args.optional(),
+    topK: z.int().positive().optional().describe('Only for an explicit request for the top K results. Keep the requested K separate from the page size.'),
 });
 const mutation = (name: string) => isDataMutation(name) || isWorkWrite(name);
 export const singleRecordValues = 'For insert and update, values must be one JSON object, never an array. Array fields belong inside the object, e.g. "values":{"vector":[1,2]}.';
@@ -55,6 +63,11 @@ const standard = [
     ['listDatabases', 'catalog.databases', '{}'],
     ['listTables', 'catalog.list', '{database?}'],
     ['describeTable', 'schema.read', '{table, database?}'],
+    [
+        'executeSql',
+        'sql.execute',
+        '{sql, database?, limit?:1-1000}. One read-only SELECT, SHOW or DESCRIBE. Prefer source aggregates and GROUP BY. No writes, comments, batches or arbitrary functions.',
+    ],
     ['query', 'data.query', '{table, id? OR filter?: object of scalar equalities, limit?:1-50}. Returns rows with id, values and version. Use exact table from listTables.'],
     ['scan', 'data.scan', '{table, database?, columns?, offset?, limit? (1-50)}'],
 ] as const;
@@ -84,7 +97,7 @@ export function pluginInfo(connection: Connection, manifest: Manifest, mayWrite:
                 driverId,
                 manifest.driver.work,
                 manifest.driver.methods.filter(isWorkVerifier),
-                ...(manifest.driver.capabilities.includes('data.query') ? [manifest.driver.reads, manifest.driver.capabilities] : []),
+                ...(manifest.driver.reads?.length || manifest.driver.capabilities.includes('data.query') ? [manifest.driver.reads, manifest.driver.capabilities] : []),
             ]),
         )
         .digest('hex');
@@ -110,7 +123,13 @@ export async function runPluginCall(
 ) {
     const info = pluginInfo(connection, manifest, mayWrite);
     if (manifest.type !== 'datasource' || input.connectionId !== info.id || (input.revision && input.revision !== info.revision)) throw Error('FORBIDDEN');
-    const custom = [...(manifest.driver.work ?? []), ...(manifest.driver.reads ?? [])].filter(entry => features.methods.includes(entry.method));
+    const custom = [...(manifest.driver.work ?? []), ...(manifest.driver.reads ?? [])].filter(entry => {
+        const access = sqlMethodAccess(entry.method);
+        return (
+            features.methods.includes(entry.method) &&
+            (!access || (access === 'sql.execute' && features.capabilities.includes(access) && manifest.driver.capabilities.includes(access)))
+        );
+    });
     const read = standard
         .filter(([, cap]) => features.capabilities.includes(cap) && manifest.driver.capabilities.includes(cap))
         .map(([method, , description]) => ({ method: String(method), description: String(description) }));
@@ -171,14 +190,59 @@ export async function runPluginCall(
     }
     const writing = input.operation === 'write';
     if (writing && !input.revision) throw Error('FORBIDDEN');
-    const call = authorizeCall(features, input.call, false, writing);
+    const sql = !writing && input.call?.method === 'executeSql';
+    const call = authorizeCall(features, input.call, sql, writing);
+    // The Work channel never inherits SQL write privileges, even for the owner.
+    if (call.method === 'executeSql' && !readStatement(call.params.sql)) throw Error('SQL_READ_ONLY');
     if (call.method === 'invoke') {
         if (!custom.some(entry => entry.method === call.params.method) || (writing && !info.writable)) throw Error('FORBIDDEN');
     } else if (!(writing ? write : read).some(entry => entry.method === call.method) || (call.method === 'scan' && call.params.limit > 50)) throw Error('FORBIDDEN');
-    const result = await invoke(call);
+    let result: unknown;
+    if (call.method === 'describeTable' && call.params.metadata) {
+        // Keep the Explorer signature intact, including for drivers with a strict older SDK.
+        const { table, database } = call.params;
+        const params = { table, ...(database !== undefined && { database }) };
+        if (manifest.driver.reads?.some(entry => entry.method === 'describeMetadata') && features.methods.includes('describeMetadata')) {
+            const reply = await invoke(authorizeCall(features, { method: 'invoke', params: { method: 'describeMetadata', args: params } }));
+            result = tableMetadataSchema.parse(reply);
+        } else result = await invoke({ method: 'describeTable', params });
+    } else result = await invoke(call);
     if (writing) return call.method === 'invoke' ? z.object({ affected: z.int().nonnegative() }).parse(result) : mutationResult.parse(result);
+    if (call.method === 'executeSql') {
+        const data = remoteSqlResult.parse(result);
+        if (!data.columns.length || data.affectedRows !== undefined || data.rows.length > call.params.limit) throw Error('DRIVER_ERROR');
+        const names = new Set<string>();
+        const columns = data.columns.map(column => {
+            let name = column.name;
+            for (let i = 2; names.has(name.toLowerCase()); i++) name = column.name + '_' + i;
+            names.add(name.toLowerCase());
+            return { ...column, name };
+        });
+        const rows = data.rows.map(row => Object.fromEntries(columns.map(({ name }, i) => [name, row[i]])));
+        result = tableResult({
+            columns,
+            rows,
+            scope: data.truncated || /\b(?:LIMIT|OFFSET)\s+\d/i.test(call.params.sql) ? 'partial' : 'complete',
+        });
+    }
     const json = JSON.stringify(result, (_key, value: unknown) => (typeof value === 'bigint' ? String(value) : value));
     if (!json) throw Error('DRIVER_ERROR');
-    if (json.length > 48000) return { truncated: true, preview: json.slice(0, 48000) };
-    return { data: JSON.parse(json) as unknown };
+    if (json.length > 48000) {
+        // A JSON prefix could expose the driver's opaque cursor before its first row.
+        if (result && typeof result === 'object' && 'kind' in result && result.kind === 'dory.table.v1') return { truncated: true };
+        return { truncated: true, preview: json.slice(0, 48000) };
+    }
+    const data: unknown = JSON.parse(json);
+    // A connection can grant scan/query without granting schema introspection.
+    if (
+        (call.method === 'scan' || call.method === 'query') &&
+        !read.some(entry => entry.method === 'describeTable') &&
+        data &&
+        typeof data === 'object' &&
+        'rows' in data &&
+        Array.isArray(data.rows) &&
+        data.rows.length === 0
+    )
+        return { data, canDescribe: false };
+    return { data };
 }

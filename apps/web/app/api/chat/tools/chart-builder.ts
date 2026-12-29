@@ -11,14 +11,18 @@ export function createChartBuilderTool(locale: Locale, resolveArtifact?: (artifa
     const t = (key: string, values?: Record<string, unknown>) => translateApi(key, values, locale);
 
     return tool({
-        description: `${t('Api.Chat.ChartBuilder.Description')} Supply a concise title in the response language for this turn. For an earlier query, pass its returned artifactId. Never supply data rows. Without artifactId, only a unique matching query result in this turn is used. Missing data is an error; use queryAttachment for attachment data, sqlRunner for database data, or select a real query Artifact instead of repeating the same call. Insert the returned embed on its own line in your answer at the relevant discussion, with prose before and after it.`,
+        description: `${t('Api.Chat.ChartBuilder.Description')} Supply a concise title in the response language for this turn. For pluginSource, lanceDB, and earlier queries, pass the returned artifactId to read the saved rows beyond the tool preview. Never supply data rows. Without artifactId, only a unique matching query result in this turn is used. Missing data is an error; use queryAttachment for attachment data, sqlRunner for database data, or select a real query Artifact instead of repeating the same call. Insert the returned embed on its own line in your answer at the relevant discussion, with prose before and after it.`,
         inputSchema: chartBuilderInputSchema,
         execute: async (input, options) => {
             const { artifactId, ...config } = input;
             if (artifactId && !resolveArtifact)
                 throw new Error('Saved query charts require an active Dory Run. Query the relevant attachment or database in this turn before creating the chart.');
-            const query = artifactId && resolveArtifact ? await resolveArtifact(artifactId) : null;
-            const chart = query ? buildChartFromQuery(config, query) : buildQueryChart(config, options.messages);
+            let query = artifactId && resolveArtifact ? await resolveArtifact(artifactId) : null;
+            let chart = query ? buildChartFromQuery(config, query) : buildQueryChart(config, options.messages);
+            if (!artifactId && chart.source?.pluginSource && chart.source.artifactId && resolveArtifact) {
+                query = await resolveArtifact(chart.source.artifactId);
+                chart = buildChartFromQuery(config, query);
+            }
             if (chart.dataState === 'missing')
                 throw new Error(
                     'No unique successful query result is available in this turn. Pass the artifactId returned by the relevant query. For attachments use queryAttachment; for database data use sqlRunner. If several sources match, ask which one. Do not retry unchanged chart parameters.',

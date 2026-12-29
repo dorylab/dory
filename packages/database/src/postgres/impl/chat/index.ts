@@ -403,12 +403,23 @@ export class PostgresChatRepository implements ChatRepository {
             .where(and(eq(chatSessions.id, params.sessionId), eq(chatSessions.organizationId, params.organizationId), historyOwner(chatSessions, params.userId)));
     }
 
-    /**
-     * ✅ append-only
-     * - strict consistency checks
-     * - archived not allowed
-     * - lastMessageAt is monotonic (avoid rollback)
-     */
+    async readChartMessage(params: { organizationId: string; userId: string; sessionId: string; messageId: string }) {
+        this.assertInited();
+        await this.getScopedSessionOn(this.db, { ...params, allowArchived: false });
+        const [message] = await this.db
+            .select()
+            .from(chatMessages)
+            .where(
+                and(
+                    eq(chatMessages.organizationId, params.organizationId),
+                    eq(chatMessages.sessionId, params.sessionId),
+                    eq(chatMessages.id, params.messageId),
+                    eq(chatMessages.role, 'assistant'),
+                ),
+            );
+        return message ? (message as ChatMessageRecord) : null;
+    }
+
     async updateChartPresentation(params: ChatChartUpdate & { organizationId: string; userId: string }): Promise<ChartOverride> {
         this.assertInited();
         return this.db.transaction(async tx => {
@@ -429,12 +440,13 @@ export class PostgresChatRepository implements ChatRepository {
             if (!chart || !chart.data.length || (chart.dataState && chart.dataState !== 'ready')) throw new DatabaseError('Chart not found or unavailable', 404);
             const current = getChartOverride(message.metadata, params.toolCallId);
             if (current.version !== params.expectedVersion) throw new DatabaseError('This chart changed in another window. Reload before saving.', 409);
-            if (params.presentation) {
-                const problem = validateChartPresentation({ ...chart, ...params.presentation });
+            const snapshot = params.snapshot ?? current.snapshot;
+            if (params.presentation || snapshot) {
+                const problem = validateChartPresentation({ ...chart, ...params.presentation, ...snapshot });
                 if (problem) throw new DatabaseError(`Invalid chart presentation: ${problem}`, 400);
             }
             // Retain the revision on reset to prevent an old editor overwriting a newer edit.
-            const entry: ChartOverride = { version: current.version + 1, presentation: params.presentation };
+            const entry: ChartOverride = { version: current.version + 1, presentation: params.presentation, ...(snapshot ? { snapshot } : {}) };
             const previous = message.metadata?.chartOverrides;
             const overrides = previous && typeof previous === 'object' && !Array.isArray(previous) ? previous : {};
             await tx

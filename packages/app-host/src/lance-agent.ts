@@ -21,6 +21,7 @@ export const lanceInput = z.strictObject({
     filter: z.array(filter).max(8).optional(),
     offset: z.int().min(0).max(1000000).optional(),
     limit: z.int().min(1).max(20).optional(),
+    topK: z.int().positive().optional().describe('Only for an explicit request for the top K search results. Preserve the requested K even when the driver limit is smaller.'),
     mode: z.enum(['vector', 'fts', 'hybrid']).optional(),
     rowId: rowId.optional(),
     vectorColumn: name.optional(),
@@ -42,6 +43,9 @@ const snapshot = z.object({
 const hits = z.object({
     rows: z.array(z.object({ rowId, row: z.record(z.string(), z.unknown()), distance: z.number().optional(), score: z.number().optional() })).max(20),
     hasMore: z.boolean().optional(),
+    partial: z.boolean().optional(),
+    truncated: z.boolean().optional(),
+    timedOut: z.boolean().optional(),
     nextOffset: z.int().nonnegative().optional(),
     path: z.enum(['scan', 'index', 'mixed', 'unknown']).optional(),
     elapsedMs: z.number().optional(),
@@ -126,10 +130,11 @@ export async function readLance(input: LanceInput, call: (request: Extract<Drive
             tags: info.tags.slice(0, 32),
         });
     }
-    const scalars = info.fields.filter(f => f.kind === 'scalar').map(f => f.name);
-    const columns = input.columns ?? scalars.slice(0, 4);
-    if (!columns.length || columns.some(c => !scalars.includes(c)) || input.filter?.some(f => !scalars.includes(f.column))) throw Error('INVALID_COLUMN');
-    const base = { table, version: info.version, columns, limit: input.limit ?? 10, ...(input.filter ? { filter: input.filter } : {}) };
+    const scalars = new Map(info.fields.filter(field => field.kind === 'scalar').map(field => [field.name, field.type]));
+    const columns = input.columns ?? Array.from(scalars.keys()).slice(0, 4);
+    if (!columns.length || columns.some(c => !scalars.has(c)) || input.filter?.some(f => !scalars.has(f.column))) throw Error('INVALID_COLUMN');
+    const limit = operation !== 'query' && input.topK ? Math.min(input.topK, input.limit ?? 20) : (input.limit ?? 10);
+    const base = { table, version: info.version, columns, limit, ...(input.filter ? { filter: input.filter } : {}) };
     let replay: Record<string, unknown> | undefined;
     if (operation === 'search' || operation === 'compare_search') {
         const mode = input.mode ?? 'vector';
@@ -142,13 +147,32 @@ export async function readLance(input: LanceInput, call: (request: Extract<Drive
         }
         if (mode !== 'vector') {
             const { textColumn, text } = input;
-            if (!textColumn || !text || !scalars.includes(textColumn)) throw Error('INVALID_TEXT_SEARCH');
+            if (!textColumn || !text || !scalars.has(textColumn)) throw Error('INVALID_TEXT_SEARCH');
             Object.assign(replay, { textColumn, text });
         }
     }
     const { plan, ...result } = hits.parse(replay ? await invoke('searchRows', replay) : await invoke('queryRows', { ...base, offset: input.offset ?? 0 }));
-    const rows = result.rows.slice(0, base.limit).map(({ row, ...hit }) => ({ ...hit, row: Object.fromEntries(columns.map(key => [key, safeValue(row[key])])) }));
-    const data = { ...result, table, version: info.version, rows, rowCount: rows.length };
+    let truncated = result.rows.length > base.limit;
+    const rows = result.rows.slice(0, base.limit).map(({ row, ...hit }) => ({
+        ...hit,
+        row: Object.fromEntries(
+            columns.map(key => {
+                const value = safeValue(row[key]);
+                if (value !== row[key]) truncated = true;
+                return [key, value];
+            }),
+        ),
+    }));
+    const data = {
+        ...result,
+        table,
+        version: info.version,
+        rows,
+        rowCount: rows.length,
+        ...(truncated && { truncated: true }),
+        ...(!rows.length && { columns: columns.map(name => ({ name, type: scalars.get(name) ?? 'unknown' })) }),
+        ...(!replay && !input.filter?.length && !input.offset && info.total !== rows.length && { partial: true }),
+    };
     if (!replay) return bounded(data);
     const search = { ...data, operators: explain(plan), mode: replay.mode, ...(replay.metric ? { metric: replay.metric } : {}) };
     if (operation !== 'compare_search') return bounded(search, replay);

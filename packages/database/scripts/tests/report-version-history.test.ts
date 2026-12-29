@@ -51,6 +51,11 @@ for (const engine of ['pglite', 'postgres'] as const) {
             await exec(`insert into report_snapshots(id,document_id,evidence) values ('snapshot','archived','${JSON.stringify(evidence)}')`);
             await exec(reset);
             await exec(reset);
+            // This isolated v48 fixture predates source history. The current
+            // repository also checks the viewer of the retained report.
+            await exec(`alter table work_documents add column source_history text[] not null default '{}';
+                create function dory_history_visible(team text, actor text, origins text[]) returns boolean language sql stable
+                as $$ select team = 'org' and actor = 'user' and cardinality(origins) = 0 $$`);
             const repo = new PostgresWorkDocumentsRepository();
             await repo.init(db);
             const base = await repo.get(owner);

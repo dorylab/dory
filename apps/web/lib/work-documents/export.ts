@@ -87,7 +87,10 @@ export function markdownExportFiles(document: WorkDocumentView, locale: Locale =
     };
     const markdown = parser.lexer(document.content.markdown).map(transform).join('');
     const sources = document.content.evidence
-        .map((e, index) => `${index + 1}. ${cell(e.connectionName ?? e.connectionId)} — ${cell(e.title)} — ${e.capturedAt}${e.truncated ? ` (${translate(locale, 'WorkDocuments.Preview')})` : ''}`)
+        .map(
+            (e, index) =>
+                `${index + 1}. ${cell(e.connectionName ?? e.connectionId)} — ${cell(e.title)} — ${e.capturedAt}${e.pluginSource?.scope === 'topK' ? ` (${translate(locale, 'DoryUI.ChartResult.TopK')})` : ''}${e.truncated ? ` (${translate(locale, 'WorkDocuments.Preview')})` : ''}`,
+        )
         .join('\n');
     files['report.md'] = strToU8(
         `# ${cell(document.title)}\n\nv${document.version ?? document.revision} · ${document.updatedAt}\n\n${markdown}\n\n## ${translate(locale, 'WorkDocuments.ExportLabels.Sources')}\n\n${sources}\n`,
@@ -121,6 +124,7 @@ export function exportDoryMdxZip(document: WorkDocumentView): Uint8Array {
         rows: item.rows,
         rowCount: item.rowCount,
         truncated: item.truncated,
+        ...(item.pluginSource ? { scope: item.pluginSource.scope, topK: item.pluginSource.topK, approximate: item.pluginSource.approximate } : {}),
     }));
     let body = content.body!;
     const tree = parseReport(body, content.visuals).tree!;

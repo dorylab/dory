@@ -1,6 +1,6 @@
 import { allowedSources } from '../../source-access';
 import { reportWorkspaceActions } from './workspace';
-import { reportComponentSourcesAction, reportEvidenceCandidatesAction } from './evidence';
+import { reportComponentRefreshAction, reportComponentSourcesAction, reportEvidenceCandidatesAction } from './evidence';
 import type { ActionContext } from '@dory/actions';
 import type { DBService } from '@dory/database';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
@@ -174,4 +174,12 @@ const reportUpdate = defineWebAction({
         };
     },
 });
-export const reportActions = [reportCreate, reportGet, reportUpdate, reportComponentSourcesAction, reportEvidenceCandidatesAction, ...reportWorkspaceActions];
+export const reportActions = [
+    reportCreate,
+    reportGet,
+    reportUpdate,
+    reportComponentRefreshAction,
+    reportComponentSourcesAction,
+    reportEvidenceCandidatesAction,
+    ...reportWorkspaceActions,
+];

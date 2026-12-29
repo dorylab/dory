@@ -575,6 +575,20 @@
             "when": 1797552013000,
             "tag": "0083_uploaded_sources",
             "breakpoints": true
+        },
+        {
+            "idx": 82,
+            "version": "7",
+            "when": 1797552014000,
+            "tag": "0084_knowledge_schema_checks",
+            "breakpoints": true
+        },
+        {
+            "idx": 83,
+            "version": "7",
+            "when": 1797552015000,
+            "tag": "0085_plugin_result_sources",
+            "breakpoints": true
         }
     ]
 }

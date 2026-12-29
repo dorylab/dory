@@ -155,6 +155,7 @@ export function ReportVisual({
 }) {
     const t = useTranslations('WorkDocuments.Report');
     const evidenceT = useTranslations('WorkDocuments.Evidence');
+    const chartText = useTranslations('DoryUI.ChartResult');
     return (
         <figure className="report-wide group relative min-w-0 space-y-3" data-visual={visual.id}>
             {onEditComponent && (
@@ -179,6 +180,8 @@ export function ReportVisual({
                 </Tooltip>
             )}
             <figcaption className="pr-12 text-sm font-medium leading-6">{visual.title}</figcaption>
+            {evidence.pluginSource?.scope === 'topK' && <p className="text-xs text-muted-foreground">{chartText('TopK')}</p>}
+            {evidence.pluginSource && evidence.truncated && <p className="text-xs text-muted-foreground">{chartText('Preview')}</p>}
             {visual.type === 'metric' ? (
                 <div className="report-metric-grid grid gap-4 py-2">
                     {reportMetrics(visual, evidence).map((item, index) => (

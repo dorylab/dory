@@ -3694,7 +3694,7 @@
                 }
             },
             "ChartBuilder": {
-                "Description": "根据已验证的查询结果生成图表。指定 chartType（bar/line/area/pie），并在 xKey/yKeys 或 categoryKey/valueKey 中使用真实列名；留空可自动推断。复用上一轮结果时传入 artifactId，否则先在本轮调用 sqlRunner。不要传入 data 行数组。缺少来源数据属于失败，不代表图表创建完成。",
+                "Description": "根据已验证的查询结果生成图表。指定 chartType（bar/line/area/pie），并在 xKey/yKeys 或 categoryKey/valueKey 中使用真实列名；留空可自动推断。传入查询返回的 artifactId 可复用已保存的结果。新查询可使用 sqlRunner、queryAttachment、pluginSource 或 lanceDB。不要传入 data 行数组。缺少来源数据属于失败，不代表图表创建完成。",
                 "Errors": {
                     "DataRequired": "图表数据不能为空",
                     "YKeyRequired": "y 轴字段不能为空"
@@ -4124,6 +4124,10 @@
             "ColumnPlaceholder": "（字段）"
         },
         "ChartResult": {
+            "Refresh": "刷新数据",
+            "RefreshPreview": "确认后，图表将使用本次只读查询的新快照。",
+            "RefreshFailed": "刷新失败，原快照已保留。请检查数据源权限和查询结果后重试。",
+            "TopK": "仅显示排名靠前的检索结果，不代表全部数据。",
             "TimeRange": "时间范围：{start} – {end}",
             "Title": "图表",
             "NoData": "此图表缺少查询数据。",
@@ -4933,6 +4937,27 @@
         }
     },
     "Knowledge": {
+        "Structure": {
+            "Title": "结构检查",
+            "SaveDefinition": "保存业务口径",
+            "DefinitionHint": "写下已确认的业务规则与适用范围。仅将填写的 Markdown 保存到关联知识库，不附带查询结果。",
+            "Saved": "已保存到知识库",
+            "Hint": "默认在使用数据源时检查字段变化。检查只读取结构，文档由你确认后更新。",
+            "EditHint": "核对 Markdown 和业务说明。保存将更新此文档的结构记录。",
+            "Source": "数据源",
+            "Changes": "字段变化",
+            "Check": "立即检查",
+            "Daily": "每天自动检查此数据源",
+            "checking": "正在读取结构…",
+            "ready": "未发现字段变化。",
+            "partial": "只获取了部分结构或采样结果，缺失的字段不会标为已删除。",
+            "unavailable": "无法读取结构，请检查连接和权限。",
+            "paused": "定时检查已暂停。恢复权限后请重新启用。",
+            "added": "新增",
+            "changed": "类型变化",
+            "removed": "已删除",
+            "unknown": "无法确认"
+        },
         "Tasks": {
             "Title": "后台任务",
             "Details": "从数据库生成文档的后台任务",

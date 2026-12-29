@@ -5,6 +5,7 @@ import type {
     DocumentGenerationPhase,
     DocumentGenerationStatus,
     SchemaEvidence,
+    KnowledgeInspection,
 } from '@dory/shared/types/knowledge-document-draft';
 import { newEntityId } from '@dory/shared/id';
 import { sql } from 'drizzle-orm';
@@ -72,11 +73,19 @@ export const knowledgeModelSources = pgTable(
             .references(() => knowledgeModels.id, { onDelete: 'cascade' }),
         connectionId: text('connection_id').notNull(),
         ...knowledgeSourceKeys('connection_id'),
+        schemaInspection: jsonb('schema_inspection').$type<KnowledgeInspection>(),
+        schemaCheckedAt: timestamp('schema_checked_at', { withTimezone: true }),
+        schemaNextCheckAt: timestamp('schema_next_check_at', { withTimezone: true }),
+        schemaScheduleUserId: text('schema_schedule_user_id'),
+        schemaLeaseExpiresAt: timestamp('schema_lease_expires_at', { withTimezone: true }),
+        schemaLeaseToken: text('schema_lease_token'),
+        schemaFailure: text('schema_failure').$type<'paused' | 'unavailable'>(),
         createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     },
     table => [
         primaryKey({ name: 'pk_knowledge_model_sources', columns: [table.knowledgeModelId, table.connectionId] }),
         index('idx_knowledge_model_sources_connection').on(table.connectionId),
+        index('idx_knowledge_model_sources_check').on(table.schemaNextCheckAt),
     ],
 );
 

@@ -13,7 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/
 import type { ChartPresentation, ChartResultPart } from '@dory/shared/types/chat-chart';
 import { chartAxis, chartRows, chartSeries, chartTimeRange, formatChartNumber, hasDuplicateChartX } from '@dory/shared/utils/chat-chart';
 import { useQuery } from '@tanstack/react-query';
-import { BarChart3, Code2, Download, Pencil, Table2 } from 'lucide-react';
+import { BarChart3, Code2, Download, Pencil, RefreshCw, Table2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { flushSync } from 'react-dom';
 
@@ -29,6 +29,8 @@ export type ChartResultCardProps = {
     source?: 'tool' | 'auto';
     variant?: 'card' | 'bare';
     onFollowUp?: (prompt: string) => void;
+    onRefresh?: () => void;
+    refreshing?: boolean;
     onSave?: (presentation: ChartPresentation | null) => Promise<void>;
     organizationId?: string;
     interactive?: boolean;
@@ -44,7 +46,7 @@ function IconHint({ label, children }: { label: string; children: ReactNode }) {
     );
 }
 
-export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, organizationId, interactive = true }: ChartResultCardProps) {
+export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, onRefresh, refreshing, organizationId, interactive = true }: ChartResultCardProps) {
     const t = useTranslations('DoryUI.ChartResult');
     const locale = useLocale();
     const [view, setView] = useState<'chart' | 'data' | 'source'>('chart');
@@ -72,7 +74,7 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
     const number = (value: unknown, compact = false) => formatChartNumber(value, format, locale, compact);
     const source = useQuery({
         queryKey: ['chart-source', organizationId, result.source?.artifactId],
-        enabled: view === 'source' && !result.source?.sql?.trim() && Boolean(organizationId && result.source?.artifactId),
+        enabled: view === 'source' && !result.source?.pluginSource && !result.source?.sql?.trim() && Boolean(organizationId && result.source?.artifactId),
         queryFn: ({ signal }) =>
             executeActionClient<{ title: string; connectionName?: string | null; resultSet?: { sql?: string | null } | null }>(
                 'artifact.get',
@@ -226,6 +228,13 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
                                 <DropdownMenuItem onSelect={exportCsv}>{t('DownloadCsv')}</DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
+                        {onRefresh && (
+                            <IconHint label={t('Refresh')}>
+                                <Button size="icon" className="size-8" variant="ghost" aria-label={t('Refresh')} onClick={onRefresh} disabled={refreshing}>
+                                    <RefreshCw className={refreshing ? 'size-4 animate-spin' : 'size-4'} />
+                                </Button>
+                            </IconHint>
+                        )}
                         {onSave && (
                             <IconHint label={t('Edit')}>
                                 <Button size="icon" className="size-8" variant="ghost" aria-label={t('Edit')} onClick={() => setEditing(true)}>
@@ -245,6 +254,7 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
                 {!interactive && result.description && <p className="text-sm text-muted-foreground">{result.description}</p>}
                 {!interactive && timeRange && <p className="text-xs text-muted-foreground">{t('TimeRange', { start: timeRange[0], end: timeRange[1] })}</p>}
                 {result.source?.truncated && <p className="mt-1 text-xs text-muted-foreground">{t('Preview')}</p>}
+                {result.source?.pluginSource?.scope === 'topK' && <p className="mt-1 text-xs text-muted-foreground">{t('TopK')}</p>}
                 {hasDuplicateChartX(result) && (
                     <p role="status" className="mt-2 text-sm text-muted-foreground">
                         {t('DuplicateX')}
@@ -293,7 +303,11 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
                     </div>
                 ) : (
                     <div className="pt-2 text-sm">
-                        {sql?.trim() ? (
+                        {result.source?.pluginSource ? (
+                            <p className="break-words py-3 text-muted-foreground">
+                                {result.source.pluginSource.driverId} · {result.source.pluginSource.method} · {result.source.artifactId}
+                            </p>
+                        ) : sql?.trim() ? (
                             <SmartCodeBlock copyLabel={t('CopySql')} value={sql} type="sql" showLineNumbers maxHeightClassName="max-h-80" />
                         ) : source.isFetching ? (
                             <DelayedLoader className="py-3" label={t('LoadingSource')} />
@@ -312,6 +326,7 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
                         {result.description && <p className="mt-1 text-sm text-muted-foreground">{result.description}</p>}
                         {timeRange && <p className="mt-1 text-xs text-muted-foreground">{t('TimeRange', { start: timeRange[0], end: timeRange[1] })}</p>}
                         {result.source?.truncated && <p className="mt-1 text-xs text-muted-foreground">{t('Preview')}</p>}
+                        {result.source?.pluginSource?.scope === 'topK' && <p className="mt-1 text-xs text-muted-foreground">{t('TopK')}</p>}
                         {renderChart()}
                     </div>
                 </div>

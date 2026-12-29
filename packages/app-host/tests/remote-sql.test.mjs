@@ -94,6 +94,9 @@ test('remote driver process receives authorized SQL, scoped catalog calls and ca
     assert.deepEqual(await runtime.call('reader', 'tbl', { method: 'listTables', params: { database: 'sales' } }), ['sales.orders']);
     assert.deepEqual((await runtime.call('reader', 'scan', { method: 'scan', params: { database: 'sales', table: 'orders' } })).rows, [{ database: 'sales' }]);
     assert.deepEqual((await sql('reader', 'SELECT 1')).rows, [[true]]);
+    assert.deepEqual((await sql('writer', 'SELECT a, count(*) AS n FROM t GROUP BY a', 'workSqlRead')).rows, [[true]]);
+    await assert.rejects(sql('writer', 'DELETE FROM t', 'workSqlRead'), /SQL_READ_ONLY/);
+    await assert.rejects(sql('writer', 'SELECT 1; DROP TABLE t', 'workSqlRead'), /SQL_READ_ONLY/);
     await assert.rejects(sql('writer', 'DELETE FROM t', false), /FORBIDDEN/);
     await assert.rejects(sql('reader', 'DELETE FROM t'), /SQL_READ_ONLY/);
     assert.deepEqual((await sql('writer', 'DELETE FROM t')).rows, [[false]]);

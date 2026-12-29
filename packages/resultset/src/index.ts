@@ -1,3 +1,4 @@
+import type { PluginResultSource } from '@dory/shared/types/plugin-result';
 import type { ChatAttachmentSource } from '@dory/shared/types/chat-attachment';
 import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
@@ -20,8 +21,8 @@ export type ResultSetColumn = {
 
 export type ResultSetOperation = 'select' | 'insert' | 'update' | 'delete' | 'ddl' | 'unknown' | (string & {});
 export type ResultSetStatus = 'success' | 'error' | 'canceled' | (string & {});
-export type ResultSetKind = 'sql-result-set' | 'schema-diff';
-export type ResultSetSourceType = 'query-run' | 'comparison' | 'derived' | 'imported' | 'manual' | 'chat-attachment';
+export type ResultSetKind = 'sql-result-set' | 'schema-diff' | 'plugin-result-set';
+export type ResultSetSourceType = 'query-run' | 'comparison' | 'derived' | 'imported' | 'manual' | 'chat-attachment' | 'plugin';
 export type ResultSetActorType = 'user' | 'agent' | 'mcp' | 'automation' | (string & {});
 export type ResultSetDataAvailability = 'none' | 'preview-only' | 'full';
 
@@ -59,6 +60,7 @@ export type ResultSetManifest = {
     status: ResultSetStatus;
     source: {
         attachmentSource?: ChatAttachmentSource;
+        pluginSource?: PluginResultSource;
         type: ResultSetSourceType;
         queryRunId?: string | null;
         connectionId?: string | null;
@@ -86,6 +88,8 @@ export type ResultSetManifest = {
         meta?: unknown;
     };
     schema: ResultSetColumn[];
+    /** Plugin fields encoded as JSON in physical string columns. */
+    jsonColumns?: string[];
     batchCount?: number | null;
     rowCount?: number | null;
     byteSize?: number | null;

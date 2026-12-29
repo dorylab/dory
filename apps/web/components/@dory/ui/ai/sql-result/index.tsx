@@ -237,6 +237,9 @@ export const SqlResultBody = React.memo(function SqlResultBody({
                             </table>
                         </div>
 
+                        {result.plugin?.source.scope === 'topK' && (
+                            <div className="border-t border-border/40 px-4 py-2.5 text-[11px] text-muted-foreground">{t('ChartResult.TopK')}</div>
+                        )}
                         {truncated && (
                             <div className="border-t border-border/40 px-4 py-2.5 text-[11px] text-muted-foreground">{t('SqlResult.Truncated', { count: previewRows.length })}</div>
                         )}

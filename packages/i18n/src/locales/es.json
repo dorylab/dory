@@ -3688,7 +3688,7 @@
                 }
             },
             "ChartBuilder": {
-                "Description": "Crea un gráfico a partir de un resultado de consulta verificado. Indica chartType (bar/line/area/pie) y columnas reales en xKey/yKeys o categoryKey/valueKey; omite los ejes para inferirlos. Para un resultado anterior, pasa artifactId; de lo contrario, ejecuta sqlRunner en este turno. No proporciones filas de datos. La falta de datos es un error, no un gráfico completado.",
+                "Description": "Crea un gráfico a partir de un resultado de consulta verificado. Indica chartType (bar/line/area/pie) y columnas reales en xKey/yKeys o categoryKey/valueKey; omite los ejes para inferirlos. Pasa el artifactId devuelto para reutilizar un resultado guardado. Para una nueva consulta usa sqlRunner, queryAttachment, pluginSource o lanceDB. No proporciones filas de datos. La falta de datos es un error, no un gráfico completado.",
                 "Errors": {
                     "DataRequired": "Los datos del gráfico no pueden estar vacíos",
                     "YKeyRequired": "El campo del eje y no puede estar vacío"
@@ -4118,6 +4118,10 @@
             "ColumnPlaceholder": "(columna)"
         },
         "ChartResult": {
+            "Refresh": "Actualizar datos",
+            "RefreshPreview": "Guarda para usar la nueva captura de la consulta de solo lectura en el gráfico.",
+            "RefreshFailed": "No se pudo actualizar. Se conserva la captura anterior. Comprueba el acceso y los resultados antes de volver a intentarlo.",
+            "TopK": "Solo se muestran las coincidencias mejor clasificadas. Son un subconjunto de los datos.",
             "TimeRange": "Período: {start} – {end}",
             "Title": "Gráfico",
             "NoData": "No hay datos de consulta disponibles para este gráfico.",
@@ -4923,6 +4927,27 @@
         }
     },
     "Knowledge": {
+        "Structure": {
+            "Title": "Comprobar esquema",
+            "SaveDefinition": "Guardar definición de negocio",
+            "DefinitionHint": "Describe la regla confirmada y cuándo se aplica. Solo se guardará el Markdown que escribas en la base vinculada.",
+            "Saved": "Guardado en la base de conocimientos",
+            "Hint": "Por defecto se comprueban los campos al usar la fuente. Solo se consultan metadatos. Los documentos cambian cuando guardas.",
+            "EditHint": "Revisa el Markdown y las reglas de negocio. Al guardar se actualiza el registro del esquema del documento.",
+            "Source": "Fuente de datos",
+            "Changes": "Cambios en campos",
+            "Check": "Comprobar ahora",
+            "Daily": "Comprobar esta fuente a diario",
+            "checking": "Leyendo el esquema…",
+            "ready": "No se detectaron cambios en los campos.",
+            "partial": "Metadatos parciales o de muestra. Los campos ausentes no se marcan como eliminados.",
+            "unavailable": "Esquema no disponible. Revisa la conexión y los permisos.",
+            "paused": "Comprobación diaria en pausa. Actívala cuando recuperes el acceso.",
+            "added": "Añadido",
+            "changed": "Tipo modificado",
+            "removed": "Eliminado",
+            "unknown": "Sin confirmar"
+        },
         "Tasks": {
             "Title": "Tareas en segundo plano",
             "Details": "Tareas de generación de documentos desde la base de datos",

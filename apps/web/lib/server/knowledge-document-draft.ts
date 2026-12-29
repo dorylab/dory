@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { SchemaGraphResult, SchemaGraphTableReference, TableColumnInfo } from '@dory/drivers/types';
-import type { DocumentTopic } from '@dory/shared/types/knowledge-document-draft';
+import type { DocumentTopic, KnowledgeTableSchema } from '@dory/shared/types/knowledge-document-draft';
 import { z } from 'zod';
 import { safeParseJson } from '../ai/json-guard';
 
@@ -24,7 +24,7 @@ export const documentDraftFailureKeys = {
 } as const satisfies Record<DocumentDraftFailure, string>;
 
 export type Reference = { kind: 'document' | 'query'; id: string; title: string; text: string };
-export type TableFacts = { name: string; comment: string | null; columns: TableColumnInfo[]; foreignKeys: string[] | null };
+export type TableFacts = { schema?: KnowledgeTableSchema; name: string; comment: string | null; columns: TableColumnInfo[]; foreignKeys: string[] | null };
 
 export function addConstraints(tables: TableFacts[], references: SchemaGraphTableReference[], graph?: SchemaGraphResult) {
     if (graph?.status !== 'ready') return;
@@ -166,7 +166,7 @@ export function renderDraft(
                 );
             }
             if (doc.questions.length) content.push('## ' + label('Questions'), doc.questions.map(q => '- ' + literal(q)).join('\n'));
-            content.push('## ' + label('Schema') + ' · ' + literal(source.name) + ' / ' + literal(source.database));
+            content.push('## ' + label('Schema') + ' · ' + literal(source.name) + (source.database ? ' / ' + literal(source.database) : ''));
             const evidence = refs.map(table => {
                 content.push('### ' + literal(table.name));
                 if (table.comment) content.push(literal(table.comment));
@@ -189,6 +189,7 @@ export function renderDraft(
                 );
                 return {
                     name: table.name,
+                    ...(table.schema && { schema: table.schema }),
                     digest: createHash('sha256')
                         .update(JSON.stringify({ ...table, foreignKeys: table.foreignKeys?.slice().sort() ?? null }))
                         .digest('hex'),

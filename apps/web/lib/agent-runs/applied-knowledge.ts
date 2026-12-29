@@ -13,7 +13,7 @@ export const usedKnowledgeRefs = z
     .max(12)
     .optional()
     .describe(
-        'Only versioned definitions actually used in this SQL. Copy ref and sourceVersion from the current read. State the applied rule in the user’s language. For a batch, specify the zero-based result set index for every use.',
+        'Only versioned definitions actually used in this query. Copy ref and sourceVersion from the current read. State the applied rule in the user’s language. For a batch, specify the zero-based result set index for every use.',
     );
 
 const applied = z.object({
@@ -35,16 +35,15 @@ const applied = z.object({
 export type KnowledgeEvent = { toolName?: string | null; status?: string | null; inputSummary?: unknown; outputSummary?: unknown };
 
 const usageEvent = z.object({
-    toolName: z.literal('dory_run_readonly_sql'),
+    toolName: z.enum(['dory_run_readonly_sql', 'dory_plugin_source', 'dory_lancedb']),
     status: z.literal('success'),
     inputSummary: z.object({ requestId: z.string() }),
     outputSummary: z.object({ sessionId: z.string(), artifactIds: z.array(z.string()), appliedKnowledge: z.array(applied) }),
 });
 
-// Only SQL events can attest use. Work-level read records are deliberately not consulted.
+// Only successful query events bound to saved evidence can attest use. Work-level read records are deliberately not consulted.
 export function appliedFromEvents(events: KnowledgeEvent[], workId: string): AppliedKnowledge[] {
     return events.flatMap(event => {
-        if (event.toolName !== 'dory_run_readonly_sql') return [];
         const result = usageEvent.safeParse(event);
         if (!result.success) return [];
         const { inputSummary, outputSummary } = result.data;

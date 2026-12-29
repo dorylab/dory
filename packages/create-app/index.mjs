@@ -7,9 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { language, systemLanguage, text, viewTitle } from './i18n.mjs';
+import orders from './templates/orders-example.json' with { type: 'json' };
 
 const templates = fileURLToPath(new URL('./templates/', import.meta.url));
-const drivers = ['remote-driver', 'directory-driver'];
+const drivers = ['remote-driver', 'directory-driver', 'orders-example'];
 const choices = ['event-explorer', 'local-notes', 'blank', 'blank-datasource', ...drivers];
 const machine = process.argv.slice(2).includes('--json');
 let locale = systemLanguage();
@@ -46,7 +47,7 @@ async function prompt(values, directory) {
                 console.log('  2. ' + t('datasource'));
                 const datasource = (await io.question(t('type') + ' [1] ')).trim() === '2';
                 const starters = datasource ? [...drivers, 'local-notes', 'blank-datasource'] : ['event-explorer', 'blank'];
-                const labels = datasource ? ['remoteDriver', 'directoryDriver', 'notes', 'blank'] : ['events', 'blank'];
+                const labels = datasource ? ['remoteDriver', 'directoryDriver', 'ordersExample', 'notes', 'blank'] : ['events', 'blank'];
                 labels.forEach((label, index) => console.log('  ' + (index + 1) + '. ' + t(label)));
                 const choice = (await io.question(t('starter') + ' [1] ')).trim() || '1';
                 template = starters[Number(choice) - 1];
@@ -93,7 +94,7 @@ function manifest(slug, template, datasource, backend) {
         .map(part => part.charAt(0).toUpperCase() + part.slice(1))
         .join(' ');
     const explorer = drivers.includes(template);
-    const remote = template === 'remote-driver';
+    const remote = template === 'remote-driver' || template === 'orders-example';
     const contributions = datasource
         ? {
               type: 'datasource',
@@ -107,6 +108,7 @@ function manifest(slug, template, datasource, backend) {
                   ...(remote ? { httpEndpoint: 'endpoint' } : {}),
                   capabilities: ['catalog.list', 'schema.read', 'data.scan', ...(explorer ? ['data.query', 'data.insert'] : [])],
                   methods: explorer ? [] : ['countPinned'],
+                  ...(template === 'orders-example' && { ...orders, methods: orders.reads.map(read => read.method) }),
               },
           }
         : {
@@ -118,7 +120,7 @@ function manifest(slug, template, datasource, backend) {
     return {
         schemaVersion: 2,
         apiVersion: remote ? 2 : 1,
-        ...(explorer ? { minHostVersion: '0.44.0' } : {}),
+        ...(explorer ? { minHostVersion: template === 'orders-example' ? '0.45.0' : '0.44.0' } : {}),
         id: 'local.' + slug,
         name,
         version: '0.1.0',
@@ -165,21 +167,21 @@ function pkg(name, backend, explorer) {
                   }),
         },
         dependencies: {
-            '@getdory/app-protocol': '1.1.0',
+            '@getdory/app-protocol': '1.2.0',
             ...(backend || explorer ? { zod: '^4.6.7' } : {}),
-            ...(backend ? { '@getdory/app-backend': '1.1.0' } : {}),
+            ...(backend ? { '@getdory/app-backend': '1.2.0' } : {}),
             ...(explorer
                 ? {}
                 : {
-                      '@getdory/app-sdk': '1.1.0',
-                      '@getdory/app-ui': '1.1.0',
+                      '@getdory/app-sdk': '1.2.0',
+                      '@getdory/app-ui': '1.2.0',
                       '@tanstack/react-query': '^5.108.4',
                       react: '19.3.1',
                       'react-dom': '19.3.1',
                   }),
         },
         devDependencies: {
-            '@getdory/app-kit': '1.1.0',
+            '@getdory/app-kit': '1.2.0',
             '@types/node': '^24',
             eslint: '^10.0.0',
             'typescript-eslint': '^8.76.0',
@@ -254,7 +256,7 @@ async function create() {
     const starter = template.startsWith('blank') ? 'blank' : template;
     if (!explorer) await copy('ui/' + starter + '.test.tsx', 'tests/frontend/App.test.tsx');
     if (explorer) {
-        await cp(join(templates, 'explorer'), root, { recursive: true });
+        if (template !== 'orders-example') await cp(join(templates, 'explorer'), root, { recursive: true });
         await cp(join(templates, template), root, { recursive: true });
         await copy('common/tests/tsconfig.json', 'tests/tsconfig.json');
         await copy('driver/tsconfig.json', 'driver/tsconfig.json');

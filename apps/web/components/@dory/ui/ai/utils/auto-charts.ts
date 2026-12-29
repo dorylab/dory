@@ -12,7 +12,7 @@ type AutoChartOptions = {
 
 export function buildAutoChartFromSql(sqlResult: SqlResultPart, options?: AutoChartOptions): ChartResultPart | null {
     const rows = Array.isArray(sqlResult.previewRows) ? sqlResult.previewRows : [];
-    if (!rows.length) return null;
+    if (!rows.length || (sqlResult.plugin && sqlResult.truncated)) return null;
 
     const profile = buildResultAutoChartProfile({
         rows,
@@ -23,5 +23,7 @@ export function buildAutoChartFromSql(sqlResult: SqlResultPart, options?: AutoCh
         description: options?.description ?? translate(getClientLocale(), 'DoryUI.SqlResult.AutoChart.Description'),
     });
 
-    return result as ChartResultPart | null;
+    if (!result || !sqlResult.plugin) return result;
+    if (result.chartType === 'pie' && sqlResult.plugin.source.scope === 'topK') return null;
+    return { ...result, source: { artifactId: sqlResult.plugin.artifactId, pluginSource: sqlResult.plugin.source, rowCount: sqlResult.rowCount } };
 }

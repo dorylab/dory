@@ -4,6 +4,7 @@ import type { SqlHandoffEvidence } from '@dory/shared/types/sql-handoff';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 import { getAnalysisKnowledgeModelIds, isAnalysisDatabaseAllowed } from '@dory/shared/utils/analysis-scope';
 import { z } from 'zod';
+import { isPluginConnection } from '@getdory/app-protocol';
 import { analysisScopeSchema } from '@/lib/work-documents/schema';
 import type { OrganizationAccess } from './authz/types';
 
@@ -67,8 +68,12 @@ export async function proposalAccess(
     }
     for (const scope of scopes) assertHandoffScope(scope, handoff.evidence);
     const permitted = (id: string) => (!access.sourceScope || access.sourceScope.read.includes(id)) && (!allowed || allowed.includes(id));
-    const available = new Set((await db.connections.list(organizationId)).map(row => row.connection.id));
     const ids = new Set(handoff.evidence.items.map(({ result }) => result.connectionId));
+    const available = new Set((await db.connections.list(organizationId)).map(row => row.connection.id));
+    if ([...ids].some(isPluginConnection)) {
+        const { knowledgePlugins } = await import('./apps/work-agent');
+        for (const source of await knowledgePlugins(db, access)) available.add(source.id);
+    }
     for (const id of ids) if (!permitted(id) || !available.has(id)) denied();
     const targets = await Promise.all(
         [...ids].map(async connectionId => {

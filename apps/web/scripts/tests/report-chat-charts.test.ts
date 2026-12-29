@@ -22,6 +22,18 @@ test('only unambiguous completed chart outputs become report visuals', () => {
     assert.equal(resolveReportChatCharts(body, [], [output({ ...chart, dataState: 'missing' })], false).body, body);
 });
 
+test('saving a refreshed plugin chart uses the confirmed artifact and leaves the original tool output intact', () => {
+    const pluginSource = { appId: 'example', driverId: 'fixture', method: 'monthly', scope: 'complete', replayable: true };
+    const snapshot = { data: [{ month: 'March', revenue: 25 }], source: { artifactId: 'updated', pluginSource: { ...pluginSource, cursor: 'private' } } };
+    const message = { ...output(chart), metadata: { chartOverrides: { 'call-1': { version: 1, presentation: null, snapshot } } } };
+    const saved = resolveReportChatCharts('![Chart](dory://chart/call-1)', [], [message, output(chart)], true);
+    assert.equal(saved.visuals[0].evidenceId, 'updated');
+    const resolved = saved.charts.get(saved.visuals[0].id)?.chart;
+    assert.deepEqual(resolved?.source?.pluginSource, pluginSource);
+    assert.deepEqual(resolved?.data, snapshot.data);
+    assert.equal(chart.source.artifactId, 'orders');
+});
+
 const evidence: WorkEvidence = {
     artifactId: 'orders',
     title: 'Orders by continent',

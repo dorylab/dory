@@ -77,6 +77,19 @@ export const artifactDetailOutputSchema = artifactSummarySchema.extend({
             dataAvailability: z.string(),
             status: z.string().optional(),
             limited: z.boolean().optional(),
+            pluginSource: z
+                .object({
+                    appId: z.string(),
+                    driverId: z.string(),
+                    method: z.string(),
+                    scope: z.enum(['complete', 'partial', 'topK']),
+                    replayable: z.boolean(),
+                    version: z.union([z.string(), z.number()]).optional(),
+                    topK: z.number().optional(),
+                    approximate: z.boolean().optional(),
+                    metric: z.string().optional(),
+                })
+                .nullish(),
             sql: z.string().nullable(),
             previewRowCount: z.number().int().nonnegative(),
         })

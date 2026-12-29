@@ -21,6 +21,7 @@ import type { OrganizationAccess } from '@/lib/server/authz/types';
 import { refreshMaintenance } from './maintenance';
 import { captureDocumentGenerationRequest, restoreDocumentGenerationRequest } from './knowledge-document-generation-context';
 import { DocumentDraftValidationError } from './knowledge-document-draft';
+import { schemaAccess } from './knowledge-metadata';
 import { generateDocumentDraft } from './knowledge-document-generation';
 
 const runners = new WeakMap<DBService, DocumentGenerationRunner>();
@@ -102,6 +103,13 @@ class DocumentGenerationRunner {
                         access.organizationId !== task.organizationId
                     )
                         throw new Error('ACCESS_DENIED');
+                    const scope = {
+                        organizationId: task.organizationId,
+                        userId: task.createdBy,
+                        knowledgeModelId: task.input.knowledgeModelId,
+                        connectionId: task.input.connectionId,
+                    };
+                    await schemaAccess(this.db, scope, true, access);
                     const draft = await generateDocumentDraft(
                         {
                             db: this.db,
@@ -114,6 +122,7 @@ class DocumentGenerationRunner {
                         task.input,
                         progress => store.heartbeat(task.id, token, progress),
                     );
+                    await schemaAccess(this.db, scope, true);
                     await store.complete(task.id, token, draft);
                 } catch (error) {
                     if (isAiSetupError(error)) {

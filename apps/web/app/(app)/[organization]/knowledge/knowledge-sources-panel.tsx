@@ -480,6 +480,8 @@ export function SourceEditor({
         enabled: Boolean(source && open),
     });
     const [draft, setDraft] = useState<{ value: string; revision?: number }>();
+    const history = useTranslations('KnowledgeHistory');
+    const changed = draft?.revision != null && detail.data?.currentRevision != null && draft.revision !== detail.data.currentRevision;
     const setContentText = (value: string) => setDraft(previous => ({ value, revision: previous?.revision ?? detail.data?.currentRevision ?? undefined }));
     const [newDocumentConnectionId, setNewDocumentConnectionId] = useState<string | null>(null);
     const contentText = draft?.value ?? detail.data?.contentText ?? '';
@@ -620,6 +622,11 @@ export function SourceEditor({
                     />
                 )}
             </div>
+            {changed && !save.isPending && (
+                <p role="alert" className="text-sm text-destructive">
+                    {history('Changed')}
+                </p>
+            )}
             <DialogFooter className="shrink-0">
                 <Button variant="outline" disabled={save.isPending} onClick={() => onOpenChange(false)}>
                     {t('Cancel')}
@@ -633,7 +640,12 @@ export function SourceEditor({
                             },
                         })
                     }
-                    disabled={(source ? !detail.data : !title.trim() || !contentText.trim()) || save.isPending || new TextEncoder().encode(contentText).byteLength > MAX_FILE_BYTES}
+                    disabled={
+                        changed ||
+                        (source ? !detail.data : !title.trim() || !contentText.trim()) ||
+                        save.isPending ||
+                        new TextEncoder().encode(contentText).byteLength > MAX_FILE_BYTES
+                    }
                 >
                     {save.isPending ? t('Saving') : t('Save')}
                 </Button>

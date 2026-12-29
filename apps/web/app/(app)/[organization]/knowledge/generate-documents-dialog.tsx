@@ -8,7 +8,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { newTokenId } from '@dory/shared/id';
 import type { CreatedDocument, DocumentGenerationTaskDetail, DocumentGenerationTask, SignedDraftFile } from '@dory/shared/types/knowledge-document-draft';
-import type { DatabaseMeta, DatabaseObjectRow } from '@dory/drivers/types';
+import type { DatabaseMeta } from '@dory/drivers/types';
 import { FileText, Folder } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
@@ -27,7 +27,7 @@ import { ROOT, storedFolderId, type DirectoryData } from './document-directory';
 
 const MAX_TABLES = 20;
 
-type DraftFile = SignedDraftFile & { key: number; topic: number; selected: boolean };
+type DraftFile = SignedDraftFile & { definition?: string; key: number; topic: number; selected: boolean };
 type Props = {
     task?: DocumentGenerationTaskDetail;
     model: KnowledgeModelView;
@@ -65,6 +65,7 @@ export function GenerateDocumentsDialog({ task, model, organization, sources, cu
     const t = useTranslations('Knowledge.Generation');
     const locale = useLocale();
     const tasks = useTranslations('Knowledge.Tasks');
+    const proposal = useTranslations('KnowledgeProposal');
     const submission = useRef<{ fingerprint: string; id: string } | null>(null);
     const client = useQueryClient();
     const [connectionId, setConnection] = useState(task?.input.connectionId ?? model.dataSources[0]?.connectionId ?? '');
@@ -86,15 +87,15 @@ export function GenerateDocumentsDialog({ task, model, organization, sources, cu
     const opts = { organizationId: organization, currentConnectionId: connectionId };
     const scope = { knowledgeModelId: model.id, connectionId };
     const databases = useQuery({
-        queryKey: ['generation-databases', organization, connectionId],
-        enabled: Boolean(connectionId),
-        queryFn: ({ signal }) => executeActionClient<{ databases: DatabaseMeta[] }>('schema.listDatabases', { connectionId }, { ...opts, signal }),
+        queryKey: ['generation-databases', organization, model.id, connectionId],
+        enabled: Boolean(connectionId) && !batchId,
+        queryFn: ({ signal }) => executeActionClient<{ databases: DatabaseMeta[] }>('knowledge.metadata', scope, { ...opts, signal }),
     });
     const database = db || databases.data?.databases[0]?.value || '';
     const tables = useQuery({
-        queryKey: ['generation-tables', organization, connectionId, database],
-        enabled: Boolean(database),
-        queryFn: ({ signal }) => executeActionClient<{ tables: DatabaseObjectRow[] }>('schema.listTables', { connectionId, database }, { ...opts, signal }),
+        queryKey: ['generation-tables', organization, model.id, connectionId, database],
+        enabled: databases.isSuccess && !batchId,
+        queryFn: ({ signal }) => executeActionClient<{ tables: { name: string }[] }>('knowledge.metadata', { ...scope, database }, { ...opts, signal }),
     });
     const visibleTables = tables.data?.tables.filter(row => row.name.toLocaleLowerCase().includes(search.toLocaleLowerCase())) ?? [];
     const visibleNames = new Set(visibleTables.map(row => row.name));
@@ -158,7 +159,13 @@ export function GenerateDocumentsDialog({ task, model, organization, sources, cu
                     folderId: storedFolderId(parent),
                     topics: selectedTopics.map(topic => ({
                         ...topic,
-                        documents: topic.documents.map(({ fileName, contentText, evidence, proof }) => ({ fileName: fileName.trim(), contentText, evidence, proof })),
+                        documents: topic.documents.map(({ fileName, contentText, evidence, proof, definition }) => ({
+                            fileName: fileName.trim(),
+                            contentText,
+                            evidence,
+                            proof,
+                            definition,
+                        })),
                     })),
                     elapsedMs: Math.max(0, Math.min(Date.now() - opened, 2147483647)),
                 },
@@ -171,6 +178,7 @@ export function GenerateDocumentsDialog({ task, model, organization, sources, cu
             await created(result.documents, parent, result.documents[first] ?? result.documents[0]);
             void client.invalidateQueries({ queryKey: documentTasksKey(organization) });
             void client.invalidateQueries({ queryKey: documentTaskKey(organization, batchId) });
+            void client.invalidateQueries({ queryKey: ['knowledge-structure', organization, model.id, connectionId] });
         },
     });
     const preview = Boolean(batchId);
@@ -243,20 +251,22 @@ export function GenerateDocumentsDialog({ task, model, organization, sources, cu
                                             </SelectItem>
                                         ))}
                                     </Picker>
-                                    <Picker
-                                        label={t('Database')}
-                                        value={database}
-                                        change={value => {
-                                            setDb(value);
-                                            resetScope();
-                                        }}
-                                    >
-                                        {databases.data?.databases.map(d => (
-                                            <SelectItem key={d.value} value={d.value}>
-                                                {d.label}
-                                            </SelectItem>
-                                        ))}
-                                    </Picker>
+                                    {!!databases.data?.databases.length && (
+                                        <Picker
+                                            label={t('Database')}
+                                            value={database}
+                                            change={value => {
+                                                setDb(value);
+                                                resetScope();
+                                            }}
+                                        >
+                                            {databases.data?.databases.map(d => (
+                                                <SelectItem key={d.value} value={d.value}>
+                                                    {d.label}
+                                                </SelectItem>
+                                            ))}
+                                        </Picker>
+                                    )}
                                     <Picker label={t('Destination')} value={parent} change={setParent}>
                                         {targets.map(f => (
                                             <SelectItem key={f.id} value={f.id}>
@@ -473,8 +483,12 @@ export function GenerateDocumentsDialog({ task, model, organization, sources, cu
                                                 ))}
                                             </Picker>
                                         </div>
-                                        <article className="max-h-[48vh] overflow-auto rounded-md border p-4">
-                                            <MarkdownViewer mode="static">{doc.contentText}</MarkdownViewer>
+                                        <label className="grid gap-1 text-sm font-medium">
+                                            {proposal('body')}
+                                            <Textarea maxLength={4000} value={doc.definition ?? ''} onChange={e => patch(doc.key, { definition: e.target.value })} />
+                                        </label>
+                                        <article className="max-h-[40vh] overflow-auto rounded-md border p-4">
+                                            <MarkdownViewer mode="static">{doc.definition ? doc.contentText + '\n\n' + doc.definition : doc.contentText}</MarkdownViewer>
                                         </article>
                                     </div>
                                 )}
@@ -518,7 +532,7 @@ export function GenerateDocumentsDialog({ task, model, organization, sources, cu
                         </>
                     ) : (
                         <Button
-                            disabled={busy || !validParent || !database || !chosen.length}
+                            disabled={busy || !validParent || !tables.isSuccess || !chosen.length}
                             onClick={async () => {
                                 if (await confirm()) generate.mutate();
                             }}

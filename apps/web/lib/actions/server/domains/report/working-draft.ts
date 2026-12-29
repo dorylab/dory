@@ -4,6 +4,7 @@ import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import type { ReportAnalysisContext, ReportWorkingDraft, ReportWorkingState } from '@dory/shared/types/report-workspace';
 import { z } from 'zod';
 
+import { listWorkPlugins } from '@/lib/server/apps/work-agent';
 import { reportWorkspaceContext } from '@/lib/server/report-workspace-context';
 import { reconcileReportEvidenceGroups } from '@/lib/work-documents/evidence-groups';
 import { withReportCanvas } from '@/lib/work-documents/report-canvas';
@@ -283,8 +284,12 @@ const apply = defineWebAction({
             if (!artifact.resultSet || artifact.resultSet.dataAvailability !== 'full' || artifact.resultSet.limited)
                 throw new DatabaseError('A complete result is required. Run the query again before adding it.', 409);
             if (evidence.connectionId) {
-                if (!ctx.access.permissions.connection.read || !(await ctx.services.db.connections.getById(ctx.organizationId, evidence.connectionId)))
+                if (!ctx.access.permissions.connection.read || artifact.connectionId !== evidence.connectionId)
                     throw new DatabaseError('Result source access is no longer available.', 403);
+                const available = artifact.resultSet.pluginSource
+                    ? (await listWorkPlugins(ctx.services.db, { ...ctx.access, ...owner(ctx) })).some(item => item.id === evidence.connectionId)
+                    : await ctx.services.db.connections.getById(ctx.organizationId, evidence.connectionId);
+                if (!available) throw new DatabaseError('Result source access is no longer available.', 403);
             }
             // Verify stored data and attachment ownership; previews cannot become report snapshots.
             await ctx.services.db.resultSets.readRows({ organizationId: ctx.organizationId, ...(await attachmentReadAccess(ctx)), resultSetId: artifact.resultSet.id, limit: 1 });

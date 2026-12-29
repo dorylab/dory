@@ -152,26 +152,17 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
                 ? `\nThe requested report is ${reportStatus === 'missing' ? 'not created: call createWorkReport to save its draft' : 'still a draft: gather any necessary verified evidence, readWorkReport and updateWorkReport with status: ready'}. Report tools are available; the server manages execution stages. Do not substitute a Markdown chat response for saving the report. Do not confuse the previous ready report with a successful update in this turn.`
                 : '';
 
-            const queryCompleted = steps
-                .at(-1)
-                ?.toolResults.some(
-                    result =>
-                        ['sqlRunner', 'queryAttachment'].includes(result.toolName) &&
-                        result.output &&
-                        typeof result.output === 'object' &&
-                        !('control' in result.output) &&
-                        (!('ok' in result.output) || result.output.ok !== false),
-                );
+            const completedQueries = (steps.at(-1)?.toolResults ?? []).flatMap(result => {
+                const query = getSqlResultFromPart(result);
+                return query?.ok ? [query] : [];
+            });
             const chartReminder =
-                queryCompleted && 'chartBuilder' in options.tools
-                    ? '\nBefore answering, consider whether these verified results support a useful trend, comparison or composition chart. If so call chartBuilder with the result Artifact and correct grain. Respect SQL-only/no-chart requests; do not chart a single fact, ambiguous grain or insufficient data. Never substitute YTD for annual values.'
+                completedQueries.length > 0 && 'chartBuilder' in options.tools
+                    ? '\nBefore answering, consider whether these verified results support a useful trend, comparison or composition chart. If so call chartBuilder with the returned artifactId and correct grain. Use source-side aggregates for totals and never extrapolate a preview or ranked search into full proportions. Respect SQL-only/no-chart requests; do not chart a single fact, ambiguous grain or insufficient data. Never substitute YTD for annual values.'
                     : '';
             const grainHints = chartReminder
-                ? (steps.at(-1)?.toolResults ?? [])
-                      .flatMap(result => {
-                          if (!['sqlRunner', 'queryAttachment'].includes(result.toolName)) return [];
-                          const query = getSqlResultFromPart(result);
-                          if (!query?.ok) return [];
+                ? completedQueries
+                      .flatMap(query => {
                           const rows = query.previewRows ?? [];
                           const x = Object.keys(rows[0] ?? {}).find(key => isChartTimeAxis({ chartType: 'line', xKey: key }, rows));
                           const hint = x && chartGrainDiagnostic(rows, x);

@@ -3690,7 +3690,7 @@
                 }
             },
             "ChartBuilder": {
-                "Description": "Build a chart from a verified query result. Specify chartType (bar/line/area/pie) and real column names in xKey/yKeys or categoryKey/valueKey. Omit axes to infer them. Pass artifactId to reuse a saved query from an earlier turn; otherwise execute sqlRunner in this turn first. Do not supply data rows. Missing source data is an error, not a completed chart.",
+                "Description": "Build a chart from a verified query result. Specify chartType (bar/line/area/pie) and real column names in xKey/yKeys or categoryKey/valueKey. Omit axes to infer them. Pass the returned artifactId to reuse a saved result. For a new query use sqlRunner, queryAttachment, pluginSource or lanceDB. Do not supply data rows. Missing source data is an error, not a completed chart.",
                 "Errors": {
                     "DataRequired": "Chart data cannot be empty",
                     "YKeyRequired": "y-axis field cannot be empty"
@@ -4120,6 +4120,10 @@
             "ColumnPlaceholder": "(column)"
         },
         "ChartResult": {
+            "Refresh": "Refresh data",
+            "RefreshPreview": "Save to use the new read-only query snapshot in this chart.",
+            "RefreshFailed": "Refresh failed. The previous snapshot is unchanged. Check source access and query results before retrying.",
+            "TopK": "Only the top-ranked matches are shown. These results cover a subset of the data.",
             "TimeRange": "Period: {start} – {end}",
             "Title": "Chart",
             "NoData": "No query data is available for this chart.",
@@ -4929,6 +4933,27 @@
         }
     },
     "Knowledge": {
+        "Structure": {
+            "Title": "Schema checks",
+            "SaveDefinition": "Save business definition",
+            "DefinitionHint": "Describe the confirmed rule and when to apply it. Only the Markdown you enter will be saved to the linked knowledge base.",
+            "Saved": "Saved to the knowledge base",
+            "Hint": "By default, fields are checked when you use a source. Checks read metadata only. Documents change only when you save.",
+            "EditHint": "Review the Markdown and business rules. Saving also updates the document’s schema record.",
+            "Source": "Data source",
+            "Changes": "Field changes",
+            "Check": "Check now",
+            "Daily": "Check this source daily",
+            "checking": "Reading schema…",
+            "ready": "No field changes found.",
+            "partial": "Partial or sampled metadata. Missing fields are not marked as removed.",
+            "unavailable": "Schema unavailable. Check the connection and permissions.",
+            "paused": "Daily checks paused. Re-enable them after restoring access.",
+            "added": "Added",
+            "changed": "Type changed",
+            "removed": "Removed",
+            "unknown": "Unverified"
+        },
         "Tasks": {
             "Title": "Background tasks",
             "Details": "Database document generation tasks",

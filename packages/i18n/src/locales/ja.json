@@ -3688,7 +3688,7 @@
                 }
             },
             "ChartBuilder": {
-                "Description": "検証済みのクエリ結果からグラフを作成します。chartType（bar/line/area/pie）と実際の列名を xKey/yKeys または categoryKey/valueKey に指定します。軸は省略して推定できます。以前の結果には artifactId を指定し、それ以外はこのターンで sqlRunner を実行してください。data 行配列は渡さないでください。データ不足はエラーです。",
+                "Description": "検証済みのクエリ結果からグラフを作成します。chartType（bar/line/area/pie）と実際の列名を xKey/yKeys または categoryKey/valueKey に指定します。軸は省略して推定できます。保存済みの結果を使うには、返された artifactId を指定します。新しいクエリには sqlRunner、queryAttachment、pluginSource または lanceDB を使用します。data 行配列は渡さないでください。データ不足はエラーです。",
                 "Errors": {
                     "DataRequired": "グラフデータは空にできません",
                     "YKeyRequired": "y 軸フィールドは空にできません"
@@ -4118,6 +4118,10 @@
             "ColumnPlaceholder": "(列)"
         },
         "ChartResult": {
+            "Refresh": "データを更新",
+            "RefreshPreview": "保存すると、このグラフに読み取り専用クエリの新しいスナップショットが適用されます。",
+            "RefreshFailed": "更新できませんでした。元のスナップショットを保持しています。アクセス権とクエリ結果を確認して、もう一度お試しください。",
+            "TopK": "上位の検索結果のみを表示しています。データ全体を表すものではありません。",
             "TimeRange": "期間: {start} – {end}",
             "Title": "グラフ",
             "NoData": "このグラフのクエリデータがありません。",
@@ -4927,6 +4931,27 @@
         }
     },
     "Knowledge": {
+        "Structure": {
+            "Title": "構造チェック",
+            "SaveDefinition": "業務定義を保存",
+            "DefinitionHint": "確認したルールと適用範囲を入力してください。入力した Markdown だけを関連するナレッジベースに保存します。",
+            "Saved": "ナレッジベースに保存しました",
+            "Hint": "既定ではデータソースの使用時にフィールドを確認します。メタデータのみを読み取り、保存時に文書を更新します。",
+            "EditHint": "Markdown と業務ルールを確認してください。保存すると文書の構造記録も更新されます。",
+            "Source": "データソース",
+            "Changes": "フィールドの変更",
+            "Check": "今すぐ確認",
+            "Daily": "このデータソースを毎日確認",
+            "checking": "構造を読み込んでいます…",
+            "ready": "フィールドの変更はありません。",
+            "partial": "一部またはサンプルのメタデータです。見つからないフィールドは削除扱いにしません。",
+            "unavailable": "構造を取得できません。接続と権限を確認してください。",
+            "paused": "定期チェックは一時停止中です。権限の回復後に再設定してください。",
+            "added": "追加",
+            "changed": "型の変更",
+            "removed": "削除",
+            "unknown": "未確認"
+        },
         "Tasks": {
             "Title": "バックグラウンドタスク",
             "Details": "データベースからのドキュメント生成タスク",

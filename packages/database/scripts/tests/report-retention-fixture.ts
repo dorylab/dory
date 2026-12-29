@@ -21,12 +21,17 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { PostgresArtifactsRepository } from '../../src/postgres/impl/artifacts';
 import { PostgresResultSetsRepository } from '../../src/postgres/impl/result-sets';
 import { PostgresWorkDocumentsRepository } from '../../src/postgres/impl/work-documents';
+import { organizationMembers, organizations, user } from '../../src/postgres/schemas';
 import { artifacts } from '../../src/postgres/schemas/artifacts';
 
 export async function reportRetentionFixture() {
     const client = new PGlite();
     const db = drizzle(client) as unknown as PostgresDBClient;
     await migrate(db as unknown as ReturnType<typeof drizzle>, { migrationsFolder: new URL('../../src/pglite/migrations', import.meta.url).pathname });
+    // Web history visibility requires an active member even for a private test database.
+    await db.insert(user).values({ id: 'alice', name: 'Alice', email: 'alice@example.test' });
+    await db.insert(organizations).values({ id: 'org', ownerUserId: 'alice', name: 'Reports' });
+    await db.insert(organizationMembers).values({ organizationId: 'org', userId: 'alice', role: 'owner', status: 'active' });
     const directory = await mkdtemp(path.join(os.tmpdir(), 'dory-report-retention-'));
     const objectStore = new FilesystemObjectStore(directory);
     const store = {

@@ -27,7 +27,10 @@ test('existing data sources gain only standard reads and custom methods must opt
     assert.ok(restricted.read.some(m => m.method === 'findNote'));
     assert.ok(!restricted.read.some(m => m.method === 'internal'));
     for (const name of ['internal', 'executeSql', 'querySnapshotSql', 'sqlWrite_add', 'browserSession']) {
-        await assert.rejects(runPluginCall({ operation: 'read', connectionId, call: pluginCall(name) }, source, manifest, driver, true, skip), /FORBIDDEN/);
+        await assert.rejects(
+            runPluginCall({ operation: 'read', connectionId, call: pluginCall(name, name === 'executeSql' ? '{"sql":"SELECT 1"}' : '{}') }, source, manifest, driver, true, skip),
+            /FORBIDDEN/,
+        );
     }
     for (const name of ['scan', 'executeSql', 'sqlWrite_add', 'browserSession', 'listDatabases']) {
         assert.throws(() => manifestSchema.parse({ ...old, driver: { ...driver, methods: [name], work: [{ method: name, description: 'reserved' }] } }));
@@ -172,4 +175,47 @@ test('a matching snapshot candidate cannot stand in for a different record', asy
     assert.deepEqual(await verify([]), { verdict: 'matched' });
     assert.deepEqual(await verify([oldRow]), { verdict: 'inconclusive' });
     assert.deepEqual(await verify([], [{ ...candidate, id: '9' }]), { verdict: 'inconclusive' });
+});
+
+test('Work SQL requires live access and read grammar even for owners, retaining aliases and precise values', async () => {
+    const read = { method: 'sqlRead_report', description: 'Bound aggregate' };
+    const warehouse = {
+        ...old,
+        minHostVersion: '0.45.0',
+        driver: { ...old.driver, methods: [read.method], reads: [read], capabilities: [...old.driver.capabilities, 'sql.execute', 'sql.write'] },
+    };
+    const app = manifestSchema.parse(warehouse);
+    for (const patch of [
+        { minHostVersion: '0.44.0' },
+        { driver: { ...warehouse.driver, capabilities: old.driver.capabilities } },
+        { driver: { ...warehouse.driver, reads: undefined, work: [read] } },
+        { driver: { ...warehouse.driver, methods: ['sqlWrite_exec'], reads: [{ ...read, method: 'sqlWrite_exec' }] } },
+    ])
+        assert.throws(() => manifestSchema.parse({ ...warehouse, ...patch }));
+    const run = (call, rights = true, invoke = () => assert.fail('not authorized')) =>
+        runPluginCall({ connectionId, operation: call ? 'read' : 'describe', call }, source, app, grantedDriverFeatures(app.driver, rights, true), true, invoke);
+    const offered = await run();
+    assert.ok(offered.read.some(r => r.method === 'executeSql'));
+    assert.ok(offered.read.some(r => r.method === read.method));
+    assert.ok(!(await run(undefined, false)).read.some(r => [read.method, 'executeSql'].includes(r.method)));
+    const query = sql => pluginCall('executeSql', JSON.stringify({ sql }));
+    await assert.rejects(run(query('SELECT 1'), false), /FORBIDDEN/);
+    await assert.rejects(run(pluginCall(read.method), false), /FORBIDDEN/);
+    for (const text of ['SELECT f(a) FROM t', 'DELETE FROM t', 'SELECT a FROM t GROUP BY a; UPDATE t SET a=1', 'SELECT 1 --']) {
+        await assert.rejects(run(query(text)), /SQL_READ_ONLY/);
+    }
+    const page = {
+        columns: [
+            { name: 'x', type: 'BIGINT' },
+            { name: 'x', type: 'TEXT' },
+        ],
+        rows: [['9223372036854775809', null]],
+        truncated: false,
+    };
+    const full = await run(query('SELECT a AS x,b AS x FROM t'), true, () => page);
+    assert.deepEqual(full.data.rows, [{ x: '9223372036854775809', x_2: null }]);
+    assert.equal(full.data.scope, 'complete');
+    assert.equal((await run(query('SELECT * FROM t LIMIT 1'), true, () => page)).data.scope, 'partial');
+    assert.equal((await run(query('SELECT * FROM t'), true, () => ({ ...page, truncated: true }))).data.scope, 'partial');
+    await assert.rejects(run(query('SELECT * FROM t'), true, () => ({ ...page, affectedRows: 1 })));
 });

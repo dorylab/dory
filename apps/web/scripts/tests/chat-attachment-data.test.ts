@@ -63,6 +63,10 @@ test('private attachments produce reusable full-data evidence, charts and report
         const owner = { organizationId: 'attachment-org', userId: 'attachment-owner' };
         await database.insert(schema.user).values({ id: owner.userId, name: 'Owner', email: 'attachment@example.test' });
         await database.insert(schema.organizations).values({ id: owner.organizationId, name: 'Attachments', ownerUserId: owner.userId });
+        await database.insert(schema.organizationMembers).values({ ...owner, role: 'owner', status: 'active' });
+        // An organization administrator may read shared history, but cannot open another user's private file.
+        await database.insert(schema.user).values({ id: 'other-user', name: 'Other', email: 'other@example.test' });
+        await database.insert(schema.organizationMembers).values({ ...owner, userId: 'other-user', role: 'admin', status: 'active' });
         const chat = await db.chat.createGlobalSession({ ...owner, id: 'attachment-chat', connectionId: null });
         const scope = { connectionIds: [], connectionMode: 'auto' as const };
         const file = await getDoryArtifactStore().chatAttachments.put(owner, {
@@ -174,6 +178,10 @@ test('private attachments produce reusable full-data evidence, charts and report
             { ...call, toolCallId: 'report' },
         );
         assert.ok('id' in report);
+        // Report tools stage the turn. Only a successful completion publishes its version.
+        assert.equal(await reports.completionStatus(), 'ready');
+        assert.equal((await db.workDocuments.get({ ...owner, documentId: report.id })).status, 'draft');
+        await reports.assertReady();
         const saved = await db.workDocuments.get({ ...owner, documentId: report.id });
         assert.equal(saved.status, 'ready');
         assert.equal(saved.content.evidence[0].rows[0].ratio, 0.256);
@@ -183,13 +191,14 @@ test('private attachments produce reusable full-data evidence, charts and report
                 {
                     documentId: saved.id,
                     expectedRevision: saved.revision,
-                    patch: { edits: [{ oldText: saved.content.markdown, newText: 'Customers: 25,000; active: 6,400.' }], status: 'ready' },
+                    patch: { edits: [{ oldText: saved.content.body ?? saved.content.markdown, newText: 'Customers: 25,000; active: 6,400.' }], status: 'ready' },
                 },
                 { ...call, toolCallId: 'unlinked-stats' },
             ) as Promise<unknown>,
             /Query evidence is required/,
         );
         assert.equal((await db.workDocuments.get({ ...owner, documentId: saved.id })).revision, saved.revision);
+        await db.works.finishChatTurn({ ...owner, workId: work.workId, requestId: 'attachment-turn', outcome: 'completed' });
         // New turn resolves the same original attachment and existing immutable dataset.
         const followup = await db.works.startChatTurn({
             ...owner,
@@ -295,9 +304,10 @@ test('private attachments produce reusable full-data evidence, charts and report
             actor: { type: 'agent' as const, id: owner.userId, scopes: ['assets:read'] },
             services: { db, agentTurn: { workId: followup.workId, requestId: 'followup', responseMessageId: 'followup-message' } },
         };
-        const mcp = await getAgentExecutionTools()
-            .find(tool => tool.name === 'dory_query_attachment')!
-            .execute(ctx, { workId: followup.workId, requestId: 'followup', attachmentIds: [file.id], sql });
+        const queryAttachment = getAgentExecutionTools().find(tool => tool.name === 'dory_query_attachment')!;
+        const params = { workId: followup.workId, requestId: 'followup', attachmentIds: [file.id], sql };
+        await assert.rejects(async () => queryAttachment.execute(ctx, params), /denied/);
+        const mcp = await queryAttachment.execute({ ...ctx, actor: { ...ctx.actor, scopes: ['assets:read', 'query:read'] } }, params);
         assert.match(JSON.stringify(mcp), /6400/);
         const inspectedAgain = await readChatAttachment(db, owner, chat.id, { attachmentId: file.id });
         assert.deepEqual(inspectedAgain, inspected);

@@ -1,5 +1,7 @@
 import { decrypt } from '@dory/shared/utils/crypto';
 import { z } from 'zod';
+import { safeBusinessText } from '@/lib/server/knowledge-proposal';
+import { assertSchemaIdentity } from '@/lib/server/knowledge-metadata';
 import { draftDigest, generateDocumentDraft } from '@/lib/server/knowledge-document-generation';
 import { defineWebAction } from '../../define-web-action';
 import { readData, readKnowledge, writeKnowledge } from '../../policies';
@@ -7,10 +9,23 @@ import { readData, readKnowledge, writeKnowledge } from '../../policies';
 const id = z.string().min(1).max(512);
 const scope = z.object({ knowledgeModelId: id, connectionId: id });
 const ids = z.array(id).max(10);
-const evidence = z.object({
-    database: id,
+export const evidence = z.object({
+    database: z.string().max(1024),
     tables: z
-        .array(z.object({ name: id, digest: z.string().regex(/^[a-f0-9]{64}$/) }))
+        .array(
+            z.object({
+                name: z.string().min(1).max(1024),
+                digest: z.string().regex(/^[a-f0-9]{64}$/),
+                schema: z
+                    .object({
+                        access: z.string().length(64),
+                        origin: z.enum(['declared', 'sampled', 'unknown']),
+                        coverage: z.enum(['complete', 'partial']),
+                        columns: z.array(z.object({ name: z.string(), type: z.string(), nullable: z.boolean().optional() })).min(1),
+                    })
+                    .optional(),
+            }),
+        )
         .min(1)
         .max(20),
     references: z.array(z.object({ kind: z.enum(['query', 'document']), id })).max(20),
@@ -18,13 +33,21 @@ const evidence = z.object({
 const topic = z.object({
     name: z.string().trim().min(1).max(240),
     documents: z
-        .array(z.object({ fileName: z.string().trim().min(1).max(240), contentText: z.string().min(1).max(2_000_000), proof: z.string().min(1).max(512), evidence }))
+        .array(
+            z.object({
+                fileName: z.string().trim().min(1).max(240),
+                contentText: z.string().min(1).max(2_000_000),
+                proof: z.string().min(1).max(512),
+                evidence,
+                definition: z.string().trim().max(4000).refine(safeBusinessText).optional(),
+            }),
+        )
         .min(1)
         .max(60),
 });
 export const documentGenerationInputSchema = scope.extend({
-    database: id,
-    tables: z.array(id).min(1).max(20),
+    database: z.string().max(1024).default(''),
+    tables: z.array(z.string().min(1).max(1024)).min(1).max(20),
     prompt: z.string().max(4000),
     documentIds: ids,
     queryIds: ids,
@@ -77,7 +100,22 @@ const create = defineWebAction({
                 if ((await decrypt(doc.proof)) !== draftDigest(ctx, input.knowledgeModelId, input.connectionId, doc)) throw new Error('Invalid document preview.');
             }
         }
-        return { documents: await ctx.services.db.knowledge.createDocumentBatch({ ...input, organizationId: ctx.organizationId, createdBy: ctx.userId }) };
+        const tables = input.topics.flatMap(t => t.documents.flatMap(doc => doc.evidence.tables));
+        await assertSchemaIdentity(
+            ctx.services.db,
+            { knowledgeModelId: input.knowledgeModelId, connectionId: input.connectionId, organizationId: ctx.organizationId, userId: ctx.userId },
+            tables,
+            true,
+            ctx.signal,
+        );
+        const topics = input.topics.map(topic => ({
+            ...topic,
+            documents: topic.documents.map(({ definition, contentText, ...doc }) => ({
+                ...doc,
+                contentText: definition ? contentText + '\n\n' + definition : contentText,
+            })),
+        }));
+        return { documents: await ctx.services.db.knowledge.createDocumentBatch({ ...input, topics, organizationId: ctx.organizationId, createdBy: ctx.userId }) };
     },
 });
 export const documentGenerationActions = [generate, create];

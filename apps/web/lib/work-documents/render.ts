@@ -156,7 +156,12 @@ export function workVisualHtml(visual: WorkVisual, evidence: WorkEvidence, inclu
                             `<div><span>${escapeHtml(item.label)}</span><strong class="metric">${escapeHtml(item.value)}</strong>${item.comparison ? `<small>${escapeHtml(item.comparison)}</small>` : ''}</div>`,
                     )
                     .join('')}</div>`;
-    const preview = evidence.truncated ? escapeHtml(translate(locale, 'WorkDocuments.Preview')) : '';
+    const preview = [
+        evidence.truncated ? escapeHtml(translate(locale, 'WorkDocuments.Preview')) : '',
+        evidence.pluginSource?.scope === 'topK' ? escapeHtml(translate(locale, 'DoryUI.ChartResult.TopK')) : '',
+    ]
+        .filter(Boolean)
+        .join(' · ');
     return `<figure data-visual="${escapeHtml(visual.id)}" data-visual-type="${visual.type}"><figcaption>${escapeHtml(visual.title)}</figcaption>${body}${includeSources ? `<p class="source"><a href="dory://evidence/${escapeHtml(evidence.artifactId)}" data-evidence="${escapeHtml(evidence.artifactId)}">${escapeHtml(evidence.connectionName ?? evidence.attachmentSource?.files.map(file => file.filename).join(', ') ?? evidence.connectionId ?? '')} · ${escapeHtml(evidence.capturedAt)}${preview ? ` · ${preview}` : ''}</a></p>` : preview ? `<p class="source">${preview}</p>` : ''}</figure>`;
 }
 export function reportPresentation(content: WorkDocumentView['content'], title?: string) {

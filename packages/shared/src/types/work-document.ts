@@ -24,6 +24,7 @@ export type RunReportGeneration =
 export type RunReportStatus = { status: 'idle' | 'running' } | { status: 'failed'; error: string } | { status: 'ready'; documentId: string };
 
 export type WorkEvidence = {
+    pluginSource?: import('./plugin-result').PluginResultSource | null;
     appliedKnowledge?: import('./knowledge-citation').AppliedKnowledge[];
     snapshotId?: string;
     sourceDatabaseName?: string | null;

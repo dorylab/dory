@@ -39,6 +39,7 @@ import { knowledgeSourceDisplayName } from '@dory/shared/utils/knowledge-source-
 import { and, asc, desc, eq, getTableColumns, getViewSelectedFields, exists, inArray, isNotNull, isNull, lt, lte, min, ne, notInArray, or, sql } from 'drizzle-orm';
 
 import { assertDestination, KnowledgeDirectory, localDocument, lockDirectory } from './directory';
+import { KnowledgeSchemaChecks } from './schema-checks';
 import { KnowledgeDocumentGenerationStore } from './document-generation';
 import { authorizedKnowledgeModel, availableDocument, searchDocuments, searchKnowledgeCatalog, type KnowledgeCatalogInput } from './search';
 import { GitHubGrantStore } from './github-grants';
@@ -135,6 +136,10 @@ export class PostgresKnowledgeRepository {
 
     get linear() {
         return new LinearKnowledgeStore(this.db);
+    }
+
+    get schemaChecks() {
+        return new KnowledgeSchemaChecks(this.db);
     }
 
     get documentGeneration() {
@@ -605,19 +610,7 @@ export class PostgresKnowledgeRepository {
     }
 
     async documentGenerationContext(input: { organizationId: string; knowledgeModelId: string; connectionId: string; documentIds: string[]; queryIds: string[] }) {
-        const [source] = await this.db
-            .select({ engine: connections.engine, name: connections.name })
-            .from(knowledgeModelSources)
-            .innerJoin(knowledgeModels, eq(knowledgeModelSources.knowledgeModelId, knowledgeModels.id))
-            .innerJoin(connections, eq(knowledgeModelSources.connectionId, connections.id))
-            .where(
-                and(
-                    eq(knowledgeModels.organizationId, input.organizationId),
-                    eq(connections.organizationId, input.organizationId),
-                    eq(knowledgeModels.id, input.knowledgeModelId),
-                    eq(connections.id, input.connectionId),
-                ),
-            );
+        const source = await this.schemaChecks.source(input);
         if (!source) throw new Error('Choose a linked data source.');
         const [documents, queries] = await Promise.all([
             input.documentIds.length
@@ -649,10 +642,14 @@ export class PostgresKnowledgeRepository {
                           id: knowledgeVerifiedQueries.id,
                           title: knowledgeVerifiedQueries.title,
                           content: sql<string>`left(concat_ws(E'\n', ${knowledgeVerifiedQueries.question}, ${knowledgeVerifiedQueries.description}, ${knowledgeVerifiedQueries.sql}), 150001)`,
-                          connectionName: connections.name,
+                          connectionName: sql<string>`coalesce(${connections.name}, ${knowledgeAppSources.name})`,
                       })
                       .from(knowledgeVerifiedQueries)
-                      .innerJoin(connections, eq(knowledgeVerifiedQueries.sourceConnectionId, connections.id))
+                      .leftJoin(connections, and(eq(knowledgeVerifiedQueries.sourceConnectionId, connections.id), eq(connections.organizationId, input.organizationId)))
+                      .leftJoin(
+                          knowledgeAppSources,
+                          and(eq(knowledgeVerifiedQueries.sourceConnectionId, knowledgeAppSources.id), eq(knowledgeAppSources.organizationId, input.organizationId)),
+                      )
                       .where(and(eq(knowledgeVerifiedQueries.knowledgeModelId, input.knowledgeModelId), inArray(knowledgeVerifiedQueries.id, input.queryIds)))
                 : [],
         ]);
@@ -749,6 +746,11 @@ export class PostgresKnowledgeRepository {
                 }
             }
             if (!documents.length) throw new Error('Select a document.');
+            // Re-read the new selection on next use, including if a previous inspection was in flight.
+            await tx
+                .update(knowledgeModelSources)
+                .set({ schemaCheckedAt: null, schemaLeaseToken: null, schemaLeaseExpiresAt: null })
+                .where(and(eq(knowledgeModelSources.knowledgeModelId, knowledgeModelId), eq(knowledgeModelSources.connectionId, connectionId)));
             if (input.taskId)
                 await tx
                     .update(knowledgeDocumentGenerationTasks)
