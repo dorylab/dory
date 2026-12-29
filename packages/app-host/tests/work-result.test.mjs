@@ -270,3 +270,12 @@ test('a business id and rowId cannot replace or rename the internal id on a late
         { _rowId: 'second', rowId: 'own' },
     ]);
 });
+
+test('a bounded scan stays partial even when no more preview pages exist', async () => {
+    const result = await normalizePluginResult(
+        { method: 'scan', args: JSON.stringify({ table }) },
+        { data: { rows: [{ key: 'abc' }], nextOffset: 1, hasMore: false, partial: true } },
+    );
+    assert.equal(result.scope, 'partial');
+    assert.equal(result.limited, true);
+});

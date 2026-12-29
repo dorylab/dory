@@ -133,6 +133,10 @@ export async function runPluginCall(
     const read = standard
         .filter(([, cap]) => features.capabilities.includes(cap) && manifest.driver.capabilities.includes(cap))
         .map(([method, , description]) => ({ method: String(method), description: String(description) }));
+    const consoleRead = read.find(entry => entry.method === 'executeSql');
+    if (consoleRead && manifest.driver.analyticDialect) {
+        consoleRead.description += ' Supports read-only WITH, JOIN and aggregate or ranking windows (' + manifest.driver.analyticDialect + ').';
+    }
     read.push(...custom.filter(entry => !isWorkWrite(entry.method)));
     const write = info.writable ? custom.filter(entry => isWorkWrite(entry.method)) : [];
     const snapshots = features.capabilities.includes('data.snapshots') && manifest.driver.capabilities.includes('data.snapshots');
@@ -193,7 +197,7 @@ export async function runPluginCall(
     const sql = !writing && input.call?.method === 'executeSql';
     const call = authorizeCall(features, input.call, sql, writing);
     // The Work channel never inherits SQL write privileges, even for the owner.
-    if (call.method === 'executeSql' && !readStatement(call.params.sql)) throw Error('SQL_READ_ONLY');
+    if (call.method === 'executeSql' && !readStatement(call.params.sql, manifest.driver.analyticDialect)) throw Error('SQL_READ_ONLY');
     if (call.method === 'invoke') {
         if (!custom.some(entry => entry.method === call.params.method) || (writing && !info.writable)) throw Error('FORBIDDEN');
     } else if (!(writing ? write : read).some(entry => entry.method === call.method) || (call.method === 'scan' && call.params.limit > 50)) throw Error('FORBIDDEN');

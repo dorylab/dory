@@ -219,3 +219,34 @@ test('Work SQL requires live access and read grammar even for owners, retaining 
     assert.equal((await run(query('SELECT * FROM t'), true, () => ({ ...page, truncated: true }))).data.scope, 'partial');
     await assert.rejects(run(query('SELECT * FROM t'), true, () => ({ ...page, affectedRows: 1 })));
 });
+
+test('analytic SQL is an explicit, versioned opt-in for read-only remote sources', async () => {
+    const warehouse = {
+        ...old,
+        apiVersion: 2,
+        minHostVersion: '0.46.0',
+        driver: {
+            ...old.driver,
+            fields: [{ key: 'host', kind: 'text', label: 'Host', required: true }],
+            capabilities: [...old.driver.capabilities, 'catalog.databases', 'sql.execute'],
+            analyticDialect: 'trino',
+        },
+    };
+    const app = manifestSchema.parse(warehouse);
+    assert.throws(() => manifestSchema.parse({ ...warehouse, minHostVersion: '0.45.0' }));
+    assert.throws(() => manifestSchema.parse({ ...warehouse, driver: { ...warehouse.driver, capabilities: [...warehouse.driver.capabilities, 'sql.write'] } }));
+    const run = (sql, rights = true) =>
+        runPluginCall(
+            { connectionId, operation: 'read', call: pluginCall('executeSql', JSON.stringify({ sql })) },
+            source,
+            app,
+            grantedDriverFeatures(app.driver, rights, false),
+            true,
+            async () => ({ columns: [{ name: 'n', type: 'BIGINT' }], rows: [[42]], truncated: false }),
+        );
+    const query =
+        'WITH sales AS (SELECT c.region, SUM(o.amount) AS total FROM lake.shop.orders o JOIN crm.main.customers c ON c.id = o.customer GROUP BY c.region) SELECT RANK() OVER (ORDER BY total DESC) AS n FROM sales';
+    assert.equal((await run(query)).data.rows[0].n, 42);
+    await assert.rejects(run(query, false), /FORBIDDEN/);
+    await assert.rejects(run('WITH t AS (DELETE FROM orders RETURNING id) SELECT * FROM t'), /SQL_READ_ONLY/);
+});

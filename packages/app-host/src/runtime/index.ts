@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
     checkedRemoteConnection,
     remoteFieldsOf,
+    type AnalyticDialect,
     type RemoteConnectionConfig,
     type RemoteCredentials,
     commonFeatures,
@@ -22,7 +23,7 @@ import { remoteSqlRequest } from './remote-sql.js';
 export { remoteSqlRequest } from './remote-sql.js';
 import { checkedCall } from './wire.js';
 
-type Shared = { appId: string; host: DriverHost; refs: number };
+type Shared = { appId: string; dialect?: AnalyticDialect; host: DriverHost; refs: number };
 type Session = { shared: Shared; lifetime: AbortController; features?: Features; requests: Map<string, AbortController> };
 
 function config(manifest: Manifest, source: string | RemoteConnectionConfig | RemoteCredentials) {
@@ -63,7 +64,7 @@ export class DriverRuntime {
                 if (session.features) this.onClosed(sessionId, reason);
             }
         });
-        const shared = { appId: id, host, refs: 1 };
+        const shared = { appId: id, host, refs: 1, dialect: driver.analyticDialect };
         this.hosts.set(key, shared);
         return shared;
     }
@@ -145,7 +146,7 @@ export class DriverRuntime {
                     : await session.shared.host.send(
                           sessionId,
                           call.method,
-                          call.method === 'executeSql' ? remoteSqlRequest(session.features, call.params, workSqlRead) : call.params,
+                          call.method === 'executeSql' ? remoteSqlRequest(session.features, call.params, workSqlRead, session.shared.dialect) : call.params,
                           controller.signal,
                           context,
                       );

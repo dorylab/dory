@@ -1,10 +1,11 @@
-import type { AppFeatures, remoteSqlParams } from '@getdory/app-protocol';
+import { analyticRead, type AnalyticDialect, type AppFeatures, type remoteSqlParams } from '@getdory/app-protocol';
 import type { z } from 'zod';
 
 // A shared database credential may have more privileges than the Dory reader.
 // Authorize a complete SELECT grammar. Sending the unmatched remainder or
 // accepting arbitrary function calls would delegate those privileges.
-export function readStatement(sql: string): boolean {
+export function readStatement(sql: string, dialect?: AnalyticDialect): boolean {
+    if (dialect) return analyticRead(sql, dialect);
     const lex = /\s+|"(?:[^"\\\x00-\x1f]|"")*"|'(?:[^'\\\x00-\x1f]|'')*'|[A-Za-z_][A-Za-z_0-9]*|\d+(?:\.\d+)?|<>|!=|<=|>=|[.,;()*<>=]/gy;
     const tokens: string[] = [];
     while (lex.lastIndex < sql.length) {
@@ -67,8 +68,8 @@ export function readStatement(sql: string): boolean {
     return end();
 }
 
-export function remoteSqlRequest(features: AppFeatures, params: z.output<typeof remoteSqlParams>, requireRead = false) {
-    const readOnly = readStatement(params.sql);
+export function remoteSqlRequest(features: AppFeatures, params: z.output<typeof remoteSqlParams>, requireRead = false, dialect?: AnalyticDialect) {
+    const readOnly = readStatement(params.sql, dialect);
     if (!readOnly && (requireRead || !features.capabilities.includes('sql.write'))) throw Error('SQL_READ_ONLY');
     return { ...params, readOnly };
 }

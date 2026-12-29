@@ -54,6 +54,7 @@ const scanPage = z.object({
     rows: z.array(z.record(z.string(), z.unknown())),
     nextOffset: z.int().nonnegative(),
     hasMore: z.boolean(),
+    partial: z.boolean().optional(),
     total: z.int().nonnegative().optional(),
 });
 

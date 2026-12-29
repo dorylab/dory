@@ -18,3 +18,35 @@ Use App API v2 with typed fields in `driver.fields`. Set `minHostVersion` to `0.
 The matching App Kit provides an offline sample catalog for remote data source browser previews. To use a test database, run `dory-app preview --remote-config /path/to/private-profile.json`. The file has the same fields as `config.remote`. Keep it outside the plugin project. The installed app uses the host connection form. Desktop protects credentials with Electron safe storage. Self-hosted Web protects credentials using the configured data-source encryption key and organization scope.
 
 Official builds use the signed v4 App Center catalog and its matching media document. Keep earlier signed channels available for older hosts. Custom deployments can configure `DORY_APP_CATALOG_URL` and the corresponding public key.
+
+## Read-only analytics for independent drivers
+
+Host capability level 0.46.0 adds an optional `driver.analyticDialect` for remote API v2 apps. Choose `mysql`, `postgres`, `sqlite`, `trino` or `presto` and set `minHostVersion` to at least `0.46.0`. Declare `sql.execute` without `sql.write`. Older manifests retain their original SQL grammar. This level refers to the host API, not the App Kit package version.
+
+The native console and Work use the same whole-statement check. The subset includes named nonrecursive CTEs, joins with comparisons, basic aggregates and ranking windows. For example, on a connection granted access to both catalogs:
+
+```sql
+WITH sales AS (
+    SELECT c.region, o.customer, SUM(o.amount) AS total
+    FROM lake.shop.orders o JOIN crm.main.customers c ON c.id = o.customer
+    GROUP BY c.region, o.customer
+)
+SELECT region, customer, total, RANK() OVER (PARTITION BY region ORDER BY total DESC) AS position
+FROM sales
+```
+
+The engine must also support the statement. Batches, comments, locking reads, modifying CTEs, unknown calls and unsupported syntax are rejected. Keep database permissions read-only. Drivers can reuse `analyticRead(sql, dialect)` from the matching protocol package for a second check. Structured Work methods must continue to validate their own arguments and construct bounded reads.
+
+For sources such as Redis, return `partial: true` on a bounded or sampled scan even on the last page. This prevents Work from treating an exhausted preview as a complete data set. Use an explicit bounded read for complete results over a specified key set.
+
+### First-party plugin projects
+
+These projects have separate builds and version histories. A source repository does not imply availability in the signed catalog.
+
+| Protocol | Projects |
+| --- | --- |
+| Remote libSQL | [Turso](https://github.com/dorylab/turso-studio), [libSQL](https://github.com/dorylab/libsql-studio) |
+| MySQL | [TiDB](https://github.com/dorylab/tidb-studio), [OceanBase](https://github.com/dorylab/oceanbase-studio) |
+| PostgreSQL | [CockroachDB](https://github.com/dorylab/cockroachdb-studio), [PGlite Socket](https://github.com/dorylab/pglite-studio) |
+| Distributed SQL | [Trino](https://github.com/dorylab/trino-studio), [Presto](https://github.com/dorylab/presto-studio) |
+| Key-value | [Redis](https://github.com/dorylab/redis-studio) |

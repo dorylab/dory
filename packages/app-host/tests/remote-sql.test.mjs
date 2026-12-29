@@ -152,3 +152,29 @@ test('warehouse deadline cancels one query and preserves other sessions in the d
         assert.deepEqual(await host.send('other', 'listTables'), ['orders']);
     }
 });
+
+test('analytic readers accept complete SELECTs and fail closed for unknown or mutating syntax', () => {
+    const parse = (sql, dialect = 'postgres') => remoteSqlRequest(reader, authorizeCall(reader, request(sql), true).params, true, dialect);
+    for (const sql of [
+        'SELECT c.id, SUM(o.amount) AS total FROM customers AS c LEFT JOIN orders AS o ON o.customer = c.id GROUP BY c.id HAVING SUM(o.amount)>1 ORDER BY total DESC',
+        'WITH x AS (SELECT id FROM t), y AS (SELECT * FROM x) SELECT ROW_NUMBER() OVER (PARTITION BY region ORDER BY id) AS n FROM y',
+        'SELECT SUM(amount) OVER (ORDER BY day), DENSE_RANK() OVER (ORDER BY amount DESC) FROM "shop"."orders";',
+    ])
+        assert.equal(parse(sql).readOnly, true);
+    assert.equal(parse('SELECT `order` FROM `detail`', 'mysql').readOnly, true);
+    assert.equal(parse('SELECT * FROM tpch.tiny.orders OFFSET 20 ROWS LIMIT 5', 'trino').readOnly, true);
+    for (const sql of [
+        'SELECT 1; DELETE FROM t',
+        'SELECT 1 /* hidden */',
+        'SELECT * FROM t FOR UPDATE',
+        'SELECT a INTO new_table FROM t',
+        "WITH t AS (SELECT nextval('seq')) SELECT * FROM t",
+        'WITH x AS (UPDATE t SET a=1 RETURNING a) SELECT * FROM x',
+        'SELECT row_number() OVER (ORDER BY f(id)) FROM t',
+        'SELECT a FROM t JOIN u ON t.id=f(u.id)',
+        'SELECT * FROM t WHERE id IN (SELECT id FROM u)',
+        'SELECT * FROM t; SELECT 1',
+        'SELECT pg_sleep(1)',
+    ])
+        assert.throws(() => parse(sql), /SQL_READ_ONLY/);
+});

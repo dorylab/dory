@@ -24,6 +24,7 @@ const scan = z.object({
     rows: z.array(z.record(z.string(), z.json())).max(50),
     nextOffset: z.int().nonnegative(),
     hasMore: z.boolean(),
+    partial: z.boolean().optional(),
     total: z.int().nonnegative().optional(),
 });
 const argsSchema = z.record(z.string(), z.json());
@@ -61,7 +62,7 @@ async function standard(input: Input, args: z.infer<typeof argsSchema>, output: 
         if (!data.success) return null;
         const page = data.data;
         rows = page.rows;
-        limited = page.hasMore || params.offset > 0 || page.nextOffset !== rows.length || (page.total !== undefined && page.total !== rows.length);
+        limited = page.partial === true || page.hasMore || params.offset > 0 || page.nextOffset !== rows.length || (page.total !== undefined && page.total !== rows.length);
     } else {
         const data = queryResult.safeParse(output.data);
         if (!data.success) return null;

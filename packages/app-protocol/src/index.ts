@@ -11,6 +11,7 @@ import { connectionPermission, connectionTarget, connectionCall, type Connection
 export * from './connection.ts';
 export * from './results.ts';
 export * from './analysis.ts';
+export { analyticRead } from './analytic-read.ts';
 export const APP_API_VERSION = 1;
 export const DRIVER_PROTOCOL_VERSION = 1;
 export const REMOTE_API_VERSION = 2;
@@ -33,7 +34,10 @@ export const version = z
 // matching Desktop/Web release. Future catalog entries remain readable.
 export const EXPLORER_DRIVER_MIN_HOST = '0.44.0';
 export const ANALYSIS_MIN_HOST = '0.45.0';
-export const APP_HOST_VERSION = ANALYSIS_MIN_HOST;
+export const ANALYTIC_SQL_MIN_HOST = '0.46.0';
+export const APP_HOST_VERSION = ANALYTIC_SQL_MIN_HOST;
+const analyticDialect = z.enum(['mysql', 'postgres', 'sqlite', 'trino', 'presto']);
+export type AnalyticDialect = z.infer<typeof analyticDialect>;
 function atLeast(actual: string, minimum: string) {
     const parts = minimum.split('.').map(Number);
     for (const [i, current] of actual.split('.').map(Number).entries()) {
@@ -223,6 +227,7 @@ const driver = featureSet
             remoteFields,
         ]),
         httpEndpoint: remoteKey.optional(),
+        analyticDialect: analyticDialect.optional(),
     })
     .refine(driver => {
         const methods = [...(driver.work ?? []), ...(driver.reads ?? [])].map(entry => entry.method);
@@ -326,6 +331,17 @@ export const manifestSchema = z
         app =>
             app.type !== 'datasource' || !app.driver.reads?.some(read => sqlMethodAccess(read.method)) || (!!app.minHostVersion && atLeast(app.minHostVersion, ANALYSIS_MIN_HOST)),
         'SQL-backed Work reads require an analysis-compatible host',
+    )
+    .refine(
+        app =>
+            app.type !== 'datasource' ||
+            !app.driver.analyticDialect ||
+            (app.apiVersion === REMOTE_API_VERSION &&
+                !!app.minHostVersion &&
+                atLeast(app.minHostVersion, ANALYTIC_SQL_MIN_HOST) &&
+                app.driver.capabilities.includes('sql.execute') &&
+                !app.driver.capabilities.includes('sql.write')),
+        'Analytic SQL requires a compatible read-only remote driver',
     )
     .refine(validBackend, 'Invalid backend scope')
     .refine(app => supportsHostVersion(app.minHostVersion), 'Unsupported Dory host version');
