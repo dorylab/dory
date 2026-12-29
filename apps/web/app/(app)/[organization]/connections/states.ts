@@ -12,6 +12,7 @@ export const connectionTagFilterAtom = atom<ConnectionTagColorValue[]>([]);
 export const connectionStatusAtom = atom<'New' | 'Edit'>('New');
 export type AppConnectionRequest = { appId: string; connection?: PluginConnection };
 export const connectionOpenAtom = atom<boolean | AppConnectionRequest>(false);
+export const localFilesDialogAtom = atom<ConnectionListItem | null>(null);
 export const connectionDeleteAtom = atom(false);
 
 export const connectionLoadingAtom = atom<any>({});

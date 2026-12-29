@@ -23,6 +23,7 @@ import { AddDataSourceToKnowledgeModelDialog } from '@/components/knowledge/add-
 import { useOrganizationPermissions } from '../../components/organization-context';
 import { serializeToolSource } from '../tool-source';
 import { DatabaseTypeIcon, getDatabaseTypeMeta } from './database-type-icon';
+import { fileFormats, matchesFormat } from './file-formats';
 import { FileTypeIcon, getFileTypeLabel } from './file-type-icon';
 import { getConnectionEnvironmentOption } from '../constants';
 
@@ -56,10 +57,13 @@ function getLocalFilesMeta(connection: ConnectionListItem['connection']) {
     const options = parseConnectionOptions(connection.options);
     if (options.managedBy !== 'local-files' || options.mode !== 'localFilesDataset') return null;
 
-    const sourceType = typeof options.sourceType === 'string' ? options.sourceType : null;
     const sourcePath = typeof options.sourcePath === 'string' ? options.sourcePath : null;
+    const filename = typeof options.uploadName === 'string' ? options.uploadName : sourcePath;
+    const sourceType = (filename && fileFormats.find(format => matchesFormat(format, filename))?.id) || (typeof options.sourceType === 'string' ? options.sourceType : null);
     return {
+        fileCount: typeof options.fileCount === 'number' ? options.fileCount : undefined,
         sourceType,
+        uploaded: typeof options.uploadRevision === 'string',
         sourcePath,
     };
 }
@@ -74,10 +78,11 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
     const [knowledgeDialogOpen, setKnowledgeDialogOpen] = useState(false);
 
     const connection = connectionItem.connection;
-    const locationLabel = getConnectionLocationLabel(connection);
     const localFilesMeta = getLocalFilesMeta(connection);
+    const grouped = Boolean(localFilesMeta?.fileCount);
+    const locationLabel = localFilesMeta?.fileCount ? t('Files.Count', { count: localFilesMeta.fileCount }) : getConnectionLocationLabel(connection);
     const isLocalFiles = Boolean(localFilesMeta);
-    const connectionTypeLabel = isLocalFiles ? getFileTypeLabel(localFilesMeta?.sourceType) : getDatabaseTypeMeta(connection.type).label;
+    const connectionTypeLabel = isLocalFiles && !grouped ? getFileTypeLabel(localFilesMeta?.sourceType) : getDatabaseTypeMeta(connection.type).label;
     const identityUsername = connectionItem.identities[0]?.username;
     const lastCheckStatus = (connection?.lastCheckStatus ?? 'unknown') as ConnectionCheckStatus;
     const lastCheckError = connection?.lastCheckError;
@@ -169,10 +174,12 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
                     <BrainCircuit />
                     {knowledgeT('AddToKnowledgeModel')}
                 </Item>
-                <Item onSelect={() => onEdit(connectionItem)}>
-                    <Edit2 />
-                    {t('EditConnection')}
-                </Item>
+                {!grouped && (
+                    <Item onSelect={() => onEdit(connectionItem)}>
+                        <Edit2 />
+                        {localFilesMeta?.uploaded ? t('Files.Replace') : t('EditConnection')}
+                    </Item>
+                )}
                 {!isLocalFiles && (
                     <Item onSelect={() => onDuplicateRequest?.(connectionItem)}>
                         <Copy />
@@ -205,7 +212,7 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
                         <div className="flex h-9 w-9 items-center justify-center">
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    {isLocalFiles ? (
+                                    {isLocalFiles && !grouped ? (
                                         <div className="text-muted-foreground flex h-9 w-9 items-center justify-center">
                                             <FileTypeIcon sourceType={localFilesMeta?.sourceType} />
                                         </div>
@@ -242,7 +249,7 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
                     {isLocalFiles ? (
                         <div className="mb-1 grid min-h-6 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
                             <FolderOpen className="mx-auto h-3.5 w-3.5 text-muted-foreground" />
-                            <span className="text-muted-foreground text-sm">{t('Empty.openFiles')}</span>
+                            <span className="text-muted-foreground text-sm">{localFilesMeta?.uploaded ? t('Files.Imported') : t('Empty.openFiles')}</span>
                         </div>
                     ) : (
                         <div className="mb-1 grid min-h-6 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
@@ -262,26 +269,28 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
 
                     <div className="-mb-0.5 mt-2 grid min-h-9 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
                         <div className="flex h-9 w-9 items-center justify-center">
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon-xs"
-                                        className="h-9 w-9 cursor-pointer text-muted-foreground hover:bg-muted-foreground/10 hover:text-foreground"
-                                        onClick={e => {
-                                            e.stopPropagation();
-                                            onEdit(connectionItem);
-                                        }}
-                                        aria-label={t('Edit')}
-                                    >
-                                        <Edit2 className="h-5 w-5" />
-                                    </Button>
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                    <p>{t('Edit')}</p>
-                                </TooltipContent>
-                            </Tooltip>
+                            {!grouped && (
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon-xs"
+                                            className="h-9 w-9 cursor-pointer text-muted-foreground hover:bg-muted-foreground/10 hover:text-foreground"
+                                            onClick={e => {
+                                                e.stopPropagation();
+                                                onEdit(connectionItem);
+                                            }}
+                                            aria-label={t('Edit')}
+                                        >
+                                            <Edit2 className="h-5 w-5" />
+                                        </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                        <p>{t('Edit')}</p>
+                                    </TooltipContent>
+                                </Tooltip>
+                            )}
                         </div>
                         <span aria-hidden="true" />
                         <div className="flex h-9 w-9 items-center justify-center">

@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
@@ -18,6 +17,7 @@ import { matchesConnectionMetadata } from './constants';
 import { ConnectionSearch } from './components/search';
 
 import {
+    localFilesDialogAtom,
     connectionDeleteAtom,
     connectionEnvironmentFilterAtom,
     connectionLoadingAtom,
@@ -30,17 +30,13 @@ import {
 import { useConnectConnection } from './hooks/use-connect-connection';
 import { useConnections, useDeleteConnection, useDuplicateConnection } from './hooks/use-connections';
 import { DeleteDialog } from './components/delete-dialog';
-import { LocalFilesDialog } from './components/local-files-dialog';
 
 import type { ConnectionListItem } from '@dory/shared/types/connections';
 import { currentConnectionAtom } from '@/shared/stores/app.store';
 
 export default function ConnectionsPage() {
     const t = useTranslations('Connections');
-    const [localFilesOpen, setLocalFilesOpen] = useState(false);
-    const [localFilesMode, setLocalFilesMode] = useState<'create' | 'edit'>('create');
-    const [localFilesConnection, setLocalFilesConnection] = useState<ConnectionListItem | null>(null);
-
+    const setFileDialog = useSetAtom(localFilesDialogAtom);
     const connectLoadings = useAtomValue(connectionLoadingAtom);
     const setOpen = useSetAtom(connectionOpenAtom);
     const setStatus = useSetAtom(connectionStatusAtom);
@@ -85,12 +81,6 @@ export default function ConnectionsPage() {
         setOpen(true);
     };
 
-    const openLocalFilesCreate = () => {
-        setLocalFilesMode('create');
-        setLocalFilesConnection(null);
-        setLocalFilesOpen(true);
-    };
-
     const isLocalFilesConnection = (connectionItem: ConnectionListItem) => {
         const connection = connectionItem.connection;
         if (connection.type !== 'duckdb') return false;
@@ -108,9 +98,7 @@ export default function ConnectionsPage() {
 
     function onEdit(connectionItem: ConnectionListItem) {
         if (isLocalFilesConnection(connectionItem)) {
-            setLocalFilesMode('edit');
-            setLocalFilesConnection(connectionItem);
-            setLocalFilesOpen(true);
+            setFileDialog(connectionItem);
             return;
         }
         setStatus('Edit');
@@ -147,9 +135,6 @@ export default function ConnectionsPage() {
                     </div>
                     {!showEmptyState && (
                         <div className="flex flex-wrap gap-2">
-                            <Button className="cursor-pointer" variant="secondary" disabled={isLoading} onClick={openLocalFilesCreate}>
-                                {t('Empty.openFiles')}
-                            </Button>
                             <Button className="cursor-pointer" disabled={isLoading} onClick={handleNewConnection} data-testid="add-connection">
                                 {t('Add Connection')}
                             </Button>
@@ -179,14 +164,7 @@ export default function ConnectionsPage() {
                         ))}
                     </ConnectionList>
                 ) : (
-                    showEmptyState && (
-                        <ConnectionsEmptyState
-                            searchQuery={searchQuery}
-                            showSearchEmpty={showSearchEmpty}
-                            onAddConnection={handleNewConnection}
-                            onAddLocalFiles={openLocalFilesCreate}
-                        />
-                    )
+                    showEmptyState && <ConnectionsEmptyState searchQuery={searchQuery} showSearchEmpty={showSearchEmpty} onAddConnection={handleNewConnection} />
                 )}
             </div>
 
@@ -208,19 +186,6 @@ export default function ConnectionsPage() {
 
                     setCurrentConnection(null);
                 }}
-            />
-            <LocalFilesDialog
-                open={localFilesOpen}
-                mode={localFilesMode}
-                connectionItem={localFilesConnection}
-                onOpenChange={openState => {
-                    if (!openState) {
-                        setLocalFilesMode('create');
-                        setLocalFilesConnection(null);
-                    }
-                    setLocalFilesOpen(openState);
-                }}
-                onSuccess={() => connectionsRes.refetch?.()}
             />
         </div>
     );

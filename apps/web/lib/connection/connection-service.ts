@@ -64,6 +64,7 @@ export async function getOrCreateConnectionPool(organizationId: string, connecti
     if (
         existing &&
         existing.config.type === record.connection.type &&
+        existing.config.type !== 'duckdb' &&
         !isLocalFilesDatasetOptions(existing.config.options) &&
         isSqlAuditConnectionSnapshotCurrent(existing, auditSnapshot)
     ) {
@@ -79,12 +80,14 @@ export async function getOrCreateConnectionPool(organizationId: string, connecti
     const tlsSecrets = await db.connections.getTlsPlainSecrets(organizationId, record.connection.id);
     const tlsConfig: TlsWithSecrets | null = record.tls ? { ...record.tls, ...(tlsSecrets ?? {}) } : null;
 
-    const config = buildStoredConnectionConfig(record.connection, { ...identity, ...identitySecrets }, sshConfig, tlsConfig);
+    const config = buildStoredConnectionConfig(record.connection, { ...identity, ...identitySecrets }, sshConfig, tlsConfig, undefined, organizationId);
     if (existing) {
         const currentOptions = JSON.stringify(existing.config.options ?? {});
         const nextOptions = JSON.stringify(config.options ?? {});
         if (
             existing.config.type !== config.type ||
+            existing.config.duckDbPolicy !== config.duckDbPolicy ||
+            existing.config.path !== config.path ||
             currentOptions !== nextOptions ||
             (config.updatedAt && existing.config.updatedAt !== config.updatedAt) ||
             !isSqlAuditConnectionSnapshotCurrent(existing, auditSnapshot)

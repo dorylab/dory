@@ -150,6 +150,8 @@ For the standalone CLI, headless mode, or a bridge to an existing web deployment
 
 ## ⚙️ Self-hosting and data storage
 
+Before upgrading a Web or Docker deployment with DuckDB, MotherDuck or Open Files, review the [storage paths and manual refresh instructions](./docs/duckdb-upgrade.md).
+
 Dory Desktop stores workspace data, including SQL tabs and saved queries, on your machine. A self-hosted Docker Compose deployment stores that data in its PostgreSQL database. AI requests go to the model provider configured for your workspace or deployment.
 
 [Build with an agent](./docs/apps/guide/en/agent.md) or use the [Dory App Developer Kit](./docs/apps/guide/en/index.md) to create a React app, preview samples in a browser and debug against one authorized table in Desktop.

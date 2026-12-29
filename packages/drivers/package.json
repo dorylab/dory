@@ -20,6 +20,7 @@
         "./work-writes": "./src/work-writes.ts",
         "./table-mutations": "./src/table-mutations.ts",
         "./config": "./src/config/index.ts",
+        "./database/duckdb/local-files": "./src/database/duckdb/local-files.ts",
         "./database/duckdb/attachments": "./src/database/duckdb/attachments.ts"
     },
     "scripts": {

@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { createLocalDatabaseFile, type LocalDatabaseFileType } from '@dory/drivers/database';
+import { checkDuckDbPath } from './duckdb-paths';
 
 type LocalDatabaseConnection = Record<string, unknown> & {
     type?: unknown;
@@ -82,10 +83,11 @@ async function removeCreatedFile(filePath: string, createdStat: Awaited<ReturnTy
     }
 }
 
-export async function prepareLocalDatabaseCreation(connection: LocalDatabaseConnection): Promise<PreparedLocalDatabase> {
+export async function prepareLocalDatabaseCreation(connection: LocalDatabaseConnection, organizationId: string): Promise<PreparedLocalDatabase> {
     const type = resolveLocalDatabaseType(connection);
     const filePath = resolveLocalDatabaseCreationPath(connection.path);
     assertSupportedExtension(type, filePath);
+    if (type === 'duckdb') checkDuckDbPath(organizationId, filePath);
 
     await fs.mkdir(path.dirname(filePath), { recursive: true });
 

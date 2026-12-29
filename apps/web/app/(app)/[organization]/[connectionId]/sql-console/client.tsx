@@ -270,6 +270,10 @@ export default function SQLConsoleClient({
             }
             return;
         }
+        if (handoff.kind === 'open-table') {
+            void handleOpenTableTab({ tableName: handoff.tableName, database: handoff.database, tabLabel: handoff.label });
+            return;
+        }
         if (handoff.kind === 'generated-query') {
             void addTab({ activate: true, content: handoff.sql });
             return;
@@ -279,7 +283,19 @@ export default function SQLConsoleClient({
             return;
         }
         void handleQueryTable(handoff.target);
-    }, [addTab, plugin, tabs, activeTab?.tabType, setActiveTabId, areTabsHydrated, currentConnection?.connection?.id, handleOpenQueryConsole, handleQueryTable, isLoading]);
+    }, [
+        addTab,
+        plugin,
+        tabs,
+        activeTab?.tabType,
+        setActiveTabId,
+        areTabsHydrated,
+        currentConnection?.connection?.id,
+        handleOpenQueryConsole,
+        handleOpenTableTab,
+        handleQueryTable,
+        isLoading,
+    ]);
 
     useEffect(() => {
         if (chatWidth !== normalizedChatWidth) {

@@ -9,11 +9,10 @@ type ConnectionsEmptyStateProps = {
     searchQuery: string;
     showSearchEmpty: boolean;
     onAddConnection: () => void;
-    onAddLocalFiles?: () => void;
     onLoadDemoData?: () => void;
 };
 
-export function ConnectionsEmptyState({ searchQuery, showSearchEmpty, onAddConnection, onAddLocalFiles, onLoadDemoData }: ConnectionsEmptyStateProps) {
+export function ConnectionsEmptyState({ searchQuery, showSearchEmpty, onAddConnection, onLoadDemoData }: ConnectionsEmptyStateProps) {
     const t = useTranslations('Connections');
     const trimmedQuery = searchQuery.trim();
 
@@ -38,12 +37,6 @@ export function ConnectionsEmptyState({ searchQuery, showSearchEmpty, onAddConne
                         <Button className="w-full sm:w-auto" onClick={onAddConnection} data-testid="add-connection">
                             {t('Add Connection')}
                         </Button>
-
-                        {!showSearchEmpty && onAddLocalFiles && (
-                            <Button variant="secondary" className="w-full sm:w-auto" onClick={onAddLocalFiles}>
-                                {t('Empty.openFiles')}
-                            </Button>
-                        )}
 
                         {!showSearchEmpty && onLoadDemoData && (
                             <Button variant="secondary" className="w-full sm:w-auto" onClick={onLoadDemoData}>

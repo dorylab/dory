@@ -34,6 +34,8 @@ export interface DriverConfig {
     password?: string;
     database?: string; // Default database
     path?: string;
+    /** Set by the host, never copied from persisted or client-supplied options. */
+    duckDbPolicy?: 'restricted' | 'desktop';
     options?: Record<string, any>; // Extra driver options (TLS, schema, account, settings)
     configVersion?: string | number; // ✅ Optional: version awareness
     updatedAt?: string | number; // ✅ Optional: version awareness

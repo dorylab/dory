@@ -12,7 +12,19 @@ export async function register() {
                 await maintainImports(await getDBService());
             },
         );
-        const { isServerAppsEnabled, isMacWebDevelopment } = await import('@dory/shared/runtime');
+        const { getRuntimeForServer, isServerAppsEnabled, isMacWebDevelopment } = await import('@dory/shared/runtime');
+        if (['web', 'docker'].includes(getRuntimeForServer() ?? 'web')) {
+            let nextSweep = Date.now();
+            startMaintenance(
+                'uploads',
+                async () => nextSweep,
+                async () => {
+                    const { cleanUploads } = await import('./lib/local-files/upload-cleanup');
+                    await cleanUploads(await getDBService());
+                    nextSweep = Date.now() + 15 * 60_000;
+                },
+            );
+        }
         if (isServerAppsEnabled()) {
             if (isMacWebDevelopment()) {
                 const { trackAppPeer } = await import('./lib/server/apps/local-request');
@@ -30,6 +42,7 @@ export async function unregister() {
         stopKnowledgeConnectorWorker();
         const { stopMaintenance } = await import('./lib/server/maintenance');
         stopMaintenance('imports');
+        stopMaintenance('uploads');
         const { stopAppHost } = await import('./lib/server/apps/host');
         stopAppHost();
     }

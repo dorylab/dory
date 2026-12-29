@@ -20,7 +20,8 @@ contextBridge.exposeInMainWorld('electron', {
     isPackaged: process.env.NODE_ENV === 'production' || process.env.ELECTRON_IS_PACKAGED === 'true',
     selectSqliteFile: () => ipcRenderer.invoke('filesystem:select-sqlite-file') as Promise<string | null>,
     selectDatabaseDirectory: () => ipcRenderer.invoke('filesystem:select-database-directory') as Promise<string | null>,
-    selectLocalFile: () => ipcRenderer.invoke('filesystem:select-local-file') as Promise<string | null>,
+    selectLocalFile: (extensions?: readonly string[]) => ipcRenderer.invoke('filesystem:select-local-file', extensions) as Promise<string | null>,
+    selectLocalFiles: (extensions: readonly string[]) => ipcRenderer.invoke('filesystem:select-local-file', extensions, true) as Promise<string[]>,
 });
 
 // The main process can deliver a cold-start link before React hydrates.

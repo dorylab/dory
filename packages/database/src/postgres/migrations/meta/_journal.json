@@ -568,6 +568,13 @@
             "when": 1797552012000,
             "tag": "0082_work_sidebar_pins",
             "breakpoints": true
+        },
+        {
+            "idx": 81,
+            "version": "7",
+            "when": 1797552013000,
+            "tag": "0083_uploaded_sources",
+            "breakpoints": true
         }
     ]
 }

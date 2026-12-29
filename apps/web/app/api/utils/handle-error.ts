@@ -2,12 +2,16 @@
 import { NextResponse } from 'next/server';
 import { ResponseUtil } from '@/lib/result';
 import { ErrorCodes } from '@dory/shared/errors';
+import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { BadRequestError, ValidationError } from './parse-json';
 import { ConnectionDuplicateNameError, ConnectionIdentityValidationError, ConnectionNotFoundError } from '@dory/database/postgres/impl/connections';
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
 
 export async function handleApiError(err: any): Promise<NextResponse> {
     const locale = await getApiLocale();
+    if (err instanceof DatabaseError && err.code === 403) {
+        return NextResponse.json(ResponseUtil.error({ code: ErrorCodes.FORBIDDEN, message: err.message }), { status: 403 });
+    }
     
     if (err instanceof BadRequestError || err instanceof ValidationError) {
         return NextResponse.json(

@@ -89,6 +89,11 @@ test('parses Cloudflare D1 and local database URLs', () => {
         connection: { localDatabaseSource: 'existing', duckdbMode: 'local', path: '/var/lib/dory/app.duckdb' },
         identity: {},
     });
+    assert.deepEqual(parseConnectionUrl('duckdb', 'md:analytics?attach_mode=single&motherduck_token=token-123'), {
+        connection: { duckdbMode: 'motherduck', database: 'analytics?attach_mode=single' },
+        identity: { password: 'token-123' },
+    });
+    assert.equal(parseConnectionUrl('duckdb', 'md:analytics?attach_mode=single&attach_mode=workspace'), null);
     assert.deepEqual(parseConnectionUrl('duckdb', 'md:analytics?motherduck_token=token-123'), {
         connection: { duckdbMode: 'motherduck', database: 'analytics' },
         identity: { password: 'token-123' },

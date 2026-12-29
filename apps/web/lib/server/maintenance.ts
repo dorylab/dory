@@ -1,5 +1,5 @@
 // Instrumentation and request handlers can live in separate Next.js bundles.
-type Worker = 'knowledge' | 'imports';
+type Worker = 'knowledge' | 'imports' | 'uploads';
 type Maintenance = { refresh: () => void; stop: () => void };
 const state = globalThis as typeof globalThis & { doryMaintenance?: Partial<Record<Worker, Maintenance>> };
 const workers = (state.doryMaintenance ??= {});

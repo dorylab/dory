@@ -1,10 +1,11 @@
 import { duckDbResultValue } from '@dory/data-plane/duckdb';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DuckDBInstance, DuckDBTypeId, StatementType, type DuckDBConnection } from '@duckdb/node-api';
+import { DuckDBInstance, DuckDBInstanceCache, DuckDBTypeId, StatementType, type DuckDBConnection } from '@duckdb/node-api';
 
 import { DEFAULT_MAX_RESULT_ROWS } from '@dory/drivers/types';
-import { compileParams } from '@dory/drivers/core';
+import { compileParams, QUERY_REQUEST_TIMEOUT_MS } from '@dory/drivers/core';
 import type { DriverQueryParams } from '@dory/drivers/core';
 import { enforceSelectLimit } from '@dory/drivers/core';
 import type { BaseConfig, ConnectionSchemaMap, DriverQueryContext, DriverRowCursor, HealthInfo, QueryResult, TableColumnInfo, TablePreviewOptions } from '@dory/drivers/types';
@@ -21,6 +22,7 @@ type DuckDbConnectionHandle = {
     inUse: boolean;
     mode: DuckDbMode;
     databasePath: string;
+    restricted: boolean;
 };
 
 type CountRow = {
@@ -36,7 +38,7 @@ export function isMotherDuckConfig(config: BaseConfig): boolean {
     return parseOptions(config).mode === 'motherduck';
 }
 
-function assertAbsoluteExistingPath(filePath: string | undefined, options: Record<string, unknown>): string {
+function assertAbsoluteExistingPath(filePath: string | undefined, createIfMissing: boolean): string {
     const normalized = filePath?.trim();
     if (!normalized) {
         throw new Error('DuckDB path is required');
@@ -45,7 +47,7 @@ function assertAbsoluteExistingPath(filePath: string | undefined, options: Recor
         throw new Error('DuckDB path must be absolute');
     }
     if (!fs.existsSync(normalized)) {
-        if (options.createIfMissing === true) {
+        if (createIfMissing) {
             fs.mkdirSync(path.dirname(normalized), { recursive: true });
         } else {
             throw new Error('DuckDB file does not exist');
@@ -56,10 +58,44 @@ function assertAbsoluteExistingPath(filePath: string | undefined, options: Recor
 
 function resolveMotherDuckDatabase(config: BaseConfig): string {
     const database = config.database?.trim();
+    if (config.duckDbPolicy !== 'desktop') {
+        const [name, ...query] = (database?.replace(/^md:/i, '') ?? '').split('?');
+        const invalid = () => new Error('Expected a plain MotherDuck database name or a supported attach mode.');
+        if ((name && !/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(name)) || query.length > 1) throw invalid();
+        // Rebuild the URI from a closed set of values. Never forward tokens
+        // or client-controlled security settings from saved database fields.
+        const params = new URLSearchParams(query[0]);
+        for (const key of params.keys()) {
+            if (!['attach_mode', 'saas_mode'].includes(key) || params.getAll(key).length !== 1) throw invalid();
+        }
+        if (params.has('saas_mode') && params.get('saas_mode') !== 'true') throw invalid();
+        const attach = params.get('attach_mode');
+        if (attach !== null && attach !== 'workspace' && !(attach === 'single' && name)) throw invalid();
+        return `md:${name}?saas_mode=true${attach ? '&attach_mode=' + attach : ''}`;
+    }
     if (!database) {
         return 'md:';
     }
     return database.startsWith('md:') ? database : `md:${database}`;
+}
+
+function positiveLimit(raw: string | undefined, fallback: number) {
+    const value = Number(raw);
+    return Number.isSafeInteger(value) && value > 0 ? value : fallback;
+}
+
+function restrictedAccessMode(...sources: Record<string, unknown>[]) {
+    let mode: string | undefined;
+    for (const source of sources) {
+        for (const [key, raw] of Object.entries(source)) {
+            if (key.toLowerCase() !== 'access_mode') continue;
+            const value = typeof raw === 'string' ? raw.toUpperCase() : '';
+            if (!['READ_ONLY', 'READ_WRITE', 'AUTOMATIC'].includes(value)) throw new Error('Invalid DuckDB access mode.');
+            if (mode && mode !== value) throw new Error('Conflicting DuckDB access modes.');
+            mode = value;
+        }
+    }
+    return mode;
 }
 
 function resolveDuckDbInstanceOptions(config: BaseConfig): Record<string, string> | undefined {
@@ -68,6 +104,34 @@ function resolveDuckDbInstanceOptions(config: BaseConfig): Record<string, string
         options.instanceOptions && typeof options.instanceOptions === 'object' && !Array.isArray(options.instanceOptions)
             ? { ...(options.instanceOptions as Record<string, string>) }
             : {};
+
+    if (config.duckDbPolicy !== 'desktop') {
+        const mode = restrictedAccessMode(instanceOptions, options);
+        const base: Record<string, string> = {
+            memory_limit: positiveLimit(process.env.DORY_DUCKDB_MEMORY_MB, 512) + 'MB',
+            threads: String(positiveLimit(process.env.DORY_DUCKDB_THREADS, 2)),
+            max_temp_directory_size: positiveLimit(process.env.DORY_DUCKDB_TEMP_MB, 1024) + 'MB',
+        };
+        if (mode) base.access_mode = mode;
+        if (isMotherDuckConfig(config)) {
+            const token = config.password?.trim();
+            if (!token) throw new Error('MotherDuck token is required');
+            return { ...base, motherduck_token: token, motherduck_saas_mode: 'true', allow_community_extensions: 'false' };
+        }
+        // Build from scratch. DuckDB accepts case-insensitive option names and
+        // filesystem exceptions, so overriding a few client keys is insufficient.
+        const restricted: Record<string, string> = {
+            ...base,
+            enable_external_access: 'false',
+            autoinstall_known_extensions: 'false',
+            autoload_known_extensions: 'false',
+            allow_community_extensions: 'false',
+            lock_configuration: 'true',
+        };
+        const version = instanceOptions.storage_compatibility_version;
+        if (typeof version === 'string' && /^v\d+\.\d+\.\d+$/.test(version)) restricted.storage_compatibility_version = version;
+        return restricted;
+    }
 
     if (isMotherDuckConfig(config)) {
         const token = config.password?.trim();
@@ -94,7 +158,7 @@ export function resolveDuckDbDatabasePath(config: BaseConfig): { mode: DuckDbMod
 
     return {
         mode: 'local',
-        path: assertAbsoluteExistingPath(config.path, options),
+        path: assertAbsoluteExistingPath(config.path, config.duckDbPolicy !== 'restricted' && options.createIfMissing === true),
     };
 }
 
@@ -170,19 +234,70 @@ async function prepareResult(connection: DuckDBConnection, sql: string, params: 
     }
 }
 
+// Cached instances share global settings across all their connections. Never
+// reuse an instance opened by a trusted file reader or a Desktop session.
+const restrictedInstances = new DuckDBInstanceCache();
+
+async function connectInstance(instance: DuckDBInstance, verifySaas: boolean) {
+    if (!verifySaas) return instance.connect();
+    let connection: DuckDBConnection | undefined;
+    try {
+        connection = await instance.connect();
+        // Verify every native connection, including additional streaming and
+        // schema handles. An unsupported or unreadable setting fails closed.
+        const result = await connection.runAndReadAll("SELECT current_setting('motherduck_saas_mode')::BOOLEAN AS saas");
+        if (result.getRowObjectsJson()[0]?.saas !== true) throw new Error('Inactive SaaS mode.');
+        // DuckDB 1.5.2 reports an empty disabled_filesystems setting even
+        // after LocalFileSystem is disabled. Require an actual policy denial
+        // on a synthetic, nonexistent name. Empty results and IO errors fail.
+        try {
+            await connection.runAndReadAll('SELECT count(*) FROM read_blob(?)', ['dory-file-guard-' + randomUUID()]);
+        } catch (error) {
+            if (error instanceof Error && /^Permission Error: .*?(?:LocalFileSystem has been disabled|file system operations are disabled) by configuration/i.test(error.message)) {
+                return connection;
+            }
+        }
+        throw new Error('Missing local file restrictions.');
+    } catch {
+        connection?.closeSync();
+        throw new Error('Could not verify MotherDuck SaaS mode.');
+    }
+}
+
 export async function openDuckDbConnection(config: BaseConfig): Promise<DuckDbConnectionHandle> {
     const resolved = resolveDuckDbDatabasePath(config);
     const options = resolveDuckDbInstanceOptions(config);
-    const instance = resolved.mode === 'motherduck' ? await DuckDBInstance.create(resolved.path, options) : await DuckDBInstance.fromCache(resolved.path, options);
-    const connection = await instance.connect();
+    const restricted = config.duckDbPolicy !== 'desktop';
+    const verifySaas = restricted && resolved.mode === 'motherduck';
+    let instance: DuckDBInstance;
+    try {
+        instance =
+            resolved.mode === 'motherduck'
+                ? await DuckDBInstance.create(resolved.path, options)
+                : await (restricted ? restrictedInstances : DuckDBInstanceCache.singleton).getOrCreateInstance(resolved.path, options);
+    } catch (error) {
+        // Native diagnostics can include authentication details.
+        if (verifySaas) throw new Error('MotherDuck connection failed. Check the token, network and extension availability.');
+        throw error;
+    }
 
-    return {
-        instance,
-        connection,
-        inUse: false,
-        mode: resolved.mode,
-        databasePath: resolved.path,
-    };
+    let connection: DuckDBConnection;
+    try {
+        connection = await connectInstance(instance, verifySaas);
+    } catch (error) {
+        instance.closeSync();
+        throw error;
+    }
+
+    if (restricted && options?.access_mode === 'READ_ONLY') {
+        const result = await connection.runAndReadAll('SELECT readonly FROM duckdb_databases() WHERE database_name = current_database()').catch(() => null);
+        if (result?.getRowObjectsJson()[0]?.readonly !== true) {
+            connection.closeSync();
+            instance.closeSync();
+            throw new Error('Could not verify read-only DuckDB access.');
+        }
+    }
+    return { instance, connection, inUse: false, mode: resolved.mode, databasePath: resolved.path, restricted };
 }
 
 export async function pingDuckDb(handle: DuckDbConnectionHandle): Promise<HealthInfo & { version?: string }> {
@@ -202,11 +317,15 @@ export async function pingDuckDb(handle: DuckDbConnectionHandle): Promise<Health
 async function duckDbQueryConnection(handle: DuckDbConnectionHandle, context?: DriverQueryContext) {
     // Interrupt affects every statement on a connection. Abortable reads
     // always get a dedicated handle, even if the SQL Console pool is idle.
-    const signal = context?.signal;
+    const requested = context?.statementTimeoutMs;
+    const limit = requested && requested > 0 ? Math.min(requested, QUERY_REQUEST_TIMEOUT_MS) : QUERY_REQUEST_TIMEOUT_MS;
+    const timeout = handle.restricted ? AbortSignal.timeout(Math.max(1, Math.min(Math.trunc(limit), 2147483647))) : undefined;
+    const signal = timeout && context?.signal ? AbortSignal.any([timeout, context.signal]) : (timeout ?? context?.signal);
     signal?.throwIfAborted();
-    const pooled = !signal && !handle.inUse;
+    const pooled = !context?.signal && !handle.inUse;
     if (pooled) handle.inUse = true;
-    let connection = pooled ? handle.connection : await handle.instance.connect();
+    const connect = () => connectInstance(handle.instance, handle.restricted && handle.mode === 'motherduck');
+    let connection = pooled ? handle.connection : await connect();
     const interrupt = () => connection.interrupt();
     signal?.addEventListener('abort', interrupt, { once: true });
     let closed = false;
@@ -223,22 +342,23 @@ async function duckDbQueryConnection(handle: DuckDbConnectionHandle, context?: D
         const configuredDatabase = context?.database?.trim();
         const database = (handle.mode === 'motherduck' ? configuredDatabase?.replace(/^md:/i, '') : configuredDatabase) || undefined;
         const schema = context?.schema?.trim();
-        if (!database && !schema) return { connection, close };
+        if (!database && !schema) return { connection, close, signal };
 
         const current = (await connection.runAndReadAll('SELECT current_database() AS catalog, current_schema() AS schema')).getRowObjects()[0];
         signal?.throwIfAborted();
         const currentCatalog = String(current.catalog);
         const sameCatalog = !database || database.toLowerCase() === currentCatalog.toLowerCase();
-        if (sameCatalog && (!schema || schema.toLowerCase() === String(current.schema).toLowerCase())) return { connection, close };
+        if (sameCatalog && (!schema || schema.toLowerCase() === String(current.schema).toLowerCase())) return { connection, close, signal };
 
         // Never change the pooled connection's namespace.
         if (pooled) {
-            connection = await handle.instance.connect();
+            connection = await connect();
             handle.inUse = false;
+            signal?.throwIfAborted();
         }
         await connection.run(`USE ${quoteIdentifier(database ?? currentCatalog)}.${quoteIdentifier(schema || 'main')}`);
         signal?.throwIfAborted();
-        return { connection, close };
+        return { connection, close, signal };
     } catch (error) {
         close();
         throw error;
@@ -254,12 +374,12 @@ export async function executeDuckDbQuery<Row = any>(
     const { sql: compiledSql, params: compiledParams } = normalizeParams(sql, params);
     const limitedSql = isReadStatement(compiledSql) ? enforceSelectLimit(compiledSql, DEFAULT_MAX_RESULT_ROWS) : compiledSql;
     const started = Date.now();
-    const { connection, close } = await duckDbQueryConnection(handle, context);
+    const { connection, close, signal } = await duckDbQueryConnection(handle, context);
     try {
         const plan = await prepareResult(connection, limitedSql, compiledParams);
-        if (context?.signal?.aborted) {
+        if (signal?.aborted) {
             plan?.statement.destroySync();
-            context.signal.throwIfAborted();
+            signal.throwIfAborted();
         }
         const reader = plan ? await plan.statement.runAndReadAll().finally(() => plan.statement.destroySync()) : await connection.runAndReadAll(limitedSql, compiledParams as any);
         const rows = toRows<Row>(reader);
@@ -284,13 +404,22 @@ export async function executeDuckDbQueryRowStream<Row = any>(
 ): Promise<DriverRowCursor<Row>> {
     const { sql: compiledSql, params: compiledParams } = normalizeParams(sql, params);
     const started = Date.now();
-    const { connection, close } = await duckDbQueryConnection(handle, context);
+    const { connection, close, signal } = await duckDbQueryConnection(handle, context);
     try {
         const plan = await prepareResult(connection, compiledSql, compiledParams);
+        if (signal?.aborted) {
+            plan?.statement.destroySync();
+            signal.throwIfAborted();
+        }
         const result = plan ? await plan.statement.stream().finally(() => plan.statement.destroySync()) : await connection.stream(compiledSql, compiledParams as any);
         const rows = (async function* () {
             try {
-                for await (const chunk of result.yieldConvertedRows(duckDbResultValue)) for (const row of chunk) yield row as Row;
+                for await (const chunk of result.yieldConvertedRows(duckDbResultValue)) {
+                    for (const row of chunk) {
+                        signal?.throwIfAborted();
+                        yield row as Row;
+                    }
+                }
             } finally {
                 close();
             }

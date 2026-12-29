@@ -497,21 +497,17 @@ ipcMain.handle('filesystem:select-database-directory', async () => {
   return result.filePaths[0] ?? null;
 });
 
-ipcMain.handle('filesystem:select-local-file', async () => {
+ipcMain.handle('filesystem:select-local-file', async (_event, requested?: unknown, multiple = false) => {
+  const supported = ['csv', 'tsv', 'parquet', 'json', 'jsonl', 'ndjson', 'xlsx', 'xlsm'];
+  const extensions = Array.isArray(requested) ? supported.filter(ext => requested.includes(ext)) : [];
   const result = await dialog.showOpenDialog({
-    properties: ['openFile'],
-    filters: [
-      {
-        name: 'Data Files',
-        extensions: ['csv', 'tsv', 'parquet', 'json', 'jsonl', 'ndjson', 'xlsx', 'xlsm'],
-      },
-      {
-        name: 'All Files',
-        extensions: ['*'],
-      },
-    ],
+    properties: multiple === true ? ['openFile', 'multiSelections'] : ['openFile'],
+    filters: extensions.length
+      ? [{ name: 'Data Files', extensions }]
+      : [{ name: 'Data Files', extensions: supported }, { name: 'All Files', extensions: ['*'] }],
   });
 
+  if (multiple === true) return result.canceled ? [] : result.filePaths;
   if (result.canceled) {
     return null;
   }

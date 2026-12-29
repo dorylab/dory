@@ -15,6 +15,8 @@ import { Input } from '@/registry/new-york-v4/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
 import { cn } from '@dory/web-utils';
 
+import { fileFormats, type FileFormat } from './file-formats';
+import { FileTypeIcon } from './file-type-icon';
 import { DatabaseTypeIcon } from './database-type-icon';
 import { CONNECTION_TYPE_OPTIONS, type SupportedConnectionDriver } from './forms/connection/drivers';
 
@@ -22,6 +24,7 @@ export type DatabaseChoice = { type: SupportedConnectionDriver } | { appId: stri
 
 type PickerProps = {
     current?: DatabaseChoice;
+    onOpenFiles: (format: FileFormat) => void;
     onPick: (choice: DatabaseChoice) => void;
     search: string;
     setSearch: (value: string) => void;
@@ -34,8 +37,10 @@ const gridClass = 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,11.5rem),1fr
 type Option = { label: string; choice: DatabaseChoice; item?: AppListing };
 type InstallIntent = { id: string; scope: string; pickAfterInstall: boolean; accepted?: boolean };
 
-export default function DatabasePicker({ current, onPick, search, setSearch, installableOnly, setInstallableOnly }: PickerProps) {
+export default function DatabasePicker({ current, onPick, onOpenFiles, search, setSearch, installableOnly, setInstallableOnly }: PickerProps) {
     const t = useTranslations('Connections.ConnectionContent');
+    const empty = useTranslations('Connections.Empty');
+    const filesLabel = empty('openFiles');
     const appsT = useTranslations('AppCenter');
     const errorLabel = useAppError();
     const enabled = useAppsEnabled();
@@ -95,7 +100,10 @@ export default function DatabasePicker({ current, onPick, search, setSearch, ins
     }
     available.sort((a, b) => a.label.localeCompare(b.label));
     const duplicateLabels = new Set(available.filter(({ label }, i) => i > 0 && available[i - 1].label === label).map(({ label }) => label));
-    const showAvailable = (!enabled || !installableOnly) && available.length > 0;
+    const formats = fileFormats.filter(({ id, label, extensions }) =>
+        matches(label, id === 'json' ? 'JSON Lines' : '', filesLabel, 'Open Files', ...extensions.map(ext => '.' + ext)),
+    );
+    const showAvailable = (!enabled || !installableOnly) && (available.length > 0 || formats.length > 0);
     const selected = sources.find(({ item }) => item.id === detail)?.item;
     const showFilters = enabled && sources.some(({ item }) => !item.installed && !item.driverConflict);
 
@@ -241,6 +249,21 @@ export default function DatabasePicker({ current, onPick, search, setSearch, ins
                                     </div>
                                 );
                             })}
+                        {showAvailable &&
+                            formats.map(format => (
+                                <Button
+                                    key={format.id}
+                                    type="button"
+                                    variant="outline"
+                                    aria-label={format.label}
+                                    data-testid={'database-file-' + format.id}
+                                    className="h-[58px] min-w-0 justify-start gap-3 rounded-lg bg-card px-3 shadow-none hover:border-primary/40 hover:bg-muted/50"
+                                    onClick={() => onOpenFiles(format)}
+                                >
+                                    <FileTypeIcon sourceType={format.id} className="size-6 shrink-0 text-primary" />
+                                    {format.label}
+                                </Button>
+                            ))}
                         {other.map(item => renderApp(item))}
                     </div>
                 )}

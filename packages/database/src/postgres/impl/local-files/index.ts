@@ -1,4 +1,7 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { connections, organizations, uploadedSources } from '../../schemas';
+import { uploadActor, uploadTarget } from './upload-access';
+import type { UploadedTable } from '@dory/shared/types/local-files';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { datasetRefreshOperations, datasetRelationColumns, datasetRelations, datasets, fileAssets } from '@dory/database/postgres/schemas/local-files';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
@@ -6,6 +9,7 @@ import type { PostgresDBClient } from '@dory/shared';
 import { translateDatabase } from '@dory/database/i18n';
 
 import { getClient } from '../../client';
+import type { DbExecutor } from '../../../types';
 
 export type LocalFileAssetCreateInput = {
     organizationId: string;
@@ -59,7 +63,15 @@ export type DatasetRelationColumnSnapshotInput = {
 };
 
 export class PostgresLocalFilesRepository {
-    private db!: PostgresDBClient;
+    private db!: Pick<PostgresDBClient, 'transaction' | 'select' | 'selectDistinct' | 'insert' | 'update' | 'delete'>;
+
+    async withRebindTransaction<T>(save: (files: PostgresLocalFilesRepository, tx: DbExecutor) => Promise<T>) {
+        return this.db.transaction(async tx => {
+            const files = new PostgresLocalFilesRepository();
+            files.db = tx;
+            return save(files, tx);
+        });
+    }
 
     async init() {
         try {
@@ -74,13 +86,95 @@ export class PostgresLocalFilesRepository {
         }
     }
 
+    async matchingSources(organizationId: string, filePath: string) {
+        return this.db
+            .selectDistinct({ id: connections.id, name: connections.name, options: connections.options })
+            .from(fileAssets)
+            .innerJoin(datasetRelations, eq(datasetRelations.fileAssetId, fileAssets.id))
+            .innerJoin(datasets, eq(datasets.id, datasetRelations.datasetId))
+            .innerJoin(connections, eq(connections.id, datasets.connectionId))
+            .where(
+                and(
+                    eq(fileAssets.organizationId, organizationId),
+                    eq(fileAssets.backend, 'serverPath'),
+                    eq(fileAssets.path, filePath),
+                    isNull(fileAssets.deletedAt),
+                    eq(datasetRelations.organizationId, organizationId),
+                    isNull(datasetRelations.deletedAt),
+                    eq(datasets.organizationId, organizationId),
+                    isNull(datasets.deletedAt),
+                    eq(connections.organizationId, organizationId),
+                    eq(connections.type, 'duckdb'),
+                    isNull(connections.deletedAt),
+                ),
+            )
+            .orderBy(connections.name);
+    }
+
+    uploadActor(organizationId: string, userId: string) {
+        return uploadActor(this.db, organizationId, userId);
+    }
+
+    // Connections survive organization deletion. Keep these rows until the
+    // managed files have been removed so interrupted cleanup can be retried.
+    async deletedOrganizationUploads(organizationId?: string) {
+        return this.db
+            .select({ organizationId: connections.organizationId, connectionId: connections.id, path: connections.path, revision: uploadedSources.revision })
+            .from(uploadedSources)
+            .innerJoin(connections, eq(connections.id, uploadedSources.connectionId))
+            .leftJoin(organizations, eq(organizations.id, connections.organizationId))
+            .where(and(isNull(organizations.id), organizationId ? eq(connections.organizationId, organizationId) : undefined));
+    }
+
+    uploadTarget(organizationId: string, userId: string, connectionId: string) {
+        return uploadTarget(this.db, organizationId, userId, connectionId);
+    }
+
+    async setUploadLock(organizationId: string, userId: string, connectionId: string, generation: number, locked: boolean) {
+        await this.db.transaction(async tx => {
+            const target = await uploadTarget(tx, organizationId, userId, connectionId, true);
+            if (!target.canManage) throw new DatabaseError('Administrator access required.', 403);
+            if (target.source.generation !== generation) throw new DatabaseError('The data source changed. Reopen it and try again.', 409);
+            await tx
+                .update(uploadedSources)
+                .set({ locked, generation: generation + 1 })
+                .where(eq(uploadedSources.connectionId, connectionId));
+        });
+    }
+
+    async publishUpload(
+        organizationId: string,
+        userId: string,
+        connectionId: string,
+        input: { memberId: string; generation: number; revision: string; tables: UploadedTable[]; path: string; options: string },
+    ) {
+        return this.db.transaction(async tx => {
+            const target = await uploadTarget(tx, organizationId, userId, connectionId, true);
+            if (!target.canReplace || input.memberId !== target.memberId) throw new DatabaseError('File upload access denied.', 403);
+            if (target.source.generation !== input.generation) throw new DatabaseError('The data source changed. Reopen it and try again.', 409);
+            await tx
+                .update(uploadedSources)
+                .set({ revision: input.revision, tables: input.tables, generation: input.generation + 1 })
+                .where(eq(uploadedSources.connectionId, connectionId));
+            const [updated] = await tx
+                .update(connections)
+                .set({ path: input.path, options: input.options, configVersion: sql`${connections.configVersion} + 1` })
+                .where(and(eq(connections.id, connectionId), eq(connections.organizationId, organizationId), isNull(connections.deletedAt)))
+                .returning({ id: connections.id });
+            if (!updated) throw new DatabaseError('Data source unavailable.', 409);
+            return target.source.revision;
+        });
+    }
+
     async createDatasetWithRelations(input: {
-        fileAsset: LocalFileAssetCreateInput;
+        fileAssets: LocalFileAssetCreateInput[];
         dataset: DatasetCreateInput;
-        relations: Omit<DatasetRelationCreateInput, 'datasetId' | 'fileAssetId'>[];
+        relations: (Omit<DatasetRelationCreateInput, 'datasetId' | 'fileAssetId'> & { sourcePath: string })[];
     }) {
         return this.db.transaction(async tx => {
-            const [fileAsset] = await tx.insert(fileAssets).values(input.fileAsset).returning();
+            const assets = await tx.insert(fileAssets).values(input.fileAssets).returning();
+            const assetByPath = new Map(assets.map(asset => [asset.path, asset]));
+            const fileAsset = assets[0];
             const [dataset] = await tx.insert(datasets).values(input.dataset).returning();
             if (!fileAsset || !dataset) {
                 throw new DatabaseError('Failed to create local file dataset', 500);
@@ -90,11 +184,11 @@ export class PostgresLocalFilesRepository {
                 ? await tx
                       .insert(datasetRelations)
                       .values(
-                          input.relations.map(relation => ({
-                              ...relation,
-                              datasetId: dataset.id,
-                              fileAssetId: fileAsset.id,
-                          })),
+                          input.relations.map(({ sourcePath, ...relation }) => {
+                              const asset = assetByPath.get(sourcePath);
+                              if (!asset) throw new DatabaseError('Missing local file for dataset relation', 400);
+                              return { ...relation, datasetId: dataset.id, fileAssetId: asset.id };
+                          }),
                       )
                       .returning()
                 : [];
@@ -241,6 +335,26 @@ export class PostgresLocalFilesRepository {
                 lastRefreshAt: input.status === 'success' ? new Date() : undefined,
             })
             .where(and(eq(datasets.organizationId, organizationId), eq(datasets.id, datasetId)));
+    }
+
+    async markVirtualRelationsCached(organizationId: string, datasetId: string, tables: { id: string; physicalTableName: string }[]) {
+        if (!tables.length) return;
+        await this.db.transaction(async tx => {
+            for (const table of tables) {
+                await tx
+                    .update(datasetRelations)
+                    .set({ mode: 'cached', physicalTableName: table.physicalTableName })
+                    .where(
+                        and(
+                            eq(datasetRelations.organizationId, organizationId),
+                            eq(datasetRelations.datasetId, datasetId),
+                            eq(datasetRelations.id, table.id),
+                            eq(datasetRelations.mode, 'virtual'),
+                            isNull(datasetRelations.deletedAt),
+                        ),
+                    );
+            }
+        });
     }
 
     async markRelationsRefreshed(relationIds: string[], input: { status: string; error?: string | null }) {

@@ -18,6 +18,9 @@ export const connectionConnectAction = defineWebAction({
         const startedAt = Date.now();
         const { entry, identity, config } = await ensureConnectionPoolForUser(ctx.userId, ctx.organizationId, input.connectionId, input.identityId ?? null);
         const health = await entry.instance.ping();
+        // Report legacy views without inspecting their sources or changing the workspace.
+        const localFiles = config.type === 'duckdb' && config.options?.managedBy === 'local-files' && config.options.mode === 'localFilesDataset';
+        const dataset = localFiles && config.duckDbPolicy === 'restricted' ? await ctx.services.db.localFiles.getDatasetByConnectionId(ctx.organizationId, config.id) : null;
         const tookMs = typeof health?.tookMs === 'number' ? health.tookMs : Date.now() - startedAt;
         await ctx.services.db.connections.updateLastCheck(input.connectionId, {
             status: 'ok',
@@ -28,6 +31,7 @@ export const connectionConnectAction = defineWebAction({
         });
         return {
             connectionId: config.id,
+            ...(dataset?.relations.some(relation => relation.mode === 'virtual') ? { needsLocalFilesRefresh: true } : {}),
             identityId: identity.id ?? null,
             status: 'Connected',
             lastCheckStatus: 'ok',

@@ -1,7 +1,11 @@
 import type { ResponseObject } from '@dory/shared';
 import { ConnectionListItem, CreateConnectionPayload } from '@dory/shared/types/connections';
 import type {
+    FileUploadPreview,
+    OpenedFile,
+    UploadedSourceState,
     LocalFilesCreateRequest,
+    LocalFilesGroupRequest,
     LocalFilesDatasetDetailResponse,
     LocalFilesInspectRequest,
     LocalFilesInspectResponse,
@@ -83,6 +87,7 @@ export async function testConnection(params: CreateConnectionPayload & { timeout
 }
 
 type ConnectConnectionResult = {
+    needsLocalFilesRefresh?: boolean;
     connectionId?: string;
     identityId?: string | null;
     status?: string;
@@ -108,8 +113,9 @@ export async function inspectLocalFiles(params: LocalFilesInspectRequest): Promi
     );
 }
 
-export async function createLocalFiles(params: LocalFilesCreateRequest): Promise<ResponseObject<unknown>> {
-    return fetchJsonResponse<unknown>(
+type CreatedFile = { dataset: { connectionId: string; schemaName: string }; relations: { relationName: string }[] };
+export async function createLocalFiles(params: LocalFilesCreateRequest | LocalFilesGroupRequest): Promise<ResponseObject<CreatedFile>> {
+    return fetchJsonResponse<CreatedFile>(
         '/api/local-files/create',
         {
             method: 'POST',
@@ -144,4 +150,61 @@ export async function updateLocalFiles(datasetId: string, params: LocalFilesUpda
         },
         'Failed to update Open Files dataset',
     );
+}
+
+export async function refreshLocalFiles(datasetId: string) {
+    const result = await fetchJsonResponse<unknown>(
+        '/api/local-files/refresh',
+        { method: 'POST', body: JSON.stringify({ datasetId }), headers: { 'Content-Type': 'application/json' } },
+        'Failed to refresh Open Files dataset',
+    );
+    if (result.code !== 0) throw new Error(result.message || 'Failed to refresh Open Files dataset');
+}
+
+export async function findFileConnections(filePath: string) {
+    const res = await fetchJsonResponse<{ id: string; name: string }[]>(
+        '/api/local-files/matches',
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filePath }) },
+        'Could not check file connections.',
+    );
+    return res.data ?? [];
+}
+
+async function uploadRequest<T>(init: RequestInit) {
+    const result = await fetchJsonResponse<T>(
+        '/api/local-files/uploads',
+        { ...init, headers: { ...init.headers, 'x-dory-upload': '1' } },
+        translateConnectionsApi('Connections.Files.Failed'),
+    );
+    if (!result.data) throw new Error(result.message);
+    return result.data;
+}
+
+export function inspectUpload(file: File, signal: AbortSignal, connectionId?: string) {
+    return uploadRequest<FileUploadPreview>({
+        method: 'POST',
+        headers: { 'x-file-name': encodeURIComponent(file.name), ...(connectionId ? { 'x-upload-target': connectionId } : {}) },
+        body: file,
+        signal,
+    });
+}
+
+export function saveUploadGroup(name: string, files: { uploadId: string; tableName: string }[]) {
+    return uploadRequest<OpenedFile>({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, files }) });
+}
+
+export function saveUpload(input: { uploadId: string; excelHeader?: boolean; name: string; selection: { index: number; name: string }[] }) {
+    return uploadRequest<OpenedFile>({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
+}
+
+export function dropUpload(uploadId: string) {
+    return uploadRequest<boolean>({ method: 'DELETE', headers: { 'x-upload-id': uploadId }, keepalive: true });
+}
+
+export function uploadPermissions(id: string) {
+    return uploadRequest<UploadedSourceState>({ method: 'GET', headers: { 'x-upload-target': id } });
+}
+
+export function updateUploadLock(input: { connectionId: string; generation: number; locked: boolean }) {
+    return uploadRequest<UploadedSourceState>({ method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
 }

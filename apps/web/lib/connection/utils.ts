@@ -123,6 +123,8 @@ async function ensurePoolWithLatest(config: BaseConfig, auditSnapshot: SqlAuditC
     const needRefresh =
         existing &&
         (existing.config.type !== config.type ||
+            existing.config.duckDbPolicy !== config.duckDbPolicy ||
+            existing.config.path !== config.path ||
             (config.configVersion && existing.config.configVersion !== config.configVersion) ||
             (config.updatedAt && existing.config.updatedAt !== config.updatedAt) ||
             JSON.stringify(existing.config.options ?? {}) !== JSON.stringify(config.options ?? {}) ||
@@ -171,8 +173,13 @@ export async function ensureConnectionPoolForOrganization(organizationId: string
     const tlsSecrets = await db.connections.getTlsPlainSecrets(organizationId, resolvedRecord.connection.id);
     const tlsConfig: TlsWithSecrets | null = resolvedRecord.tls ? { ...resolvedRecord.tls, ...(tlsSecrets ?? {}) } : null;
 
-    const config = buildStoredConnectionConfig(resolvedRecord.connection, { ...identity, ...identitySecrets }, sshConfig, tlsConfig, code =>
-        createConnectionError(code as ConnectionErrorCode),
+    const config = buildStoredConnectionConfig(
+        resolvedRecord.connection,
+        { ...identity, ...identitySecrets },
+        sshConfig,
+        tlsConfig,
+        code => createConnectionError(code as ConnectionErrorCode),
+        organizationId,
     );
     const auditSnapshot = createSqlAuditConnectionSnapshot(resolvedRecord, identity);
     const entry = await ensurePoolWithLatest(config, auditSnapshot);

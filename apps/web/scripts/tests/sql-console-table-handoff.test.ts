@@ -54,3 +54,12 @@ test('generated SQL is a draft, distinct from auto-running quick query', () => {
     assert.equal(handoff.sql, 'SELECT 42');
     assert.equal(consumeSqlConsoleTableHandoff('a'), null);
 });
+
+test('Open Files hands the first selected table to the console only once', () => {
+    writeSqlConsoleTableHandoff({ kind: 'open-table', connectionId: 'sales', database: 'workspace', tableName: 'report.sales', label: 'sales' });
+    const handoff = consumeSqlConsoleTableHandoff('sales');
+    assert.equal(handoff?.kind, 'open-table');
+    assert.equal(handoff.tableName, 'report.sales');
+    assert.equal(handoff.database, 'workspace');
+    assert.equal(consumeSqlConsoleTableHandoff('sales'), null);
+});

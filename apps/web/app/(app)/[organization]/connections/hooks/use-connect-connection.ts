@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
 import posthog from 'posthog-js';
 
+import { writeSqlConsoleTableHandoff } from '@/lib/client/sql-console-handoff';
+import type { OpenedFile } from '@dory/shared/types/local-files';
 import { useCurrentOrganizationAccess } from '../../components/organization-context';
 import { connectConnection } from '../api';
 import { connectionLoadingAtom, connectionsAtom, searchResultAtom } from '../states';
@@ -19,6 +21,7 @@ const CONNECTIONS_QUERY_KEY = ['connections'] as const;
 type ConnectParams = {
     payload: ConnectionListItem;
     navigateToConsole?: boolean;
+    preview?: OpenedFile;
     identityId?: string | null;
     isCurrentRoute?: () => boolean;
 };
@@ -40,6 +43,7 @@ function resolveTeamId(paramsTeam: unknown, pathname: string | null): string | n
 }
 
 type ConnectResponseData = {
+    needsLocalFilesRefresh?: boolean;
     lastCheckStatus?: 'ok' | 'error' | 'unknown';
     lastCheckAt?: string | Date | null;
     lastCheckLatencyMs?: number | null;
@@ -90,6 +94,7 @@ export function useConnectionCheck() {
 
 export function useConnectConnection() {
     const check = useConnectionCheck();
+    const { data: access } = useCurrentOrganizationAccess();
     const router = useRouter();
     const queryClient = useQueryClient();
     const pathname = usePathname();
@@ -110,8 +115,12 @@ export function useConnectConnection() {
                 [makeLoadingKey(payload.connection.id, identityId)]: true,
             }));
         },
-        onSuccess: (res, { payload, navigateToConsole, isCurrentRoute }) => {
+        onSuccess: (res, { payload, navigateToConsole, preview, isCurrentRoute }) => {
             if (isCurrentRoute && !isCurrentRoute()) return;
+            if (res.data?.needsLocalFilesRefresh) {
+                const canRefresh = access?.permissions.imports.run && (access.sourceScope === null || access.sourceScope?.write.includes(payload.connection.id));
+                toast.info(canRefresh ? t('OpenFilesLegacy') : t('OpenFilesAskOwner'), { id: `open-files-${payload.connection.id}`, duration: 9000 });
+            }
             const connectedPayload = withConnectedStatus(payload, res.data);
             setCurrentConnection(connectedPayload);
             queryClient.setQueryData<ConnectionListItem[]>(CONNECTIONS_QUERY_KEY, list => updateConnectionListItem(list, connectedPayload));
@@ -122,6 +131,19 @@ export function useConnectConnection() {
                 connection_id: payload.connection.id,
             });
             if (navigateToConsole && organizationId) {
+                if (preview && preview.connectionId === payload.connection.id) {
+                    const database =
+                        payload.connection.path
+                            ?.split(/[\\/]/)
+                            .pop()
+                            ?.replace(/\.duckdb$/i, '') || 'workspace';
+                    try {
+                        writeSqlConsoleTableHandoff({ ...preview, kind: 'open-table', database });
+                    } catch {
+                        // The connection can still open when session storage is unavailable.
+                        toast.info(t('Files.Retry'));
+                    }
+                }
                 router.push(`/${organizationId}/${payload.connection.id}/sql-console`);
             }
         },
