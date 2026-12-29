@@ -112,7 +112,7 @@
         "@opentelemetry/resources": "^2.0.1",
         "@opentelemetry/sdk-logs": "0.214.0",
         "@opentelemetry/sdk-metrics": "^2.0.1",
-        "@opentelemetry/sdk-node": "^0.214.0",
+        "@opentelemetry/sdk-node": "^0.217.0",
         "@opentelemetry/sdk-trace-base": "^2.0.1",
         "@paper-design/shaders-react": "^0.0.72",
         "@react-email/render": "^2.0.5",
