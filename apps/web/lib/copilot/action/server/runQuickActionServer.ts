@@ -1,10 +1,11 @@
 import 'server-only';
 import { z } from 'zod';
 import { isAiQuotaExceededError } from '@/lib/ai/usage-quota';
-import { usedKnowledgeCitations, workbenchKnowledgePrompt, type WorkbenchEvidence } from '@/lib/server/workbench-knowledge';
+import { usedKnowledgeCitations, workbenchKnowledgePrompt, type WorkbenchActor, type WorkbenchEvidence } from '@/lib/server/workbench-knowledge';
 import { isAiSetupError, runLLMJson } from './llm-json';
 
 import { toActionContext } from './to-action-context';
+import { withSqlMemoryReview } from './review-memory';
 import { hydrateActionContext } from './hydrate-action-context';
 import { ActionContext, ActionIntent, ActionResult } from '../types';
 import type { CopilotFixInput } from '@/app/(app)/[organization]/[connectionId]/chatbot/copilot/types/copilot-fix-input';
@@ -38,7 +39,7 @@ const QUICK_ACTION_MAP: Record<ActionIntent, QuickActionServer> = QUICK_ACTIONS.
 export async function runQuickActionServer(
     intent: ActionIntent,
     input: CopilotFixInput,
-    options?: { locale?: Locale; organizationId?: string; userId?: string; req?: ActionContext['req']; access?: import('@/lib/server/knowledge-access').KnowledgeAccess },
+    options?: { locale?: Locale; organizationId?: string; userId?: string; req?: ActionContext['req']; actor?: WorkbenchActor },
 ): Promise<ActionResult> {
     const locale = options?.locale ?? routing.defaultLocale;
     const action = QUICK_ACTION_MAP[intent];
@@ -50,7 +51,7 @@ export async function runQuickActionServer(
         organizationId: options?.organizationId,
         userId: options?.userId,
     });
-    const ctx = await hydrateActionContext({ ...baseCtx, req: options?.req }, options?.access);
+    const ctx = await hydrateActionContext({ ...baseCtx, req: options?.req }, options?.actor);
 
     if (action.requiresError && !ctx.error?.message) {
         throw new Error(translate(locale, 'SqlConsole.Copilot.Errors.RequiresError'));
@@ -61,15 +62,15 @@ export async function runQuickActionServer(
     }
 
     if (intent === 'fix-sql-error' || intent === 'optimize-performance' || !ctx.instruction?.trim()) {
-        const result = await action.run({ ...ctx, knowledge: undefined });
+        const result = await action.run({ ...ctx, knowledge: undefined, memory: undefined });
         return reviewPreservedSql(ctx, result, intent);
     }
-    return action.run(ctx);
+    return withSqlMemoryReview(ctx, input.clarification, action.run);
 }
 
 async function reviewPreservedSql(ctx: ActionContext, result: ActionResult, intent: ActionIntent): Promise<ActionResult> {
     const evidence = ctx.knowledge ?? [];
-    if (result.failed || result.needsClarification || !evidence.length) return result;
+    if (result.failed || result.needsClarification || (!evidence.length && !ctx.memory?.length)) return result;
     const checkEquivalence = intent === 'optimize-performance' && ctx.sql.trim() !== result.fixedSql.trim();
     const locale = ctx.locale ?? routing.defaultLocale;
     const originalResult: ActionResult = {
@@ -88,10 +89,10 @@ async function reviewPreservedSql(ctx: ActionContext, result: ActionResult, inte
                 (ctx.locale ?? 'en') +
                 '.\n' +
                 JSON.stringify({ originalSql: ctx.sql, suggestedSql: result.fixedSql, explanation: result.explanation }) +
-                workbenchKnowledgePrompt(evidence, 'preserve'),
+                workbenchKnowledgePrompt(evidence, 'preserve', ctx.memory),
             schema: z.object({ explanation: z.string().min(1), usedKnowledgeRefs: z.array(z.string()), equivalent: z.boolean().nullish() }),
             model: ctx.model,
-            context: { organizationId: ctx.organizationId, userId: ctx.userId, req: ctx.req, feature: 'copilot_action_knowledge_review' },
+            context: { organizationId: ctx.organizationId, userId: ctx.userId, req: ctx.req, privateContext: !!ctx.memory?.length, feature: 'copilot_action_knowledge_review' },
         });
         const reviewed = {
             ...(checkEquivalence && review.equivalent !== true ? originalResult : result),

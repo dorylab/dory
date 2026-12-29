@@ -1,8 +1,10 @@
 // studio/lib/database/pg/impl/audit/query.ts
-import { and, desc, eq, gte, inArray, ilike, lte, sql, SQLWrapper } from 'drizzle-orm';
+import { and, desc, eq, exists, gte, inArray, ilike, isNull, lte, ne, notExists, sql, SQLWrapper } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import type { MemoryScope } from '@dory/shared/types/knowledge-memory';
 import { queryAudit } from '../../schemas/audit';
 import { connections } from '../../schemas/connections';
-import { resultSets } from '../../schemas/result-sets';
+import { queryRuns, resultSets } from '../../schemas/result-sets';
 import { getClient } from '../../client';
 import type { AuditItem, AuditSearchParams, AuditSearchResult, OverviewFilters, OverviewResponse, QuerySource, QueryStatus } from '@dory/shared/types/audit';
 import type { PostgresDBClient } from '@dory/shared';
@@ -456,4 +458,116 @@ export class PgAuditQueryRepository {
             extra_json: (r.extraJson as any) ?? null,
         };
     }
+}
+
+export type MemoryHistoryRow = {
+    sessionId: string;
+    setIndex: number;
+    sql: string;
+    database: string | null;
+    dialect?: string | null;
+    createdAt: Date;
+};
+
+export type MemoryHistoryInput = MemoryScope & {
+    from?: Date;
+    to: Date;
+    limit: number;
+    sessionId?: string;
+    setIndex?: number;
+    cursor?: string;
+};
+
+// This is a personal, single-connection read. Never forward client audit filters
+// or return identities, credentials, result rows or arbitrary audit metadata.
+export async function memoryHistory(db: Pick<PostgresDBClient, 'select'>, input: MemoryHistoryInput): Promise<{ rows: MemoryHistoryRow[]; nextCursor: string | null }> {
+    const empty = { rows: [], nextCursor: null };
+    const { userId, organizationId, connectionId, from, to, sessionId, setIndex } = input;
+    if (!userId || !organizationId || !connectionId || input.knowledgeModelId != null || (setIndex != null && setIndex !== 0)) return empty;
+    const limit = Math.min(500, Math.trunc(input.limit));
+    if (!Number.isFinite(limit) || limit < 1) return empty;
+    let cursor: SQLWrapper | undefined;
+    if (input.cursor) {
+        try {
+            const pair: unknown = JSON.parse(Buffer.from(input.cursor, 'base64url').toString());
+            if (!Array.isArray(pair) || typeof pair[0] !== 'string' || !Number.isFinite(Date.parse(pair[0])) || typeof pair[1] !== 'string') return empty;
+            cursor = sql`(${queryAudit.createdAt}, ${queryAudit.id}) < (${pair[0]}::timestamptz, ${pair[1]})`;
+        } catch {
+            return empty;
+        }
+    }
+    const other = alias(queryAudit, 'other_statement');
+    const rows = await db
+        .select({
+            id: queryAudit.id,
+            sessionId: sql<string>`${queryAudit.queryId}`,
+            sql: queryAudit.sqlText,
+            database: queryAudit.databaseName,
+            dialect: sql<string | null>`${queryAudit.extraJson}->>'driverType'`,
+            createdAt: queryAudit.createdAt,
+            // JS Date truncates microseconds. Preserve them in the pagination boundary.
+            timestamp: sql<string>`${queryAudit.createdAt}::text`,
+        })
+        .from(queryAudit)
+        .innerJoin(connections, and(eq(connections.id, queryAudit.connectionId), eq(connections.organizationId, queryAudit.organizationId), isNull(connections.deletedAt)))
+        .where(
+            and(
+                eq(queryAudit.organizationId, organizationId),
+                eq(queryAudit.userId, userId),
+                eq(queryAudit.connectionId, connectionId),
+                inArray(queryAudit.source, ['console', 'user_sql_console']),
+                eq(queryAudit.status, 'success'),
+                ne(queryAudit.queryId, ''),
+                sessionId !== undefined ? eq(queryAudit.queryId, sessionId) : undefined,
+                from ? gte(queryAudit.createdAt, from) : undefined,
+                lte(queryAudit.createdAt, to),
+                cursor,
+                sql`coalesce(${queryAudit.rowsWritten}, 0) = 0 AND length(${queryAudit.sqlText}) <= 16000`,
+                sql`${queryAudit.extraJson} @> '{"actionId":"query.execute","actorType":"user","statementIndex":0}'::jsonb`,
+                sql`coalesce(${queryAudit.extraJson}->>'statementCount', '1') = '1'`,
+                sql`${queryAudit.extraJson}->>'sqlOp' = 'SELECT'`,
+                // A report tab uses the same audit source. Streaming SQL can also
+                // succeed at the driver before the run is canceled or fails.
+                exists(
+                    db
+                        .select({ id: queryRuns.id })
+                        .from(queryRuns)
+                        .where(
+                            and(
+                                eq(queryRuns.organizationId, queryAudit.organizationId),
+                                eq(queryRuns.actorId, queryAudit.userId),
+                                eq(queryRuns.connectionId, queryAudit.connectionId),
+                                eq(queryRuns.sessionId, queryAudit.queryId),
+                                eq(queryRuns.actorType, 'user'),
+                                eq(queryRuns.setIndex, 0),
+                                eq(queryRuns.status, 'success'),
+                                isNull(queryRuns.workId),
+                                isNull(queryRuns.agentRunId),
+                            ),
+                        ),
+                ),
+                // Older audit entries do not contain statementCount. Exclude the entire
+                // execution if another statement was logged, even when that one failed.
+                notExists(
+                    db
+                        .select({ id: other.id })
+                        .from(other)
+                        .where(
+                            and(
+                                eq(other.queryId, queryAudit.queryId),
+                                eq(other.organizationId, queryAudit.organizationId),
+                                eq(other.userId, queryAudit.userId),
+                                eq(other.connectionId, queryAudit.connectionId),
+                                ne(other.id, queryAudit.id),
+                            ),
+                        ),
+                ),
+            ),
+        )
+        .orderBy(desc(queryAudit.createdAt), desc(queryAudit.id))
+        .limit(limit + 1);
+
+    const end = rows[limit - 1];
+    const nextCursor = rows.length > limit && end ? Buffer.from(JSON.stringify([end.timestamp, end.id])).toString('base64url') : null;
+    return { rows: rows.slice(0, limit).map(({ sessionId, sql, database, dialect, createdAt }) => ({ sessionId, setIndex: 0, sql, database, dialect, createdAt })), nextCursor };
 }

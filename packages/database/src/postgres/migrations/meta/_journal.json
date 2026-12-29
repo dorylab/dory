@@ -645,6 +645,13 @@
             "when": 1798651219000,
             "tag": "0093_work_turn_queue",
             "breakpoints": true
+        },
+        {
+            "idx": 92,
+            "version": "7",
+            "when": 1798651220000,
+            "tag": "0094_knowledge_memory",
+            "breakpoints": true
         }
     ]
 }

@@ -99,6 +99,7 @@ export type AiTraceRecord = {
 };
 
 type GenerateTextOptions = Parameters<typeof sdkGenerateText>[0] & {
+    captureContent?: boolean;
     context?: AiGatewayContext;
     debug?: AiDebugOptions;
     meter?: AiMeteringOptions;
@@ -144,6 +145,7 @@ function safeUsage(usage?: LanguageModelUsage): LanguageModelUsage | undefined {
 }
 
 export async function recordAiUsage(options: {
+    captureContent?: boolean;
     requestId: string;
     context?: AiGatewayContext;
     diagnostics?: AiDiagnostics;
@@ -191,6 +193,7 @@ export async function recordAiUsage(options: {
     if (meter?.onWrite) await meter.onWrite(record);
     else await writeAiUsageToDatabase(record);
 
+    if (options.captureContent === false) return;
     await meter?.onTrace?.({
         requestId,
         organizationId: context?.organizationId ?? null,
@@ -351,7 +354,7 @@ async function authorizedHeaders(guest: boolean, context?: AiGatewayContext) {
 }
 
 export async function generateText(options: GenerateTextOptions): Promise<Awaited<ReturnType<typeof sdkGenerateText>> & { debug: AiDebugInfo }> {
-    const { context, debug: debugOptions, meter: configuredMeter, ...callOptions } = options;
+    const { context, debug: debugOptions, meter: configuredMeter, captureContent, ...callOptions } = options;
     const guest = isGuestModel(callOptions.model);
     const meter = guest ? { enabled: false } : configuredMeter;
     const startedAt = Date.now();
@@ -396,6 +399,7 @@ export async function generateText(options: GenerateTextOptions): Promise<Awaite
     } catch (error) {
         const invalid = NoObjectGeneratedError.isInstance(error) ? error : undefined;
         await recordAiUsage({
+            captureContent,
             requestId: debug.requestId,
             context,
             meter,
@@ -417,6 +421,7 @@ export async function generateText(options: GenerateTextOptions): Promise<Awaite
         finishReason: result.finishReason,
     });
     await recordAiUsage({
+        captureContent,
         requestId: debug.requestId,
         context,
         meter,
@@ -425,7 +430,7 @@ export async function generateText(options: GenerateTextOptions): Promise<Awaite
         diagnostics: debug.diagnostics,
         latencyMs: debug.latencyMs,
     });
-    emitDebug(debug, debugOptions);
+    if (captureContent !== false) emitDebug(debug, debugOptions);
     return Object.assign(result, { debug });
 }
 

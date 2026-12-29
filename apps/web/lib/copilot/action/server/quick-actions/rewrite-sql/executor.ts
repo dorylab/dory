@@ -3,7 +3,7 @@ import { usedKnowledgeCitations, workbenchKnowledgePrompt } from '@/lib/server/w
 
 import { buildRewriteSqlPrompt } from '@/lib/ai/prompts';
 import { RewriteSqlOutputSchema } from './schema';
-import { isAiSetupError, runLLMJson } from '../../llm-json';
+import { isAiSetupError, PrivateContextUnavailable, runLLMJson } from '../../llm-json';
 import { ActionContext, ActionResult } from '../../../types';
 import { copilotErrorMessage } from '../../copilot-error-message';
 import { translate } from '@dory/i18n/translate';
@@ -21,7 +21,7 @@ export async function executeRewriteSql(ctx: ActionContext): Promise<ActionResul
         };
     }
 
-    const prompt = buildRewriteSqlPrompt(ctx) + workbenchKnowledgePrompt(ctx.knowledge ?? [], 'generate');
+    const prompt = buildRewriteSqlPrompt(ctx) + workbenchKnowledgePrompt(ctx.knowledge ?? [], 'generate', ctx.memory);
 
     try {
         const out = await runLLMJson({
@@ -34,6 +34,7 @@ export async function executeRewriteSql(ctx: ActionContext): Promise<ActionResul
                 organizationId: ctx.organizationId,
                 userId: ctx.userId,
                 req: ctx.req,
+                privateContext: !!ctx.memory?.length,
                 feature: 'copilot_action_rewrite_sql',
             },
         });
@@ -51,7 +52,7 @@ export async function executeRewriteSql(ctx: ActionContext): Promise<ActionResul
         };
     } catch (e) {
         ctx.req?.signal.throwIfAborted();
-        if (isAiSetupError(e)) {
+        if (e instanceof PrivateContextUnavailable || isAiSetupError(e)) {
             throw e;
         }
         return {

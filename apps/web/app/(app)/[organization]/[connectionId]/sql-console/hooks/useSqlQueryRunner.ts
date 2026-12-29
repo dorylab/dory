@@ -1,5 +1,10 @@
 'use client';
 
+import type { MemorySuggestion } from '@dory/shared/types/knowledge-memory';
+import { useMutation } from '@tanstack/react-query';
+import { useQueryState } from 'nuqs';
+import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
+import { eligibleMemoryRun, memoryNoticeAtom, type MemoryRun } from '../memory-run';
 import { useSqlSource } from '@/components/app-workspace/sql-source';
 import { sqlSourceResult } from '@/lib/apps/sql-source';
 import { useAppError } from '@/lib/apps/client';
@@ -15,7 +20,7 @@ import { SQLTab } from '@dory/shared/types/tabs';
 import { QUERY_HISTORY_UPDATED_EVENT, runningTabsAtom, sessionIdByTabAtom } from '../sql-console.store';
 import { SQLEditorHandle } from '../components/sql-editor';
 import { useTranslations } from 'next-intl';
-import { columnsCacheAtom, currentConnectionAtom, schemaMetadataRefreshAtom } from '@/shared/stores/app.store';
+import { activeTabIdAtom, columnsCacheAtom, currentConnectionAtom, schemaMetadataRefreshAtom } from '@/shared/stores/app.store';
 import { getSessionStorageKey, normalizeSqlWorkspaceScope, type SqlWorkspaceScope } from '../workspace-scope';
 import { clearQueryHistoryRestoredSession } from '../query-history-result-restore';
 
@@ -62,6 +67,29 @@ export function useSqlQueryRunner({
     const report = useReportUpdates();
     const plugin = useSqlSource();
     const store = useStore();
+    const organizationId = useOrganizationId();
+    const [knowledgeMode] = useQueryState('knowledgeMode');
+    const { mutate: suggestMemory } = useMutation({
+        retry: false,
+        networkMode: 'always',
+        gcTime: 0,
+        mutationFn: ({ connectionId, sessionId, organizationId }: MemoryRun) =>
+            executeActionClient<MemorySuggestion | null>(
+                'knowledge.suggestMemory',
+                { connectionId, sessionId, setIndex: 0 },
+                { organizationId, currentConnectionId: connectionId },
+            ),
+        onSuccess: (suggestion, run) => {
+            if (
+                !suggestion ||
+                suggestion.connectionId !== run.connectionId ||
+                store.get(activeTabIdAtom) !== run.tabId ||
+                store.get(sessionIdByTabAtom)[run.tabId] !== run.sessionId
+            )
+                return;
+            store.set(memoryNoticeAtom, { ...run, suggestion });
+        },
+    });
     const errorLabel = useAppError();
     const userReady = !!userId || !!plugin;
     const t = useTranslations('SqlConsole');
@@ -110,6 +138,7 @@ export function useSqlQueryRunner({
             const queryConnectionId = tab.connectionId ?? normalizedWorkspaceScope.connectionId ?? currentConnection?.connection?.id ?? null;
 
             if (tab.tabType === 'sql') report?.onRunStart(tabId);
+            store.set(memoryNoticeAtom, null);
             setRunningTabs(p => ({ ...p, [tabId]: 'running' }));
             const controller = new AbortController();
             abortControllersRef.current[tabId] = controller;
@@ -127,6 +156,7 @@ export function useSqlQueryRunner({
 
             try {
                 let payload: QueryExecutePayload | null = null;
+                let streamFinished = false;
                 if (plugin) {
                     const sources = plugin.snapshot?.pinned(tabId);
                     const input = { sessionId, tabId, connectionId: plugin.connectionId, database, sqlText, startedAt: Date.now() };
@@ -207,6 +237,7 @@ export function useSqlQueryRunner({
 
                             if ('payload' in event && event.payload && 'session' in event.payload) {
                                 payload = event.payload;
+                                streamFinished = event.type === 'session-finished';
                                 if (event.type === 'session-started' || event.type === 'result-completed' || event.type === 'session-finished') {
                                     notifySqlConsoleResultDataUpdated(event.payload);
                                 }
@@ -241,6 +272,22 @@ export function useSqlQueryRunner({
                 if (report && finalPayload.session.status === 'success' && !controller.signal.aborted && abortControllersRef.current[tabId] === controller && sql.includes(sqlText))
                     report.onExecution(finalPayload, sql, sqlText === sql.trim() ? sql : sqlText);
                 notifyQueryHistoryUpdated(queryConnectionId);
+                // Wait for EOF so a failed stream cannot prompt and the audit row is committed.
+                if (
+                    !plugin &&
+                    !report &&
+                    normalizedWorkspaceScope.workspaceMode === 'human' &&
+                    knowledgeMode !== 'none' &&
+                    userId &&
+                    queryConnectionId &&
+                    !controller.signal.aborted &&
+                    abortControllersRef.current[tabId] === controller &&
+                    store.get(activeTabIdAtom) === tabId &&
+                    store.get(sessionIdByTabAtom)[tabId] === sessionId
+                ) {
+                    const run = { organizationId, userId, connectionId: queryConnectionId, tabId, sessionId };
+                    if (eligibleMemoryRun(run, finalPayload, streamFinished)) suggestMemory(run);
+                }
             } catch (e: unknown) {
                 console.error('[SQLConsoleClient.runQuery] error:', e);
                 if (e instanceof Error && e.name === 'AbortError') {
@@ -259,6 +306,9 @@ export function useSqlQueryRunner({
         },
         [
             store,
+            organizationId,
+            knowledgeMode,
+            suggestMemory,
             plugin,
             errorLabel,
             report,

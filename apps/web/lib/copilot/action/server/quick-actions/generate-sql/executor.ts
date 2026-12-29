@@ -7,7 +7,7 @@ import { runLLMJson } from '../../llm-json';
 import { GenerateSqlOutputSchema } from './schema';
 
 export async function executeGenerateSql(ctx: ActionContext): Promise<ActionResult> {
-    const prompt = buildGenerateSqlPrompt(ctx) + workbenchKnowledgePrompt(ctx.knowledge ?? [], 'generate');
+    const prompt = buildGenerateSqlPrompt(ctx) + workbenchKnowledgePrompt(ctx.knowledge ?? [], 'generate', ctx.memory);
 
     const out = await runLLMJson({
         prompt,
@@ -19,6 +19,7 @@ export async function executeGenerateSql(ctx: ActionContext): Promise<ActionResu
             organizationId: ctx.organizationId,
             userId: ctx.userId,
             req: ctx.req,
+            privateContext: !!ctx.memory?.length,
             feature: 'copilot_action_generate_sql',
         },
     });

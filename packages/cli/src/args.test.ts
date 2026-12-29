@@ -244,3 +244,21 @@ test('parses local AI bridge login scope flag', () => {
         localAi: true,
     });
 });
+
+test('memory read uses a connection and bridge credentials, never storage identity', () => {
+    assert.deepEqual(parseArgs(['memory', 'read', '--url', 'https://dory.test', '--connection', 'a', '--cursor', 'page2', '--max-chars', '500']), {
+        command: 'memory-read',
+        connectionId: 'a',
+        url: 'https://dory.test',
+        cursor: 'page2',
+        configPath: undefined,
+        maxChars: 500,
+    });
+    assert.throws(() => parseArgs(['memory', 'read']), /--connection/);
+    assert.throws(() => parseArgs(['memory', 'read', '--connection', 'a', '--data', 'standalone']), /authenticated MCP/);
+    assert.throws(() => parseArgs(['memory', 'read', '--connection', 'a', '--max-chars', '20001']), /--max-chars/);
+    const login = parseArgs(['mcp', 'login', '--personal-memory']);
+    assert.ok(login.command === 'mcp-login' && login.personalMemory);
+    const normal = parseArgs(['mcp', 'login']);
+    assert.ok(normal.command === 'mcp-login' && !normal.personalMemory);
+});

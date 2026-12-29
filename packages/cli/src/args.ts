@@ -55,7 +55,8 @@ export type ParsedArgs =
     | { command: 'runtime'; options: RuntimeOptions }
     | { command: 'mcp-serve'; options: ServeOptions }
     | ({ command: 'mcp-token'; action: 'create' | 'revoke' | 'list'; id?: string; name?: string; scopes?: string[] } & ProfileOptions)
-    | { command: 'mcp-bridge' | 'mcp-login' | 'mcp-logout' | 'mcp-status'; url?: string; clientName?: string; configPath?: string; localAi?: boolean };
+    | { command: 'memory-read'; connectionId: string; url?: string; configPath?: string; cursor?: string; maxChars?: number }
+    | { command: 'mcp-bridge' | 'mcp-login' | 'mcp-logout' | 'mcp-status'; url?: string; clientName?: string; configPath?: string; localAi?: boolean; personalMemory?: boolean };
 
 export function readOption(args: string[], name: string) {
     const index = args.indexOf(name);
@@ -189,6 +190,23 @@ export function parseArgs(argv: string[]): ParsedArgs {
         };
     }
 
+    if (first === 'memory' && second === 'read') {
+        const connectionId = readOption(argv, '--connection')?.trim();
+        if (!connectionId) throw new Error('Specify --connection <id> to read memory.');
+        const maxChars = hasFlag(argv, '--max-chars') ? Number(readOption(argv, '--max-chars')) : undefined;
+        if (maxChars !== undefined && (!Number.isInteger(maxChars) || maxChars < 2 || maxChars > 20_000)) throw new Error('Use --max-chars between 2 and 20000.');
+        if (profileOptions.data || profileOptions.pglitePath || profileOptions.databaseUrl || profileOptions.userDataDir)
+            throw new Error('Memory uses an authenticated MCP endpoint. Specify --url <dory-origin>.');
+        return {
+            command: 'memory-read',
+            url: readOption(argv, '--url') ?? readOption(argv, '-u'),
+            configPath,
+            connectionId,
+            cursor: readOption(argv, '--cursor'),
+            maxChars,
+        };
+    }
+
     if (first === 'mcp') {
         if (second === 'serve') {
             return {
@@ -227,6 +245,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
                 clientName: readOption(argv, '--client-name'),
                 configPath,
                 localAi: hasFlag(argv, '--local-ai'),
+                ...(second === 'login' && hasFlag(argv, '--personal-memory') ? { personalMemory: true } : {}),
             } as ParsedArgs;
         }
     }

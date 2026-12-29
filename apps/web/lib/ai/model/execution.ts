@@ -1,3 +1,4 @@
+import { isLocalAiBridgeTarget } from '@/lib/server/local-ai/bridge';
 import { withHostedAiTracing, type TraceIdentity } from '../langfuse';
 import { workReasoningLevels } from './work-reasoning';
 import type { NextRequest } from 'next/server';
@@ -20,6 +21,7 @@ type ChatModel = ReturnType<typeof getChatModel>;
 export type AiExecutionTarget<R extends ModelRole = ModelRole> = AiExecutionPolicy & {
     model: ChatModel | null;
     cloudWorkConfigId?: string;
+    supportsPrivateContext?: boolean;
     reasoningLevels?: ReturnType<typeof workReasoningLevels>;
     preset: (typeof MODEL_PRESETS)[R];
 };
@@ -118,6 +120,7 @@ export async function resolveAiExecutionTargetForOrganization<R extends ModelRol
 
     return {
         ...policy,
+        supportsPrivateContext: policy.source !== 'organization' || !isLocalAiBridgeTarget(provider?.baseUrl),
         gateway: deploymentProvider && isCloudflareProvider(deploymentProvider) ? 'cloudflare' : policy.gateway,
         cloudWorkConfigId,
         reasoningLevels: options.workModelConfigId === undefined ? undefined : workReasoningLevels(deploymentProvider ?? policy.providerKey, policy.modelName),

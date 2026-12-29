@@ -1280,5 +1280,20 @@
     "bps": true,
     "folderMillis": 1798651219000,
     "hash": "dd9f63dea680629d062d88885945e5be11d1cfb45727fccaeff5e16222fc4155"
+  },
+  {
+    "sql": [
+      "-- This is separate from knowledge_sources even if an ordinary file is called MEMORY.md.\nCREATE TABLE knowledge_memories (\n    id text PRIMARY KEY,\n    organization_id text NOT NULL,\n    user_id text,\n    knowledge_model_id text REFERENCES knowledge_models(id) ON DELETE CASCADE,\n    connection_id text NOT NULL,\n    native_connection_id text GENERATED ALWAYS AS (CASE WHEN left(connection_id, 4) <> 'app_' THEN connection_id END) STORED REFERENCES connections(id) ON DELETE CASCADE,\n    app_connection_id text GENERATED ALWAYS AS (CASE WHEN left(connection_id, 4) = 'app_' THEN connection_id END) STORED REFERENCES knowledge_app_sources(id) ON DELETE CASCADE,\n    revision integer NOT NULL,\n    CONSTRAINT knowledge_memory_owner CHECK ((user_id IS NULL) <> (knowledge_model_id IS NULL)),\n    CONSTRAINT knowledge_memory_revision CHECK (revision > 0)\n);\n",
+      "\nCREATE UNIQUE INDEX knowledge_memory_personal ON knowledge_memories(organization_id,user_id,connection_id) WHERE user_id IS NOT NULL;\n",
+      "\nCREATE UNIQUE INDEX knowledge_memory_team ON knowledge_memories(organization_id,knowledge_model_id,connection_id) WHERE knowledge_model_id IS NOT NULL;\n",
+      "\nCREATE TABLE knowledge_memory_versions (\n    memory_id text NOT NULL REFERENCES knowledge_memories(id) ON DELETE CASCADE,\n    revision integer NOT NULL,\n    content_text text NOT NULL,\n    origin text NOT NULL,\n    restored_from integer,\n    created_by text NOT NULL,\n    created_at timestamptz NOT NULL DEFAULT now(),\n    request_id text NOT NULL,\n    fingerprint text NOT NULL,\n    PRIMARY KEY (memory_id,revision),\n    CONSTRAINT knowledge_memory_version_revision CHECK (revision > 0),\n    CONSTRAINT knowledge_memory_origin CHECK (origin IN ('manual','learning','suggestion','publish','restore'))\n);\n",
+      "\nCREATE UNIQUE INDEX knowledge_memory_request ON knowledge_memory_versions(memory_id,created_by,request_id);\n",
+      "\nCREATE TABLE knowledge_memory_claims (\n    organization_id text NOT NULL,\n    user_id text NOT NULL,\n    connection_id text NOT NULL,\n    key_hash text NOT NULL,\n    expires_at timestamptz NOT NULL,\n    PRIMARY KEY (organization_id,user_id,connection_id,key_hash)\n);\n",
+      "\nCREATE INDEX knowledge_memory_claim_expiry ON knowledge_memory_claims(expires_at);\n",
+      "\nCREATE INDEX idx_query_audit_personal_console ON query_audit(organization_id,user_id,connection_id,created_at,id);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1798651220000,
+    "hash": "2fcef36bcba093b2e2da10b4feb9fc715c162a8d2295dd456b4bfe6134269f89"
   }
 ]

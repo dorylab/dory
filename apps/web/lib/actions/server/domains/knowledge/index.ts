@@ -18,6 +18,8 @@ import { readKnowledge, writeKnowledge } from '../../policies';
 import { inspectKnowledgeSchema } from '@/lib/server/knowledge-schema-checks';
 import { knowledgeMetadataActions } from './metadata';
 import { knowledgeProposalActions } from './proposals';
+import { memoryActions } from './memory';
+import { memoryLearningActions } from './memory-learning';
 import { knowledgeHistoryActions } from './history';
 import { documentGenerationTaskActions } from './document-generation-tasks';
 import { documentGenerationActions } from './document-generation';
@@ -938,6 +940,8 @@ export const knowledgeActions = [
     knowledgeQueryEntries,
     knowledgeSearchDirectory,
     knowledgeChangeDirectoryAction,
+    ...memoryActions,
+    ...memoryLearningActions,
     ...knowledgeHistoryActions,
     knowledgeListKnowledgeSourcesAction,
     knowledgeGetKnowledgeSourceAction,

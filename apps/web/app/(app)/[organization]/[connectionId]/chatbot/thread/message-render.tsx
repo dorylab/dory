@@ -6,6 +6,7 @@ import { ReactNode } from 'react';
 import Image from 'next/image';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { DropdownMenuItem } from '@/registry/new-york-v4/ui/dropdown-menu';
+import { MemoryFeedback } from '@/components/knowledge/memory-feedback';
 import type { ChartOverride } from '@dory/shared/types/chat-chart';
 import type { UIMessage } from 'ai';
 import { useTranslations } from 'next-intl';
@@ -81,6 +82,7 @@ export function chatMessageRows(messages: UIMessage[], busy: boolean) {
 
 type MessageRendererProps = {
     tools?: ReturnType<typeof buildToolCompatibilityIndex>;
+    memoryConnections?: string[] | null;
     sessionId?: string | null;
     onChartUpdated?: (toolCallId: string, entry: ChartOverride) => void;
     message: UIMessage;
@@ -106,6 +108,7 @@ type MessageRendererProps = {
 const MessageRenderer = ({
     tools,
     message,
+    memoryConnections,
     userAttachment,
     approval,
     sessionId,
@@ -733,6 +736,7 @@ const MessageRenderer = ({
                     </MessageContent>
                 </Message>
             </ChatReportContext.Provider>
+            {isLatestAssistant && !isStreaming && status !== 'error' && memoryConnections !== null && <MemoryFeedback messageId={message.id} connections={memoryConnections} />}
         </div>
     );
 };

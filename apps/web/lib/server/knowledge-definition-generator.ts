@@ -5,7 +5,7 @@ import { decision } from './knowledge-definition-review';
 export function definitionReviewGenerator({
     responseLanguage,
     ...options
-}: Pick<StructuredJsonOptions, 'model' | 'abortSignal' | 'headers' | 'context'> & { responseLanguage: string }) {
+}: Pick<StructuredJsonOptions, 'model' | 'abortSignal' | 'headers' | 'context' | 'captureContent'> & { responseLanguage: string }) {
     const deadline = AbortSignal.timeout(90_000);
     const abortSignal = options.abortSignal ? AbortSignal.any([options.abortSignal, deadline]) : deadline;
     return {

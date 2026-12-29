@@ -1,5 +1,6 @@
 'use client';
 
+import { useSqlSource } from '@/components/app-workspace/sql-source';
 import { useGuestAi } from '@/components/guest-ai';
 import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 
@@ -42,6 +43,8 @@ export type ActionTabProps = {
 
 export function ActionTab({ input, onApplySql, onExecuted, autoRun, onAutoRunHandled, analysisRequestId, tabId, connectionId, databaseName }: ActionTabProps) {
     const t = useTranslations('SqlConsole') as any;
+    const plugin = useSqlSource();
+    const snapshotSessionId = plugin?.snapshot ? plugin.sessionId : undefined;
     const [result, setResult] = useState<ActionResult | null>(null);
     const [instruction, setInstruction] = useState('');
     useEffect(() => setInstruction(''), [tabId, connectionId]);
@@ -88,7 +91,7 @@ export function ActionTab({ input, onApplySql, onExecuted, autoRun, onAutoRunHan
     const { message: aiMessage } = useGuestAi();
     const { confirm: confirmAi, handleError, needsSetup, canManage, consentRequired } = useAiAvailability();
     const handleSelect = useCallback(
-        async (action: QuickActionListItem) => {
+        async (action: QuickActionListItem, clarification?: CopilotFixInput['clarification']) => {
             if (!action?.available || actionPending.current) return;
             actionPending.current = true;
             try {
@@ -106,9 +109,9 @@ export function ActionTab({ input, onApplySql, onExecuted, autoRun, onAutoRunHan
 
                 setRunning(true);
                 const change = action.intent === 'rewrite-sql' || action.intent === 'to-aggregation' ? instruction.trim() : '';
-                const r = await runQuickActionClient(action.intent, change ? { ...input, instruction: change } : input);
+                const r = await runQuickActionClient(action.intent, { ...input, instruction: change || input.instruction, clarification }, snapshotSessionId);
                 setResult(r);
-                onExecuted?.({ intent: action.intent, result: r });
+                if (!r.needsClarification) onExecuted?.({ intent: action.intent, result: r });
             } catch (e) {
                 if (handleError(e)) {
                     setShowResultPanel(false);
@@ -120,7 +123,7 @@ export function ActionTab({ input, onApplySql, onExecuted, autoRun, onAutoRunHan
                 setRunning(false);
             }
         },
-        [confirmAi, aiMessage, input, instruction, onExecuted, handleError, t],
+        [confirmAi, aiMessage, input, instruction, onExecuted, handleError, snapshotSessionId, t],
     );
 
     useEffect(() => {
@@ -172,12 +175,12 @@ export function ActionTab({ input, onApplySql, onExecuted, autoRun, onAutoRunHan
     }, []);
 
     const handleCopy = useCallback(async () => {
-        if (!result) return;
+        if (!result || result.needsClarification) return;
         await navigator.clipboard.writeText(result.fixedSql);
     }, [result]);
 
     const handleApply = useCallback(async () => {
-        if (!result) return;
+        if (!result || result.needsClarification) return;
         setUndoSnapshot(null);
         try {
             const res = await onApplySql?.(result.fixedSql, {
@@ -215,6 +218,10 @@ export function ActionTab({ input, onApplySql, onExecuted, autoRun, onAutoRunHan
                 errorMessage={runError}
                 onBack={handleBack}
                 onApply={handleApply}
+                onClarify={answer => {
+                    const action = quickActions.find(item => item.intent === lastIntent);
+                    if (action && result?.needsClarification) void handleSelect(action, { answer, choices: result.choices });
+                }}
                 onCopy={handleCopy}
                 onUndoApply={undoSnapshot ? handleUndoApply : undefined}
                 canUndoApply={!!undoSnapshot}

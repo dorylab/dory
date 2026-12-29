@@ -379,6 +379,7 @@ test('public Dory MCP catalog is limited to high-level facade tools', () => {
             'dory_read',
             'dory_read_asset',
             'dory_read_attachment',
+            'dory_read_memory',
             'dory_run_readonly_sql',
             'dory_saved_queries',
             'dory_search_assets',
@@ -1878,4 +1879,77 @@ test('MCP cannot create server-owned chat evidence or save state through metadat
     const works = createWorksMock();
     const ctx = createContext({ db: { works } as any });
     await assertRejectsCode(() => getTool('dory_create_work').execute(ctx, { metadata: { source: 'internal_chat', chatTurn: { evidence: { forged: {} } } } }), 'RESERVED_METADATA');
+});
+
+test('memory requires explicit personal consent, follows the credential and never logs Markdown', async () => {
+    const tool = getTool('dory_read_memory');
+    assert.equal(tool.annotations?.readOnlyHint, true);
+    assert.equal(
+        getPublicDoryMcpTools(undefined, true).some(t => t.name === tool.name),
+        false,
+    );
+    const works = createWorksMock();
+    const reads: string[] = [];
+    let revision = 2;
+    const db = {
+        works,
+        knowledge: {
+            listModels: async () => [
+                { id: 'team', dataSources: [{ connectionId: 'a' }] },
+                { id: 'restricted', dataSources: [{ connectionId: 'a' }, { connectionId: 'b' }] },
+            ],
+            memory: {
+                read: async ({ userId, knowledgeModelId, connectionId }: { userId: string; knowledgeModelId?: string; connectionId: string }) => {
+                    reads.push(knowledgeModelId ?? userId);
+                    return {
+                        id: 'hidden-document-id',
+                        knowledgeModelId: knowledgeModelId ?? null,
+                        connectionId,
+                        revision,
+                        contentText: knowledgeModelId ? 'Team' : 'P🌍' + userId,
+                    };
+                },
+            },
+        },
+    };
+    const run = async (principalId: string, scopes: string[], input: Record<string, unknown> = {}, principalType = 'user') => {
+        const ctx = createContext({ db } as unknown as WebActionServices, scopes, {
+            userId: principalId,
+            actor: { type: 'mcp', id: 'token', scopes, metadata: { principalType, principalId, allowedConnectionIds: ['a', 'app_snapshot'] } },
+            access: { isMember: true, permissions: getOrganizationPermissionMap('owner') },
+        });
+        return (await tool.execute(ctx, { connectionId: 'a', ...input })) as {
+            visibleScopes: string[];
+            documents: Array<{ scope: string; revision: number; markdown: string; offset: number }>;
+            nextCursor: string | null;
+        };
+    };
+    const authorized = ['read', 'memory:read:self'];
+    assert.deepEqual((await run('alice', ['read', 'write'])).visibleScopes, ['team']);
+    assert.deepEqual((await run('agent', authorized, {}, 'service')).visibleScopes, ['team']);
+    assert.deepEqual((await run('alice', authorized, { connectionId: 'app_snapshot' })).visibleScopes, ['team']);
+    assert.deepEqual(reads, ['team', 'team']);
+    const first = await run('alice', authorized, { maxChars: 2 });
+    assert.deepEqual(first.visibleScopes, ['personal', 'team']);
+    assert.equal(first.documents[0]?.markdown, 'P');
+    assert.ok(first.nextCursor);
+    const next = await run('alice', authorized, { cursor: first.nextCursor });
+    assert.deepEqual(
+        next.documents.map(d => [d.scope, d.revision, d.markdown, d.offset]),
+        [
+            ['personal', 2, '🌍alice', 1],
+            ['team', 2, 'Team', 0],
+        ],
+    );
+    assert.equal(next.nextCursor, null);
+    assert.doesNotMatch(JSON.stringify(next), /hidden-document-id/);
+    await assertRejectsCode(() => run('bob', authorized, { cursor: first.nextCursor }), 'STALE_CURSOR');
+    assert.equal((await run('bob', authorized)).documents[0]?.markdown, 'P🌍bob');
+    revision++;
+    await assertRejectsCode(() => run('alice', authorized, { cursor: first.nextCursor }), 'STALE_CURSOR');
+    await assertRejectsCode(() => run('alice', authorized, { connectionId: 'b' }), 'FORBIDDEN');
+    await assertRejectsCode(() => run('alice', ['query:read']), 'FORBIDDEN');
+    await assert.rejects(run('alice', authorized, { userId: 'bob' }));
+    assert.equal(reads.includes('restricted'), false);
+    assert.doesNotMatch(JSON.stringify(works.activities), /🌍|hidden-document-id|Team|nextCursor|revision/);
 });

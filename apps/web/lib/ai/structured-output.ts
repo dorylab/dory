@@ -18,6 +18,7 @@ export type StructuredJsonOptions = {
     abortSignal?: AbortSignal;
     headers?: Record<string, string | undefined>;
     context?: Parameters<typeof generateText>[0]['context'];
+    captureContent?: boolean;
     formatRetries?: number;
     timeoutMs?: number;
     strictText?: boolean;
@@ -41,7 +42,7 @@ function validateText<T extends z.ZodType>(schema: T, text: string, strict: bool
 // Pure, single-step requests only. Never replay tools, writes or a completed stream.
 // Omitting context is reserved for Desktop's local models and prepaid Guest calls.
 export async function generateStructuredJson<T extends z.ZodType>(options: StructuredJsonOptions & { schema: T }): Promise<z.output<T>> {
-    const { schema, context, formatRetries = 0, timeoutMs = 90_000, strictText = false, ...call } = options;
+    const { schema, context, captureContent, formatRetries = 0, timeoutMs = 90_000, strictText = false, ...call } = options;
     const guest = isGuestModel(call.model);
     const localAgent = typeof call.model !== 'string' && ['codex-agent', 'claude-code-agent'].includes(call.model.provider);
     const deadline = AbortSignal.timeout(timeoutMs);
@@ -57,7 +58,7 @@ export async function generateStructuredJson<T extends z.ZodType>(options: Struc
                 output: structured ? Output.object({ schema }) : undefined,
                 ...(guest ? guestCallOptions : attempt ? { maxRetries: 0 } : {}),
             };
-            const result = context ? await generateText({ ...request, context }) : await generateProviderText(request);
+            const result = context ? await generateText({ ...request, context, captureContent }) : await generateProviderText(request);
             abortSignal.throwIfAborted();
             if (result.finishReason === 'length') throw new InvalidModelJsonError(true);
             if (result.finishReason !== 'stop') throw new Error('The model stopped before completing its response.');

@@ -1,3 +1,4 @@
+import { memoryFeatures } from '@/lib/server/knowledge-memory/features';
 import { ActionError, isAgentActor, type ActionContext } from '@dory/actions';
 import { isPluginConnection } from '@getdory/app-protocol';
 
@@ -41,7 +42,46 @@ async function assertProductionWriteGuard(ctx: ActionContext<WebActionServices>,
     if (isProductionEnvironment(record?.connection.environment)) throw productionWriteError();
 }
 
+const memoryActions = new Set([
+    'knowledge.readMemory',
+    'knowledge.memoryVersions',
+    'knowledge.saveMemory',
+    'knowledge.restoreMemory',
+    'knowledge.publishMemory',
+    'knowledge.suggestMemory',
+    'knowledge.dismissMemory',
+    'knowledge.previewMemoryLearning',
+    'knowledge.generateMemoryLearning',
+]);
+
 export async function authorizeSourceAction(ctx: ActionContext<WebActionServices>, action: string, raw: unknown) {
+    if (memoryActions.has(action)) {
+        if (!memoryFeatures.learning && (action === 'knowledge.previewMemoryLearning' || action === 'knowledge.generateMemoryLearning')) forbidden();
+        const { connectionId, knowledgeModelId } = raw as { connectionId: string; knowledgeModelId?: string | null };
+        const allowed = allowedSources(ctx);
+        if (
+            !ctx.services.req ||
+            ctx.runtime === 'headless' ||
+            ctx.actor.type !== 'user' ||
+            ctx.actor.id !== ctx.userId ||
+            !ctx.access.isMember ||
+            !connectionId ||
+            (allowed && !allowed.includes(connectionId))
+        )
+            forbidden();
+        if (knowledgeModelId) {
+            const { knowledge } = ctx.access.permissions;
+            if (!knowledge.read || (['knowledge.publishMemory', 'knowledge.restoreMemory'].includes(action) && !knowledge.write)) forbidden();
+            if (!(await knowledgeVersionSources(ctx, knowledgeModelId)).has(connectionId)) forbidden();
+        }
+        if (isPluginConnection(connectionId)) {
+            const { resolveSnapshotSource } = await import('@/lib/server/apps/snapshot-source');
+            const source = await resolveSnapshotSource(ctx, connectionId);
+            if (source.id !== connectionId) forbidden();
+            if (action === 'knowledge.saveMemory') await ctx.services.db.knowledge.registerSnapshotSource(ctx.organizationId, source);
+        } else if (!(await ctx.services.db.connections.getById(ctx.organizationId, connectionId))) forbidden();
+        return;
+    }
     await assertProductionWriteGuard(ctx, action, raw);
     await authorizeScopedAction(ctx, action, raw);
     const personal = action.startsWith('savedQuery.');

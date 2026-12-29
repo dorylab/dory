@@ -1,5 +1,6 @@
 'use client';
 
+import { MemoryDialog } from '@/components/knowledge/memory-dialog';
 import { useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { supportsSchemaComparison } from '@dory/schema-compare';
@@ -73,6 +74,8 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
     const router = useRouter();
     const { organization } = useParams<{ organization: string }>();
     const permissions = useOrganizationPermissions();
+    const [memoryOpen, setMemoryOpen] = useState(false);
+    const memoryT = useTranslations('Memory');
     const knowledgeT = useTranslations('Knowledge');
     const hasMounted = useHasMounted();
     const [knowledgeDialogOpen, setKnowledgeDialogOpen] = useState(false);
@@ -167,6 +170,12 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
                         {migrate && tool(t('MigrateTo'), <ArrowRightLeft />, Boolean(migrationDialect(connection.type)), t('MigrationUnsupported'), () => openTool('migrations'))}
                         <Separator />
                     </>
+                )}
+                {permissions?.data.read && (
+                    <Item onClick={() => setMemoryOpen(true)}>
+                        <BrainCircuit />
+                        {memoryT('title')}
+                    </Item>
                 )}
                 <Item onClick={() => setKnowledgeDialogOpen(true)}>
                     <BrainCircuit />
@@ -325,6 +334,7 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
                 </div>
             </ContextMenuTrigger>
             <ContextMenuContent>{renderActions(ContextMenuItem, ContextMenuSeparator)}</ContextMenuContent>
+            {memoryOpen && <MemoryDialog sources={[{ connectionId: id, name: connection.name }]} close={() => setMemoryOpen(false)} />}
         </ContextMenu>
     );
 }

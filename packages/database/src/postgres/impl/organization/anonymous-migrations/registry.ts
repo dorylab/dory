@@ -60,6 +60,18 @@ export const anonymousOwnershipNoMigratePolicies: AnonymousOwnershipTablePolicy[
 // inventory explicit so a new ownership-scoped table requires a policy decision.
 const sourceScopedResources = [
     {
+        tables: ['knowledgeMemoryClaims'],
+        reason: 'Suggestion and learning tokens are valid only for their original workspace, connection and user.',
+    },
+    {
+        tables: ['reportBatches', 'reportJobs', 'reportServiceAccounts', 'reportShares', 'shareReaderStates', 'workShares'],
+        reason: 'Publishing, report execution and reader permissions stay in the issuing workspace.',
+    },
+    {
+        tables: ['workActionApprovals', 'workWritePolicies', 'workWriteSessions', 'userExtensions'],
+        reason: 'Execution permissions and personal extensions stay with the identity and workspace that authorized them.',
+    },
+    {
         tables: ['actionAudit', 'agentActivities', 'queryRuns', 'appBackendAudit'],
         reason: 'Execution history records the organization and identity that performed the operation.',
     },

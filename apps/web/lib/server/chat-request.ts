@@ -1,3 +1,7 @@
+import { memoryFeatures } from '@/lib/server/knowledge-memory/features';
+import type { MemorySuggestion } from '@dory/shared/types/knowledge-memory';
+import { createTurnMemory, safeDefinitionReview, priorMemoryConnection } from './knowledge-memory/turn';
+import { claimSuggestion, explicitCorrection } from './knowledge-memory/suggestions';
 import { requireWorkReportStage } from '@/lib/server/work-report-rollout';
 import { isPluginConnection } from '@getdory/app-protocol';
 import { validateWorkEffort } from '@/lib/ai/model/work-reasoning';
@@ -119,6 +123,7 @@ type ChatRequestBody = {
     workReasoningEffort?: unknown;
     webSearch?: boolean;
     copilotEnvelope?: CopilotEnvelopeV1 | null;
+    knowledgeDisabled?: boolean;
     candidateTables?: DoryAgentSchemaTableRef[] | null;
     projectId?: string | null;
     projectRevision?: number;
@@ -437,7 +442,7 @@ async function executeChatRequest(req: Request, workTurn: WorkTurn, runReport?: 
     }
     const workModelId = body.workModelConfigId === undefined ? existingWork?.settings?.workModelId : body.workModelId;
     // The first turn gets its persisted conversation ID after model selection.
-    const traceIdentity = { userId, sessionId: session?.session?.id ?? null };
+    const traceIdentity: import('@/lib/ai/langfuse').TraceIdentity = { userId, sessionId: session?.session?.id ?? null };
     const execution = await resolveAiRouteExecution({
         traceIdentity,
         req: req as any,
@@ -835,7 +840,16 @@ async function executeChatRequest(req: Request, workTurn: WorkTurn, runReport?: 
 
     const tableConnections = [...new Set(resolvedContext.references.flatMap(ref => (ref.kind === 'table' ? [ref.connectionId] : [])))];
     const knowledgeScope = runKnowledgeScope(analysisScope, connectionId, tableConnections);
-    if (!ambientAccess.permissions.knowledge?.read) knowledgeScope.knowledgeMode = 'none';
+    // No team knowledge grant still allows a private document on the selected source.
+    const memoryEnabled =
+        !body.knowledgeDisabled &&
+        execution.supportsPrivateContext !== false &&
+        (body.analysisScope?.knowledgeMode ?? analysisScope?.knowledgeMode) !== 'none' &&
+        !runReport &&
+        !targetVisualId &&
+        ambientAccess.permissions.connection.read &&
+        ambientAccess.permissions.data.read;
+    if (body.knowledgeDisabled || !ambientAccess.permissions.knowledge?.read) knowledgeScope.knowledgeMode = 'none';
     const allowedKnowledgeConnections = !ambientAccess.permissions.connection.read
         ? []
         : analysisScope?.connectionMode === 'auto' && knowledgeScope.knowledgeMode !== 'manual'
@@ -866,6 +880,31 @@ async function executeChatRequest(req: Request, workTurn: WorkTurn, runReport?: 
                   ),
               })
             : undefined;
+    const memoryAccess = resolveKnowledgeAccess(knowledgeScope, allowedKnowledgeConnections);
+    const memory =
+        memoryEnabled && db && owner && knowledge
+            ? createTurnMemory(
+                  db,
+                  {
+                      ...owner,
+                      includePersonal: true,
+                      includeTeam: !memoryAccess.disabled && !!ambientAccess.permissions.knowledge.read,
+                      allowedConnectionIds: ambientAccess.sourceScope?.read ?? null,
+                      modelIds: memoryAccess.modelIds,
+                      question: currentUserText,
+                  },
+                  locale,
+              )
+            : null;
+    const initialConnection = knowledgeScope.connectionIds?.length === 1 ? knowledgeScope.connectionIds[0] : undefined;
+    async function includeMemory(id: string) {
+        if (!memory || !knowledge || (analysisScope && !analysisScope.connectionIds.includes(id))) return;
+        const sources = await memory.definitions(id);
+        if (!sources.length) return;
+        traceIdentity.captureContent = false;
+        knowledge.reviewSources = [...(knowledge.reviewSources ?? []), ...sources];
+    }
+    if (initialConnection) await includeMemory(initialConnection);
     const workspaceActions =
         progressCheckpoints &&
         !runReport &&
@@ -941,6 +980,8 @@ async function executeChatRequest(req: Request, workTurn: WorkTurn, runReport?: 
                       locale,
                       requestOrigin: new URL(req.url).origin,
                       signal: req.signal,
+                      knowledgeDisabled: knowledgeScope.knowledgeMode === 'none',
+                      inspectMemory: memory?.inspect,
                       resolveWork: () => chatRun.resolve(),
                   })
                 : null;
@@ -1086,10 +1127,10 @@ async function executeChatRequest(req: Request, workTurn: WorkTurn, runReport?: 
             currentTurnExecutionInstruction,
             targetVisualId
                 ? 'Use the selected component and its captured evidence for display edits and explanations. Only search for other definitions if the user asks to change the calculation or run a new query.'
-                : analysisScope?.knowledgeMode !== 'none'
+                : knowledgeScope.knowledgeMode !== 'none'
                   ? 'For a knowledge question, a new business metric or new SQL, use the ranked Knowledge candidates or search Knowledge before planning SQL. Open applicable rules and the relevant document or shared query. If lookup finds no relevant source, continue with schema; clarify a missing definition when it would change the answer. Read relevant search results before using them. For formatting, adding a chart to an existing report, or other work adequately supported by the existing report and evidence, do not search merely because Knowledge is enabled. If Knowledge is needed but unavailable or inconclusive, explain the limitation and ask for clarification when the definition is material; never invent it.'
                   : null,
-            analysisScope?.knowledgeMode === 'none'
+            knowledgeScope.knowledgeMode === 'none'
                 ? 'Knowledge documents and verified queries are disabled. Selected database connections remain available. Resolve identifiers, amounts and dates through the selected database tools. If a lookup fails, report exactly what could be verified. Never fill a missing database result from memory or public sources.'
                 : null,
             analysis && !workReadOnly && !retryWriteRequestId
@@ -1225,22 +1266,27 @@ async function executeChatRequest(req: Request, workTurn: WorkTurn, runReport?: 
             }
         }
 
+        const priorConnection = priorMemoryConnection(work?.metadata?.definitionReview);
+        if (!initialConnection && priorConnection && analysisScope?.connectionIds.includes(priorConnection)) await includeMemory(priorConnection);
         const priorRefs = priorDefinitionRefs(work?.metadata?.definitionReview);
         if (priorRefs.length && knowledge && db && organizationId && progressCheckpoints && knowledgeScope.knowledgeMode !== 'none') {
             knowledge.reviewSources ??= [];
             await appendDocumentDefinitions(db, organizationId, resolveKnowledgeAccess(knowledgeScope, allowedKnowledgeConnections), knowledge.reviewSources, priorRefs);
         }
         let preferredRef = knowledge?.firstReadRef;
-        if (work && chatRun && db && organizationId && userId && chatId && knowledge?.reviewSources && knowledge.reviewSources.length > 1) {
+        let memoryChoices: { name: string; excerpt: string }[] | undefined;
+        const evaluateDefinitions = async (sources: import('./knowledge-definition-review').DefinitionSource[]) => {
+            if (memory?.active) traceIdentity.captureContent = false;
             const review = await reviewKnowledgeDefinitions({
                 question: currentUserText,
-                previous: work.metadata?.definitionReview,
+                previous: work?.metadata?.definitionReview,
                 conversation: modelHistoryMessages
                     .filter(m => m.role === 'user' && m.id !== currentUserMessage?.id)
                     .slice(-3)
                     .map(m => getChatResponseText(m.parts).slice(0, 2000)),
-                sources: knowledge.reviewSources,
+                sources,
                 ...definitionReviewGenerator({
+                    captureContent: !memory?.active,
                     model,
                     responseLanguage,
                     abortSignal: req.signal,
@@ -1248,6 +1294,29 @@ async function executeChatRequest(req: Request, workTurn: WorkTurn, runReport?: 
                     context: { organizationId, userId, model: execution.modelName, provider: execution.providerKey, feature: 'chat_agent', gateway: execution.gateway },
                 }),
             });
+            if (review) {
+                // Restore the choice only from a currently authorized, matching revision.
+                for (const option of review.options) {
+                    if (!option.id.startsWith('memory:')) continue;
+                    const source = sources.find(s => s.id === option.id && s.revision === option.revision);
+                    if (!source) throw new DatabaseError('Please review the current definitions.', 409);
+                    if (!source.rules.includes(option.quote)) option.quote = source.rules;
+                }
+                if (!review.selectedId) memoryChoices = review.options.filter(o => o.id.startsWith('memory:')).map(o => ({ name: o.name, excerpt: o.quote.slice(0, 320) }));
+            }
+            return review;
+        };
+        if (memory && work && db && owner) {
+            memory.setReviewer(async (sources, id) => {
+                const review = safeDefinitionReview(await evaluateDefinitions(sources), locale, id);
+                if (!review || review.selectedId) return null;
+                await db.works.setChatDefinitionReview({ ...owner, workId: work.workId, requestId, review, awaitingChoice: true });
+                return definitionQuestion(review);
+            });
+        }
+        if (work && chatRun && db && organizationId && userId && chatId && knowledge?.reviewSources && knowledge.reviewSources.length > 1) {
+            const rawReview = await evaluateDefinitions(knowledge.reviewSources);
+            const review = safeDefinitionReview(rawReview, locale, memory?.singleConnection);
             const awaitingChoice = Boolean(review && !review.selectedId);
             await db.works.setChatDefinitionReview({ organizationId, userId, workId: work.workId, requestId, review, awaitingChoice });
             if (review && awaitingChoice) {
@@ -1288,12 +1357,18 @@ async function executeChatRequest(req: Request, workTurn: WorkTurn, runReport?: 
                             writer.write({ type: 'text-start', id: 'definition' });
                             writer.write({ type: 'text-delta', id: 'definition', delta: text });
                             writer.write({ type: 'text-end', id: 'definition' });
+                            if (memoryChoices?.length && memory?.singleConnection)
+                                writer.write({
+                                    type: 'data-memory',
+                                    transient: true,
+                                    data: { organizationId, userId, messageId, connectionId: memory.singleConnection, choices: memoryChoices },
+                                });
                             writer.write({ type: 'finish', finishReason: 'stop', messageMetadata: metadata });
                         },
                     }),
                 });
             }
-            const selected = review?.options.find(o => o.id === review.selectedId);
+            const selected = rawReview?.options.find(o => o.id === rawReview.selectedId);
             if (selected?.id.startsWith('dory://knowledge/')) preferredRef = selected.id;
             agentInstructions +=
                 selected && review
@@ -1420,6 +1495,7 @@ async function executeChatRequest(req: Request, workTurn: WorkTurn, runReport?: 
                 requestId,
                 context: usageContext,
                 ...modelUsage,
+                captureContent: !memory?.active,
                 latencyMs: Date.now() - startedAt,
                 status: status === 'ok' ? (modelUsage?.status ?? status) : status,
                 error,
@@ -1436,6 +1512,12 @@ async function executeChatRequest(req: Request, workTurn: WorkTurn, runReport?: 
             model,
             tools,
             instructions: agentInstructions,
+            memory: memory
+                ? () => {
+                      if (memory.active) traceIdentity.captureContent = false;
+                      return { instruction: memory.instruction(), blocked: memory.blocked };
+                  }
+                : undefined,
             temperature: workReasoningEffort ? undefined : preset.temperature,
             reasoning: workReasoningEffort,
             maxSteps: analysisScope || body.documentId || contextInput.outputIntent === 'report' ? 24 : 16,
@@ -1461,6 +1543,8 @@ async function executeChatRequest(req: Request, workTurn: WorkTurn, runReport?: 
             },
         });
 
+        let feedbackId: string | undefined;
+        let memorySuggestion: MemorySuggestion | null = null;
         let responseError: string | null = null;
         let completionMetadata:
             | (ReturnType<typeof buildChatCompletionMetadata> & { completion?: import('@dory/shared/types/chat-completion').ChatCompletion; approvalNotice?: true })
@@ -1668,6 +1752,30 @@ async function executeChatRequest(req: Request, workTurn: WorkTurn, runReport?: 
                     });
                     persisted = true;
                     existedMessageIds.add(messageId);
+                    feedbackId = messageId;
+                    const actual = memory?.singleConnection;
+                    if (
+                        memoryFeatures.chat &&
+                        actual &&
+                        !memory?.blocked &&
+                        !handoffId &&
+                        !regenerate &&
+                        !body.resumeMessageId &&
+                        !req.signal.aborted &&
+                        !workTurn.steering &&
+                        !progressStopped &&
+                        completion.status === 'completed' &&
+                        !completion.report &&
+                        event.finishReason === 'stop' &&
+                        (!summarySave || summarySave.status === 'saved') &&
+                        !completionMetadata.responseError &&
+                        currentUserMessageId &&
+                        existedMessageIds.has(currentUserMessageId) &&
+                        getChatResponseText(event.responseMessage.parts).trim()
+                    ) {
+                        const correction = explicitCorrection(currentUserText);
+                        if (correction) memorySuggestion = await claimSuggestion(db, { organizationId, userId, connectionId: actual }, correction, 86400000).catch(() => null);
+                    }
                     if (finishSqlHandoff && !finishSqlHandoff.skip) wakeProposals(db, finishSqlHandoff.id, req);
                 } catch {
                     await skipHandoff();
@@ -1730,6 +1838,20 @@ async function executeChatRequest(req: Request, workTurn: WorkTurn, runReport?: 
                     flush(controller) {
                         if (workTurn.steering) controller.enqueue({ type: 'message-metadata', messageMetadata: { steering: workTurn.steering } });
                         if (completionMetadata) controller.enqueue({ type: 'message-metadata', messageMetadata: completionMetadata });
+                        if (feedbackId && memory?.singleConnection && (memorySuggestion || memoryChoices?.length)) {
+                            controller.enqueue({
+                                type: 'data-memory',
+                                transient: true,
+                                data: {
+                                    organizationId,
+                                    userId,
+                                    messageId: feedbackId,
+                                    connectionId: memory.singleConnection,
+                                    suggestion: memorySuggestion,
+                                    choices: memoryChoices,
+                                },
+                            });
+                        }
                         if (summarySave) controller.enqueue({ type: 'message-metadata', messageMetadata: { summarySave } });
                         if (reports?.currentId() || reportCompletionError)
                             controller.enqueue({

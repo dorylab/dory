@@ -47,7 +47,9 @@ export const copilotActionRequestAtom = atom<CopilotActionRequest | null>(null);
 export type InlineSqlAskMode = 'sql' | 'ask-ai';
 
 export type InlineSqlAskState = {
+    scopeKey?: string;
     clarification?: string;
+    pendingRequest?: { prompt: string; choices?: string[] };
     mode: InlineSqlAskMode;
     promptDraft: string;
     isGenerating: boolean;

@@ -1,4 +1,3 @@
-import { actionKnowledgeScope } from '@/lib/server/workbench-knowledge';
 import { z } from 'zod';
 import type { ActionIntent } from '@/lib/copilot/action/types';
 import { defineWebAction } from '../../define-web-action';
@@ -21,7 +20,7 @@ export const aiQuickActions = (['fix-sql-error', 'optimize-performance', 'rewrit
             return runQuickActionServer(
                 intent,
                 { ...input.input, model: input.model ?? input.input?.model ?? null },
-                { locale: ctx.locale as any, organizationId: ctx.organizationId, userId: ctx.userId, req: ctx.services.req, access: actionKnowledgeScope(ctx) },
+                { locale: ctx.locale as any, organizationId: ctx.organizationId, userId: ctx.userId, req: ctx.services.req, actor: ctx },
             );
         },
     }),

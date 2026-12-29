@@ -50,6 +50,8 @@ export function createChatAnalysis(options: {
     signal: AbortSignal;
     access?: NonNullable<Awaited<ReturnType<typeof resolveOrganizationAccess>>>;
     progressCheckpoints?: boolean;
+    knowledgeDisabled?: boolean;
+    inspectMemory?: (connectionId: string, sql: boolean) => Promise<void>;
     reportRequested?: boolean;
     workspaceActions?: boolean;
     resolveWork: () => ReturnType<DBService['works']['startChatTurn']>;
@@ -101,6 +103,9 @@ export function createChatAnalysis(options: {
         if (selectedIds && ['dory_run_readonly_sql', 'dory_explore_schema', 'dory_get_schema_graph'].includes(name) && !requested)
             throw new Error('Choose an explicit connectionId from the selected scope.');
         const base = await context();
+        if (requested && ['dory_run_readonly_sql', 'dory_explore_schema', 'dory_get_schema_graph'].includes(name)) {
+            await options.inspectMemory?.(requested, name === 'dory_run_readonly_sql');
+        }
         if (
             options.reportRequested &&
             name === 'dory_run_readonly_sql' &&
@@ -184,7 +189,7 @@ export function createChatAnalysis(options: {
     const tools: ToolSet = {};
     const sourcesDisabled = options.analysisScope?.connectionMode === 'none';
     const sqlDisabled = sourcesDisabled || Boolean(selectedIds?.length && selectedIds.every(isPluginConnection));
-    const knowledgeDisabled = options.analysisScope?.knowledgeMode === 'none';
+    const knowledgeDisabled = options.knowledgeDisabled || options.analysisScope?.knowledgeMode === 'none';
     if (options.workspaceActions ?? options.progressCheckpoints) {
         for (const name of ['dory_read', 'dory_write'] as const) {
             const definition = definitions.find(item => item.name === name)!;

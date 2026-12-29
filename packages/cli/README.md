@@ -180,6 +180,18 @@ dory mcp token revoke --id <token-id> --data desktop|standalone|self-hosted
 
 When `--scope` is omitted, Dory creates a local token with `read`, `write`, and `local_ai:run`. Use `--scope read` for read-only clients. Use `--scope write` only for trusted clients that need create, update, or delete capabilities.
 
+### Read Dory Memory
+
+Use an authenticated MCP endpoint. The CLI sends the same `dory_read_memory` request as an external agent. A normal read token can see published memory within its permissions. For personal memory, sign in and approve the additional scope on a private client.
+
+```sh
+dory mcp login --url https://your-dory-host --personal-memory
+dory memory read --url https://your-dory-host --connection <id>
+dory memory read --url https://your-dory-host --connection <id> --cursor <nextCursor> --max-chars 5000
+```
+
+This login requests `read` and `memory:read:self`. Adding `--local-ai` also requests the usual local AI and write scopes. A login replaces the saved credential for this origin. If set, `DORY_MCP_TOKEN` takes precedence. Keep the credential and personal Markdown private. The command does not infer an owner from local storage.
+
 ### Hosted Dory Bridge
 
 Use these commands when a hosted or self-hosted Dory Web deployment exposes `/api/mcp` and the local MCP client needs a stdio bridge:

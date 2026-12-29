@@ -89,7 +89,7 @@ export function InlineAskOverlay({ open, promptDraft, isGenerating, clarificatio
                     ) : null}
 
                     {clarification && (
-                        <p role="status" className="mt-4 text-sm text-muted-foreground">
+                        <p role="status" className="mt-4 whitespace-pre-wrap break-words text-sm text-muted-foreground">
                             {clarification}
                         </p>
                     )}

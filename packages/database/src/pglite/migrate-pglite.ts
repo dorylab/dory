@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import migrations from './migrations.json';
@@ -31,15 +32,23 @@ export async function migratePgliteDB() {
     try {
         await runPgliteMigrations(db);
     } catch (err) {
-        // A recovery snapshot cannot preserve memberships and write approvals
+        // A recovery snapshot cannot preserve memberships, memory history and write approvals
         // or finish purging usage traces. Keep the original DB for a retry.
         const protectedMigrations = migrations.filter(m =>
             m.sql.some(statement =>
-                /CREATE TABLE (saved_query_collections|knowledge_source_versions)\b|CREATE FUNCTION dory_ai_trace_privacy\b|ADD COLUMN "approval_only_request_id"/.test(statement),
+                /CREATE TABLE (saved_query_collections|knowledge_source_versions|knowledge_memories)\b|CREATE FUNCTION dory_ai_trace_privacy\b|ADD COLUMN "approval_only_request_id"/.test(statement),
             ),
         );
         const failedQuery = err instanceof Error && 'query' in err ? err.query : null;
         if (typeof failedQuery === 'string' && protectedMigrations.some(m => m.sql.some(statement => statement.trim() === failedQuery.trim()))) throw err;
+        // Preserve recovery for empty workspaces. If the database is unreadable
+        // we cannot establish that a partial snapshot would be safe.
+        const table = await db.execute(sql`SELECT to_regclass('knowledge_memories') AS name`).catch(() => null);
+        if (!table) throw err;
+        if (table.rows[0]?.name) {
+            const document = await db.execute(sql`SELECT 1 FROM knowledge_memories LIMIT 1`).catch(() => null);
+            if (document?.rows.length !== 0) throw err;
+        }
         console.warn(translateDatabase('Database.Errors.PgliteMigrationFailed'), {
             error: err,
             message: err instanceof Error ? err.message : String(err),

@@ -582,6 +582,7 @@ test('MCP public catalog exposes only high-level facade tools', () => {
         'dory_read',
         'dory_read_asset',
         'dory_read_attachment',
+        'dory_read_memory',
         'dory_run_readonly_sql',
         'dory_saved_queries',
         'dory_search_assets',
@@ -1039,4 +1040,42 @@ test('web registry projects connection.list for MCP without leaking canonical co
     assert.equal('connection' in getOutput.connection, false);
     assert.equal('ssh' in getOutput.connection, false);
     assert.equal(JSON.stringify(getOutput).includes('hidden'), false);
+});
+
+test('SQL memory actions verify the execution and the source, deduplicate across tabs and cool down on dismissal', async () => {
+    const claims = new Map<string, Date>();
+    const rows = ['one', 'two', 'three'].map((sessionId, i) => ({
+        sessionId,
+        setIndex: 0,
+        database: 'main',
+        dialect: 'sqlite',
+        createdAt: new Date(Date.now() - 10000 + i * 1000),
+        sql: "SELECT count(*) AS paid_orders FROM orders WHERE status = 'paid'",
+    }));
+    const store = {
+        read: async () => null,
+        history: async ({ userId, connectionId, sessionId }: { userId: string; connectionId: string; sessionId?: string }) => {
+            assert.equal(userId, 'user');
+            assert.equal(connectionId, 'orders');
+            return { rows: rows.filter(row => !sessionId || row.sessionId === sessionId) };
+        },
+        claim: async ({ key, expiresAt }: { key: string; expiresAt: Date }) => {
+            if (claims.has(key)) return false;
+            claims.set(key, expiresAt);
+            return true;
+        },
+        suppress: async ({ key, expiresAt }: { key: string; expiresAt: Date }) => claims.set(key, expiresAt),
+    };
+    const ctx = {
+        ...roleContext('member', 'user', ['read', 'write']),
+        services: { req: {}, db: { knowledge: { memory: store }, connections: { getById: async () => ({}) } } },
+    } as unknown as ActionContext<WebActionServices>;
+    const run = async (sessionId: string) => (await executeAction(webActionRegistry, ctx, 'knowledge.suggestMemory', { sessionId, setIndex: 0, connectionId: 'orders' })).data;
+    for (const id of ['unknown', 'one', 'two']) assert.equal(await run(id), null);
+    const result = (await run('three')) as { key: string; text: string };
+    assert.match(result.text, /orders.status = 'paid'/);
+    assert.equal(await run('three'), null);
+    await executeAction(webActionRegistry, ctx, 'knowledge.dismissMemory', { key: result.key, connectionId: 'orders' });
+    assert.ok(claims.get(result.key)!.getTime() > Date.now() + 29 * 86400000);
+    await assertDenied('knowledge.saveMemory', roleContext('member', 'mcp', ['write']), /not allowed/);
 });

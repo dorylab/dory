@@ -174,7 +174,10 @@ export function SqlMode({
         const query = searchParams?.toString();
         return query ? `${pathname}?${query}` : pathname || '/';
     }, [pathname, searchParams]);
+    const copilotScope = JSON.stringify([organizationId, session?.user.id, connectionId, plugin?.sessionId]);
     const inline = useInlineSqlControls({
+        scopeKey: copilotScope,
+        snapshotSessionId: snapshot ? plugin?.sessionId : undefined,
         activeTab,
         editorRef,
         getSqlText,
@@ -356,6 +359,7 @@ export function SqlMode({
                     <Panel id="copilot-panel" defaultSize={`${chatWidth}%`} minSize="30%" className="min-h-0">
                         <div className="flex h-full flex-col min-h-0 border-l bg-card">
                             <CopilotPanel
+                                key={copilotScope}
                                 source={source}
                                 result={activeResult?.tabId === activeTabId ? (activeResult?.result ?? null) : null}
                                 tabs={tabs}

@@ -20,7 +20,7 @@ import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
-import { Textarea } from '@/registry/new-york-v4/ui/textarea';
+import { MarkdownField, MarkdownViewer } from '@/components/knowledge/markdown-field';
 import { IconBrandGithub } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, FileText, Pencil, Trash2, Upload } from 'lucide-react';
@@ -69,7 +69,7 @@ const MonacoYamlEditor = dynamic(() => import('@/components/@dory/ui/monaco-edit
     ssr: false,
     loading: () => <div className="h-full animate-pulse bg-muted" />,
 });
-export const MarkdownViewer = dynamic(() => import('@/components/ai-elements/message').then(module => module.MessageResponse), { ssr: false });
+export { MarkdownViewer };
 
 const knowledgeSourcesKey = (knowledgeModelId: string) => ['knowledge-model', knowledgeModelId, 'knowledge-sources'] as const;
 
@@ -610,10 +610,9 @@ export function SourceEditor({
                         }}
                     />
                 ) : (
-                    <Textarea
+                    <MarkdownField
                         disabled={save.isPending}
                         aria-label={source?.format === 'text' ? knowledgeSourceDisplayName(source) : docs('Body')}
-                        className="h-full resize-none rounded-none border-0 font-mono focus-visible:ring-0"
                         value={contentText}
                         onChange={event => setContentText(event.target.value)}
                     />

@@ -34,6 +34,8 @@ import type { CopilotEnvelopeV1 } from '../copilot/types/copilot-envelope';
 import { createChatTransport, reconcileFinish, syncHistory } from '@/lib/chat-context/transport';
 import { useResumeDatabase, type RestartDatabase } from '@/components/work-documents/resume-database';
 import { apiFetchSessionDetail, apiGetOrCreateCopilotSession } from '../core/api';
+import { receiveMemoryFeedback } from '@/components/knowledge/memory-feedback';
+import { useQueryClient } from '@tanstack/react-query';
 import MessageRenderer, { chatMessageRows } from './message-render';
 
 type ChatBotCompProps = {
@@ -78,6 +80,7 @@ const ChatBotComp = ({
     const currentConnection = useAtomValue(currentConnectionAtom);
     const sidebarConfig = useMemo(() => getSidebarConfig(currentConnection?.connection?.type), [currentConnection?.connection?.type]);
 
+    const [knowledgeMode] = useQueryState('knowledgeMode');
     const [reportId, setReportId] = useQueryState('report', parseAsString);
     const [, setReportRevision] = useQueryState('revision', parseAsInteger);
     const [editingReport, setEditingReport] = useState(false);
@@ -91,6 +94,7 @@ const ChatBotComp = ({
     const chatStateId = mode === 'copilot' ? `copilot:${tabId}` : (sessionId ?? 'global');
 
     const { confirm: confirmAi, needsSetup, handleError, canManage, consentRequired } = useAiAvailability();
+    const cache = useQueryClient();
     const pendingResume = useRef<string | undefined>(undefined);
     const { handle: chooseDatabase, dialog: databaseDialog } = useResumeDatabase();
     const { messages, sendMessage, status, error, setMessages, stop, clearError } = useChat({
@@ -99,6 +103,7 @@ const ChatBotComp = ({
         onFinish: event => {
             if (sessionId) void reconcileFinish(event, setMessages, () => apiFetchSessionDetail(sessionId));
         },
+        onData: part => receiveMemoryFeedback(cache, part),
         id: chatStateId,
         onError: cause => {
             sendFailed.current = true;
@@ -234,10 +239,11 @@ const ChatBotComp = ({
             connectionId: scopeConnection ?? null,
             connectionType: currentConnection?.connection?.type ?? null,
             mode,
+            knowledgeDisabled: knowledgeMode === 'none',
             tabId: editor?.meta?.tabId ?? null,
             copilotEnvelope: editor,
         };
-    }, [webSearch, mode, copilotEnvelope, resolvedActiveDatabase, resolvedActiveSchema, selectedTable, scopeConnection, currentConnection?.connection?.type]);
+    }, [knowledgeMode, webSearch, mode, copilotEnvelope, resolvedActiveDatabase, resolvedActiveSchema, selectedTable, scopeConnection, currentConnection?.connection?.type]);
 
     const submitPrompt = useCallback(
         async (message: ChatSubmission, { confirmed = false } = {}) => {
@@ -380,6 +386,7 @@ const ChatBotComp = ({
                                 approval={writes.approvalFor(message.id)}
                                 tools={tools}
                                 sessionId={sessionId}
+                                memoryConnections={knowledgeMode === 'none' ? null : [scopeConnection ?? '']}
                                 onChartUpdated={(toolCallId, entry) =>
                                     setMessages(previous =>
                                         previous.map(item =>

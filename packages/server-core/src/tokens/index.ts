@@ -1,13 +1,15 @@
 import { resolveDesktopTicketAccess } from '../../../../apps/web/lib/server/authz/desktop-ticket-client';
 import { getRuntimeForServer } from '@dory/shared/runtime';
 import { createHash, randomBytes } from 'node:crypto';
-import { buildMcpAuthContextForToken, type McpAuthContext } from '../../../../apps/web/lib/server/mcp/auth';
+import { buildMcpAuthContextForToken, MCP_PERSONAL_MEMORY_SCOPE, type McpAuthContext } from '../../../../apps/web/lib/server/mcp/auth';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import type { DBService } from '@dory/database';
 import type { McpAccessTokenRecord } from '@dory/database/postgres/impl/mcp';
 import type { OrganizationPermissionMap, OrganizationRole } from '@dory/shared/types/organization';
+
+export { MCP_PERSONAL_MEMORY_SCOPE };
 
 export const MCP_TOKEN_PREFIX = 'dory_mcp_';
 
@@ -128,6 +130,9 @@ export async function revokeDoryMcpToken(db: DBService, organizationId: string, 
 }
 
 export async function createDoryMcpToken(input: { db: DBService; organizationId: string; userId: string; name?: string | null; scopes?: string[] | null }) {
+    // The headless identity may be a bootstrap fallback, not a user login.
+    if (input.scopes?.includes(MCP_PERSONAL_MEMORY_SCOPE))
+        throw Object.assign(new Error('Personal memory requires an explicit Dory login. Use dory mcp login --personal-memory.'), { status: 403 });
     await requirePersonalTokenAccess(input.db, input.organizationId, input.userId);
     const token = generateMcpToken();
     const record = await input.db.mcp.createToken({
@@ -179,5 +184,5 @@ export async function authenticateDoryMcpToken(
 
 export async function getFirstActiveDoryMcpToken(db: DBService, organizationId: string, userId: string) {
     const tokens = await listDoryMcpTokens(db, organizationId, userId);
-    return tokens.find(token => token.enabled && !token.revokedAt) ?? null;
+    return tokens.find(token => token.enabled && !token.revokedAt && !token.scopes.includes(MCP_PERSONAL_MEMORY_SCOPE)) ?? null;
 }

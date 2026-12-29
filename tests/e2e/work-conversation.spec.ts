@@ -782,3 +782,65 @@ test('Reopening a disconnected Work recovers the original result after a lost re
     expect(submissions).toBe(0);
     await expectAppHealthy(appErrors);
 });
+
+test('Work offers an explicit business correction only after completion and saves only edited text', async ({ page, appErrors }) => {
+    test.setTimeout(120000);
+    const org = await mockWork(page);
+    const {
+        data: { access },
+    } = await (await page.request.get('/api/organization/access')).json();
+    const calls: unknown[] = [];
+    let replies = 0;
+    await page.route('**/api/actions/execute', route => {
+        const { actionId, input } = route.request().postDataJSON();
+        if (actionId === 'knowledge.readMemory') return route.fulfill({ json: { ok: true, data: null } });
+        if (actionId === 'knowledge.saveMemory') {
+            calls.push(input);
+            return route.fulfill({ json: { ok: true, data: { ...input, revision: 1 } } });
+        }
+        return route.fallback();
+    });
+    await page.route('**/api/chat', route => {
+        replies++;
+        const chunks = [
+            { type: 'start', messageId: 'reply-' + replies },
+            { type: 'text-start', id: 'response' },
+            { type: 'text-delta', id: 'response', delta: 'I will use this rule.' },
+            { type: 'text-end', id: 'response' },
+            { type: 'finish', finishReason: 'stop' },
+            {
+                type: 'data-memory',
+                transient: true,
+                data: {
+                    userId: access.userId,
+                    organizationId: access.organizationId,
+                    messageId: 'reply-' + replies,
+                    connectionId: 'conn-1',
+                    suggestion: { connectionId: 'conn-1', key: 'rule-' + replies, text: replies === 1 ? 'Revenue must deduct refunds' : 'We exclude test orders', revision: null },
+                },
+            },
+        ];
+        return route.fulfill({ contentType: 'text/event-stream', body: chunks.map(chunk => 'data: ' + JSON.stringify(chunk) + '\n\n').join('') + 'data: [DONE]\n\n' });
+    });
+    await page.goto('/' + org + '/work?chat=' + session.id);
+    const entry = page.getByTestId('agent-composer').getByRole('textbox');
+    await entry.fill('Revenue must deduct refunds');
+    await entry.press('Enter');
+    const hint = page.getByTestId('memory-suggestion');
+    await expect(hint).toContainText('Revenue must deduct refunds');
+    await hint.getByRole('button', { name: 'Just this time' }).click();
+    await expect(hint).toHaveCount(0);
+    expect(calls).toHaveLength(0);
+    await entry.fill('We exclude test orders');
+    await entry.press('Enter');
+    await expect(hint).toContainText('We exclude test orders');
+    await hint.getByRole('button', { name: 'Edit' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Save to personal memory' });
+    await dialog.getByRole('textbox').fill('Exclude test orders from revenue.');
+    expect(calls).toHaveLength(0);
+    await dialog.getByRole('button', { name: 'Save to personal memory' }).click();
+    await expect(hint).toHaveCount(0);
+    expect(calls).toEqual([expect.objectContaining({ connectionId: 'conn-1', contentText: 'Exclude test orders from revenue.', expectedRevision: null, origin: 'suggestion' })]);
+    expect(replies).toBe(2);
+    await expectAppHealthy(appErrors);
+});

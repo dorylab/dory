@@ -186,7 +186,7 @@ export function guestAuthorization(snapshot: string, userId: string, base: strin
     }
     return {
         signal,
-        async post(target: URL, body: string, caller?: AbortSignal) {
+        async post(target: URL, body: string, caller?: AbortSignal, { retryAuth = true } = {}) {
             if (target.origin !== origin || !['/api/ai/model/generate', '/api/ai/model/stream', '/api/ai/stream', '/api/ai/workspace-analysis'].includes(target.pathname))
                 throw new Error('AI_GUEST_AUTH_REQUIRED');
             const combined = caller ? AbortSignal.any([signal, caller]) : signal;
@@ -203,7 +203,7 @@ export function guestAuthorization(snapshot: string, userId: string, base: strin
             if (sessionCookie || response.status !== 401 || response.headers.get('x-dory-model-error-code') !== 'AI_GUEST_AUTH_REQUIRED') return response;
             // A rejected local credential may have expired early. Retry once, never
             // exchanging an invalid account cookie for a different trial identity.
-            await response.body?.cancel();
+            if (retryAuth) await response.body?.cancel();
             combined.throwIfAborted();
             const latest = read(snapshot);
             const ciphertext = latest?.consent?.encrypted;
@@ -215,7 +215,8 @@ export function guestAuthorization(snapshot: string, userId: string, base: strin
                     write(snapshot, now);
                 }
             }
-            return send(await headers());
+            // A confirmed one-shot request must not be replayed even after a credential refresh.
+            return retryAuth ? send(await headers()) : response;
         },
     };
 }

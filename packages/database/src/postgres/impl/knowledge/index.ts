@@ -48,8 +48,10 @@ import { LinearKnowledgeStore } from './linear';
 
 import { validateKnowledgeSource } from './validation';
 import { KnowledgeWritebackStore } from './writeback';
+import { KnowledgeMemoryStore } from './memory';
 import { createSourceVersion, amendSourceVersion, assertSourceLink } from './source-versions';
 
+export type { MemoryHistoryRow } from './memory';
 export { KNOWLEDGE_SOURCE_MAX_BYTES, validateKnowledgeSource } from './validation';
 export const LINEAR_SYNC_INTERVAL_MS = 3600_000;
 
@@ -117,6 +119,10 @@ async function lockQuerySource(tx: QueryDatabase, organizationId: string, connec
 
 export class PostgresKnowledgeRepository {
     private db!: KnowledgeDatabase;
+
+    get memory() {
+        return new KnowledgeMemoryStore(this.db);
+    }
 
     get writeback() {
         return new KnowledgeWritebackStore(this.db);

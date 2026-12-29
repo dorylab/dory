@@ -34,7 +34,12 @@ export const queryAudit = pgTable(
         createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
         extraJson: jsonb('extra_json').$type<Record<string, unknown> | null>(),
     },
-    t => [index('idx_organization_created').on(t.organizationId, t.createdAt), index('idx_source_created').on(t.source, t.createdAt), index('idx_query_id').on(t.queryId)],
+    t => [
+        index('idx_organization_created').on(t.organizationId, t.createdAt),
+        index('idx_source_created').on(t.source, t.createdAt),
+        index('idx_query_id').on(t.queryId),
+        index('idx_query_audit_personal_console').on(t.organizationId, t.userId, t.connectionId, t.createdAt, t.id),
+    ],
 );
 
 export const actionAudit = pgTable(

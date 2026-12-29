@@ -7,7 +7,10 @@ import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SqlResults, SqlResultView, SqlResultTablePane, SqlResultChartPane } from '@/components/sql-workspace/sql-result-view';
 
 import { InspectorPanel } from './vtable/InspectorPanel';
-import { activeTabIdAtom } from '@/shared/stores/app.store';
+import { MemorySuggestionCard } from '@/components/knowledge/memory-suggestion';
+import { useQueryState } from 'nuqs';
+import { matchesMemoryRun, memoryNoticeAtom } from '../../memory-run';
+import { activeTabIdAtom, currentConnectionAtom } from '@/shared/stores/app.store';
 import { runningTabsAtom, sessionIdByTabAtom } from '../../sql-console.store';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { useSqlConsoleResultStore } from '@/lib/client/sql-console-result-store';
@@ -36,7 +39,7 @@ import type { ResultSetMeta, ResultSetViewState } from '@/lib/client/type';
 import { isQueryHistoryRestoredSession } from '../../query-history-result-restore';
 import { resolveResultLoadingMode, shouldShowResultMetadataLoading } from './result-loading-mode';
 import { executeActionClient } from '@/lib/actions/client';
-import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
+import { useCurrentOrganizationAccess, useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
 import { toast } from 'sonner';
 /* =================================== constants =================================== */
 
@@ -159,6 +162,10 @@ export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, on
     const locale = useLocale();
     const snapshotText = useTranslations('SnapshotConsole');
     const organizationId = useOrganizationId();
+    const access = useCurrentOrganizationAccess();
+    const [knowledgeMode] = useQueryState('knowledgeMode');
+    const currentConnection = useAtomValue(currentConnectionAtom);
+    const [memoryNotice, setMemoryNotice] = useAtom(memoryNoticeAtom);
     const [viewModesByKey, setViewModesByKey] = useAtom(viewModesByTabAtom);
     const [inspectorOpen, setInspectorOpen] = useState(false);
     const [inspectorMode, setInspectorMode] = useState<'cell' | 'row' | null>(null);
@@ -1217,10 +1224,44 @@ export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, on
         );
     }
 
+    const showMemory =
+        memoryNotice &&
+        access.isSuccess &&
+        !plugin &&
+        knowledgeMode !== 'none' &&
+        workspaceScope.workspaceMode === 'human' &&
+        isActiveTab &&
+        sessionStatus === 'success' &&
+        runningTabs[tabId] === 'success' &&
+        sessionMetas.sessionId === sessionId &&
+        sessionMetas.setIndex === activeSet &&
+        execMetaBySet[activeSet]?.source === 'sql-console' &&
+        matchesMemoryRun(memoryNotice, {
+            organizationId,
+            userId: access.data.userId,
+            connectionId: workspaceScope.connectionId ?? currentConnection?.connection?.id,
+            tabId,
+            sessionId: sessionIdFromAtom,
+            setIndex: activeSet,
+        });
     return (
         <SqlResults
             tabs={<Toolbar indices={indices} titles={Object.fromEntries(setsMeta.map(set => [set.setIndex, set.title]))} activeSet={activeSet} onSetActiveSet={setActiveSet} />}
-            notice={storageLimitApplied ? <div className="border-b bg-muted/50 px-3 py-2 text-xs text-muted-foreground">{t('Results.StorageLimitPreviewOnly')}</div> : undefined}
+            notice={
+                storageLimitApplied || showMemory ? (
+                    <>
+                        {storageLimitApplied && <div className="border-b bg-muted/50 px-3 py-2 text-xs text-muted-foreground">{t('Results.StorageLimitPreviewOnly')}</div>}
+                        {showMemory && memoryNotice && (
+                            <MemorySuggestionCard
+                                key={memoryNotice.sessionId}
+                                source="sql"
+                                suggestion={memoryNotice.suggestion}
+                                onClose={() => setMemoryNotice(active => (active === memoryNotice ? null : active))}
+                            />
+                        )}
+                    </>
+                ) : undefined
+            }
             meta={execMetaBySet?.[activeSet]}
             showStatus={isResult}
             limited={shouldShowLimitNotice}

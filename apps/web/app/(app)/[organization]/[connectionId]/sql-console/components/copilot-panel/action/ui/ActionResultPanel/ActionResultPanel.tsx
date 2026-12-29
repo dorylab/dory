@@ -4,6 +4,7 @@ import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { KnowledgeCitations } from '@/components/knowledge-citations';
 import { ArrowLeft } from 'lucide-react';
 
+import { Input } from '@/registry/new-york-v4/ui/input';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { ActionResult } from '@/lib/copilot/action/types';
 import { ActionToolsMenu } from './ActionToolsMenu';
@@ -16,6 +17,7 @@ type ActionResultPanelProps = {
     actionTitle?: string | null;
     onBack?: () => void;
     onApply?: () => void;
+    onClarify?: (answer: string) => void;
     onUndoApply?: () => void;
     onCopy?: () => void;
     running?: boolean;
@@ -42,7 +44,7 @@ export function ActionSummary({ title, explanation, citations }: ActionSummaryPr
     return (
         <div className="flex flex-col gap-2 px-4 pt-4">
             <div className="text-sm font-medium text-foreground">{title}</div>
-            <div className="text-xs text-muted-foreground">{explanation}</div>
+            <div className="whitespace-pre-wrap break-words text-xs text-muted-foreground">{explanation}</div>
             <KnowledgeCitations citations={citations} />
         </div>
     );
@@ -85,6 +87,7 @@ export function ActionResultPanel({
     actionTitle,
     onBack,
     onApply,
+    onClarify,
     onUndoApply,
     onCopy,
     running,
@@ -128,16 +131,32 @@ export function ActionResultPanel({
                 ) : result ? (
                     <>
                         <ActionSummary title={result.title} explanation={result.explanation} citations={result.knowledgeCitations} />
-                        <ActionReview
-                            original={originalSql ?? ''}
-                            modified={result.fixedSql}
-                            defaultView="diff"
-                            onCopy={() => onCopy?.()}
-                            onApply={() => onApply?.()}
-                            copyDisabled={isActionDisabled}
-                            applyDisabled={isActionDisabled || result.needsClarification}
-                            headerRightSlot={undoButton}
-                        />
+                        {result.needsClarification ? (
+                            <form
+                                className="flex gap-2 p-4"
+                                onSubmit={event => {
+                                    event.preventDefault();
+                                    const answer = new FormData(event.currentTarget).get('answer')?.toString().trim();
+                                    if (answer) onClarify?.(answer);
+                                }}
+                            >
+                                <Input name="answer" required maxLength={4000} aria-label={t('Copilot.Actions.Reply')} placeholder={t('Copilot.Actions.Reply')} />
+                                <Button type="submit" size="sm">
+                                    {t('Copilot.Actions.Reply')}
+                                </Button>
+                            </form>
+                        ) : (
+                            <ActionReview
+                                original={originalSql ?? ''}
+                                modified={result.fixedSql}
+                                defaultView="diff"
+                                onCopy={() => onCopy?.()}
+                                onApply={() => onApply?.()}
+                                copyDisabled={isActionDisabled}
+                                applyDisabled={isActionDisabled}
+                                headerRightSlot={undoButton}
+                            />
+                        )}
                     </>
                 ) : (
                     <div className="flex h-full items-center justify-center text-sm text-muted-foreground">

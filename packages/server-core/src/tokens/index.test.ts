@@ -97,3 +97,19 @@ test('Desktop CLI and MCP recheck current grants and deny old or offline snapsho
     await assert.rejects(current(), { status: 403 });
     assert.equal(fetch.mock.callCount(), 7);
 });
+
+test('headless bootstrap cannot grant or automatically pick a personal memory token', async () => {
+    const { getFirstActiveDoryMcpToken, MCP_PERSONAL_MEMORY_SCOPE } = await import('./index');
+    const tokens = [
+        { id: 'private', enabled: true, scopes: ['read', MCP_PERSONAL_MEMORY_SCOPE] },
+        { id: 'ordinary', enabled: true, scopes: ['read'] },
+    ];
+    const db = {
+        organizations: { resolveAccess: async () => ({ isMember: true }) },
+        mcp: { listTokensForUser: async () => tokens },
+    } as unknown as DBService;
+    await assert.rejects(createDoryMcpToken({ db, organizationId: 'org', userId: 'bootstrap', scopes: [MCP_PERSONAL_MEMORY_SCOPE] }), { status: 403 });
+    assert.equal((await getFirstActiveDoryMcpToken(db, 'org', 'bootstrap'))?.id, 'ordinary');
+    tokens.pop();
+    assert.equal(await getFirstActiveDoryMcpToken(db, 'org', 'bootstrap'), null);
+});

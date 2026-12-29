@@ -1,8 +1,8 @@
-import { and, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, notInArray, or } from 'drizzle-orm';
 import { schema } from '@dory/database/schema';
 import type { AnonymousOwnershipMigration } from './types';
 
-const tables = ['connections', 'connectionIdentities', 'tabs', 'syncOperations'];
+const tables = ['connections', 'connectionIdentities', 'tabs', 'syncOperations', 'knowledgeMemories'];
 
 function buildImportedConnectionName(baseName: string, occupiedNames: Set<string>) {
     const normalizedBaseName = baseName.trim() || 'Imported connection';
@@ -94,12 +94,33 @@ export const connectionsAnonymousOwnershipMigration: AnonymousOwnershipMigration
                 .where(eq(schema.connections.organizationId, params.sourceOrganizationId));
         }
 
+        // Only the authenticated guest's private document follows a live native
+        // connection. Team documents, plugin sources, authors and tokens stay put.
+        let personalMemoriesMoved = 0;
+        if (connectionIds.length > 0) {
+            const memories = schema.knowledgeMemories;
+            const existing = tx
+                .select({ id: memories.connectionId })
+                .from(memories)
+                .where(and(eq(memories.organizationId, params.targetOrganizationId), eq(memories.userId, params.newUserId)));
+            const moved = await tx
+                .update(memories)
+                .set({ organizationId: params.targetOrganizationId, userId: params.newUserId })
+                .where(
+                    and(
+                        eq(memories.organizationId, params.sourceOrganizationId),
+                        eq(memories.userId, params.anonymousUserId),
+                        inArray(memories.connectionId, connectionIds),
+                        notInArray(memories.connectionId, existing),
+                    ),
+                )
+                .returning({ id: memories.id });
+            personalMemoriesMoved = moved.length;
+        }
+
         const sourceIdentities =
             connectionIds.length > 0
-                ? await tx
-                      .select({ id: schema.connectionIdentities.id })
-                      .from(schema.connectionIdentities)
-                      .where(inArray(schema.connectionIdentities.connectionId, connectionIds))
+                ? await tx.select({ id: schema.connectionIdentities.id }).from(schema.connectionIdentities).where(inArray(schema.connectionIdentities.connectionId, connectionIds))
                 : [];
 
         const identityIds = sourceIdentities.map(identity => identity.id);
@@ -169,6 +190,7 @@ export const connectionsAnonymousOwnershipMigration: AnonymousOwnershipMigration
             counts: {
                 connectionsMoved,
                 connectionIdentitiesMoved,
+                personalMemoriesMoved,
                 tabsMoved,
                 syncOperationsMoved,
             },

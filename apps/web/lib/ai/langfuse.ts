@@ -9,7 +9,7 @@ import type { AiExecutionSource } from './model/execution-policy';
 
 const hostedFeatures = new Set(['chat', 'action', 'explain', 'summarize', 'embedding', 'title', 'column_tagging', 'schema_explanation', 'table_summary', 'result_insights']);
 
-export type TraceIdentity = { userId?: string | null; sessionId?: string | null };
+export type TraceIdentity = { userId?: string | null; sessionId?: string | null; captureContent?: false };
 
 export function desktopTraceIdentity(userId: string, chatId: unknown, loginId?: string): TraceIdentity {
     // A forwarded conversation ID is only a grouping hint. Scope it to the verified caller.

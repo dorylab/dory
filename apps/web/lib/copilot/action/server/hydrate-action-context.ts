@@ -4,13 +4,15 @@ import { inferSqlDraftContext } from '@/app/(app)/[organization]/[connectionId]/
 import { buildSchemaContext, buildSchemaContextForTables, getDefaultSchemaSampleLimits } from '@/lib/ai/prompts';
 import type { ActionContext } from '../types';
 
-import { loadWorkbenchKnowledge } from '@/lib/server/workbench-knowledge';
-import type { KnowledgeAccess } from '@/lib/server/knowledge-access';
+import { actionKnowledgeScope, loadWorkbenchKnowledge, loadWorkbenchMemory, type WorkbenchActor } from '@/lib/server/workbench-knowledge';
 
-export async function hydrateActionContext(ctx: ActionContext, access?: KnowledgeAccess): Promise<ActionContext> {
+export async function hydrateActionContext(ctx: ActionContext, actor?: WorkbenchActor): Promise<ActionContext> {
     const question = [ctx.instruction, ...(ctx.candidateTables ?? []).map(table => table.name), ctx.sql].filter(Boolean).join(' ');
-    const knowledge = await loadWorkbenchKnowledge({ ...ctx, access }, question);
-    return hydrateSchemaAndTables({ ...ctx, knowledge });
+    const [knowledge, memory] = await Promise.all([
+        loadWorkbenchKnowledge({ ...ctx, access: actor && actionKnowledgeScope(actor), db: actor?.services.db }, question),
+        loadWorkbenchMemory(actor, ctx.connectionId, question),
+    ]);
+    return hydrateSchemaAndTables({ ...ctx, knowledge, memory });
 }
 
 async function hydrateSchemaAndTables(ctx: ActionContext): Promise<ActionContext> {

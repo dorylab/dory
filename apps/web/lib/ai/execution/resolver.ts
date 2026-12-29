@@ -41,7 +41,7 @@ export type ResolveAiExecutionOptions<R extends ModelRole> = {
     defaultModelName?: string | null;
     allowCloudProxy?: boolean;
     includeModel?: boolean;
-    purpose?: 'workspace-analysis';
+    purpose?: 'workspace-analysis' | 'memory-learning';
 };
 
 export type AiExecution<R extends ModelRole = ModelRole> = AiExecutionTarget<R> & {
@@ -160,6 +160,7 @@ export function resolveAiLanguageModelFromExecution<R extends ModelRole>(
     options: {
         req?: NextRequest | null;
         role: R;
+        purpose?: ResolveAiExecutionOptions<R>['purpose'];
     },
 ): LanguageModel {
     if (execution.transport === 'cloud') {
@@ -176,6 +177,10 @@ export function resolveAiLanguageModelFromExecution<R extends ModelRole>(
             workModelConfigId: execution.cloudWorkConfigId,
             role: options.role,
             traceSessionId: execution.traceIdentity?.sessionId,
+            singleGeneration: options.purpose === 'memory-learning',
+            get captureContent() {
+                return execution.traceIdentity?.captureContent;
+            },
         });
         return execution.guestAuth ? markGuestModel(proxy) : proxy;
     }
@@ -194,6 +199,7 @@ export async function resolveAiLanguageModel<R extends ModelRole>(options: Resol
         model: resolveAiLanguageModelFromExecution(execution, {
             req: options.req,
             role: options.role,
+            purpose: options.purpose,
         }),
     };
 }

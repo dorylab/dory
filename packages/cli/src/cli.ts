@@ -64,7 +64,8 @@ Usage:
 
 Hosted Dory bridge compatibility:
   dory mcp bridge --url <dory-origin>
-  dory mcp login --url <dory-origin>
+  dory mcp login --url <dory-origin> [--personal-memory]
+  dory memory read --url <dory-origin> --connection <id> [--cursor <nextCursor>] [--max-chars <2-20000>]
   dory mcp status --url <dory-origin>
   dory mcp logout --url <dory-origin>
 
@@ -438,7 +439,7 @@ async function runDoctor(args: ProfileOptions) {
     if (!ok) process.exitCode = 1;
 }
 
-async function runHostedBridgeCommand(args: Extract<ReturnType<typeof parseArgs>, { command: 'mcp-bridge' | 'mcp-login' | 'mcp-logout' | 'mcp-status' }>) {
+async function runHostedBridgeCommand(args: Extract<ReturnType<typeof parseArgs>, { command: 'mcp-bridge' | 'mcp-login' | 'mcp-logout' | 'mcp-status' | 'memory-read' }>) {
     const configPath = args.configPath ?? getBridgeConfigPath();
     const target = normalizeDoryTarget(args.url);
 
@@ -448,7 +449,7 @@ async function runHostedBridgeCommand(args: Extract<ReturnType<typeof parseArgs>
                 url: args.url,
                 clientName: args.clientName,
                 configPath,
-                scopes: LOCAL_AI_SCOPES,
+                scopes: args.personalMemory ? [...(args.localAi ? LOCAL_AI_SCOPES : ['read']), serverCore.MCP_PERSONAL_MEMORY_SCOPE] : LOCAL_AI_SCOPES,
             }),
         );
         return;
@@ -463,6 +464,22 @@ async function runHostedBridgeCommand(args: Extract<ReturnType<typeof parseArgs>
     const credential = await resolveCredential(args.url, process.env, configPath);
     if (!credential) {
         throw new Error(`No Dory MCP credential found for ${target.origin}. Run: dory mcp login --url ${target.origin}`);
+    }
+
+    if (args.command === 'memory-read') {
+        const remote = await createRemoteMcpClient(credential.endpoint, credential.token);
+        try {
+            const response = await remote.client.callTool({
+                name: 'dory_read_memory',
+                arguments: { connectionId: args.connectionId, cursor: args.cursor, maxChars: args.maxChars },
+            });
+            if (!response.structuredContent) throw new Error('Memory is unavailable on this MCP endpoint.');
+            printJson(response.structuredContent);
+            if (response.isError) process.exitCode = 1;
+        } finally {
+            await remote.close().catch(() => undefined);
+        }
+        return;
     }
 
     if (args.command === 'mcp-status') {
@@ -490,12 +507,12 @@ async function runHostedBridgeCommand(args: Extract<ReturnType<typeof parseArgs>
 
 async function ensureServeAuth(runtime: Awaited<ReturnType<typeof serverCore.bootstrapDoryRuntime>>, token?: string | null) {
     if (token) {
-        return (await serverCore.authenticateDoryMcpToken(runtime.db, token)).auth;
+        return serverCore.authenticateDoryMcpToken(runtime.db, token);
     }
 
     const existing = await serverCore.getFirstActiveDoryMcpToken(runtime.db, runtime.identity.organizationId, runtime.identity.userId);
     if (existing) {
-        return serverCore.buildDoryMcpAuthContextForTokenRecord(runtime.db, existing);
+        return { auth: await serverCore.buildDoryMcpAuthContextForTokenRecord(runtime.db, existing), record: existing };
     }
 
     const created = await serverCore.createDoryMcpToken({
@@ -505,7 +522,7 @@ async function ensureServeAuth(runtime: Awaited<ReturnType<typeof serverCore.boo
         name: 'Dory Headless MCP',
     });
     process.stderr.write(`Created local Dory MCP token for this data mode. Save it for HTTP clients:\n${created.token}\n\n`);
-    return serverCore.buildDoryMcpAuthContextForTokenRecord(runtime.db, created.record);
+    return { auth: await serverCore.buildDoryMcpAuthContextForTokenRecord(runtime.db, created.record), record: created.record };
 }
 
 async function runActionCommand(args: Extract<ReturnType<typeof parseArgs>, { command: 'action-list' | 'action-describe' | 'action-run' }>) {
@@ -580,7 +597,7 @@ async function run() {
         return;
     }
 
-    if (args.command === 'mcp-bridge' || args.command === 'mcp-login' || args.command === 'mcp-logout' || args.command === 'mcp-status') {
+    if (args.command === 'memory-read' || args.command === 'mcp-bridge' || args.command === 'mcp-login' || args.command === 'mcp-logout' || args.command === 'mcp-status') {
         await runHostedBridgeCommand(args);
         return;
     }
@@ -832,7 +849,7 @@ async function run() {
 
         const runtime = await serverCore.bootstrapDoryRuntime(bootstrapOptions(args.options));
         try {
-            const auth = await ensureServeAuth(runtime, args.options.token ?? null);
+            const { auth, record } = await ensureServeAuth(runtime, args.options.token ?? null);
             const workspaceOrigin = dataMode(args.options) === 'self-hosted' && process.env.BETTER_AUTH_URL ? new URL(process.env.BETTER_AUTH_URL).origin : null;
 
             if (args.options.transport === 'http') {
@@ -859,12 +876,15 @@ async function run() {
                 return;
             }
 
-            await serverCore.serveDoryMcpStdio({
-                db: runtime.db,
-                auth,
-                requestOrigin: args.options.origin ?? null,
-                workspaceOrigin,
-            });
+            await serverCore.serveDoryMcpStdio(
+                {
+                    db: runtime.db,
+                    auth,
+                    requestOrigin: args.options.origin ?? null,
+                    workspaceOrigin,
+                },
+                { tokenHash: record.tokenHash },
+            );
         } finally {
             if (args.options.transport === 'stdio') {
                 await serverCore.shutdownDoryRuntime();

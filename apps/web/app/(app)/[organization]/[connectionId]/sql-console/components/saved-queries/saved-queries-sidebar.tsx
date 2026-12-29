@@ -1058,7 +1058,14 @@ export function SavedQueriesSidebar({
     };
 
     return (
-        <QuerySidebar view={queryView} onChange={setQueryView} includeKnowledge={includeKnowledge}>
+        <QuerySidebar
+            connectionId={connectionId}
+            sourceName={connectionId === currentConnection?.connection?.id ? currentConnection?.connection?.name : undefined}
+            snapshotSessionId={snapshotSessionId}
+            view={queryView}
+            onChange={setQueryView}
+            includeKnowledge={includeKnowledge}
+        >
             {queryView === 'knowledge-queries' ? (
                 <div className="overflow-y-auto">
                     {shared.isError ? (

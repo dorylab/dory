@@ -29,7 +29,9 @@ export const MCP_LEGACY_FINE_SCOPES = [
     'assets:read',
 ] as const;
 export const MCP_LOCAL_AI_SCOPE = 'local_ai:run';
-export const MCP_ALLOWED_SCOPES = [...MCP_DEFAULT_SCOPES, ...MCP_LEGACY_FINE_SCOPES] as const;
+// Only a user-approved credential can read personal memory. Broad read/write grants do not imply this scope.
+export const MCP_PERSONAL_MEMORY_SCOPE = 'memory:read:self';
+export const MCP_ALLOWED_SCOPES = [...MCP_DEFAULT_SCOPES, ...MCP_LEGACY_FINE_SCOPES, MCP_PERSONAL_MEMORY_SCOPE] as const;
 export const MCP_LINK_SCOPES = [...MCP_ALLOWED_SCOPES] as const;
 
 const MCP_DESKTOP_GRANT_TYPE = 'dory_mcp_desktop_grant';

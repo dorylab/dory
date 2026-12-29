@@ -105,6 +105,7 @@ export function McpAuthorizeClient({
                                 </Badge>
                             ))}
                         </div>
+                        {request.scopes.includes('memory:read:self') && <p className="text-sm text-foreground">{t('PersonalMemory')}</p>}
                     </div>
                 </div>
             ) : (

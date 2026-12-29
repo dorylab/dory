@@ -124,9 +124,12 @@ test('only hosted Web model calls export Langfuse generations without content ev
     await assert.rejects(async () => failed.doGenerate(options), /private-error/);
     await (await hosted.doStream(options)).stream.cancel();
 
+    const privateCall = withHostedAiTracing(model, 'global', 'action', { captureContent: false });
+    await privateCall.doGenerate({ prompt: [{ role: 'system', content: 'private-memory' }] });
+
     process.env.LANGFUSE_CAPTURE_CONTENT = 'false';
     await hosted.doGenerate({ prompt: [{ role: 'system', content: 'private-opt-out' }] });
-    await t.waitFor(() => assert.equal(batches.length, 5), { timeout: 5000 });
+    await t.waitFor(() => assert.equal(batches.length, 6), { timeout: 5000 });
     const payload = batches.join('');
     assert.doesNotMatch(payload, /private-|sk-test/);
     assert.match(payload, /fixture-chat/);
@@ -140,7 +143,7 @@ test('only hosted Web model calls export Langfuse generations without content ev
     assert.match(payload, /429/);
     assert.match(payload, /langfuse.observation.type/);
     assert.match(payload, /generation/);
-    assert.equal(payload.match(/langfuse.observation.usage_details/g)?.length, 3);
+    assert.equal(payload.match(/langfuse.observation.usage_details/g)?.length, 4);
     assert.match(payload, /cancelled/);
     assert.match(payload, /ERROR/);
 });

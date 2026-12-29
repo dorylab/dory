@@ -2,8 +2,10 @@ import 'server-only';
 
 import type { ConnectionDialect } from '@dory/shared';
 import type { Locale } from '@dory/i18n/routing';
+import { withSqlMemoryReview } from './review-memory';
 import { hydrateActionContext } from './hydrate-action-context';
 import { executeGenerateSql } from './quick-actions/generate-sql/executor';
+import type { WorkbenchActor } from '@/lib/server/workbench-knowledge';
 import type { ActionContext } from '../types';
 
 type InlineAskTableRef = {
@@ -14,6 +16,7 @@ type InlineAskTableRef = {
 
 export type InlineAskInput = {
     prompt: string;
+    clarification?: import('../types').ClarificationReply;
     editorSql: string;
     connectionId: string;
     dialect: ConnectionDialect;
@@ -29,6 +32,7 @@ type InlineAskIdentity = {
     userId: string;
     locale?: Locale;
     req?: ActionContext['req'];
+    actor?: WorkbenchActor;
 };
 
 function toInlineAskActionContext(input: InlineAskInput, options: InlineAskIdentity): ActionContext {
@@ -50,6 +54,6 @@ function toInlineAskActionContext(input: InlineAskInput, options: InlineAskIdent
 }
 
 export async function runInlineAskSqlGeneration(input: InlineAskInput, options: InlineAskIdentity) {
-    const ctx = await hydrateActionContext(toInlineAskActionContext(input, options));
-    return executeGenerateSql(ctx);
+    const ctx = await hydrateActionContext(toInlineAskActionContext(input, options), options.actor);
+    return withSqlMemoryReview(ctx, input.clarification, executeGenerateSql);
 }

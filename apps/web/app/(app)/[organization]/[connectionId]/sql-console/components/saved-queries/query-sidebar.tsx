@@ -1,5 +1,6 @@
 'use client';
 
+import { MemoryButton } from '@/components/knowledge/memory-dialog';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
@@ -9,13 +10,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import type { SavedQueriesView } from '../../sql-console.store';
 
 type QuerySidebarProps = {
+    connectionId?: string | null;
+    sourceName?: string;
+    snapshotSessionId?: string;
     view: SavedQueriesView;
     onChange: (view: SavedQueriesView) => void;
     includeKnowledge?: boolean;
     children: ReactNode;
 };
 
-export function QuerySidebar({ view, onChange, includeKnowledge, children }: QuerySidebarProps) {
+export function QuerySidebar({ connectionId, sourceName, snapshotSessionId, view, onChange, includeKnowledge, children }: QuerySidebarProps) {
     const t = useTranslations('SqlConsole.SavedQueries');
     return (
         <div className="flex h-full min-h-0 w-full min-w-0 max-w-full flex-col gap-2 overflow-hidden px-2 pb-3 pt-1">
@@ -32,6 +36,7 @@ export function QuerySidebar({ view, onChange, includeKnowledge, children }: Que
                 </Select>
             </div>
             {children}
+            {connectionId && <MemoryButton sources={[{ connectionId, name: sourceName ?? connectionId }]} snapshotSessionId={snapshotSessionId} />}
         </div>
     );
 }

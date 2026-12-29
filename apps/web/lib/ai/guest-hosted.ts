@@ -1,4 +1,5 @@
 import 'server-only';
+import { isLocalAiAgentProvider } from '@dory/ee/ai/provider-options';
 import type { NextRequest } from 'next/server';
 import { createIdGenerator, createUIMessageStreamResponse, isStepCount, JsonToSseTransformStream, streamText, toUIMessageStream, type ModelMessage } from 'ai';
 import { z } from 'zod';
@@ -47,6 +48,10 @@ export function hostedAiRoute(mode: 'generate' | 'stream' | 'chat' | 'analysis',
             const body = await readInput(req);
             if (!body || typeof body !== 'object') return invalid();
             const identity = desktopTraceIdentity(trial.userId ?? 'guest:' + trial.subject, body.traceSessionId, resolvedRequestIdentity(req)?.sessionId);
+            if ((mode === 'generate' || mode === 'stream') && body.privateCallOptions) {
+                identity.captureContent = false;
+                body.callOptions = body.privateCallOptions;
+            }
             if (mode === 'analysis') {
                 const input = workspaceAnalysisRequest.safeParse(body);
                 if (!input.success) return invalid();
@@ -54,7 +59,9 @@ export function hostedAiRoute(mode: 'generate' | 'stream' | 'chat' | 'analysis',
             }
             const role = roleSchema.safeParse(mode === 'chat' ? 'chat' : (body.role ?? 'chat'));
             if (!role.success) return invalid();
-            const model = createGuestModel(trial, withHostedAiTracing(getChatModel(resolveModelName(role.data)), 'global', role.data, identity));
+            const target = getChatModel(resolveModelName(role.data));
+            if (body.singleGeneration && isLocalAiAgentProvider(target.provider)) return new Response('MEMORY_LEARNING_UNSUPPORTED_PROVIDER', { status: 409 });
+            const model = createGuestModel(trial, withHostedAiTracing(target, 'global', role.data, identity));
             if (mode === 'chat') {
                 if (!Array.isArray(body.messages)) return invalid();
                 const result = streamText({

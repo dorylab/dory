@@ -40,6 +40,7 @@ import { databaseSelectionsSchema } from '@/lib/work-documents/schema';
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation';
 import { Suggestion } from '@/components/ai-elements/suggestion';
 import { apiFetchSessionDetail } from '@/app/(app)/[organization]/[connectionId]/chatbot/core/api';
+import { receiveMemoryFeedback } from '@/components/knowledge/memory-feedback';
 import MessageRenderer, { chatMessageRows } from '@/app/(app)/[organization]/[connectionId]/chatbot/thread/message-render';
 
 import { useCurrentOrganizationAccess, useOrganizationId, useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
@@ -923,6 +924,7 @@ function AgentConversation({
             new Chat({
                 id: chatId,
                 messages: initialMessages,
+                onData: part => receiveMemoryFeedback(client, part),
                 transport: createChatTransport(),
                 onFinish: event => {
                     const chat = chats.get(chatId);
@@ -1230,6 +1232,13 @@ function AgentConversation({
                                         approval={writes.approvalFor(message.id)}
                                         tools={tools}
                                         sessionId={chatId}
+                                        memoryConnections={
+                                            scope.knowledgeMode === 'none' || scope.connectionMode === 'none'
+                                                ? null
+                                                : scope.connectionMode === 'auto'
+                                                  ? undefined
+                                                  : scope.connectionIds
+                                        }
                                         onChartUpdated={(toolCallId, entry) =>
                                             setMessages(previous =>
                                                 previous.map(item =>

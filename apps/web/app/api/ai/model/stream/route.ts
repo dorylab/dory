@@ -21,6 +21,7 @@ const regular = withOrganizationPermission('work.write', async ({ req, db, organ
             workModelConfigId?: string;
             role?: ModelRole | null;
             callOptions?: Record<string, unknown>;
+            privateCallOptions?: Record<string, unknown>;
         };
 
         if (
@@ -29,11 +30,13 @@ const regular = withOrganizationPermission('work.write', async ({ req, db, organ
         ) {
             return new Response('Invalid Work model selection.', { status: 400 });
         }
+        const identity = desktopTraceIdentity(userId, body.traceSessionId, session?.session?.id);
+        if (body.privateCallOptions) identity.captureContent = false;
         const execution = await resolveAiRouteExecution({
             req,
             db,
             organizationId,
-            traceIdentity: desktopTraceIdentity(userId, body.traceSessionId, session?.session?.id),
+            traceIdentity: identity,
             role: body.role ?? 'chat',
             requestedModel: body.model ?? null,
             workModelConfigId: body.workModelConfigId,
@@ -42,8 +45,9 @@ const regular = withOrganizationPermission('work.write', async ({ req, db, organ
             includeModel: true,
         });
         const model = requireLocalAiRouteModel(execution);
+        if (body.privateCallOptions && execution.supportsPrivateContext === false) return new Response('Private context unavailable.', { status: 409 });
         const result = await model.doStream({
-            ...(body.callOptions ?? {}),
+            ...(body.privateCallOptions ?? body.callOptions ?? {}),
             abortSignal: req.signal,
         } as any);
 

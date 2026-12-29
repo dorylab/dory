@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useAtom } from 'jotai';
 import { useTranslations } from 'next-intl';
 import type { ConnectionType } from '@dory/shared/types/connections';
@@ -90,6 +90,8 @@ type Props = Pick<SqlModeProps, 'activeTab' | 'editorRef' | 'workspaceActive'> &
     activeSchema?: string | null;
     tables?: unknown[];
     snapshot?: SnapshotSchema;
+    snapshotSessionId?: string;
+    scopeKey: string;
     enabled?: boolean;
     getSqlText: () => string;
     selection?: EditorSelectionRange | null;
@@ -106,6 +108,8 @@ export function useInlineSqlControls({
     activeSchema,
     tables = [],
     snapshot,
+    snapshotSessionId,
+    scopeKey,
     enabled = true,
     getSqlText,
     selection,
@@ -114,21 +118,30 @@ export function useInlineSqlControls({
     const t = useTranslations('SqlConsole');
     const [inlineAskByTab, setInlineAskByTab] = useAtom(inlineSqlAskByTabAtom);
     const { generateSqlFromPrompt, needsSetup, canManage, consentRequired, clearSetup } = useSqlInlineAskAI();
-    const inlineAskState = activeTab?.tabType === 'sql' ? (inlineAskByTab[activeTab.tabId] ?? DEFAULT_INLINE_SQL_ASK_STATE) : DEFAULT_INLINE_SQL_ASK_STATE;
+    const saved = activeTab?.tabType === 'sql' ? inlineAskByTab[activeTab.tabId] : undefined;
+    const inlineAskState = saved?.scopeKey === scopeKey ? saved : DEFAULT_INLINE_SQL_ASK_STATE;
+    const currentScope = useRef(scopeKey);
+    useEffect(() => {
+        currentScope.current = scopeKey;
+        return () => {
+            currentScope.current = '';
+        };
+    }, [scopeKey]);
 
     const updateInlineAskState = useCallback(
         (patch: Partial<typeof DEFAULT_INLINE_SQL_ASK_STATE>) => {
-            if (!activeTab || activeTab.tabType !== 'sql') return;
+            if (!activeTab || activeTab.tabType !== 'sql' || currentScope.current !== scopeKey) return;
 
             setInlineAskByTab(prev => ({
                 ...prev,
                 [activeTab.tabId]: {
-                    ...(prev[activeTab.tabId] ?? DEFAULT_INLINE_SQL_ASK_STATE),
+                    ...(prev[activeTab.tabId]?.scopeKey === scopeKey ? prev[activeTab.tabId] : DEFAULT_INLINE_SQL_ASK_STATE),
+                    scopeKey,
                     ...patch,
                 },
             }));
         },
-        [activeTab, setInlineAskByTab],
+        [activeTab, setInlineAskByTab, scopeKey],
     );
 
     const handleOpenInlineAsk = useCallback(() => {
@@ -137,6 +150,7 @@ export function useInlineSqlControls({
             mode: 'ask-ai',
             promptDraft: '',
             clarification: undefined,
+            pendingRequest: undefined,
             errorMessage: null,
         });
     }, [clearSetup, updateInlineAskState]);
@@ -167,6 +181,7 @@ export function useInlineSqlControls({
         updateInlineAskState({
             mode: 'sql',
             clarification: undefined,
+            pendingRequest: undefined,
             errorMessage: null,
         });
 
@@ -178,12 +193,13 @@ export function useInlineSqlControls({
     const handleSubmitInlineAsk = useCallback(async () => {
         if (!enabled || !activeTab || activeTab.tabType !== 'sql' || !connectionId) return;
 
-        const prompt = inlineAskState.promptDraft.trim();
-        if (!prompt) return;
+        const answer = inlineAskState.promptDraft.trim();
+        if (!answer || inlineAskState.isGenerating) return;
+        const pending = inlineAskState.pendingRequest;
+        const prompt = pending?.prompt ?? answer;
 
         updateInlineAskState({
             isGenerating: true,
-            clarification: undefined,
             errorMessage: null,
         });
 
@@ -202,8 +218,11 @@ export function useInlineSqlControls({
                 updatedAt: Date.now(),
             });
 
+            if (currentScope.current !== scopeKey) return;
             const generated = await generateSqlFromPrompt({
                 prompt,
+                snapshotSessionId,
+                clarification: pending ? { answer, choices: pending.choices } : undefined,
                 connectionId,
                 connectionType: connectionType ?? null,
                 database: activeDatabase || null,
@@ -217,12 +236,18 @@ export function useInlineSqlControls({
                 errorMessage: t('InlineAsk.Errors.GenerateFailed'),
             });
 
+            if (currentScope.current !== scopeKey) return;
             if (!generated) {
                 updateInlineAskState({ isGenerating: false });
                 return;
             }
             if (generated.needsClarification) {
-                updateInlineAskState({ isGenerating: false, clarification: generated.explanation });
+                updateInlineAskState({
+                    isGenerating: false,
+                    promptDraft: '',
+                    clarification: generated.explanation,
+                    pendingRequest: { prompt, choices: generated.choices },
+                });
                 return;
             }
             const generatedBlock = generated.sql;
@@ -236,6 +261,7 @@ export function useInlineSqlControls({
                 lastPrompt: prompt,
                 lastGeneratedSql: generatedBlock,
                 clarification: undefined,
+                pendingRequest: undefined,
                 errorMessage: null,
             });
 
@@ -258,6 +284,10 @@ export function useInlineSqlControls({
         generateSqlFromPrompt,
         getSqlText,
         inlineAskState.promptDraft,
+        inlineAskState.isGenerating,
+        inlineAskState.pendingRequest,
+        scopeKey,
+        snapshotSessionId,
         selection,
         tables,
         t,
@@ -308,7 +338,6 @@ export function useInlineSqlControls({
             onInlineAskPromptChange: (value: string) => {
                 updateInlineAskState({
                     promptDraft: value,
-                    clarification: undefined,
                     errorMessage: null,
                 });
             },

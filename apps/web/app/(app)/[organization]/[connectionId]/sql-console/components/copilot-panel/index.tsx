@@ -27,6 +27,7 @@ import ContextTab from './context';
 
 // ✅ shadcn Tabs
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/registry/new-york-v4/ui/tabs';
+import { useSqlSource } from '@/components/app-workspace/sql-source';
 import { ActionTab } from './action/ui';
 
 type CopilotPanelProps = {
@@ -110,7 +111,8 @@ export default function CopilotPanel({ tabs, activeTabId, activeTab, updateTab, 
     const tabId = activeTab?.tabId;
     const tabName = activeTab?.tabName;
     const tabType = (activeTab as any)?.tabType;
-    const tabConnectionId = (activeTab as any)?.connectionId;
+    const plugin = useSqlSource();
+    const tabConnectionId = source?.connectionId ?? plugin?.connectionId ?? activeTab?.connectionId;
     const tabContent = (activeTab as any)?.content ?? '';
     const editorSelection = tabId ? (selectionByTab[tabId] ?? null) : null;
 
@@ -402,6 +404,7 @@ export default function CopilotPanel({ tabs, activeTabId, activeTab, updateTab, 
                             <TabsContent value="action" className="absolute inset-0 mt-0 min-h-0 data-hidden:pointer-events-none data-hidden:invisible" keepMounted>
                                 <Activity mode={subTab === 'action' ? 'visible' : 'hidden'}>
                                     <ActionTab
+                                        key={activeTabId}
                                         input={actionInput}
                                         onApplySql={handleApplySqlWithEvent}
                                         onExecuted={handleActionExecuted}

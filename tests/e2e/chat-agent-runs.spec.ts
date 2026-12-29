@@ -1249,3 +1249,62 @@ test('switching sessions hides the previous history immediately and only submits
     expect(calls[0].messages).toHaveLength(1);
     expect(calls[0].messages[0].parts[0].text).toBe('Question for B');
 });
+
+test('SQL Copilot Ask receives a private rule once and leaves it out of subsequent chat history', async ({ page }) => {
+    const input = await openSqlCopilot(page);
+    const {
+        data: { access },
+    } = await (await page.request.get('/api/organization/access')).json();
+    const connectionId = connection.connection.id;
+    const written: unknown[] = [];
+    const requests: string[] = [];
+    await page.route('**/api/actions/execute', route => {
+        const { actionId, input } = route.request().postDataJSON();
+        if (actionId === 'knowledge.readMemory') return route.fulfill({ json: { ok: true, data: null } });
+        if (actionId === 'knowledge.saveMemory') {
+            written.push(input);
+            return route.fulfill({ json: { ok: true, data: { ...input, revision: 1 } } });
+        }
+        return route.fallback();
+    });
+    await page.route('**/api/chat', route => {
+        requests.push(route.request().postData()!);
+        const messageId = 'reply-' + requests.length;
+        const chunks = [
+            { type: 'start', messageId },
+            { type: 'text-start', id: 'text' },
+            { type: 'text-delta', id: 'text', delta: 'I will use that rule.' },
+            { type: 'text-end', id: 'text' },
+            { type: 'finish', finishReason: 'stop' },
+            ...(requests.length === 1
+                ? [
+                      {
+                          type: 'data-memory',
+                          transient: true,
+                          data: {
+                              userId: access.userId,
+                              organizationId: access.organizationId,
+                              messageId,
+                              connectionId,
+                              suggestion: { key: 'private-fingerprint', connectionId, text: 'Revenue must deduct refunds', revision: null },
+                          },
+                      },
+                  ]
+                : []),
+        ];
+        return route.fulfill({ contentType: 'text/event-stream', body: chunks.map(chunk => 'data: ' + JSON.stringify(chunk) + '\n\n').join('') + 'data: [DONE]\n\n' });
+    });
+    await input.fill('Revenue must deduct refunds');
+    await input.press('Enter');
+    const hint = page.getByTestId('memory-suggestion');
+    await expect(hint).toContainText('Revenue must deduct refunds');
+    expect(written).toHaveLength(0);
+    await hint.getByRole('button', { name: 'Remember', exact: true }).click();
+    await expect(hint).toHaveCount(0);
+    expect(written).toEqual([expect.objectContaining({ connectionId, contentText: 'Revenue must deduct refunds', origin: 'suggestion' })]);
+    await input.fill('Explain the total');
+    await input.press('Enter');
+    await expect.poll(() => requests.length).toBe(2);
+    expect(requests[1]).not.toContain('private-fingerprint');
+    await expect(hint).toHaveCount(0);
+});

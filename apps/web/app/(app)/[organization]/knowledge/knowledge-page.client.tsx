@@ -35,6 +35,7 @@ import { toast } from 'sonner';
 import { executeActionClient } from '@/lib/actions/client';
 import { DataTablePagination } from '@/components/@dory/ui/data-table-pagination';
 
+import { MemoryButton } from '@/components/knowledge/memory-dialog';
 import { useOrganizationId } from '../components/organization-context';
 import { KnowledgeDataSourceAvatars } from './knowledge-data-source-avatars';
 import { KnowledgeDocumentsPanel } from './knowledge-documents-panel';
@@ -336,7 +337,7 @@ function KnowledgeLanding({ organizationSlug, navigation }: { organizationSlug: 
     }, [models, organization, organizationSlug, router, navigation.userId]);
     const connections = useQuery({
         queryKey: ['connections', organization],
-        enabled: !models.length && navigation.canWrite,
+        enabled: !models.length,
         queryFn: () => executeActionClient<{ connections: ConnectionListItem[] }>('connection.list', {}, { organizationId: organization }),
     });
     const plugins = usePluginChoices(organization, navigation.canWrite && !models.length);
@@ -392,6 +393,11 @@ function KnowledgeLanding({ organizationSlug, navigation }: { organizationSlug: 
                         </Button>
                     )}
                 </div>
+                {sources?.length ? (
+                    <div className="px-3 pt-3">
+                        <MemoryButton sources={sources.map(item => ({ connectionId: connectionIdOf(item), name: item.connection.name }))} />
+                    </div>
+                ) : null}
                 <div className="flex items-center gap-2 px-4 py-2 text-sm md:items-start md:gap-3 md:py-5">
                     <LibraryBig aria-hidden="true" className="size-4 shrink-0 text-muted-foreground md:mt-0.5" />
                     <div>
@@ -593,6 +599,7 @@ function KnowledgeModelDetail({ organizationSlug, knowledgeModelId, navigation }
                         header: addContent => (
                             <div className="flex shrink-0 items-center gap-2">
                                 <KnowledgeDataSourceAvatars sources={model.dataSources} />
+                                <MemoryButton sources={model.dataSources} modelId={model.id} />
                                 <div className="flex gap-2">
                                     {addContent}
                                     {navigation.canWrite && (

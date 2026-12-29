@@ -5,12 +5,16 @@ import { aiErrorMessage } from '@/lib/ai/errors';
 import { useGuestAi } from '@/components/guest-ai';
 import { useCallback } from 'react';
 
+import { snapshotSourceHeaders } from '@/lib/actions/client';
+import type { ClarificationReply } from '@/lib/copilot/action/types';
 import { authFetch } from '@/lib/client/auth-fetch';
 import type { ConnectionType } from '@dory/shared/types/connections';
 import type { CopilotEnvelopeV1 } from '../../chatbot/copilot/types/copilot-envelope';
 
 type GenerateSqlFromPromptInput = {
     prompt: string;
+    snapshotSessionId?: string;
+    clarification?: ClarificationReply;
     connectionId: string | null;
     connectionType: ConnectionType | null;
     database: string | null;
@@ -43,9 +47,11 @@ export function useSqlInlineAskAI() {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
+                    ...(await snapshotSourceHeaders(input.snapshotSessionId)),
                 },
                 body: JSON.stringify({
                     prompt: trimmedPrompt,
+                    clarification: input.clarification,
                     editorSql: copilotEnvelope.surface === 'sql' ? copilotEnvelope.context.draft.editorText : '',
                     database,
                     activeSchema,
@@ -66,6 +72,7 @@ export function useSqlInlineAskAI() {
                 sql?: string | null;
                 explanation?: string;
                 needsClarification?: boolean;
+                choices?: string[];
             } | null;
             const sql = data?.sql;
 

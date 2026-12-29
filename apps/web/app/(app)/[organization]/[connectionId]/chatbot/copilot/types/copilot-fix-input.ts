@@ -4,6 +4,7 @@ import type { CopilotEnvelopeMeta } from './copilot-envelope';
 export type CopilotFixInput = {
     surface: 'sql';
     instruction?: string;
+    clarification?: import('@/lib/copilot/action/types').ClarificationReply;
     meta?: CopilotEnvelopeMeta;
     model?: string | null;
     activeSchema?: string | null;

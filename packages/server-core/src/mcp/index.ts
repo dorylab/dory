@@ -13,7 +13,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import type { WorkWriteTurn } from '../../../../apps/web/lib/actions/server/types';
 import { getPublicDoryMcpTools, mcpRetryField, structuredMcpFacadeError, structuredMcpFacadeResult } from '../../../../apps/web/lib/server/mcp/facade-tools';
 import { createHeadlessActionContext } from '../runtime';
-import type { DoryMcpAuthContext } from '../tokens';
+import { buildDoryMcpAuthContextForTokenRecord, type DoryMcpAuthContext } from '../tokens';
 import { waitForInputClose } from './stdio-lifecycle';
 
 const SERVER_VERSION = '0.12.2';
@@ -31,9 +31,10 @@ export type DoryMcpServerContext = {
 type DoryMcpStdioOptions = {
     stdin?: Readable;
     stdout?: Writable;
+    tokenHash?: string;
 };
 
-export function createDoryMcpServer(context: DoryMcpServerContext) {
+export function createDoryMcpServer(context: DoryMcpServerContext, stdio?: DoryMcpStdioOptions) {
     const server = new McpServer({
         name: 'dory',
         version: SERVER_VERSION,
@@ -66,7 +67,7 @@ export function createDoryMcpServer(context: DoryMcpServerContext) {
                 submit('pluginWrite', plugin.execute),
             );
     }
-    const tools = getPublicDoryMcpTools(context.locale);
+    const tools = getPublicDoryMcpTools(context.locale, Boolean(context.agentTurn || (stdio && !stdio.tokenHash)));
 
     for (const tool of tools) {
         if (context.agentTurn && !context.workWrite && tool.name === 'dory_write') continue;
@@ -81,10 +82,19 @@ export function createDoryMcpServer(context: DoryMcpServerContext) {
             },
             async (input: unknown) => {
                 try {
+                    let auth = context.auth;
+                    // HTTP authenticates each request. A long-lived stdio client must
+                    // recheck token revocation, membership and grants on each page.
+                    if (tool.name === 'dory_read_memory' && stdio?.tokenHash) {
+                        const record = await context.db.mcp.getActiveTokenByHash(stdio.tokenHash);
+                        if (!record || record.id !== auth.tokenId || record.organizationId !== auth.organizationId)
+                            throw Object.assign(new Error('MCP token is unavailable.'), { code: 'MCP_INVALID_TOKEN', status: 401 });
+                        auth = await buildDoryMcpAuthContextForTokenRecord(context.db, record);
+                    }
                     const ctx = createHeadlessActionContext({
                         db: context.db,
                         locale: context.locale ?? normalizeLocale(await context.db.userPreferences.getLocale(context.auth.userId)),
-                        auth: context.auth,
+                        auth,
                         requestOrigin: context.requestOrigin ?? null,
                         workspaceOrigin: context.workspaceOrigin ?? null,
                     });
@@ -126,7 +136,7 @@ export async function handleDoryMcpHttpRequest(req: Request, context: DoryMcpSer
 }
 
 export async function serveDoryMcpStdio(context: DoryMcpServerContext, options: DoryMcpStdioOptions = {}) {
-    const server = createDoryMcpServer(context);
+    const server = createDoryMcpServer(context, options);
     const stdin = options.stdin ?? process.stdin;
     const stdout = options.stdout ?? process.stdout;
     const transport = new StdioServerTransport(stdin, stdout);

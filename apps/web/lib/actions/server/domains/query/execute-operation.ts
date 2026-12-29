@@ -536,6 +536,7 @@ async function runSqlExecution(
             extraJson: {
                 actionId: 'query.execute',
                 actorType: ctx.actor.type,
+                statementCount: statements.length,
                 actionRunId: ctx.actionRunId ?? null,
                 requestId: ctx.requestId ?? null,
             },
