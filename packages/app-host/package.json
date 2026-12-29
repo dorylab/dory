@@ -22,6 +22,7 @@
         "./manager/archive": "./src/manager/archive.ts",
         "./runtime": "./src/runtime/index.ts",
         "./runtime/child": "./src/runtime/child.ts",
+        "./runtime/remote-sql": "./src/runtime/remote-sql.ts",
         "./runtime/wire": "./src/runtime/wire.ts",
         "./assets": "./src/assets.ts"
     },

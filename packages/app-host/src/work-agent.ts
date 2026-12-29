@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { verifyDataChange } from '@dory/app-host/data-verification';
+import { readStatement } from '@dory/app-host/runtime/remote-sql';
 import { legacyChange, verifyStudio } from '@dory/app-host/legacy-work-verification';
 import {
     dataMethods,
@@ -21,7 +22,6 @@ import {
     type Manifest,
 } from '@getdory/app-protocol';
 import { z } from 'zod';
-import { readStatement } from './runtime/remote-sql.js';
 
 export { normalizePluginResult, normalizeLanceResult, type PluginTableResult } from '@dory/app-host/work-result';
 
