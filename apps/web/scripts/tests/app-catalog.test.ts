@@ -64,6 +64,33 @@ test('only a build matching the OS, CPU and Dory App API can be installed', () =
     assert.equal(catalogListings({ ...snapshot, installed: [] }, [release], true).length, 0);
 });
 
+test('only a matching build blocked by the host version prompts for a Dory upgrade', () => {
+    const future = { ...release, minHostVersion: '999.0.0' };
+    const linux = { ...future, platform: 'linux', arch: 'x64' };
+    const server: AppSnapshot = {
+        ...snapshot,
+        platform: linux.platform,
+        arch: linux.arch,
+        installed: [],
+        capabilities: { runtime: 'server', platform: linux.platform, arch: linux.arch, canManageApps: false, canManageDirectories: false, directoryMode: 'managed' },
+    };
+    for (const entries of [
+        [future, linux],
+        [linux, future],
+    ]) {
+        const [desktopItem] = catalogListings(snapshot, entries, true);
+        assert.equal(desktopItem.installed, installed);
+        assert.equal(desktopItem.incompatibility, 'hostVersion');
+        assert.equal(desktopItem.compatible, false);
+        const [serverItem] = catalogListings(server, entries, false);
+        assert.equal(serverItem.incompatibility, 'hostVersion');
+        assert.equal(serverItem.compatible, false);
+    }
+    assert.equal(catalogListings(snapshot, [linux], false)[0].incompatibility, 'platform');
+    assert.equal(catalogListings(snapshot, [{ ...future, arch: 'x64' }], false)[0].incompatibility, 'platform');
+    assert.equal(catalogListings(snapshot, [{ ...future, apiVersion: 3 }], false)[0].incompatibility, 'unsupported');
+});
+
 test('manual updates are strictly newer by numeric version', () => {
     assert.ok(isUpdateAvailable('0.9.8', '0.10.0'));
     assert.ok(!isUpdateAvailable('1.0.0', '1.0.0'));

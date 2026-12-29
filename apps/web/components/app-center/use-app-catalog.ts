@@ -92,5 +92,5 @@ export function useAppCatalog(apps: ReturnType<typeof useApps>, active: boolean,
         };
     }
 
-    return { access, bridge, scope, listings, actions, refreshing, failure, retry, manage: management.mutateAsync };
+    return { access, bridge, scope, listings, actions, refreshing, mediaLoading: media.isLoading, failure, retry, manage: management.mutateAsync };
 }

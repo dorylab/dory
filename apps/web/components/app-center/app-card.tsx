@@ -43,9 +43,16 @@ type ConfirmAction = 'install' | 'update' | 'rollback' | 'disable' | 'uninstall'
 
 const iconActionClass = 'size-7 text-muted-foreground hover:text-primary focus-visible:text-primary';
 
+function deviceLabel(platform: string, arch: string) {
+    if (platform === 'darwin') return arch === 'arm64' ? 'macOS · Apple Silicon' : `macOS · ${arch}`;
+    const system = platform === 'linux' ? 'Linux' : platform === 'win32' ? 'Windows' : platform;
+    return `${system} · ${arch}`;
+}
+
 type AppProps = {
     item: AppListing;
     apps: AppSnapshot;
+    mediaLoading: boolean;
     onPick?: (appId: string) => void;
     showDetails?: () => void;
     pending?: AppAction;
@@ -123,7 +130,7 @@ export function Installation({ job, cancel }: { job: AppJob; cancel?: () => void
     );
 }
 
-export function AppCard({ item, apps, onPick, showDetails, pending, error, run }: AppProps) {
+export function AppCard({ item, apps, mediaLoading, onPick, showDetails, pending, error, run }: AppProps) {
     const { id, installed, compatible, release, media } = item;
     const manifest = installed?.manifest;
     const { organization } = useParams<{ organization: string }>();
@@ -284,10 +291,25 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
         </div>
     );
 
+    function compatibilityMessage() {
+        if (compatible || !release || (onPick && installed)) return null;
+        switch (item.incompatibility) {
+            case 'hostVersion':
+                return t(server ? 'upgradeServer' : installed ? 'upgradeDoryToUpdate' : 'upgradeDoryToInstall');
+            case 'platform':
+                return t('noBuild', { device: deviceLabel(apps.platform, apps.arch) });
+            case 'disabled':
+                return t('unavailable');
+            default:
+                return t('incompatible');
+        }
+    }
+
+    const message = compatibilityMessage();
     const feedback = (
         <>
             {item.driverConflict && <p className="text-sm text-muted-foreground">{t('driverConflict')}</p>}
-            {!compatible && release && (!onPick || !installed) && <p className="text-sm text-muted-foreground">{t('noBuild', { platform: apps.platform, arch: apps.arch })}</p>}
+            {message && <p className="text-sm text-muted-foreground">{message}</p>}
             {nativeBlocked && <p className="text-sm text-muted-foreground">{t('nativeTrustRequired')}</p>}
             {error && !pending && !job ? (
                 <p className="text-sm text-destructive" role="alert">
@@ -417,9 +439,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
         ...(features?.methods ?? []).map(id => ({ id, label: id.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()) })),
     ];
     const size = release && new Intl.NumberFormat(locale, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 1 }).format(release.size / 1_000_000);
-    const platform = release?.platform ?? apps.platform;
-    const arch = release?.arch ?? apps.arch;
-    const device = platform === 'linux' ? 'Linux · ' + arch : platform === 'darwin' && arch === 'arm64' ? 'macOS · Apple Silicon' : `${platform} · ${arch}`;
+    const device = deviceLabel(release?.platform ?? apps.platform, release?.arch ?? apps.arch);
     return (
         <article data-testid="app-detail" className="min-w-0 space-y-5">
             <header className="flex flex-wrap items-center gap-4">
@@ -451,7 +471,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                 {details?.apiVersion === 2 && <p className="text-sm text-muted-foreground">{t('remoteWarning')}</p>}
                 {feedback}
             </div>
-            {release && <AppScreenshots key={release.sha256} name={name} appId={release.id} sha256={release.sha256} images={appScreenshots(item)} />}
+            {release && <AppScreenshots key={release.sha256} name={name} appId={release.id} sha256={release.sha256} images={appScreenshots(item)} mediaLoading={mediaLoading} />}
             <Accordion type="multiple" defaultValue={['information']} className="border-y">
                 {(capabilityItems.length > 0 || details?.backend) && (
                     <DetailSection id="permissions" icon={ShieldCheck} title={t('permissionsAndCapabilities')}>

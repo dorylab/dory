@@ -16,34 +16,37 @@ export type AppListing = {
     installed?: InstalledApp;
     release?: CatalogEntry;
     compatible: boolean;
+    incompatibility?: 'platform' | 'hostVersion' | 'unsupported' | 'disabled';
     driverConflict?: boolean;
     media?: CatalogMedia;
 };
 
-export function catalogListings({ installed, platform, arch, capabilities }: AppSnapshot, catalog: CatalogEntry[], installedOnly: boolean, media: CatalogMedia[] = []) {
+function incompatibility({ platform, arch, capabilities }: AppSnapshot, release: CatalogEntry): AppListing['incompatibility'] {
+    if (capabilities?.runtime === 'disabled') return 'disabled';
+    const supported = (platform === 'darwin' && arch === 'arm64') || (capabilities?.runtime === 'server' && platform === 'linux' && (arch === 'x64' || arch === 'arm64'));
+    if (!supported || release.platform !== platform || release.arch !== arch) return 'platform';
+    if (release.type === 'datasource' && isConnectionDriverType(release.driverId.toLowerCase())) return 'unsupported';
+    if (release.apiVersion === 2 && (release.type !== 'datasource' || release.backend)) return 'unsupported';
+    if (!supportsApiVersion(release.apiVersion) || !supportsBackend(release.backend)) return 'unsupported';
+    if (!supportsHostVersion(release.minHostVersion)) return 'hostVersion';
+}
+
+export function catalogListings(snapshot: AppSnapshot, catalog: CatalogEntry[], installedOnly: boolean, media: CatalogMedia[] = []) {
     const entries = new Map<string, AppListing>();
     const drivers = new Map<string, string>();
-    for (const local of installed) {
+    for (const local of snapshot.installed) {
         const { manifest } = local;
         entries.set(manifest.id, { id: manifest.id, installed: local, compatible: false });
         // Disabled drivers still reserve their ID in the app host.
         if (manifest.type === 'datasource') drivers.set(manifest.driver.id.toLowerCase(), manifest.id);
     }
-    const supported = (platform === 'darwin' && arch === 'arm64') || (capabilities?.runtime === 'server' && platform === 'linux' && (arch === 'x64' || arch === 'arm64'));
     for (const release of catalog) {
         const entry = entries.get(release.id);
         if (release.id.startsWith('local.') || entry?.installed?.source === 'local' || (installedOnly && !entry) || entry?.compatible) continue;
-        const compatible =
-            supported &&
-            capabilities?.runtime !== 'disabled' &&
-            (release.type !== 'datasource' || !isConnectionDriverType(release.driverId.toLowerCase())) &&
-            release.platform === platform &&
-            release.arch === arch &&
-            supportsHostVersion(release.minHostVersion) &&
-            (release.apiVersion !== 2 || (release.type === 'datasource' && !release.backend)) &&
-            supportsApiVersion(release.apiVersion) &&
-            supportsBackend(release.backend);
-        const listing: AppListing = { id: release.id, installed: entry?.installed, release, compatible };
+        const reason = incompatibility(snapshot, release);
+        if (entry?.release && reason === 'platform') continue;
+        const listing: AppListing = { id: release.id, installed: entry?.installed, release, compatible: !reason };
+        if (reason) listing.incompatibility = reason;
         const owner = release.type === 'datasource' && drivers.get(release.driverId.toLowerCase());
         if (owner && owner !== release.id) listing.driverConflict = true;
         entries.set(release.id, listing);

@@ -22,6 +22,21 @@ test('signed App API releases use the same newest compatible entry for media, li
     }
 });
 
+test('catalog falls back to the current platform for display without replacing a compatible release', () => {
+    const target = process.platform === 'linux' ? 'server' : 'desktop';
+    const current = { id: 'test.inspector', version: '0.1.0', platform: process.platform, arch: process.arch, apiVersion: 1 };
+    const future = { ...current, version: '1.0.0', minHostVersion: '999.0.0' };
+    const foreign = { ...future, platform: 'other' };
+    for (const entries of [
+        [foreign, future],
+        [future, foreign],
+    ]) {
+        assert.deepEqual(pickEntries(entries, target), [future]);
+        assert.deepEqual(pickEntries([current, ...entries], target), [current]);
+        assert.deepEqual(pickEntries([...entries, current], target), [current]);
+    }
+});
+
 test('a signed release must describe exactly the access requested by the packaged app', async t => {
     const root = await mkdtemp(path.join(await realpath(tmpdir()), 'app-identity-'));
     t.after(() => rm(root, { recursive: true, force: true }));

@@ -45,7 +45,7 @@ export default function DatabasePicker({ current, onPick, onOpenFiles, search, s
     const errorLabel = useAppError();
     const enabled = useAppsEnabled();
     const apps = useApps();
-    const { access, scope, listings, actions, refreshing, failure, retry, manage } = useAppCatalog(apps, enabled);
+    const { access, scope, listings, actions, refreshing, mediaLoading, failure, retry, manage } = useAppCatalog(apps, enabled);
     const snapshot = enabled && access.isSuccess ? apps.data : undefined;
     const permissions = access.data?.permissions;
     const canManage = snapshot?.capabilities?.canManageApps ?? permissions?.workspace.write;
@@ -120,6 +120,7 @@ export default function DatabasePicker({ current, onPick, onOpenFiles, search, s
             <AppCard
                 key={id}
                 apps={snapshot}
+                mediaLoading={mediaLoading}
                 item={item}
                 showDetails={expanded ? undefined : () => setDetail(id)}
                 onPick={appId => onPick({ appId })}

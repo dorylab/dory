@@ -133,10 +133,14 @@ async function feed(version, revision, { sampleGrid = false, exerciseRetry = fal
         ({ app, protocol, dialog }, { responses, images, file, url, directory, exerciseRetry }) => {
             const fs = process.getBuiltinModule('node:fs');
             let failOnce = exerciseRetry;
+            const galleryReady = exerciseRetry ? new Promise(resolve => app.once('test:resume-gallery', resolve)) : Promise.resolve();
             if (protocol.isProtocolHandled('https')) protocol.unhandle('https');
-            protocol.handle('https', request => {
+            protocol.handle('https', async request => {
                 if (responses[request.url]) return new Response(responses[request.url]);
-                if (images[request.url]) return new Response(fs.readFileSync(images[request.url]), { headers: { 'Content-Type': 'image/png' } });
+                if (images[request.url]) {
+                    if (request.url.endsWith('/studio-table.png')) await galleryReady;
+                    return new Response(fs.readFileSync(images[request.url]), { headers: { 'Content-Type': 'image/png' } });
+                }
                 if (request.url !== url) return new Response(null, { status: 404 });
                 if (failOnce) {
                     failOnce = false;
@@ -448,7 +452,15 @@ async function installFromStore({ id, version }) {
     await expect(detail.getByRole('button', { name: 'Install', exact: true })).toHaveText('Install');
     await expect(shots.getByTestId(/^app-screenshot-/)).toHaveCount(4);
     const first = shots.getByTestId('app-screenshot-0');
-    await first.locator('img').evaluate(image => image.decode());
+    const delayed = shots.getByTestId('app-screenshot-1');
+    await expect(first).toBeEnabled();
+    await expect(delayed).toBeDisabled();
+    await expect(delayed).toHaveAttribute('aria-busy', 'true');
+    const reserved = await delayed.boundingBox();
+    assert.ok(reserved.width > 0 && reserved.height > 0);
+    await app.evaluate(({ app }) => app.emit('test:resume-gallery'));
+    await expect(shots.locator('[data-testid^="app-screenshot-"]:enabled')).toHaveCount(4);
+    assert.deepEqual(await delayed.boundingBox(), reserved, 'Loading a screenshot must not move or resize its slot');
     const sizes = await shots.locator('img').evaluateAll(images => images.map(image => [image.clientWidth, image.clientHeight, getComputedStyle(image).objectFit]));
     assert.equal(sizes.length, 4);
     assert.ok(sizes.every(([width, height, fit]) => width > 0 && height > 0 && height <= 420 && Math.abs(height - sizes[0][1]) <= 1 && fit === 'contain'));

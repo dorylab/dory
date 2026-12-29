@@ -27,7 +27,7 @@ export function AppCenter() {
     const devLabels = useTranslations('AppDevelopment');
     const devTab = useAppsEnabled();
     const development = devTab && filter === 'development' && !selected;
-    const { access, bridge, scope, listings: items, actions, refreshing, failure, retry } = useAppCatalog(apps, !development, !selected && filter === 'installed');
+    const { access, bridge, scope, listings: items, actions, refreshing, mediaLoading, failure, retry } = useAppCatalog(apps, !development, !selected && filter === 'installed');
     const listScroll = useRef(0);
     const viewport = useRef<HTMLDivElement>(null);
     const lastCard = useRef<string | null>(null);
@@ -47,7 +47,16 @@ export function AppCenter() {
 
     function renderApp(item: AppListing) {
         if (!snapshot) return null;
-        return <AppCard key={JSON.stringify([...scope, item.id])} item={item} apps={snapshot} showDetails={selected ? undefined : () => select(item.id)} {...actions(item.id)} />;
+        return (
+            <AppCard
+                key={JSON.stringify([...scope, item.id])}
+                item={item}
+                apps={snapshot}
+                mediaLoading={mediaLoading}
+                showDetails={selected ? undefined : () => select(item.id)}
+                {...actions(item.id)}
+            />
+        );
     }
 
     return (
