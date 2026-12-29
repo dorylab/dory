@@ -604,7 +604,7 @@ export function WorkReport({
                         'w-full px-4 sm:px-6',
                         sourceMode
                             ? 'flex min-h-0 flex-1 flex-col pb-4'
-                            : layout !== 'document' && (!isEditing || layoutEditing)
+                            : layout !== 'document'
                               ? 'mx-auto max-w-[1480px] pb-8'
                               : 'mx-auto max-w-[960px] pb-8',
                     )}
@@ -770,6 +770,8 @@ export function WorkReport({
                                         ref={editorRef}
                                         onReadyChange={setEditorReady}
                                         mode={editMode}
+                                        dashboard={layout === 'dashboard'}
+                                        renderActions={visual => <VisualActions {...actions} visual={visual} />}
                                         onSource={() => void switchMode('source')}
                                         documentId={documentId}
                                         content={document.content}

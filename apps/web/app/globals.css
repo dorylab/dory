@@ -712,8 +712,22 @@ body {
     --bn-font-family: var(--font-sans);
     --bn-border-radius: var(--radius);
 }
-.report-blocknote .bn-editor { padding: 0 36px; min-height: 15rem; }
-.report-blocknote .bn-block-content { min-width: 0; }
+.report-blocknote .bn-root, .report-blocknote .bn-editor {
+    font: inherit;
+    color: inherit;
+}
+.report-blocknote .bn-editor { padding: 0; min-height: 15rem; background: transparent; font-synthesis: inherit; }
+.report-blocknote .bn-block-outer { line-height: inherit; }
+.report-blocknote .bn-block-content { min-width: 0; padding-block: 0; }
+.report-blocknote .bn-editor .bn-block-outer > .bn-block > .bn-block-content[data-content-type='heading'] {
+    font: inherit;
+    padding: 0;
+}
+.report-blocknote .report-layout-grid .bn-block-content > .bn-inline-content { width: 100%; }
+.report-blocknote .bn-editor > .bn-block-group:not(.report-layout-grid) > .bn-block-outer:first-child .bn-inline-content { margin-top: 0; }
+.report-blocknote .report-layout-grid .bn-inline-content { margin-block: 0; }
+.report-blocknote .report-layout-grid [data-content-type='reportVisual'] { white-space: normal; }
+.report-blocknote [data-list-continuation] { margin-top: -1rem; }
 .report-blocknote .bn-block-content[data-content-type='codeBlock'] {
     color: var(--code-foreground);
     background-color: var(--code);
@@ -820,4 +834,14 @@ body:has([data-knowledge-workspace]) :is(
 @container report (min-width: 920px) {
     .report-layout-grid:not(.report-layout-stack) > [data-span="1"] { grid-column: span 1; }
     .report-layout-grid:not(.report-layout-stack) > [data-span="3"] { grid-column: span 3; }
+}
+@container report (min-width: 620px) {
+    .report-layout-grid.report-unified { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+    .report-layout-grid.report-unified > [data-columns] { grid-column: span var(--report-columns); }
+    .report-layout-grid.report-unified > [data-row-start="true"] { grid-column: 1 / span var(--report-columns); }
+    .report-layout-grid.report-unified > [data-report-pair] { grid-column: span 6; }
+    .report-layout-grid.report-unified > [data-report-pair][data-row-start="true"] { grid-column: 1 / span 6; }
+    .report-layout-grid.report-unified > [data-report-pair][data-row-start="false"] { justify-self: end; }
+    .report-unified > [data-report-pair="wide"] { width: 120%; }
+    .report-unified > [data-report-pair="narrow"] { width: 80%; }
 }

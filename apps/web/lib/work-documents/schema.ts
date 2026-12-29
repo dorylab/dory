@@ -164,6 +164,8 @@ const placementList = z
                     .regex(/^[a-zA-Z0-9_-]+$/)
                     .max(128),
                 span: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
+                columns: z.number().int().min(3).max(12).optional(),
+                rowStart: z.boolean().optional(),
                 hidden: z.boolean().optional(),
                 breakBefore: z.boolean().optional(),
                 binding: dashboardBindingSchema.optional(),
@@ -183,6 +185,7 @@ const placementList = z
 export const reportLayoutsSchema = z
     .object({
         version: z.literal(1),
+        unified: z.literal(true).optional(),
         defaultLayout: z.enum(['document', 'dashboard', 'slides']),
         document: placementList.optional(),
         dashboard: placementList.optional(),
@@ -194,7 +197,8 @@ export const reportLayoutsSchema = z
             .optional(),
         slides: placementList.optional(),
     })
-    .strict();
+    .strict()
+    .refine(layouts => !layouts.unified || (layouts.defaultLayout === 'dashboard' && !layouts.document && !layouts.slides), 'Unified reports have a single placement list.');
 const draftFields = z
     .object({
         title: z.string().trim().min(1).max(160),

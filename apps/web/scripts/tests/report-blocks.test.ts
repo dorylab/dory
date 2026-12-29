@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { WorkVisual } from '@dory/shared/types/work-document';
 
-import { reportBlockContentKey, reportBlocksFromMdx, reportBlocksToMdx } from '@/lib/work-documents/report-blocks';
+import { reportBlockContentKey, reportBlocksFromMdx, reportBlocksToMdx, serializeReportBlocks } from '@/lib/work-documents/report-blocks';
 import { parseReport } from '@/lib/work-documents/report-core';
 
 const visuals: WorkVisual[] = [
@@ -22,6 +22,33 @@ test('BlockNote projection round trips restricted MDX byte for byte', () => {
         const projection = reportBlocksFromMdx(body, visuals);
         assert.equal(reportBlocksToMdx(projection.blocks, projection, visuals), body);
     }
+});
+test('layout anchors follow edited prose, repeated visuals and definitions across blank paragraphs', () => {
+    const source = '\nOriginal\n\n<Metric source="metric" />\n\n[Link][ref]\n\n<Metric source="metric" />\n\n[ref]: https://example.com\n';
+    const doc = reportBlocksFromMdx(source, visuals);
+    const [intro, first, link, second, definition] = doc.blocks;
+    const { body, nodeIds } = serializeReportBlocks(
+        [{ type: 'paragraph', id: intro.id, content: '修改后的段落' }, second, { type: 'paragraph', id: 'blank', content: [] }, link, first, definition],
+        doc,
+        visuals,
+    );
+    assert.equal(body, source.replace('Original', '修改后的段落').replace('[Link]', '\n\n[Link]'));
+    assert.deepEqual(nodeIds, [[intro.id], [second.id], [link.id], [first.id], [definition.id]]);
+    const empty = reportBlocksFromMdx('\n\n', visuals);
+    assert.deepEqual(serializeReportBlocks(empty.blocks, empty, visuals), { body: '\n\n', nodeIds: [] });
+});
+test('one MDX list maps to all of its top-level editor items before and after an edit', () => {
+    const doc = reportBlocksFromMdx('Intro\n\n- First\n  - Nested\n- Second\n\nAfter', []);
+    const [intro, first, second, after] = doc.blocks;
+    const expected = [[intro.id], [first.id, second.id], [after.id]];
+    assert.deepEqual(serializeReportBlocks(doc.blocks, doc, []).nodeIds, expected);
+    const { body, nodeIds } = serializeReportBlocks([intro, first, { type: 'bulletListItem', id: second.id, content: 'Updated second' }, after], doc, []);
+    assert.deepEqual(
+        parseReport(body, []).tree?.children.map(node => node.type),
+        ['paragraph', 'list', 'paragraph'],
+    );
+    assert.match(body, /Updated second/);
+    assert.deepEqual(nodeIds, expected);
 });
 test('editing prose escapes MDX literals and preserves unmodified source and evidence groups', () => {
     const doc = reportBlocksFromMdx(source, visuals);

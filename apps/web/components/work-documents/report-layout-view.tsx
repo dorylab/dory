@@ -1,7 +1,7 @@
 'use client';
 
 import { useWorkReportStage } from '@/components/work-documents/work-report-rollout';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import type { ReportLayout, ReportLayouts, ReportPlacement, WorkDocumentContent, WorkVisual } from '@dory/shared/types/work-document';
 import {
@@ -29,11 +29,11 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { cn } from '@/registry/new-york-v4/lib/utils';
 
-import { DashboardCard, useDashboard, type ReaderContext } from './report-dashboard';
+import { DashboardCard, reportCardClass, useDashboard, type ReaderContext } from './report-dashboard';
 import { DashboardEditor, PlacementEditor } from './report-dashboard-editor';
 import { SimulationEditor, SimulationPanel } from './report-simulation';
 import { resolvedReport } from '@/lib/work-documents/report-core';
-import { moveReportSlide, reportLayoutItems, reportSlides, type LayoutItem } from '@/lib/work-documents/report-layout';
+import { moveReportSlide, reportColumns, reportLayoutItems, reportPairRatio, reportRows, reportSlides, type LayoutItem } from '@/lib/work-documents/report-layout';
 
 import { ScenarioPanel } from './report-explore';
 import { ReportBlockView, ReportVisual } from './report-body';
@@ -204,6 +204,7 @@ function ArrangeItem({
 
 type Props = Actions & {
     context?: ReaderContext;
+    onEditComponent?: (visual: WorkVisual) => void;
     onExit?: () => void;
     onSimulation?: (id: string, simulation?: WorkVisual['simulation']) => void;
     layout: ReportLayout;
@@ -291,7 +292,7 @@ export function ReportLayoutView(props: Props) {
     return <LayoutContent {...props} {...overrides} banner={banner} />;
 }
 
-function LayoutContent({ content, layout, onArrange, onGroup, context, onSimulation, onExit, banner, ...actions }: Props & { banner?: ReactNode }) {
+function LayoutContent({ content, layout, onArrange, onGroup, onEditComponent, context, onSimulation, onExit, banner, ...actions }: Props & { banner?: ReactNode }) {
     const t = useTranslations('ReportLayouts');
     const dashboardT = useTranslations('ReportDashboard');
     const [page, setPage] = useState(0);
@@ -305,7 +306,11 @@ function LayoutContent({ content, layout, onArrange, onGroup, context, onSimulat
             return null;
         }
     }, [content, layout]);
-    const dashboard = useDashboard(result?.prepared ?? content, layout === 'dashboard' && result ? result.items : [], layout === 'dashboard' && !onArrange ? context : undefined);
+    const dashboard = useDashboard(
+        result?.prepared ?? content,
+        layout === 'dashboard' && result ? result.items : [],
+        layout === 'dashboard' && !onArrange ? (context ?? (onEditComponent ? 'preview' : undefined)) : undefined,
+    );
     if (!result)
         return (
             <p role="alert" className="text-sm text-destructive">
@@ -336,8 +341,13 @@ function LayoutContent({ content, layout, onArrange, onGroup, context, onSimulat
             }),
         );
     };
+    const unified = layout === 'dashboard' && content.layouts?.unified;
+    const rows = new Map(reportRows(visible, !!onArrange).flatMap(row => row.map(item => [item.placement.id, row] as const)));
     const grid = (
-        <div className={cn('report-layout-grid', layout === 'document' && 'report-layout-stack', presenting && 'report-slide')} data-testid="work-markdown">
+        <div
+            className={cn('report-layout-grid', unified && 'report-unified', layout === 'document' && 'report-layout-stack', presenting && 'report-slide')}
+            data-testid="work-markdown"
+        >
             {!visible.length && <div className="col-span-full p-6 text-center text-sm text-muted-foreground">{t('empty')}</div>}
             {visible.map(({ block, placement }, i) => {
                 const visual = block.visualId ? prepared.visuals.find(v => v.id === block.visualId) : undefined;
@@ -357,6 +367,7 @@ function LayoutContent({ content, layout, onArrange, onGroup, context, onSimulat
                                 state={dashboard}
                                 visual={visual}
                                 actions={buttons}
+                                onEditComponent={onEditComponent}
                             />
                         ) : (
                             <div className="relative">
@@ -379,12 +390,19 @@ function LayoutContent({ content, layout, onArrange, onGroup, context, onSimulat
                     ) : (
                         <ReportBlockView content={prepared} block={block} definitions={definitions} onEvidenceGroup={onGroup} />
                     );
+                const row = rows.get(placement.id)!;
+                const first = row[0] === visible[i];
+                const ratio = unified && reportPairRatio(row);
                 return (
                     <section
                         key={placement.id}
                         data-layout-block={placement.id}
                         data-span={placement.span ?? 4}
-                        className={cn('min-w-0', !onArrange && !!visual && layout !== 'document' && 'rounded-lg border bg-card p-4 text-card-foreground shadow-xs')}
+                        data-columns={reportColumns(visible[i])}
+                        data-row-start={first}
+                        data-report-pair={ratio ? ((ratio === '3-2') === first ? 'wide' : 'narrow') : undefined}
+                        style={unified ? ({ '--report-columns': reportColumns(visible[i]) } as CSSProperties) : undefined}
+                        className={!onArrange && !!visual && layout !== 'document' ? reportCardClass : 'min-w-0'}
                     >
                         {onArrange ? (
                             <ArrangeItem layout={layout} item={items[i]} first={i === 0} last={i === items.length - 1} move={d => move(i, i + d)} update={update}>

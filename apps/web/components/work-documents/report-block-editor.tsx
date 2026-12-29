@@ -1,7 +1,8 @@
 'use client';
 
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
-import { Component, Suspense, createContext, useContext, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
+import { createPortal } from 'react-dom';
+import { Component, Suspense, createContext, useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { BlockNoteSchema, filterSuggestionItems, type BlockNoteEditor, type DefaultInlineContentSchema } from '@blocknote/core';
 import { en, es, ja, zh } from '@blocknote/core/locales';
 import { SideMenuExtension } from '@blocknote/core/extensions';
@@ -9,6 +10,8 @@ import {
     BasicTextStyleButton,
     BlockTypeSelect,
     CreateLinkButton,
+    AddBlockButton,
+    DragHandleButton,
     DragHandleMenu,
     FormattingToolbar,
     FormattingToolbarController,
@@ -31,9 +34,12 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useTheme } from 'next-themes';
 
 import { reconcileReportEvidenceGroups } from '@/lib/work-documents/evidence-groups';
-import { reportBlocksFromMdx, reportBlocksToMdx, type ReportBlockSchema, type ReportStyleSchema } from '@/lib/work-documents/report-blocks';
+import { reportBlocksFromMdx, serializeReportBlocks, type ReportBlockSchema, type ReportStyleSchema } from '@/lib/work-documents/report-blocks';
 import { reportSourceBlockConfig, reportStyleSpecs, reportTextBlockSpecs, reportVisualBlockConfig } from '@/lib/work-documents/report-block-schema';
-import { ReportVisual } from './report-body';
+import type { LayoutItem } from '@/lib/work-documents/report-layout';
+import { ReportBlockView, ReportVisual } from './report-body';
+import { DashboardCard } from './report-dashboard';
+import { reportBlockLayout, useReportBlockLayout } from './report-block-layout';
 import { ReportEvidenceDialog } from './report-evidence-editor';
 import '@blocknote/shadcn/style.css';
 
@@ -57,35 +63,76 @@ function evidenceTarget(block?: Block) {
     return { blockId: block.id, text, groupId: marker?.type === 'link' ? marker.href.slice(groupLinkPrefix.length) : undefined, prose };
 }
 type EvidenceTarget = NonNullable<ReturnType<typeof evidenceTarget>>;
-type Context = { content: WorkDocumentContent; edit: (visual: WorkVisual) => void; source: () => void; manageEvidence: (target: EvidenceTarget) => void };
+type Context = {
+    layout: ReturnType<typeof useReportBlockLayout>;
+    renderActions?: (visual: WorkVisual) => ReactNode;
+    content: WorkDocumentContent;
+    edit: (visual: WorkVisual) => void;
+    source: () => void;
+    manageEvidence: (target: EvidenceTarget) => void;
+};
 const ReportContext = createContext<Context | null>(null);
+function EditorVisual({ visualId, item }: { visualId: string; item?: LayoutItem }) {
+    const { content, layout, renderActions, edit } = useContext(ReportContext)!;
+    const t = useTranslations('WorkDocuments.BlockEditor');
+    const visual = content.visuals.find(candidate => candidate.id === visualId);
+    const evidence = content.evidence.find(candidate => candidate.artifactId === visual?.evidenceId);
+    if (!visual) return <p role="alert">{t('SourceOnly')}</p>;
+    if (!evidence)
+        return (
+            <Button variant="outline" onClick={() => edit(visual)}>
+                {t('Configure', { title: visual.title })}
+            </Button>
+        );
+    const actions = renderActions && (
+        <div className={layout.dashboard ? 'absolute right-0 top-0 z-10' : 'absolute right-14 top-2 z-20'} onMouseDown={event => event.stopPropagation()}>
+            {renderActions(visual)}
+        </div>
+    );
+    return (
+        <div className="relative w-full min-w-0" contentEditable={false}>
+            <Suspense fallback={<p role="status">{visual.title}</p>}>
+                {item && layout.dashboard ? (
+                    <DashboardCard
+                        key={JSON.stringify([layout.dashboard.active, evidence.artifactId])}
+                        item={item}
+                        state={layout.dashboard}
+                        visual={visual}
+                        actions={actions}
+                        onEditComponent={edit}
+                    />
+                ) : (
+                    <>
+                        {actions}
+                        <ReportVisual content={content} visual={visual} evidence={evidence} onEditComponent={() => edit(visual)} />
+                    </>
+                )}
+            </Suspense>
+        </div>
+    );
+}
 const VisualBlock = createReactBlockSpec(reportVisualBlockConfig, {
     render: function ReportVisualBlock({ block }) {
-        const context = useContext(ReportContext)!;
-        const t = useTranslations('WorkDocuments.BlockEditor');
-        const visual = context.content.visuals.find(item => item.id === block.props.visualId);
-        const evidence = context.content.evidence.find(item => item.artifactId === visual?.evidenceId);
-        return (
-            <div className="w-full min-w-0" contentEditable={false}>
-                {visual && evidence ? (
-                    <Suspense fallback={<p role="status">{visual.title}</p>}>
-                        <ReportVisual content={context.content} visual={visual} evidence={evidence} onEditComponent={() => context.edit(visual)} />
-                    </Suspense>
-                ) : visual ? (
-                    <Button variant="outline" onClick={() => context.edit(visual)}>
-                        {t('Configure', { title: visual.title })}
-                    </Button>
-                ) : (
-                    <p role="alert">{t('SourceOnly')}</p>
-                )}
-            </div>
-        );
+        const { layout } = useContext(ReportContext)!;
+        const item = layout.byBlock.get(block.id);
+        if (layout.dashboard && !item) return null;
+        return <EditorVisual visualId={block.props.visualId} item={item} />;
     },
 });
 const SourceBlock = createReactBlockSpec(reportSourceBlockConfig, {
     render: function ReportSourceBlock({ block }) {
         const context = useContext(ReportContext)!;
         const t = useTranslations('WorkDocuments.BlockEditor');
+        const item = context.layout.byBlock.get(block.id);
+        if (item)
+            return (
+                <div contentEditable={false} className="group relative w-full min-w-0">
+                    <ReportBlockView content={context.content} block={item.block} definitions={context.layout.definitions} />
+                    <Button size="sm" variant="outline" onClick={context.source} className="absolute top-0 right-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100">
+                        {t('OpenSource')}
+                    </Button>
+                </div>
+            );
         return (
             <div contentEditable={false} className="w-full rounded border bg-muted p-3 text-sm">
                 <p className="text-muted-foreground">{t('SourceOnly')}</p>
@@ -164,7 +211,14 @@ function BlockActions() {
     );
 }
 function ReportSideMenu() {
-    return <SideMenu dragHandleMenu={BlockActions} />;
+    return (
+        <SideMenu>
+            <div className="flex flex-col items-center rounded bg-background text-muted-foreground">
+                <DragHandleButton dragHandleMenu={BlockActions} />
+                <AddBlockButton />
+            </div>
+        </SideMenu>
+    );
 }
 function ReportFormattingToolbar() {
     return (
@@ -178,12 +232,14 @@ function ReportFormattingToolbar() {
     );
 }
 type ReportBlockEditorProps = {
+    dashboard: boolean;
+    renderActions?: Context['renderActions'];
     ref?: Ref<ReportBlockEditorHandle>;
     content: WorkDocumentContent;
     documentId?: string;
     displayEvidence: WorkDocumentContent['evidence'];
     onEvidenceChange: (content: WorkDocumentContent) => void;
-    onChange: (body: string, visuals?: WorkVisual[]) => void;
+    onChange: (body: string, visuals: WorkVisual[], pageId?: string) => void;
     onInsert: (type: WorkVisual['type']) => void;
     onEdit: (visual: WorkVisual) => void;
     onSource: () => void;
@@ -217,16 +273,34 @@ export default function ReportBlockEditor(props: ReportBlockEditorProps) {
     );
 }
 
-function ReportBlockEditorSurface({ ref, content, documentId, displayEvidence, onChange, onEvidenceChange, onInsert, onEdit, onSource }: ReportBlockEditorProps) {
+function ReportBlockEditorSurface({
+    ref,
+    content,
+    documentId,
+    displayEvidence,
+    onChange,
+    onEvidenceChange,
+    onInsert,
+    onEdit,
+    onSource,
+    dashboard,
+    renderActions,
+}: ReportBlockEditorProps) {
     const t = useTranslations('WorkDocuments.BlockEditor');
     const evidenceT = useTranslations('WorkDocuments.Evidence');
     const locale = useLocale();
     const { resolvedTheme } = useTheme();
-    const latest = useRef({ content, onChange });
-    latest.current = { content, onChange };
     const lastBody = useRef(content.body ?? '');
     const [initial] = useState(() => reportBlocksFromMdx(content.body ?? '', content.visuals));
-    const projection = useRef(initial);
+    const [nodeIds, setNodeIds] = useState(() => initial.fragments.filter(fragment => fragment.source).map(fragment => fragment.ids));
+    const serialize = useCallback(
+        (blocks: Block[], visuals: WorkVisual[]) => {
+            const result = serializeReportBlocks(blocks, initial, visuals);
+            setNodeIds(result.nodeIds);
+            return result.body;
+        },
+        [initial],
+    );
     const anchor = useRef<string | null>(null);
     const [error, setError] = useState('');
     const [menuTarget, setMenuTarget] = useState<EvidenceTarget>();
@@ -238,6 +312,8 @@ function ReportBlockEditorSurface({ ref, content, documentId, displayEvidence, o
     };
     const editor: ReportEditor = useCreateBlockNote({
         schema,
+        extensions: [reportBlockLayout],
+        defaultStyles: false,
         trailingBlock: false,
         initialContent: initial.blocks,
         dictionary: dictionaries[locale as keyof typeof dictionaries] ?? en,
@@ -245,20 +321,25 @@ function ReportBlockEditorSurface({ ref, content, documentId, displayEvidence, o
         links: { onClick: () => {}, isValidLink: href => /^(https?:\/\/|mailto:|#|dory:\/\/(?:evidence|evidence-group)\/[a-zA-Z0-9_-]+$)/i.test(href) },
         domAttributes: { editor: { role: 'textbox', 'aria-label': t('Body'), 'aria-multiline': 'true' } },
     });
+    const display = useMemo(() => ({ ...content, evidence: displayEvidence }), [content, displayEvidence]);
+    const layout = useReportBlockLayout(editor, display, nodeIds, dashboard);
+    const pageId = layout.dashboard?.activeTab?.id;
+    const latest = useRef({ content, onChange, pageId });
+    latest.current = { content, onChange, pageId };
     useEffect(
         () =>
             editor.onChange(() => {
                 try {
-                    const body = reportBlocksToMdx(editor.document, projection.current, latest.current.content.visuals);
+                    const body = serialize(editor.document, latest.current.content.visuals);
                     setError('');
                     if (body === lastBody.current) return;
                     lastBody.current = body;
-                    latest.current.onChange(body, latest.current.content.visuals);
+                    latest.current.onChange(body, latest.current.content.visuals, latest.current.pageId);
                 } catch (err) {
                     setError(err instanceof Error ? err.message : String(err));
                 }
             }),
-        [editor],
+        [editor, serialize],
     );
     // ReportEditor remounts the surface for Source edits. Save acknowledgements
     // update metadata only; never replace the document, caret or undo history.
@@ -293,7 +374,7 @@ function ReportBlockEditorSurface({ ref, content, documentId, displayEvidence, o
                 } else if (!references.length && target.groupId) {
                     editor.updateBlock(target.blockId, { content: target.prose });
                 }
-                const body = reportBlocksToMdx(editor.document, projection.current, content.visuals);
+                const body = serialize(editor.document, content.visuals);
                 const groups = (content.evidenceGroups ?? []).filter(group => group.id !== id);
                 if (references.length) groups.push({ id, references });
                 const reviewedIds = (content.reviewedEvidenceGroupIds ?? []).filter(groupId => groupId !== id);
@@ -321,9 +402,18 @@ function ReportBlockEditorSurface({ ref, content, documentId, displayEvidence, o
         })),
     ];
     return (
-        <ReportContext.Provider value={{ content: { ...content, evidence: displayEvidence }, edit: onEdit, source: onSource, manageEvidence }}>
-            <div data-testid="report-block-editor" className="report-blocknote min-w-0 space-y-3">
-                <div role="toolbar" aria-label={t('Formatting')} className="flex flex-wrap gap-1 border-b pb-2">
+        <ReportContext.Provider
+            value={{
+                content: display,
+                layout,
+                edit: onEdit,
+                source: onSource,
+                manageEvidence,
+                renderActions,
+            }}
+        >
+            <div data-testid="report-block-editor" className="report-blocknote min-w-0">
+                <div role="toolbar" aria-label={t('Formatting')} className="mb-3 flex flex-wrap gap-1 border-b pb-2">
                     <Button
                         type="button"
                         size="sm"
@@ -379,10 +469,15 @@ function ReportBlockEditorSurface({ ref, content, documentId, displayEvidence, o
                         {error}
                     </p>
                 )}
+                {layout.dashboard?.toolbar()}
+                {layout.detached.map(({ item, host }) => item.block.visualId && createPortal(<EditorVisual visualId={item.block.visualId} item={item} />, host, item.placement.id))}
                 <BlockNoteView editor={editor} theme={resolvedTheme === 'dark' ? 'dark' : 'light'} formattingToolbar={false} sideMenu={false} slashMenu={false}>
                     <FormattingToolbarController formattingToolbar={ReportFormattingToolbar} />
                     {/* Closing animations clone inert menu HTML; remove it immediately when the report scrolls. */}
-                    <SideMenuController sideMenu={ReportSideMenu} floatingUIOptions={{ useTransitionStylesProps: { duration: 0 }, useTransitionStatusProps: { duration: 0 } }} />
+                    <SideMenuController
+                        sideMenu={ReportSideMenu}
+                        floatingUIOptions={{ useFloatingOptions: { middleware: [] }, useTransitionStylesProps: { duration: 0 }, useTransitionStatusProps: { duration: 0 } }}
+                    />
                     <SuggestionMenuController triggerCharacter="/" getItems={async query => filterSuggestionItems(items(), query)} />
                 </BlockNoteView>
             </div>

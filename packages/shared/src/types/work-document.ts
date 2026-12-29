@@ -133,12 +133,17 @@ export type ReportPlacement = {
     binding?: DashboardBinding;
     id: string;
     span?: 1 | 2 | 3 | 4;
+    /** Width on the 12-column report grid. span remains the legacy four-column fallback. */
+    columns?: number;
+    rowStart?: boolean;
     hidden?: boolean;
     breakBefore?: boolean;
     scenario?: { revenue: string; cost: string; costType: 'cost' | 'profit' };
 };
 export type ReportLayouts = {
     version: 1;
+    /** Reading and presenting use a single ordered dashboard placement list. */
+    unified?: true;
     defaultLayout: ReportLayout;
     document?: ReportPlacement[];
     dashboard?: ReportPlacement[];

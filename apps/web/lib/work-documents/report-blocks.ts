@@ -268,13 +268,18 @@ function blocksToAst(blocks: ReportBlock[], projection: ReportProjection): RootC
     return result;
 }
 export function reportBlocksToMdx(blocks: ReportBlock[], projection: ReportProjection, visuals: WorkVisual[]): string {
-    const pieces: Array<{ source: string; gap: string; nextId?: string; id?: string }> = [];
+    return serializeReportBlocks(blocks, projection, visuals).body;
+}
+
+/** Map each top-level MDX node to the editor blocks that contributed its source. */
+export function serializeReportBlocks(blocks: ReportBlock[], projection: ReportProjection, visuals: WorkVisual[]): { body: string; nodeIds: string[][] } {
+    const pieces: Omit<SourceFragment, 'original'>[] = [];
     for (let index = 0; index < blocks.length; ) {
         const block = blocks[index];
         const fragment = projection.fragments.find(item => item.ids[0] === block.id);
         const slice = fragment ? blocks.slice(index, index + fragment.ids.length) : [];
         if (fragment && slice.every((item, i) => item.id === fragment.ids[i]) && slice.length === fragment.ids.length && reportBlockContentKey(slice) === fragment.original) {
-            pieces.push({ ...fragment, id: block.id });
+            pieces.push(fragment);
             index += slice.length;
             continue;
         }
@@ -289,14 +294,18 @@ export function reportBlocksToMdx(blocks: ReportBlock[], projection: ReportProje
             source = serializer.stringify(tree).trimEnd();
         }
         if (block.children?.length && (block.type === 'reportSource' || block.type === 'reportVisual')) throw new Error('Report components must remain standalone blocks.');
-        pieces.push({ source, gap: fragment?.gap ?? '\n\n', nextId: fragment?.nextId, id: block.id });
+        pieces.push({ source, gap: fragment?.gap ?? '\n\n', nextId: fragment?.nextId, ids: block.id ? [block.id] : [] });
         index++;
     }
-    const body =
-        projection.prefix +
-        pieces
-            .map((piece, index) => piece.source + (index < pieces.length - 1 && piece.nextId !== pieces[index + 1].id && !/\n\s*\n/.test(piece.gap) ? '\n\n' : piece.gap))
-            .join('');
+    const ranges: { start: number; end: number; ids: string[] }[] = [];
+    let body = projection.prefix;
+    for (const [index, piece] of pieces.entries()) {
+        const start = body.length;
+        body += piece.source;
+        if (piece.source) ranges.push({ start, end: body.length, ids: piece.ids });
+        const next = pieces[index + 1];
+        body += next && piece.nextId !== next.ids[0] && !/\n\s*\n/.test(piece.gap) ? '\n\n' : piece.gap;
+    }
     const parsed = parseReport(body, visuals);
     if (parsed.diagnostics.length) throw new Error(parsed.diagnostics.map(item => item.message).join('\n'));
     const activeDefinitions = new Set(parsed.tree?.children.filter(node => node.type === 'definition').map(node => node.identifier));
@@ -313,5 +322,14 @@ export function reportBlocksToMdx(blocks: ReportBlock[], projection: ReportProje
         };
         if (withDefinitions.tree) checkReferences(withDefinitions.tree);
     }
-    return body;
+    // Edited list items may merge into one node, and an empty paragraph produces no node.
+    let first = 0;
+    const nodeIds = (parsed.tree?.children ?? []).map(node => {
+        const { start, end } = node.position!;
+        while (first < ranges.length && ranges[first].end <= start.offset!) first++;
+        const ids: string[] = [];
+        for (let i = first; i < ranges.length && ranges[i].start < end.offset!; i++) ids.push(...ranges[i].ids);
+        return ids;
+    });
+    return { body, nodeIds };
 }

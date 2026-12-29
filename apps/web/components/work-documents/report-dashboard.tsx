@@ -29,7 +29,7 @@ import {
 import { completeRows, dimensions, type ReportFilter } from '@/lib/work-documents/report-explore';
 import type { LayoutItem } from '@/lib/work-documents/report-layout';
 
-import { ReportVisual } from './report-body';
+import { ReportComponentEdit, ReportVisual } from './report-body';
 import { ReportFilters } from './report-explore';
 import { ScenarioPanel } from './report-explore';
 import { SimulationPanel } from './report-simulation';
@@ -38,7 +38,10 @@ export type ReaderContext = { documentId: string; revision: number; ownerId: str
 type ReaderRequest = { authorization: string; source: WorkEvidence; input: ExploreReportInput };
 type SourceState = { value: WorkEvidence; loading: boolean; error: boolean; unsupported?: boolean; mode?: ExploreReportInput['mode'] };
 
-export function useDashboard(content: WorkDocumentContent, items: LayoutItem[], context?: ReaderContext) {
+export function useDashboard(content: WorkDocumentContent, items: LayoutItem[], reader?: ReaderContext | 'preview') {
+    // Editing can drill into the local snapshot, but must never issue a query
+    // against a different, previously saved revision.
+    const context = reader === 'preview' ? undefined : reader;
     const t = useTranslations('ReportDashboard');
     const organizationId = useOrganizationId();
     const access = useCurrentOrganizationAccess();
@@ -60,8 +63,8 @@ export function useDashboard(content: WorkDocumentContent, items: LayoutItem[], 
         rights,
     ]);
     const interactive = useWorkReportStage('P3');
-    const canRead = Boolean(interactive && context && rights?.report?.read && rights?.connection.read && rights?.data?.read);
-    const canQuery = Boolean(canRead && rights?.sql?.read && !context?.historical);
+    const canRead = Boolean(interactive && reader && rights?.report?.read && rights?.connection.read && rights?.data?.read);
+    const canQuery = Boolean(canRead && context && rights?.sql?.read && !context.historical);
     const [requests, setRequests] = useState<ReaderRequest[]>([]);
     const [confirm, setConfirm] = useState<ReaderRequest | null>(null);
     // Drop the intent as well as the rows. Restoring access must not re-run
@@ -73,8 +76,9 @@ export function useDashboard(content: WorkDocumentContent, items: LayoutItem[], 
     const pages = dashboardPages(content, t('overview'));
     const visibleTabs = pages.filter(page => !page.hidden);
     const activeTab = visibleTabs.find(page => page.id === tab) ?? visibleTabs[0];
-    const visible = items.filter(({ placement }) => !placement.hidden && visiblePage(content, placement));
-    const currentItems = visible.filter(({ placement }) => (placement.pageId ?? pages[0].id) === activeTab?.id);
+    const visible = useMemo(() => items.filter(({ placement }) => !placement.hidden && visiblePage(content, placement)), [items, content]);
+    const firstPage = pages[0].id;
+    const currentItems = useMemo(() => visible.filter(({ placement }) => (placement.pageId ?? firstPage) === activeTab?.id), [visible, firstPage, activeTab?.id]);
     const visibleIds = new Set(visible.map(item => item.block.visualId));
     const ownPlacement = (id: string) => visible.find(({ block, placement }) => block.visualId === id && !placement.binding?.sourceVisualId)?.placement;
     const visualSource = (id?: string) => {
@@ -141,9 +145,9 @@ export function useDashboard(content: WorkDocumentContent, items: LayoutItem[], 
         if (!list.length) return null;
         const selected = active.filter(item => list.some(field => field.id === item.column));
         return (
-            <div data-testid={local ? 'report-page-filters' : 'report-global-filters'} className="flex flex-wrap items-baseline gap-2">
-                <span className="text-xs font-medium text-muted-foreground">{t(local ? 'page' : 'global')}</span>
+            <div data-testid={local ? 'report-page-filters' : 'report-global-filters'}>
                 <ReportFilters
+                    scopeLabel={t(local ? 'page' : 'global')}
                     sources={[]}
                     filters={selected}
                     fields={list.map(field => ({
@@ -281,8 +285,9 @@ export function useDashboard(content: WorkDocumentContent, items: LayoutItem[], 
             </div>
         );
     };
-    return { content, interactive, pages, filters, currentItems, active, config, toolbar, controls, state, visualSource, ownPlacement, canRead };
+    return { content, activeTab, interactive, pages, filters, currentItems, active, config, toolbar, controls, state, visualSource, ownPlacement, canRead };
 }
+export const reportCardClass = 'min-w-0 rounded-lg border bg-card p-4 text-card-foreground shadow-xs';
 export type DashboardState = ReturnType<typeof useDashboard>;
 
 function Drilldown({ source, path, columns, setPath }: { source: WorkEvidence; path: string[]; columns: string[]; setPath: (values: string[]) => void }) {
@@ -330,14 +335,28 @@ function Drilldown({ source, path, columns, setPath }: { source: WorkEvidence; p
         </div>
     );
 }
-export function DashboardCard({ item, visual, state, actions }: { item: LayoutItem; visual: WorkVisual; state: DashboardState; actions: ReactNode }) {
+export function DashboardCard({
+    item,
+    visual,
+    state,
+    actions,
+    onEditComponent,
+}: {
+    item: LayoutItem;
+    visual: WorkVisual;
+    state: DashboardState;
+    actions?: ReactNode;
+    onEditComponent?: (visual: WorkVisual) => void;
+}) {
     const t = useTranslations('ReportDashboard');
     const explore = useTranslations('ReportExplore');
     const [path, setPath] = useState<string[]>([]);
+    const edit = onEditComponent && <ReportComponentEdit inline visual={visual} onEdit={() => onEditComponent(visual)} />;
     if (!state.interactive) {
         const evidence = state.visualSource(visual.id);
         return evidence ? (
-            <div className="relative min-w-0">
+            <div className="group relative min-w-0">
+                {edit}
                 {actions}
                 <ReportVisual visual={visual} evidence={evidence} />
             </div>
@@ -348,7 +367,13 @@ export function DashboardCard({ item, visual, state, actions }: { item: LayoutIt
     const binding: DashboardBinding | undefined = item.placement.binding;
     const sourceId = binding?.sourceVisualId ?? visual.id;
     const original = state.visualSource(sourceId);
-    if (!original) return <p className="text-muted-foreground text-sm">{t('missing')}</p>;
+    if (!original)
+        return (
+            <div className="group relative min-w-0 text-sm text-muted-foreground">
+                {edit}
+                {t('missing')}
+            </div>
+        );
     const chosen = mappedFilters(original, state.config, state.active, binding);
     const loaded = state.state(original, chosen);
     const source = loaded.value;
@@ -380,7 +405,8 @@ export function DashboardCard({ item, visual, state, actions }: { item: LayoutIt
         drillData &&
         matchesDrillDimension(state.config, { source, column: visual.chart?.xKey, binding }, { source: drillData, column: drill[0], binding: detailPlacement?.binding });
     return (
-        <div className="relative min-w-0">
+        <div className="group relative min-w-0">
+            {edit}
             {actions}
             {state.controls(sourceId, original, chosen, item.placement.id)}
             {projected.unaffected || projected.status === 'unbound' ? <p className="mb-1 pr-8 text-xs text-muted-foreground">{explore('unbound')}</p> : null}

@@ -14,11 +14,13 @@ import { dimensions, numericColumns, simulateMargin, type ReportFilter, type Sce
 import { ReportSelect } from './report-select';
 
 export function ReportFilters({
+    scopeLabel,
     sources,
     filters,
     onChange,
     fields: custom,
 }: {
+    scopeLabel: string;
     fields?: { column: string; label: string; date: boolean; values: string[] }[];
     sources: WorkEvidence[];
     filters: ReportFilter[];
@@ -29,7 +31,10 @@ export function ReportFilters({
     if (!fields.length) return null;
     return (
         <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
-            <ListFilter className="size-4 text-muted-foreground" aria-label={t('filter')} />
+            <span className="inline-flex items-center gap-2 font-medium whitespace-nowrap text-muted-foreground">
+                {scopeLabel}
+                <ListFilter className="size-4" aria-label={t('filter')} />
+            </span>
             {fields.map(({ column, date, values, label }) => {
                 const filter = filters.find(f => f.column === column) ?? { column, values: [] };
                 const update = (next: ReportFilter) => onChange([...filters.filter(f => f.column !== column), ...(next.values.length || next.from || next.through ? [next] : [])]);

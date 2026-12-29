@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import dynamic from 'next/dynamic';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import type { WorkDocumentContent, WorkEvidence, WorkVisual } from '@dory/shared/types/work-document';
@@ -9,6 +9,8 @@ import { useTranslations } from 'next-intl';
 import { editableReport, parseReport, reportEmbeds, reportTagSource } from '@/lib/work-documents/report-core';
 
 import { DelayedLoader } from '@/components/ui/delayed-loader';
+import { reconcileLayouts } from '@/lib/work-documents/report-layout';
+import { ReportLayoutView } from './report-layout-view';
 import { ReportBody } from './report-body';
 import type { ReportBlockEditorHandle } from './report-block-editor';
 import type { ComponentDialogHandle } from './report-component-dialog';
@@ -24,6 +26,8 @@ export type ReportEditorHandle = { requestLeave: () => Promise<boolean>; hasPend
 export default function ReportEditor({
     ref,
     mode,
+    dashboard,
+    renderActions,
     onSource,
     content,
     documentId,
@@ -35,6 +39,8 @@ export default function ReportEditor({
     ref?: Ref<ReportEditorHandle>;
     onReadyChange: (ready: boolean) => void;
     mode: 'blocks' | 'source';
+    dashboard?: boolean;
+    renderActions?: (visual: WorkVisual) => ReactNode;
     onSource: () => void;
     content: WorkDocumentContent;
     documentId: string;
@@ -47,6 +53,7 @@ export default function ReportEditor({
         onReadyChange(true);
         return () => onReadyChange(false);
     }, [onReadyChange]);
+    const showDashboard = dashboard ?? content.layouts?.defaultLayout === 'dashboard';
     const incoming = editableReport(content);
     // Keep bindings for deleted blocks available until the user saves, so undo and mode switches can recover them.
     const retained = useRef(incoming);
@@ -105,8 +112,20 @@ export default function ReportEditor({
         },
         insert,
     }));
-    const update = (visuals: WorkVisual[], body = current.body!) =>
-        onChange({ ...current, body, visuals, reviewedEvidenceGroupIds: [], embeds: reportEmbeds(visuals, current.evidence) });
+    const updateBody = (next: WorkDocumentContent, pageId?: string) => {
+        if (
+            current.layouts &&
+            (current.layouts.dashboard || current.layouts.dashboardPages?.length) &&
+            current.body !== next.body &&
+            !parseReport(next.body!, next.visuals).diagnostics.length &&
+            !parseReport(current.body!, current.visuals).diagnostics.length
+        ) {
+            next.layouts = reconcileLayouts(current, next, current.layouts, pageId);
+        }
+        onChange(next);
+    };
+    const update = (visuals: WorkVisual[], body = current.body!, pageId?: string) =>
+        updateBody({ ...current, body, visuals, reviewedEvidenceGroupIds: [], embeds: reportEmbeds(visuals, current.evidence) }, pageId);
     const pending = current.visuals.filter(visual => !displayEvidence.some(evidence => evidence.artifactId === visual.evidenceId));
     const pendingEvidence = current.evidenceGroups?.some(group =>
         group.references.some(reference => !current.evidence.some(evidence => evidence.artifactId === reference.artifactId)),
@@ -119,10 +138,12 @@ export default function ReportEditor({
                     <BlockEditor
                         ref={blockEditor}
                         content={current}
+                        dashboard={showDashboard}
+                        renderActions={renderActions}
                         displayEvidence={displayEvidence}
                         documentId={documentId}
-                        onChange={(body, visuals) => update(visuals ?? current.visuals, body)}
-                        onEvidenceChange={onChange}
+                        onChange={(body, visuals, pageId) => update(visuals, body, pageId)}
+                        onEvidenceChange={updateBody}
                         onInsert={insert}
                         onEdit={visual => open(visual, false)}
                         onSource={onSource}
@@ -130,7 +151,7 @@ export default function ReportEditor({
                 ) : (
                     <div className="report-editor-columns min-h-0 min-w-0 flex-1 gap-6">
                         <SourceEditor fill value={current.body!} onChange={body => update(current.visuals, body)} />
-                        <div className="min-h-0 min-w-0 shrink-0 overflow-auto">
+                        <div className="report-surface min-h-0 min-w-0 shrink-0 overflow-auto">
                             {diagnostics.length ? (
                                 <ul role="alert" className="text-sm text-destructive">
                                     {diagnostics.map((item, i) => (
@@ -150,6 +171,13 @@ export default function ReportEditor({
                                         </Button>
                                     ))}
                                 </div>
+                            ) : showDashboard ? (
+                                <ReportLayoutView
+                                    layout="dashboard"
+                                    content={displayContent}
+                                    onGroup={id => onEvidenceGroup?.(id)}
+                                    onEditComponent={visual => open(visual, false)}
+                                />
                             ) : (
                                 <ReportBody
                                     content={displayContent}

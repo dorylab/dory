@@ -10,6 +10,34 @@ import { canonicalValue } from './workspace-presentation';
 
 export type LayoutItem = { block: ReportCanvasBlock; placement: ReportPlacement };
 
+export function reportColumns({ block, placement }: LayoutItem): number {
+    return block.visualId ? (placement.columns ?? (placement.span ?? 4) * 3) : 12;
+}
+
+/** Snap only a complete pair. Other 7- or 5-column cards retain their normal widths. */
+export function reportPairRatio(row: LayoutItem[]) {
+    if (row.length !== 2 || reportColumns(row[0]) + reportColumns(row[1]) !== 12) return;
+    if (reportColumns(row[0]) === 7) return '3-2';
+    if (reportColumns(row[0]) === 5) return '2-3';
+}
+
+/** Respect logical rows at the authored desktop width even when a narrow viewport stacks cards. */
+export function reportRows<T extends LayoutItem>(items: T[], includeHidden = false): T[][] {
+    const rows: T[][] = [];
+    let occupied = 0;
+    for (const item of items) {
+        if (!includeHidden && item.placement.hidden) continue;
+        const size = reportColumns(item);
+        if (!rows.length || item.placement.rowStart || occupied + size > 12 || item.placement.pageId !== rows.at(-1)?.[0].placement.pageId) {
+            rows.push([]);
+            occupied = 0;
+        }
+        rows[rows.length - 1].push(item);
+        occupied += size;
+    }
+    return rows;
+}
+
 function blocksForLayout(content: WorkDocumentContent) {
     const editable = editableReport(content);
     const parsed = parseReport(editable.body!, editable.visuals);
@@ -19,9 +47,13 @@ function blocksForLayout(content: WorkDocumentContent) {
     const counts = new Map<string, number>();
     const permanent = new Map((content.layouts?.textBlocks ?? []).map(item => [item.anchor, item.id]));
     const usedTextIds = new Set<string>();
+    // Keep the MDX node index separate from the displayed order. Definitions have
+    // no placement and dashboard-only cards have no corresponding source node.
+    const sourceIds: (string | undefined)[] = [];
     const blocks = canvasBlocks(editable).flatMap((block, index) => {
         const node = parsed.tree?.children[index];
         if (node?.type === 'definition') {
+            sourceIds[index] = undefined;
             definitions.push({ id: node.identifier, source: block.source });
             return [];
         }
@@ -45,13 +77,18 @@ function blocksForLayout(content: WorkDocumentContent) {
             (node?.type === 'paragraph' && node.children.length === 1 && node.children[0].type === 'image'
                 ? /^dory:\/\/visual\/([a-zA-Z0-9_-]+)$/.exec(node.children[0].url)?.[1]
                 : undefined);
-        if (!visualId) return [block];
+        if (!visualId) {
+            sourceIds[index] = block.id;
+            return [block];
+        }
         const visual = editable.visuals.find(v => v.id === visualId)!;
         const indexOfVisual = counts.get(visualId) ?? 0;
         counts.set(visualId, indexOfVisual + 1);
-        return [{ ...block, title: visual.title, kind: visual.type, visualId, id: 'v_' + indexOfVisual + '_' + visualId }];
+        const id = 'v_' + indexOfVisual + '_' + visualId;
+        sourceIds[index] = id;
+        return [{ ...block, title: visual.title, kind: visual.type, visualId, id }];
     });
-    return { blocks, definitions, links };
+    return { blocks, sourceIds, definitions, links };
 }
 
 function width(block: ReportCanvasBlock, content: WorkDocumentContent): ReportPlacement['span'] {
@@ -95,7 +132,7 @@ function autoArrange(items: LayoutItem[], content: WorkDocumentContent) {
 
 /** Saved layouts only contain references. New content remains visible, stale IDs never render. */
 export function reportLayoutItems(content: WorkDocumentContent, layout: ReportLayout) {
-    const { blocks, definitions, links } = blocksForLayout(content);
+    const { blocks, sourceIds, definitions, links } = blocksForLayout(content);
     const pending = new Map(blocks.map(block => [block.id, block]));
     // Detached visuals appear only on the layouts that still explicitly reference them.
     if (layout !== 'document' && content.layouts?.[layout]) {
@@ -106,19 +143,43 @@ export function reportLayoutItems(content: WorkDocumentContent, layout: ReportLa
         }
     }
     const items: LayoutItem[] = [];
-    for (const placement of content.layouts?.[layout] ?? []) {
+    const saved = content.layouts?.[layout];
+    for (const placement of saved ?? []) {
         const block = pending.get(placement.id);
         if (!block) continue;
         items.push({ block, placement });
         pending.delete(placement.id);
     }
-    for (const block of pending.values()) items.push({ block, placement: { id: block.id, span: layout === 'document' ? 4 : width(block, content) } });
+    // New prose and components go beside the next surviving MDX anchor, even if the
+    // author already laid out the rest of the report. Keep detached overrides intact.
+    if (content.layouts?.unified && items.length && pending.size) {
+        const before = new Map<string, LayoutItem[]>();
+        let additions: LayoutItem[] = [];
+        for (const block of blocks) {
+            if (pending.has(block.id)) {
+                additions.push({ block, placement: { id: block.id, span: width(block, content) } });
+            } else if (additions.length) {
+                before.set(block.id, additions);
+                additions = [];
+            }
+        }
+        const ordered = items.flatMap(item => [...(before.get(item.placement.id) ?? []), item]);
+        items.splice(0, items.length, ...ordered, ...additions);
+    } else {
+        for (const block of pending.values()) items.push({ block, placement: { id: block.id, span: layout === 'document' ? 4 : width(block, content) } });
+    }
     if (layout !== 'document' && !content.layouts?.[layout]) autoArrange(items, content);
+    if (content.layouts?.unified) {
+        for (const item of items) {
+            if (!item.block.visualId) item.placement = { ...item.placement, span: 4, columns: 12 };
+        }
+    }
     const used = new Set<string>();
     for (const item of items) if (!item.placement.hidden && (layout !== 'dashboard' || visiblePage(content, item.placement))) links.get(item.block.id)?.forEach(id => used.add(id));
     // Markdown uses the first definition. Do not package unused URLs or shadowed definitions.
     return {
         items,
+        sourceIds,
         definitions: definitions
             .filter(entry => used.delete(entry.id))
             .map(entry => entry.source)
@@ -128,7 +189,7 @@ export function reportLayoutItems(content: WorkDocumentContent, layout: ReportLa
 
 /** Preserve a source-independent ID for every text block. Reuse edited IDs only in
  * unambiguous gaps between surviving anchors, never across moved sections. */
-export function reconcileLayouts(previous: WorkDocumentContent, next: WorkDocumentContent, layouts?: ReportLayouts): ReportLayouts | undefined {
+export function reconcileLayouts(previous: WorkDocumentContent, next: WorkDocumentContent, layouts?: ReportLayouts, insertionPage?: string): ReportLayouts | undefined {
     if (!layouts || next.diagnostics?.length || previous.diagnostics?.length) return layouts;
     const raw = blocksForLayout({ ...next, layouts: undefined }).blocks;
     const oldRaw = blocksForLayout({ ...previous, layouts: undefined }).blocks;
@@ -168,8 +229,24 @@ export function reconcileLayouts(previous: WorkDocumentContent, next: WorkDocume
     const keep = new Set(ids);
     const visualIds = new Set(next.visuals.map(visual => 'v_0_' + visual.id));
     const result: ReportLayouts = { ...layouts, textBlocks };
+    const previouslyEmbedded = new Set(old.filter(block => block.visualId).map(block => block.id));
     for (const layout of ['document', 'dashboard', 'slides'] as const) {
-        if (layouts[layout]) result[layout] = layouts[layout].filter(item => keep.has(item.id) || (layout !== 'document' && visualIds.has(item.id)));
+        // Removing a block in the unified editor also removes its placement. A historical
+        // dashboard-only visual has no body anchor and stays available until explicitly removed.
+        if (layouts[layout])
+            result[layout] = layouts[layout].filter(
+                item => keep.has(item.id) || (layout !== 'document' && visualIds.has(item.id) && (!layouts.unified || !previouslyEmbedded.has(item.id))),
+            );
+    }
+    // An unplaced block defaults to the first tab. When editing another tab,
+    // keep newly inserted paragraphs and components on the page being edited.
+    if (insertionPage && insertionPage !== result.dashboardPages?.[0]?.id && result.dashboardPages?.some(page => page.id === insertionPage && !page.hidden)) {
+        const existing = new Set([...old.map(block => block.id), ...(result.dashboard ?? []).map(placement => placement.id)]);
+        if (ids.some(id => !existing.has(id))) {
+            result.dashboard = reportLayoutItems({ ...next, layouts: result }, 'dashboard').items.map(({ placement }) =>
+                existing.has(placement.id) ? placement : { ...placement, pageId: insertionPage },
+            );
+        }
     }
     return result;
 }

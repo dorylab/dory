@@ -182,6 +182,126 @@ test('reader switches dashboard pages and drills into detail, changing only loca
     expect(writes).toBe(0);
     await expectAppHealthy(appErrors);
 });
+
+test('editing preserves the dashboard grid, typography, bound values and page visibility', async ({ page, appErrors }) => {
+    test.setTimeout(180_000);
+    await mockWorkbenchApis(page, { initialConnections: [connection] });
+    const document = sampleReport();
+    const intro = '## Quarterly results\n\nSales by location.\n\n';
+    const content = document.content;
+    content.layouts!.unified = true;
+    content.body = intro + content.body + '\n\n<Chart source="city" />\n\nDetails note.';
+    content.markdown = intro + content.markdown + '\n\n![City](dory://visual/city)\n\nDetails note.';
+    const [heading, paragraph, revenue, orders, margin, average, city, detail, secondCity, note] = reportLayoutItems(content, 'dashboard').items.map(item => item.placement);
+    content.layouts!.dashboard = [
+        heading,
+        paragraph,
+        average,
+        revenue,
+        { ...orders, hidden: true },
+        margin,
+        city,
+        { ...detail, columns: 7 },
+        { ...secondCity, pageId: 'detail', columns: 5 },
+        { ...note, pageId: 'detail' },
+    ];
+    document.content = content;
+    await page.route('**/api/work-documents/test-interactions/reviews*', route => route.fulfill({ json: { edits: [] } }));
+    await page.route('**/api/work-documents/test-interactions', route => {
+        if (route.request().method() === 'PATCH') {
+            const { draft } = route.request().postDataJSON();
+            document.content = { ...document.content, body: draft.body, layouts: draft.layouts, visuals: draft.visuals };
+            document.revision++;
+        }
+        return route.fulfill({ json: { document, versions: [], workspace: null, editorOwnerId: 'demo' } });
+    });
+    await page.goto('/');
+    const organization = new URL(page.url()).pathname.split('/')[1];
+    await page.goto('/' + organization + '/reports/test-interactions');
+
+    const toolbar = page.getByTestId('report-toolbar');
+    const edit = toolbar.getByRole('button', { name: 'Edit', exact: true });
+    const visual = (id: string) => page.locator(`[data-visual="${id}"]:visible`);
+    const overview = async () => {
+        await expect(visual('kpi3')).toContainText('38.46');
+        await expect(visual('kpi0')).toContainText('724,075.40');
+        await expect(visual('kpi1')).toHaveCount(0);
+        await expect(visual('detail')).toHaveCount(0);
+        await expect(visual('city').locator('.recharts-wrapper')).toBeVisible();
+        await expect(visual('city').getByText('City', { exact: true }).filter({ visible: true })).toHaveCount(1);
+        const centers = await page.getByTestId('report-global-filters').evaluate(row =>
+            Array.from(row.querySelectorAll('span:has(svg), svg, button'), element => {
+                const box = element.getBoundingClientRect();
+                return box.y + box.height / 2;
+            }),
+        );
+        expect(centers.length).toBeGreaterThanOrEqual(3);
+        expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
+        const prose = ['Quarterly results', 'Sales by location.'].map(text => page.getByText(text, { exact: true }));
+        const elements = [...prose, ...['kpi3', 'kpi0', 'kpi2', 'city'].map(visual)];
+        const boxes = await Promise.all(
+            elements.map(element =>
+                element.evaluate(node => {
+                    const { x, y, width, height } = node.getBoundingClientRect();
+                    const { fontSize, lineHeight } = getComputedStyle(node);
+                    return { x, y, width, height, fontSize, lineHeight };
+                }),
+            ),
+        );
+        return boxes.map(({ x, y, width, height, fontSize, lineHeight }, i) => ({
+            x: Math.round(x),
+            y: Math.round(y - boxes[0].y),
+            width: Math.round(width),
+            ...(i < prose.length && { height: Math.round(height), fontSize, lineHeight }),
+        }));
+    };
+    await expect(edit).toBeEnabled({ timeout: 60_000 });
+    const reading = await overview();
+    expect(reading[2].x).toBeLessThan(reading[3].x);
+    expect(reading[2].y).toBe(reading[4].y);
+    const desktop = page.viewportSize()!;
+    const mobile = { width: 390, height: 844 };
+    await page.setViewportSize(mobile);
+    const stacked = await overview();
+    expect(stacked[2].y).toBeLessThan(stacked[3].y);
+    await page.setViewportSize(desktop);
+    await edit.click();
+    const editor = page.getByTestId('report-block-editor');
+    await expect(editor).toBeVisible();
+    expect(await overview()).toEqual(reading);
+    await page.setViewportSize(mobile);
+    expect(await overview()).toEqual(stacked);
+    await page.setViewportSize(desktop);
+    await page.getByTestId('report-page').filter({ hasText: 'Details' }).click();
+    await expect(visual('detail').getByRole('table')).toBeVisible();
+    await expect(visual('city').locator('.recharts-wrapper')).toBeVisible();
+    const [table, chart] = await Promise.all(['v_0_detail', 'v_1_city'].map(id => editor.locator(`[data-layout-block="${id}"]`).boundingBox()));
+    expect(table!.y).toEqual(chart!.y);
+    expect(table!.width / chart!.width).toBeCloseTo(1.5, 2);
+    await editor.getByText('Details note.', { exact: true }).click();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText('Only on Details.');
+    await expect(editor.getByText('Only on Details.', { exact: true })).toBeVisible();
+    await expect(page.locator('[data-visual^="kpi"]:visible')).toHaveCount(0);
+    await page.getByTestId('report-page').filter({ hasText: 'Overview' }).click();
+    const summary = editor.locator('.bn-inline-content').filter({ hasText: 'Sales by location.' });
+    await summary.click();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End');
+    await page.keyboard.insertText(' Updated.');
+    await expect(summary).toContainText('Sales by location. Updated.');
+    await toolbar.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(editor).toBeHidden();
+    await expect(page.getByText('Sales by location. Updated.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Only on Details.', { exact: true })).toBeHidden();
+    await expect(visual('kpi0')).toContainText('724,075.40');
+    await expect(visual('kpi3')).toContainText('38.46');
+    await expect(visual('kpi1')).toHaveCount(0);
+    await page.getByTestId('report-page').filter({ hasText: 'Details' }).click();
+    await expect(page.getByText('Only on Details.', { exact: true })).toBeVisible();
+    await expectAppHealthy(appErrors);
+});
+
 test('author configures pages and formulas, then reorders slides without affecting dashboard positions', async ({ page, appErrors }) => {
     test.setTimeout(180_000);
     await mockWorkbenchApis(page, { initialConnections: [connection] });

@@ -206,3 +206,22 @@ test('explicitly arranged components survive MDX removal without leaking into a 
         assert.equal(contents.includes('profit'), layout === 'dashboard');
     }
 });
+
+test('a new paragraph stays on the page being edited without moving existing blocks', () => {
+    const { content } = coffee();
+    content.layouts = { version: 1, defaultLayout: 'dashboard', unified: true };
+    const layouts = content.layouts;
+    layouts.dashboardPages = [
+        { id: 'overview', label: 'Overview' },
+        { id: 'detail', label: 'Details' },
+    ];
+    layouts.dashboard = reportLayoutItems(content, 'dashboard').items.map(({ placement }) => ({
+        ...placement,
+        pageId: placement.id === 'v_0_profit' ? 'detail' : 'overview',
+    }));
+    const next = { ...content, body: content.body + '\n\nDetailed analysis' };
+    next.layouts = reconcileLayouts(content, next, layouts, 'detail');
+    const pages = reportLayoutItems(next, 'dashboard').items.map(item => item.placement.pageId);
+    assert.deepEqual(pages, ['overview', 'overview', 'overview', 'detail', 'detail']);
+    assert.equal(layouts.dashboard.length, 4);
+});
